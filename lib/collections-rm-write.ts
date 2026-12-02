@@ -22,7 +22,7 @@
 import { RmClient, RmError, rmPostingEnabled, rmManagementFeeOverride } from '@/lib/rm-client';
 import { nowNY } from '@/lib/dates';
 import { DO_NOT_NTQ, addDays, fmtDay, money, todayNY } from '@/lib/collections';
-import { NTQ_STAGE, keepsLateFee } from '@/lib/collections-stages';
+import { NTQ_STAGE, keepsLateFee, type RmUndoPlan } from '@/lib/collections-stages';
 export { keepsLateFee };
 
 type Db = any;
@@ -374,6 +374,58 @@ export class CaseWriter {
       }
     }
     return { step: 'close', ok: true, text: 'RM eviction closed' };
+  }
+
+  /**
+   * Undo of a step, in Rent Manager: puts back what the step's own logged writes changed
+   * (`rmUndoPlan`). The eviction is reopened only while it is still the close the portal made,
+   * and only when no other eviction is open for the tenant; anything else is left for a person and
+   * said. Rent Manager's API cannot delete a history note, so a note records the correction.
+   */
+  async undoStep(plan: RmUndoPlan, what: string, who: string): Promise<{ rs: StepResult[]; reopened: boolean }> {
+    const out: StepResult[] = [];
+    let reopened = false;
+    if (plan.reopen) {
+      out.push(await this.safely('undo_reopen', async () => {
+        const step = 'undo_reopen';
+        const t = await this.tenant();
+        const all = (t?.Evictions ?? []) as any[];
+        const ev = all.find((e) => Number(e.EvictionID) === plan.reopen!.evictionId);
+        if (!ev) return { step, ok: false, text: `Eviction ${plan.reopen!.evictionId} is not on the tenant in Rent Manager: reopen it by hand` };
+        if (ev.IsClosed !== true) return { step, ok: true, skipped: true, text: 'The eviction is already open in Rent Manager' };
+        if (plan.reopen!.closedOn && d10(ev.CloseDate) !== plan.reopen!.closedOn) {
+          return { step, ok: false, text: `The eviction was closed again in Rent Manager on ${fmtDay(d10(ev.CloseDate))}, after the portal’s close: reopen it by hand if it should be open` };
+        }
+        const other = all.find((e) => e.IsClosed !== true);
+        if (other) return { step, ok: false, text: `Another eviction is open for this tenant in Rent Manager (started ${fmtDay(d10(other.StartDate))}): the portal did not reopen the one it closed` };
+        // An open eviction carries no outcome (-1) and the empty date, as Rent Manager keeps it.
+        await this.send(step, 'POST', `Tenants/${this.tid}/Evictions`, [{ ...ev, IsClosed: false,
+          CloseDate: '0001-01-01T00:00:00', EvictionOutcomeID: -1 }]);
+        reopened = true;
+        return { step, ok: true, text: 'RM eviction reopened' };
+      }));
+    }
+    if (plan.lateOff) out.push(await this.safely('undo_late_off', () => this.lateFlag(true)));
+    if (plan.recurringToUo.length) {
+      out.push(await this.safely('undo_recurring', async () => {
+        const c = await codes(this.rm, this.loc);
+        const UO = need(c.charges.get('u&o'), 'Charge type U&O', this.loc);
+        const recs = await this.rm.getAll(`Tenants/${this.tid}/RecurringCharges`, this.loc, {});
+        const back = recs.filter((r) => plan.recurringToUo.includes(Number(r.RecurringChargeID)) && Number(r.ChargeTypeID) !== UO);
+        for (const r of back) await this.send('undo_recurring', 'POST', 'RecurringCharges', [{ ...r, ChargeTypeID: UO }]);
+        return { step: 'undo_recurring', ok: true, skipped: back.length === 0,
+          text: back.length ? `${back.length} recurring charge(s) back to U&O` : 'Recurring charge already U&O' };
+      }));
+    }
+    if (out.length) {
+      out.push(await this.safely('undo_note', async () => {
+        const did = out.filter((r) => r.ok && !r.skipped).map((r) => r.text.replace(/^RM /, '')).join('; ');
+        await this.note_('undo_note', ['Eviction', 'Legal', 'Note'], `Undone in the Nova portal on ${fmtDay(todayNY())} by ${who}: “${what.slice(0, 300)}”.`
+          + `${did ? ` Put back: ${did}.` : ''} Earlier notes about that step no longer apply.`);
+        return { step: 'undo_note', ok: true, text: 'Correction note written in Rent Manager' };
+      }));
+    }
+    return { rs: out, reopened };
   }
 
   /* ---------------------------------------------- 3. attorney prep / restore */

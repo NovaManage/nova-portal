@@ -454,6 +454,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text: a see
 | NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | Actions › Change course has "The attorney already filed the summons" on an intake not yet with the attorney: a dialog with the summons date and a reason; the case goes on to Legal at the return date |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | The stipulation drawer, on a final stay with no payments, says so in one line ("the tenant moves out by the end date") and can be saved with its end date; the summary then shows "Final stay · No payments · Moves out by …" |
 
+## Undo puts Rent Manager back too (Dec 2, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text: a seeded closed legal case with one temporary "Closed: Evicted" step added so Actions › Undo the last step opens its dialog; the step was deleted afterwards and nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ case, closed `/collections/cases/[id]` | fair (g g g g g g f g) | The Undo dialog says the portal reverses the step in Rent Manager itself and reports afterwards what it changed and what is left by hand. The dialog is good at every width (on the phone its text scrolls under the title, buttons in reach). Fair, not from this change: on a phone the head's Actions menu opens past the left edge of the screen, so its items are cut off (rubric 7) |
+
 ## Every module: a menu always opens on screen (Dec 2, 2026)
 
 Found in a visual review: on a phone a Collections case's **Actions** button wraps to the left under the balance, and its menu, which always kept its right edge on the button's, ran off the left of the screen ("Read Rent Manager now", "Undo the last step" cut off; rubric line 7 fair). Fixed in the system, `<Menu>` (`components/ui/Menu.tsx`, `place.ts`): under the button, right edges together; from the button's left edge where that would run off the left; above with no room below; over the button when neither side has room, so every item shows; only a menu taller than the window scrolls in itself. `check:layout` now opens the first few menus on every page on the phones and fails one partly off the screen (rule 15, proved on planted pages).
