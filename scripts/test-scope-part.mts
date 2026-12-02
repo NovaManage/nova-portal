@@ -270,8 +270,17 @@ await check('every reader of a part area cuts down to the scope (no part: true w
   }
   const all = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
     d.isDirectory() ? all(`${dir}/${d.name}`) : /\.tsx?$/.test(d.name) ? [`${dir}/${d.name}`] : []);
+  /* Old addresses that only send a person on to the page that now holds them (owner, Nov 26 2026: History
+     into Reports, the Worklist into Today). They read nothing, so there is nothing to cut down: they say
+     part: true only so a limited person reaches the page that does, which is on the list above. */
+  const redirects = ['app/history/page.tsx', 'app/worklist/page.tsx'];
+  for (const f of redirects) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.match(src, /\bredirect\(/, `${f} still only redirects`);
+    assert.doesNotMatch(src, /\.from\(|\.rpc\(|myScope\(|fetch\(/, `${f} reads data now: cut it down and list it with the readers`);
+  }
   const users = [...all('app'), ...all('lib')].filter((f) => /part:\s*true/.test(fs.readFileSync(f, 'utf8')));
-  assert.deepEqual(users.sort(), files.sort(), 'a new reader that shows a limited person their part is added here, with its tests');
+  assert.deepEqual(users.sort(), [...files, ...redirects].sort(), 'a new reader that shows a limited person their part is added here, with its tests');
   for (const k of PART_AREAS) assert.equal(LIMITED_CAP[k], 'part');
 });
 
