@@ -90,3 +90,48 @@ export function leaseFilesFor<F extends { name: string; note: string; date: stri
   return [...(lease ? [lease] : []), ...renewals].slice(0, 5);
 }
 
+
+/** One logged write to Rent Manager (`collections_rm_writes`), as the undo reads it. */
+export type LoggedWrite = { step: string; ok: boolean; path?: string | null; response?: any };
+
+/** What an undo puts back in Rent Manager, read from the writes the step itself made. */
+export type RmUndoPlan = {
+  /** The eviction the step closed, with the close date it set: reopened only if it is still that close. */
+  reopen: { evictionId: number; closedOn: string | null } | null;
+  /** The step switched late fees back on: they go off again. */
+  lateOff: boolean;
+  /** Recurring charges the step changed from U&O to rent: changed back to U&O. */
+  recurringToUo: number[];
+  /** Done by the step that the portal does not put back on its own: a person does it, and is told. */
+  byHand: string[];
+};
+
+const rows = (r: any): any[] => (Array.isArray(r) ? r : r ? [r] : []);
+
+/**
+ * Undo reverses in Rent Manager what the step did there (owner, Dec 2 2026: a case closed as
+ * Evicted by mistake was undone in the portal, and the tenant stayed evicted in Rent Manager,
+ * with late fees back on, until someone noticed). Only the writes that step logged count, so
+ * the undo never touches anything the step did not change. A deleted close-out charge is not
+ * posted again by the portal: what it was owed is a person's call. Pure (scripts/test-collections.mts).
+ */
+export function rmUndoPlan(writes: LoggedWrite[]): RmUndoPlan {
+  const done = writes.filter((w) => w.ok);
+  const closed = done.filter((w) => w.step === 'close_eviction').flatMap((w) => rows(w.response)).at(-1);
+  const evictionId = Number(closed?.EvictionID);
+  const recurringToUo = [...new Set(done.filter((w) => w.step === 'recurring_back').flatMap((w) => rows(w.response))
+    .map((r) => Number(r?.RecurringChargeID)).filter((id) => id > 0))];
+  const byHand: string[] = [];
+  if (done.some((w) => w.step === 'close_out_removed')) {
+    byHand.push('post the stipulation’s close-out invoice again if it is still owed (the close took it off the ledger)');
+  }
+  return {
+    reopen: evictionId > 0 ? { evictionId, closedOn: closed?.CloseDate ? String(closed.CloseDate).slice(0, 10) : null } : null,
+    lateOff: done.some((w) => w.step === 'late_on'),
+    recurringToUo,
+    byHand,
+  };
+}
+
+/** Whether an undo has anything to do in Rent Manager. */
+export const rmUndoNeeded = (p: RmUndoPlan) => Boolean(p.reopen || p.lateOff || p.recurringToUo.length);
