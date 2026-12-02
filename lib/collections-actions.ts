@@ -17,7 +17,7 @@ import { setCallsClient } from '@/lib/collections-calls';
 import { tableReader } from '@/lib/permissions/pay-reader';
 import { pullLocation } from '@/lib/collections-rm';
 import { CaseWriter, type StepResult } from '@/lib/collections-rm-write';
-import { escalation } from '@/lib/collections-stages';
+import { escalation, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { scanAll, fixRows, tenantLedger, type FixOutcome } from '@/lib/collections-alloc';
 import { readCourtDoc, readSignedNtq, readStipulation, type StipReading } from '@/lib/collections-ai';
 import { proposeBatch, cutPages, type BatchProposal } from '@/lib/collections-batch';
@@ -290,9 +290,11 @@ type CaseAct =
   | { a: 'attorney_filed'; on: string };
 
 /**
- * Every step can be taken back. The portal puts its own record back; where the
- * step also changed Rent Manager, the undo says exactly what to reverse there
- * (the portal does not delete in Rent Manager on its own).
+ * Every step can be taken back. The portal puts its own record back. Where the step closed the
+ * eviction, switched late fees on or changed the recurring charge, the undo puts that back in
+ * Rent Manager itself, from the step's logged writes (`rmUndoPlan`, owner Dec 2 2026); anything
+ * else the step changed there is said here, for a person to reverse (the portal does not
+ * delete in Rent Manager on its own).
  */
 const NOT_UNDOABLE = new Set(['note', 'undo', 'reissue']);
 function rmUndoFor(a: string, c: any, outcome?: string): string | null {
@@ -301,9 +303,11 @@ function rmUndoFor(a: string, c: any, outcome?: string): string | null {
     case 'rm_restore': return 'On the tenant in Rent Manager: change the recurring rent back to U&O, switch late fees off again, and delete the note “Case finished… put back from the Nova portal”.';
     case 'rm_sync': case 'court': case 'docket': case 'sent_attorney': case 'intake_sent': case 'attorney_filed':
       return 'If the portal moved the eviction in Rent Manager (stage, dates or case number), set the eviction back to what it was before.';
-    case 'close': return `In Rent Manager: reopen the eviction (the portal closed it${outcome ? ` as “${OUTCOMES[outcome] ?? outcome}”` : ''})`
-      + (c.sent_attorney_on ? ', and if the ledger was put back (rent and late fees), change it back to U&O with late fees off.' : '.');
-    case 'reinstatement_sent': return 'In Rent Manager: reopen the eviction (the portal closed it as Withdrawal when the reinstatement letter went out).';
+    // Too low for the attorney: Rent Manager is closed later by the morning job, if at all by the undo.
+    case 'close': if (outcome === 'low_balance') return 'The portal reopens the eviction if the morning job has closed it in Rent Manager by then.';
+      return `The portal reopens the eviction it closed${outcome ? ` as “${OUTCOMES[outcome] ?? outcome}”` : ''}`
+      + (c.sent_attorney_on ? ', and puts the ledger back to U&O with late fees off where the close changed them.' : '.');
+    case 'reinstatement_sent': return 'The portal reopens the eviction it closed as Withdrawal when the reinstatement letter went out.';
     default: return null;
   }
 }
@@ -388,12 +392,39 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
           .eq('case_id', caseId).not('undo', 'is', null).is('undone_at', null).order('at', { ascending: false }).limit(1);
         const last = evs?.[0];
         if (!last || last.id !== act.event) return { ok: false, error: 'Only the latest step can be undone.' };
+        /* What the step changed in Rent Manager is read from its own logged writes: those from the
+           step's event up to the case's next event (owner, Dec 2 2026: undo puts Rent Manager back too). */
+        const { data: nextEv } = await sb.from('collections_events_seen').select('at').eq('case_id', caseId)
+          .gt('at', last.at).order('at').limit(1);
+        let wq = sb.from('collections_rm_writes').select('step, ok, path, response').eq('case_id', caseId).gte('at', last.at);
+        if (nextEv?.[0]?.at) wq = wq.lt('at', nextEv[0].at);
+        const { data: writes } = await wq.order('at');
+        const plan = rmUndoPlan(writes ?? []);
+        const inRm = rmUndoNeeded(plan);
+        // Putting Rent Manager back is a write there: the same permission the step itself needed.
+        const undoRefused = inRm ? (await refusal(sb, 'collections.write_rm', 'allow')) ?? (await refusal(sb, 'collections.cases.balances', 'view')) : null;
+        if (undoRefused) return { ok: false, error: `This step changed Rent Manager, and undoing it puts Rent Manager back too. ${undoRefused}` };
         const { error: e } = await sb.from('collections_cases').update({ ...last.undo, updated_at: new Date().toISOString() }).eq('id', caseId);
         if (e) throw new Error(e.message);
         await sb.from('collections_events').update({ undone_at: new Date().toISOString() }).eq('id', last.id);
+        const rs: StepResult[] = [];
+        if (inRm) {
+          const after = { ...c, ...last.undo };
+          await withWriter(sb, after, id, note ?? 'Undo', async (w) => {
+            const u = await w.undoStep(plan, last.text, who);
+            rs.push(...u.rs);
+            // A reopened eviction goes back to the stage the case is at, as every court step keeps it.
+            const esc = u.reopened ? escalation(after) : null;
+            if (esc?.stage) rs.push(await w.setStage(esc.stage, esc.date!, esc.fields).catch((x: any) => ({ step: 'stage', ok: false, text: `Stage not set: ${plainRmError(String(x?.message ?? x))}` })));
+          }).catch((x) => rs.push({ step: 'rm', ok: false, text: plainRmError(String(x?.message ?? x)) }));
+        }
+        const left = [...rs.filter((r) => !r.ok).map((r) => r.text), ...plan.byHand];
+        // Steps the portal does not reverse there (a court date it moved, a note) keep their instruction.
+        if (!inRm && last.undo_rm && !last.undo_rm.startsWith('The portal ')) left.push(last.undo_rm);
+        const did = rs.filter((r) => r.ok && !r.skipped).map((r) => r.text);
         await event(sb, { case_id: caseId, by: id, kind: 'undo',
-          text: `Undone: ${last.text}${note ? ` — ${note}` : ''}${last.undo_rm ? ` · Still to do in Rent Manager: ${last.undo_rm}` : ''}` });
-        return done(last.undo_rm ? `Undone in the portal. Now in Rent Manager: ${last.undo_rm}` : 'Undone.');
+          text: `Undone: ${last.text}${note ? ` — ${note}` : ''}${did.length ? ` · In Rent Manager: ${did.join('; ')}` : ''}${left.length ? ` · Still to do in Rent Manager: ${left.join('; ')}` : ''}` });
+        return done(`Undone${did.length ? `, in the portal and in Rent Manager (${did.join('; ')})` : ''}.${left.length ? ` Still to do in Rent Manager: ${left.join('; ')}.` : ''}`);
       }
       case 'edit_letter': {
         if (!c.issued_on) return { ok: false, error: 'Issue the NTQ first.' };

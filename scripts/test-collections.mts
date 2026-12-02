@@ -19,7 +19,7 @@ import {
 import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
 import { courtStep, applyCourtStep, fileMotion } from '@/lib/collections-court';
-import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles } from '@/lib/collections-stages';
+import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { partsOf, joinParts, PART_PAGES, servedFileOn, caseMatchesSearch } from '@/lib/collections-batch-parts';
 
 let n = 0;
@@ -1190,6 +1190,46 @@ t('an intake whose attorney already filed the summons goes on to Legal (owner, D
   // With the summons recorded, the court card is at the return date.
   const ct = { filed_on: '2026-11-19' };
   assert.equal(courtStep({ sent_attorney_on: '2026-11-19', court: ct }).key, 'return');
+});
+
+t('undo puts back in Rent Manager what the close did there, from its own logged writes', () => {
+  // A case with the attorney, closed as Evicted by mistake (Dec 2 2026): eviction closed,
+  // late fees switched back on, the recurring rent put back, two notes.
+  const plan = rmUndoPlan([
+    { step: 'close_eviction', ok: true, response: [{ EvictionID: 3101, IsClosed: true, CloseDate: '2026-11-24T00:00:00' }] },
+    { step: 'close_note', ok: true, response: [{ HistoryID: 1 }] },
+    { step: 'recurring_back', ok: true, response: [{ RecurringChargeID: 7702, ChargeTypeID: 2 }] },
+    { step: 'late_on', ok: true, response: [{ TenantID: 5501 }] },
+    { step: 'restore_note', ok: true, response: [{ HistoryID: 2 }] },
+  ]);
+  assert.deepEqual(plan.reopen, { evictionId: 3101, closedOn: '2026-11-24' });
+  assert.equal(plan.lateOff, true);
+  assert.deepEqual(plan.recurringToUo, [7702]);
+  assert.deepEqual(plan.byHand, []);
+  assert.equal(rmUndoNeeded(plan), true);
+});
+
+t('undo leaves alone what the step did not change, or what failed', () => {
+  // Late fees were already on and the recurring charge already rent: nothing written for them.
+  const p = rmUndoPlan([{ step: 'close_eviction', ok: true, response: { EvictionID: 9, CloseDate: '2026-12-01T00:00:00' } }]);
+  assert.equal(p.lateOff, false);
+  assert.deepEqual(p.recurringToUo, []);
+  assert.deepEqual(p.reopen, { evictionId: 9, closedOn: '2026-12-01' });
+  // A close that Rent Manager refused closed nothing, so there is nothing to reopen.
+  const failed = rmUndoPlan([{ step: 'close_eviction', ok: false, response: null }, { step: 'late_on', ok: false }]);
+  assert.equal(rmUndoNeeded(failed), false);
+  // A court step only moves the eviction: the undo writes nothing there (the step says what to set back).
+  assert.equal(rmUndoNeeded(rmUndoPlan([{ step: 'stage', ok: true, response: [{ EvictionID: 9 }] }])), false);
+  assert.equal(rmUndoNeeded(rmUndoPlan([])), false);
+});
+
+t('a close-out invoice the close took off is left for a person to post again', () => {
+  const p = rmUndoPlan([
+    { step: 'close_eviction', ok: true, response: [{ EvictionID: 5, CloseDate: '2026-12-01T00:00:00' }] },
+    { step: 'close_out_removed', ok: true, path: 'Charges/88', response: null },
+  ]);
+  assert.equal(p.byHand.length, 1);
+  assert.match(p.byHand[0], /close-out invoice/);
 });
 
 console.log(`\n${n} collections checks passed`);

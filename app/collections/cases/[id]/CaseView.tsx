@@ -93,11 +93,11 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const fu = followUp(c.sent_attorney_on, c.court ?? {}, c.closed_on, c.hold_until);
   const rmLink = rmTenantLink(s.rm_tenant_url, c.location_id, c.tenant_id, c.tenant_display_id);
   const docket = courtCaseLink(c.docket_no);
-  /** Portal-only steps undo at once; a step that changed Rent Manager first says what to reverse there. */
+  /** Portal-only steps undo at once; a step that changed Rent Manager first says what happens there. */
   const undoLast = () => {
     if (!lastUndo) return;
     if (!lastUndo.undo_rm) { act({ a: 'undo', event: lastUndo.id }); return; }
-    ov('Undo this step', `The portal puts the case back as it was before “${lastUndo.text.slice(0, 120)}”. This step also changed Rent Manager; after undoing, do this there: ${lastUndo.undo_rm}`,
+    ov('Undo this step', `The portal puts the case back as it was before “${lastUndo.text.slice(0, 120)}”. This step also changed Rent Manager: ${lastUndo.undo_rm} After the undo, the portal says what it changed there and anything left for you to do by hand.`,
       { a: 'undo', event: lastUndo.id });
   };
   const missingId = st !== 'closed' && (c.auto?.ssn === false || c.auto?.dob === false);
