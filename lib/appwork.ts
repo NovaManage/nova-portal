@@ -1,0 +1,229 @@
+/**
+ * AppWork, read from the server only: its two tokens never reach a browser.
+ *
+ * Every call carries both headers, and the tokens are bound to Nova's production
+ * environment, so there is nothing else to choose. The order list needs a property, so a
+ * pull walks every property. Its `total` is not to be believed — summed over the
+ * properties it said 1,644 where 610 rows came back — so paging stops on a short page.
+ */
+
+export class AppworkError extends Error {
+  constructor(message: string, readonly status: number | null = null) { super(message); }
+}
+
+export const appworkConfigured = () =>
+  Boolean(process.env.APPWORK_API_TOKEN && process.env.APPWORK_CLIENT_TOKEN);
+
+/* Every call sits at the root of the host. Only the origin of the setting is used, so a value
+   copied with a path on it — the docs page, a trailing /api — still reaches the API; with one
+   the first pull answered 404 for /properties. */
+const base = () => {
+  const v = (process.env.APPWORK_BASE_URL || '').trim();
+  try { return new URL(v.includes('://') ? v : `https://${v}`).origin; } catch { return 'https://api.appworkco.com'; }
+};
+
+/* A token never holds a space. Copied off a screen that wraps it, it arrives with line breaks
+   inside, which a header cannot carry at all; so every space and break is taken out, and quotes
+   around it too. */
+const tidy = (v: string | undefined) => String(v ?? '').replace(/\s+/g, '').replace(/^["']+|["']+$/g, '');
+
+/* An error from fetch can quote the header it choked on, token and all. Nothing it says is
+   shown or kept until the tokens are cut out of it. */
+const scrub = (msg: string) => {
+  let out = msg;
+  for (const raw of [process.env.APPWORK_API_TOKEN, process.env.APPWORK_CLIENT_TOKEN]) {
+    for (const piece of String(raw ?? '').split(/\s+/).filter((x) => x.length >= 6)) out = out.split(piece).join('…');
+  }
+  return /header/i.test(out) ? 'a token could not be sent as a header; copy it again from AppWork, all on one line' : out;
+};
+
+/* The two tokens look alike and are easily pasted into each other's boxes. When the pair is
+   refused it is tried once the other way round; if that is what works, it is used from then
+   on and said, so the settings can be put right. */
+let swapped = false;
+export const tokensSwapped = () => swapped;
+const tokens = () => {
+  const api = tidy(process.env.APPWORK_API_TOKEN), client = tidy(process.env.APPWORK_CLIENT_TOKEN);
+  return swapped ? { api: client, client: api } : { api, client };
+};
+
+/** The reason in a refusal: `{"error": "…"}` or `{"message": "…"}`, or the text itself if short. */
+export const reasonIn = (body: string) => {
+  let v: any = null;
+  try { v = JSON.parse(body); } catch { /* not JSON */ }
+  const r = typeof v === 'string' ? v : v?.error ?? v?.message ?? v?.errors?.[0]?.message ?? v?.errors?.[0] ?? null;
+  const text = String(r ?? (v == null ? body : '')).replace(/\s+/g, ' ').trim();
+  return text && text.length <= 200 ? scrub(text) : '';
+};
+
+async function get(path: string, query: Record<string, string | number> = {}, retried = false): Promise<any> {
+  if (!appworkConfigured()) {
+    throw new AppworkError('AppWork is not connected yet: its two tokens are not set on the server.');
+  }
+  const qs = new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString();
+  const url = `${base()}${path}${qs ? `?${qs}` : ''}`;
+  let last: unknown = null;
+  /* A gateway hiccup is tried again twice; anything AppWork itself says no to is not. */
+  let slowed = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'x-api-token': tokens().api, 'x-client-token': tokens().client, accept: 'application/json' },
+        cache: 'no-store', signal: AbortSignal.timeout(25_000),
+      });
+      /* Too many requests: wait as long as AppWork asks (or a growing pause) and ask again; this
+         does not use up an attempt, but four in a row is a refusal. */
+      if (res.status === 429 && slowed < 4) {
+        const after = Number(res.headers.get('retry-after'));
+        await new Promise((r) => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : 1500 * 2 ** slowed));
+        slowed++; attempt--; continue;
+      }
+      if (res.status >= 500) { last = new AppworkError(`AppWork answered ${res.status}`, res.status); continue; }
+      if (res.status === 401 || res.status === 403) {
+        if (!retried) {
+          swapped = !swapped;
+          try { return await get(path, query, true); } catch (e) { swapped = !swapped; if (!(e instanceof AppworkError && e.status === res.status)) throw e; }
+        }
+        /* AppWork's own words, as it said them for the tokens the way round they are set: they
+           name what it could not accept — "User not found", "Invalid Token/Cipher" — which says
+           more about which token is wrong than any guess here could. */
+        const said = reasonIn(await res.text().catch(() => ''));
+        /* What was sent, without sending the tokens anywhere: the host, and each token's length
+           once tidied, so a token cut short or the wrong host shows at a glance. */
+        const t = tokens(), sent = `sent to ${new URL(base()).host}: API token ${t.api.length} characters, client token ${t.client.length}`;
+        throw new AppworkError(`AppWork refused the tokens with ${said ? `“${said}”` : `no reason given (${res.status})`}, `
+          + `either way round (${sent}). Copy APPWORK_API_TOKEN and APPWORK_CLIENT_TOKEN again from AppWork into Vercel, then redeploy.`, res.status);
+      }
+      if (!res.ok) throw new AppworkError(`AppWork answered ${res.status} for ${path} at ${base()}`, res.status);
+      return await res.json();
+    } catch (e) {
+      if (e instanceof AppworkError && e.status !== null && e.status < 500) throw e;
+      last = e;
+    }
+    await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+  }
+  throw last instanceof AppworkError ? last
+    : new AppworkError(`AppWork did not answer: ${scrub(String((last as any)?.message ?? last))}`);
+}
+
+export type AwProperty = { id: number; name: string; code: string | null; time_zone: string | null };
+
+export async function awProperties(): Promise<AwProperty[]> {
+  const body = await get('/properties');
+  const rows = Array.isArray(body) ? body : Array.isArray(body?.entries) ? body.entries : [];
+  return rows.map((p: any) => ({ id: Number(p.id), name: String(p.name ?? ''), code: p.code ?? null,
+    time_zone: p.time_zone ?? null }));
+}
+
+/** AppWork's dates are MM-DD-YYYY. */
+const awDate = (iso: string) => `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.slice(0, 4)}`;
+
+const PAGE = 100;
+
+/**
+ * Every completed order at one property between two dates, page by page to a short page.
+ * Not used for the tubs: with the status filter AppWork left out a technician's finished orders at
+ * whole properties (11/2026), so the tubs read awOrders and pick the finished ones themselves.
+ */
+export async function awCompletedOrders(propertyId: number, fromIso: string, toIso: string): Promise<any[]> {
+  const out: any[] = [];
+  for (let page = 1; page < 200; page++) {
+    const body = await get('/orders/', { property_id: propertyId, page_number: page, page_size: PAGE,
+      status: 'completed', from_date: awDate(fromIso), to_date: awDate(toIso) });
+    const rows: any[] = Array.isArray(body?.entries) ? body.entries : Array.isArray(body) ? body : [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/**
+ * Every order at one property between two dates, whatever its status: compliance needs the
+ * open ones as well as the finished. No status is sent, so AppWork's own default (all) applies.
+ */
+export async function awOrders(propertyId: number, fromIso: string, toIso: string): Promise<any[]> {
+  const out: any[] = [];
+  for (let page = 1; page < 400; page++) {
+    const body = await get('/orders/', { property_id: propertyId, page_number: page, page_size: PAGE,
+      from_date: awDate(fromIso), to_date: awDate(toIso) });
+    const rows: any[] = Array.isArray(body?.entries) ? body.entries : Array.isArray(body) ? body : [];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/** Inspection templates (the client's own: "Move Out", "Annual"…), each with its id and name. */
+export async function awInspectionTemplates(): Promise<{ id: number; name: string; active: boolean }[]> {
+  const body = await get('/inspection_templates');
+  const rows = Array.isArray(body) ? body : Array.isArray(body?.entries) ? body.entries : [];
+  return rows.map((t: any) => ({ id: Number(t.id), name: String(t.name ?? ''), active: t.active !== false }));
+}
+
+/*
+ * Inspections. The docs require a status but do not list the values; the live API answered for
+ * "completed" and "open" (11/12/2026) and matched nothing for anything else, without refusing it.
+ * Without a date range it answered only recent ones, so a range is always sent. Each status is
+ * asked on its own; what each held is reported.
+ */
+export const INSPECTION_STATUSES = ['open', 'completed', 'cancelled'];
+export type InspectionProbe = { label: string; total: number | null; error?: string };
+
+/**
+ * Every inspection at these properties created in a date range, open and completed. The live API
+ * (11/12/2026) answered nothing when given a template filter, and only recent ones without a date
+ * range; so the range is always sent, no template filter, and the template is chosen afterwards.
+ */
+export async function awInspections(propertyIds: number[], fromIso: string, toIso: string)
+  : Promise<{ rows: any[]; probes: InspectionProbe[] }> {
+  const seen = new Map<number, any>();
+  const probes: InspectionProbe[] = [];
+  for (const status of ['open', 'completed']) {
+    let total: number | null = null;
+    for (let n = 0; n < 300; n++) {
+      const body = await get('/inspections', { property_ids: propertyIds.join(','), status, time_zone: 'America/New_York',
+        page_number: n, page_size: PAGE, start_date: fromIso, end_date: toIso });
+      const rows: any[] = Array.isArray(body?.entries) ? body.entries : [];
+      if (total == null) total = Number.isFinite(Number(body?.total)) ? Number(body.total) : rows.length;
+      for (const r of rows) seen.set(Number(r.id), r);
+      if (rows.length < PAGE) break;
+    }
+    probes.push({ label: `${status} ${total ?? 0}`, total });
+  }
+  return { rows: [...seen.values()], probes };
+}
+
+/** One order with its events, and each event's attachments with a fresh address. */
+export async function awOrder(id: number): Promise<any> {
+  return get(`/orders/${id}`);
+}
+
+/** Run `fn` over `xs`, `n` at a time: forty-five properties one by one is a minute of waiting. */
+export async function inBatches<T, R>(xs: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(xs.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, xs.length) }, async () => {
+    while (i < xs.length) { const k = i++; out[k] = await fn(xs[k]); }
+  }));
+  return out;
+}
+
+/**
+ * Whether anything on the make-ready board changed at or after a moment: AppWork's change feed
+ * (GET /make_readies?updated_since=…). The feed holds back the last few seconds and stamps a change
+ * when its write starts, so the caller asks from a minute before its last read. Removing a task is
+ * not reported; the board is read whole now and then for that.
+ */
+export async function awMakeReadiesChangedSince(iso: string): Promise<boolean> {
+  const body = await get('/make_readies', { updated_since: iso, page_size: 1, page_number: 0 });
+  const rows: any[] = Array.isArray(body?.entries) ? body.entries : [];
+  return rows.length > 0 || Number(body?.total ?? 0) > 0;
+}
+
+/** One make ready with its tasks (GET /make_readies/{id}), whichever list it is in on the board; null when AppWork has none by that id. */
+export async function awMakeReady(id: number): Promise<any | null> {
+  try { return await get(`/make_readies/${Number(id)}`); } catch (e: any) {
+    if (e instanceof AppworkError && e.status === 404) return null;
+    throw e;
+  }
+}

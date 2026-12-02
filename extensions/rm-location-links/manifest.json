@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Nova – Rent Manager Location Links",
+  "version": "1.0.0",
+  "description": "Opens portal links to Rent Manager in the right location: switches location first when a link carries novaLoc.",
+  "content_scripts": [
+    {
+      "matches": ["https://redev.rmx.rentmanager.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

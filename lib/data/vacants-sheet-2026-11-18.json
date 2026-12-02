@@ -1,0 +1,1235 @@
+[
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "554-A2",
+  "size": 1.0,
+  "status": "",
+  "items": "Full paint",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "554-A5",
+  "size": 1.0,
+  "status": "",
+  "items": "Touch up, clean floor",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "554-LL6",
+  "size": 1.0,
+  "status": "",
+  "items": "Touh up",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "X",
+  "address": "47-201",
+  "size": 2.0,
+  "status": "",
+  "items": "Toilet Vanity Complete kitchen",
+  "crew": "Jace"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "434-2R",
+  "size": 2.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "11-103",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "11-201",
+  "size": 1.0,
+  "status": "",
+  "items": "touch up, bathtub",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "4-2N",
+  "size": 2.0,
+  "status": "In process",
+  "items": "Kitchen floor, clean",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "4-2S",
+  "size": 2.0,
+  "status": "",
+  "items": "Paint, paint cabinetls, TRASHOUT",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "11-A8",
+  "size": 2.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": "Gil on contract"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "99-203",
+  "size": 1.0,
+  "status": "",
+  "items": "Patch paint, clean",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "99-204",
+  "size": 1.0,
+  "status": "",
+  "items": "Full turn",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "101-203",
+  "size": 3.0,
+  "status": "In process",
+  "items": "Front door",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "103-106",
+  "size": 0.0,
+  "status": "In process",
+  "items": "",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "103-207",
+  "size": 2.0,
+  "status": "",
+  "items": "Trashout",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "4",
+  "address": "183-A9",
+  "size": 2.0,
+  "status": "",
+  "items": "Patch paint, kitchen, flooring",
+  "crew": "Gil"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "2",
+  "address": "217-A8",
+  "size": 1.0,
+  "status": "Dirty",
+  "items": "Clean, paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "1",
+  "address": "217-A10",
+  "size": 2.0,
+  "status": "",
+  "items": "Drywall repair, paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "3",
+  "address": "217-C3",
+  "size": 1.0,
+  "status": "",
+  "items": "Rip out floors, paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "51-109",
+  "size": 1.0,
+  "status": "Easy Turn",
+  "items": "Patch , Paint, Misc",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "8-1N",
+  "size": 2.0,
+  "status": "Done",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "8-3S",
+  "size": 2.0,
+  "status": "Done",
+  "items": "Cleaning",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "103-304",
+  "size": 0.0,
+  "status": "Done",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "103-306",
+  "size": 0.0,
+  "status": "Done",
+  "items": "Clean",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "183-B12B",
+  "size": 2.0,
+  "status": "Done",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "103-307",
+  "size": 2.0,
+  "status": "In process",
+  "items": "",
+  "crew": "Leo"
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "217-B10",
+  "size": 2.0,
+  "status": "",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "Nova South",
+  "leased": "",
+  "address": "183-B3",
+  "size": 0.0,
+  "status": "",
+  "items": "Full turn, check electric, DONALD",
+  "crew": "On hold"
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "1-C01",
+  "size": 1.0,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "7-211",
+  "size": 1.0,
+  "status": "Paint",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "7-T10",
+  "size": 1.0,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "30-C5",
+  "size": 1.0,
+  "status": "Paint Repair kitchen cabinet tub",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "30-C9",
+  "size": 0.0,
+  "status": "paint, vanity, tub",
+  "items": "Touch up paint",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "44-B5",
+  "size": 1.0,
+  "status": "Broken Living Room WIndow Paint, flooring, stove, countertops",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "44-C6",
+  "size": 1.0,
+  "status": "Clean",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "48-B4",
+  "size": 1.0,
+  "status": "Paint, countertop, cabinets",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "50-B3",
+  "size": 1.0,
+  "status": "Good shape",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "50-C1",
+  "size": 1.0,
+  "status": "Paint, bathroom",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "34-S412",
+  "size": 1.0,
+  "status": "Easy Turn/ Paint",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "X",
+  "address": "50-N215",
+  "size": 2.0,
+  "status": "Replace carpet or install lvp",
+  "items": "QT, paint",
+  "crew": "Cobi/Jo"
+ },
+ {
+  "tab": "Carriage",
+  "leased": "",
+  "address": "50-N424",
+  "size": 3.0,
+  "status": "Roof Issues",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "Carriage",
+  "leased": "X",
+  "address": "34-B8",
+  "size": 1.0,
+  "status": "Clean, Tub",
+  "items": "",
+  "crew": "Cobi/Jo"
+ },
+ {
+  "tab": "Carriage",
+  "leased": "X",
+  "address": "44-B4",
+  "size": 1.0,
+  "status": "Paint and Clean",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-203",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-209",
+  "size": 2.0,
+  "status": "",
+  "items": "Int Doors Damaged, Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-401",
+  "size": 1.0,
+  "status": "",
+  "items": "Roof leak",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-404",
+  "size": 1.0,
+  "status": "",
+  "items": "Touch up paint, tub spray",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-405",
+  "size": 2.0,
+  "status": "",
+  "items": "Touch up, clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-407",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint, floors",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "100-409",
+  "size": 2.0,
+  "status": "Assigned",
+  "items": "Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-202",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "101-203",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "New Entry door, Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-204",
+  "size": 1.0,
+  "status": "",
+  "items": "Full turn",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-211",
+  "size": 1.0,
+  "status": "",
+  "items": "Full turn",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-306",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Small Trashout Paint Clean",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-310",
+  "size": 1.0,
+  "status": "",
+  "items": "Full turn",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-05",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-08",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, full bathroom. scrape floors",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "101-16",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "107-02",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint, Floors, Refinish",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "107-07",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, Floors, Refinish, bathroom",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "107-14",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, Floors, Refinish, bathroom",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "107-17",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, paint cabinets, Floors Refinish, bathroom",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "107-20",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint, Refinish tub, Refisnih floor",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "17-A4",
+  "size": 1.0,
+  "status": "Full turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "17-B5",
+  "size": 1.0,
+  "status": "",
+  "items": "Countertops",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "17-C5",
+  "size": 1.0,
+  "status": "",
+  "items": "New keys, broken window,",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-108",
+  "size": 1.0,
+  "status": "",
+  "items": "Pait, paint cabinets",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-207",
+  "size": 1.0,
+  "status": "Full turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-209",
+  "size": 0.0,
+  "status": "Assigned",
+  "items": "Bath Repair, Patch and Repair",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "166-211",
+  "size": 2.0,
+  "status": "Assigned",
+  "items": "Paint, Replace some flooring",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-304",
+  "size": 2.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-311",
+  "size": 2.0,
+  "status": "",
+  "items": "Trashout,",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-312",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, flooring, tub",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "166-BSMT",
+  "size": 2.0,
+  "status": "",
+  "items": "Paint, countertop, repair cabinets",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "176-302",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, floor refinishing, kitchen",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "186-A05",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "186-B05",
+  "size": 1.0,
+  "status": "Full turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "186-C05",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "212-A01",
+  "size": 1.0,
+  "status": "",
+  "items": "Done",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "212-B01",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, cabinets",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "212-C01",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint, Paint Cabinets",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "212-C06",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, full bathroom",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-104",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-204",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-302",
+  "size": 2.0,
+  "status": "",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-303",
+  "size": 2.0,
+  "status": "",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-305",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "221-A1",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "273-3",
+  "size": 3.0,
+  "status": "",
+  "items": "Done",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "2-3 North",
+  "size": 2.0,
+  "status": "",
+  "items": "Paint, vanity, Tub",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-203",
+  "size": 1.0,
+  "status": "",
+  "items": "Cleaning, vanity",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-204",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, vanity, Tub",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-205",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, paint, vanity, cabinets",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-206",
+  "size": 1.0,
+  "status": "Full turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-207",
+  "size": 1.0,
+  "status": "",
+  "items": "Paintet, countertop",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "30-B01",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, paint, tub",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "41-1",
+  "size": 3.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-208",
+  "size": 1.0,
+  "status": "",
+  "items": "Done",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-302",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-304",
+  "size": 1.0,
+  "status": "",
+  "items": "Small Trashout, paint, countertops",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-307",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-402",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Trash out, paint, stove",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-405",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "65-409",
+  "size": 1.0,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "73-A04",
+  "size": 0.0,
+  "status": "Assigned",
+  "items": "Paint, kitchen floor repair",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "73-B06",
+  "size": 0.0,
+  "status": "Assigned",
+  "items": "Paint, countertop paint",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "73-C06",
+  "size": 0.0,
+  "status": "",
+  "items": "Small Ceiling repair ,paint refisnih tub",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "85-B1",
+  "size": 1.0,
+  "status": "",
+  "items": "Done",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "87-B2",
+  "size": 0.0,
+  "status": "",
+  "items": "Paint, flooring",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "9-205",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, paint, countertop",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "9-301",
+  "size": 0.0,
+  "status": "",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "9-302",
+  "size": 1.0,
+  "status": "Assigned",
+  "items": "Paint,",
+  "crew": "Gil"
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "9-403",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, countertop",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "99-102",
+  "size": 1.0,
+  "status": "",
+  "items": "Tub, clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "99-208",
+  "size": 1.0,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "99-301",
+  "size": 1.0,
+  "status": "",
+  "items": "Cleaning",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "Waterbury",
+  "size": null,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "120-C03",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, Replace toilet,paint clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "170-1F",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "170-1J",
+  "size": 1.0,
+  "status": "",
+  "items": "Replace int doors, repair slider glass, Cabients missing doors, , new tub surround",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "Bridgeport",
+  "size": null,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "140-201",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint, Countertop, vanity",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "140-304",
+  "size": 1.0,
+  "status": "",
+  "items": "Clean, stove",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "140-S1",
+  "size": 2.0,
+  "status": "",
+  "items": "Ceiling Repair, Patch Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "45-3C",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout,  paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "45-4F",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "860-03",
+  "size": 1.0,
+  "status": "",
+  "items": "Clean",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "860-06",
+  "size": 1.0,
+  "status": "",
+  "items": "Repalce entry door, Refinish floor, paint , new cabinets",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "860-09",
+  "size": 1.0,
+  "status": "Full Turn",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "866-01",
+  "size": 0.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "868-06",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, patch paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "872-08",
+  "size": 1.0,
+  "status": "",
+  "items": "Trashout, patch paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "872-09",
+  "size": 1.0,
+  "status": "",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "",
+  "address": "New Briatin",
+  "size": null,
+  "status": "",
+  "items": "",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "9v-104",
+  "size": null,
+  "status": "In process",
+  "items": "Paint",
+  "crew": ""
+ },
+ {
+  "tab": "SBM",
+  "leased": "X",
+  "address": "13V-304",
+  "size": null,
+  "status": "In process",
+  "items": "Paint",
+  "crew": ""
+ }
+]

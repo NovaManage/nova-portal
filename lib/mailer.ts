@@ -1,0 +1,599 @@
+import nodemailer from 'nodemailer';
+import { dayWords } from '@/lib/dates';
+import { NOVA_LOGO_BASE64 } from './email-logo';
+import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from './signature';
+import { NOVA_MARK_BASE64 } from './signature-logo';
+
+/**
+ * Every email this app sends leaves through here.
+ *
+ * Supabase's built-in mailer only delivers to addresses on the Supabase
+ * organisation's team and is capped at a couple of messages an hour — fine for
+ * development, useless for staff. So the app never asks Supabase to send
+ * anything: it asks for the link and posts it itself, from Nova's own address.
+ */
+
+const HOST = process.env.SMTP_HOST;
+const PORT = Number(process.env.SMTP_PORT ?? 465);
+const USER = process.env.SMTP_USER;
+const PASS = process.env.SMTP_PASS;
+const FROM = process.env.SMTP_FROM ?? USER;
+const FROM_NAME = process.env.SMTP_FROM_NAME ?? 'Nova Management';
+
+export const mailerConfigured = Boolean(HOST && USER && PASS);
+
+let transport: nodemailer.Transporter | null = null;
+function getTransport() {
+  if (!mailerConfigured) return null;
+  if (!transport) {
+    transport = nodemailer.createTransport({
+      host: HOST,
+      port: PORT,
+      secure: PORT === 465,          // 465 is implicit TLS; 587 upgrades
+      auth: { user: USER, pass: PASS },
+    });
+  }
+  return transport;
+}
+
+/** Text from a person (a name), made safe to put in an email. */
+const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+
+/**
+ * The brand wrapper. Inline styles only — mail clients strip stylesheets. Each coloured cell carries
+ * its colour twice, as `bgcolor` and in its style: Gmail's compose window and Outlook drop a style's
+ * background, and the reversed logo was then white on white (owner, Nov 23 2026).
+ */
+function shell(heading: string, body: string, cta?: { label: string; href: string },
+               footnote?: string, module: 'portal' | 'insurance' | 'payroll' | 'collections' | 'compliance' = 'portal') {
+  return `
+<table width="100%" cellpadding="0" cellspacing="0" bgcolor="#fbf9f6"
+  style="background:#fbf9f6;padding:32px 0;font-family:'Source Sans 3',Segoe UI,Arial,sans-serif">
+  <tr><td align="center">
+    <table width="480" cellpadding="0" cellspacing="0" bgcolor="#ffffff"
+      style="background:#ffffff;border:1px solid #e9e4dc;border-radius:10px;overflow:hidden">
+      <tr><td bgcolor="#240c04" style="background:#240c04;background-color:#240c04;padding:22px 28px">
+        <img src="cid:novalogo" alt="Nova Management" width="176"
+          style="display:block;border:0;width:176px;height:auto" />
+      </td></tr>
+      <tr><td style="padding:28px">
+        <h1 style="margin:0 0 12px;font-size:20px;color:#240c04;font-weight:600">${heading}</h1>
+        <div style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#4a352b">${body}</div>
+        ${cta ? `<a href="${cta.href}"
+          style="display:inline-block;background:#8a6a22;color:#ffffff;text-decoration:none;
+          padding:11px 22px;border-radius:7px;font-weight:600;font-size:14px">${cta.label}</a>
+          <p style="margin:18px 0 0;font-size:11.5px;line-height:1.5;color:#7d6f66;
+            word-break:break-all">Or paste this into your browser:<br>${cta.href}</p>` : ''}
+        ${footnote ? `<p style="margin:20px 0 0;font-size:12px;line-height:1.6;color:#7d6f66">
+          ${footnote}</p>` : ''}
+      </td></tr>
+      <tr><td bgcolor="#fbf9f6" style="background:#fbf9f6;border-top:1px solid #f2efe9;padding:14px 28px;
+        font-size:11.5px;color:#7d6f66">
+        Nova Management &middot; ${module}
+      </td></tr>
+    </table>
+  </td></tr>
+</table>`;
+}
+
+export type MailFile = { filename: string; content: Buffer | Uint8Array; contentType?: string };
+
+export async function sendMail(to: string, subject: string, html: string, files: MailFile[] = [], cc?: string,
+  /** Where replies go, when not Nova's sending address (collections' attorney and marshal emails). */
+  replyTo?: string) {
+  const t = getTransport();
+  if (!t) throw new Error('Email is not configured yet — no SMTP details are set.');
+  await t.sendMail({
+    from: `"${FROM_NAME}" <${FROM}>`,
+    sender: USER,          // the authenticated mailbox, which Gmail requires
+    replyTo: replyTo || FROM,
+    to,
+    ...(cc ? { cc } : {}),
+    subject,
+    html,
+    attachments: [...files.map((f) => ({ filename: f.filename, content: Buffer.from(f.content), contentType: f.contentType ?? 'application/pdf' })), {
+      filename: 'nova.png',
+      content: Buffer.from(NOVA_LOGO_BASE64, 'base64'),
+      cid: 'novalogo',     // referenced by the <img> in the header
+      contentType: 'image/png',
+    }],
+  });
+}
+
+/** A labelled row in the branded table used by the renewal notice. */
+const row = (label: string, value: string | null | undefined) => value == null || value === ''
+  ? ''
+  : `<tr>
+      <th style="border-bottom:1px solid #f1ede6;padding:9px 12px;text-align:left;
+        font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#7d6f66;
+        font-weight:700;white-space:nowrap;vertical-align:top">${label}</th>
+      <td style="border-bottom:1px solid #f1ede6;padding:9px 12px;font-size:13.5px;
+        color:#241408">${value}</td>
+     </tr>`;
+
+/**
+ * A plain message to a broker.
+ *
+ * The message itself is deliberately unstyled: this is correspondence, not a
+ * notification, and a broker replying to a heavily formatted email ends up
+ * quoting a wall of table markup. The one piece of design is the signature,
+ * which is the firm's own and tells the broker who wrote to them. Reply-To
+ * still points at the office mailbox so answers land in one place whoever
+ * pressed send.
+ *
+ * The portal sends from its own mailbox, so what it sends never appeared in the
+ * office mailbox's Sent folder and the office lost track of what went to whom.
+ * A blind copy to the office mailbox puts every one of them there (owner, Nov 25 2026).
+ */
+export async function sendBrokerMail(
+  to: string, subject: string, body: string, replyTo: string, signer: Signer,
+  /** Copied blind, so the email shows up in the office mailbox too (owner, Nov 25 2026). */
+  bcc?: string[],
+) {
+  const t = getTransport();
+  if (!t) throw new Error('Email is not configured yet — no SMTP details are set.');
+  await t.sendMail({
+    from: `"${FROM_NAME}" <${FROM}>`,
+    sender: USER,
+    replyTo,
+    to,
+    ...(bcc?.length ? { bcc: bcc.join(', ') } : {}),
+    subject,
+    text: `${body}
+
+${signatureText(signer)}`,
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;
+      line-height:1.6;color:#241408;white-space:pre-wrap">${
+        body.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</div>
+      <div style="height:18px"></div>
+      ${signatureHtml(signer)}`,
+    attachments: [{
+      filename: 'nova.png',
+      content: Buffer.from(NOVA_MARK_BASE64, 'base64'),
+      cid: SIGNATURE_LOGO_CID,   // the <img> in the signature points here
+      contentType: 'image/png',
+    }],
+  });
+}
+
+export const emails = {
+  /** The weekly security check's result, to whoever holds the Overseer job (lib/security-check). */
+  securityCheck: (said: { ok: boolean; subject: string; heading: string; lines: string[] }, url: string) => ({
+    subject: said.subject,
+    html: shell(
+      escHtml(said.heading),
+      said.ok
+        ? `<p style="margin:0">${escHtml(said.lines[0] ?? '')}</p>`
+        : `<p style="margin:0 0 12px">The portal's weekly check of its own security rules found:</p>
+           <ul style="margin:0;padding-left:18px">${said.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>
+           <p style="margin:12px 0 0">Home shows this to everyone who manages permissions until a run passes.
+           scripts/sql/check-security.sql says what each rule means.</p>`,
+      said.ok ? undefined : { label: 'Open the portal', href: url },
+      'Sent every Monday morning by the portal itself, to whoever holds the Overseer job (Permissions › Jobs).',
+    ),
+  }),
+
+  invite: (name: string | null, url: string, invitedBy: string | null, payroll = false) => ({
+    subject: 'Your access to the Nova Management portal',
+    html: shell(
+      'You have been given access',
+      `<p style="margin:0 0 12px">${name ? `Hello ${name},` : 'Hello,'}</p>
+       <p style="margin:0">${invitedBy ? `${invitedBy} has` : 'You have been'} set you up with
+       access to ${payroll ? 'the payroll side of the Nova Management portal'
+         : 'the Nova Management portal, where Nova\u2019s insurance, payroll, collections and compliance work comes together'}.
+       What you can open there is set by whoever manages people.
+       Use the button below to choose a password and sign in.</p>`,
+      { label: 'Set up my account', href: url },
+      'This link works once and expires in fourteen days. If you were not expecting it, ignore it.',
+      payroll ? 'payroll' : 'portal'
+    ),
+  }),
+
+  /**
+   * The renewal notice.
+   *
+   * The old script listed the policy and said "please initiate the renewal
+   * process". This says what is due, by when, and what the next two deadlines
+   * are — the parts of the process that were previously carried in someone's
+   * head.
+   */
+  renewal: (p: {
+    policyNumber: string; policyType: string; carrier: string | null;
+    entity: string | null; properties: string[]; premium: string;
+    effective: string; expiration: string; daysOut: number;
+    brokerage: string | null; contact: string | null; contactEmail: string | null;
+    contactPhone: string | null;
+    incumbentDue: string; othersDue: string; hurdle: string; url: string;
+    kind: 'start' | 'incumbent_due' | 'others_due';
+    /** Set when the policy is still a draft: what its record is missing. */
+    draftMissing?: string[] | null;
+  }) => {
+    const heading = p.kind === 'start' ? 'Time to shop this renewal'
+      : p.kind === 'incumbent_due' ? 'The incumbent quote is due'
+      : 'Other brokers must answer';
+
+    const lead = p.kind === 'start'
+      ? `<strong>${p.policyNumber}</strong> expires in ${p.daysOut} days. Ask
+         ${p.contact ?? 'the broker'} to shop it now.`
+      : p.kind === 'incumbent_due'
+      ? `The incumbent's best quote on <strong>${p.policyNumber}</strong> is due today.
+         Once it is in, ask for the market list and loss runs and put it to two other
+         brokers.`
+      : `<strong>${p.policyNumber}</strong> expires in ${p.daysOut} days. The other brokers
+         owe an answer today, then the incumbent gets the chance to match the best price.`;
+
+    /* An unfinished policy expires on the same day a finished one does. The
+       reminder says so rather than presenting half a record as the whole. */
+    const draftNote = p.draftMissing ? `
+      <div style="margin:0 0 16px;padding:12px 14px;background:#fdf6e7;
+        border:1px solid #e8d9ae;border-radius:8px;font-size:13px;line-height:1.55;
+        color:#5a4412">
+        <strong>This policy isn&rsquo;t finished in the portal.</strong>
+        ${p.draftMissing.length
+          ? `Still missing: ${p.draftMissing.join(', ')}. `
+          : ''}The figures below are what was imported — check them against the
+        policy itself before quoting from them.
+      </div>` : '';
+
+    return {
+      subject: `${heading} — ${p.policyNumber} (${p.policyType})`,
+      html: shell(heading,
+        `${draftNote}<p style="margin:0 0 16px">${lead}</p>
+         <table style="border-collapse:collapse;width:100%;border:1px solid #e8e3da;
+           border-radius:8px;overflow:hidden">
+           ${row('Policy', p.policyNumber)}
+           ${row('Type', p.policyType)}
+           ${row('Carrier', p.carrier)}
+           ${row('Entity', p.entity)}
+           ${row('Property', p.properties.join(', '))}
+           ${row('Premium', p.premium)}
+           ${row('Term', `${p.effective} &ndash; ${p.expiration}`)}
+           ${row('Brokerage', p.brokerage)}
+           ${row('Contact', [p.contact, p.contactEmail, p.contactPhone]
+                  .filter(Boolean).join(' &middot; '))}
+         </table>
+
+         <div style="margin:18px 0 0;padding:14px 16px;background:#faf8f4;
+           border:1px solid #e8e3da;border-radius:8px">
+           <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+             color:#7d6f66;font-weight:700;margin-bottom:8px">What happens next</div>
+           <table style="border-collapse:collapse;width:100%;font-size:13px;color:#4a352b">
+             <tr><td style="padding:3px 0">Incumbent's best quote due</td>
+                 <td style="padding:3px 0;text-align:right;font-weight:600">
+                   ${p.incumbentDue}</td></tr>
+             <tr><td style="padding:3px 0">Other brokers answer by</td>
+                 <td style="padding:3px 0;text-align:right;font-weight:600">
+                   ${p.othersDue}</td></tr>
+             <tr><td style="padding:3px 0">Policy expires</td>
+                 <td style="padding:3px 0;text-align:right;font-weight:600">
+                   ${p.expiration}</td></tr>
+           </table>
+           <p style="margin:10px 0 0;font-size:12px;color:#7d6f66">
+             A challenger has to come in ${p.hurdle} cheaper before we would move from the
+             incumbent, on equivalent or broader cover with Nova Realty Management named as
+             additional insured.
+           </p>
+         </div>`,
+        { label: 'Open the renewal', href: p.url },
+        'Sent by the Nova portal (Insurance). Recipients and timing are set on the '
+        + 'Renewals page.'),
+    };
+  },
+
+  /**
+   * The notices still outstanding, grouped by how close the date is.
+   *
+   * One email a day at most, whatever is pressing in it. The ladder is in
+   * business days, so "3 days left" means three days the office is open.
+   */
+  noticeDigest: (p: {
+    items: {
+      noticeId: string; policyId: string; policyNumber: string;
+      policyType: string | null; kindLabel: string; property: string | null;
+      deadline: string | null; effective: string | null;
+      businessDays: number | null; heading: string; summary: string | null;
+      source: string | null;
+    }[];
+    url: string;
+  }) => {
+    const fmtDay = (d: string | null) => d
+      ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US',
+          { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+      : '—';
+
+    const late = p.items.filter((i) => (i.businessDays ?? 0) < 0);
+    const now = p.items.filter((i) => i.businessDays === 0);
+    const soon = p.items.filter((i) => (i.businessDays ?? 0) > 0);
+
+    const heading = late.length
+      ? `${late.length} notice${late.length === 1 ? '' : 's'} overdue`
+      : now.length
+        ? `${now.length} notice${now.length === 1 ? '' : 's'} due today`
+        : `${p.items.length} notice${p.items.length === 1 ? '' : 's'} to answer`;
+
+    const card = (i: typeof p.items[number], tone: 'stop' | 'warn' | 'mute') => {
+      const colour = tone === 'stop' ? '#a1330c' : tone === 'warn' ? '#8a5a00' : '#7d6f66';
+      const wash = tone === 'stop' ? '#fbe6de' : tone === 'warn' ? '#fbeed6' : '#faf8f4';
+      return `
+      <table width="100%" cellpadding="0" cellspacing="0"
+        style="border:1px solid #e8e3da;border-left:3px solid ${colour};
+        border-radius:7px;margin:0 0 10px;background:${wash}">
+        <tr><td style="padding:11px 13px">
+          <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+            font-weight:700;color:${colour}">${i.heading}</div>
+          <div style="font-size:14px;color:#241408;margin-top:3px">
+            <strong>${i.policyNumber}</strong>${i.policyType ? ` · ${i.policyType}` : ''}
+            — ${i.kindLabel.toLowerCase()}
+          </div>
+          ${i.property ? `<div style="font-size:12.5px;color:#4a352b">${i.property}</div>` : ''}
+          <div style="font-size:12px;color:#7d6f66;margin-top:4px">
+            answer by ${fmtDay(i.deadline)}${
+              i.effective && i.effective !== i.deadline
+                ? ` — worked to ${fmtDay(i.effective)}, the last working day before it`
+                : ''}${i.source ? ` · from ${i.source}` : ''}
+          </div>
+          ${i.summary ? `<div style="font-size:12.5px;color:#4a352b;margin-top:6px">${
+            i.summary}</div>` : ''}
+        </td></tr>
+      </table>`;
+    };
+
+    const section = (title: string, rows: string) => rows
+      ? `<div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+          color:#7d6f66;font-weight:700;margin:16px 0 8px">${title}</div>${rows}`
+      : '';
+
+    return {
+      subject: `${heading} — Nova insurance`,
+      html: shell(heading,
+        `<p style="margin:0 0 4px">
+           These are the letters with a date on them that nobody has closed out.
+           The countdown is in business days.
+         </p>
+         ${section('Overdue', late.map((i) => card(i, 'stop')).join(''))}
+         ${section('Today', now.map((i) => card(i, 'stop')).join(''))}
+         ${section('Coming up', soon.map((i) =>
+             card(i, (i.businessDays ?? 99) <= 3 ? 'stop' : 'warn')).join(''))}`,
+        { label: 'Open the portal', href: p.url },
+        'Closing a notice in the portal stops these. Sent by the Nova insurance '
+        + 'tracker on the same schedule as the renewal reminders.'),
+    };
+  },
+
+  /**
+   * The time-card exceptions for one payroll, to the person who fixes them in
+   * Fingercheck. One line each: who, which day, what is wrong, what to fix.
+   */
+  exceptionsReview: (p: {
+    period: string; url: string; test: boolean; to: string;
+    groups: { title: string; fix: string; flags: { who: string; date: string | null; detail: string; still: boolean;
+      /** Why the office reopened it, when it did: written to the reviewer. */
+      office?: string | null }[] }[];
+    /** Employees whose gas, position, department and properties she confirms. */
+    rowsToConfirm?: number;
+  }) => {
+    const usDay = (d: string | null) => dayWords(d, { weekday: true });
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const total = p.groups.reduce((t, g) => t + g.flags.length, 0);
+    const heading = `${total} time-card exception${total === 1 ? '' : 's'} to review`;
+    const groups = p.groups.map((g) => `
+      <div style="margin:18px 0 6px;font-size:13px;font-weight:700;color:#240c04">${esc(g.title)}
+        <span style="font-weight:400;color:#7d6f66">· ${g.flags.length}</span></div>
+      <div style="margin:0 0 6px;font-size:12px;color:#7d6f66">Fix in Fingercheck: ${esc(g.fix)}</div>
+      <table style="border-collapse:collapse;width:100%;font-size:12.5px;color:#241408">
+        ${g.flags.map((f) => `<tr>
+          <td style="border-bottom:1px solid #f1ede6;padding:5px 6px;white-space:nowrap;vertical-align:top">${esc(f.who)}</td>
+          <td style="border-bottom:1px solid #f1ede6;padding:5px 6px;white-space:nowrap;vertical-align:top">${esc(usDay(f.date))}</td>
+          <td style="border-bottom:1px solid #f1ede6;padding:5px 6px">${esc(f.detail)}${f.still
+            ? ' <strong style="color:#a1330c">— marked fixed but still present</strong>' : ''}${f.office
+            ? `<div style="margin-top:3px;color:#5a4412"><strong>Reopened by the office:</strong> “${esc(f.office)}”</div>` : ''}</td>
+        </tr>`).join('')}
+      </table>`).join('');
+    return {
+      subject: `${p.test ? '[TEST] ' : ''}Payroll ${p.period}: ${heading}`,
+      html: shell(heading,
+        `${p.test ? `<div style="margin:0 0 14px;padding:10px 12px;background:#fdf6e7;border:1px solid #e8d9ae;
+           border-radius:8px;font-size:12.5px;color:#5a4412">A test: this is what the reviewer would get. It went
+           only to ${esc(p.to)}.</div>` : ''}
+         <p style="margin:0 0 4px">Payroll for <strong>${esc(p.period)}</strong>. Please fix these in Fingercheck,
+         then mark each one on the review page — <em>Fixed</em>, or <em>Not an error</em> with a note saying why.
+         Nothing to press at the end: the list empties as you work.</p>
+         ${p.rowsToConfirm ? `<p style="margin:10px 0 0">Also on the review page: confirm gas, position, department and
+         properties for <strong>${p.rowsToConfirm} employee${p.rowsToConfirm === 1 ? '' : 's'}</strong> paid this period —
+         <em>Correct</em>, or <em>Needs change</em> with a note.</p>` : ''}
+         ${groups}`,
+        { label: 'Open the review page', href: p.url },
+        'Anything already reviewed is left out. Sent by the Nova portal when an administrator asked.', 'payroll'),
+    };
+  },
+
+  /**
+   * The payroll put in front of the approver for approval: the figures in the email, and a link
+   * to the whole run — what each location is billed, what is worth a second look, and
+   * one button to approve it.
+   */
+  payrollApproval: (p: { name: string | null; period: string; url: string; checkDate: string | null;
+    /** The run in the portal, for an approver who also has a Nova login. */
+    runUrl?: string | null;
+    source: 'estimate' | 'register' | 'checks';
+    rows: { label: string; indent?: boolean; amount: number | null }[] }) => {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const money = (n: number | null) => n == null ? '—'
+      : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const table = `<table style="border-collapse:collapse;width:100%;font-size:13px;color:#241408;margin:14px 0 0">
+      ${p.rows.map((r) => `<tr>
+        <td style="border-bottom:1px solid #f1ede6;padding:6px 6px;${r.indent ? 'padding-left:22px;color:#6b584c' : 'font-weight:600'}">${esc(r.label)}</td>
+        <td style="border-bottom:1px solid #f1ede6;padding:6px 6px;text-align:right;white-space:nowrap;${r.indent ? 'color:#6b584c' : 'font-weight:600'}">${money(r.amount)}</td>
+      </tr>`).join('')}
+    </table>`;
+    const how = p.source === 'checks' ? 'These are final: read from the checks Fingercheck processed.'
+      : p.source === 'register' ? 'These are exact, from Fingercheck’s Preview register — the payroll has not been processed yet.'
+      : 'These are estimated from the time cards: Fingercheck has not priced the payroll yet.';
+    return {
+      subject: `Payroll ${p.period} is ready for your approval`,
+      html: shell('Payroll for your approval',
+        `<p style="margin:0 0 4px">${p.name ? `Hi ${esc(p.name)},` : 'Hi,'}</p>
+         <p style="margin:0">Payroll for <strong>${esc(p.period)}</strong>`
+         + `${p.checkDate ? `, check date ${esc(p.checkDate)}` : ''}. ${how}</p>
+         ${table}
+         <p style="margin:16px 0 0">The link below opens the whole run: every location’s back-charge, the
+         property-by-property detail, anything worth a second look, and how the time cards were checked.
+         Approve it there, or send a question back instead.</p>`
+         + (p.runUrl ? `<p style="margin:12px 0 0">With your Nova login you can also open
+         <a href="${p.runUrl}" style="color:#8a6a22">the run in the portal</a>: every figure behind it, and the time-card review.</p>` : ''),
+        { label: 'Open the payroll and approve it', href: p.url },
+        'The link is yours alone and works until this payroll is approved. If the figures change before you '
+          + 'answer, it stops and the office sends a fresh one.', 'payroll'),
+    };
+  },
+
+  /** The commission run, summed up for the approver: nothing to approve (lib/payroll-commission-summary). */
+  commissionSummary: (p: { name: string | null; period: string; checkDate: string | null;
+    rows: { label: string; indent?: boolean; cents: number | null }[];
+    portfolios: { label: string; lines: number; paidCents: number; chargedCents: number; madeCents: number }[];
+    mix: { label: string; count: number; billedCents: number }[];
+    agents: { name: string; cents: number }[]; byCheck: { name: string; cents: number }[]; notes: string[] }) => {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const money = (c: number | null) => c == null ? '—'
+      : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const cell = 'border-bottom:1px solid #f1ede6;padding:6px 6px';
+    const table = (rows: string) => `<table style="border-collapse:collapse;width:100%;font-size:13px;color:#241408;margin:14px 0 0">${rows}</table>`;
+    const head = (a: string, b: string, c?: string) => `<tr><td style="${cell};color:#6b584c;font-size:12px">${a}</td>`
+      + `${c != null ? `<td style="${cell};color:#6b584c;font-size:12px;text-align:right">${c}</td>` : ''}`
+      + `<td style="${cell};color:#6b584c;font-size:12px;text-align:right">${b}</td></tr>`;
+    const figures = table(p.rows.map((r) => `<tr>
+        <td style="${cell};${r.indent ? 'padding-left:22px;color:#6b584c' : 'font-weight:600'}">${esc(r.label)}</td>
+        <td style="${cell};text-align:right;white-space:nowrap;${r.indent ? 'color:#6b584c' : 'font-weight:600'}">${money(r.cents)}</td>
+      </tr>`).join(''));
+    const num = `${cell};text-align:right;white-space:nowrap`;
+    const portfolios = p.portfolios.length ? table(`<tr><td style="${cell};color:#6b584c;font-size:12px">Portfolio</td>`
+      + ['Lines', 'Paid', 'Charged', 'Nova made'].map((h) => `<td style="${cell};color:#6b584c;font-size:12px;text-align:right">${h}</td>`).join('') + '</tr>'
+      + p.portfolios.map((x) => `<tr><td style="${cell}">${esc(x.label)}</td><td style="${num}">${x.lines}</td>`
+        + `<td style="${num}">${money(x.paidCents)}</td><td style="${num}">${money(x.chargedCents)}</td>`
+        + `<td style="${num};font-weight:600">${money(x.madeCents)}</td></tr>`).join('')) : '';
+    const mix = table(head('Leases', 'Billed', 'Lines') + p.mix.map((m) => `<tr><td style="${cell}">${esc(m.label)}</td>`
+      + `<td style="${cell};text-align:right">${m.count}</td><td style="${cell};text-align:right;white-space:nowrap">${money(m.billedCents)}</td></tr>`).join(''));
+    const people = (list: { name: string; cents: number }[], title: string) => list.length ? table(head(title, 'Paid')
+      + list.map((a) => `<tr><td style="${cell}">${esc(a.name)}</td><td style="${cell};text-align:right;white-space:nowrap">${money(a.cents)}</td></tr>`).join('')) : '';
+    return {
+      subject: `Commission ${p.period}: summary`,
+      html: shell('Commission summary',
+        `<p style="margin:0 0 4px">${p.name ? `Hi ${esc(p.name)},` : 'Hi,'}</p>
+         <p style="margin:0">Commission for <strong>${esc(p.period)}</strong>${p.checkDate ? `, check date ${esc(p.checkDate)}` : ''}.
+         There is nothing to approve: this is what it came to.</p>
+         ${figures}${portfolios}${mix}${people(p.agents, 'Agents')}${people(p.byCheck, 'Paid by check, not on payroll')}
+         ${p.notes.length ? `<p style="margin:16px 0 0;color:#6b584c">${p.notes.map(esc).join('<br>')}</p>` : ''}`,
+        undefined,
+        'Sent by the Nova portal from the commission run. Every line, and how each was checked against Rent Manager, is kept with the run.',
+        'payroll'),
+    };
+  },
+
+  /** The approver has answered: what he said, for the office. */
+  payrollApprovalAnswered: (p: { who: string; period: string; approved: boolean; note: string | null; url: string }) => {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const heading = p.approved ? `${esc(p.who)} approved payroll ${esc(p.period)}`
+      : `${esc(p.who)} has a question on payroll ${esc(p.period)}`;
+    return {
+      subject: p.approved ? `Payroll ${p.period}: approved by ${p.who}`
+        : `Payroll ${p.period}: ${p.who} sent a question back`,
+      html: shell(heading,
+        `<p style="margin:0">${p.approved
+          ? 'The run is recorded as approved and Step 8 is open: Complete Payroll in Fingercheck.'
+          : 'Nothing is recorded as approved. The run waits where it was.'}</p>
+         ${p.note ? `<p style="margin:12px 0 0;padding:10px 12px;background:#faf7f2;border:1px solid #ece5da;
+           border-radius:8px;white-space:pre-wrap">${esc(p.note)}</p>` : ''}`,
+        { label: 'Open the run', href: p.url },
+        'Sent by the Nova portal when the approval link was answered.', 'payroll'),
+    };
+  },
+
+  /**
+   * The processed payroll against what the approver approved (owner, Nov 24 2026): each portfolio approved,
+   * final and the change, the bills that moved, and why — the reasons the run itself gives (Step 8).
+   */
+  payrollFinalChanges: (p: { name: string | null; period: string; checkDate: string | null; approvedOn: string | null;
+    rows: { label: string; indent?: boolean; approved: number | null; final: number; diff: number | null }[];
+    reasons: string[]; url: string }) => {
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const money = (n: number) => `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const cell = 'border-bottom:1px solid #f1ede6;padding:6px 6px';
+    const num = `${cell};text-align:right;white-space:nowrap`;
+    /* Laid out as his approval email was (owner, Nov 24 2026): totals in bold, each bill indented under its back-charge. */
+    const rows = p.rows.map((r) => {
+      const tone = r.indent ? ';color:#6b584c' : ';font-weight:600';
+      const moved = r.diff != null && Math.round(r.diff * 100) !== 0;
+      return `<tr>
+        <td style="${cell}${tone}${r.indent ? ';padding-left:22px' : ''}">${esc(r.label)}</td>
+        <td style="${num}${tone}">${r.approved == null ? 'Not kept' : money(r.approved)}</td>
+        <td style="${num}${tone}">${money(r.final)}</td>
+        <td style="${num}${moved ? ';font-weight:600' : ';color:#6b584c'}">${r.diff == null ? '' : moved ? money(r.diff) : 'None'}</td></tr>`;
+    }).join('');
+    const table = `<table style="border-collapse:collapse;width:100%;font-size:13px;color:#241408;margin:14px 0 0">
+      <tr><th style="${cell};text-align:left;color:#6b584c;font-weight:600"></th><th style="${num};color:#6b584c;font-weight:600">Approved</th>
+        <th style="${num};color:#6b584c;font-weight:600">Final</th><th style="${num};color:#6b584c;font-weight:600">Change</th></tr>
+      ${rows}
+    </table>`;
+    const why = p.reasons.length
+      ? `<p style="margin:16px 0 4px;font-weight:600">Why it changed</p><ul style="margin:0;padding-left:18px">${p.reasons.map((r) => `<li style="margin:0 0 4px">${esc(r)}</li>`).join('')}</ul>`
+      : `<p style="margin:16px 0 0">The run gives no single reason for it: the full comparison is on Step 8 of the run.</p>`;
+    return {
+      subject: `Payroll ${p.period}: the final figures changed from what you approved`,
+      html: shell('The final payroll differs from what you approved',
+        `<p style="margin:0 0 4px">${p.name ? `Hi ${esc(p.name)},` : 'Hi,'}</p>
+         <p style="margin:0">Payroll for <strong>${esc(p.period)}</strong> is processed in Fingercheck${p.checkDate ? `, check date ${esc(p.checkDate)}` : ''}.
+         The figures you approved${p.approvedOn ? ` on ${esc(p.approvedOn)}` : ''} came from the Preview register; these are the final ones, from the processed checks.</p>
+         ${table}${why}`,
+        { label: 'Open the run', href: p.url },
+        'Sent once by the Nova portal when the processed checks differ from the approved figures. Nothing to approve again.', 'payroll'),
+    };
+  },
+
+  /** A short notice from the payroll run, with a link to it. */
+  notice: (subject: string, text: string, url: string) => ({
+    subject,
+    html: shell(subject.replace(/^Payroll [^:]*: /, ''),
+      `<p style="margin:0;white-space:pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`,
+      { label: 'Open the run', href: url },
+      'Sent by the Nova portal. Each kind of notice can be turned off on Payroll setup.', 'payroll'),
+  }),
+
+  /** The reviewer is done: what they marked, for the administrator who sent it. */
+  reset: (name: string | null, url: string) => ({
+    subject: 'Reset your Nova portal password',
+    html: shell(
+      'Choose a new password',
+      `<p style="margin:0 0 12px">${name ? `Hello ${name},` : 'Hello,'}</p>
+       <p style="margin:0">Someone asked to reset the password on this account. Use the
+       button below to set a new one.</p>`,
+      { label: 'Set a new password', href: url },
+      'If this was not you, ignore this email and your password stays as it is. The link works once and expires within the hour.'
+    ),
+  }),
+};
+
+/**
+ * A finished report from an outside job, sent as it was given: the caller's own
+ * HTML and one PDF, with none of the portal's branding added. The SMTP message
+ * ID comes back so the caller can record what went out.
+ */
+export async function sendReportMail(
+  to: string[], subject: string, html: string, file: MailFile,
+): Promise<{ messageId: string }> {
+  const t = getTransport();
+  if (!t) throw new Error('Email is not configured yet — no SMTP details are set.');
+  const info = await t.sendMail({
+    from: `"${FROM_NAME}" <${FROM}>`,
+    sender: USER,
+    replyTo: FROM,
+    to,
+    subject,
+    html,
+    attachments: [{
+      filename: file.filename,
+      content: Buffer.from(file.content),
+      contentType: file.contentType ?? 'application/pdf',
+    }],
+  });
+  return { messageId: info.messageId };
+}

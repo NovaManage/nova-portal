@@ -1,0 +1,70 @@
+/**
+ * English for a note, translated once and kept.
+ *
+ * The translating is done by a small Apps Script under Nova's Google Workspace (see
+ * scripts/appwork-translate.gs). Every answer is kept in appwork_translations by the hash
+ * of the original, so a note is sent once, ever, and a reload sends nothing.
+ *
+ * A note that is plainly English already is not sent at all. When the translator is not
+ * set up or does not answer, the note is shown as written and nothing is kept, so it is
+ * tried again next time rather than stored as untranslatable.
+ */
+
+import { createHash } from 'node:crypto';
+
+export const translateConfigured = () => Boolean(process.env.TRANSLATE_URL && process.env.TRANSLATE_SECRET);
+
+export const hashOf = (text: string) => createHash('sha256').update(text.trim()).digest('hex');
+
+/* Words the techs' Spanish notes are full of and English ones never have. Unaccented
+   forms too: a phone keyboard drops the accents half the time. */
+const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso)\b|[ñáéíóú¿¡]/i;
+export const looksEnglish = (text: string) => !SPANISH.test(text);
+
+export type Translation = { translated: string; lang: string | null; cached: boolean };
+
+/** Translations already kept, for many notes at once. Never calls the translator. */
+export async function cachedTranslations(db: any, texts: string[]): Promise<Map<string, Translation>> {
+  const out = new Map<string, Translation>();
+  const wanted = [...new Set(texts.map((t) => t.trim()).filter(Boolean))];
+  if (!wanted.length) return out;
+  const byHash = new Map(wanted.map((t) => [hashOf(t), t]));
+  const { data } = await db.from('appwork_translations').select('hash, translated, source_lang')
+    .in('hash', [...byHash.keys()]);
+  for (const r of data ?? []) {
+    const t = byHash.get(r.hash);
+    if (t) out.set(t, { translated: r.translated, lang: r.source_lang, cached: true });
+  }
+  return out;
+}
+
+/** Translate whatever is not kept yet, keep it, and return every note's English. */
+export async function translateAll(db: any, texts: string[]): Promise<{ map: Map<string, Translation>; sent: number; error: string | null }> {
+  const map = await cachedTranslations(db, texts);
+  const missing = [...new Set(texts.map((t) => t.trim()).filter(Boolean))].filter((t) => !map.has(t));
+  let sent = 0;
+  let error: string | null = null;
+  for (const t of missing) {
+    if (looksEnglish(t)) { map.set(t, { translated: t, lang: 'en', cached: false }); continue; }
+    if (!translateConfigured()) { error = 'The translator is not set up yet, so notes are shown as written.'; break; }
+    try {
+      const res = await fetch(process.env.TRANSLATE_URL!, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: t, secret: process.env.TRANSLATE_SECRET }),
+        cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20_000),
+      });
+      const body: any = await res.json().catch(() => null);
+      sent++;
+      if (!res.ok || !body || body.error || typeof body.translated !== 'string') {
+        error = `The translator did not answer properly${body?.error ? `: ${body.error}` : ''}.`;
+        continue;
+      }
+      const row = { hash: hashOf(t), original: t, translated: body.translated, source_lang: body.detectedLanguage ?? null };
+      await db.from('appwork_translations').upsert(row, { onConflict: 'hash' });
+      map.set(t, { translated: body.translated, lang: row.source_lang, cached: false });
+    } catch (e: any) {
+      error = `The translator did not answer: ${String(e?.message ?? e)}`;
+    }
+  }
+  return { map, sent, error };
+}

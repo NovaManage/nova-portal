@@ -1,0 +1,383 @@
+/**
+ * Read AppWork's make-ready board into the portal, and bring in the operations lead's sheet once. Run with the
+ * service-role client, after the caller has checked the person (or by the morning schedule).
+ *
+ * The board is read whole or not at all: a page that fails stops the read, and the page goes on
+ * showing the last good read, saying why. What people planned in the portal (crews, status, notes,
+ * priority) is never touched by a read.
+ */
+import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib/appwork';
+import { rmConfigured, withRm } from '@/lib/rm-client';
+import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
+import { todayNY } from '@/lib/dates';
+import { addDays, categoryOf, fromPublicMakeReady, matchCard, nyDay, occupied, parseCard, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type SheetRow } from '@/lib/compliance-make-ready-core';
+import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
+
+type Db = any;
+
+/** Archived cards are read only for units let in this many days: a unit let before its items were done stays flagged. */
+const ARCHIVED_DAYS = 120;
+/** Fewer active properties than this is taken as a page read wrong, and removes nothing (Nova had 41 on Nov 18 2026). */
+const MIN_ACTIVE_PROPERTIES = 10;
+/** Read again on opening the page when the last read is older than this. */
+export const STALE_MINUTES = 5;
+
+const chunks = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+export type ReadResult = { ok: true; cards: number; items: number; added: number } | { ok: false; error: string };
+
+/**
+ * The AppWork properties to ask the board for: those AppWork has active (owner, Nov 18 2026: units at
+ * a property AppWork has made inactive are not Nova's to turn). The board page's own list says which.
+ */
+async function propertyIds(b: Board): Promise<number[]> {
+  return boardActiveProperties(b);
+}
+
+/** Read the whole board and keep it. Units whose move-out inspection is done start on the portal's board. */
+export async function readBoard(db: Db, b?: Board): Promise<ReadResult> {
+  const now = new Date().toISOString();
+  try {
+    if (!boardConfigured()) throw new BoardError('The portal has no AppWork sign-in yet (APPWORK_ADMIN_EMAIL and APPWORK_ADMIN_PASSWORD in Vercel).');
+    const board = b ?? await boardSession(db);
+    const ids = await propertyIds(board);
+    const today = todayNY();
+    const raw: Array<[any, string]> = [];
+    for (const status of ['vacant', 'notice']) for (const c of await boardCards(board, ids, status)) raw.push([c, status]);
+    for (const c of await boardCards(board, ids, 'archived', { start_move_in_date: addDays(today, -ARCHIVED_DAYS) })) raw.push([c, 'archived']);
+
+    const [categories, people] = await Promise.all([boardCategories(board, ids), boardPeople(board)]);
+    const cards = new Map<number, MrCard>(), items: MrItem[] = [];
+    for (const [c, status] of raw) {
+      const p = parseCard(c, status);
+      if (!Number.isFinite(p.card.card_id) || !Number.isFinite(p.card.aw_property_id)) continue;
+      if (cards.has(p.card.card_id)) continue; // a card under two statuses mid-change: the first read stands
+      cards.set(p.card.card_id, p.card);
+      // The board's items carry their category's name, not its id.
+      items.push(...p.items.map((i) => ({ ...i, category_id: categoryOf(i, categories) })));
+    }
+    const cardRows = [...cards.values()].map((c) => ({ ...c, seen_at: now }));
+    for (const part of chunks(cardRows, 300)) {
+      const { error } = await db.from('compliance_mr_cards').upsert(part, { onConflict: 'card_id' });
+      if (error) throw new Error(`Keeping the cards: ${error.message}`);
+    }
+    for (const part of chunks(items.map((i) => ({ ...i, seen_at: now })), 300)) {
+      const { error } = await db.from('compliance_mr_items').upsert(part, { onConflict: 'item_id' });
+      if (error) throw new Error(`Keeping the items: ${error.message}`);
+    }
+    // Items no longer on a card that was read (withdrawn in AppWork) go; cards not read keep theirs.
+    for (const part of chunks([...cards.keys()], 300)) {
+      await db.from('compliance_mr_items').delete().in('card_id', part).lt('seen_at', now);
+    }
+    // A card the board no longer lists at all (let long ago, or removed) is marked so.
+    await db.from('compliance_mr_cards').update({ board_status: 'off' }).lt('seen_at', now).neq('board_status', 'off');
+
+    // A unit at a property AppWork no longer has active leaves the board (owner, Nov 18 2026). Its card
+    // isn't read any more, so it is marked off the board above; the unit itself is removed here.
+    // Only on a list that looks whole: a page that came back short must never take real units off.
+    if (ids.length >= MIN_ACTIVE_PROPERTIES) {
+      await db.from('compliance_make_readies').delete().not('aw_property_id', 'is', null).not('aw_property_id', 'in', `(${ids.join(',')})`);
+    }
+    // The portal's units whose card left the lists read above are read one by one (a failure never fails the read).
+    await readOffListCards(db, new Set(cards.keys())).catch(() => {});
+    // Each card's portal property, for the board's portfolio, property and group filters.
+    await linkCardProperties(db).catch(() => {});
+    const added = await startUnits(db, [...cards.values()], today);
+    // The unit types come from Rent Manager; a failure there never fails the board's read.
+    await fillUnitTypes(db).catch(() => {});
+    // Sheet units with no card are tied to theirs once the location tells them apart.
+    await linkSheetUnits(db).catch(() => {});
+    await db.from('compliance_mr_state').update({ read_at: now, read_ok: true, error: null, cards: cards.size, items: items.length,
+      categories: categories.map((c) => ({ id: c.id, name: c.name })), people, checked_at: now }).eq('id', true);
+    return { ok: true, cards: cards.size, items: items.length, added };
+  } catch (e: any) {
+    const error = e instanceof BoardError ? e.message : `The board could not be read: ${String(e?.message ?? e).slice(0, 300)}`;
+    await db.from('compliance_mr_state').update({ read_at: now, read_ok: false, error }).eq('id', true);
+    return { ok: false, error };
+  }
+}
+
+/** Cards read one by one per board read, at most: the units on the portal whose card is off the lists read. */
+const OFF_LIST_BATCH = 60;
+
+/**
+ * The units on the portal's board whose card the board read did not find under vacant, notice or
+ * archived (AppWork moved it to another list, such as one marked ready): their tasks are read again
+ * from AppWork's public API, by the card's id, so a task done in AppWork shows done here (owner, Nov 30
+ * 2026: completed tasks were not showing). Only an answer for the same unit at the same property is
+ * kept (fromPublicMakeReady). Tasks are updated and new ones added; none are removed, since the public
+ * API is not the board's own read. Needs AppWork's public API tokens; without them nothing happens.
+ */
+export async function readOffListCards(db: Db, read: Set<number>): Promise<number> {
+  if (!appworkConfigured()) return 0;
+  const { data: plans } = await db.from('compliance_make_readies').select('card_id').not('card_id', 'is', null);
+  const ids: number[] = [...new Set<number>((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0 && !read.has(x)))];
+  if (!ids.length) return 0;
+  // The newest cards first: an older one is more likely a unit long since let.
+  const { data: kept } = await db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number')
+    .in('card_id', ids.sort((a, b) => b - a).slice(0, OFF_LIST_BATCH));
+  const now = new Date().toISOString();
+  let done = 0;
+  for (const c of kept ?? []) {
+    const p = fromPublicMakeReady(await awMakeReady(Number(c.card_id)), c);
+    if (!p) continue;
+    await db.from('compliance_mr_cards').update(p.card).eq('card_id', c.card_id);
+    if (p.items.length) {
+      const { error } = await db.from('compliance_mr_items').upsert(p.items.map((i) => ({ ...i, seen_at: now })), { onConflict: 'item_id' });
+      if (error) continue;
+    }
+    done++;
+  }
+  return done;
+}
+
+/**
+ * Each card's portal property: the one its AppWork property is tied to on Administration › Properties
+ * (property_links, confirmed). The board's portfolio, property and group filters read it from the card,
+ * since only the server may read the links. A card whose property is not tied has none.
+ */
+export async function linkCardProperties(db: Db): Promise<void> {
+  const { data: links } = await db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed');
+  const of = new Map<number, string>();
+  for (const l of links ?? []) if (/^\d+$/.test(String(l.ext_id)) && l.property_id) of.set(Number(l.ext_id), l.property_id);
+  for (const [aw, pid] of of) {
+    await db.from('compliance_mr_cards').update({ property_id: pid }).eq('aw_property_id', aw).or(`property_id.is.null,property_id.neq.${pid}`);
+  }
+  // A card whose AppWork property is no longer tied loses its property; only with some links in hand, so a failed read never clears them all.
+  if (of.size) await db.from('compliance_mr_cards').update({ property_id: null }).not('aw_property_id', 'in', `(${[...of.keys()].join(',')})`).not('property_id', 'is', null);
+}
+
+/**
+ * Units start on the portal's board when their move-out inspection is done (owner, Nov 18 2026): not
+ * when AppWork puts them on its board, which it does as soon as Rent Manager marks them vacant. Only
+ * inspections done from a week before the board's first day start a unit by itself; older vacancies
+ * came in from the operations lead's sheet. When the inspection was done is read from Compliance's own copy of
+ * AppWork's inspections; one it does not hold counts from now.
+ */
+async function startUnits(db: Db, cards: MrCard[], today: string): Promise<number> {
+  const { data: st } = await db.from('compliance_mr_state').select('started_on').eq('id', true).maybeSingle();
+  let startedOn: string = st?.started_on ?? null;
+  if (!startedOn) { startedOn = today; await db.from('compliance_mr_state').update({ started_on: today }).eq('id', true); }
+
+  const inspected = cards.filter((c) => c.inspection_id != null && /complete/i.test(c.inspection_status ?? ''));
+  if (!inspected.length) return 0;
+  const { data: plans } = await db.from('compliance_make_readies').select('id, card_id, inspection_done_at').not('card_id', 'is', null);
+  const planOf = new Map<number, any>((plans ?? []).map((p: any) => [Number(p.card_id), p]));
+  const doneAt = new Map<number, string>();
+  for (const part of chunks(inspected.map((c) => c.inspection_id!), 300)) {
+    const { data } = await db.from('compliance_inspections').select('inspection_id, completed_at').in('inspection_id', part);
+    for (const r of data ?? []) if (r.completed_at) doneAt.set(Number(r.inspection_id), r.completed_at);
+  }
+  const nowIso = new Date().toISOString();
+  let added = 0;
+  for (const c of inspected) {
+    const at = doneAt.get(c.inspection_id!) ?? null;
+    const p = planOf.get(c.card_id);
+    if (p) {
+      // A unit from the sheet, or added by hand, learns when its inspection was done.
+      if (!p.inspection_done_at) await db.from('compliance_make_readies').update({ inspection_done_at: at ?? nowIso }).eq('id', p.id);
+      continue;
+    }
+    if (occupied(c)) continue; // lived in (on notice, or let already): nothing to turn
+    if (!startsBoard(nyDay(at) ?? today, startedOn)) continue;
+    const { error } = await db.from('compliance_make_readies').insert({
+      card_id: c.card_id, aw_property_id: c.aw_property_id, unit_label: c.unit_number ?? `Card ${c.card_id}`,
+      source: 'inspection', inspection_done_at: at ?? nowIso,
+    });
+    if (!error) added++;
+  }
+  return added;
+}
+
+/** Cards looked up in Rent Manager per read, at most; and how soon one not found is tried again. */
+const TYPE_BATCH = 400;
+const TYPE_RETRY_HOURS = 24;
+/* Lookups made before this moment used AppWork's external_id, which AppWork doesn't fill for Nova's
+   units, so every one missed; they count as never made and are looked up again by name. */
+const TYPE_BY_NAME_FROM = '2026-11-18T22:00:00Z';
+
+/**
+ * The unit type from the unit in Rent Manager (owner, Nov 18 2026), for cards not looked up yet.
+ * The card's AppWork property is tied to a portal property on Administration › Properties
+ * (property_links, confirmed), which names the Rent Manager location and property (a part takes its
+ * parent's). AppWork's unit numbers are Rent Manager's unit names (45-3C is 45-3C in both, checked
+ * across every location on Nov 18 2026), so the unit is found by its name among that property's own
+ * units, and its UnitTypeID read in that location's own unit types: nothing is carried from one
+ * location to another. A card that can't be matched is tried again a day later.
+ */
+export async function fillUnitTypes(db: Db): Promise<number> {
+  if (!rmConfigured()) return 0;
+  // Tried again a day after a miss; and every lookup made before the lookup by name, at once.
+  const cutoff = Date.now() - TYPE_RETRY_HOURS * 3_600_000 > Date.parse(TYPE_BY_NAME_FROM) ? new Date(Date.now() - TYPE_RETRY_HOURS * 3_600_000).toISOString() : TYPE_BY_NAME_FROM;
+  const { data: todo } = await db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number')
+    .neq('board_status', 'off').is('rm_unit_type', null).or(`rm_checked_at.is.null,rm_checked_at.lt.${cutoff}`).limit(TYPE_BATCH);
+  if (!todo?.length) return 0;
+
+  // AppWork property -> the Rent Manager location and property, through the confirmed links on the property list.
+  const [{ data: links }, { data: props }] = await Promise.all([
+    db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
+    db.from('properties').select('id, parent_property_id, rm_location_id, rm_property_id'),
+  ]);
+  const prop = new Map<string, any>((props ?? []).map((p: any) => [p.id, p]));
+  const rmOf = (pid: string | null): { loc: number; property: number } | null => {
+    for (let p = pid ? prop.get(pid) : null, n = 0; p && n < 5; p = p.parent_property_id ? prop.get(p.parent_property_id) : null, n++) {
+      if (p.rm_location_id != null && p.rm_property_id != null) return { loc: Number(p.rm_location_id), property: Number(p.rm_property_id) };
+    }
+    return null;
+  };
+  const awRm = new Map<number, { loc: number; property: number }>();
+  for (const l of links ?? []) { const r = rmOf(l.property_id); if (r && /^\d+$/.test(String(l.ext_id))) awRm.set(Number(l.ext_id), r); }
+
+  const byLoc = new Map<number, Array<{ card: any; property: number }>>();
+  const now = new Date().toISOString();
+  const missed: number[] = [];
+  for (const c of todo) {
+    const r = awRm.get(Number(c.aw_property_id));
+    if (!r || !c.unit_number) { missed.push(Number(c.card_id)); continue; }
+    const l = byLoc.get(r.loc) ?? []; l.push({ card: c, property: r.property }); byLoc.set(r.loc, l);
+  }
+  let found = 0;
+  if (byLoc.size) {
+    await withRm(async (rm) => {
+      for (const [loc, list] of byLoc) {
+        const types = new Map<number, string>();
+        for (const t of await rm.getAll('UnitTypes', loc, { fields: 'UnitTypeID,Name' })) types.set(Number(t.UnitTypeID), String(t.Name ?? '').trim());
+        // The units of the properties concerned, in this location only.
+        const units: any[] = [];
+        const pids = [...new Set(list.map((x) => x.property))];
+        for (let k = 0; k < pids.length; k += 50) {
+          units.push(...await rm.getAll('Units', loc, { filters: `PropertyID,in,(${pids.slice(k, k + 50).join(',')})`, fields: 'UnitID,Name,UnitTypeID,PropertyID' }));
+        }
+        for (const { card, property } of list) {
+          const mine = units.filter((u) => Number(u.PropertyID) === property);
+          const name = String(card.unit_number).trim();
+          // The same name exactly; else the same once spaces, case and leading zeros are set aside, when only one unit has it.
+          let u = mine.find((x) => String(x.Name ?? '').trim() === name);
+          if (!u) { const k = mine.filter((x) => unitKey(x.Name) === unitKey(name)); if (k.length === 1) u = k[0]; }
+          const type = u ? types.get(Number(u.UnitTypeID)) || null : null;
+          if (!u) { missed.push(Number(card.card_id)); continue; }
+          await db.from('compliance_mr_cards').update({ rm_location_id: loc, rm_unit_id: Number(u.UnitID), rm_unit_name: String(u.Name ?? '').trim() || null,
+            rm_unit_type: type, rm_checked_at: now }).eq('card_id', card.card_id);
+          if (type) found++;
+        }
+      }
+    });
+  }
+  for (let k = 0; k < missed.length; k += 300) {
+    await db.from('compliance_mr_cards').update({ rm_checked_at: now }).in('card_id', missed.slice(k, k + 300)).is('rm_unit_type', null);
+  }
+  return found;
+}
+
+/**
+ * Tie the sheet's units that have no card to their card on AppWork's board. A unit number can be on
+ * two cards in two locations (101-203 is at Wethersfield Apartments in Nova South and at 101 Benton
+ * Street in SBM), so a number alone can't say which. A sheet tab covers one or a few Rent Manager
+ * locations (SBM's units are in two); which ones is learned from the tab's units already tied to a card
+ * (the locations their cards' units are in), never written in here. A unit is tied only when exactly
+ * one vacant card, not already on the board, has its number in its tab's locations.
+ */
+export async function linkSheetUnits(db: Db): Promise<number> {
+  const [{ data: plans }, { data: cards }] = await Promise.all([
+    db.from('compliance_make_readies').select('id, card_id, unit_label, loc, source'),
+    db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number, board_status, occupancy, rm_location_id').neq('board_status', 'off'),
+  ]);
+  const cardById = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
+  const taken = new Set((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0));
+  // The tab's locations: those its tied units' cards are in.
+  const tabLocs = new Map<string, Set<number>>();
+  for (const p of plans ?? []) {
+    const c = p.card_id ? cardById.get(Number(p.card_id)) : null;
+    if (p.source !== 'sheet' || !p.loc || c?.rm_location_id == null) continue;
+    const set = tabLocs.get(p.loc) ?? new Set<number>(); set.add(Number(c.rm_location_id)); tabLocs.set(p.loc, set);
+  }
+  let tied = 0;
+  for (const p of plans ?? []) {
+    if (p.card_id || p.source !== 'sheet' || !p.loc) continue;
+    const locs = tabLocs.get(p.loc);
+    if (!locs?.size) continue;
+    const hits = (cards ?? []).filter((c: any) => !occupied(c) && !taken.has(Number(c.card_id))
+      && unitKey(c.unit_number) === unitKey(p.unit_label) && locs.has(Number(c.rm_location_id)));
+    if (hits.length !== 1) continue;
+    const c = hits[0];
+    const { error } = await db.from('compliance_make_readies').update({ card_id: Number(c.card_id), aw_property_id: Number(c.aw_property_id), unit_label: c.unit_number })
+      .eq('id', p.id).is('card_id', null);
+    if (!error) { tied++; taken.add(Number(c.card_id)); }
+  }
+  return tied;
+}
+
+export type SheetResult = { added: number; onBoard: number; notOnBoard: string[]; skipped: number };
+
+/** Read the whole board this often even when AppWork's change feed says nothing changed: removals aren't in the feed. */
+const FULL_EVERY_MINUTES = 30;
+/** Ask AppWork's change feed at most this often, however many pages are open (owner, Nov 30 2026: as close to live as can be; was 45). */
+const CHECK_EVERY_SECONDS = 15;
+
+/**
+ * Has AppWork's board changed since the portal last read it? AppWork sends no notice for the
+ * make-ready board (its webhooks cover work orders only), so its change feed is asked: from a minute
+ * before the last read (a change is stamped when its write starts), and the board is read again
+ * when it answers with anything. Every half hour it is read regardless. Called every five minutes
+ * by the schedule and every 20 seconds by an open board page; asked at most every 15 seconds.
+ */
+export async function checkBoard(db: Db): Promise<{ read: boolean; result?: ReadResult }> {
+  const { data: st } = await db.from('compliance_mr_state').select('read_at, read_ok, checked_at').eq('id', true).maybeSingle();
+  const now = Date.now();
+  if (st?.checked_at && now - Date.parse(st.checked_at) < CHECK_EVERY_SECONDS * 1000) return { read: false };
+  const last = st?.read_at && st?.read_ok ? Date.parse(st.read_at) : NaN;
+  let changed = !Number.isFinite(last) || now - last > FULL_EVERY_MINUTES * 60_000;
+  if (!changed) {
+    await db.from('compliance_mr_state').update({ checked_at: new Date(now).toISOString() }).eq('id', true);
+    try {
+      changed = appworkConfigured() ? await awMakeReadiesChangedSince(new Date(last - 60_000).toISOString()) : now - last > 5 * 60_000;
+    } catch {
+      changed = now - last > 5 * 60_000; // the feed did not answer: fall back to a read every five minutes
+    }
+  }
+  if (!changed) return { read: false };
+  return { read: true, result: await readBoard(db) };
+}
+
+/**
+ * Bring the operations lead's Vacants sheet (Nov 18 2026: Nova South, Carriage and SBM) onto the board, once. Each
+ * unit is matched to its AppWork card by unit number (only when exactly one card has it); a unit no
+ * card has is kept as "not on AppWork's board". A unit already on the portal's board is left as it is.
+ */
+export async function importSheet(db: Db, by: string): Promise<SheetResult> {
+  const [{ data: cards }, { data: plans }, { data: crews }] = await Promise.all([
+    db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number, board_status, occupancy').neq('board_status', 'off'),
+    db.from('compliance_make_readies').select('card_id, unit_label, loc'),
+    db.from('compliance_mr_crews').select('id, name'),
+  ]);
+  // Only vacant units come on: a unit on notice, let, or that AppWork says is occupied is left off (owner, Nov 18 2026).
+  const live = (cards ?? []).filter((c: any) => !occupied(c));
+  const haveCard = new Set((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0));
+  /* A unit is known by its name and the sheet's tab (its location): 101-203 is on both Nova South's tab
+     and SBM's, two units in two Rent Manager locations. One already on the board from an inspection or
+     by hand (no tab) counts for its name in any tab. */
+  const keyOf = (label: string, loc: string | null) => `${label.toUpperCase()}|${loc ?? ''}`;
+  const haveLabel = new Set((plans ?? []).map((p: any) => keyOf(String(p.unit_label), p.loc ?? null)));
+  const has = (label: string, loc: string) => haveLabel.has(keyOf(label, loc)) || haveLabel.has(keyOf(label, null));
+  const crewId = new Map<string, string>((crews ?? []).map((c: any) => [String(c.name).toLowerCase(), c.id]));
+  const out: SheetResult = { added: 0, onBoard: 0, notOnBoard: [], skipped: 0 };
+  for (const row of SHEET as SheetRow[]) {
+    const p = sheetPlan(row);
+    if (!p) continue;
+    const card = matchCard(p.unit_label, live) as any;
+    if ((card && haveCard.has(Number(card.card_id))) || has(p.unit_label, p.loc)) { out.skipped++; continue; }
+    // A unit with no vacant card on AppWork's board comes in all the same (owner, Nov 18 2026), noted as not on it.
+    const { error } = await db.from('compliance_make_readies').insert({
+      card_id: card ? Number(card.card_id) : null, aw_property_id: card ? Number(card.aw_property_id) : null,
+      unit_label: card?.unit_number ?? p.unit_label, loc: p.loc, bedrooms: p.bedrooms, leased: p.leased, priority: p.priority,
+      plan_status: p.plan_status, crew_id: p.crew ? crewId.get(p.crew.toLowerCase()) ?? null : null, note: p.note,
+      source: 'sheet', added_by: by,
+    });
+    if (error) { out.skipped++; continue; }
+    out.added++;
+    if (card) { out.onBoard++; haveCard.add(Number(card.card_id)); } else out.notOnBoard.push(`${p.unit_label} (${p.loc})`);
+    haveLabel.add(keyOf(p.unit_label, p.loc));
+  }
+  await db.from('compliance_mr_state').update({ sheet_imported_at: new Date().toISOString(), sheet_result: out }).eq('id', true);
+  return out;
+}

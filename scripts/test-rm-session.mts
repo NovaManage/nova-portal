@@ -1,0 +1,165 @@
+/**
+ * The portal holds ONE Rent Manager session: a hundred reads and a batch post
+ * sign in once, two posts started together still sign in once, and "most
+ * sessions" is waited out, never hammered.
+ *
+ * Run with: npm run test:rm-session
+ */
+import assert from 'node:assert/strict';
+import { withRm, setRmStoreForTests, NO_FREE_SESSION, rmManagementFeeOverride, isManagementFeeWarning } from '../lib/rm-client.ts';
+import { postBatch, type RmDoc } from '../lib/rm-post.ts';
+
+let failures = 0;
+const check = async (name: string, fn: () => Promise<void>) => {
+  try { await fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+process.env.RM_BASE_URL = 'https://rm.test';
+process.env.RM_USERNAME = 'portal';
+process.env.RM_PASSWORD = 'secret';
+process.env.RM_ENABLE_POSTING = 'true';
+
+/* The one login, in memory, with the same lease rules as the database row. */
+function memoryStore() {
+  const row: any = { token: null, location_id: null, holder: null, lease_until: 0 };
+  return { row, store: {
+    async take(holder: string, seconds: number) {
+      if (row.holder && row.holder !== holder && row.lease_until > Date.now()) return null;
+      row.holder = holder; row.lease_until = Date.now() + seconds * 1000;
+      return { token: row.token, location_id: row.location_id };
+    },
+    async save(holder: string, patch: any) { if (row.holder === holder) Object.assign(row, patch); },
+  } };
+}
+
+/* Rent Manager: counts sign-ins; can refuse with "most sessions" or expire a token. */
+function fakeRentManager(opts: { refuse?: number; expireAfter?: number } = {}) {
+  const n = { signIns: 0, attempts: 0, gets: 0, posts: 0 };
+  let live: string | null = null;
+  let refuse = opts.refuse ?? 0;
+  let id = 1000;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status,
+    headers: { 'content-type': 'application/json', 'x-total-results': '0' } });
+  globalThis.fetch = (async (url: string, init: any) => {
+    const u = String(url);
+    if (u.endsWith('/Authentication/AuthorizeUser')) {
+      n.attempts++;
+      if (refuse > 0) { refuse--; return json({ DeveloperMessage: 'User has logged in the maximum number of times.' }, 400); }
+      n.signIns++; live = `token-${n.signIns}`; return json(live);
+    }
+    const token = init?.headers?.['X-RM12Api-ApiToken'];
+    if (token !== live) return json({ Message: 'expired' }, 401);
+    if (u.includes('/Authentication/ChangeLocation')) return json(true);
+    if (init?.method === 'POST') {
+      n.posts++;
+      if (opts.expireAfter && n.posts === opts.expireAfter) live = null;   // Rent Manager lets the token go
+      return json([{ ...JSON.parse(init.body)[0], ID: ++id }]);
+    }
+    n.gets++;
+    return json([]);
+  }) as any;
+  return n;
+}
+
+function fakeDb() {
+  const table: any[] = [];
+  let next = 1;
+  const q = (filters: ((r: any) => boolean)[] = [], op: any = null): any => ({
+    select: () => q(filters, op), eq: (c: string, v: any) => q([...filters, (r) => r[c] === v], op),
+    in: (c: string, vs: any[]) => q([...filters, (r) => vs.includes(r[c])], op), not: (c: string) => q([...filters, (r) => r[c] != null], op), order: () => q(filters, op), range: () => q(filters, op),
+    then: (res: any) => {
+      const hit = table.filter((r) => filters.every((f) => f(r)));
+      if (op?.kind === 'update') { hit.forEach((r) => Object.assign(r, op.patch)); return res({ data: hit, error: null }); }
+      if (op?.kind === 'insert') { const r = { id: `L${next++}`, ...op.row }; table.push(r); return res({ data: [r], error: null }); }
+      return res({ data: hit, error: null });
+    },
+  });
+  return { table, from: () => ({ select: () => q(), update: (patch: any) => q([], { kind: 'update', patch }),
+    insert: (row: any) => q([], { kind: 'insert', row }) }) };
+}
+
+const charge = (n: number, amount: number): RmDoc => ({
+  key: `charge:${n}`, kind: 'charge', locationKey: 'Nova', locationId: 3, locationName: 'Nova South',
+  label: `Invoice ${n}`, amount, date: '2026-11-09', comment: '', lines: [], blockers: [], notes: [],
+  charge: { account: '770', accountId: 1191, tenant: null, chargeType: 'CNTRNG', chargeTypeId: 95, propertyId: 9, unitId: 286 },
+  body: { AccountID: 1191, AccountType: 'Customer', ChargeTypeID: 95, Amount: amount, Comment: '', TransactionDate: '2026-11-09T00:00:00' },
+});
+const docs = (from: number, count: number) => Array.from({ length: count }, (_, i) => charge(from + i, 100 + from + i));
+
+await check('100 reads and a batch post in a row use exactly one sign-in', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager();
+  await withRm(async (c) => {
+    for (let i = 0; i < 100; i++) await c.request('GET', 'Units', { locationId: i % 2 ? 3 : 17 });
+    const r = await postBatch(fakeDb(), c, 'run', docs(1, 10), 'Nov', 'u', async () => {});
+    assert.equal(r.posted, 10);
+  });
+  assert.equal(rm.signIns, 1);
+  assert.equal(rm.gets >= 100, true);
+});
+await check('later actions reuse the stored login: three more actions, still one sign-in', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager();
+  for (let k = 0; k < 4; k++) await withRm((c) => c.request('GET', 'Bills', { locationId: 3 }));
+  assert.equal(rm.signIns, 1);
+});
+await check('two posts started together still use one sign-in — the second waits for the login', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager();
+  const db = fakeDb();
+  const [a, b] = await Promise.all([
+    withRm((c) => postBatch(db, c, 'run', docs(1, 5), 'Nov', 'u', async () => {}), { waitMs: 10_000 }),
+    withRm((c) => postBatch(db, c, 'run2', docs(50, 5), 'Nov', 'u', async () => {}), { waitMs: 10_000 }),
+  ]);
+  assert.equal(a.posted + b.posted, 10);
+  assert.equal(rm.signIns, 1);
+});
+await check('a token Rent Manager lets expire is replaced once, not per call', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager({ expireAfter: 3 });
+  await withRm((c) => postBatch(fakeDb(), c, 'run', docs(1, 8), 'Nov', 'u', async () => {}));
+  assert.equal(rm.signIns, 2);
+});
+await check('"most sessions" in a background job: waits, tries once after each wait, then signs in', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager({ refuse: 2 });
+  await withRm((c) => c.request('GET', 'Bills', { locationId: 3 }), { patient: true, backoffMs: [5, 5, 5] });
+  assert.equal(rm.attempts, 3);
+  assert.equal(rm.signIns, 1);
+});
+await check('"most sessions" that never clears: four tries in all, then the plain message', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager({ refuse: 99 });
+  await assert.rejects(withRm((c) => c.request('GET', 'Bills', { locationId: 3 }), { patient: true, backoffMs: [5, 5, 5] }),
+    (e: any) => e.message === NO_FREE_SESSION);
+  assert.equal(rm.attempts, 4);
+});
+await check('a page does not wait out "most sessions": one try, then the plain message', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager({ refuse: 99 });
+  await assert.rejects(withRm((c) => c.request('GET', 'Bills', { locationId: 3 })), (e: any) => e.message === NO_FREE_SESSION);
+  assert.equal(rm.attempts, 1);
+});
+
+await check('the management-fee override goes as Rent Manager\'s own app sends it, only for collections', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  fakeRentManager();
+  const seen: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: any) => { seen.push(String(url)); return real(url, init); }) as any;
+  // The exact name and form the owner copied from Rent Manager (Nov 24 2026); the comma unencoded.
+  assert.equal(rmManagementFeeOverride(), 'IgnoreManagementFeePostDates,true');
+  await withRm((c) => c.request('POST', 'Charges', { locationId: 3, body: [{ ID: 1 }], scope: 'collections', saveOptions: rmManagementFeeOverride() }));
+  assert.ok(seen.some((u) => u.endsWith('/Charges?saveOptions=IgnoreManagementFeePostDates,true')), seen.join(' '));
+  // Never for payroll, never a closed period, never anything not shaped like a save option.
+  for (const [scope, opt] of [['payroll', 'IgnoreManagementFeePostDates,true'], ['collections', 'IgnoreHardClose'], ['collections', 'X&y=1']] as const) {
+    await assert.rejects(withRm((c) => c.request('POST', 'Charges', { locationId: 3, body: [{}], scope, saveOptions: opt })), /not one the portal sends/);
+  }
+  assert.equal(isManagementFeeWarning({ Exception: 'ManagementFeeBackDateException' }), true);
+  assert.equal(isManagementFeeWarning({ Exception: 'HardCloseException' }), false);
+});
+
+setRmStoreForTests(null);
+if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
+else console.log('\nall passed');

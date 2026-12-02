@@ -1,0 +1,343 @@
+/**
+ * Compliance: evictions by the owner's contest rule, reasons from the office's own notes, transfers,
+ * the move-out inspection found in AppWork and whether the process was followed, and the
+ * technicians ranked as the PM contest ranks. Cases are shaped on real October 2026 records.
+ *
+ * Run with: npm run test:compliance
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
+  rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
+  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+} from '../lib/compliance-core.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+/* ------------------------------------------------------------- evictions */
+
+check('Carver (SBM, Oct 2026): case closed Evicted three days after the move-out is an eviction', () => {
+  const r = classifyEviction('2026-10-09', [{ id: 441, start: '2026-07-15', close: '2026-10-12', closed: true, outcomeType: 'Evicted', outcome: 'Evicted' }]);
+  assert.equal(r.call, 'eviction');
+  assert.equal(r.caseId, 441);
+});
+check('a case still open at the move-out is "left during a case"', () => {
+  const r = classifyEviction('2026-10-02', [{ id: 9, start: '2026-08-31', close: null, closed: false, outcomeType: null, outcome: null }]);
+  assert.equal(r.call, 'during_case');
+});
+check('closed Not evicted the week after the move-out (Tenant Vacated) is still during a case', () => {
+  const r = classifyEviction('2026-10-02', [{ id: 9, start: '2026-08-31', close: '2026-10-05', closed: true, outcomeType: 'NotEvicted', outcome: 'Tenant Vacated' }]);
+  assert.equal(r.call, 'during_case');
+});
+check('an old case from an earlier episode does not make a later move-out an eviction', () => {
+  const r = classifyEviction('2026-10-31', [{ id: 3, start: '2025-01-10', close: '2025-03-01', closed: true, outcomeType: 'NotEvicted', outcome: 'Tenant Paid in full' }]);
+  assert.equal(r.call, 'no');
+});
+check('a case started after the move-out (chasing the balance) is not why they left', () => {
+  assert.equal(classifyEviction('2026-09-30', [{ id: 4, start: '2026-11-01', close: null, closed: false, outcomeType: null, outcome: null }]).call, 'no');
+});
+
+/* --------------------------------------------------------------- reasons */
+
+const N = (text: string, date = '2026-09-01', category = '30 Day Notice') => ({ text, date, category });
+check('reasons from real notes', () => {
+  assert.equal(readReason([N('Tenant came into office to give a verbal 30 day notice, They will be vacating on 8/31. Possibly looking to transfer over to Hillside')], { eviction: 'no', transfer: false }).reason, 'transfer');
+  assert.equal(readReason([N('8/31/2026. care taker giving up unit', '2026-08-24', 'Move out')], { eviction: 'no', transfer: false }).reason, 'family');
+  assert.equal(readReason([N('Tenant broke lease.', '2026-08-25', 'Move out')], { eviction: 'no', transfer: false }).reason, 'not_renewed');
+  assert.equal(readReason([N('Tenant owes arrears on rent. NTQ', '2026-08-27', 'Move out')], { eviction: 'no', transfer: false }).reason, 'nonpayment');
+  assert.equal(readReason([N('I am confirming that anything remaining inside the apartment can be considered trash. I am giving up the key and surrendering the apartment')], { eviction: 'no', transfer: false }).reason, 'skipped');
+  assert.equal(readReason([N('We closed on our house and are moving at the end of the month')], { eviction: 'no', transfer: false }).reason, 'bought_home');
+  assert.equal(readReason([N('Tenant says mice in the kitchen were never fixed, moving out')], { eviction: 'no', transfer: false }).reason, 'conditions');
+});
+check('Rent Manager facts outrank the notes; file names and deposit letters are not reasons', () => {
+  assert.equal(readReason([N('bought a house')], { eviction: 'eviction', transfer: false }).reason, 'eviction');
+  assert.equal(readReason([N('bought a house')], { eviction: 'no', transfer: true }).reason, 'transfer');
+  assert.equal(readReason([N('100-404 move out.pdf'), N('Security Deposit Return Letter')], { eviction: 'no', transfer: false }).reason, 'unknown');
+  assert.equal(readReason([], { eviction: 'during_case', transfer: false }).reason, 'eviction');
+});
+check('the evidence is the sentence it came from', () => {
+  const r = readReason([N('Hello. We are relocating to Florida for a new job. Thanks')], { eviction: 'no', transfer: false });
+  assert.equal(r.reason, 'relocating');
+  assert.equal(r.evidence, 'We are relocating to Florida for a new job.');
+});
+
+/* -------------------------------------------------------------- tenancy */
+
+check('tenancy length and buckets', () => {
+  assert.equal(tenancyMonths('2023-02-15', '2026-10-09'), 43.76);
+  assert.equal(tenancyMonths('2025-11-10', '2026-11-09')! < 12, true, '364 days is under a year');
+  assert.equal(tenancyText(43.76), '3 yr 8 mo');
+  assert.equal(tenancyText(4.2), '4 mo');
+  assert.equal(tenancyBucket(4.2), 'lt6');
+  assert.equal(tenancyBucket(11.9), '6to12');
+  assert.equal(tenancyBucket(null), null);
+});
+
+/* ------------------------------------------------------------ transfers */
+
+check('a transfer: a new lease in another unit within a fortnight, same tenant or same name in another location', () => {
+  const m = { loc: 'sbm' as const, tenantId: 10, unitId: 5, moveOut: '2026-08-31', first: 'Alma', last: 'Reyes' };
+  assert.equal(isTransfer(m, [{ loc: 'sbm', tenantId: 10, unitId: 6, moveIn: '2026-09-01', first: 'Alma', last: 'Reyes' }]), true);
+  assert.equal(isTransfer(m, [{ loc: 'nova', tenantId: 77, unitId: 2, moveIn: '2026-09-05', first: 'ALMA', last: 'Reyes' }]), true);
+  assert.equal(isTransfer(m, [{ loc: 'nova', tenantId: 77, unitId: 2, moveIn: '2026-10-20', first: 'Alma', last: 'Reyes' }]), false);
+  assert.equal(isTransfer(m, [{ loc: 'sbm', tenantId: 10, unitId: 5, moveIn: '2026-09-01', first: 'Alma', last: 'Reyes' }]), false, 'same unit is a renewal');
+});
+
+/* -------------------------------------------------------------- AppWork */
+
+const ev = (event_name: string, datetime: string, extra: any = {}) => ({ event_name, datetime, created_by: 'Tech', description: '', ...extra });
+check('timer minutes from whatever shape AppWork sends', () => {
+  assert.equal(timerMinutes({ duration: 45 }), 45);
+  assert.equal(timerMinutes({ duration_seconds: 5400 }), 90);
+  assert.equal(timerMinutes({ hours: 1.5 }), 90);
+  assert.equal(timerMinutes({ time_spent: '01:30:00' }), 90);
+  assert.equal(timerMinutes({ start_time: '2026-10-16T13:00:00Z', end_time: '2026-10-16T13:41:00Z' }), 41);
+  assert.equal(timerMinutes({ timer: { minutes: 20 } }), 20);
+  assert.equal(timerMinutes({ description: '' }), null);
+});
+check('started to done: from the first start after the last assignment, never the timer ranges added up', () => {
+  const done = '2026-11-05T00:26:45Z';
+  // Andres Leon Moran' order as AppWork sent it: started in July, re-assigned? no — started again in November, taps a minute at a time.
+  const evs = [ev('assigned', '2026-07-21T20:00:52Z'), ev('start_timer', '2026-07-24T00:03:22Z', { from: '2026-07-24T00:03:22Z', to: null }),
+    ev('stop_timer', '2026-07-24T00:03:23Z', { from: '2026-07-24T00:03:22Z', to: '2026-07-24T00:04:22Z' }),
+    ev('start_timer', '2026-11-05T00:23:54Z', { from: '2026-11-05T00:23:54Z', to: null }),
+    ev('stop_timer', '2026-11-05T00:23:56Z', { from: '2026-11-05T00:23:54Z', to: '2026-11-05T00:24:54Z' }), ev('completed', done)];
+  const t = timeOf(evs, { completed_at: done });
+  assert.deepEqual([t.from, t.startedAt], ['timer', '2026-07-24T00:03:22.000Z']);
+  // Assigned again in November: the clock starts at the start after that.
+  const t2 = timeOf([...evs, ev('assigned', '2026-11-04T12:00:00Z')], { completed_at: done });
+  assert.deepEqual([t2.startedAt, t2.minutes], ['2026-11-05T00:23:54.000Z', 2.9]);
+  const b = timeOf([ev('started', '2026-10-16T13:00:00Z')], { completed_at: '2026-10-16T15:00:00Z' });
+  assert.deepEqual([b.minutes, b.from], [120, 'started']);
+  const c = timeOf([ev('add_timer', '2026-10-16T15:00:00Z')], { completed_at: '2026-10-16T15:00:00Z' });
+  assert.equal(c.minutes, null, 'a timer event with no start time on it says nothing');
+  assert.deepEqual([timeOf([], { completed_at: '2026-10-16T15:00:00Z' }).minutes], [null]);
+});
+check('order states', () => {
+  assert.equal(orderState('completed', null), 'completed');
+  assert.equal(orderState('in_progress', null), 'open');
+  assert.equal(orderState('Withdrawn', null), 'cancelled');
+  assert.equal(orderState('', '2026-10-01T00:00:00Z'), 'completed');
+});
+check('an order normalised: unassigned is no one, the last assignment is when it was assigned', () => {
+  const o = normalizeOrder({ id: 1, property_name: 'Carriage-Regency Apartments', unit_number: '69-301', category: 'Move Out Inspection',
+    assigned_to: 'Unassigned', status: 'open', created_at: '2026-10-03T12:00:00Z' });
+  assert.equal(o.assignedTo, null);
+  const p = normalizeOrder({ id: 2, assigned_to: 'Joel Dyer', assigned_to_id: 4, status: 'open', created_at: '2026-10-03T12:00:00Z' },
+    { events: [ev('assigned', '2026-10-03T13:00:00Z'), ev('assignment_revoked', '2026-10-04T13:00:00Z'), ev('assigned', '2026-10-05T09:00:00Z')] });
+  assert.equal(p.assignedAt, '2026-10-05T09:00:00.000Z');
+  assert.equal(p.detail, true);
+});
+
+check('the list gives assigned_at; an order is an order', () => {
+  const o = normalizeOrder({ id: 3, assigned_to: 'Dexter Holub', assigned_to_id: 4, assigned_to_type: 'tech', status: 'assigned', assigned_at: '2018-09-17T01:47:42Z', created_at: '2018-07-26T20:28:40Z' });
+  assert.deepEqual([o.kind, o.state, o.assignedAt], ['order', 'open', '2018-09-17T01:47:42.000Z']);
+  assert.equal(normalizeOrder({ id: 4, status: 'unassigned', assigned_to: null }).assignedTo, null);
+});
+check('an AppWork inspection as the list gives it: template, unit, assignee, items, charges', () => {
+  const i = toInspection({ id: 47667, template: 'Move Out', property: 'Carriage-Regency Apartments', unit: '51-109', unit_id: 9, status: 'completed',
+    assigned_to: 'Joel Dyer', tech_id: 12, creation_date: '2026-10-03T12:00:00Z', completion_date: '2026-10-05T15:00:00Z', tenant: 'Reyes, Alma',
+    num_items: 40, completed_items: 38, total_cost_in_cents: 34000, has_charges: true, is_approved: true, completed_by: 'Joel Dyer' });
+  assert.deepEqual([i.state, i.assignedTo, i.template, i.items, i.noAction, i.costCents, i.approved], ['completed', 'Joel Dyer', 'Move Out', 40, 38, 34000, true]);
+  assert.equal(toInspection({ id: 1, status: 'open' }).state, 'open');
+  // A bare day is that day in New York, not the evening before.
+  assert.equal(toInspection({ id: 3, status: 'completed', completion_date: '2026-11-11' }).completedAt, '2026-11-11T12:00:00.000Z');
+  assert.equal(toInspection({ id: 4, status: 'completed', completion_date: '2026-11-11T00:00:00Z' }).completedAt, '2026-11-11T12:00:00.000Z');
+  assert.equal(toInspection({ id: 2, status: 'open', cancellation_date: '2026-10-05T12:00:00Z' }).state, 'cancelled');
+});
+check('move-out templates: the ones ticked on Setup, else any named Move Out', () => {
+  assert.equal(isMoveOutTemplate({ id: 232, name: 'Move Out' }, []), true);
+  assert.equal(isMoveOutTemplate({ id: 7, name: 'Annual Inspection' }, []), false);
+  assert.equal(isMoveOutTemplate({ id: 7, name: 'Annual Inspection' }, [7]), true);
+  assert.equal(isMoveOutTemplate({ id: 232, name: 'Move Out' }, [7]), false);
+});
+
+/* ----------------------------------------------------------- inspections */
+
+const wo = (x: Partial<WorkOrder>): WorkOrder => ({
+  orderId: 1, propertyId: 1, propertyName: 'Carriage-Regency Apartments', unitId: 1, unitNumber: '69-301', category: 'Plumbing',
+  subcategory: 'Leak', description: '', priority: null, status: 'open', state: 'open', assignedTo: null, assignedToId: null,
+  assignedToType: null, createdAt: '2026-10-03T12:00:00Z', assignedAt: null, startedAt: null, completedAt: null,
+  workMinutes: null, workFrom: null, detail: false, ...x,
+});
+
+const ins = (x: Partial<Insp>): Insp => ({
+  id: 1, templateId: 232, template: 'Move Out', propertyId: 1, property: 'Carriage-Regency Apartments', unitId: 1, unit: '69-301', tenant: null,
+  status: 'open', state: 'open', assignedTo: null, createdAt: '2026-10-03T12:00:00Z', completedAt: null, scheduledFor: null, dueDate: null,
+  items: null, noAction: null, costCents: null, hasCharges: false, approved: false, completedBy: null, ...x,
+});
+check('units and properties match the way the office types them', () => {
+  assert.equal(unitKey('Apt 69-301'), unitKey('69-301'));
+  assert.equal(samePlace(ins({}), { property: 'Carriage-Regency', unit: '69-301' }), true);
+  assert.equal(samePlace(ins({}), { property: 'Hillside Gardens', unit: '69-301' }), false);
+  assert.equal(samePlace(ins({}), { property: 'Hillside Gardens', unit: '69-301' }, true), true, 'only one property has the unit');
+});
+check('the inspection: at the unit, around the move-out, the one created nearest it; cancelled never', () => {
+  const m = { property: 'Carriage-Regency', unit: '69-301', moveOut: '2026-10-02', notice: '2026-09-01' };
+  const list = [
+    ins({ id: 6, createdAt: '2026-10-02T12:00:00Z', state: 'cancelled' }),
+    ins({ id: 7, createdAt: '2026-10-05T12:00:00Z' }),
+    ins({ id: 8, createdAt: '2026-09-30T12:00:00Z' }),
+    ins({ id: 9, createdAt: '2026-05-01T12:00:00Z' }),
+  ];
+  assert.equal(findInspection(m, list)?.id, 8);
+  assert.equal(findInspection({ ...m, unit: '69-302' }, list), null);
+  assert.equal(findInspection({ ...m, moveOut: '2026-04-01', notice: null }, [ins({ id: 9, createdAt: '2026-05-01T12:00:00Z' })])?.id, 9, 'up to 120 days after');
+});
+check('an inspection done late still counts, until the unit\u2019s next turn (11/2026: 4-2N, 73-C06)', () => {
+  const m = { property: 'Lisbon Street Apartments', unit: '4-2N', moveOut: '2026-03-04', notice: null };
+  const late = [ins({ id: 40910, property: 'Lisbon Street Apartments', unit: '4-2N', createdAt: '2026-10-14T12:00:00Z' })];
+  assert.equal(findInspection(m, late)?.id, 40910, '224 days after, nothing in between: it is this move-out\u2019s');
+  assert.equal(findInspection({ ...m, until: '2026-07-01' }, late), null, 'after the unit\u2019s next turn it belongs to the next tenant');
+});
+check('only technicians are ranked: vendors and admins are left out; an inspection is his work (Paulo Mercer, week of 11/9/2026: 13 orders + 1 inspection = 14, as AppWork)', () => {
+  const c = (id: number, who: string, type: string | null, kind: 'order' | 'inspection' = 'order') => wo({ orderId: id, kind, assignedTo: who, assignedToType: type,
+    state: 'completed', createdAt: '2026-11-03T12:00:00Z', completedAt: '2026-11-03T15:00:00Z' });
+  const t = techTable([c(1, 'Tech A', 'tech'), c(2, 'ACME Plumbing', 'vendor'), c(3, 'Office', 'admin'), c(4, 'Tech A', 'tech', 'inspection'), c(5, 'Old row', null)],
+    periodFor('day', '2026-11-03'), '2026-11-12');
+  assert.deepEqual(t.map((r) => [r.name, r.completed]).sort(), [['Old row', 1], ['Tech A', 2]]);
+  // An open inspection is open work: it counts toward his open load and the flag.
+  const open = wo({ orderId: 6, kind: 'inspection', assignedTo: 'Tech A', assignedToType: 'tech', state: 'open', createdAt: '2026-11-01T12:00:00Z', completedAt: null });
+  const [a] = techTable([c(1, 'Tech A', 'tech'), open], periodFor('day', '2026-11-03'), '2026-11-12');
+  assert.equal(a.open, 1);
+  // No timer on an inspection: it counts as done with no hours, never as hours of zero.
+  const [b] = techTable([c(1, 'Tech A', 'tech', 'inspection')], periodFor('day', '2026-11-03'), '2026-11-12');
+  assert.deepEqual([b.completed, b.workKnown], [1, 0]);
+});
+
+/* --------------------------------------------------------- move-out status */
+
+check('the process: inspected within the days allowed', () => {
+  const none = moveOutStatus({ moveOut: '2026-11-11' }, null, '2026-11-12', 3);
+  assert.deepEqual([none.state, none.dueBy, none.overdue, none.urgency], ['none', '2026-11-14', -2, 'act']);
+  const late = moveOutStatus({ moveOut: '2026-10-01' }, ins({ assignedTo: 'Jose' }), '2026-11-12', 3);
+  assert.deepEqual([late.state, late.urgency, late.overdue], ['assigned', 'late', 39]);
+  const fresh = moveOutStatus({ moveOut: '2026-11-11' }, ins({ createdAt: '2026-11-11T12:00:00Z' }), '2026-11-12', 3);
+  assert.deepEqual([fresh.state, fresh.urgency], ['unassigned', 'act']);
+  const assigned = moveOutStatus({ moveOut: '2026-11-11' }, ins({ assignedTo: 'Jose', createdAt: '2026-11-11T12:00:00Z' }), '2026-11-12', 3);
+  assert.deepEqual([assigned.state, assigned.urgency], ['assigned', 'watch']);
+  const done = moveOutStatus({ moveOut: '2026-10-01' }, ins({ state: 'completed', assignedTo: 'Jose', completedAt: '2026-10-03T15:00:00Z', createdAt: '2026-10-01T15:00:00Z' }), '2026-11-12', 3);
+  assert.deepEqual([done.state, done.urgency, done.onTime, done.toCreate, done.toDone], ['done', 'ok', true, 0, 2]);
+  const slow = moveOutStatus({ moveOut: '2026-10-01' }, ins({ state: 'completed', completedAt: '2026-10-09T15:00:00Z' }), '2026-11-12', 3);
+  assert.deepEqual([slow.onTime, slow.urgency], [false, 'ok']);
+  const soon = moveOutStatus({ moveOut: '2026-11-30' }, null, '2026-11-12', 3);
+  assert.deepEqual([soon.state, soon.urgency], ['scheduled', 'watch']);
+});
+
+/* ------------------------------------------------------------- technicians */
+
+check('competition ranking: ties share, the next skips', () => {
+  const rows = [{ v: 5 }, { v: 9 }, { v: 9 }, { v: 1 }];
+  const r = rankBy(rows, (x) => x.v, 'high');
+  assert.deepEqual(rows.map((x) => r.get(x)), [3, 1, 1, 4]);
+});
+check('technicians ranked by completed, open-to-done and hands-on time; few jobs listed but not ranked; too many open flagged', () => {
+  const done = (id: number, who: string, created: string, completed: string, mins: number | null) =>
+    wo({ orderId: id, assignedTo: who, assignedToId: who.length, state: 'completed', createdAt: created, completedAt: completed, workMinutes: mins });
+  const orders: WorkOrder[] = [
+    done(1, 'Ana', '2026-11-03T12:00:00Z', '2026-11-03T16:00:00Z', 60), done(2, 'Ana', '2026-11-03T12:00:00Z', '2026-11-04T12:00:00Z', 30),
+    done(3, 'Ana', '2026-11-05T12:00:00Z', '2026-11-05T14:00:00Z', 40),
+    done(4, 'Bobby', '2026-11-03T12:00:00Z', '2026-11-06T12:00:00Z', 90), done(5, 'Bobby', '2026-11-03T12:00:00Z', '2026-11-07T12:00:00Z', 80),
+    done(6, 'Bobby', '2026-11-03T12:00:00Z', '2026-11-07T12:00:00Z', 100), done(7, 'Bobby', '2026-11-04T12:00:00Z', '2026-11-08T12:00:00Z', 70),
+    done(8, 'Cy', '2026-11-03T12:00:00Z', '2026-11-03T13:00:00Z', 10),
+    done(9, 'Ana', '2026-10-01T12:00:00Z', '2026-10-02T12:00:00Z', 10), // outside the week
+    ...Array.from({ length: 12 }, (_, i) => wo({ orderId: 100 + i, assignedTo: 'Bobby', assignedToId: 5, createdAt: '2026-10-20T12:00:00Z' })),
+  ];
+  const t = techTable(orders, periodFor('week', '2026-11-05'), '2026-11-12');
+  const by = Object.fromEntries(t.map((r) => [r.name, r]));
+  assert.equal(by.Ana.completed, 3);
+  assert.equal(by.Ana.leadHours, 4);
+  assert.equal(by.Ana.workMinutes, 40);
+  assert.equal(by.Bobby.completed, 4);
+  // Ana: completed 2nd, lead 1st, work 1st = 4. Bobby: 1st, 2nd, 2nd = 5.
+  assert.equal(by.Ana.rank, 1);
+  assert.equal(by.Bobby.rank, 2);
+  assert.equal(by.Cy.rank, null, 'one job is not enough to rank');
+  assert.equal(by.Bobby.open, 12);
+  assert.equal(by.Ana.hours, 2.2, 'Ana: 60 + 30 + 40 minutes on jobs');
+  assert.equal(by.Bobby.flags.length, 2);
+  assert.equal(t[0].name, 'Ana');
+  assert.equal(t[t.length - 1].name, 'Cy');
+});
+check('hours on jobs: a job left running past the cap is not counted', () => {
+  const o = (id: number, mins: number) => wo({ orderId: id, assignedTo: 'A', assignedToType: 'tech', state: 'completed', createdAt: '2026-11-03T00:00:00Z',
+    completedAt: '2026-11-03T20:00:00Z', workMinutes: mins });
+  const [r] = techTable([o(1, 90), o(2, 30), o(3, JOB_HOURS_CAP * 60 + 1)], periodFor('day', '2026-11-03'), '2026-11-12');
+  assert.deepEqual([r.hours, r.hoursLeftOut, r.workKnown], [2, 1, 3]);
+});
+check('when nobody has timers the hands-on measure is left out of everyone\'s score', () => {
+  const o = (id: number, who: string, h: number) => wo({ orderId: id, assignedTo: who, state: 'completed', createdAt: '2026-11-03T00:00:00Z',
+    completedAt: new Date(Date.parse('2026-11-03T00:00:00Z') + h * 3_600_000).toISOString() });
+  const t = techTable([o(1, 'A', 1), o(2, 'A', 2), o(3, 'B', 5), o(4, 'B', 6)], periodFor('month', '2026-11-12'), '2026-11-12', { openLimit: 10, staleDays: 7, minToRank: 2, exclude: [] });
+  assert.equal(t[0].ranks.work, null);
+  assert.equal(t[0].score, 2);
+});
+
+/* ---------------------------------------------------------------- periods */
+
+check('day, week (Monday to Sunday) and month periods, and stepping through them', () => {
+  assert.deepEqual(periodFor('week', '2026-11-12'), { from: '2026-11-09', to: '2026-11-15' });
+  assert.deepEqual(periodFor('month', '2026-02-10'), { from: '2026-02-01', to: '2026-02-28' });
+  assert.deepEqual(shiftPeriod('month', periodFor('month', '2026-01-31'), 1), { from: '2026-02-01', to: '2026-02-28' });
+  assert.deepEqual(shiftPeriod('week', periodFor('week', '2026-11-12'), -1), { from: '2026-11-02', to: '2026-11-08' });
+});
+check('portfolios as the collections reports group them', () => {
+  assert.equal(portfolioOf('sbm', 'Anything'), 'SBM');
+  assert.equal(portfolioOf('carriage', 'Carriage'), 'CRA');
+  assert.equal(portfolioOf('nova', 'Silas Deane Apartments'), 'SD');
+  assert.equal(portfolioOf('nova', 'Somewhere new'), 'NS');
+});
+
+check('one rule for "needs action": an inspection linked by hand counts by its own state (CMP-02)', () => {
+  const today = '2026-11-17';
+  const mo = (move_out: string, insp: any, extra: any = {}) => ({ move_out, reoccupied_on: null, ...extra,
+    status: moveOutStatus({ moveOut: move_out }, insp, today, 3) });
+  const rows = [
+    mo('2026-10-18', { state: 'assigned', assignedTo: 'Tech Two', createdAt: '2026-10-19T12:00:00Z', completedAt: null }, { linked: true }), // linked by hand, 27 days overdue
+    mo('2026-11-03', { state: 'assigned', assignedTo: 'Tech Two', createdAt: '2026-11-04T12:00:00Z', completedAt: null }, { linked: true }), // linked, overdue
+    mo('2026-11-16', null),                                                                            // nothing in AppWork
+    mo('2026-11-15', { state: 'open', assignedTo: null, createdAt: '2026-11-15T12:00:00Z', completedAt: null }), // nobody on it
+    mo('2026-11-15', { state: 'assigned', assignedTo: 'Tech One', createdAt: '2026-11-15T12:00:00Z', completedAt: null }), // on time still
+    mo('2026-11-01', { state: 'completed', assignedTo: 'Tech One', createdAt: '2026-11-01T12:00:00Z', completedAt: '2026-11-02T15:00:00Z' }),
+    mo('2026-10-20', null, { reoccupied_on: '2026-11-10' }),                                          // let again: past the question
+    mo('2026-11-25', null),                                                                            // not moved out yet
+  ];
+  // The menu once said 2 here (hand-linked counted as handled); the page said 4.
+  assert.deepEqual(actionCounts(rows, today), { act: 4, none: 1, unassigned: 1, overdue: 2 });
+  assert.equal(needsAction(rows[0], today), true);
+  assert.equal(needsAction(rows[6], today), false);
+  assert.equal(needsAction(rows[7], today), false);
+  // Move-outs, Today, the menu and Home all use it; nobody counts a hand-linked one as handled.
+  assert.ok(/const needsAction = \(m: MoveOut\) => actionDue\(m\.status\);/.test(readFileSync('app/compliance/move-outs/MoveOutsView.tsx', 'utf8')));
+  assert.ok(/moved\.filter\(\(m\) => needsAction\(m, today\)\)/.test(readFileSync('app/compliance/page.tsx', 'utf8')));
+  for (const f of ['lib/module-status.ts', 'lib/home-queue.ts']) {
+    const s = readFileSync(f, 'utf8');
+    assert.ok(/await complianceNeeds\((supabase|sb)\)/.test(s), f);
+    assert.ok(!/inspection_id == null/.test(s), `${f} still counts a hand-linked inspection as handled`);
+  }
+  const data = readFileSync('lib/compliance-data.ts', 'utf8');
+  assert.ok(/\.\.\.actionCounts\(rows, today\)/.test(data) && /r\.inspection_id != null \? \(raw\.insps\.get/.test(data));
+  assert.equal(actionDue({ state: 'scheduled', urgency: 'act' }), false);
+});
+
+check('anyone with a Compliance area is told when data was last read, not only Move-outs or setup', () => {
+  const data = readFileSync('lib/compliance-data.ts', 'utf8');
+  const body = data.slice(data.indexOf('export async function lastRuns'), data.indexOf('const INSP_COLS'));
+  // Without Compliance setup › Data reads (or when limited) the times come from the RPC, never an empty runs table.
+  assert.ok(/if \(limited \|\| !holds\(perms, 'compliance\.settings\.reads', 'view'\)\) \{\s+const \{ data \} = await db\.rpc\('compliance_run_times'\)/.test(body));
+  const sql = readFileSync('scripts/sql/2026-11-23-compliance-run-times-any-area.sql', 'utf8');
+  assert.ok(/\) x where private\.sees_module\('compliance'\);/.test(sql), 'the RPC answers anyone with any Compliance area');
+  assert.ok(/revoke execute on function public\.compliance_run_times\(\) from public, anon;/.test(sql));
+  // Today shows the technicians only with its own Technicians summary part (owner's rule 2: not the Technicians page).
+  const today = readFileSync('app/compliance/page.tsx', 'utf8');
+  assert.ok(/const techs = !limited && holds\(p, 'compliance\.today\.technicians', 'view'\);/.test(today));
+  assert.ok(/\{techs && <Card aria-label="Technicians yesterday">/.test(today) && !/\{!limited && <Card/.test(today));
+});
+
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nall passed');

@@ -1,0 +1,183 @@
+/* ==========================================================================
+   Nova design tokens: the one source of every value the portal draws with.
+   Direction A ("the Ledger"): light, editorial, calm. Paper page, white
+   surfaces, hairline rules, very little shadow. Gold is kept for the one main
+   action and the place you are; warm ink carries the words; money is mono.
+
+   Components (app/styles/system.css) use these and nothing else. A page never
+   writes a colour, size or spacing of its own: if it needs one that is not here,
+   the token is added here first and documented in DESIGN.md.
+   ========================================================================== */
+:root {
+  /* ---------------------------------------------------------------- colour */
+  /* Brand */
+  --gold-500: #c9a227;          /* the logo's gold: marks and fills, never text on white */
+  --gold-300: #e2c489;          /* soft gold: rings, borders on a gold wash */
+  --gold-700: #8a6a22;          /* gold that reads on white (5.1:1): the main button, the current tab */
+  --gold-800: #6b5118;          /* gold text on a gold tint (6:1) */
+  --gold-wash: rgba(214, 176, 97, .16);
+
+  /* Ink and neutrals, warm */
+  --ink-900: #240c04;           /* words, the account mark */
+  --ink-700: #4a352b;           /* secondary words, labels */
+  --ink-500: #776960;           /* muted words: 4.8:1 on paper, 5.3:1 on white */
+  --ink-400: #9a8f82;           /* field borders: 3:1 on white */
+  --ink-300: #c8c0b4;           /* quiet borders: unselected options */
+  --line: #e8e3da;              /* hairline rules and card edges */
+  --line-soft: #f1ede6;         /* rules inside a card */
+  --paper: #f7f5f1;             /* the page */
+  --paper-2: #faf8f4;           /* a band inside a card: group headings, table head */
+  --surface: #ffffff;           /* cards, the header, fields */
+  --on-dark: #ffffff;    /* words and marks on a dark or coloured fill (primary button, current pill, blocked mark) */
+
+  /* State: each colour with its own tint. They mean state, never category. */
+  --ok-700: #1a6308;   --ok-100: #e6f2e2;
+  --warn-700: #8a5a00; --warn-800: #6b4600; --warn-100: #fbeed6;
+  --stop-700: #a1330c; --stop-800: #6e2208; --stop-100: #fbe6de; --stop-50: #fdf6f3;
+  --info-700: #2c51aa; --info-100: #e6ecfa;
+  /* Categories (policy types and the like): never green, amber or red. */
+  --cat-plum: #6b3a8f;  --cat-plum-100: #f0e7f8;
+  --cat-teal: #0f6b6b;  --cat-teal-100: #ddf0ef;
+  --cat-rose: #a32663;  --cat-rose-100: #fbe4ef;
+  --cat-slate: #4a5568; --cat-slate-100: #eceef2;
+
+  --scrim: rgba(36, 12, 4, .38);
+  --focus: var(--gold-700);
+
+  /* ------------------------------------------------------------ typography */
+  --font-display: "Source Serif 4", Georgia, serif;
+  --font-body: "Source Sans 3", "Source Sans Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* One scale. Display sizes are the serif; the rest the sans. */
+  --text-display: 34px;   /* Home greeting, the sign-in headline at phone width */
+  --text-h1: 30px;        /* a page or record title */
+  --text-h2: 24px;        /* a drawer title (serif) */
+  --text-h2-sm: 21px;     /* a centred dialog's title (serif) */
+  --text-h3: 16px;        /* a card or section title (sans 600) */
+  --text-lg: 15px;        /* lead lines, important values */
+  --text-md: 14.5px;      /* body, controls */
+  --text-base: 14px;      /* table cells, lists */
+  --text-sm: 13.5px;      /* secondary lines under a title */
+  --text-xs: 12.5px;      /* labels of figures, captions */
+  --text-2xs: 12px;       /* table heads, group labels */
+  --text-3xs: 11.5px;     /* badges, keyboard keys: the floor */
+  --fig-lg: 26px;         /* a key figure on a card */
+  --fig-md: 21px;         /* a figure in a figure rail */
+  --fig-head: 28px;       /* the record's key value in the page head, a journey's day count */
+  --fig-head-sm: 24px;    /* the same on a phone */
+  --fig-word: 22px;       /* a key figure that is a word (Kpi word) */
+  --fig-sm: 17px;         /* a figure in a figure rail on a phone */
+  --text-h1-sm: 26px;     /* page title on a phone */
+  --text-display-sm: 28px;/* display title on a phone */
+  --text-hero: 44px;      /* the signed-out pitch */
+  --text-field-touch: 16px; /* fields on a phone: iOS zooms into anything smaller */
+  --leading-tight: 1.15;
+  --leading-normal: 1.5;
+  --tracking-display: -.02em;
+
+  /* --------------------------------------------------------------- spacing */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 18px;
+  --space-10: 20px;
+  --space-11: 22px;
+  --space-12: 24px;
+  --space-14: 28px;
+  --space-16: 32px;
+  --space-18: 36px;
+  --space-24: 48px;
+  --space-28: 56px;
+
+  /* ---------------------------------------------------------------- radius */
+  --radius-sm: 6px;       /* keyboard keys, tiny chips */
+  --radius-md: 8px;       /* buttons, fields, options */
+  --radius-lg: 10px;      /* alerts, inner panels */
+  --radius-xl: 12px;      /* cards */
+  --radius-full: 999px;   /* pills, badges, avatar */
+
+  /* --------------------------------------------------------------- control */
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 46px;     /* the sign-in button, phone actions */
+  --touch: 44px;          /* the smallest thing a finger presses */
+
+  /* ------------------------------------------------------------- elevation */
+  /* Little shadow: depth comes from white on paper and a hairline. */
+  --shadow-0: none;
+  --shadow-1: 0 1px 2px rgba(36, 20, 4, .05);
+  --shadow-2: 0 1px 2px rgba(36, 20, 4, .04), 0 8px 20px -12px rgba(36, 20, 4, .16);
+  --shadow-drawer: -24px 0 60px -20px rgba(36, 12, 4, .45);
+  --shadow-pop: 0 24px 60px -20px rgba(36, 12, 4, .5);
+
+  /* ---------------------------------------------------------------- motion */
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+
+  /* ---------------------------------------------------------------- layers */
+  --z-sticky: 20;
+  --z-header: 40;
+  --z-drawer: 70;
+  --z-modal: 80;
+  --z-toast: 100;
+
+  /* ---------------------------------------------------------------- layout */
+  /* The frame grows with the screen: working pages use a wide monitor's room (DESIGN.md,
+     "Page templates at every width"). */
+  /* No cap on the frame: the header spans the window, the logo at its left edge and the account at its
+     right, and the module menu stays at the left edge under the logo (owner, Nov 19 2026). */
+  --frame-max: none;
+  /* The page itself (head, cards, tables) stops at this width and sits centred in the room right of the
+     module menu: on a bigger screen it never grows, so a line, a row or a form reads the same on any
+     desktop (owner, Nov 19 2026, on a 3440 ultrawide at 125%). */
+  --content-max: 1600px;
+  --frame-pad: 32px;
+  --side-w: 188px;
+  /* Side columns of the templates: they grow a little on a wide screen, never past the main. */
+  --col-side: 320px;   /* Detail: Needs attention and the actions */
+  --col-dash: 340px;   /* Dashboard: key figures beside the queue */
+  --col-reg: 300px;    /* Detail beside its register: the register */
+  --col-map: 248px;    /* Flow: the map of steps */
+  --form-w: 760px;     /* Form: one column of fields at reading width */
+  --header-h: 60px;
+  --find-w: 300px;     /* Find anything in the header: grows with the frame */
+  --header-gap: 36px;  /* between the header's logo, tabs and tools */
+  --modtab-gap: 28px;  /* between the module tabs */
+  --drawer-w: 560px;
+  --measure: 72ch;
+  /* Named measures for parts that keep their own width at every screen size. */
+  --w-menu: 220px;        /* a menu's narrowest */
+  --w-datepick: 280px;    /* a date picker's calendar */
+  --w-datepick-phone: 400px; /* the calendar's widest on a phone, where it takes the screen's width */
+  --w-select: 240px;      /* a filter's select in a toolbar */
+  --w-field-narrow: 260px;/* a field that takes a short answer */
+  --measure-sm: 330px;    /* a short line of help beside a control */
+  --w-search: 360px;      /* a toolbar's search; the freshness note */
+  --w-auth-card: 380px;   /* the sign-in card */
+  --w-auth-pitch: 540px;  /* the signed-out pitch */
+  --w-findbox: 620px;     /* Find anything's box; the signed-out page stacked on a phone or tablet */
+  --measure-md: 640px;    /* a block of text or a short form */
+  --measure-lg: 1180px;   /* a signed-out reading page (a letter, an approval) */
+  --table-max: 1200px;    /* a short table's or a queue's rows on a wide screen: past this the eye
+                             loses the line between a title and its figures or link (INS-12) */
+}
+
+/* ------------------------------------------------------- wide screens
+   Named widths the templates share: desk 1001-1599, wide 1600 and up. Nothing scales past that:
+   text is the same size on every wide screen and the page stops at --content-max. */
+@media (min-width: 1600px) {
+  :root { --frame-pad: 40px; --side-w: 204px; --col-side: 360px; --col-dash: 380px; --col-reg: 320px; --col-map: 272px;
+    --find-w: 360px; --modtab-gap: 32px;
+    /* Text keeps its standard size at every width (owner, Nov 19 2026: no scaling). A short table reads
+       at up to 1,360px here (rows stay inside check:layout's 1,400px). */
+    --table-max: 1360px; }
+}
+

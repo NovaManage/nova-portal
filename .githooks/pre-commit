@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses a commit that would put a real person's name, a personal email or a real policy number in
+# the repository, which is public (scripts/check-private.mts). Turned on by `npm install` (prepare).
+exec node --experimental-strip-types --no-warnings scripts/check-private.mts --staged

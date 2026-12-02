@@ -1,0 +1,121 @@
+▲ Next.js 16.3.3 (Turbopack)
+- Environments: .env.local
+✓ Running next.config.js took 14ms
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
+
+  To migrate automatically, run:
+  npx @next/codemod@canary middleware-to-proxy .
+
+  Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+  Creating an optimized production build ...
+✓ Compiled successfully in 24.0s
+  Running TypeScript ...
+  Finished TypeScript in 23.7s ...
+  Collecting page data using 3 workers ...
+  Generating static pages using 3 workers (0/4) ...
+  Generating static pages using 3 workers (1/4) 
+  Generating static pages using 3 workers (2/4) 
+  Generating static pages using 3 workers (3/4) 
+✓ Generating static pages using 3 workers (4/4) in 101ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /account
+├ ƒ /analytics
+├ ƒ /api/appwork/photo/[orderId]/[uuid]
+├ ƒ /api/collections/letters
+├ ƒ /api/cron/collections
+├ ƒ /api/cron/collections-dashboard
+├ ƒ /api/cron/collections-import
+├ ƒ /api/cron/compliance
+├ ƒ /api/cron/fingercheck-pull
+├ ƒ /api/cron/payroll-watch
+├ ƒ /api/cron/renewal-reminders
+├ ƒ /api/cron/rm-properties
+├ ƒ /api/doc-read
+├ ƒ /api/quote-compare
+├ ƒ /api/quote-read
+├ ƒ /api/renewal-compare
+├ ƒ /api/reports/send
+├ ○ /apple-icon.png
+├ ƒ /approve/[token]
+├ ƒ /auth/callback
+├ ƒ /auth/complete
+├ ƒ /changelog
+├ ƒ /claims
+├ ƒ /claims/[id]
+├ ƒ /collections
+├ ƒ /collections/cases
+├ ƒ /collections/cases/[id]
+├ ƒ /collections/court
+├ ƒ /collections/court/[id]
+├ ƒ /collections/letters
+├ ƒ /collections/payments
+├ ƒ /collections/performance
+├ ƒ /collections/review
+├ ƒ /collections/review/preview
+├ ƒ /collections/setup
+├ ƒ /compliance
+├ ƒ /compliance/move-outs
+├ ƒ /compliance/setup
+├ ƒ /compliance/technicians
+├ ƒ /design
+├ ƒ /history
+├ ƒ /home
+├ ○ /icon.png
+├ ƒ /insurance
+├ ƒ /join/[token]
+├ ƒ /login
+├ ƒ /manage
+├ ƒ /payroll
+├ ƒ /payroll/insights
+├ ƒ /payroll/people
+├ ƒ /payroll/runs
+├ ƒ /payroll/runs/[id]
+├ ƒ /payroll/runs/[id]/as-reviewer
+├ ƒ /payroll/runs/[id]/compare
+├ ƒ /payroll/runs/[id]/exceptions
+├ ƒ /payroll/runs/[id]/export
+├ ƒ /payroll/runs/[id]/gl
+├ ƒ /payroll/runs/[id]/packet
+├ ƒ /payroll/runs/[id]/packet/workbook
+├ ƒ /payroll/runs/[id]/packet/zip
+├ ƒ /payroll/runs/[id]/position-audit
+├ ƒ /payroll/runs/[id]/rent-manager
+├ ƒ /payroll/runs/[id]/tubs
+├ ƒ /payroll/setup
+├ ƒ /payroll/setup/codes
+├ ƒ /payroll/setup/diagnostics
+├ ƒ /payroll/setup/employees
+├ ƒ /payroll/setup/myctsavings
+├ ƒ /payroll/setup/rent-manager
+├ ƒ /policies
+├ ƒ /policies/[id]
+├ ƒ /recs
+├ ƒ /renewals
+├ ƒ /renewals/[id]
+├ ƒ /reset
+├ ƒ /reset/[token]
+├ ƒ /review
+├ ƒ /review/[id]
+├ ƒ /shared/performance
+├ ƒ /users
+├ ƒ /users/permissions
+├ ƒ /users/properties
+├ ƒ /welcome
+└ ƒ /worklist
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

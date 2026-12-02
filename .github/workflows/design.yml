@@ -1,0 +1,213 @@
+# Keeps every page on the design system (DESIGN.md) and checks layouts at every width and phone size.
+#
+# The signed-in layout check is the slow part (every page at every width ran past an hour). So
+# (owner, Nov 19 2026):
+#   - a pull request checks, signed in, only the pages its changes can reach (scripts/layout-scope.mts
+#     follows each changed file through the imports to the pages that use it) plus a smoke set;
+#   - a pull request that changes a shared design file (the styles, components/ui, the shell, permissions,
+#     modules, this check) runs the full sweep instead, split into parts that run four at a time
+#     (layout-sweep.yml), one sweep at a time across pull requests and the nightly run;
+#   - nothing runs on a schedule: the checks run only when something changes (owner, Nov 22 2026, after the
+#     nightly sweep alone used more than the month's 2,000 free Actions minutes). A full check of every page
+#     at every width is a manual run (Actions > Design > Run workflow), e.g. once after a run of merges.
+# Every run prints which pages it checked and why.
+name: Design
+
+on:
+  pull_request:
+    # A change to documents alone (no code, styles or pages) needs no build or layout check.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run still going: only the latest commit is merged.
+concurrency:
+  group: design-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# Build and run against the Supabase TEST project (Nova Portal Test, fake data), never the live one:
+# the test login signs in to whatever project the build points at. These two are the test project's
+# public URL and publishable key, public by design like the live ones in next.config.js. The "No live
+# project" step proves the build took them.
+env:
+  NEXT_PUBLIC_SUPABASE_URL: https://xyuivzejlpybxxnwtxic.supabase.co
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_eMUX9_gv9oA760Xjw6anog_vrdmYGZZ
+
+jobs:
+  design:
+    runs-on: ubuntu-latest
+    # Every job stops well before GitHub's hour, so a slow run fails fast and says so (CLAUDE.md). The
+    # scoped layout check's own budget (12 minutes) leaves room for install, build and the signed-out pages.
+    timeout-minutes: 20
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      parts: ${{ steps.scope.outputs.parts }}
+      count: ${{ steps.scope.outputs.count }}
+      widths: ${{ steps.scope.outputs.widths }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # Which signed-in pages this run checks, each with its reason. A pull request: the pages its
+      # changes reach plus the smoke set, or the full sweep when a shared design file changed. A manual
+      # run: always the full sweep.
+      - name: Pages to check
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node --experimental-strip-types --no-warnings scripts/layout-scope.mts --base "origin/${{ github.base_ref }}" --out .layout-scope.json
+            full=$(node -e "console.log(require('./.layout-scope.json').mode === 'full')")
+          else
+            echo "A ${{ github.event_name }} run: the full sweep on every page."
+            full=true
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          # The sweep's parts, from its time at the measured cost of a check (sweepPlan in check-layout.mts):
+          # four run at once, so the parts fill whole waves of four, each within 16 minutes of checking (with
+          # install and build, under its job's 25). A pull request checks the PR widths; a manual run
+          # checks every width and phone size.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then widths=pr; flag=--pr-widths; else widths=all; flag=; fi
+          plan=$(node --experimental-strip-types --no-warnings scripts/check-layout.mts --signed-in $flag --plan)
+          count=$(node -e "console.log(($plan).count)")
+          echo "The full sweep: $plan (widths: $widths). $count parts, four at a time."
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "parts=$(node -e "console.log(JSON.stringify(Array.from({length: $count}, (_, i) => i + 1)))")" >> "$GITHUB_OUTPUT"
+          echo "widths=$widths" >> "$GITHUB_OUTPUT"
+
+      # The allowlist and legacy.css may only shrink compared with the branch this PR merges into.
+      - name: Design system rules
+        run: npm run check:design
+        env:
+          DESIGN_BASE_REF: origin/${{ github.base_ref || 'main' }}
+
+      # The repository is public (Dec 2 2026): no real person's name, personal email or real policy
+      # number may come in (scripts/check-private.mts; the same check runs before every commit and push).
+      - name: No real people's information
+        run: npm run test:check-private && npm run check:private
+
+      # Before a page merges: it has realistic test data (a seed fills a table it owns), and a page the PR
+      # changes has a new entry in docs/design-audit/VISUAL.md, scored after looking at it (CLAUDE.md).
+      - name: Seed and visual-review gates
+        run: npm run test:gates && npm run check:gates
+        env:
+          GATES_BASE_REF: origin/${{ github.base_ref || 'main' }}
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      # Fails if the live project's address reached the build, so nothing after this can sign in to it.
+      - name: No live project in the build
+        run: |
+          if grep -rlI "yxdyedbtbedeewjqigwb" .next; then
+            echo "::error::The build contains the live Supabase project. CI must build against the test project."
+            exit 1
+          fi
+          grep -rlqI "xyuivzejlpybxxnwtxic" .next || { echo "::error::The build does not contain the test project."; exit 1; }
+          echo "The build points at the test project only."
+
+      # The sweep's parts start the portal from this build instead of each building it again (about a
+      # minute and a half per part). Its cache folder is left out: only the built pages are needed.
+      - name: Keep the build for the sweep
+        if: steps.scope.outputs.full == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-build
+          path: |
+            .next
+            !.next/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      # Chromium is kept between runs (keyed on the Playwright version in the lockfile), so only its
+      # system libraries are installed each time.
+      - name: Chromium from the cache
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium for the layout check
+        run: |
+          if [ "${{ steps.chromium.outputs.cache-hit }}" = "true" ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+
+      # The layout rules proved on planted pages, and the choice of pages proved on real files.
+      - name: Layout rules on planted pages
+        run: npm run test:layout-rules
+      - name: Which pages a pull request checks
+        run: npm run test:layout-scope
+
+      # The TEST project's service key (a repository secret named for it), so pages that read with
+      # it render instead of showing the error page. Never the live project's key.
+      - name: Start the portal
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+          RM_ENABLE_POSTING: 'false'
+        run: |
+          npx next start -p 3000 &
+          npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
+
+      # Signed-out pages always. Signed in (with the TEST project's login in the repository's secrets,
+      # never a live one), this PR's own pages and the smoke set; a full sweep runs in layout-sweep.yml.
+      - name: Layout at every width
+        env:
+          PORTAL_TEST_EMAIL: ${{ secrets.PORTAL_TEST_EMAIL }}
+          PORTAL_TEST_PASSWORD: ${{ secrets.PORTAL_TEST_PASSWORD }}
+        run: |
+          npm run check:layout -- --base http://localhost:3000 --out .layout-shots/signed-out
+          # Sign in only with both secrets; name the one that is missing rather than failing on it.
+          missing=""
+          [ -z "$PORTAL_TEST_EMAIL" ] && missing="PORTAL_TEST_EMAIL"
+          [ -z "$PORTAL_TEST_PASSWORD" ] && missing="${missing:+$missing and }PORTAL_TEST_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::warning::$missing not set, so no page behind sign-in was checked."
+          elif [ "${{ steps.scope.outputs.full }}" = "true" ]; then
+            echo "Every page behind sign-in is checked by the sweep (${{ steps.scope.outputs.count }} parts, four at a time)."
+          else
+            npm run check:layout -- --base http://localhost:3000 --signed-in --pr-widths --no-shots --select-file .layout-scope.json --budget-min 12 --out .layout-shots/signed-in
+          fi
+
+      # Screenshots of what was checked, to review the change (signed-out pages and the test
+      # project's invented data only). The folder starts with a dot, so hidden files must be
+      # included or nothing is uploaded (VER-04).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-screenshots
+          path: .layout-shots/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  # The full signed-in sweep, in the reusable workflow layout-sweep.yml so the whole sweep can hold one lock:
+  # every page load asks the test project's sign-in service who is signed in, and it stalls when many
+  # runners do that at once (Nov 19 2026). So one sweep runs at a time across every pull request and
+  # manual run (a later one waits; GitHub keeps one waiting sweep, so a newer one replaces it and the
+  # replaced run says so), and inside it at most four parts run together.
+  sweep:
+    needs: design
+    if: needs.design.outputs.full == 'true'
+    concurrency:
+      group: layout-sweep
+      cancel-in-progress: false
+    uses: ./.github/workflows/layout-sweep.yml
+    with:
+      parts: ${{ needs.design.outputs.parts }}
+      count: ${{ needs.design.outputs.count }}
+      widths: ${{ needs.design.outputs.widths }}
+    secrets: inherit

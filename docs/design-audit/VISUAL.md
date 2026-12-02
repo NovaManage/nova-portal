@@ -1,0 +1,455 @@
+# Visual sweep, by eye, at real volume
+
+Started Nov 18, 2026, after the owner opened the time-card review on live and found it broken at real volume. The automated
+checks (`check:design`, `check:layout`) catch broken things, not ugly ones; this file is where each page is **looked at**
+and scored. Read it with CLAUDE.md, DESIGN.md and LEDGER.md, and continue from the first page not `good`.
+
+**Data:** the test project's standard seed (`scripts/test-data/`), at live volume: 53 people on a pull and about 100
+time-card items, 475 collections cases, 435 move-outs, 11,047 work orders, 83 policies, 56 properties.
+**Screens:** `node scripts/test-data/shoot.mjs <dir> <path…> --phone` at 1440, 1920 and 2560, and an iPhone 14 at 390
+with every type token at 160%. Main states where they exist: empty, a few items, full volume, long text.
+
+## The rubric
+
+Each page gets a score per line and overall: **good** (nothing to fix), **fair** (works, but something reads badly),
+**poor** (looks broken or hides the work). Everything under good is fixed: the design system first, then the page.
+
+1. No ragged grids or empty holes.
+2. No repeated text.
+3. One clear main action.
+4. Comfortable reading size at every width.
+5. Clear hierarchy.
+6. Consistent with the rest of the portal.
+7. Nothing stretched or stranded.
+8. Lists and tables, not card walls, for anything with more than a few items.
+
+## Pages
+
+Scores: overall, then rubric lines 1–8 as g/f/p. **Before** is the first look at real volume (Nov 18; Payroll, Insurance,
+Collections and Home/Compliance/Admin judged by four reviewers reading every screenshot, the time-card review by me).
+**Fixed** is what this branch changed. **Open** is what still keeps a page under good, for the next pass.
+
+### System fixes (every page)
+
+- Panels side by side end together (`.n-pair-wide`, `.n-wide-cols`, `.n-form-cols`, `.n-grid.n-top` stretch): the holes on Home, Analytics, the Overview, Payroll setup (employees, diagnostics), Collections and Compliance setup, Account.
+- A short table's card ends with the table, at a reading width of 1,360px from 1600: the empty right half of the card on Renewals, Claims, History, Lists, Changelog, Pay runs, Payroll insights, the sign-off, Court, Payments, Letters, Move-outs, People.
+- Badges in desk tables on one line; policy numbers never split ("Renewe / d", "FLOO / D", "GL-7047514- / 03").
+- Phone at 160% text: filters take their own row (no "Every dep", "All propertie"); figures never break a value ("$1,148,77 / 9").
+- Reading sizes step up at wide and ultra; the way back sits in the crumbs row; Alert actions under the words on a phone.
+- `check:layout` now fails a ragged row of cards and a grid of more than 12 cards (proved on planted pages).
+
+### Pages
+
+| Page | Before | Fixed | Open (below good) |
+|---|---|---|---|
+| Time-card review (exceptions, Step 2, View as the reviewer, /review) | poor p p p f p f p p | Rebuilt as the approved work list; see LEDGER | Step 2 repeats the whole list and the 53-row sign-off from the review page (a decision for the owner: summary and link, or the full list as now); as the reviewer, the sign-off comes before her list once it opens (designed with the owner; confirm) |
+| Home | fair p f g f g g p g | Queue cards in a row end together; phone figures | At 2560 the queue and figures end at about 70% of the width; a count chip repeats the number in its title; "Open Today" says little |
+| Insurance overview | fair f g g g g g p f | Panels end together; table cards end with their tables | Coverage check (30 rows) beside Renewals (12 rows); 2560 keeps a reading width with the right third empty; phone 16,000px |
+| Policies | poor→fair p g g g g g f g | Badges and numbers on one line; card ends with the table | Phone cards half a screen each (21,000px); search placeholder cut |
+| Policy | fair | — | Tabs wrap ("Activity" alone at 1440, 3 rows on a phone); money cells sit 8px low in the breakdown; mono on words in its footer |
+| Renewals | fair g p f g g g p g | Card ends with the table | 13 identical "Open" buttons (make the row the link); step dots have no key |
+| Renewal | fair | — | Steps 1–3 all drawn dark on step 1; "Step 1 of 6" said three times |
+| Claims | fair g g p g g f p g | "Record a claim" is the page head's action (no second create); card ends with the table | Reserve and Paid headers sit higher; a denied claim shows "—" for Reserve |
+| Claim | fair | — | Reserved shown three times; log text past the measure at 2560; Edit · Attach · Remove under every entry |
+| Recommendations | poor f f p p g f g g | Requirements shown whole (no "…") | "New items go to …" one letter per line on a phone; status select cut at 1440; "Add a recommendation" beside "New policy" |
+| History, Lists, Worklist, Analytics, Changelog | fair | Cards end with their tables; Analytics panels end together | Mono on words ("Not recorded"); "Edit"/"tied" ×56; Worklist counts disagree (48 vs 49); Analytics months disagree with the Overview (13 vs 12); Changelog's ~200 identical automatic rows |
+| Payroll today | fair f p f g f g p g | — | The Sep 27 run said four times; two links to the same run |
+| Pay runs | fair | Card ends with the table | — |
+| A pay run (Step 1) | fair | — | Step text keeps a reading width in a wide card; main action's words differ from the step's title |
+| Run sub-pages: compare, packet, position audit, Rent Manager, tubs | fair–poor | Back links in the crumbs row; cards end with their tables | Rent Manager: blank Account cells, the same sentence on 14 rows, "check(s)"; position audit: three empty states claim facts when Fingercheck did not answer; tubs: environment names in an alert, gold button when AppWork is off; packet: ISO dates in the email text |
+| Payroll setup: employees, diagnostics, codes, MyCTSavings, Rent Manager | poor–fair | Panels end together; back links | Employees: four Save buttons; MyCTSavings fields 1,500px wide at 2560 (should keep form width); Rent Manager setup shows environment names |
+| Collections today | poor f g p g f g p p | Each queue group shows 8 and folds the rest | "Where the open cases are" sits under the queue; per-row explanations repeated; "read —" |
+| NTQ cases, Court cases, Letters, Payments | fair | Cards end with their tables | "Test location" on every row when there is one location; "Next step" ×44; Letters' Made column all "—"; full-sentence pills on Payments |
+| A case (NTQ, legal) | fair | — | The register beside the record stops early; disabled gold main action when posting is off; status said several times |
+| Monthly review, preview, setup, performance | fair | Setup panels end together | Category colours on pills (NTQ red, Wait amber); "No preview yet" twice; empty states stretched at 2560 |
+| Compliance today, Move-outs, Technicians | fair–poor | Move-outs' card ends with its table | The read-failure block (with a typo) on all four pages, half the phone's first screen; move-outs repeats "Eviction" three times a row and doubles quote marks; the open-work summary said three times |
+| Compliance setup | fair | Reads table on a row of its own; panels end together | The failure message twice |
+| People | fair | The full stop no longer falls to its own line; card ends with the table | — |
+| Permissions, Properties | fair | — | Owned by the permissions session |
+| My account | good | Panels end together | — |
+
+The reviewer's own login could not open `/review/[id]` on the test project during this pass (it lands on My account with
+no sections: a permissions question for the session working on permissions). Her page was judged through the office's
+"View as the reviewer", which renders the same screen with her buttons switched off.
+
+## Very large screens (Nov 18, 2026)
+
+The owner works on a 3440 × 1440 ultrawide at 125% (a 2752px window). Pages are now also judged at 2560, 3440, 3840
+and 5120, and `check:layout` measures every page at those widths with two more rules: the content fills the window
+(no empty band at the right wider than the gutter, counting only what is seen) and text renders larger above 1920.
+
+| Where | What changed |
+|---|---|
+| Every page | The frame has no maximum width; the interface scales ×1.15 from 2560, ×1.3 from 3200, ×1.5 from 3840, ×2 from 5120 (the owner judges the steps on the preview) |
+| Policies, Claims, Renewals, NTQ and legal cases, Pay runs, Move-outs, Lists, the reviewer's list | The chosen row's details in a panel beside the list (from 2200; from 1920 for a short table, whose rows keep their reading width while the panel takes the rest) |
+| Home, Payroll today, Collections today, the dashboards | Home's queues three across; where the work keeps a reading width, the figures column takes the rest |
+| My account, Collections and Compliance setup | Form cards two across from a desk, three from a 1,500px form; fewer cards share the row |
+| Not found, errors, reading pages | The reading card takes the width; its text runs in columns at the measure |
+
+Every page passes `check:layout` at every width, except the policy and claim record pages, which show "This page
+isn't here" to the shared test admin (also on `main`; a test-project access question for the owner).
+
+## Design rules pass (Nov 19, 2026)
+
+After the make-ready board reached main looking unfinished, `check:layout` gained four rules: a column repeating a
+placeholder on most rows, more than a fifth of the rows tinted, a column far wider than its content beside a wrapping
+one, and a focus ring after a mouse click. `check:design` now refuses hand-made tabs. Before a page merges it needs
+test data (`npm run check:gates`) and a line here. The rules were run on every page at 1440 and 1920 on the seed,
+which now includes the make-ready board at live volume (`seed-make-ready.mts`). Screens: 1440, 2752 and a phone at
+160% text; before/after in `docs/design-audit/visual/rules/`.
+
+| Page | Score (before → after) | What changed |
+|---|---|---|
+| Make-ready board `/compliance/make-ready` | poor → good | Units: no row tint (a third of the rows were pink; the Needs attention column says it); Status, Items, Crew, Next day, Inspected and Needs attention blank when empty instead of "Not started", "No items yet", "Nobody yet", "None planned", "Not recorded", "Nothing". Week plan: only planned days, an empty day blank (was "None" in nearly every cell); Behind and No day yet are their own lists under the week |
+| Time-card review `/payroll/runs/[id]/exceptions` and as the reviewer | fair → good | Zero counts and an empty job are blank; the sign-off shows SBM properties only when someone has one (it was "—" on all 53 rows) |
+| Legal cases `/collections/court`, NTQ cases `/collections/cases`, Move-outs `/compliance/move-outs` | fair → good | No row tint when more than a fifth of the rows are late (a third to two thirds were): each row's own badge says it (system: `DataTable` tints only the exceptions) |
+| Insurance overview `/insurance` | fair → good | Coverage check: no "None" badge on the 20 properties with no cover (the list is of those); the unfinished cover stands out alone |
+| Lists `/manage` | fair → good | "Rolls up to" and Buildings' "Part of" blank when empty, each shown only when some row has one. The Rent Manager column is gone: every property is tied now, so it was blank on nearly every row (by design, not a fault); a property not tied yet says so beside its name, and a part's tie is its "Rolls up to" |
+
+## The time card in the portal (Nov 23, 2026)
+
+The reviewer reads one person's time card from the review instead of finding them in Fingercheck (which has no address
+that opens one person's card). It opens from the person's row (Open time card) or under a name in the by-rule view, in a
+full-width drawer laid out as Fingercheck's Time Card. Looked at on the seed's run (53 people) as the reviewer and as the
+office at 1440, 2752 and an iPhone at 160% text; opens in about 1.4 s from the pull.
+
+| Page | Score | What it shows |
+|---|---|---|
+| Time card from `/review/[id]` and `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | A column per day (gold-washed today), In and Out (green and blue as on Fingercheck, "Missing" in amber), Total time, Scheduled time, Punch errors (the portal's exceptions for the day, cut short with an ellipsis, in full in their window), Total hours and each earning, Department, Job positions, Job, Absence, Deductions and Notes; empty cells blank. The day's labels stay still while the days scroll sideways. A punch, the schedule, the exceptions, the hours, an absence or a note opens its window. The period's three totals under the grid. At 2752 the drawer stops at the page's 1,600px; on a phone the labels narrow so a day and a half shows, and the days scroll. |
+
+## Payroll flow fixes (Nov 23, 2026)
+
+Reminders on every run, the wire to Fingercheck as Step 9, the defaults sign-off and a steadier time-card review. Looked at
+on the payroll seed (`seed-payroll.mts`, now with two standing reminders beside Pay Arrive Taxi) at 1440, 2752 and a phone
+at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good | A "Reminders on every run" list under the checklist: each reminder, the step it is ticked on, On or Paused; Add, Change and Remove for whoever has Edit on Emails and notices |
+| A pay run `/payroll/runs/[id]` | good | Thirteen steps: Send the wire to Fingercheck is Step 9, locked until processing, then the wire and any reminders set on it to tick. Payroll Entry opens with "Every payroll", the standing reminders. Step 2's links open the review page instead of Step 2 again; "To accept" says the reviewer said "not an error" |
+| Time-card review `/payroll/runs/[id]/exceptions` | good | A "To accept" figure for the office; figures, rules, departments and locations offered only when the list has something for them; people keep their place while their items are answered, and an answered item stays in view with its new state. The sign-off shows each person's defaults (gets gas, usual position and department, the SBM properties their department covers), with Not answered and Needs change offered only when they have someone; the people needing a change are listed by name with the reviewer's note at the top, instead of an "Open the sign-off" jump |
+| Payroll overview `/payroll` | good | Thirteen steps listed; the bills are posted from Step 10 |
+
+## Payroll setup on one page, and the owner's second round (Nov 23, 2026)
+
+Payroll setup is one long page in sections with the list beside it (`Sections` in the design system); the run's tubs open
+on their own page like the time-card review; reminders can be added from a run and put on chosen runs; the wire step shows
+from the start. Looked at on the payroll seed at 1440, 2752 and a phone at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good | One page in five groups (before each payroll, employees, properties and billing, pay, connections) with the sections listed on the left, each with its count, marking the one on screen; on a phone the list is a row of links above. The old pages (employees, MyCTSavings, codes and its eight tabs, Rent Manager, diagnostics) land on their section. "Left out of the early/late check" is said once, in the employees' table, instead of a card of its own as well |
+| A pay run `/payroll/runs/[id]` | good | Step 3 sums up the tubs and opens their page, as Step 2 does the time-card review; Payroll Entry and the wire have Add a reminder and Manage reminders; the wire step can be ticked before processing |
+| Time-card review `/payroll/runs/[id]/exceptions` | good | Opened from a rule's line on Step 2 it shows that rule's open items; from a figure, just what it counts; from the sign-off line, who is not answered or needs a change |
+| Design system `/design` | good | `Sections` and `PageSection`, shown with two short sections |
+| Payroll overview `/payroll` | good | Links to the rates and the scheduler's calls go to their sections of Payroll setup |
+| Old setup addresses `/payroll/setup/employees`, `/payroll/setup/myctsavings`, `/payroll/setup/codes`, `/payroll/setup/rent-manager`, `/payroll/setup/diagnostics` | good | No page of their own any more: each lands on its section of Payroll setup (codes' `?tab=` on that tab's section), keeping the way back |
+| The tubs `/payroll/runs/[id]/tubs`, Rent Manager documents `/payroll/runs/[id]/rent-manager`, the reviewer's view `/payroll/runs/[id]/as-reviewer` | good | Unchanged on screen: the tubs page is now where Step 3 sends you (its comment says so); the other two link to Payroll setup's section and to People under Administration |
+
+## The owner's third round (Nov 23, 2026)
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good | Add a reminder and Manage reminders sit in the run's head at every step; the wire is Step 12, the last before closing (a commission run's Step 9) |
+| Payroll setup `/payroll/setup` | good | The group headings of the section list are bold ink over a hairline with their links set in under them; one Email addresses card holds the reviewer, the approver and the notice list; Locations and Accounts & invoices are one Billing section; the listing upload is the Properties section's main action, at its head |
+| Reminders on any step `/payroll/runs/[id]`, `/payroll/setup` | good | A reminder's step is chosen from all thirteen (a list, starting on the step in hand); on that step it is a Reminders checklist under the step's own work, and the step is not done until it is ticked. Setup's list says each reminder's step by name and number |
+
+
+### Changing punches from the time card (Nov 23, 2026)
+
+| Page | Score | What it shows |
+|---|---|---|
+| Punch window on the time card from `/review/[id]` and `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | For someone who may change punches, a punch opens as Fingercheck's Clock Punch window: day (the period's days only), time, type, department, job position, job (each with the run's names), task, the punch's source and a note; Delete (asks first), Cancel, Save in Fingercheck. A Missing in or out is a link that opens Add a punch on that day and type; Add a punch sits at the card's foot. A refusal says what and that nothing changed, once. A punch from the last pull (no Fingercheck id) says it can't be changed and its Save is off. Read only, with a plain note, while the server's switch is off; viewers see the card as before. Looked at as the reviewer and the admin at 1440 on the seed's run. |
+| Punch and paid-hours windows on the time card from `/review/[id]` | good (g g g g g g g g) | A punch opens read first (time, type, department, position, job, source, note) with Close and Edit; Edit shows the form, Cancel returns to the details (owner, Nov 23 2026). Total hours opens the day's paid hours as a short table in a wider window (type, pay type, hours, department, job position, job, note, and the total), hours only. Looked at as the reviewer at 1440. |
+
+## Payroll sign-off and run steps (Nov 23, 2026)
+
+Looked at on the seed's run (Sep 27 – Oct 10) at 1440, 2752 and an iPhone 14 at 160% text, as the office and as the reviewer.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/payroll/runs/[id]/exceptions` and as the reviewer | good → good | The sign-off's Needs change names its fields ("Needs change: Department, Position"), says "With the office to fix" or "Done by …", and filters to Needs change; the office's Fix… drawer lists each field with where it is fixed, the gas and always-bill-as settings and Fingercheck's link, and every change first says what it will do. Rubric 1–8: g g g g g g g g |
+| Run steps `/payroll/runs/[id]` | fair → good | A step's own work (the review, the tubs) loads in its place under a named placeholder instead of a button that vanished and pushed the page down; the guide streams first. Rubric 1–8: g g g g g g g g |
+| Run steps, Load the Preview register `/payroll/runs/[id]` | fair → good | Each contractor the register does not match opens to their working: every punch as hours × rate = pay, the totals beside the register's, and the gap said as what it looks like and where to look; a sign-off change newer than the register asks for a new one. Looked at at 1440 on the seed run with a register paying one contractor 7.5 h more. Rubric 1–8: g g g g g g g g |
+
+## The approver's approval: pay types, time cards and one register (Nov 24, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text (no sideways scroll at any), the approval page on the seed run with a person opened and Expand all / Collapse all tried, the run page's register step signed in as the admin.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll approval `/approve/[token]` | good (g g g g g g g g) | The Regular payroll card opens on Time cards & pay types: everyone by pay type, then a row per person (hours, not on the time card, gross, employer tax, cost) that opens to their pay types beside their time-card hours and their time card day by day; Expand all and Collapse all above the list; who is paid differently from their time card is listed first, from the register's own lines when loaded |
+| Run steps, Load the Preview register `/payroll/runs/[id]` | good (g g g g g g g g) | One report: the drop takes the Payroll Preview Register PDF, which is the whole register (every check and each person's pay types); the .xls still reads. The checklist says to download the PDF |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has Decline beside Leave for the next run and Paid already, and a Declined tab lists them with Undo; a unit with two work orders says so in its heading ("2 work orders") and a banner, and numbers each ("Work order 1 of 2"). Looked at 1440, 2752 and a phone at 160% text on the test project with four temporary orders, removed afterwards |
+| The tubs, decided jobs and billed by hand `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Every row on In this run, Left out, Declined and Paid before opens the whole job in a drawer (photos, notes, flags, who decided and why) with Details for the keyboard; a job billed in Rent Manager by hand already has one button, Pay only, and any other job Pay and bill, and once paid only it says "Not billed again" with a bill of $0.00 and the figures say how many. Looked at on the test project with temporary orders, removed afterwards |
+| Run steps, Get the payroll approved, and the approval packet `/payroll/runs/[id]`, `/payroll/runs/[id]/packet` | good (g g g g g g g g) | The step is the link alone: no Weekly Time Card to tick, no own-email button, no email text to copy; the packet is the summary and the audit workbook. A contractor whose register gap is the register's own on-call shows it as such, with nothing to mark |
+| The tubs, accepting concerns `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each concerning alert (a tub within the year, another order in the unit, finished before the period, missing photos) has its own Accept: pay anyway link, then says who accepted it and when with Take back; the pay button stays off with a line saying how many are left; the button reads Pay and bill. Looked at on the test project with temporary orders, removed afterwards |
+| Run steps, the step map and the wire `/payroll/runs/[id]` | good (g g g g g g g g) | The step in view is marked in the map with a gold outline, wash and bar and bold words, and stays marked while its details are open; the wire step stays locked with one line until the payroll is processed. Looked at at 1440 and a phone on the seed run |
+| The tubs, his note against the rate `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | When his note's amount is not the rate (or his notes give different amounts) it is a yellow warning at the top of the job, under the order line, and "His note says" carries a Not the rate badge; it stays a warning, nothing to accept. Looked at on the test project with a temporary order, removed afterwards |
+| Every press shows it worked `/design` | good (g g g g g g g g) | Buttons and links shows "While the server answers": a primary and a plain button with their spinner and a dimmed link (`PressFeedback`). In the portal, whatever is pressed is marked from the moment it asks the server until the answer and the refresh after it are back; a link from the click until its page is open. Nothing else on the page moves (a bar across the top was taken out as a distraction, owner Nov 24 2026). Looked at 1440, 2752 and a phone at 160% text on the test project, and in use with the network slowed by 1.5 s: a menu link and a step button showed at once and cleared when the answer was back |
+| A pay run, the Rent Manager documents and the make-ready board, asking the server again `/payroll/runs/[id]`, `/payroll/runs/[id]/rent-manager`, `/compliance/make-ready` | good (g g g g g g g g) | Nothing on screen changed: each page now asks the server for news one question at a time, not while its tab is hidden, and more slowly while the server is slow (lib/usePoll); the menu's status line fills in beside the page instead of holding it up. Looked at 1440, 2752 and a phone at 160% text on the seed run and board |
+| Technicians, move-outs, home and the time-card review, faster `/compliance/technicians`, `/compliance/move-outs`, `/home`, `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | Nothing on screen changed: New York days are worked out with one reused date formatter (lib/dates `dtf`) instead of a new one per row, so Technicians shows its content in about 0.6 s instead of 3.4 s on the test project. Looked at 1440, 2752 and a phone at 160% text on the seed |
+| A collections case, faster `/collections/cases/[id]` | good (g g g g g g g g) | Nothing on screen changed: the typical timeline's dates are read with the rest of the case, from the table, instead of after it through the view (about 0.8 s instead of 2.1 s). The journey still reads "A typical case closes around day 134" on the seed case. Looked at 1440, 2752 and a phone at 160% text |
+
+## Payroll run close-out, second look (Nov 24, 2026)
+
+Looked at on the seed run at 1440, 2752 and a phone at 160% text on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Run steps `/payroll/runs/[id]` | good → good | The selected step in the rail now has the hover grey through it as well as the gold bar (its background never showed: the step button's own `background: none` outranked it); the wire step leaves the list when it is off, so the run has 12 steps; Step 8 puts the MyCTSavings contribution file before the box to tick, and lays the final figures out as the approver's approval email (total payroll, each back-charge with its bills indented, total back-charged, Nova's remainder) with the approver approved, Final and Change. Rubric 1–8: g g g g g g g g |
+
+## Payroll run close-out (Nov 24, 2026)
+
+Looked at on the seed run at 1440 on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Run steps `/payroll/runs/[id]` | good → good | The selected step in the rail is a faint wash and a thin gold bar in the same weight as the rest (it was bold with a ring); Step 8 offers the MyCTSavings contribution file and shows each portfolio's final figure against what the approver approved; Step 11 has Read Rent Manager now; a skipped wire step says why once; the close step says when a run closed by itself. Rubric 1–8: g g g g g g g g |
+| Payroll setup `/payroll/setup` | good → good | Reminders on pay runs leads with the wire to Fingercheck, Off or On with a confirmation that says what changes; a reminder on the wire says Off with the wire while it is off. Rubric 1–8: g g g g g g g g |
+
+## Collections: the case record, the quit-day review and legal steps (Nov 24, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text: Test Tenant Three at the quit-day review (owing, and for one shot with the balance set to $0.00, put back after), Fatima Rivera with the attorney, the Legal cases list, NTQ cases and Setup.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ case `/collections/cases/[id]` | good (g g g g g g g g) | The journey is the first tab (Journey, Activity, Notes, Phone calls, Dates & balance, Rent Manager: one row at 1440) and the Actions card is an Actions menu in the head, as on the policy record. "Nothing owed now" and "No signed NTQ on file" are slim one-line alerts that open on a click; the upload is a button inside the flag, and the paid-up step ("Don’t send: back on Dec 11", or "Close as paid" when the NTQ runs out first) is a real button in the step's row. Every PDF upload takes a dragged file |
+| Legal case (same record) `/collections/cases/[id]` | fair (g g g g g g g g; tabs wrap to two rows) | The same record with the attorney: nine tabs wrap to two rows inside the side-by-side layout, as the system's `.n-beside .n-tabs` rule does on purpose; the step card offers re-filing an execution, an appearance after judgment and a promise-to-pay hold |
+| Legal cases `/collections/court` | good (g g g g g g g g) | A broken stipulation reads Non-compliance and is off the Stipulations tab; a stipulation held on a promise shows "Promised by" and is not overdue |
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Upload served NTQs takes the PDF dropped on its button |
+| Collections setup `/collections/setup` | good (g g g g g g g g) | The right-to-counsel PDF upload takes a dropped file |
+
+## Insurance renewals, the owner's changes (Nov 25, 2026)
+
+Looked at on the test project's seed renewals (UMB-7395950-07 at step 4, BOP-7285084-01 bound) at 1440, 2752 and an iPhone 14 at 160% text (no sideways scroll at any), signed in as the admin; an email recorded as sent outside, exclusions confirmed, a binder checked by hand and the BOP entered as two policies, all removed afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | Six steps in the owner's order (ask the current broker; their quotes with the loss runs filed and other brokers asked; other quotes; their chance to beat a cheaper quote; choose; bind and finish). Steps 2, 3 and 5 put the quotes beside the expiring policy, with each quote's exclusions and whether the broker confirmed them; a quote not confirmed says "Exclusions to confirm". Step 6 adds the binder checked against the quote and entering the new policy as it is, as one package, or as separate policies. Every email can be copied, opened in one's own email or recorded as sent outside; a Sent emails tab lists them with Follow up. The comparison table's second lines sit under their figures |
+| Renewals `/renewals` | good (g g g g g g g g) | A Sent emails tab: every email to a broker in the last four months, its renewal as a link, who sent it and how, and a count of those waiting more than three working days |
+| A policy `/policies/[id]` | good (g g g g g g g g) | History lists every quote offered at each renewal of the coverage with the chosen one and why, and Linked policies both ways (renewed, rewritten, combined, split, a property moved); a policy that continued elsewhere says so beside the record. Actions add Renew as one package and Renew as separate policies; a rewrite can enter its new policy; adding a property can say which policy it moved from |
+
+## Insurance renewals, the owner's second round (Nov 25, 2026)
+
+Looked at on the seed's BOP renewal (BOP-7285084-01) at 1440 with a temporary quote offered as separate policies, removed afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The renewal's actions are one Actions button above the steps, as on a policy. Each quote says how it is offered (as today, one package, separate policies) and is compared fairly; a quote has a Review it window listing everything to check, exclusions first, with an email asking the broker every point. A sent email can be marked Got a reply, and shows Answered with the date |
+| Renewals `/renewals` | good (g g g g g g g g) | Sent emails: Got a reply on each email; an answered one no longer counts as waiting |
+
+
+## Collections: Today, the registers and the case, owner's changes (Nov 25, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text (and the stage list open on the iPhone): Today, the NTQ register filtered to two stages, Test Tenant Three's case on its Documents tab, and Legal cases.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections today `/collections` | good (g g g g g g g g) | No "Paid: close it" rows and no SSN or date-of-birth list; a held case is not due until its hold ends; opening it reads Rent Manager again when the figures are over 15 minutes old (a reading, read or not-read message under the head) |
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | The stage filter takes any number of stages (`MultiSelect`, "2 stages"); the step for many cases shows only with one stage chosen |
+| NTQ case `/collections/cases/[id]` | good (g g g g g g g g) | A Documents tab on every case (the NTQ, the served NTQ, the reinstatement letter, then the lease and anything else); Actions offers "Change the NTQ dates" and "This is an attorney intake"; "Too low for the attorney: close" on a low balance; the case reads Rent Manager again when opened stale |
+| Legal cases `/collections/court` | good (g g g g g g g g) | The status filter takes any number of statuses |
+
+## Collections: an intake through the NTQ stages (Nov 26, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on a seeded intake (Olusegun Haddad); `check:layout --signed-in` on it finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | The intake step card adds a fourth step, "The attorney’s NTQ goes out", with its date once the intake is sent; after that the case follows the NTQ stages, with the served date entered from the attorney instead of an upload. The tabs take two rows at 1440 inside the side-by-side layout, as the system's `.n-beside .n-tabs` rule does |
+
+## Administration: the change log moves here and records every section (Nov 26, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, as admin@ (every section) and viewer@ (no Pay and rates, no Administration page), with a year of seeded history (`scripts/test-data/seed-change-log.mts`): the list on 30 days and on a year, the Collections section, a case's change open in the drawer, and a payroll employee's rate change as the viewer.
+
+| Page | Score | What changed |
+|---|---|---|
+| Change log `/changelog` | good (g g g g g g g g) | In Administration's menu and tab (no longer Insurance's). A Section filter (Every section, then only the sections the person may see; none when they see one) beside the table filter, which then lists that section's tables; each row names its section under the table once more than one shows. The title says "in the last year" (it said "the last a year"). The footnote says rows are kept 12 months and deleted every night, and what Collections and Compliance record. The viewer sees no Administration section, and a rate change says Hidden before and after. At 1440 the filters take two lines; at 2752 the filters fit one line with "Show sign-in times" under them; on the phone each filter is a full-width row. |
+
+## Insurance: the premium change on every renewal, new carrier or not (Nov 30, 2026)
+
+Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text, signed in as the admin; `check:layout` passes on both at every width.
+
+| Page | Score | What changed |
+|---|---|---|
+| Renewals `/renewals` | good (g g g g g g g g) | Finished shows each renewal's premium change against last term (the new policy's premium, else the chosen quote's), whoever the carrier; a renewal whose current carrier gave no figure is measured against last term's premium |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The last step says last term's premium and carrier, the new ones, and the change. A renewal can be closed as received only once the new policy is entered, and "another policy carries this cover" offers only policies that run past this one |
+
+## Insurance: every month's expense, and renewals estimated from recent renewals (Nov 27, 2026)
+
+Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text, signed in as the admin; `check:layout` passes on both at every width.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance today `/insurance` | good (g g g g g g g g) | Cash only, plainly (owner: Today is cash; anything more goes to Reports): the cash going out each month for twelve months, each month's amount on its bar, scheduled payments plus renewals at their estimate, with a link to the month by month report |
+| Insurance reports `/analytics` | good (g g g g g g g g) | (Revised Nov 27) A month opens in place when its row is clicked, with every payment or journal line and what it is for (the properties and entities, or the pick); Expense by month carries renewals at their estimate, marked; What it costs drops the cash card (Cash by month has it) and sets funding and financing beside what it buys. Opens on Cash by month: pick a property, group or entity and see each month's scheduled payments and estimated renewals; open a month for every payment, its share for the pick and its part, and how each renewal was estimated. Expense by month: the journals' spread, escrowed policies included, with each month's lines by property and kind. Then What it costs, By property over time, By building |
+
+## Insurance: Reports that read, filters that stay put, return premiums (Nov 26, 2026)
+
+Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text, signed in as the admin; `check:layout` passes on each at every width. A property was taken off a seed policy, a refund check recorded against it and both undone from Activity, which put the policy back as it was.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance reports `/analytics` | good (g g g g g g g g) | What it costs opens with the year in a sentence (what Nova pays, the change on last year, the largest kind of cover, the busiest cash month), then the key figures with the change and the cost per unit, then sections that each answer one question: how much and what it buys, when the cash goes out, who we buy from, which properties cost the most, what changed at renewal, how it is paid. Every card's line under its title says what it shows; boxes with nothing in them move to the footnote. By property over time marks a rise of more than a tenth and a fall |
+| Policies `/policies` | good (g g g g g g g g) | Its filters are shared with the list beside each policy, and go back to the default on leaving Policies, clicking Policies in the menu, a refresh or signing out |
+| A policy `/policies/[id]` | good (g g g g g g g g) | The list beside it has every filter the list page has (search, property or group, Current / Drafts / Ended / All) and leaves the open policy out when it doesn't match. Activity shows its actions again (the query named two links to people and read nothing). New: record the return premium, say where a cancelled policy's properties went, link a policy this one replaced from Actions; the renewal card's button sits a step below its text |
+| Insurance today `/insurance` | good (g g g g g g g g) | Needs action lists each policy whose payments after a property came off, or after a cancellation, are not decided yet; the journal check no longer counts a write-off as the journals falling short |
+| A claim `/claims/[id]` | good (g g g g g g g g) | Unchanged on screen: a file over 50 MB is turned away before uploading, with what to do, instead of storage's error |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | Entering the new policy lists the properties that renew (untick one to leave it off) and takes the payment plan, showing each payment and the total before it is saved. Actions offers renewing together (drafts too) with another policy as one (any two on the same property, not only property and liability) and closing the renewal because another policy carries the cover |
+
+## Insurance rebuilt: Today, Reports, Setup (Nov 26, 2026)
+
+Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text, signed in as the admin; `check:layout` passes on each at every width. The Rent Manager review was tried with invented owner names on two seed properties, put back afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance today `/insurance` | good (g g g g g g g g) | The Overview and the Worklist as one page: Needs action with the key figures beside it, then the drafts and live policies with a field still empty (the Worklist's figures, filters and table), then the expense months, renewals, the coverage check and refunds. The drafts row opens the list below |
+| Old Worklist `/worklist` | good (g g g g g g g g) | Lands on Today's drafts |
+| Insurance reports `/analytics` | good (g g g g g g g g) | Analytics and History as one page in three tabs: What it costs, By property over time, By building; nothing of either lost |
+| Old History `/history` | good (g g g g g g g g) | Lands on Reports' By property over time |
+| Insurance setup `/manage` | good (g g g g g g g g) | Lists renamed Setup and laid out like the other sections' Setup: every list and setting in sections with the list beside them, each with its own Add. Properties show their buildings in their row (no Buildings tab) and their owner and units from Rent Manager; Our standards and the reminders moved here from Renewals; who new recommendations go to moved here. Empty columns are left out and short cells stay on one line |
+| Renewals `/renewals` | good (g g g g g g g g) | Only renewals: Our standards and Reminders moved to Setup |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | Actions is one button as wide as the Brokers card, on top of it, moving with it on a narrow window; the Brokers card keeps only what isn't in Actions. The checklist follows the six steps, under each step's name |
+| Recommendations `/recs` | good (g g g g g g g g) | Who new items go to is a link to Setup, where it is set |
+
+
+## Collections: intake NTQs never run out (Nov 26, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on a seeded intake (Olusegun Haddad); `check:layout --signed-in` on it and on Today finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | An intake shows no "NTQ good until", no "runs out" warning and no deadline from it: the attorney handles its NTQ. Nothing else on the page moved |
+| Policies `/policies` | good (g g g g g g g g) | Unchanged on screen for the office; someone limited to certain properties sees “Insurance today” as the title of their overview |
+| A policy `/policies/[id]` | good (g g g g g g g g) | A carrier installment plan can cover other policies (“+ The plan also covers other policies”, then the same picker a finance note uses, listing only carrier-installment policies); the fee on each invoice is shared across them. Journal lines with no account say “Set on Setup”. Looked at on PKG-7118785-08 at 1440 with the picker open; nothing saved |
+
+
+
+## Collections: Today without the "Open cases" heading (Nov 26, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections today `/collections` | good (g g g g g g g g) | The "Open cases" heading over the right-hand figures is gone; the figures (owed, this month's review, where the open cases are) start at the top of the column, level with the queue |
+| Technicians lists everyone `/compliance/technicians` | good (g g g g g g g g) | Technicians with nothing done in the period are listed by default, below those who did work (0 jobs, "No finished jobs", their open work and flags); the button under the list now hides them. Looked at 1440, 2752 and a phone at 160% text on the seed (week of Nov 16: 31 listed, 10 with nothing done), no sideways scroll |
+| Make-ready board: portfolio, property and group; priority on its own; assign while adding `/compliance/make-ready` | good (g g g g g g g g) | Portfolio, property and group selects above the board narrow everything on it (figures, list, week plan, crews), with Clear; each on its own row on a phone. Priority has its own column, so a unit not started no longer shows its priority where its status goes (183-A9). Adding a task has an Assign to field from AppWork's assign list. Looked at 1440, 2752 and a phone at 160% text on the seed board, Calloway Square picked |
+
+
+## Collections: an eviction soon on a low balance, on Today (Nov 30, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, with a seeded legal case (DeShawn Torres, owes $94) given an eviction date two business days out for the look, then put back; `check:layout --signed-in` on Today finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections today `/collections` | good (g g g g g g g g) | A new group, "Eviction soon, low balance", after the missed stipulation payments: one row per case, the balance and "Call the tenant before the eviction goes ahead", an Eviction date badge, and one line under the band saying why it is listed |
+
+
+
+
+## Collections: download Who still owes as PDF or Excel (Nov 30, 2026)
+
+Looked at on the test project with the new Performance seed (Nov 18: 797 tenants with a balance, 224 with open subsidy) at 1440, 2752 and an iPhone 14 at 160% text; `check:layout --signed-in` on it finds nothing at any width.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections performance `/collections/performance` | good (g g g g g g g g) | Each tenant list has a Download menu (PDF, Excel) at the end of its filters: on Collections beside “Take out subsidy”, on Subsidy after the agency picker; on a phone it sits under the filters, no sideways scroll. The file holds the rows as shown (filters, sort, subsidy taken out or not) with the as-of day, what was filtered and the totals. The day picker (‹ day ›) now stays inside a 360 window at 160% text instead of running off it. The Share button and its drawer are gone (sharing outside the portal was removed); the head keeps only Refresh now |
+
+
+## Collections: the day picker is a calendar, beside Refresh now (Nov 30, 2026)
+
+Looked at on the test project (the Performance seed: Nov 12–18 kept) at 1440, 2752 and an iPhone 14 at 160% text, the calendar open; `check:layout --signed-in` on it and on `/design` finds nothing at any width.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections performance `/collections/performance` | good (g g g g g g g g) | The day shown moved from the tab row up into the header, right beside Refresh now: ‹ [calendar] › then Refresh now. The day is picked from a calendar (the new system `DatePicker`): only the days kept can be picked, the rest show faint and disabled, the month arrows skip months with nothing kept. Picked by click or keyboard (arrows, Enter). On a phone the calendar takes the screen's width with 44px days and nothing spills out. The tabs now have their row to themselves |
+
+## Collections: NTQ register filters (Nov 30, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on the register filtered to On hold (3 cases) with the stage and property lists open; `check:layout --signed-in` on it finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Portfolio and Property filters beside Stage; each list offers only what has cases, with how many (PM calls, with none, is not offered). The lists float over the page: the 11-stage list over a 3-row table runs past the card's edge and stays whole; on a phone near the bottom bar it opens upward. A refresh resets every filter |
+
+
+## Collections: dropdown choices in the theme, property groups, full names (Nov 30, 2026)
+
+Looked at on the test project at 1440 (2x) and an iPhone 14 at 160% text, the Stage, Portfolio, Property group and Property lists open; `check:layout --signed-in` on the register and on `/design` finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Every dropdown list (`MultiSelect`, here and on Legal cases) drops its checkboxes: a chosen line has the gold wash, gold-on-tint words and a small gold check; the count sits at the right. A Property group filter joins Portfolio and Property; portfolios and groups are the portal's own, by full name (on the test project: Calloway Square, Elm Hill Holdings, Northgate Portfolio; group Central Valley), and properties by full name (15 Acton Place, Oak Ridge Apartments) |
+| Technicians `/compliance/technicians` | fair → good | Dec 1 2026, at 1440, 2752 and an iPhone at 160% text, on the 1st of the month (no jobs done yet in the period, all 31 technicians listed): Jobs done, Tenant waited, Job took and Hours worked are blank when there is nothing (they said "0", "No finished jobs" twice and "0.0 h" on every row); the summary figures above still say it once. Every row's "Flagged" badge is the test data's open work orders over the limit, not the layout |
+
+
+## Collections: the stipulation's close-out invoice; paid in full closes a stipulation case (Dec 1, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on a seeded stipulation case (Emmanuel Lindqvist), its step card and the schedule drawer open (nothing saved); `check:layout --signed-in` on the case finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | The stipulation drawer has a "Close-out invoice" amount beside the date, final stay and end (four across; stacked on a phone), with "Charged to the ledger on the end date" under it. The step card's fourth choice reads "Paid in full — close the case" (closes as paid; the close-out invoice stays) instead of "keep the judgment". Under the payments the close-out invoice shows with its date and whether it is on the ledger |
+
+## Payroll: reopen a "not an error" with a note for the reviewer (Dec 1, 2026)
+
+Looked at on the test project at 1440, 2752 and a 390px phone at 160% text, on the seed's run: the office reopened one missing-punch "not an error" with a note, then the reviewer's page was opened, answered and undone; the row was put back afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | "Reopen…" on an answer to accept opens a drawer: the item, the reviewer's reason quoted, and an optional "Note for the reviewer" that says the reviewer sees it as written. Once reopened, the Notes column (was "Reviewer's note") shows the reviewer's note and under it "Office: …"; the status says who reopened it and when |
+| The reviewer's review `/review/[id]` | good (g g g g g g g g) | A reopened item is back in To answer with "Reopened by the office" and the date under its status, and the office's note under the reviewer's own in Notes; dollar amounts in the note show as Hidden. On a phone the note stacks in the item's card without overflow |
+
+## Insurance: renewals end to end, and what our renewals show (Dec 2, 2026)
+
+Looked at on the test project at 1440, 2752 and a 390px phone at 160% text, on the seed's renewals (GL-7095028-02 at step 6, UMB-7079190-05 at the chance to beat, UMB-7395950-07's review). Answers were recorded, shown, taken back and removed again; the learning run's row was removed afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The review answers each point on its own (the broker's answer, what they said, and the corrected fact when they corrected it), lists answers whose point the correction removed, and shows what was answered on the same point before. Step 6 lists the binder and its check, the new policy entered and live, the issued policy and its own check, and the other brokers told; one Check it is primary at a time. The chance to beat shows when they were asked and takes "They can't beat it". Quotes not chosen say so |
+| Renewals `/renewals` | good (g g g g g g g g) | A quote's answers count as on its own page; the chance to beat waits once asked; follow-ups include questions on a quote and binder corrections |
+| Insurance setup `/manage` | good (g g g g g g g g) | A new section, What our renewals show: when it last looked and from how many renewals, five figures on how we choose, Claude's summary (or a note that only the rules looked), the suggestions to apply or dismiss with a reason, where quotes fall short, and what was decided |
+| Insurance today `/insurance` | good (g g g g g g g g) | Renewals lists each one whose issued policy is on file but not checked against the quote, opening its step 6 |
+| A policy `/policies/[id]` | good (g g g g g g g g) | History shows "Agreed at renewal" when the term was renewed through the steps: the chosen quote's exclusions, sub-limits, additional insured and the broker's answers. Not yet seen filled in: no term on the test project has been renewed through the steps since; look again after the first one |
+
+## Insurance: a renewal can end by adding its properties to a policy already in force (Dec 2, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on the seed's renewal of GL-7047514-03 (expired Nov 22, Burnside Avenue Apartments) and on GL-7095028-02, each drawer filled in; saved once from each side at 1440 to see the result, and everything put back afterwards. `check:layout --signed-in` on `/renewals` and `/policies` finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | Actions has "Added to a policy already in force" under "Ends in another policy", and the Choose step shows "Or the carrier added it to a policy you already have" beside the quotes (with or without quotes in hand). The drawer names the expired policy, offers only policies of the same kind (or a package) in force past its end, nothing picked for you, then the date (the expiry), the endorsement premium per property with what it carried a year, a blue line setting the added premium beside the expiring one as a yearly rate, and how a financed policy's lender handled it. "Add it and close the renewal" saves both at once. The "another policy carries this cover" drawer points to it. On a phone everything stacks and the buttons stay in reach at 160%. |
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at: the one-step drawer (`app/renewals/OntoPolicyForm.tsx`) sits beside the list's files so the renewal and the policy share it. Looked at again at 1440, 2752 and the phone at 160%: as before. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | Actions › Change the cover has "Add an expired policy’s properties and close its renewal" when a policy of its kind ended in its term with its renewal open; the same drawer, the policy fixed. Add a property mid-term, when the property's old policy has ended with its renewal open, shows an info box with "Do it in one step" that opens it. |
+
+## Every module: real people taken out of the code; role words on screen (Dec 2, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, every page below as the shared admin login sees it. Only words changed: where a page named a staff member it now says the role ("the approver", "the operations lead", "the maintenance lead", "the broker"), and example placeholders use invented names. No layout, control or figure changed.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Steps, statuses and history say "the approver" ("Waiting on the approver", "Send the approver the summary") where they named a person. |
+| The packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | The approval email begins "Hello," and the page says "the approver". |
+| Tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Only comments; the page reads as before. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | The notifications note says "the approver". |
+| Employee defaults `/payroll/setup/employees` | good (g g g g g g g g) | The approver's name and email fields read as before (the names behind them are internal). |
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Who the operations lead and the maintenance lead give a unit's turnover to"; "the operations lead's sheet". |
+| Insurance today `/insurance` | good (g g g g g g g g) | Only a comment. |
+| Insurance setup `/manage` | good (g g g g g g g g) | The default assignee's placeholder is "A name". |
+| A policy `/policies/[id]` | good (g g g g g g g g) | Only comments (policy numbers in them invented). |
+| Recommendations `/recs` | good (g g g g g g g g) | Placeholders use invented names. |
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (shared drawer text). |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | Placeholders say "The broker's email of Dec 2…", "The broker called…". |
+| People `/users` | good (g g g g g g g g) | Only a comment. |
+| The approval link `/approve/[token]` | good (g g g g g g g g) | Only comments. Looked at in its "link no longer works" state (no real link was made on the test project). |
+| An NTQ case `/collections/cases/[id]` | good (g g g g g g g g) | Only comments (the tenants named in them are invented). |
+
+## Collections: a final stay with no payments; an intake whose attorney is ahead (Dec 2, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text: a seeded intake (Olusegun Haddad) with its Actions menu and the new dialog open, and a seeded stipulation (Emmanuel Lindqvist) with the drawer set to a final stay and every payment removed; nothing saved. `check:layout --signed-in` on both finds nothing.
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | Actions › Change course has "The attorney already filed the summons" on an intake not yet with the attorney: a dialog with the summons date and a reason; the case goes on to Legal at the return date |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | The stipulation drawer, on a final stay with no payments, says so in one line ("the tenant moves out by the end date") and can be saved with its end date; the summary then shows "Final stay · No payments · Moves out by …" |

@@ -1,0 +1,103 @@
+/**
+ * Earlier punches paid with this run: "Pay with payroll", and the three-month check behind it.
+ *
+ * Run with: npm run test:fingercheck
+ */
+import assert from 'node:assert/strict';
+import { carriedHours, carriedWindow, payWithSays } from '../lib/fingercheck-carried.ts';
+import { filterRecord } from '../lib/fingercheck-filter.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+const period = { start: '2026-11-08', end: '2026-11-21' };
+const upcoming = { ID: 4417, Code: '11/24/2026' };
+const hour = (id: number, d: string, extra: any = {}) => ({ TimeClockPaidHourID: Math.random(), EmployeeID: id,
+  DateWorked: `${d}T00:00:00`, EarningCode: 'RG1', Hours: 4, JobPunch: 'A1', cc2Code: 'Contractor', ...extra });
+const line = (id: number, d: string, extra: any = {}) => ({ RecordType: 'E', EmployeeID: id, ChargeDate: `${d}T00:00:00`,
+  Code: 'RG1', JobCode: 'A1', Hours: 4, ...extra });
+
+check('three months back, to the day before the period', () => {
+  assert.deepEqual(carriedWindow('2026-11-08'), { from: '2026-08-09', to: '2026-11-07' });
+});
+
+check('the intake keeps a field named like "Pay with payroll", and nothing else new', () => {
+  const out = filterRecord('paid_hours', { TimeClockPaidHourID: 1, EmployeeID: 2, PayWithPayroll: '11/24/2026',
+    PayWithPayrollID: 4417, SSN: '123-45-6789', Address1: '1 Main St' });
+  assert.equal(out.PayWithPayroll, '11/24/2026');
+  assert.equal(out.PayWithPayrollID, 4417);
+  assert.ok(!('SSN' in out) && !('Address1' in out));
+  // A nested object under the name is not kept: it could hold anything.
+  assert.ok(!('PayWithPayrollInfo' in filterRecord('paid_hours', { PayWithPayrollInfo: { SSN: '1' } })));
+});
+
+check('what a value says: this payroll by id, code or a date in its window; a plain yes; another payroll', () => {
+  const t = { ...period, upcoming };
+  assert.equal(payWithSays(4417, t), 'this');
+  assert.equal(payWithSays('11/24/2026', t), 'this');
+  assert.equal(payWithSays('2026-11-24T00:00:00', t), 'this');
+  assert.equal(payWithSays(true, t), 'yes');
+  assert.equal(payWithSays('11/10/2026', t), 'this');      // a date in the period
+  assert.equal(payWithSays('11/10/2026'.replace('11/10', '10/27'), t), 'other');   // the payroll before
+  assert.equal(payWithSays('12/08/2026', t), 'other');     // a later one
+  assert.equal(payWithSays(null, t), 'other');
+  assert.equal(payWithSays('', t), 'other');
+  assert.equal(payWithSays(false, t), 'other');
+});
+
+check('by "Pay with payroll": only the punches it sends to this payroll come in', () => {
+  const hours = [
+    hour(1, '2026-10-30', { PayWithPayroll: '11/24/2026' }),
+    hour(2, '2026-10-30', { PayWithPayroll: '12/08/2026' }),
+    hour(3, '2026-10-30', { PayWithPayroll: null }),
+    hour(4, '2026-11-09', { PayWithPayroll: '11/24/2026' }),   // this period's own: not "earlier"
+  ];
+  const r = carriedHours({ hours, lines: null, period, upcoming });
+  assert.equal(r.meta.basis, 'pay_with_payroll');
+  assert.equal(r.meta.field, 'PayWithPayroll');
+  assert.deepEqual(r.rows.map((x) => x.EmployeeID), [1]);
+  assert.equal(r.rows[0].carried, 'pay_with_payroll');
+});
+
+check('the field on the time card, not the hour: the card for the day and job says it', () => {
+  const hours = [hour(1, '2026-10-30'), hour(1, '2026-10-31')];
+  const cards = [{ EmployeeID: 1, DateWorked: '2026-10-30T00:00:00', JobPunch: 'A1', PayWithPayroll: 4417 },
+    { EmployeeID: 1, DateWorked: '2026-10-31T00:00:00', JobPunch: 'A1', PayWithPayroll: null }];
+  const r = carriedHours({ hours, cards, lines: null, period, upcoming });
+  assert.deepEqual(r.rows.map((x) => x.DateWorked.slice(0, 10)), ['2026-10-30']);
+});
+
+check('a plain yes comes in only if no earlier check paid it', () => {
+  const hours = [hour(1, '2026-10-30', { PayWithPayroll: true }), hour(2, '2026-10-30', { PayWithPayroll: true })];
+  const r = carriedHours({ hours, lines: [line(2, '2026-10-30')], period, upcoming });
+  assert.deepEqual(r.rows.map((x) => x.EmployeeID), [1]);
+  // Without the earlier checks a yes says too little: nothing comes in.
+  assert.equal(carriedHours({ hours, lines: null, period, upcoming }).rows.length, 0);
+});
+
+check('no such field from Fingercheck: worked hours no check in three months paid come in', () => {
+  const hours = [
+    hour(1, '2026-10-30'),                                    // paid on the 11/10 check
+    hour(1, '2026-10-30'),                                    // a second punch the same day and job: not paid
+    hour(2, '2026-10-01', { EarningCode: 'OT1' }),            // not paid
+    hour(3, '2026-10-01', { EarningCode: 'Gas', Hours: 1 }),  // money, never brought in this way
+    hour(4, '2026-10-01', { Hours: 0 }),                      // nothing to pay
+  ];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-30'), { ...line(9, '2026-10-30'), RecordType: 'D' }], period, upcoming });
+  assert.equal(r.meta.basis, 'unpaid');
+  assert.deepEqual(r.rows.map((x) => [x.EmployeeID, x.EarningCode]), [[1, 'RG1'], [2, 'OT1']]);
+  assert.ok(r.rows.every((x) => x.carried === 'unpaid'));
+});
+
+check('the earlier checks unread: nothing comes in, and it is said', () => {
+  const r = carriedHours({ hours: [hour(1, '2026-10-30')], lines: null, period, upcoming });
+  assert.equal(r.meta.basis, 'failed');
+  assert.equal(r.rows.length, 0);
+  assert.match(r.meta.error!, /could not be read/);
+});
+
+if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
+else console.log('\nall passed');

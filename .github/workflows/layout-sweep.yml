@@ -1,0 +1,99 @@
+# The full signed-in layout sweep, called by design.yml (its "sweep" job holds the layout-sweep lock, so
+# one sweep runs at a time across pull requests and manual runs). The parts start the portal from the
+# design job's build (the portal-build artifact) rather than building it again. The pages are split into equal
+# shares; each part prints the pages it checks.
+name: Layout sweep
+
+on:
+  workflow_call:
+    inputs:
+      parts:
+        description: The part numbers, as JSON ([1,2,...]).
+        type: string
+        required: true
+      count:
+        description: How many parts the pages are split into.
+        type: string
+        required: true
+      widths:
+        description: pr for the PR widths, all for every width and phone size.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# The TEST project only, as in design.yml (public URL and publishable key, public by design).
+env:
+  NEXT_PUBLIC_SUPABASE_URL: https://xyuivzejlpybxxnwtxic.supabase.co
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_eMUX9_gv9oA760Xjw6anog_vrdmYGZZ
+
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    # A part's layout budget is 17 minutes, leaving room for install and build inside the 25.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      # No more than four parts ask the test project's sign-in service at once (Nov 20 2026).
+      max-parallel: 4
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: The design job's build
+        uses: actions/download-artifact@v4
+        with:
+          name: portal-build
+          path: .next
+      - name: No live project in the build
+        run: |
+          if grep -rlI "yxdyedbtbedeewjqigwb" .next; then echo "::error::The build contains the live Supabase project."; exit 1; fi
+          grep -rlqI "xyuivzejlpybxxnwtxic" .next || { echo "::error::The build does not contain the test project."; exit 1; }
+      - name: Chromium from the cache
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        run: |
+          if [ "${{ steps.chromium.outputs.cache-hit }}" = "true" ]; then npx playwright install-deps chromium; else npx playwright install --with-deps chromium; fi
+      - name: Start the portal
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+          RM_ENABLE_POSTING: 'false'
+        run: |
+          npx next start -p 3000 &
+          npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
+      - name: Layout, part ${{ matrix.part }} of ${{ inputs.count }}
+        env:
+          # A pull request's sweep checks the PR widths; a manual run every width and phone size.
+          WIDTHS_FLAG: ${{ inputs.widths == 'pr' && '--pr-widths' || '' }}
+          PORTAL_TEST_EMAIL: ${{ secrets.PORTAL_TEST_EMAIL }}
+          PORTAL_TEST_PASSWORD: ${{ secrets.PORTAL_TEST_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$PORTAL_TEST_EMAIL" ] && missing="PORTAL_TEST_EMAIL"
+          [ -z "$PORTAL_TEST_PASSWORD" ] && missing="${missing:+$missing and }PORTAL_TEST_PASSWORD"
+          if [ -n "$missing" ]; then
+            # A pull request warns; a manual sweep fails, so a sweep that could not run is never silent.
+            echo "::warning::$missing not set, so the signed-in sweep could not run."
+            if [ "${{ github.event_name }}" != "pull_request" ]; then exit 1; fi
+            exit 0
+          fi
+          npm run check:layout -- --base http://localhost:3000 --signed-in --no-shots ${WIDTHS_FLAG} --part ${{ matrix.part }}/${{ inputs.count }} --budget-min 17 --out .layout-shots/part-${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-screenshots-part-${{ matrix.part }}
+          path: .layout-shots/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+

@@ -1,0 +1,614 @@
+{
+  "date": "2026-11-17",
+  "legacyCssLines": 1149,
+  "legacyClassesDefined": 129,
+  "legacyClassesStillUsed": 65,
+  "filesUsingLegacyClasses": 19,
+  "inlineStyles": 42,
+  "hardcodedColors": {
+    "tsx": 1,
+    "css": 90,
+    "total": 91
+  },
+  "pxFontSizes": {
+    "tsx": 3,
+    "css": 125,
+    "total": 128
+  },
+  "filesNotUsingUi": 34,
+  "browserDialogs": 0,
+  "rawElementsOutsideUi": {
+    "button": 394,
+    "table": 29,
+    "select": 173,
+    "dialog": 2
+  },
+  "distinctPatterns": {
+    "button": 34,
+    "table": 3,
+    "dialog": 5,
+    "badge": 2,
+    "empty": 1
+  },
+  "patternNames": {
+    "button": [
+      "Button",
+      "`n-btn sm${!api",
+      "`n-btn sm${api",
+      "`n-link${depth ?",
+      "best?.q.id ===",
+      "financeChoice ===",
+      "find-esc",
+      "ghost",
+      "ghost small",
+      "gold",
+      "n-avatar",
+      "n-btn",
+      "n-btn block",
+      "n-btn danger",
+      "n-btn n-pull",
+      "n-btn primary",
+      "n-btn quiet-danger",
+      "n-btn sm",
+      "n-choice",
+      "n-close",
+      "n-find",
+      "n-grow",
+      "n-link",
+      "n-link arrow",
+      "n-link n-small",
+      "n-password-toggle",
+      "n-sort",
+      "nonRenewal ?",
+      "override ?",
+      "successor?.hasDoc ?",
+      "t.id ===",
+      "th-sort",
+      "v.key ===",
+      "view ==="
+    ],
+    "table": [
+      "DataTable",
+      "ServerTable",
+      "n-table"
+    ],
+    "dialog": [
+      "Confirm",
+      "Dialog",
+      "Drawer",
+      "hand-made role=dialog",
+      "legacy .modal"
+    ],
+    "badge": [
+      "Badge",
+      "legacy .chip"
+    ],
+    "empty": [
+      "Empty"
+    ]
+  },
+  "detail": {
+    "inline": [
+      "app/compliance/technicians/TechniciansView.tsx:161",
+      "app/design/DesignGallery.tsx:54",
+      "app/design/DesignGallery.tsx:55",
+      "app/design/DesignGallery.tsx:56",
+      "app/design/DesignGallery.tsx:69",
+      "app/design/DesignGallery.tsx:71",
+      "app/design/DesignGallery.tsx:210",
+      "app/design/DesignGallery.tsx:310",
+      "app/design/DesignGallery.tsx:341",
+      "app/design/DesignGallery.tsx:350",
+      "app/history/BuildingTable.tsx:61",
+      "app/insurance/CashMonths.tsx:72",
+      "app/payroll/page.tsx:161",
+      "app/payroll/runs/[id]/CommissionGuide.tsx:247",
+      "app/payroll/runs/[id]/RunGuide.tsx:369",
+      "app/payroll/runs/[id]/RunGuide.tsx:901",
+      "app/payroll/runs/[id]/rent-manager/RmPostView.tsx:264",
+      "app/recs/RecsView.tsx:1132",
+      "app/recs/RecsView.tsx:1607",
+      "app/worklist/WorklistView.tsx:77",
+      "components/FileDrop.tsx:86",
+      "components/FileDrop.tsx:87",
+      "components/Hidden.tsx:11",
+      "components/Hidden.tsx:58",
+      "components/ui/BarList.tsx:30",
+      "components/ui/Charts.tsx:21",
+      "components/ui/Charts.tsx:26",
+      "components/ui/Charts.tsx:48",
+      "components/ui/Charts.tsx:66",
+      "components/ui/Drawer.tsx:96",
+      "components/ui/Journey.tsx:46",
+      "components/ui/Journey.tsx:47",
+      "components/ui/Journey.tsx:48",
+      "components/ui/Journey.tsx:68",
+      "components/ui/RegList.tsx:62",
+      "components/ui/RegList.tsx:77",
+      "components/ui/StepList.tsx:26",
+      "components/ui/StepList.tsx:28",
+      "components/ui/core.tsx:135",
+      "components/ui/core.tsx:174",
+      "components/ui/core.tsx:188",
+      "components/ui/core.tsx:258"
+    ],
+    "colors": [
+      "app/layout.tsx:30"
+    ],
+    "cssColors": [
+      "app/styles/legacy.css:71",
+      "app/styles/legacy.css:89",
+      "app/styles/legacy.css:91",
+      "app/styles/legacy.css:160",
+      "app/styles/legacy.css:162",
+      "app/styles/legacy.css:166",
+      "app/styles/legacy.css:180",
+      "app/styles/legacy.css:180",
+      "app/styles/legacy.css:187",
+      "app/styles/legacy.css:190",
+      "app/styles/legacy.css:191",
+      "app/styles/legacy.css:195",
+      "app/styles/legacy.css:198",
+      "app/styles/legacy.css:198",
+      "app/styles/legacy.css:199",
+      "app/styles/legacy.css:206",
+      "app/styles/legacy.css:217",
+      "app/styles/legacy.css:227",
+      "app/styles/legacy.css:228",
+      "app/styles/legacy.css:230",
+      "app/styles/legacy.css:230",
+      "app/styles/legacy.css:234",
+      "app/styles/legacy.css:236",
+      "app/styles/legacy.css:236",
+      "app/styles/legacy.css:252",
+      "app/styles/legacy.css:253",
+      "app/styles/legacy.css:259",
+      "app/styles/legacy.css:260",
+      "app/styles/legacy.css:262",
+      "app/styles/legacy.css:268",
+      "app/styles/legacy.css:271",
+      "app/styles/legacy.css:272",
+      "app/styles/legacy.css:275",
+      "app/styles/legacy.css:283",
+      "app/styles/legacy.css:288",
+      "app/styles/legacy.css:289",
+      "app/styles/legacy.css:301",
+      "app/styles/legacy.css:313",
+      "app/styles/legacy.css:315",
+      "app/styles/legacy.css:333",
+      "app/styles/legacy.css:334",
+      "app/styles/legacy.css:381",
+      "app/styles/legacy.css:390",
+      "app/styles/legacy.css:399",
+      "app/styles/legacy.css:432",
+      "app/styles/legacy.css:450",
+      "app/styles/legacy.css:463",
+      "app/styles/legacy.css:469",
+      "app/styles/legacy.css:499",
+      "app/styles/legacy.css:519",
+      "app/styles/legacy.css:527",
+      "app/styles/legacy.css:528",
+      "app/styles/legacy.css:618",
+      "app/styles/legacy.css:721",
+      "app/styles/legacy.css:722",
+      "app/styles/legacy.css:733",
+      "app/styles/legacy.css:769",
+      "app/styles/legacy.css:770",
+      "app/styles/legacy.css:808",
+      "app/styles/legacy.css:827",
+      "app/styles/legacy.css:828",
+      "app/styles/legacy.css:829",
+      "app/styles/legacy.css:830",
+      "app/styles/legacy.css:837",
+      "app/styles/legacy.css:840",
+      "app/styles/legacy.css:874",
+      "app/styles/legacy.css:874",
+      "app/styles/legacy.css:875",
+      "app/styles/legacy.css:875",
+      "app/styles/legacy.css:986",
+      "app/styles/legacy.css:1062",
+      "app/styles/legacy.css:1065",
+      "app/styles/legacy.css:1066",
+      "app/styles/legacy.css:1101",
+      "app/styles/legacy.css:1129",
+      "app/styles/legacy.css:1132",
+      "app/styles/system.css:63",
+      "app/styles/system.css:64",
+      "app/styles/system.css:65",
+      "app/styles/system.css:66",
+      "app/styles/system.css:164",
+      "app/styles/system.css:166",
+      "app/styles/system.css:309",
+      "app/styles/system.css:425",
+      "app/styles/system.css:633",
+      "app/styles/system.css:696",
+      "app/styles/system.css:710",
+      "app/styles/system.css:711",
+      "app/styles/system.css:845",
+      "app/styles/system.css:894"
+    ],
+    "pxFonts": [
+      "app/design/DesignGallery.tsx:56",
+      "components/Hidden.tsx:58",
+      "components/ui/Drawer.tsx:96"
+    ],
+    "cssPx": [
+      "app/styles/legacy.css:23",
+      "app/styles/legacy.css:28",
+      "app/styles/legacy.css:30",
+      "app/styles/legacy.css:31",
+      "app/styles/legacy.css:53",
+      "app/styles/legacy.css:78",
+      "app/styles/legacy.css:79",
+      "app/styles/legacy.css:82",
+      "app/styles/legacy.css:86",
+      "app/styles/legacy.css:97",
+      "app/styles/legacy.css:127",
+      "app/styles/legacy.css:130",
+      "app/styles/legacy.css:131",
+      "app/styles/legacy.css:134",
+      "app/styles/legacy.css:153",
+      "app/styles/legacy.css:154",
+      "app/styles/legacy.css:158",
+      "app/styles/legacy.css:169",
+      "app/styles/legacy.css:188",
+      "app/styles/legacy.css:197",
+      "app/styles/legacy.css:202",
+      "app/styles/legacy.css:206",
+      "app/styles/legacy.css:213",
+      "app/styles/legacy.css:216",
+      "app/styles/legacy.css:238",
+      "app/styles/legacy.css:240",
+      "app/styles/legacy.css:252",
+      "app/styles/legacy.css:260",
+      "app/styles/legacy.css:269",
+      "app/styles/legacy.css:275",
+      "app/styles/legacy.css:304",
+      "app/styles/legacy.css:338",
+      "app/styles/legacy.css:340",
+      "app/styles/legacy.css:342",
+      "app/styles/legacy.css:347",
+      "app/styles/legacy.css:363",
+      "app/styles/legacy.css:378",
+      "app/styles/legacy.css:380",
+      "app/styles/legacy.css:384",
+      "app/styles/legacy.css:407",
+      "app/styles/legacy.css:423",
+      "app/styles/legacy.css:435",
+      "app/styles/legacy.css:437",
+      "app/styles/legacy.css:454",
+      "app/styles/legacy.css:455",
+      "app/styles/legacy.css:472",
+      "app/styles/legacy.css:473",
+      "app/styles/legacy.css:474",
+      "app/styles/legacy.css:480",
+      "app/styles/legacy.css:485",
+      "app/styles/legacy.css:491",
+      "app/styles/legacy.css:503",
+      "app/styles/legacy.css:508",
+      "app/styles/legacy.css:509",
+      "app/styles/legacy.css:519",
+      "app/styles/legacy.css:528",
+      "app/styles/legacy.css:543",
+      "app/styles/legacy.css:548",
+      "app/styles/legacy.css:577",
+      "app/styles/legacy.css:579",
+      "app/styles/legacy.css:582",
+      "app/styles/legacy.css:627",
+      "app/styles/legacy.css:628",
+      "app/styles/legacy.css:629",
+      "app/styles/legacy.css:631",
+      "app/styles/legacy.css:649",
+      "app/styles/legacy.css:650",
+      "app/styles/legacy.css:657",
+      "app/styles/legacy.css:658",
+      "app/styles/legacy.css:659",
+      "app/styles/legacy.css:676",
+      "app/styles/legacy.css:714",
+      "app/styles/legacy.css:719",
+      "app/styles/legacy.css:723",
+      "app/styles/legacy.css:725",
+      "app/styles/legacy.css:762",
+      "app/styles/legacy.css:765",
+      "app/styles/legacy.css:780",
+      "app/styles/legacy.css:785",
+      "app/styles/legacy.css:789",
+      "app/styles/legacy.css:793",
+      "app/styles/legacy.css:825",
+      "app/styles/legacy.css:839",
+      "app/styles/legacy.css:841",
+      "app/styles/legacy.css:843",
+      "app/styles/legacy.css:847",
+      "app/styles/legacy.css:848",
+      "app/styles/legacy.css:907",
+      "app/styles/legacy.css:909",
+      "app/styles/legacy.css:914",
+      "app/styles/legacy.css:924",
+      "app/styles/legacy.css:925",
+      "app/styles/legacy.css:926",
+      "app/styles/legacy.css:931",
+      "app/styles/legacy.css:984",
+      "app/styles/legacy.css:1016",
+      "app/styles/legacy.css:1057",
+      "app/styles/legacy.css:1063",
+      "app/styles/legacy.css:1084",
+      "app/styles/legacy.css:1086",
+      "app/styles/legacy.css:1089",
+      "app/styles/legacy.css:1127",
+      "app/styles/legacy.css:1129",
+      "app/styles/system.css:156",
+      "app/styles/system.css:161",
+      "app/styles/system.css:464",
+      "app/styles/system.css:482",
+      "app/styles/system.css:543",
+      "app/styles/system.css:544",
+      "app/styles/system.css:547",
+      "app/styles/system.css:551",
+      "app/styles/system.css:558",
+      "app/styles/system.css:577",
+      "app/styles/system.css:634",
+      "app/styles/system.css:717",
+      "app/styles/system.css:720",
+      "app/styles/system.css:724",
+      "app/styles/system.css:726",
+      "app/styles/system.css:727",
+      "app/styles/system.css:732",
+      "app/styles/system.css:745",
+      "app/styles/system.css:748",
+      "app/styles/system.css:988",
+      "app/styles/system.css:1004",
+      "app/styles/system.css:1049"
+    ],
+    "noUi": [
+      "app/auth/complete/page.tsx",
+      "app/collections/cases/[id]/caseScreen.tsx",
+      "app/collections/layout.tsx",
+      "app/compliance/setup/page.tsx",
+      "app/layout.tsx",
+      "app/payroll/runs/[id]/FingercheckBar.tsx",
+      "app/payroll/runs/[id]/compare/ComparePull.tsx",
+      "app/payroll/runs/[id]/page.tsx",
+      "app/payroll/runs/page.tsx",
+      "app/policies/[id]/FinancePanel.tsx",
+      "app/policies/[id]/JournalBreakdown.tsx",
+      "app/policies/[id]/NoteOverview.tsx",
+      "app/renewals/RemindersPanel.tsx",
+      "app/renewals/[id]/page.tsx",
+      "app/reset/page.tsx",
+      "components/BackLink.tsx",
+      "components/DialogSteps.tsx",
+      "components/FileDrop.tsx",
+      "components/FindAnything.tsx",
+      "components/Hidden.tsx",
+      "components/IdleGuard.tsx",
+      "components/LabelLinker.tsx",
+      "components/LinkedRow.tsx",
+      "components/NotFoundMark.tsx",
+      "components/PasswordField.tsx",
+      "components/Rail.tsx",
+      "components/Session.tsx",
+      "components/Shell.tsx",
+      "components/Skeleton.tsx",
+      "components/Sortable.tsx",
+      "components/Time.tsx",
+      "components/Toast.tsx",
+      "components/TopBar.tsx",
+      "components/payroll/ReviewerScreen.tsx"
+    ],
+    "legacyUse": {
+      "seg": [
+        "app/policies/[id]/FinancePanel.tsx"
+      ],
+      "big": [
+        "app/policies/[id]/FinancePanel.tsx",
+        "app/policies/[id]/NoteOverview.tsx"
+      ],
+      "small": [
+        "app/policies/[id]/FinancePanel.tsx",
+        "app/renewals/StandardsView.tsx",
+        "components/FileDrop.tsx"
+      ],
+      "linked": [
+        "app/policies/[id]/FinancePanel.tsx",
+        "app/policies/[id]/JournalBreakdown.tsx",
+        "app/policies/[id]/NoteOverview.tsx",
+        "app/policies/[id]/NoticesPanel.tsx",
+        "app/policies/[id]/PolicyRecord.tsx",
+        "app/policies/[id]/forms.tsx",
+        "components/LinkedRow.tsx"
+      ],
+      "bleed": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "timeline": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "tl-item": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "muted": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "tl-head": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "tl-body": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "mono": [
+        "app/policies/[id]/PolicyRecord.tsx",
+        "components/IdleGuard.tsx"
+      ],
+      "pills": [
+        "app/policies/[id]/PolicyRecord.tsx"
+      ],
+      "dropzone": [
+        "app/policies/[id]/forms.tsx",
+        "app/renewals/shared.tsx"
+      ],
+      "msg": [
+        "app/policies/[id]/forms.tsx",
+        "app/recs/RecsView.tsx",
+        "components/FileDrop.tsx"
+      ],
+      "field": [
+        "app/recs/RecsView.tsx"
+      ],
+      "setgrid": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "setrow": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "v": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "bands": [
+        "app/renewals/RemindersPanel.tsx",
+        "app/renewals/StandardsView.tsx"
+      ],
+      "daygrid": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "bandedit": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "bandrow": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "pct": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "bandnote": [
+        "app/renewals/RemindersPanel.tsx"
+      ],
+      "type-pills": [
+        "app/renewals/StandardsView.tsx"
+      ],
+      "n": [
+        "app/renewals/StandardsView.tsx"
+      ],
+      "type-checks": [
+        "app/renewals/StandardsView.tsx"
+      ],
+      "spinner": [
+        "app/renewals/shared.tsx"
+      ],
+      "readcard": [
+        "app/renewals/shared.tsx"
+      ],
+      "std-list": [
+        "app/renewals/shared.tsx"
+      ],
+      "std-row": [
+        "app/renewals/shared.tsx"
+      ],
+      "req": [
+        "app/renewals/shared.tsx"
+      ],
+      "excl-row": [
+        "app/renewals/shared.tsx"
+      ],
+      "dlg-foot": [
+        "app/renewals/shared.tsx"
+      ],
+      "back-btn": [
+        "components/BackLink.tsx"
+      ],
+      "dsteps": [
+        "components/DialogSteps.tsx"
+      ],
+      "lab": [
+        "components/DialogSteps.tsx"
+      ],
+      "sr-only": [
+        "components/DialogSteps.tsx",
+        "components/Skeleton.tsx",
+        "components/Toast.tsx"
+      ],
+      "dropline": [
+        "components/FileDrop.tsx"
+      ],
+      "chip": [
+        "components/FileDrop.tsx"
+      ],
+      "ico": [
+        "components/FileDrop.tsx"
+      ],
+      "hint": [
+        "components/FileDrop.tsx"
+      ],
+      "scrim": [
+        "components/FindAnything.tsx",
+        "components/IdleGuard.tsx"
+      ],
+      "modal": [
+        "components/IdleGuard.tsx"
+      ],
+      "idle-modal": [
+        "components/IdleGuard.tsx"
+      ],
+      "body": [
+        "components/IdleGuard.tsx"
+      ],
+      "idle-clock": [
+        "components/IdleGuard.tsx"
+      ],
+      "idle-count": [
+        "components/IdleGuard.tsx"
+      ],
+      "idle-sub": [
+        "components/IdleGuard.tsx"
+      ],
+      "sk": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-line": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-title": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-text": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-run": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-steps": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-block": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-step": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-body": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-tiles": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-tile": [
+        "components/Skeleton.tsx"
+      ],
+      "sk-card": [
+        "components/Skeleton.tsx"
+      ],
+      "th-sort": [
+        "components/Sortable.tsx"
+      ],
+      "dir": [
+        "components/Sortable.tsx"
+      ],
+      "toasts": [
+        "components/Toast.tsx"
+      ],
+      "toast": [
+        "components/Toast.tsx"
+      ]
+    },
+    "browserDialogs": []
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "regions": ["cle1"],
+  "fluid": true,
+  "crons": [
+    {
+      "path": "/api/cron/renewal-reminders",
+      "schedule": "0 12 * * 1-5"
+    },
+    {
+      "path": "/api/cron/fingercheck-pull",
+      "schedule": "0 12 * * 1-5"
+    }
+  ]
+}

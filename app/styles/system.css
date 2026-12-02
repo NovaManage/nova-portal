@@ -1,0 +1,2056 @@
+/* ==========================================================================
+   NOVA DESIGN SYSTEM — components, page templates and the shell.
+   Direction A ("the Ledger"), with Direction B's list beside the record and its
+   step progress inside dialogs. Every value comes from tokens.css. Every class is
+   prefixed `n-` so the system never collides with the legacy rules a page used
+   before it was rebuilt; each component resets the bare-element rules (button,
+   input, label, table) it could otherwise inherit. Documented in DESIGN.md, shown
+   live at /design.
+   ========================================================================== */
+
+/* ------------------------------------------------------------ base helpers */
+/* The page itself (moved from legacy.css). Element rules sit inside :where() so they carry no
+   weight: any component or older module rule for the same element still wins. */
+:where(*, *::before, *::after) { box-sizing: border-box; }
+:where(html, body) {
+  margin: 0; padding: 0;
+  /* A wide table belongs to its own panel, never to the page. `clip` rather than `hidden` on
+     purpose: `hidden` would make the body a scroll container and break every sticky header. */
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  background: var(--paper); color: var(--ink-900);
+  font-family: var(--font-body); font-size: var(--text-base); line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  /* A word longer than its line (an email address, "Marshall/Orange/Carpenter/…", a long label at
+     larger text) breaks rather than running past the edge, where the page clips it. Ordinary words
+     wrap as they always have. */
+  overflow-wrap: break-word;
+}
+:where(h1, h2, h3) { margin: 0; font-weight: 600; letter-spacing: -.012em; }
+:where(h1) { font-family: var(--font-display); font-size: var(--text-h1); line-height: var(--leading-tight); letter-spacing: var(--tracking-display); }
+:where(h2) { font-size: var(--text-h3); }
+:where(h3) { font-size: var(--text-lg); }
+:where(a) { color: var(--ink-900); text-decoration: none; }
+:where(a:hover) { text-decoration: underline; }
+/* One keyboard focus ring for everything that can take focus, in gold-700 (the logo gold is
+   too light to see on white). Mouse clicks do not show it. */
+:where(a, button, [role=tab], [tabindex], summary, .btn):focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+/* A mouse click never leaves a ring, in any browser (owner, Nov 19 2026: a clicked tab looked boxed). */
+:where(*):focus:not(:focus-visible) { outline: none; }
+.n-page, .n-shell, .n-auth, .n-standalone { font-family: var(--font-body); color: var(--ink-900); }
+/* Monospace is for the columns of a table only (the owner, Nov 18 2026): it lines figures up down a
+   column. Anywhere else a figure is the body font with tabular (lined-up) digits: .n-tabular, which
+   <Money> uses. check:design fails .n-mono / .n-num outside a table cell. */
+.n-mono, .n-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.n-tabular { font-variant-numeric: tabular-nums; }
+/* One item of <Joined> with its trailing dot, kept whole: the line breaks between names, not inside one
+   ("· Test / Brokerage Inc"), and the dot never starts a line. A name longer than the line wraps inside itself. */
+.n-joined { display: inline-block; max-width: 100%; }
+.n-num { text-align: right; white-space: nowrap; }
+.n-muted { color: var(--ink-500); }
+.n-sub { color: var(--ink-500); font-size: var(--text-sm); }
+.n-strong { font-weight: 600; }
+.n-neg { color: var(--ink-900); }            /* negatives are shown in brackets, not in red */
+.n-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.n-stack { display: flex; flex-direction: column; gap: var(--space-8); }
+.n-stack.tight { gap: var(--space-4); }
+.n-stack.loose { gap: var(--space-12); }
+.n-row { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; }
+.n-row.between { justify-content: space-between; }
+.n-row.end { justify-content: flex-end; }
+.n-grow { flex: 1 1 auto; min-width: 0; }
+.n-grid { display: grid; gap: var(--space-8); }
+.n-grid.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.n-grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.n-grid.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.n-measure { max-width: var(--measure); }
+.n-page a, .n-auth a, .n-standalone a { color: var(--gold-700); text-decoration: none; }
+.n-page a:hover, .n-auth a:hover, .n-standalone a:hover { color: var(--ink-900); text-decoration: underline; text-underline-offset: 2px; }
+/* A link inside a sentence is underlined: colour alone doesn't set it apart. */
+.n-page p a, .n-page li a, .n-prose a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.n-page :focus-visible, .n-shell :focus-visible, .n-auth :focus-visible, .n-standalone :focus-visible,
+.n-drawer :focus-visible, .n-modal :focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px;
+}
+::selection { background: var(--gold-wash); color: var(--ink-900); }
+
+/* ---------------------------------------------------------------- headings */
+.n-h1 { font-family: var(--font-display); font-weight: 600; font-size: var(--text-h1); line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-display); margin: 0; color: var(--ink-900); text-wrap: balance; }
+.n-display { font-family: var(--font-display); font-weight: 600; font-size: var(--text-display); line-height: 1.12;
+  letter-spacing: var(--tracking-display); margin: 0; text-wrap: balance; }
+.n-h2 { font-family: var(--font-display); font-weight: 600; font-size: var(--text-h2); line-height: 1.2; margin: 0; letter-spacing: -.01em; }
+.n-h3 { font-family: var(--font-body); font-weight: 600; font-size: var(--text-h3); line-height: 1.3; margin: 0; letter-spacing: 0; }
+.n-label { font-size: var(--text-xs); font-weight: 600; color: var(--ink-500); letter-spacing: 0; text-transform: none; }
+
+/* ================================================================== BUTTON */
+.n-btn {
+  -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--space-4); min-height: var(--control-md); max-width: 100%; padding: var(--space-2) var(--space-8); margin: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface);
+  color: var(--ink-700); font: inherit; font-family: var(--font-body); font-size: var(--text-base); font-weight: 500;
+  /* One line while it fits; a label that names its action and amount wraps inside the button on a
+     narrow phone with larger text, rather than pushing past the screen's edge (Nov 18 2026). */
+  line-height: 1.2; white-space: normal; text-align: center; cursor: pointer; text-decoration: none; filter: none;
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+.n-btn:hover:not(:disabled) { background: var(--paper-2); border-color: var(--ink-300); color: var(--ink-900); text-decoration: none; filter: none; }
+.n-btn:active:not(:disabled) { background: var(--line-soft); }
+.n-btn:disabled, .n-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.n-btn.primary { background: var(--gold-700); border-color: var(--gold-700); color: var(--on-dark); font-weight: 600; }
+.n-btn.primary:hover:not(:disabled) { background: var(--gold-800); border-color: var(--gold-800); color: var(--on-dark); }
+.n-btn.danger { background: var(--stop-700); border-color: var(--stop-700); color: var(--on-dark); font-weight: 600; }
+.n-btn.danger:hover:not(:disabled) { background: var(--stop-800); border-color: var(--stop-800); color: var(--on-dark); }
+.n-btn.ghost { background: transparent; border-color: transparent; color: var(--gold-700); padding: 0 var(--space-4); }
+.n-btn.ghost:hover:not(:disabled) { background: var(--gold-wash); border-color: transparent; color: var(--ink-900); }
+.n-btn.quiet-danger { color: var(--stop-700); }
+.n-btn.quiet-danger:hover:not(:disabled) { background: var(--stop-50); border-color: var(--stop-100); color: var(--stop-800); }
+.n-btn.sm { min-height: var(--control-sm); padding: var(--space-1) var(--space-6); font-size: var(--text-sm); }
+.n-btn.lg { min-height: var(--control-lg); padding: var(--space-2) var(--space-10); font-size: var(--text-lg); }
+.n-btn.block { display: flex; width: 100%; }
+/* A button whose label is a sentence (a file upload that is the page's main action) wraps on a
+   narrow screen instead of running out of it; it keeps the control's height as its least. */
+.n-btn.wrap { height: auto; min-height: var(--control-md); white-space: normal; line-height: 1.3; text-align: left; padding-block: var(--space-3); max-width: 100%; }
+.n-btn.icon { width: var(--control-md); padding: 0; }
+.n-btn.icon.sm { width: var(--control-sm); }
+.n-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.n-btn .n-amount { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-weight: 500; }
+/* Pending: the button keeps its size and says what it is doing. `data-pending` is set by
+   PressFeedback on whatever was pressed while the server answers, so every button shows it. */
+.n-btn[data-busy="true"], .n-btn[data-pending] { cursor: progress; }
+.n-btn.icon[data-pending] svg { display: none; }
+.n-btn[data-busy="true"]::before, .n-btn[data-pending]::before {
+  content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: n-spin .7s linear infinite; flex: 0 0 auto;
+}
+@keyframes n-spin { to { transform: rotate(360deg); } }
+/* Anything else pressed (a link, a tab, a row, a box) dims while it waits (components/ui/PressFeedback).
+   The element pressed is the only thing that answers: a bar across the window as well distracted. */
+[data-pending]:not(.n-btn) { cursor: progress; opacity: .6; transition: opacity var(--dur-fast) ease; }
+.n-btn-group { display: inline-flex; gap: var(--space-4); flex-wrap: wrap; }
+/* A link styled as an inline action. */
+.n-link { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit;
+  color: var(--gold-700); font-weight: 600; cursor: pointer; text-decoration: none; filter: none; }
+.n-link:hover:not(:disabled) { color: var(--ink-900); text-decoration: underline; text-underline-offset: 2px; background: none; filter: none; }
+/* An arrow after a link's words keeps its space by a margin, never a leading space in `content`: where
+   the link is a flex box (a phone's 44px target), the pseudo-element is a flex item and a leading space
+   in it is dropped, so "Close it →" read "Close it→" (Nov 18 2026). check:design fails the old way. */
+.n-link.arrow::after { content: '\2192'; margin-inline-start: .3em; }
+
+/* TextButton: an action that reads as a link (Edit, Remove, a file name). Wraps inside a
+   narrow cell rather than pushing it wider; a 44px target on a phone. */
+.n-textbtn { text-align: left; overflow-wrap: anywhere; line-height: inherit; }
+.n-textbtn:disabled { opacity: .45; cursor: not-allowed; }
+@media (width <= 680px) { .n-textbtn { min-height: var(--touch); display: inline-flex; align-items: center; } }
+
+/* =================================================================== FIELD */
+.n-field { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.n-field > label, .n-field > .n-field-label {
+  display: block; margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--ink-700); letter-spacing: 0; text-transform: none;
+}
+.n-field .n-hint { font-size: var(--text-xs); color: var(--ink-500); line-height: 1.45; }
+.n-field .n-error { font-size: var(--text-xs); color: var(--stop-700); font-weight: 600; line-height: 1.45; }
+.n-field .n-opt { font-weight: 400; color: var(--ink-500); }
+.n-input, .n-select, .n-textarea {
+  -webkit-appearance: none; appearance: none; width: 100%; height: var(--control-md); margin: 0;
+  padding: 0 var(--space-6); border: 1px solid var(--ink-400); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--ink-900); font: inherit; font-family: var(--font-body); font-size: var(--text-md);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+.n-textarea { height: auto; min-height: 84px; padding: var(--space-5) var(--space-6); line-height: 1.5; resize: vertical; }
+.n-select { padding-right: 34px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23776960' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; }
+.n-input:hover, .n-select:hover, .n-textarea:hover { border-color: var(--ink-500); }
+.n-input:focus, .n-select:focus, .n-textarea:focus {
+  outline: none; border-color: var(--gold-700); box-shadow: 0 0 0 3px var(--gold-wash);
+}
+.n-input::placeholder, .n-textarea::placeholder { color: var(--ink-500); opacity: 1; }
+.n-input:disabled, .n-select:disabled, .n-textarea:disabled { background: var(--paper); color: var(--ink-500); cursor: not-allowed; }
+.n-input[aria-invalid="true"], .n-select[aria-invalid="true"], .n-textarea[aria-invalid="true"] { border-color: var(--stop-700); }
+.n-input.money { font-family: var(--font-body); font-variant-numeric: tabular-nums; text-align: right; }
+.n-input.sm, .n-select.sm { height: var(--control-sm); font-size: var(--text-sm); }
+/* A search field with its magnifier. */
+.n-search { position: relative; display: flex; align-items: center; min-width: 0; }
+.n-search > svg { position: absolute; left: 11px; width: 16px; height: 16px; color: var(--ink-500); pointer-events: none; }
+.n-search > .n-input { padding-left: 34px; }
+/* Checkbox and radio, in the brand colour. */
+.n-check { display: inline-flex; align-items: center; gap: var(--space-4); margin: 0; font-size: var(--text-md); font-weight: 400;
+  color: var(--ink-900); cursor: pointer; letter-spacing: 0; text-transform: none; }
+.n-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--gold-700); flex: 0 0 auto; }
+/* A choice drawn as cards (the cancel dialog's basis: Pro rata / Short rate / Flat). */
+.n-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-4); border: 0; margin: 0; padding: 0; min-width: 0; }
+.n-choices > legend { padding: 0; margin-bottom: var(--space-3); font-size: var(--text-sm); font-weight: 600; color: var(--ink-700); }
+.n-choice { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--ink-300); border-radius: var(--radius-md); background: var(--surface); cursor: pointer;
+  font-size: var(--text-base); font-weight: 600; margin: 0; color: var(--ink-900); letter-spacing: 0; text-transform: none; }
+.n-choice input { accent-color: var(--gold-700); margin: 0 var(--space-3) 0 0; }
+.n-choice small { font-weight: 400; font-size: var(--text-xs); color: var(--ink-500); }
+.n-choice:has(input:checked) { border: 2px solid var(--ink-900); padding: calc(var(--space-5) - 1px) calc(var(--space-6) - 1px); }
+.n-choice:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--gold-wash); }
+.n-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
+.n-form-grid .span-2 { grid-column: 1 / -1; }
+
+/* =================================================================== BADGE */
+/* A badge stays on one line while it fits and wraps inside its pill when it doesn't, so it is never
+   cut off at the edge of a narrow cell or card ("Cover on file, not finished · BOP" on Insurance, with
+   larger text on a phone, Nov 18 2026). */
+.n-badge { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 22px; max-width: 100%;
+  padding: var(--space-1) var(--space-4); border-radius: var(--radius-full); font-size: var(--text-3xs); font-weight: 600;
+  line-height: 1.25; white-space: normal; overflow-wrap: anywhere; text-align: start;
+  background: var(--line-soft); color: var(--ink-700); letter-spacing: 0; vertical-align: middle; }
+.n-badge.ok { background: var(--ok-100); color: var(--ok-700); }
+.n-badge.warn { background: var(--warn-100); color: var(--warn-800); }
+.n-badge.stop { background: var(--stop-100); color: var(--stop-700); }
+.n-badge.info { background: var(--info-100); color: var(--info-700); }
+.n-badge.gold { background: var(--gold-wash); color: var(--gold-800); }
+.n-badge.plum { background: var(--cat-plum-100); color: var(--cat-plum); }
+.n-badge.teal { background: var(--cat-teal-100); color: var(--cat-teal); }
+.n-badge.rose { background: var(--cat-rose-100); color: var(--cat-rose); }
+.n-badge.slate { background: var(--cat-slate-100); color: var(--cat-slate); }
+.n-badge.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+/* A count beside a label (tabs, menu, pills). */
+.n-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-full);
+  background: var(--warn-100); color: var(--warn-800); font: 600 var(--text-3xs)/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.n-count.quiet { background: var(--line-soft); color: var(--ink-700); }
+.n-count.stop { background: var(--stop-100); color: var(--stop-700); }
+/* A status mark: the small shape that carries a state (done, current, attention, blocked, not yet). */
+.n-mark { min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--radius-full); display: inline-grid; place-items: center; flex: 0 0 auto;
+  justify-self: start; font: 700 var(--text-3xs)/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.n-mark svg { width: 11px; height: 11px; }
+.n-mark.done { background: var(--ok-100); color: var(--ok-700); }
+.n-mark.now { background: var(--ink-900); color: var(--on-dark); }
+.n-mark.attention { background: var(--warn-100); color: var(--warn-800); }
+.n-mark.today { background: var(--warn-100); color: var(--warn-800); }
+.n-mark.blocked { background: var(--stop-700); color: var(--on-dark); }
+.n-mark.todo { background: var(--surface); color: var(--ink-500); box-shadow: inset 0 0 0 1px var(--ink-300); }
+.n-mark.locked { background: var(--line-soft); color: var(--ink-500); }
+
+/* A badge with a phrase rather than a word ("premium breakdown per property") wraps inside a
+   narrow cell or a phone card instead of running out of it. */
+/* .n-badge.wrap: every badge wraps when it must now; kept so older markup still reads. */
+
+/* ==================================================================== CARD */
+.n-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); min-width: 0; }
+/* Every part of the system starts from its own alignment, never the alignment of the place it is mounted
+   in (a right-aligned page head, a centred empty state): a drawer once came out right-aligned (INS-01),
+   then a fold's summary (Nov 18 2026). A part that wants another alignment sets it on itself. */
+:where(.n-card, .n-fold, .n-disclosure, .n-alert, .n-figures, .n-kpi, .n-queue-row, .n-field, .n-tabs, .n-pills,
+  .n-seg, .n-reglist, .n-timeline, .n-dl, .n-drawer, .n-modal, .n-menu, .n-marks, .n-steps, .n-journey, .n-barlist,
+  .n-toolbar, .n-linklist, .n-checklist, .n-list, .n-table-wrap, .n-split, .n-detail, .n-flow, .n-months, .n-chart) { text-align: start; }
+.n-card.clip { overflow: hidden; }
+.n-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap;
+  padding: var(--space-7) var(--space-9); border-bottom: 1px solid var(--line); }
+/* Nothing in a card's head is wider than the head: a search field in its row shrinks with the card. */
+.n-card-head > * { min-width: 0; max-width: 100%; }
+.n-card-head.plain { border-bottom: 0; padding-bottom: var(--space-2); }
+.n-card-head h2, .n-card-head h3, .n-card-head .n-card-title { margin: 0; font-family: var(--font-body); font-size: var(--text-h3);
+  font-weight: 600; letter-spacing: 0; color: var(--ink-900); }
+.n-card-head .n-sub { margin-top: var(--space-1); }
+.n-card-body { padding: var(--space-8) var(--space-9); }
+.n-card-body.flush { padding: 0; }
+.n-card-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap;
+  padding: var(--space-6) var(--space-9); border-top: 1px solid var(--line-soft); background: var(--paper-2);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl); }
+/* A band inside a card that heads a group of rows (Home's modules, a table's groups). */
+.n-band { padding: var(--space-4) var(--space-9) var(--space-3); background: var(--paper-2); border-top: 1px solid var(--line-soft);
+  font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); }
+/* Definition list inside a card: label over value, in a grid. */
+.n-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-8) var(--space-12); margin: 0; }
+.n-dl > div { min-width: 0; }
+.n-dl dt { font-size: var(--text-xs); font-weight: 600; color: var(--ink-500); margin: 0; }
+.n-dl dd { margin: var(--space-1) 0 0; font-size: var(--text-lg); color: var(--ink-900); overflow-wrap: anywhere; }
+
+/* ============================================================ FIGURE RAIL */
+/* A wrapping row, not a grid: each figure takes at least its share and grows to fill its row, so an odd
+   count never leaves one figure alone in half a row ("Documents" on a policy, Nov 18 2026). */
+.n-figures { display: flex; flex-wrap: wrap; margin: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); overflow: hidden; }
+/* A figure strip inside a card is part of it: no box of its own (the run's Step 2 summary). */
+.n-card > .n-figures { border: 0; border-radius: 0; }
+.n-figure { flex: 1 1 160px; padding: var(--space-7) var(--space-9); min-width: 0; box-shadow: -1px 0 0 var(--line-soft), 0 -1px 0 var(--line-soft);
+  display: flex; flex-direction: column; gap: var(--space-1); text-align: left; text-decoration: none; color: inherit; }
+.n-figure dt, .n-figure .n-figure-label { font-size: var(--text-xs); font-weight: 600; color: var(--ink-500); margin: 0; }
+.n-figure dd { margin: 0; }
+.n-figure .n-figure-value { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--fig-md);
+  font-weight: 600; color: var(--ink-900); line-height: 1.2; overflow-wrap: anywhere; }
+.n-figure .n-figure-value.word { font-family: var(--font-body); font-size: var(--text-lg); font-weight: 600; letter-spacing: 0; padding-top: 3px; }
+.n-figure .n-figure-sub { font-size: var(--text-xs); color: var(--ink-500); }
+.n-figure.stop .n-figure-value { color: var(--stop-700); }
+.n-figure.warn .n-figure-value { color: var(--warn-700); }
+/* A figure that opens a page carries an arrow; one that filters shows as pressed. */
+a.n-figure:hover, button.n-figure:hover { background: var(--paper-2); text-decoration: none; }
+a.n-figure .n-figure-label::after { content: '\2192'; margin-inline-start: .3em; color: var(--gold-700); }
+button.n-figure { -webkit-appearance: none; appearance: none; border: 0; border-radius: 0; background: none; font: inherit;
+  cursor: pointer; filter: none; color: inherit; padding: var(--space-7) var(--space-9); }
+/* The figure that filters the list below, chosen: tinted, its label in ink and weight, and a 3px ink rule
+   under it, so which one is in force reads at a glance (the time-card review, Nov 2026). */
+button.n-figure[aria-pressed="true"] { background: var(--gold-wash); box-shadow: -1px 0 0 var(--line-soft), 0 -1px 0 var(--line-soft), inset 0 -3px 0 var(--ink-900); }
+button.n-figure[aria-pressed="true"] .n-figure-label { color: var(--ink-900); }
+/* A key figure on its own card (Home's month figures). */
+.n-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); padding: var(--space-8) var(--space-9); min-width: 0; }
+.n-kpi .n-kpi-label { font-size: var(--text-xs); font-weight: 600; color: var(--ink-500); }
+.n-kpi .n-kpi-value { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--fig-lg); font-weight: 600; margin-top: var(--space-2); }
+.n-kpi .n-kpi-sub { font-size: var(--text-xs); color: var(--ink-500); margin-top: var(--space-2); }
+.n-meter { height: 6px; border-radius: 3px; background: var(--line-soft); margin-top: var(--space-5); overflow: hidden; }
+.n-meter > span { display: block; width: var(--w, 100%); height: 100%; border-radius: 3px; background: var(--ink-900); }
+.n-meter.gold > span { background: var(--gold-700); }
+/* A meter whose fill is a figure from the data: <span class="n-meter-fill" style="--w: 40%">,
+   so the page sets only the number, never a style of its own. */
+.n-meter > .n-meter-fill { width: var(--w, 0%); }
+
+/* =================================================================== TABLE */
+/* `position: relative` keeps an absolutely placed child — a screen-reader-only header label — inside the scroll box:
+   without it one escaped the box and the whole page scrolled sideways (Payroll setup at 1280, Nov 24 2026). */
+.n-table-wrap { overflow-x: auto; overscroll-behavior-x: contain; min-width: 0; position: relative; }
+.n-table-wrap:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.n-table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
+/* A table of six columns or fewer keeps a reading width on a wide screen; its card still uses the
+   frame. A table of many figures (a run's every figure, a schedule) takes the room it is given. */
+.n-table:not(:has(> thead > tr > th:nth-child(7))) { max-width: var(--table-max); margin-inline: auto; }
+/* A card that holds only such a table (and its toolbar) ends with it, so a short register never sits in a
+   wide card with an empty right half (the visual sweep, Nov 18 2026: Renewals, Claims history, Payments).
+   (One :has() cannot hold another, so DataTable marks a short table's wrap `.short` for this rule.) */
+/* Held to that width, the card sits centred in the page, never hugging the left with paper beside it
+   (owner, Nov 19 2026). */
+.n-card:has(> .n-table-wrap.short):not(:has(> .n-table-wrap:not(.short))) { max-width: calc(var(--table-max) + 2px); margin-inline: auto; width: 100%; }
+.n-table th {
+  padding: var(--space-5) var(--space-7); text-align: left; vertical-align: bottom; white-space: nowrap;
+  font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); letter-spacing: 0; text-transform: none;
+  border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.n-table td { padding: var(--space-6) var(--space-7); vertical-align: top; border-bottom: 1px solid var(--line-soft); color: var(--ink-900); }
+.n-table tbody tr:last-child td { border-bottom: 0; }
+.n-table tbody tr { transition: background-color var(--dur-fast) ease; }
+.n-table tbody tr:hover { background: var(--paper-2); }
+.n-table .num, .n-table th.num { text-align: right; white-space: nowrap; }
+.n-table td.num, .n-table td.money { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.n-table td .n-sub { display: block; margin-top: 2px; font-size: var(--text-xs); }
+.n-table td.title { font-weight: 600; }
+.n-table td.actions { text-align: right; white-space: nowrap; }
+.n-table tr.attention td { background: var(--stop-50); }
+.n-table tr.selected td { background: var(--gold-wash); }
+.n-table tr.group td { background: var(--paper-2); font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); padding-top: var(--space-4); padding-bottom: var(--space-3); }
+.n-table tr.link { cursor: pointer; }
+.n-table tr.link td:first-child a { color: var(--ink-900); font-weight: 600; }
+.n-table tr.link:hover td:first-child a { color: var(--gold-700); }
+.n-table.compact td { padding-top: var(--space-4); padding-bottom: var(--space-4); }
+.n-table.sticky th { position: sticky; top: 0; z-index: 1; }
+/* Totals: a 2px ink rule over the sums of what the table shows. */
+.n-table tfoot td { font-weight: 600; border-top: 2px solid var(--ink-900); border-bottom: 0; background: var(--surface); }
+.n-table tfoot tr + tr td { border-top: 0; font-weight: 400; color: var(--ink-500); }
+/* Sortable headings: the heading is a button; the arrow says which way. */
+.n-sort { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit;
+  color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); filter: none; }
+.n-sort:hover:not(:disabled) { color: var(--ink-900); background: none; filter: none; }
+.n-sort .n-sort-dir { width: 10px; height: 10px; opacity: .35; }
+th[aria-sort="ascending"] .n-sort, th[aria-sort="descending"] .n-sort { color: var(--ink-900); }
+th[aria-sort="ascending"] .n-sort-dir, th[aria-sort="descending"] .n-sort-dir { opacity: 1; color: var(--gold-700); }
+th.num .n-sort { flex-direction: row-reverse; }
+/* With the icon first (row-reverse) a right-aligned header's baseline was the icon's foot, so it sat 5px
+   above its neighbours (the visual sweep): every sort button sits on the header's bottom instead. */
+.n-table th .n-sort { vertical-align: bottom; }
+/* On a phone a register becomes cards; each cell carries its column's label (data-label). */
+@media (max-width: 680px) {
+  .n-table.cards { display: block; }
+  .n-table.cards thead { display: none; }
+  .n-table.cards tbody, .n-table.cards tfoot { display: block; }
+  .n-table.cards tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-7);
+    padding: var(--space-6) var(--space-7); border-bottom: 1px solid var(--line-soft); }
+  .n-table.cards tr:last-child { border-bottom: 0; }
+  .n-table.cards td { display: block; padding: 0; border: 0; text-align: left; white-space: normal; min-width: 0 !important; background: none; }
+  .n-table.cards td:first-child { grid-column: 1 / -1; font-size: var(--text-lg); }
+  .n-table.cards td[data-label]:not(:first-child):not([data-label=""])::before {
+    content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--font-body);
+    font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); }
+  .n-table.cards td[data-label=""]:not(:first-child), .n-table.cards td[colspan] { grid-column: 1 / -1; }
+  .n-table.cards td:empty { display: none; }
+  /* A row drawn as a card has no column to line figures up in, so its figures are the body font with
+     tabular digits like every other figure outside a table's columns. */
+  .n-table.cards td.num, .n-table.cards td.money, .n-table.cards .n-mono, .n-table.cards .n-num { font-family: var(--font-body); letter-spacing: 0; }
+  /* A marked row tints its whole card, not each cell with gaps between. */
+  .n-table.cards tr.attention { background: var(--stop-50); }
+  .n-table.cards tr.selected { background: var(--gold-wash); }
+  .n-table.cards tr.attention td, .n-table.cards tr.selected td { background: none; }
+  .n-table.cards tfoot tr { background: var(--paper-2); }
+  .n-table-wrap:has(> .n-table.cards) { overflow-x: visible; }
+}
+
+/* ================================================================ TOOLBAR */
+/* Filters and actions for the list below: search first, then filters, the action last. */
+.n-toolbar { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; }
+/* Nothing in a toolbar is wider than the toolbar: a select sized by its longest option (a long
+   property name) ran past the card's right edge on a phone (Policies, Nov 18 2026). */
+.n-toolbar > * { min-width: 0; max-width: 100%; }
+.n-toolbar .n-search { flex: 1 1 260px; max-width: var(--w-search); }
+.n-toolbar .n-select { width: auto; max-width: var(--w-select); }
+.n-toolbar .n-toolbar-end { margin-left: auto; display: flex; gap: var(--space-4); align-items: center; }
+.n-card > .n-toolbar { padding: var(--space-6) var(--space-9); border-bottom: 1px solid var(--line); }
+.n-chips { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.n-chip { display: inline-flex; align-items: center; gap: var(--space-3); height: 28px; padding: 0 var(--space-3) 0 var(--space-5);
+  border-radius: var(--radius-full); background: var(--line-soft); color: var(--ink-700); font-size: var(--text-xs); font-weight: 600; }
+.n-chip button { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0;
+  background: transparent; color: var(--ink-500); cursor: pointer; display: grid; place-items: center; filter: none; }
+.n-chip button:hover:not(:disabled) { background: var(--surface); color: var(--ink-900); filter: none; }
+/* Chip (components/ui/Chip.tsx): a filter in force or a picked value, with a × to remove it.
+   On a touch screen the chip grows so its × is a full 44px target. */
+@media (pointer: coarse) {
+  .n-chip.n-chip-removable { height: var(--touch); padding-right: 0; }
+  .n-chip .n-chip-x { width: var(--touch); height: var(--touch); }
+}
+
+/* ============================================================ TABS / PILLS */
+/* Tabs switch which section shows: underlined in gold. */
+.n-tabs { display: flex; gap: var(--space-12); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.n-tabs::-webkit-scrollbar { display: none; }
+/* On a phone or tablet tabs wrap to a second line instead of scrolling with the scrollbar hidden: scrolled,
+   the chosen tab could sit off-screen with nothing saying there were more (the visual sweep, Nov 18 2026). */
+@media (max-width: 1000px) { .n-tabs { flex-wrap: wrap; column-gap: var(--space-10); overflow-x: visible; } }
+.n-tab { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; gap: var(--space-3);
+  height: 42px; padding: 0 var(--space-1); margin: 0 0 -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; color: var(--ink-500); font: inherit; font-size: var(--text-base); font-weight: 500; white-space: nowrap;
+  cursor: pointer; text-decoration: none; filter: none; }
+.n-tab:hover:not(:disabled) { color: var(--ink-900); background: none; text-decoration: none; filter: none; }
+.n-tab[aria-selected="true"], .n-tab[aria-current="page"], .n-tab.on { color: var(--ink-900); font-weight: 600; border-bottom-color: var(--gold-700); }
+.n-tab .n-tab-count { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); color: var(--ink-500); font-weight: 400; }
+/* Pills narrow a list: ink when chosen. */
+.n-pills { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.n-pill { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; gap: var(--space-3); min-height: 34px;
+  max-width: 100%; padding: var(--space-2) var(--space-7); text-align: start; line-height: 1.25; border-radius: var(--radius-full); border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink-700); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; text-decoration: none; filter: none; white-space: normal; }
+.n-pill:hover:not(:disabled) { background: var(--paper-2); color: var(--ink-900); text-decoration: none; filter: none; }
+.n-pill[aria-pressed="true"], .n-pill[aria-current="page"], .n-pill.on { background: var(--ink-900); border-color: var(--ink-900); color: var(--on-dark); font-weight: 600; }
+.n-pill .n-pill-count { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); opacity: .8; }
+/* A segmented switch changes the view of the same thing (By bill / By property). */
+.n-seg { display: inline-flex; padding: 3px; background: var(--line-soft); border-radius: var(--radius-full); gap: 2px; }
+.n-seg button { -webkit-appearance: none; appearance: none; height: 30px; padding: 0 var(--space-6); border: 0; border-radius: var(--radius-full);
+  background: transparent; color: var(--ink-500); font: inherit; font-size: var(--text-sm); cursor: pointer; filter: none; }
+.n-seg button:hover:not(:disabled) { color: var(--ink-900); background: transparent; filter: none; }
+.n-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink-900); font-weight: 600; box-shadow: var(--shadow-1); }
+
+/* =================================================================== ALERT */
+.n-alert { display: flex; gap: var(--space-6); align-items: flex-start; padding: var(--space-7) var(--space-8);
+  border-radius: var(--radius-lg); background: var(--paper-2); color: var(--ink-700); font-size: var(--text-base); line-height: 1.45; }
+.n-alert > .n-mark { margin-top: 1px; }
+.n-alert .n-alert-body { flex: 1 1 auto; min-width: 0; }
+.n-alert .n-alert-title { font-weight: 600; color: inherit; }
+.n-alert .n-alert-action { flex: 0 0 auto; font-weight: 600; color: inherit; white-space: nowrap; text-decoration: none; }
+.n-alert .n-alert-action:hover { text-decoration: underline; color: inherit; }
+/* On a phone the action drops under the words, so it never squeezes them into a one-word column. */
+@media (max-width: 680px) {
+  .n-alert { flex-wrap: wrap; }
+  .n-alert .n-alert-body { flex-basis: calc(100% - 40px); }
+  .n-alert .n-alert-action { margin-inline-start: 34px; white-space: normal; }
+}
+.n-alert.stop { background: var(--stop-100); color: var(--stop-800); }
+.n-alert.warn { background: var(--warn-100); color: var(--warn-800); }
+/* On its own tint a state mark would vanish: inside an alert it is drawn solid. */
+.n-alert.warn > .n-mark.attention { background: var(--warn-700); color: var(--surface); }
+.n-alert.ok > .n-mark.done { background: var(--ok-700); color: var(--surface); }
+.n-alert.ok { background: var(--ok-100); color: var(--ok-700); }
+.n-alert.info { background: var(--info-100); color: var(--info-700); }
+.n-alert a:not(.n-alert-action) { color: inherit; text-decoration: underline; }
+/* Slim: one line in a card, its explanation a click away, its one action a real button. A full
+   alert with a link for its action read as a wall of text inside a step card, and the link did
+   not read as something to press (Collections quit-day review, Nov 2026). */
+.n-alert.slim { align-items: center; padding: var(--space-4) var(--space-6); gap: var(--space-5); font-size: var(--text-sm); }
+.n-alert.slim > .n-mark { margin-top: 0; }
+.n-alert.slim .n-alert-more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: var(--space-3); }
+.n-alert.slim .n-alert-more > summary::-webkit-details-marker { display: none; }
+.n-alert.slim .n-alert-more > summary::after { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); margin-top: -3px; opacity: .7; }
+.n-alert.slim .n-alert-more[open] > summary::after { transform: rotate(-135deg); margin-top: 3px; }
+.n-alert.slim .n-alert-detail { padding-top: var(--space-3); font-weight: 400; }
+.n-alert.slim .n-alert-tools { flex: 0 0 auto; display: flex; gap: var(--space-4); }
+@media (max-width: 680px) {
+  .n-alert.slim .n-alert-tools { margin-inline-start: 34px; }
+}
+
+/* ============================================================= EMPTY STATE */
+.n-empty { padding: var(--space-16) var(--space-9); text-align: center; color: var(--ink-500); display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
+.n-empty .n-empty-title { font-size: var(--text-lg); font-weight: 600; color: var(--ink-900); }
+.n-empty .n-empty-line { max-width: 52ch; font-size: var(--text-base); line-height: 1.5; }
+.n-empty .n-empty-action { margin-top: var(--space-4); }
+.n-empty.ok .n-empty-title { color: var(--ok-700); }
+
+/* ================================================================ SKELETON */
+.n-skel { display: block; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--line-soft) 25%, var(--paper-2) 37%, var(--line-soft) 63%);
+  background-size: 400% 100%; animation: n-shimmer 1.4s ease infinite; }
+.n-skel.line { height: 12px; width: var(--w, 100%); }
+.n-skel.title { height: 26px; width: 40%; }
+.n-skel.block { height: 92px; border-radius: var(--radius-xl); }
+@keyframes n-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Loading placeholders: a shorter line under a title, a tall block for a table or a step. */
+.n-skel.line.short { width: min(560px, 70%); }
+.n-skel.block.tall { height: 320px; }
+/* Holds a document frame's place while its file loads, so the drawer does not jump when it arrives. */
+.n-skel.block.doc { height: 62vh; min-height: 360px; border-radius: var(--radius-lg); }
+.n-skel-page .n-flow-map .n-skel.line { height: 40px; border-radius: var(--radius-md); }
+
+/* =================================================================== STEPS */
+/* Inside a dialog that works in stages (B's step progress). */
+.n-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--space-3) var(--space-8); flex-wrap: wrap; counter-reset: none; }
+.n-steps li { display: flex; align-items: center; gap: var(--space-4); font-size: var(--text-sm); color: var(--ink-500); }
+.n-steps li + li::before { content: ''; width: 18px; height: 1px; background: var(--ink-300); margin-right: var(--space-1); }
+.n-steps li[aria-current="step"] { color: var(--ink-900); font-weight: 600; }
+/* The map of a long piece of work (a pay run): phases, then steps, each with its mark. */
+.n-steplist { list-style: none; margin: 0; padding: var(--space-6) var(--space-8); }
+.n-steplist > li, .n-steplist-steps { list-style: none; margin: 0; padding: 0; }
+.n-steplist .n-steplist-phase { font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); padding: var(--space-6) 0 var(--space-2); }
+.n-steplist .n-steplist-phase:first-child { padding-top: var(--space-2); }
+.n-steplist a, .n-steplist button.n-step { -webkit-appearance: none; appearance: none; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--space-5); align-items: start; width: 100%; padding: var(--space-3) var(--space-4); margin: 0 calc(-1 * var(--space-4));
+  border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-700); font: inherit; font-size: var(--text-sm);
+  text-align: left; cursor: pointer; text-decoration: none; filter: none; line-height: 1.35; box-sizing: content-box; }
+.n-steplist a:hover, .n-steplist button.n-step:hover:not(:disabled) { background: var(--paper-2); color: var(--ink-900); text-decoration: none; filter: none; }
+/* The step being looked at
+   (owner, Nov 24 2026: "something on the side rail ... to show which step I am currently looking at", then "it should
+   not become bold ... something subtle but noticeable", then "add a slight highlight through it same as on hover"):
+   the hover grey through it and the gold bar at its edge, in the same weight as every other step. Named as
+   specifically as the step button itself, whose background: none otherwise wins. */
+.n-steplist a[aria-current="step"], .n-steplist button.n-step[aria-current="step"], .n-steplist button.n-step[aria-current="step"]:hover:not(:disabled) { color: var(--ink-900); font-weight: 400; background: var(--paper-2);
+  box-shadow: inset 2px 0 0 var(--gold-700); border-radius: var(--radius-sm); }
+.n-steplist [aria-current="step"] > span { font-weight: 400; }
+.n-steplist .n-step-tag { font-size: var(--text-3xs); color: var(--ink-500); font-weight: 400; white-space: nowrap; }
+/* The foot of a step: the way out left, reassurance centre, the step's real action right. */
+.n-stepfoot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-6);
+  padding-top: var(--space-8); border-top: 1px solid var(--line-soft); }
+.n-stepfoot > :first-child { justify-self: start; }
+.n-stepfoot > .n-stepfoot-note { font-size: var(--text-xs); color: var(--ink-500); text-align: center; }
+.n-stepfoot > :last-child { justify-self: end; display: flex; align-items: center; gap: var(--space-5); }
+.n-stepfoot .n-gate-reason { font-size: var(--text-sm); color: var(--ink-500); text-align: right; }
+
+/* ==================================================================== QUEUE */
+/* "Needs you today": rows of work, grouped, each with what it is and the way to it. */
+.n-queue-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: var(--space-7); align-items: start;
+  padding: var(--space-7) var(--space-9); border-top: 1px solid var(--line-soft); }
+.n-queue-row:first-child { border-top: 0; }
+.n-queue-row .n-queue-title { font-weight: 600; color: var(--ink-900); }
+.n-queue-row .n-queue-line { font-size: var(--text-sm); color: var(--ink-500); margin-top: var(--space-1); }
+.n-queue-row .n-queue-where { font-size: var(--text-xs); color: var(--ink-500); margin-top: var(--space-1); }
+.n-queue-row .n-queue-line + .n-queue-where { margin-top: var(--space-2); }
+.n-queue-row .n-queue-end { text-align: right; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-3) var(--space-6); }
+/* The badge and the way to it side by side: stacked, every queue row took a third line (the visual sweep). */
+.n-queue-row .n-queue-go { font-size: var(--text-sm); font-weight: 600; white-space: nowrap; color: var(--gold-700); text-decoration: none; }
+.n-queue-row .n-queue-go::after { content: '\2192'; margin-inline-start: .3em; }
+.n-queue-row .n-queue-go:hover { color: var(--ink-900); text-decoration: underline; }
+
+/* ================================================================ TIMELINE */
+.n-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-5); }
+/* The date column fits a date with its time ("Nov 16, 3:37 PM") on one line. */
+.n-timeline li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-sm); }
+.n-timeline .n-timeline-when { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); color: var(--ink-500); padding-top: 2px; }
+.n-timeline .n-timeline-who { color: var(--ink-500); font-size: var(--text-xs); }
+
+/* ============================================================ DRAWER / MODAL */
+.n-scrim { position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-drawer); animation: n-fade var(--dur-base) ease-out; }
+.n-scrim.over { z-index: var(--z-modal); }
+/* A form or a review opens as a panel from the right: the record stays in view behind it. */
+.n-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(var(--drawer-w), 100%); background: var(--surface);
+  box-shadow: var(--shadow-drawer); display: flex; flex-direction: column; z-index: var(--z-drawer);
+  animation: n-slide-in var(--dur-slow) var(--ease-out); outline: none; text-align: start; }
+/* A drawer, dialog or menu opened from a page-head slot (which is right-aligned) starts its own
+   text at the left, wherever in the page it is mounted (INS-01: the New policy drawer). */
+.n-modal, .n-menu { text-align: start; }
+.n-drawer.wide { width: min(880px, 100%); }
+/* Something read across rather than filled in (a time card's fortnight): as wide as the page itself. */
+.n-drawer.full { width: min(var(--content-max), 100%); }
+.n-drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-8);
+  padding: var(--space-11) var(--space-12) var(--space-9); border-bottom: 1px solid var(--line); }
+.n-drawer-head .n-drawer-context { font-size: var(--text-sm); color: var(--ink-500); }
+.n-drawer-head .n-h2 { margin-top: var(--space-2); }
+.n-drawer-steps { padding: var(--space-6) var(--space-12); border-bottom: 1px solid var(--line-soft); background: var(--paper-2); }
+.n-drawer-body { flex: 1 1 auto; overflow-y: auto; padding: var(--space-11) var(--space-12); display: flex; flex-direction: column; gap: var(--space-10); }
+.n-drawer-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-6); flex-wrap: wrap;
+  padding: var(--space-8) var(--space-12); border-top: 1px solid var(--line); background: var(--surface); }
+.n-drawer-foot .n-drawer-note { font-size: var(--text-sm); color: var(--ink-500); }
+.n-drawer-foot .n-btn-group { margin-left: auto; }
+.n-close { -webkit-appearance: none; appearance: none; width: 36px; height: 36px; flex: 0 0 auto; border: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); color: var(--ink-700); display: grid; place-items: center; cursor: pointer; padding: 0; filter: none; }
+.n-close:hover:not(:disabled) { background: var(--paper-2); color: var(--ink-900); filter: none; }
+.n-close svg { width: 16px; height: 16px; }
+/* A short question that needs an answer before anything else: a centred dialog. */
+.n-modal-wrap { position: fixed; inset: 0; display: grid; place-items: center; padding: var(--space-10); z-index: var(--z-modal); }
+.n-modal { width: min(480px, 100%); max-height: 88vh; background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-pop);
+  display: flex; flex-direction: column; animation: n-pop var(--dur-base) var(--ease-out); outline: none; }
+/* A window holding a short table (a day's paid hours on the time card). */
+.n-modal.wide { width: min(880px, 100%); }
+.n-modal .n-drawer-head .n-h2 { font-size: var(--text-h2-sm); }
+.n-modal .n-drawer-head { padding: var(--space-10) var(--space-11) var(--space-6); border-bottom: 0; }
+.n-modal .n-drawer-body { padding: 0 var(--space-11) var(--space-10); gap: var(--space-8); }
+.n-modal .n-drawer-foot { padding: var(--space-7) var(--space-11); border-radius: 0 0 var(--radius-xl) var(--radius-xl); background: var(--paper-2); }
+@keyframes n-fade { from { opacity: 0; } }
+@keyframes n-slide-in { from { transform: translateX(32px); opacity: 0; } }
+@keyframes n-pop { from { transform: translateY(8px) scale(.99); opacity: 0; } }
+
+/* A centred dialog that is a single message with one choice (the idle sign-out warning):
+   the words centred under a small gold-wash disc, the figure that matters large in mono. */
+.n-modal.center { text-align: center; }
+.n-modal.center .n-drawer-body { padding-top: var(--space-14); align-items: center; gap: var(--space-5); }
+.n-modal.center .n-drawer-foot .n-btn-group { margin: 0 auto; }
+.n-modal-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--gold-wash); color: var(--gold-800); }
+.n-countdown { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-display); font-weight: 500;
+  letter-spacing: var(--tracking-display); color: var(--ink-900); line-height: 1.1; }
+
+/* =================================================================== TOAST */
+.n-toasts { position: fixed; right: var(--space-10); bottom: var(--space-10); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-4); max-width: min(420px, calc(100vw - 32px)); }
+.n-toast { display: flex; gap: var(--space-6); align-items: flex-start; padding: var(--space-7) var(--space-8); background: var(--ink-900); color: var(--on-dark);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); font-size: var(--text-base); line-height: 1.45; animation: n-pop var(--dur-base) var(--ease-out); }
+.n-toast .n-toast-body { flex: 1 1 auto; }
+.n-toast button { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 0; color: var(--gold-300); font: inherit; font-weight: 600; cursor: pointer; filter: none; }
+.n-toast.err { background: var(--stop-800); }
+/* Dismiss is a real target: 24px on a desk, a full 44px on a phone or tablet, where toasts
+   also sit above the tab bar. The touch rule comes after the desk one so it wins (SH-02). */
+.n-toast button { display: grid; place-items: center; min-width: 24px; min-height: 24px; }
+@media (max-width: 1000px) {
+  .n-toasts { left: var(--space-6); right: var(--space-6); max-width: none; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .n-toast { align-items: center; padding-block: var(--space-2); }
+  .n-toast button { min-width: var(--touch); min-height: var(--touch); }
+}
+
+/* ================================================================== MENU */
+.n-menu { position: absolute; z-index: var(--z-header); min-width: var(--w-menu); padding: var(--space-3); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
+.n-menu a, .n-menu button { -webkit-appearance: none; appearance: none; display: flex; width: 100%; align-items: center; gap: var(--space-5);
+  padding: var(--space-4) var(--space-6); border: 0; border-radius: var(--radius-md); background: none; color: var(--ink-900);
+  font: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; text-decoration: none; filter: none; }
+.n-menu a:hover, .n-menu button:hover:not(:disabled) { background: var(--paper-2); text-decoration: none; filter: none; }
+.n-menu .danger { color: var(--stop-700); }
+.n-menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: var(--space-3) 0; }
+/* A group's name in a menu (a record's Actions: Change the cover, Fix a mistake, End this policy). */
+.n-menu .n-menu-heading { display: block; padding: var(--space-4) var(--space-6) var(--space-2); font-size: var(--text-2xs);
+  font-weight: 600; color: var(--ink-500); }
+.n-kbd { display: inline-block; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--surface); font: 500 var(--text-3xs)/1.4 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-700); }
+
+/* =============================================================== FILE DROP */
+.n-drop { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-12); text-align: center;
+  border: 1px dashed var(--ink-300); border-radius: var(--radius-lg); background: var(--paper-2); color: var(--ink-700); cursor: pointer;
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease; }
+.n-drop:hover, .n-drop.over { border-color: var(--gold-700); background: var(--gold-wash); }
+.n-drop .n-drop-title { font-weight: 600; color: var(--ink-900); }
+/* A filter of any number of choices (stages, statuses): a select-looking button opening ticks. */
+.n-multi { position: relative; display: inline-block; }
+.n-multi .n-multi-button { width: auto; min-width: 11rem; text-align: left; display: inline-flex; align-items: center; white-space: nowrap; }
+.n-multi .n-multi-button.on { border-color: var(--ink-700); font-weight: 600; }
+.n-multi .n-multi-list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: 22rem; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+/* Floating: fixed to the window beside its button, so a card that clips (a short table's) never cuts it off. */
+.n-multi .n-multi-list.float { position: fixed; z-index: var(--z-drawer); top: var(--y); left: var(--x); min-width: var(--w); max-height: var(--h); max-width: calc(100vw - 16px); }
+.n-multi .n-multi-list.float.up { top: auto; bottom: var(--y); }
+/* A line of the list: no checkbox; chosen is the gold wash, a small gold check and the gold-on-tint ink. */
+.n-multi-item { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 36px; padding: var(--space-3) var(--space-5) var(--space-3) var(--space-3);
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-900); font: inherit; font-size: var(--text-md); text-align: left; cursor: pointer; }
+.n-multi-item:hover { background: var(--paper-2); }
+.n-multi-item.on { background: var(--gold-wash); color: var(--gold-800); font-weight: 600; }
+.n-multi-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.n-multi-tick { flex: none; display: inline-flex; width: 16px; justify-content: center; color: var(--gold-700); }
+.n-multi-text { flex: 1 1 auto; min-width: 0; }
+.n-multi-count { margin-left: auto; padding-left: var(--space-6); color: var(--ink-500); font-size: var(--text-sm); font-weight: 400; }
+.n-multi-item.on .n-multi-count { color: var(--gold-800); }
+@media (max-width: 680px) { .n-multi, .n-multi .n-multi-button { width: 100%; } .n-multi .n-multi-list { white-space: normal; } }
+/* A drop target around an upload's own button: outlined, with what dropping does, while a file is over it. */
+.n-dropzone { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); border-radius: var(--radius-lg); }
+.n-dropzone.block { display: flex; }
+.n-dropzone.over { outline: 2px dashed var(--gold-700); outline-offset: 4px; background: var(--gold-wash); }
+.n-dropzone.over::after { content: attr(data-what); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  border-radius: inherit; background: var(--gold-wash); color: var(--ink-900); font-weight: 600; font-size: var(--text-sm); pointer-events: none; }
+.n-drop .n-drop-hint { font-size: var(--text-xs); color: var(--ink-500); }
+
+/* ============================================================= MONTH STRIP */
+.n-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 72px; }
+.n-months > span { display: block; border-radius: 3px 3px 0 0; background: var(--gold-500); min-height: 2px; }
+.n-months > span.neg { background: var(--stop-700); }
+.n-months > span.none { background: repeating-linear-gradient(135deg, var(--line) 0 2px, transparent 2px 5px); height: 100%; }
+.n-months-axis { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin-top: var(--space-3);
+  font: 500 var(--text-3xs)/1 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-500); text-align: center; }
+/* Three-letter months need about 26em of the axis's own text across; narrower than that (a phone, or
+   larger text, which grows the em) each month is its first letter, so the labels never run together
+   ("NovDecJan" at 160% text, Nov 18 2026). */
+.n-months-wrap { container-type: inline-size; font-size: var(--text-3xs); }
+.n-months-axis .short { display: none; }
+@container (max-width: 26em) { .n-months-axis .long { display: none; } .n-months-axis .short { display: inline; } }
+
+/* ================================================================== CHART */
+.n-chart { width: 100%; display: block; }
+.n-chart .grid-line { stroke: var(--line-soft); stroke-width: 1; }
+.n-chart .bar { fill: var(--ink-900); }
+.n-chart .bar.gold { fill: var(--gold-500); }
+.n-chart .axis { font: 500 var(--text-3xs) var(--font-body); font-variant-numeric: tabular-nums; fill: var(--ink-500); }
+.n-legend { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-10); font-size: var(--text-sm); color: var(--ink-700); }
+.n-legend span { display: inline-flex; align-items: center; gap: var(--space-3); }
+.n-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+/* ======================================================= PAGE TEMPLATES */
+/* Every page is .n-page; its first child is the page head. */
+.n-page { display: flex; flex-direction: column; gap: var(--space-11); min-width: 0; }
+/* Inside the portal's frame the page (its head, cards and tables) stops at --content-max and sits centred
+   in the room right of the module menu, so its title and buttons line up with its content, and a bigger
+   screen adds paper at both sides rather than longer rows (owner, Nov 19 2026). */
+.n-main > .n-page { max-width: var(--content-max); margin-inline: auto; width: 100%; }
+/* A reading page (a message, an explanation) is one column at the measure, its head with it. */
+.n-main > .n-page[data-template="reading"] { max-width: var(--measure); }
+.n-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--text-sm); color: var(--ink-500); }
+.n-crumbs a { color: var(--gold-700); }
+.n-crumbs .sep { color: var(--ink-300); }
+/* The way back, at the end of the crumbs' row after a hairline (never alone at the far right). */
+.n-crumbs-back { color: var(--gold-700); font-weight: 600; margin-inline-start: var(--space-4); padding-inline-start: var(--space-6);
+  box-shadow: -1px 0 0 var(--line); }
+/* Page head: crumbs; title (with a status badge); one line of who/what; on the right, the one key value or the actions. */
+.n-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-10) var(--space-16); flex-wrap: wrap; }
+.n-head .n-head-main { min-width: 0; flex: 1 1 420px; display: flex; flex-direction: column; gap: var(--space-3); }
+.n-head .n-head-title { display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap; }
+.n-head .n-head-lede { margin: 0; font-size: var(--text-lg); color: var(--ink-700); line-height: 1.5; max-width: var(--measure); }
+.n-head .n-head-lede strong { color: var(--ink-900); }
+.n-head .n-head-line { display: block; }
+/* A head with a short lede for the phone shows it there instead of the long one, so the work starts
+   in the first screen. */
+.n-head .n-head-lede.short { display: none; }
+@media (max-width: 680px) { .n-head .n-head-lede.long { display: none; } .n-head .n-head-lede.short { display: block; } }
+.n-head .n-head-aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); text-align: right; }
+/* A head whose aside holds only the page's actions lines them up with the title, not the foot of the lede. */
+.n-head .n-head-aside:not(:has(.n-head-value, .n-head-term)) { align-self: flex-start; }
+.n-head .n-head-value { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--fig-head); font-weight: 600; color: var(--ink-900); line-height: 1.1; }
+.n-head .n-head-term { font-size: var(--text-sm); color: var(--ink-500); }
+.n-head .n-head-actions { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+/* Detail: the record on the left, what needs attention and the actions on the right. */
+.n-detail { display: grid; grid-template-columns: minmax(0, 1fr) var(--col-side); gap: var(--space-11); align-items: start; }
+.n-detail > .n-detail-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-9); }
+.n-detail > .n-detail-side { min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); position: sticky; top: calc(var(--header-h) + var(--space-8)); }
+/* Side column first in the source (Detail sideFirst): beside the record it is still on the right;
+   wherever it sits above the record the rules for that put it first again (order: -1). */
+.n-detail.side-first > .n-detail-side { order: 1; }
+/* Tabbed (Detail with tabs over the record): the tabs take a row of their own, so the side
+   column starts level with the record's first card, not with the tabs above it. Placed only
+   while the two columns stand side by side; stacked, the source order (tabs, record, side)
+   and the rules that lift the side column above the record apply as before. */
+.n-detail.tabbed { row-gap: var(--space-9); }
+.n-detail.tabbed > .n-detail-tabs { min-width: 0; grid-column: 1; grid-row: 1; }
+.n-detail.tabbed > .n-detail-main { grid-column: 1; grid-row: 2; }
+.n-detail.tabbed > .n-detail-side { grid-column: 2; grid-row: 2; }
+/* The record's own tools (its Actions menu) in the tab row, over the side column: under the
+   head, above the cards. Stacked, they come first, on the right. */
+.n-detail.tabbed > .n-detail-tools { grid-column: 2; grid-row: 1; justify-self: end; align-self: end;
+  display: flex; gap: var(--space-4); padding-bottom: var(--space-3); }
+.n-attention { border: 1px solid var(--stop-100); }
+.n-attention .n-card-head { background: var(--stop-50); border-bottom-color: var(--stop-100); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+.n-attention .n-card-head h2 { color: var(--stop-800); }
+.n-attention.clear { border-color: var(--line); }
+.n-attention.clear .n-card-head { background: var(--surface); border-bottom-color: var(--line); }
+.n-attention.clear .n-card-head h2 { color: var(--ok-700); }
+.n-attention ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.n-attention li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-5); padding: var(--space-7) var(--space-9); border-top: 1px solid var(--line-soft); font-size: var(--text-sm); }
+.n-attention li:first-child { border-top: 0; }
+.n-attention li .t { font-weight: 600; color: var(--ink-900); font-size: var(--text-base); }
+.n-actions-list { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-8) var(--space-9); }
+.n-actions-list .n-btn { justify-content: flex-start; }
+.n-actions-list .n-actions-group { font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); margin-top: var(--space-4); }
+/* List beside the record (from B): the register stays open on the left. */
+.n-beside { display: grid; grid-template-columns: var(--col-reg) minmax(0, 1fr); gap: var(--space-11); align-items: start; }
+.n-reglist { position: sticky; top: calc(var(--header-h) + var(--space-8)); max-height: calc(100dvh - var(--header-h) - var(--space-16));
+  display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); overflow: hidden; }
+.n-reglist-head { padding: var(--space-7) var(--space-8); display: flex; flex-direction: column; gap: var(--space-5); border-bottom: 1px solid var(--line); }
+.n-reglist-items { overflow-y: auto; padding: var(--space-3); }
+.n-reglist-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px var(--space-5); padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-lg); color: var(--ink-900); text-decoration: none; font-size: var(--text-base); }
+.n-reglist-item:hover { background: var(--paper-2); text-decoration: none; color: var(--ink-900); }
+.n-reglist-item[aria-current="true"], .n-reglist-item[aria-current="page"] { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--ink-900); }
+.n-reglist-item .a { font-weight: 600; overflow-wrap: anywhere; }
+.n-reglist-item .b { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-sm); text-align: right; white-space: nowrap; }
+.n-reglist-item .c { font-size: var(--text-xs); color: var(--ink-500); overflow-wrap: anywhere; }
+.n-reglist-item .d { font-size: var(--text-xs); color: var(--ink-500); text-align: right; white-space: nowrap; }
+/* Flow: a long piece of work: the map of steps beside the step in hand. */
+.n-flow { display: grid; grid-template-columns: var(--col-map) minmax(0, 1fr); gap: var(--space-11); align-items: start; }
+.n-flow > .n-flow-map { position: sticky; top: calc(var(--header-h) + var(--space-8)); }
+.n-flow > .n-flow-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+/* Dashboard: a main column and a narrower one. */
+.n-dash { display: grid; grid-template-columns: minmax(0, 1fr) var(--col-dash); gap: var(--space-14); align-items: start; }
+.n-dash > * { min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+/* On a wide screen the work keeps a reading width and the key figures sit right beside it, so a
+   queue's link stays beside its title instead of a screen away (INS-12, mockup 2). */
+@media (min-width: 1920px) {
+  .n-dash { grid-template-columns: minmax(0, calc(var(--table-max) + var(--space-16) * 2)) var(--col-dash); justify-content: center; }
+}
+/* A dashboard with nothing to set beside the work (Payroll today when every open run is already shown in
+   the work): one column at the reading width, so its queue rows never stretch across the window. */
+.n-dash.solo { grid-template-columns: minmax(0, var(--table-max)); justify-content: center; }
+/* Form page: a single column at reading width. */
+.n-form-page { max-width: var(--form-w); display: flex; flex-direction: column; gap: var(--space-11); }
+/* Sections: one long page in sections with the list of them beside it, to jump to (components/ui/Sections;
+   Payroll setup). The list stays in view and marks the section on screen; on a tablet or phone it sits
+   above the sections as a wrapping row of links. */
+.n-sections { display: grid; grid-template-columns: 216px minmax(0, var(--table-max)); gap: var(--space-8); align-items: start; }
+.n-sections-nav { position: sticky; top: calc(var(--header-h) + var(--space-8)); max-height: calc(100vh - var(--header-h) - var(--space-16));
+  overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-6); }
+/* A group's heading reads as a heading, not one more link (owner, Nov 23 2026): bold in ink over a
+   hairline, with the group's links set in under it in the lighter weight. */
+.n-sections-title { font-size: var(--text-sm); font-weight: 700; color: var(--ink-900);
+  padding: 0 var(--space-4) var(--space-3); margin-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+.n-sections-nav .n-sections-group ul { padding-left: var(--space-3); }
+.n-sections-nav ul { list-style: none; margin: 0; padding: 0; }
+.n-sections-nav li a { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4); padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md); color: var(--ink-700); font-size: var(--text-sm); text-decoration: none; border-left: 2px solid transparent; }
+.n-sections-nav li a:hover { background: var(--paper-2); color: var(--ink-900); text-decoration: none; }
+.n-sections-nav li a[aria-current="location"] { color: var(--ink-900); font-weight: 600; background: var(--paper-2); border-left-color: var(--gold-700); }
+.n-sections-count { font-size: var(--text-3xs); color: var(--ink-500); font-weight: 400; font-variant-numeric: tabular-nums; }
+.n-sections-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-16); }
+.n-section { display: flex; flex-direction: column; gap: var(--space-8); scroll-margin-top: calc(var(--header-h) + var(--space-8)); }
+.n-section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-6); flex-wrap: wrap;
+  padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
+@media (max-width: 1100px) {
+  .n-sections { grid-template-columns: minmax(0, 1fr); }
+  .n-sections-nav { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
+  .n-sections-group { display: contents; }
+  .n-sections-title { display: none; }
+  .n-sections-nav ul { display: contents; }
+  .n-sections-nav li a { border-left: 0; padding: var(--space-2) var(--space-3); }
+}
+.n-section-title { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-6); }
+.n-section-title h2 { font-family: var(--font-body); font-size: var(--text-h3); font-weight: 600; margin: 0; }
+/* A report's summary in words, above its figures: what the numbers say, read first (Reports, Nov 26 2026). */
+.n-summary { margin: 0; font-family: var(--font-display); font-size: var(--text-h2-sm); line-height: 1.45; color: var(--ink-700); max-width: 68ch; text-wrap: pretty; }
+.n-summary strong { color: var(--ink-900); font-weight: 600; }
+@media (max-width: 680px) { .n-summary { font-size: var(--text-lg); } }
+.n-footnote { font-size: var(--text-xs); color: var(--ink-500); line-height: 1.5; }
+
+@media (max-width: 1100px) {
+  .n-detail, .n-dash, .n-beside { grid-template-columns: minmax(0, 1fr); }
+  .n-detail > .n-detail-side, .n-reglist { position: static; max-height: none; }
+  .n-detail.tabbed > .n-detail-tabs, .n-detail.tabbed > .n-detail-main,
+  .n-detail.tabbed > .n-detail-side, .n-detail.tabbed > .n-detail-tools { grid-column: auto; grid-row: auto; }
+  .n-beside > .n-reglist { display: none; } /* on a narrower screen the register is its own page */
+  .n-flow { grid-template-columns: 220px minmax(0, 1fr); }
+}
+@media (max-width: 800px) {
+  .n-flow { grid-template-columns: minmax(0, 1fr); }
+  .n-flow > .n-flow-map { position: static; }
+  .n-grid.c3, .n-grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .n-form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .n-page { gap: var(--space-9); }
+  /* Home's month figures two-up on a phone (.n-kpis). */
+  .n-page .n-kpis > * { flex-basis: 40%; }
+  .n-kpis .n-kpi { padding: var(--space-6) var(--space-7); }
+  .n-page .n-kpis > * { min-width: min-content; }
+  .n-kpis .n-kpi-value { white-space: nowrap; }
+  .n-kpis .n-kpi .n-kpi-value { font-size: var(--fig-md); }
+  .n-h1 { font-size: var(--text-h1-sm); }
+  .n-display { font-size: var(--text-display-sm); }
+  .n-head { align-items: flex-start; }
+  .n-head .n-head-aside { align-items: flex-start; text-align: left; }
+  .n-head .n-head-value { font-size: var(--fig-head-sm); }
+  .n-grid.c2, .n-grid.c3, .n-grid.c4 { grid-template-columns: minmax(0, 1fr); }
+  .n-figure { flex-basis: 40%; } /* two across; an odd last one takes the row */
+  /* A value never breaks ("$1,148,77 / 9" at 160% text): one too wide for half the row takes the row. */
+  .n-figure { min-width: min-content; }
+  .n-figure .n-figure-value { white-space: nowrap; }
+  .n-figure { padding: var(--space-6) var(--space-7); }
+  .n-figure .n-figure-value { font-size: var(--fig-sm); }
+  .n-card-head, .n-card-body, .n-card-foot { padding-left: var(--space-7); padding-right: var(--space-7); }
+  .n-queue-row { grid-template-columns: 22px minmax(0, 1fr); padding: var(--space-6) var(--space-7); }
+  .n-queue-row .n-queue-end { grid-column: 2; align-items: flex-start; flex-direction: row; flex-wrap: wrap; }
+  .n-stepfoot { grid-template-columns: minmax(0, 1fr); }
+  .n-stepfoot > * { justify-self: stretch !important; }
+  .n-stepfoot > :last-child { flex-direction: column; align-items: stretch; }
+  .n-input, .n-select, .n-textarea { font-size: var(--text-field-touch); } /* iOS zooms into anything smaller */
+  .n-btn { min-height: var(--touch); }
+  .n-btn.icon, .n-btn.icon.sm { width: var(--touch); }
+  .n-menu button { min-height: var(--touch); }
+  /* A phone: as wide as the screen allows, each day 44px tall and its column's width (not square, which at
+     large text made Saturday spill out of the box). */
+  .n-datepick-week button { min-height: var(--touch); aspect-ratio: auto; min-width: 0; }
+  .n-datepick { width: calc(100vw - 16px); max-width: var(--w-datepick-phone); }
+  .n-drawer-head, .n-drawer-body, .n-drawer-foot { padding-left: var(--space-8); padding-right: var(--space-8); }
+  .n-drawer-foot .n-btn-group { width: 100%; }
+  .n-drawer-foot .n-btn-group .n-btn { flex: 1 1 auto; }
+  .n-toolbar .n-search { max-width: none; }
+  /* On a phone each filter takes the row: two side by side cut their words at larger text. */
+  .n-toolbar .n-select { flex: 1 1 100%; max-width: 100%; }
+  .n-timeline li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } /* on a phone the date sits above its event */
+}
+
+/* A column of key figures beside the work (Home's month). Once the dashboard folds to one
+   column they sit side by side, two or more across, rather than as a long stack of cards. */
+.n-kpis { display: flex; flex-direction: column; gap: var(--space-8); }
+@media (max-width: 1100px) {
+  /* Wrapping, each growing to fill its row, so an odd count fills the last row too. */
+  .n-kpis { flex-direction: row; flex-wrap: wrap; gap: var(--space-6); }
+  .n-kpis > * { flex: 1 1 220px; min-width: 0; }
+}
+
+/* ============================================================ TOUCH TARGETS */
+/* On a phone or tablet (the touch shell, up to 1000px) everything pressed is at least 44px:
+   buttons, pills, tabs, segmented switches (toasts in TOAST), fields, sortable headings, steps, the header's
+   Find and account buttons, and the way to each item on Home. */
+@media (max-width: 1000px) {
+  .n-btn { min-height: var(--touch); }
+  .n-btn.icon, .n-btn.icon.sm { width: var(--touch); }
+  .n-queue-row .n-queue-go { display: inline-flex; align-items: center; min-height: var(--touch); margin-block: calc(var(--space-6) * -1); }
+  .n-pill { min-height: var(--touch); }
+  .n-tab { min-height: var(--touch); }
+  .n-seg button { min-height: var(--touch); }
+  .n-find, .n-avatar { min-width: var(--touch); min-height: var(--touch); }
+  .n-input, .n-select, .n-input.sm, .n-select.sm { min-height: var(--touch); }
+  .n-sort { min-height: var(--touch); }
+  .n-steplist a, .n-steplist button.n-step { min-height: var(--touch); }
+}
+
+/* ===================================================== SIGNED-OUT FRAME */
+/* Direction A's sign-in: the portal on paper beside a white door. */
+.n-auth { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); background: var(--paper); }
+.n-auth-place { padding: var(--space-28) 72px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-24);
+  border-right: 1px solid var(--line); }
+.n-auth-place .n-auth-logo { width: 168px; height: auto; display: block; }
+.n-auth-place .n-auth-pitch { display: flex; flex-direction: column; gap: var(--space-14); max-width: var(--w-auth-pitch); }
+.n-auth-place .n-auth-headline { font-family: var(--font-display); font-weight: 600; font-size: var(--text-hero); line-height: 1.12; letter-spacing: var(--tracking-display); margin: 0; text-wrap: balance; }
+.n-auth-modules { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.n-auth-modules li { padding: var(--space-8) var(--space-8) var(--space-8) 0; border-bottom: 1px solid var(--line); }
+.n-auth-modules li:nth-child(2n) { padding: var(--space-8) 0 var(--space-8) var(--space-8); border-left: 1px solid var(--line); }
+.n-auth-modules .t { font-weight: 600; font-size: var(--text-lg); }
+.n-auth-modules .s { font-size: var(--text-sm); color: var(--ink-500); margin-top: var(--space-1); }
+.n-auth-place .n-auth-foot { margin: 0; font-size: var(--text-sm); color: var(--ink-500); }
+.n-auth-door { background: var(--surface); padding: var(--space-28) 72px; display: flex; align-items: center; justify-content: center; }
+.n-auth-card { width: 100%; max-width: var(--w-auth-card); display: flex; flex-direction: column; gap: var(--space-10); }
+.n-auth-card .n-auth-mark { display: none; width: 132px; height: auto; }
+.n-auth-card .n-auth-intro { display: flex; flex-direction: column; gap: var(--space-3); }
+.n-auth-card .n-auth-intro p { margin: 0; font-size: var(--text-lg); color: var(--ink-500); line-height: 1.5; }
+.n-auth-card .n-input { height: 44px; font-size: var(--text-lg); }
+.n-auth-note { display: flex; gap: var(--space-5); align-items: flex-start; padding: var(--space-6) var(--space-7); background: var(--paper);
+  border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--ink-700); line-height: 1.45; }
+.n-auth-note svg { width: 16px; height: 16px; flex: 0 0 auto; margin-top: 2px; color: var(--ink-500); }
+@media (max-width: 900px) {
+  /* 16px on a phone, so iOS doesn't zoom into the autofocused field (SO-01). */
+  .n-auth-card .n-input { font-size: var(--text-field-touch); }
+  .n-auth { grid-template-columns: minmax(0, 1fr); }
+  .n-auth-place { display: none; }
+  .n-auth-door { padding: var(--space-16) var(--space-8); align-items: flex-start; }
+  .n-auth-card .n-auth-mark { display: block; }
+}
+
+/* Pages that stand alone, outside the portal (the approval link, shared pages). */
+.n-standalone { min-height: 100dvh; background: var(--paper); }
+.n-standalone-top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.n-standalone-top > div { max-width: var(--frame-max); margin: 0 auto; padding: var(--space-7) var(--frame-pad); display: flex; align-items: center; gap: var(--space-8); }
+.n-standalone-top img { width: 104px; height: auto; display: block; }
+.n-standalone-top span { font-size: var(--text-sm); color: var(--ink-500); padding-left: var(--space-8); border-left: 1px solid var(--line); }
+.n-standalone-main { max-width: var(--frame-max); margin: 0 auto; padding: var(--space-14) var(--frame-pad) var(--space-28); }
+@media (max-width: 680px) {
+  .n-standalone-top > div, .n-standalone-main { padding-left: var(--space-8); padding-right: var(--space-8); }
+}
+
+/* A quiet line of links under a signed-out form ("Forgot your password?", "Back to sign in").
+   Each link is a 44px target for a thumb; the negative margin keeps the form's rhythm, so the
+   larger target does not push the form apart (scoped to the door so it outranks `.n-stack > p`).
+   `end` puts it on the right, under a field. */
+.n-auth-card .n-auth-aside { margin: calc(-1 * var(--space-6)) 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  column-gap: var(--space-3); color: var(--ink-500); font-size: var(--text-sm); }
+.n-auth-aside.end { justify-content: flex-end; }
+.n-auth-aside a { display: inline-flex; align-items: center; min-height: var(--touch); }
+/* Show/Hide inside a signed-out door fills the 44px field, so it is a full thumb target too;
+   the transparent border keeps its hover tint inside the field's own edge. */
+.n-auth-card .n-password-toggle { top: 0; bottom: 0; right: 0; height: auto; min-width: var(--touch); transform: none;
+  border: 1px solid transparent; background-clip: padding-box; border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+
+/* ================================================================= SHELL */
+/* A white header across the top (logo, module tabs, search, account); under it the
+   module's own pages in a quiet menu beside the page. On a phone: a compact header and
+   a tab bar at the bottom for the modules. */
+.n-shell { min-height: 100dvh; background: var(--paper); }
+.n-header { position: sticky; top: 0; z-index: var(--z-header); background: var(--surface); border-bottom: 1px solid var(--line); }
+.n-header-in { max-width: var(--frame-max); margin: 0 auto; padding: 0 var(--frame-pad); height: var(--header-h); display: flex; align-items: center; gap: var(--header-gap); }
+.n-header-logo { display: flex; align-items: center; flex: 0 0 auto; }
+.n-header-logo img { width: 104px; height: auto; display: block; }
+.n-modtabs { display: flex; gap: var(--modtab-gap); align-self: stretch; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.n-modtabs::-webkit-scrollbar { display: none; }
+.n-modtab { display: flex; align-items: center; gap: var(--space-3); height: 100%; font-size: var(--text-md); color: var(--ink-700); white-space: nowrap;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; }
+.n-modtab:hover { color: var(--ink-900); text-decoration: none; }
+.n-modtab[aria-current="page"] { color: var(--ink-900); font-weight: 600; border-bottom-color: var(--gold-700); }
+.n-modtab:focus-visible { outline-offset: -4px; }
+.n-header-tools { margin-left: auto; display: flex; align-items: center; gap: var(--space-8); }
+.n-find { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: var(--space-4); height: 38px; width: var(--find-w); padding: 0 var(--space-4) 0 var(--space-6);
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); color: var(--ink-500); font: inherit; font-size: var(--text-base); cursor: pointer; filter: none; }
+.n-find:hover:not(:disabled) { border-color: var(--ink-400); background: var(--surface); color: var(--ink-700); filter: none; }
+.n-find svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.n-find .n-find-label { margin-right: auto; }
+.n-avatar { -webkit-appearance: none; appearance: none; width: 36px; height: 36px; border-radius: 50%; border: 0; padding: 0; background: var(--ink-900); color: var(--on-dark);
+  font: 600 var(--text-sm)/1 var(--font-body); display: grid; place-items: center; cursor: pointer; filter: none; }
+.n-avatar:hover:not(:disabled) { background: var(--ink-700); filter: none; }
+.n-frame { max-width: var(--frame-max); margin: 0 auto; padding: 0 var(--frame-pad); display: flex; gap: var(--space-16); }
+.n-side { flex: 0 0 var(--side-w); width: var(--side-w); padding: var(--space-14) 0 var(--space-12); position: sticky; top: var(--header-h);
+  height: calc(100dvh - var(--header-h)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-8); scrollbar-width: thin; }
+.n-side-status { display: flex; gap: var(--space-5); padding: var(--space-6) var(--space-7); border-radius: var(--radius-lg); background: var(--surface);
+  border: 1px solid var(--line); text-decoration: none; color: inherit; font-size: var(--text-sm); }
+a.n-side-status:hover { border-color: var(--ink-300); text-decoration: none; }
+.n-side-status .t { display: block; font-weight: 600; color: var(--ink-900); }
+.n-side-status .s { display: block; color: var(--ink-500); font-size: var(--text-xs); margin-top: var(--space-1); }
+.n-side-status > .n-mark { margin-top: 1px; }
+.n-side nav { display: flex; flex-direction: column; gap: var(--space-1); }
+.n-side-group { font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); padding: var(--space-8) var(--space-6) var(--space-3); }
+/* Only the menu's first group sits tight to the top: each group is its own block, so every
+   label is a first child, and the old rule took the space away from between groups too. */
+.n-side nav > div:first-child > .n-side-group, .n-sheet nav > div:first-child > .n-side-group { padding-top: 0; }
+.n-side-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-6);
+  border-radius: var(--radius-md); color: var(--ink-700); font-size: var(--text-base); text-decoration: none; }
+.n-side-link:hover { background: var(--surface); color: var(--ink-900); text-decoration: none; }
+/* The chosen section reads by its weight and a gold mark at its left edge, not a box around it (owner,
+   Nov 19 2026: the selected item must not look boxed). */
+.n-side-link[aria-current="page"] { background: none; color: var(--ink-900); font-weight: 600; box-shadow: inset 3px 0 0 var(--gold-700); border-radius: 0; }
+.n-side-action { margin-top: auto; }
+.n-main { flex: 1 1 auto; min-width: 0; padding: var(--space-14) 0 var(--space-28); }
+.n-shell.bare .n-main { padding-top: var(--space-16); }
+.n-bottomnav { display: none; }
+.n-phonebar { display: none; }
+@media (max-width: 1000px) {
+  .n-header-in { height: auto; min-height: 56px; padding: var(--space-3) var(--space-8); gap: var(--space-6); }
+  .n-modtabs, .n-header-logo { display: none; }
+  .n-phonebar { display: flex; align-items: center; gap: var(--space-5); min-width: 0; font-weight: 600; font-size: var(--text-lg); }
+  .n-phonebar img { width: 22px; height: auto; }
+  /* The page's name wraps to a second line rather than being cut off ("Insurance over…" at larger text). */
+  .n-phonebar span { overflow-wrap: anywhere; line-height: 1.2; }
+  .n-find { width: 40px; padding: 0; justify-content: center; border: 0; background: none; }
+  .n-find .n-find-label, .n-find .n-kbd { display: none; }
+  .n-frame { display: block; padding: 0 var(--space-8); }
+  .n-side { display: none; }
+  .n-main { padding: var(--space-9) 0 calc(88px + env(safe-area-inset-bottom, 0px)); }
+  .n-bottomnav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-header); background: var(--surface);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .n-bottomnav a, .n-bottomnav button { -webkit-appearance: none; appearance: none; flex: 1 1 0; min-height: 56px; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 3px; border: 0; background: none; padding: 0; color: var(--ink-500); font: inherit; font-size: var(--text-3xs);
+    text-decoration: none; cursor: pointer; filter: none; }
+  .n-bottomnav svg { width: 20px; height: 20px; }
+  .n-bottomnav [aria-current="page"] { color: var(--ink-900); font-weight: 600; }
+  /* Six labels need about 31em of their own text across. With larger text (or a narrow phone) they would
+     run together ("HomeInsurancePayroll…", Nov 18 2026), so then only the current tab shows its label and
+     takes the room it needs; the others keep their icon, and their name for a screen reader. */
+  .n-bottomnav { container-type: inline-size; font-size: var(--text-3xs); }
+  .n-bottomnav-label { white-space: nowrap; }
+  @container (max-width: 31em) {
+    .n-bottomnav a:not([aria-current="page"]) .n-bottomnav-label, .n-bottomnav button .n-bottomnav-label {
+      position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .n-bottomnav [aria-current="page"] { flex: 0 0 auto; padding-inline: var(--space-5); }
+  }
+}
+/* The phone's "More": the module's own pages and the account, in a sheet from the bottom. */
+.n-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-drawer); background: var(--surface); border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  max-height: 80dvh; overflow-y: auto; padding: var(--space-8) var(--space-8) calc(var(--space-12) + env(safe-area-inset-bottom, 0px));
+  box-shadow: var(--shadow-pop); animation: n-sheet-up var(--dur-slow) var(--ease-out); outline: none; }
+.n-sheet .n-side-link { padding: var(--space-6) var(--space-6); font-size: var(--text-lg); }
+@keyframes n-sheet-up { from { transform: translateY(24px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .n-drawer, .n-modal, .n-scrim, .n-toast, .n-sheet, .n-skel, .n-btn[data-busy="true"]::before, .n-btn[data-pending]::before { animation: none; }
+}
+@media print {
+  .n-header, .n-side, .n-bottomnav, .n-toasts { display: none !important; }
+  .n-frame { display: block; padding: 0; }
+  .n-main { padding: 0; }
+}
+
+/* Shell details */
+.n-main > .col { max-width: none; margin: 0; }
+.n-skip { position: absolute; left: -9999px; top: 8px; z-index: calc(var(--z-header) + 1); padding: var(--space-4) var(--space-6);
+  background: var(--ink-900); color: var(--on-dark); border-radius: var(--radius-md); font-weight: 600; }
+.n-skip:focus { left: 16px; }
+.n-account { position: relative; }
+.n-account-menu { right: 0; top: 44px; }
+.n-account-who { padding: var(--space-4) var(--space-6) var(--space-5); }
+.n-account-who .n-sub { overflow-wrap: anywhere; }
+
+/* ============================================================ FIND ANYTHING
+   The header search dialog (components/FindAnything). */
+/* ----------------------------------------------------------- Find anything
+   The header's search: a quiet field-shaped button, and a dialog near the top of the
+   screen (where the eye already is) rather than in the middle. */
+.n-findscrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim); display: grid; place-items: start center;
+  padding: min(14vh, 120px) var(--space-10) var(--space-10); animation: n-fade var(--dur-base) ease-out; }
+.n-findbox { width: 100%; max-width: var(--w-findbox); background: var(--surface); border-radius: var(--radius-xl); overflow: hidden;
+  box-shadow: var(--shadow-pop); display: flex; flex-direction: column; max-height: 72vh; animation: n-pop var(--dur-base) var(--ease-out); }
+.n-findbox-field { display: flex; align-items: center; gap: var(--space-5); padding: 0 var(--space-7); border-bottom: 1px solid var(--line); color: var(--ink-500); }
+.n-findbox-field input { flex: 1; min-width: 0; border: 0; outline: none; background: none; padding: var(--space-8) 0;
+  font: inherit; font-size: var(--text-h3); color: var(--ink-900); box-shadow: none; }
+.n-findbox-field input::placeholder { color: var(--ink-500); }
+/* The field is the whole top of the dialog: it shows focus with a gold rule along its foot
+   rather than a ring drawn round the bare input inside it. */
+.n-findbox-field input:focus-visible { outline: none; }
+.n-findbox-field:focus-within { box-shadow: inset 0 -2px 0 var(--gold-700); }
+.n-findscrim { font-family: var(--font-body); color: var(--ink-900); }
+.n-findscrim :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.n-findbox-esc { -webkit-appearance: none; appearance: none; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-3); font: inherit; font-size: var(--text-3xs); color: var(--ink-500); cursor: pointer; filter: none; }
+.n-findbox-esc:hover:not(:disabled) { color: var(--ink-900); border-color: var(--ink-400); background: none; filter: none; }
+.n-findbox-esc .w { display: none; }
+.n-findbox-list { overflow-y: auto; padding: var(--space-3); overscroll-behavior: contain; }
+.n-findbox-list:empty { display: none; }
+.n-findbox-group { font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); padding: var(--space-5) var(--space-5) var(--space-2); }
+.n-findbox-opt { display: flex; flex-direction: column; gap: 1px; padding: var(--space-4) var(--space-5); border-radius: var(--radius-md); cursor: pointer; }
+.n-findbox-opt .t { color: var(--ink-900); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.n-findbox-opt .s { color: var(--ink-500); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.n-findbox-opt.on { background: var(--gold-wash); box-shadow: inset 0 0 0 1px var(--gold-300); }
+.n-findbox-opt.on .s { color: var(--ink-700); }
+.n-findbox-foot { display: flex; justify-content: space-between; gap: var(--space-6); padding: var(--space-5) var(--space-7); border-top: 1px solid var(--line);
+  background: var(--paper); font-size: var(--text-xs); color: var(--ink-500); }
+.n-findbox-keys { display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+@media (max-width: 1000px) {
+  /* On a phone the button is just the magnifier; the dialog fills the top of the screen. */
+  .n-findscrim { padding: var(--space-4); padding-top: calc(var(--space-4) + env(safe-area-inset-top, 0px)); }
+  .n-findbox { max-height: calc(100dvh - var(--space-8)); }
+  .n-findbox-keys { display: none; }
+  .n-findbox-esc { border: 0; min-height: var(--touch); font-size: var(--text-base); color: var(--gold-700); font-weight: 600; padding: 0 var(--space-2); }
+  .n-findbox-esc .k { display: none; }
+  .n-findbox-esc .w { display: inline; }
+}
+@media (prefers-reduced-motion: reduce) { .n-findscrim, .n-findbox { animation: none; } }
+.n-kpi .n-kpi-value.word { font-family: var(--font-body); font-size: var(--fig-word); font-weight: 600; letter-spacing: -.01em; }
+
+/* =========================================================== PASSWORD FIELD */
+.n-password { position: relative; }
+.n-password .n-input { padding-right: 64px; }
+.n-password-toggle { -webkit-appearance: none; appearance: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  height: 32px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-500);
+  font: 600 var(--text-2xs)/1 var(--font-body); cursor: pointer; filter: none; }
+.n-password-toggle:hover:not(:disabled) { background: var(--paper-2); color: var(--ink-900); filter: none; }
+.n-rules { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2) var(--space-6); }
+.n-rules li { display: flex; gap: var(--space-3); font-size: var(--text-xs); color: var(--ink-500); }
+.n-rules li > span:first-child { width: 12px; flex: 0 0 auto; }
+.n-rules li.met { color: var(--ok-700); }
+.n-rules li.unmet { color: var(--stop-700); font-weight: 600; }
+.n-center { text-align: center; }
+p.n-sub, p.n-center { margin: 0; }
+.n-error-line { margin: 0; color: var(--stop-700); font-size: var(--text-xs); font-weight: 600; }
+
+/* A password rule not met yet: a small open ring where the tick will go. */
+.n-rules li > span:first-child { display: inline-flex; align-items: center; height: 1.4em; }
+.n-rule-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
+/* A figure this person is not given: said as "Hidden" in muted italic, never blank, never 0. */
+.n-withheld { color: var(--ink-500); font-style: italic; font-weight: 400; font-family: var(--font-body); }
+
+/* Freshness */
+/* When the page's figures were last read, Refresh, and whether the last Refresh worked. */
+.n-fresh { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); text-align: right; max-width: var(--w-search); }
+.n-fresh .n-fresh-line { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); color: var(--ink-500); }
+.n-fresh .n-fresh-line svg { flex: 0 0 auto; }
+.n-fresh .n-fresh-warn { font-size: var(--text-xs); color: var(--warn-800); }
+.n-fresh .n-fresh-result { font-size: var(--text-xs); font-weight: 600; }
+.n-fresh .n-fresh-result.ok { color: var(--ok-700); }
+.n-fresh .n-fresh-result.err { color: var(--stop-700); }
+@media (max-width: 680px) { .n-fresh { align-items: flex-start; text-align: left; max-width: none; } }
+
+/* BarList */
+/* Counts as horizontal bars: label, bar, count and share; a row can filter the list below. */
+.n-barlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.n-barlist-row { -webkit-appearance: none; appearance: none; width: 100%; display: grid; grid-template-columns: minmax(120px, 38%) minmax(0, 1fr) 92px;
+  align-items: center; gap: var(--space-6); padding: var(--space-3) var(--space-4); border: 0; border-radius: var(--radius-md);
+  background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-900); text-align: left; filter: none; }
+button.n-barlist-row { cursor: pointer; }
+button.n-barlist-row:hover:not(:disabled) { background: var(--paper-2); filter: none; }
+button.n-barlist-row:disabled { cursor: default; opacity: 1; }
+button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-shadow: inset 0 0 0 1px var(--gold-300); }
+/* Labels wrap, never cut ("Gave notice, no reason given" at larger text). */
+.n-barlist-label { min-width: 0; overflow-wrap: anywhere; }
+.n-barlist-track { display: flex; height: 10px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.n-barlist-fill { display: block; width: var(--w, 0%); height: 100%; background: var(--ink-900); }
+.n-barlist-fill.gold { background: var(--gold-700); }
+.n-barlist-fill.rose { background: var(--cat-rose); }
+.n-barlist-fill.slate { background: var(--cat-slate); }
+.n-barlist-fill.plum { background: var(--cat-plum); }
+.n-barlist-fill.teal { background: var(--cat-teal); }
+.n-barlist-fill.stop { background: var(--stop-700); }
+.n-barlist-fill.warn { background: var(--warn-700); }
+/* Bars in a card that shares the row: a long reason wraps rather than being cut off. */
+.n-grid.fit .n-barlist-label { white-space: normal; overflow-wrap: anywhere; }
+.n-barlist-fill.mute { background: var(--ink-300); }
+.n-barlist-n { font-family: var(--font-body); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.n-barlist-pct { color: var(--ink-500); font-size: var(--text-2xs); }
+.n-barlist-note { display: block; font-family: var(--font-body); font-size: var(--text-2xs); color: var(--ink-500); }
+@media (max-width: 680px) { .n-barlist-row { grid-template-columns: minmax(0, 1fr) 72px; } .n-barlist-track { grid-column: 1 / -1; grid-row: 2; } }
+
+/* CountSpark: counts drawn from zero; the last point is marked in the line's colour. */
+.n-spark-count circle { fill: var(--ink-700); }
+
+/* SaveBar */
+/* Unsaved changes on a form page: stays at the foot of the window until saved or undone. */
+.n-savebar .n-savebar-note { font-weight: 600; color: var(--ink-900); }
+.n-savebar > .n-btn-group { margin-left: auto; }
+
+/* small helpers (a field with its unit, a sparkline, an inline share bar, check lists) */
+.n-with-unit { display: inline-flex; align-items: center; gap: var(--space-5); color: var(--ink-700); font-size: var(--text-md); }
+.n-with-unit .n-input { width: 96px; font-family: var(--font-body); font-variant-numeric: tabular-nums; text-align: right; }
+.n-checks { display: flex; flex-direction: column; gap: var(--space-4); }
+.n-spark { display: block; color: var(--ink-700); }
+.n-share { display: inline-block; width: 56px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; vertical-align: middle; margin-right: var(--space-4); }
+.n-share > span { display: block; height: 100%; background: var(--ink-900); }
+/* A bar inside a share meter that takes its length from the data (style="--w: 40%"). */
+.n-share > span { width: var(--w, 0%); }
+.n-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.n-list > li { padding: var(--space-6) 0; border-top: 1px solid var(--line-soft); display: flex; gap: var(--space-6); align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.n-list > li:first-child { border-top: 0; padding-top: 0; }
+.n-said { color: var(--ink-500); font-style: italic; }
+/* drawer body children keep their height (a figure rail or card in a
+   scrolling drawer body was squashed by flex-shrink). */
+.n-drawer-body > * { flex-shrink: 0; }
+.n-fresh .n-fresh-line { display: block; }
+.n-fresh .n-fresh-line svg { vertical-align: -2px; margin-right: var(--space-2); }
+/* legacy `.num` made number headings and the line under a figure mono. */
+.n-table th.num { font-family: var(--font-body); letter-spacing: 0; }
+.n-table td .n-sub { font-family: var(--font-body); letter-spacing: 0; white-space: normal; }
+/* a segmented switch keeps each choice on one line; on a narrow screen it scrolls rather than wraps. */
+.n-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.n-seg::-webkit-scrollbar { display: none; }
+.n-seg button { white-space: nowrap; flex: 0 0 auto; }
+/* Levels, SettingRow, SaveBar, .n-narrow-only
+   A level on a scale (None / View / Edit): each chosen level reads differently, and a chosen
+   None on something sensitive reads as a deliberate "No access" with a lock. */
+.n-levels { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--ink-300); border-radius: var(--radius-md); overflow: hidden; background: var(--surface); }
+.n-levels button { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  height: var(--control-sm); min-width: 64px; padding: 0 var(--space-6); margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0;
+  background: transparent; color: var(--ink-500); font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; filter: none; white-space: nowrap; }
+.n-levels button:first-child { border-left: 0; }
+.n-levels button:hover:not(:disabled):not([aria-checked="true"]) { background: var(--paper-2); color: var(--ink-900); filter: none; }
+.n-levels button:disabled { opacity: .4; cursor: not-allowed; }
+.n-levels button[aria-disabled="true"] { cursor: default; }
+.n-levels button[aria-checked="true"] { font-weight: 600; cursor: default; box-shadow: inset 0 0 0 1px currentColor; }
+.n-levels button[aria-checked="true"][data-tone="none"] { background: var(--line-soft); color: var(--ink-900); }
+.n-levels button[aria-checked="true"][data-tone="view"] { background: var(--info-100); color: var(--info-700); }
+.n-levels button[aria-checked="true"][data-tone="edit"] { background: var(--ink-900); color: var(--on-dark); }
+.n-levels button[aria-checked="true"][data-tone="locked"] { background: var(--stop-100); color: var(--stop-800); }
+.n-levels button svg { width: 12px; height: 12px; }
+/* A setting: what it is on the left, its control on the right, what opens under it below. */
+.n-setrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4) var(--space-8); align-items: center;
+  padding: var(--space-7) 0; border-top: 1px solid var(--line-soft); }
+.n-setrow:first-child { border-top: 0; }
+.n-setrow.sub { padding: var(--space-4) 0; }
+.n-setrow-what { min-width: 0; }
+.n-setrow-title { font-weight: 600; color: var(--ink-900); }
+.n-setrow.sub .n-setrow-title { font-weight: 400; }
+.n-setrow-meta { display: inline-flex; gap: var(--space-3); margin-left: var(--space-4); vertical-align: middle; flex-wrap: wrap; }
+.n-setrow-hint { margin-top: var(--space-1); font-size: var(--text-xs); color: var(--ink-500); line-height: 1.45; max-width: var(--measure); }
+.n-setrow-control { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-6); flex-wrap: wrap; }
+/* Selects in a list of settings share one width, so the controls line up down the column. */
+.n-setrow-control > .n-select { width: var(--w-select); }
+.n-setrow-more { grid-column: 1 / -1; min-width: 0; }
+/* A list of settings (Permissions, the jobs) is one column at every width (owner, Nov 2026: never side by
+   side; a column of levels is scanned to spot the one that differs). */
+/* A long list of checkboxes to tick (every property, for a person's property limit) flows into
+   as many newspaper columns as the width allows, so it is short and wide rather than one
+   column running a screen past everything beside it. One column on a phone. */
+.n-checkcols { columns: 240px; column-gap: var(--space-16); }
+.n-checkcols > * { break-inside: avoid; }
+/* A .n-check is inline by default, so two short names would share a line; here each is a row. */
+.n-checkcols > .n-check { display: flex; padding-block: var(--space-2); }
+/* A group of settings opened under another (the fields under an area): a quiet inset band. */
+.n-setnest { background: var(--paper-2); border-radius: var(--radius-lg); padding: var(--space-2) var(--space-8) var(--space-4); margin-top: var(--space-2); }
+.n-setnest > .n-label { display: block; padding-top: var(--space-6); }
+/* Changes not saved yet: a bar that stays at the foot of the screen. */
+.n-savebar { position: sticky; bottom: calc(var(--space-8) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-sticky);
+  display: flex; align-items: center; gap: var(--space-6) var(--space-8); flex-wrap: wrap; padding: var(--space-7) var(--space-9);
+  background: var(--surface); border: 1px solid var(--ink-900); border-radius: var(--radius-xl); box-shadow: var(--shadow-pop); }
+.n-savebar-title { font-weight: 600; color: var(--ink-900); }
+.n-savebar-line { font-size: var(--text-sm); color: var(--ink-500); margin-top: var(--space-1); }
+/* Shown only where the register beside a record is hidden (below 1100px): its stand-in, such as a picker. */
+.n-narrow-only { display: none; }
+@media (max-width: 1100px) { .n-narrow-only { display: revert; } }
+@media (max-width: 1000px) { .n-savebar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); } }
+@media (max-width: 680px) {
+  .n-setrow { grid-template-columns: minmax(0, 1fr); }
+  .n-setrow-control { justify-content: flex-start; }
+  .n-setnest { padding-left: var(--space-6); padding-right: var(--space-6); }
+}
+/* Tabs heading a card's body (a section switch inside one card). */
+.n-card > .n-tabs { padding: 0 var(--space-9); }
+/* A fieldset that groups checkboxes without a box around them. */
+.n-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.n-fieldset > legend { padding: 0; margin-bottom: var(--space-3); }
+@media (max-width: 680px) { .n-card > .n-tabs { padding: 0 var(--space-7); } }
+/* The register's rows are links, but read as rows: ink, not link gold, inside a page. */
+.n-page .n-reglist-item, .n-page .n-reglist-item:hover { color: var(--ink-900); text-decoration: none; }
+/* A plain bulleted list in a card. */
+.n-bullets { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-2); }
+.n-bullets li { padding-left: var(--space-1); }
+/* Long values (a note, a JSON record) wrap anywhere rather than widen their table. */
+.n-break { overflow-wrap: anywhere; word-break: break-word; }
+/* A link drawn as a button keeps the button's colours inside a page (a page's links are gold). */
+.n-page a.n-btn, .n-page a.n-btn:hover { color: var(--ink-700); text-decoration: none; }
+.n-page a.n-btn:hover { color: var(--ink-900); }
+.n-page a.n-btn.primary, .n-page a.n-btn.danger, .n-page a.n-btn.primary:hover, .n-page a.n-btn.danger:hover { color: var(--on-dark); }
+.n-page a.n-btn.ghost { color: var(--gold-700); }
+.n-page a.n-btn.quiet-danger { color: var(--stop-700); }
+/* Headings of number columns stay in the body face; only the figures are mono. */
+.n-table th, .n-table th.num { font-family: var(--font-body); }
+.n-nowrap { white-space: nowrap; }
+
+/* controls written bare inside a Field.
+   A long form (a policy's details, a finance note) writes <input>, <select> and <textarea>
+   inside `.n-field` without a class each; they take the field look so the form needs no
+   legacy rules. Checkboxes, radios and file pickers keep their own. */
+.n-field > input:not([type=checkbox]):not([type=radio]):not([type=file]):not([class]),
+.n-field > select:not([class]), .n-field > textarea:not([class]),
+.n-field > .n-row > input:not([type=checkbox]):not([type=radio]):not([type=file]):not([class]),
+.n-field > .n-row > select:not([class]) {
+  -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: var(--control-md); margin: 0;
+  padding: 0 var(--space-6); border: 1px solid var(--ink-400); border-radius: var(--radius-md);
+  background: var(--surface); color: var(--ink-900); font: inherit; font-family: var(--font-body); font-size: var(--text-md);
+}
+.n-field > select:not([class]), .n-field > .n-row > select:not([class]) { padding-right: 34px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23776960' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; }
+.n-field > textarea:not([class]) { height: auto; min-height: 84px; padding: var(--space-5) var(--space-6); line-height: 1.5; resize: vertical; }
+.n-field > input[type=number]:not([class]), .n-field > input[inputmode=decimal]:not([class]) { font-family: var(--font-body); font-variant-numeric: tabular-nums; text-align: right; }
+.n-field > input:not([class]):focus, .n-field > select:not([class]):focus, .n-field > textarea:not([class]):focus,
+.n-field > .n-row > input:not([class]):focus, .n-field > .n-row > select:not([class]):focus {
+  outline: none; border-color: var(--gold-700); box-shadow: 0 0 0 3px var(--gold-wash); }
+.n-field > input:not([class]):disabled, .n-field > select:not([class]):disabled { background: var(--paper); color: var(--ink-500); }
+/* A hint outside a field (under a button, beside a figure), and small words in ink. */
+.n-hint { font-size: var(--text-xs); color: var(--ink-500); line-height: 1.45; font-weight: 400; }
+.n-small { font-size: var(--text-sm); color: var(--ink-900); }
+/* A row of the form grid that holds a group of fields reading as one line (from–to, amount and date). */
+.n-form-grid > .n-row > .n-field { flex: 1 1 140px; }
+/* Space under a stacked field or alert when a long form writes them one after another. */
+.n-card-body > .n-field + .n-field { margin-top: var(--space-6); }
+.n-card-body > .n-alert { margin: 0 0 var(--space-6); }
+/* A checklist of what stands between a record and its next state (a draft and going live):
+   a mark per line, the open ones leading to where they are fixed. */
+.n-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.n-checklist li { display: flex; align-items: center; gap: var(--space-5); font-size: var(--text-base); }
+/* A list of choices to tick inside a form (the properties a policy covers). */
+.n-picklist { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.n-picklist > .n-check { padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line-soft); min-height: var(--touch); }
+.n-picklist > .n-check:last-child { border-bottom: 0; }
+.n-picklist > .n-check:has(input:checked) { background: var(--gold-wash); }
+.n-block { display: block; }
+/* Paragraphs set one under another in a stack or a drawer take their spacing from it. */
+.n-stack > p, .n-drawer-body > p, .n-drawer-body form > p { margin: 0; }
+.n-card-body > p:first-child { margin-top: 0; }
+.n-card-body > p:last-child { margin-bottom: 0; }
+/* Pushes the last item of a row to its far end (an Unlink beside a linked record). */
+.n-push { margin-left: auto; }
+.n-marks-row { display: inline-flex; align-items: center; gap: 3px; }
+/* A small menu of rarely needed actions behind one button (a quote's "⋯"). */
+.n-menu-wrap { position: relative; display: inline-flex; }
+/* A menu as wide as its column (a page's Actions over a side column of cards): its words centred, as a block button's. */
+.n-menu-wrap.block { display: flex; width: 100%; }
+.n-menu-wrap.block > .n-btn { justify-content: center; }
+.n-menu-wrap > .n-menu { top: calc(100% + 4px); right: 0; }
+.n-menu.fixed { position: fixed; z-index: var(--z-drawer); } /* <Menu>: placed against the window so a scrolling table cannot cut it off */
+
+/* <DatePicker>: a calendar where only some days can be picked (DESIGN.md, Date picker). Placed against
+   the window as <Menu> is. Days that can't be picked stay in place, faint, so the month still reads. */
+.n-datepick-wrap { position: relative; display: inline-flex; }
+.n-datepick-btn { gap: var(--space-4); }
+.n-datepick { position: fixed; z-index: var(--z-drawer); width: var(--w-datepick); max-width: calc(100vw - 16px); padding: var(--space-5);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); text-align: start; }
+.n-datepick-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
+.n-datepick-month { font-weight: 600; color: var(--ink-900); }
+.n-datepick-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.n-datepick-week > [role=columnheader] { padding: var(--space-2) 0; text-align: center; font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); }
+.n-datepick-week button { -webkit-appearance: none; appearance: none; width: 100%; aspect-ratio: 1; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: var(--radius-md); background: none; color: var(--ink-900);
+  font: inherit; font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.n-datepick-week button:hover:not(:disabled) { background: var(--gold-wash); }
+.n-datepick-week button:disabled { color: var(--ink-300); cursor: default; }
+.n-datepick-week button.on { background: var(--gold-700); border-color: var(--gold-700); color: var(--on-dark); font-weight: 600; }
+.n-datepick-note { margin: var(--space-4) 0 0; font-size: var(--text-xs); color: var(--ink-500); }
+/* Tiles: options set side by side inside a card to compare and choose one (the quotes on a
+   renewal). Not cards: a hairline box on white; the chosen one gets the 2px ink ring. */
+.n-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--space-6); }
+.n-tile { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-7) var(--space-8);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); min-width: 0; }
+.n-tile[aria-current="true"] { border: 2px solid var(--ink-900); padding: calc(var(--space-7) - 1px) calc(var(--space-8) - 1px); }
+.n-tile > .n-btn { margin-top: auto; }
+.n-tile-figure { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--fig-md); font-weight: 600; color: var(--ink-900); }
+/* A list of records in a side card, each a full-width button that opens it (brokers on a renewal). */
+.n-linklist { list-style: none; margin: 0; padding: 0; }
+.n-linklist > li + li { border-top: 1px solid var(--line-soft); }
+.n-linklist > li > button, .n-linklist > li > a { -webkit-appearance: none; appearance: none; display: flex; align-items: center; gap: var(--space-5);
+  width: 100%; min-height: var(--touch); padding: var(--space-5) var(--space-9); border: 0; background: none; color: var(--ink-900);
+  font: inherit; font-size: var(--text-base); text-align: left; cursor: pointer; text-decoration: none; }
+.n-linklist > li > button:hover, .n-linklist > li > a:hover { background: var(--paper-2); filter: none; }
+/* RowButton: a row of a .n-linklist that can share its row with a small action. */
+.n-linklist > li.n-row { flex-wrap: nowrap; }
+.n-linklist > li > .n-rowbtn { flex: 1 1 auto; min-width: 0; }
+/* A link list's rows are whole targets, not links in a sentence: no underline, even in a list
+   item on a page (which otherwise underlines its links). */
+.n-page .n-linklist > li > a:not(.btn):not([class*="chip"]):not(.n-x),
+.n-page .n-linklist > li > a:not(.btn):not([class*="chip"]):not(.n-x):hover { text-decoration: none; }
+.n-prewrap { white-space: pre-wrap; }
+.n-pad-r { padding-right: var(--space-9); }
+/* A checkbox in a table cell, given a 44px target so it can be ticked on a phone. */
+.n-check.n-tap { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
+/* The detail of a row opened in place, under it. */
+.n-table td.n-expanded { background: var(--paper-2); }
+/* charts (components/ui/Charts.tsx).
+   Bars over a time axis with the figure over each bar; a ranked list with a meter per row;
+   a small spark line for a table cell. Ink, gold for the series that matters; no category hues. */
+.n-barchart { --n-bar-h: 180px; margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-4);
+  align-items: end; height: calc(var(--n-bar-h) + 40px); border-bottom: 1px solid var(--line); }
+.n-barchart-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; gap: var(--space-2); }
+.n-barchart-fig { font: 500 var(--text-3xs)/1 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-700); white-space: nowrap; }
+.n-barchart-bar { display: block; width: 64%; height: var(--h, 0%); max-width: 56px; min-height: 2px; max-height: var(--n-bar-h); border-radius: 3px 3px 0 0; background: var(--ink-900); }
+.n-barchart-bar.gold { background: var(--gold-500); }
+.n-barchart-bar.neg { background: var(--ink-400); }
+.n-barchart-label { font: 500 var(--text-3xs)/1.2 var(--font-body); font-variant-numeric: tabular-nums; color: var(--ink-500); white-space: nowrap; padding-bottom: var(--space-3); }
+.n-ranklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-6); }
+.n-ranklist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-6); align-items: baseline; font-size: var(--text-sm); }
+.n-ranklist li > .n-meter { grid-column: 1 / -1; margin-top: 0; }
+.n-ranklist-label { min-width: 0; overflow-wrap: anywhere; }
+.n-spark.inline { display: inline-block; vertical-align: middle; stroke: var(--ink-700); }
+/* On a phone the figure and the label stand on end, so a column narrower than "2026" never cuts it. */
+@media (max-width: 640px) { .n-barchart-fig, .n-barchart-label { font-size: var(--text-3xs); writing-mode: vertical-rl; transform: rotate(180deg); } }
+.n-legend-ink { background: var(--ink-900); }
+/* A plain bulleted list in a sentence's size (a quote's flags, a letter's items). */
+/* Checkboxes and radios written bare on a rebuilt page keep their own size and the brand colour
+   (the legacy rule stretches every input to the full width). */
+.n-page input[type=checkbox], .n-page input[type=radio], .n-drawer input[type=checkbox], .n-drawer input[type=radio],
+.n-modal input[type=checkbox], .n-modal input[type=radio] { width: auto; margin: 0; accent-color: var(--gold-700); flex: 0 0 auto; }
+
+/* Journey */
+/* Where a long piece of work has got to, against how long it usually takes. Ink fills the
+   track, gold marks today, pace is a badge. The fill and the steps arrive in order. */
+.n-journey { display: flex; flex-direction: column; gap: var(--space-10); }
+.n-journey-hero { display: flex; gap: var(--space-10); align-items: center; }
+.n-journey-day { width: 88px; height: 88px; border-radius: 50%; flex: 0 0 auto; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; background: var(--paper-2); box-shadow: inset 0 0 0 1px var(--line); }
+.n-journey-day span { font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); }
+.n-journey-day b { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--fig-head); font-weight: 600; line-height: 1.05; color: var(--ink-900); }
+.n-journey-headline { font-size: var(--text-lg); font-weight: 600; color: var(--ink-900); }
+.n-journey-track { position: relative; height: 40px; margin: 0 var(--space-4); }
+.n-journey-track .n-jt-rail { position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 2px; background: var(--line-soft); }
+.n-journey-track .n-jt-fill { position: absolute; left: 0; width: var(--w, 0%); top: 12px; height: 4px; border-radius: 2px; background: var(--ink-900);
+  animation: n-journey-fill 1s var(--ease-out) both; }
+.n-journey-track .n-jt-tick { position: absolute; left: var(--x, 0%); top: 8px; width: 1px; height: 12px; background: var(--ink-300); }
+.n-journey-track .n-jt-tick.on { background: var(--ink-700); }
+.n-journey-track .n-jt-me { position: absolute; left: var(--x, 0%); top: 7px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: var(--surface); border: 3px solid var(--gold-700); animation: n-journey-pulse 2.4s ease-in-out infinite; }
+.n-journey-track .n-jt-legend { position: absolute; left: 0; right: 0; top: 24px; font-size: var(--text-2xs); color: var(--ink-500); }
+.n-journey-track .n-jt-legend span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.n-journey-track .n-jt-legend .start { left: 0; transform: none; }
+.n-journey-track .n-jt-legend .end { right: 0; transform: none; }
+.n-journey-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; position: relative; }
+.n-journey-steps::before { content: ''; position: absolute; left: 7px; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
+.n-journey-steps > li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 76px; gap: var(--space-7); align-items: start;
+  padding: var(--space-4) var(--space-4) var(--space-4) 0; border-radius: var(--radius-md);
+  animation: n-journey-in .4s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 35ms); }
+.n-journey-steps > li.n-js-phase { display: block; padding: var(--space-6) 0 var(--space-2) 28px; font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); animation: none; }
+.n-journey-steps > li.n-js-phase:first-child { padding-top: 0; }
+.n-journey-steps .n-js-node { width: 9px; height: 9px; margin: 6px 0 0 3px; border-radius: 50%; background: var(--ink-900); box-shadow: 0 0 0 3px var(--surface); position: relative; }
+.n-journey-steps li.n-js-now .n-js-node { background: var(--surface); border: 2px solid var(--gold-700); width: 11px; height: 11px; margin: 5px 0 0 2px; }
+.n-journey-steps li.n-js-ahead .n-js-node { background: var(--surface); border: 1.5px dashed var(--ink-400); }
+.n-journey-steps li.n-js-fold .n-js-node { background: var(--ink-300); }
+.n-journey-steps li.n-js-now { background: var(--paper-2); }
+.n-journey-steps .n-js-lbl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.n-journey-steps .n-js-lbl .n-js-t { font-weight: 600; color: var(--ink-900); }
+.n-journey-steps li.n-js-ahead .n-js-lbl .n-js-t { font-weight: 500; color: var(--ink-700); }
+.n-journey-steps .n-js-lbl .n-js-w { font-size: var(--text-xs); color: var(--ink-500); font-variant-numeric: tabular-nums; }
+.n-journey-steps .n-js-lbl .n-js-about { font-size: var(--text-sm); color: var(--ink-700); line-height: 1.45; margin-top: var(--space-2); max-width: 64ch; }
+.n-journey-steps .n-js-nums { text-align: right; display: flex; flex-direction: column; font-family: var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.n-journey-steps .n-js-nums .n-js-d { font-size: var(--text-sm); color: var(--ink-900); }
+.n-journey-steps .n-js-nums .n-js-ty { font-size: var(--text-2xs); color: var(--ink-500); }
+.n-journey-steps .n-js-bd { justify-self: end; }
+.n-journey-steps button.n-js-foldbtn { -webkit-appearance: none; appearance: none; display: contents; font: inherit; color: inherit; cursor: pointer; }
+.n-journey-steps li.n-js-fold { cursor: pointer; }
+.n-journey-steps li.n-js-fold:hover { background: var(--paper-2); }
+.n-journey-steps li.n-js-fold .n-js-lbl .n-js-t { color: var(--ink-700); }
+@keyframes n-journey-fill { from { width: 0; } }
+@keyframes n-journey-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes n-journey-pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--gold-wash); } 50% { box-shadow: 0 0 0 6px var(--gold-wash); } }
+@media (max-width: 680px) {
+  .n-journey-hero { gap: var(--space-7); }
+  .n-journey-day { width: 72px; height: 72px; }
+  .n-journey-day b { font-size: var(--fig-word); }
+  .n-journey-steps > li { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .n-journey-steps .n-js-bd { grid-column: 2 / -1; justify-self: start; }
+  .n-journey-steps .n-js-bd:empty { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .n-journey-track .n-jt-fill, .n-journey-track .n-jt-me, .n-journey-steps > li { animation: none; }
+}
+
+/* Switch */
+.n-switch { -webkit-appearance: none; appearance: none; display: inline-flex; align-items: center; gap: var(--space-5);
+  height: 28px; padding: 0; margin: 0; border: 0; background: none; font: inherit; font-size: var(--text-sm); color: var(--ink-700); cursor: pointer; filter: none; }
+.n-switch:hover:not(:disabled) { background: none; filter: none; }
+.n-switch .n-switch-knob { position: relative; width: 40px; height: 24px; border-radius: var(--radius-full); background: var(--ink-300);
+  transition: background-color var(--dur-fast) ease; flex: 0 0 auto; }
+.n-switch .n-switch-knob::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--surface); box-shadow: var(--shadow-1); transition: transform var(--dur-base) var(--ease-out); }
+.n-switch[aria-checked="true"] .n-switch-knob { background: var(--gold-700); }
+.n-switch[aria-checked="true"] .n-switch-knob::after { transform: translateX(16px); }
+/* Some of what the switch sets is on: the knob waits halfway, on a lighter gold. */
+.n-switch[aria-checked="mixed"] .n-switch-knob { background: var(--gold-500); }
+.n-switch[aria-checked="mixed"] .n-switch-knob::after { transform: translateX(8px); }
+.n-switch:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Disclosure */
+.n-disclosure > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--space-4);
+  font-size: var(--text-sm); font-weight: 600; color: var(--gold-700); }
+.n-disclosure > summary::-webkit-details-marker { display: none; }
+.n-disclosure > summary::before { content: ''; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform var(--dur-fast) ease; flex: 0 0 auto; margin-right: 2px; }
+.n-disclosure[open] > summary::before { transform: rotate(45deg); }
+.n-disclosure > summary:hover { color: var(--ink-900); }
+.n-disclosure > .n-disclosure-body { padding-top: var(--space-6); }
+.n-disclosure.row { border-top: 1px solid var(--line-soft); }
+.n-disclosure.row:first-child { border-top: 0; }
+.n-disclosure.row > summary { padding: var(--space-6) var(--space-9); font-weight: 400; color: var(--ink-900); font-size: var(--text-base); align-items: flex-start; }
+.n-disclosure.row > summary::before { margin-top: 7px; color: var(--ink-500); }
+.n-disclosure.row > summary:hover { background: var(--paper-2); color: var(--ink-900); }
+.n-disclosure.row > .n-disclosure-body { padding: 0 var(--space-9) var(--space-8) calc(var(--space-9) + 17px); }
+
+
+/* Split */
+.n-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(380px, 1fr); gap: var(--space-11); align-items: start; }
+.n-split > .n-split-list { min-width: 0; display: flex; flex-direction: column; gap: var(--space-8); }
+.n-split > .n-split-record { position: sticky; top: calc(var(--header-h) + var(--space-8)); min-width: 0;
+  max-height: calc(100dvh - var(--header-h) - var(--space-16)); overflow-y: auto; border-radius: var(--radius-xl); }
+@media (max-width: 1100px) {
+  .n-split { grid-template-columns: minmax(0, 1fr); }
+  .n-split > .n-split-record { display: none; }
+}
+
+/* input with a unit, document frame */
+/* A number with its unit beside it ("32 days after issue"). */
+.n-affix { display: inline-flex; align-items: center; gap: var(--space-5); max-width: 100%; }
+.n-affix > .n-input { width: 120px; flex: 0 0 auto; }
+.n-affix > span { font-size: var(--text-sm); color: var(--ink-500); }
+/* A document shown in a drawer: a letter, an email as it will arrive. */
+.n-docframe { display: block; width: 100%; height: 62vh; min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.n-docframe.short { height: 44vh; }
+/* An email shown in the page as it will arrive: built for a mail window about 600px wide, so on a phone it
+   moves sideways inside its own box (as a wide table does) instead of pushing the page wider than the screen. */
+.n-mailview { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0; }
+/* Text kept as it was written (a call transcript), wrapping to the width. */
+.n-pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; }
+
+/* small utilities */
+/* A field that keeps its natural width inside a row (a date beside its button). */
+.n-input.auto, .n-select.auto { width: auto; max-width: 100%; }
+/* A field in a row shrinks with the row instead of keeping its natural width past the card's edge. */
+:where(.n-row, .n-inline-form, .n-toolbar) > :where(.n-input, .n-select) { min-width: 0; flex-shrink: 1; }
+/* A short list of steps done in order, each with its mark (hand the case to the attorney). */
+.n-numbered { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-10); }
+.n-numbered > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+
+@media (max-width: 1100px) {
+  .n-beside .n-detail > .n-detail-side { order: -1; }
+  /* The record's Actions stay right under the head, ahead of the side cards lifted above it. */
+  .n-beside .n-detail > .n-detail-tools { order: -2; }
+}
+/* An identifier people read aloud and type (a docket number, a policy number): mono, a size up. */
+.n-code { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 680px) { .n-code { font-size: var(--text-base); } }
+/* A row one or two levels down in a breakdown (portfolio, then manager, then property). */
+.n-indent-1 { padding-left: 18px; } .n-indent-2 { padding-left: 40px; }
+/* A narrow block centred in the page (a sign-in card on a shared page). */
+.n-mx-auto { margin-left: auto; margin-right: auto; width: 100%; }
+/* A one-line form: a field that takes the room, its button beside it (add a note). */
+/* A one-line form: the field takes the room; with larger text on a phone the button goes under it. */
+.n-inline-form { display: flex; gap: var(--space-5); align-items: center; flex-wrap: wrap; }
+.n-inline-form > .n-input { flex: 1 1 10em; min-width: 0; }
+
+/* FileDrop, Fold, marks list, progress bar */
+/* An error said in words outside a field (a file that could not be read, an answer refused). */
+.n-error { font-size: var(--text-xs); color: var(--stop-700); font-weight: 600; line-height: 1.45; }
+.n-drop[aria-busy="true"] { cursor: progress; opacity: .7; }
+/* Fold: a card that says what is in it in one line and opens on a click. */
+/* The chevron, then the title with its one-line summary under it, both left-aligned at every width. The
+   summary used to be pushed right and right-aligned, so once it wrapped on a phone it read as a ragged,
+   indented block (Payroll's Reference, Nov 18 2026). */
+.n-fold > summary { list-style: none; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  column-gap: var(--space-5); row-gap: var(--space-1); padding: var(--space-7) var(--space-9);
+  cursor: pointer; min-height: var(--touch); border-radius: var(--radius-xl); text-align: start; }
+.n-fold > summary::-webkit-details-marker { display: none; }
+.n-fold > summary > svg { flex: none; color: var(--ink-500); transition: transform var(--dur-fast) var(--ease-out); }
+.n-fold[open] > summary > svg { transform: rotate(90deg); }
+.n-fold > summary:hover { background: var(--paper-2); }
+.n-fold .n-fold-title { font-weight: 600; color: var(--ink-900); font-size: var(--text-h3); }
+.n-fold .n-fold-sum { grid-column: 2; color: var(--ink-500); font-size: var(--text-sm); }
+.n-fold[open] > summary { border-bottom: 1px solid var(--line-soft); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+.n-fold > .n-fold-body { padding: var(--space-8) var(--space-9); display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .n-fold > summary > svg { transition: none; } }
+/* A short list of lines, each with its small state mark: open items in a step, checks done. */
+.n-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.n-marks > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--space-5); align-items: start; line-height: 1.45; }
+.n-marks > li > .n-mark { margin-top: 1px; }
+.n-marks > li.done > :nth-child(2) { color: var(--ink-500); }
+/* A bar that fills with progress (a post running, steps done). */
+.n-progress { height: 6px; border-radius: var(--radius-full); background: var(--line-soft); overflow: hidden; }
+.n-progress > span { display: block; height: 100%; background: var(--ink-900); border-radius: inherit; transition: width var(--dur-slow) var(--ease-out); }
+/* A progress bar's fill reads its share from --w (style={{ '--w': pct + '%' }}), so pages set
+   data, never a width. */
+.n-progress > span { width: var(--w, 0%); }
+@media (prefers-reduced-motion: reduce) { .n-progress > span { transition: none; } }
+/* thumbnails strip, quoted notes, a photo in a drawer */
+/* A strip of photo thumbnails with a caption each: scrolls sideways inside itself, never the page. */
+.n-thumbs { display: flex; gap: var(--space-4); overflow-x: auto; padding-bottom: var(--space-2); scroll-snap-type: x proximity; }
+.n-thumbs > button { -webkit-appearance: none; appearance: none; flex: 0 0 132px; padding: 0; margin: 0; border: 1px solid var(--line);
+  border-radius: var(--radius-md); background: var(--surface); overflow: hidden; text-align: left; cursor: pointer; scroll-snap-align: start; font: inherit; }
+.n-thumbs > button:hover { border-color: var(--gold-700); }
+.n-thumbs img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: var(--line-soft); }
+.n-thumbs span { display: block; font-size: var(--text-3xs); color: var(--ink-500); padding: var(--space-2) var(--space-3) var(--space-3);
+  overflow-wrap: anywhere; }
+/* A note someone wrote, quoted: who and when above, the words, and the original language under it. */
+.n-quote { padding-left: var(--space-6); box-shadow: inset 2px 0 0 var(--line); display: flex; flex-direction: column; gap: var(--space-1); }
+.n-quote .n-quote-by { font-size: var(--text-xs); color: var(--ink-500); }
+.n-quote .n-quote-text { white-space: pre-wrap; }
+.n-quote .n-quote-orig { white-space: pre-wrap; font-size: var(--text-sm); color: var(--ink-500); font-style: italic; }
+/* A photo shown whole inside a drawer. */
+.n-photo { width: 100%; max-height: 70vh; object-fit: contain; display: block; background: var(--ink-900); border-radius: var(--radius-md); }
+/* spacing and list utilities (so pages carry no inline styles) */
+.n-m0 { margin: 0; }
+.n-mt-4 { margin-top: var(--space-4); }
+.n-auto { width: auto; }
+/* on a phone the step in hand comes first, the map of steps after it. */
+@media (max-width: 760px) { .n-flow > .n-flow-map { order: 2; } }
+/* a Fold inside a card is a section between hairlines, not a card. */
+.n-fold.flat { border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+.n-fold.flat > summary { padding-left: 0; padding-right: 0; border-radius: 0; }
+.n-fold.flat[open] > summary { border-radius: 0; }
+.n-fold.flat > .n-fold-body { padding-left: 0; padding-right: 0; }
+
+/* a link inside a line of text is underlined, so colour alone doesn't tell it
+   from the words around it (gold on ink falls short of 3:1 against body text). Buttons, pills,
+   tabs and register rows are not text links and keep their own look. */
+.n-page :is(p, li, .n-sub, .n-hint, .n-footnote, .n-alert, .n-empty-line) a:not([class*="n-"]) {
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+/* A long table shows its first rows, then this line: how many are shown, Show more, Show all. */
+.n-table-more { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; padding: var(--space-6) var(--space-8);
+  border-top: 1px solid var(--line-soft); }
+.n-table-more > .n-sub { margin-right: auto; }
+
+/* Finishing details used across modules */
+/* The phone's More sheet: its head, and the account links under a soft rule. */
+.n-sheet-head { margin-bottom: var(--space-6); }
+.n-sheet-foot { margin-top: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line-soft); }
+/* Detail beside its register: the record's tabs share the width with the register (and, from
+   1600px, the side column), so they wrap to a second line rather than scroll out of sight. */
+.n-beside .n-tabs { flex-wrap: wrap; column-gap: var(--space-10); overflow-x: visible; }
+/* A row that keeps its parts on one line (a row's checkbox beside the name it selects). */
+.n-row.nowrap { flex-wrap: nowrap; }
+/* A row that stays on one line within its space, its picker narrowing (cutting its words) rather
+   than pushing the row out of a narrow window: a day picker's ‹ select › on a phone at large text. */
+.n-row.fit { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.n-row.fit > .n-select, .n-row.fit > .n-input { min-width: 0; flex: 0 1 auto; }
+/* DataTable rowClass: a row with nothing in it yet is quiet; a header row among its lines is bold. */
+.n-table tr.dim > td { color: var(--ink-500); }
+.n-table tr.strong > td { font-weight: 600; }
+.n-table tr.gone > td { color: var(--ink-500); text-decoration: line-through; }
+/* A field typed straight into a table cell: a floor on its width so it stays usable; a changed
+   value carries a gold edge (what it was is in its title). */
+.n-input.cell { min-width: 72px; }
+.n-input.cell.wide { min-width: 128px; }
+.n-input.changed { border-color: var(--gold-700); }
+/* .n-inline-form variants: its parts aligned to the top (beside a textarea), or wrapping on a narrow screen. */
+.n-inline-form.n-top { align-items: flex-start; }
+.n-inline-form > .n-textarea { flex: 1 1 auto; min-width: 0; }
+.n-inline-form.n-wrap { flex-wrap: wrap; }
+.n-inline-form.n-wrap > .n-input { flex: 1 1 200px; }
+/* A key figure inside a card body or a table cell (a rate in force, a combined load). */
+.n-fig { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-lg); }
+.n-card-body .n-label + .n-fig { font-size: var(--fig-md); margin-top: var(--space-2); }
+/* A figure in the stop colour because of what it says (a difference that should be nothing). */
+.n-tone-stop { color: var(--stop-700); }
+/* A card head that opens and closes its card (a step of the working). */
+.n-card-head.toggle { cursor: pointer; }
+/* A rule written as a formula: mono, on a paper band, as wide as it needs. */
+.n-formula { display: inline-block; align-self: flex-start; margin: 0; padding: var(--space-4) var(--space-5); font-family: var(--font-body); font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs); background: var(--paper-2); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+/* A short figure or code typed straight into a table cell (a rent, a note of one letter). */
+.n-input.narrow { width: 96px; }
+/* A card that holds what stops the work: the stop colour on its edge, all the way round. */
+.n-card.stop { border-color: var(--stop-700); }
+/* A short form laid out in one wrapping row, fields bottom-aligned with its button (record a change). */
+.n-toolbar-form { display: flex; flex-wrap: wrap; gap: var(--space-6); align-items: flex-end; }
+.n-toolbar-form > .n-field { margin: 0; }
+.n-toolbar-form > .n-field.n-grow { flex: 1 1 200px; }
+/* A raw record from an outside system, shown as it came (JSON), in a box of its own. */
+.n-json { font-family: var(--font-mono); font-size: var(--text-3xs); max-height: 320px; overflow: auto; margin: var(--space-3) 0 0;
+  padding: var(--space-4); background: var(--paper-2); border-radius: var(--radius-sm); }
+/* A field that holds something short (a pattern, a code) at a short width on a desk. */
+.n-field.n-field-narrow { max-width: var(--w-field-narrow); }
+/* A part of a card set off from what is above it by a hairline (an action for the whole list). */
+.n-card-body.n-ruled { border-top: 1px solid var(--line); }
+/* A row of groups that each hold their own row (groups of pill filters): wider gaps between them. */
+.n-row.n-row-loose { gap: var(--space-11); align-items: flex-start; }
+.n-mt-6 { margin-top: var(--space-6); }
+/* A group of related lines set apart inside a card by a hairline box (a file slot under a status). */
+.n-boxed { padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-md); }
+/* The line that opens a <details>: it says it can be pressed. */
+.n-summary { cursor: pointer; }
+/* A label and its value on one line, the value on the right (what a document was read to say). */
+.n-pair { display: flex; justify-content: space-between; gap: var(--space-6); padding: var(--space-1) 0; font-size: var(--text-xs); }
+.n-pair > :last-child { text-align: right; }
+/* A list that could run long, held to a short height inside a form (it scrolls by itself). */
+.n-scroll { max-height: 200px; overflow-y: auto; }
+.n-scroll.tall { max-height: 55vh; }
+/* A name and a short field beside it, in a list of such pairs (a sub-limit and its amount). */
+.n-label-field { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--space-5); align-items: center; }
+/* Placement helpers: a part that sits at the end of its row's cross axis (a button beside fields),
+   one that pushes what follows to the far end, and a narrow table that need not span its card. */
+.n-self-end { align-self: flex-end; }
+.n-pull { margin-right: auto; }
+.n-maxw { max-width: var(--measure-md); }
+/* A card held to that width (an empty state) sits centred in the page. */
+.n-card.n-maxw { margin-inline: auto; width: 100%; }
+/* Column widths for a hand-built table of fields (a number, a short figure, an amount). */
+.n-table :is(th, td).n-col-xs { width: 44px; } .n-table :is(th, td).n-col-sm { width: 100px; } .n-table :is(th, td).n-col-md { width: 150px; }
+/* A figure shown where a field would be, on the field's line (read-only view of an editable grid). */
+.n-pad-y { padding: var(--space-4) 0; }
+/* State tones for a figure that says whether something ties (green only for done). */
+.n-tone-ok { color: var(--ok-700); }
+.n-tone-warn { color: var(--warn-700); }
+/* A short word under a figure in a totals cell: smaller and not bold. */
+.n-note { font-size: var(--text-3xs); font-weight: 400; }
+.n-regular { font-weight: 400; }
+.n-table th.n-col-date { min-width: 120px; }
+/* A label-and-value grid set four or five across (the figures of a finance agreement); two on a phone. */
+/* A fixed count of figures across (a schedule's down payment, payments, first due, charge).
+   On .n-dl, which gives the grid: on a bare "dl" these widths had no grid to apply to and the
+   figures stacked down the card's left edge. */
+/* Two across even in a side card, where .n-dl's 200px columns would leave one (a plan's terms). */
+.n-dl.n-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8) var(--space-8); }
+.n-dl.n-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.n-dl.n-cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 760px) { .n-dl.n-cols-4, .n-dl.n-cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* A band across the top of a card's content: context for what follows (one note across several
+   policies), or what stops the next step (warn). */
+.n-card-body.n-band-row { background: var(--paper-2); border-bottom: 1px solid var(--line-soft); }
+.n-card-body.n-band-row.warn { background: var(--warn-100); color: var(--warn-800); font-size: var(--text-xs); }
+/* A part of a wrapping row that takes a line of its own. */
+.n-full { flex-basis: 100%; }
+/* Hidden but still part of its form (fields that are sent but not asked for in this case). */
+.n-hidden { display: none !important; }
+/* A table or list boxed by a hairline inside a form, flush to its edge. */
+.n-boxed-flush { border: 1px solid var(--line); border-radius: var(--radius-md); }
+/* A section inside a card divided from the one above by a soft rule (one agreement after another). */
+.n-rule-top { border-top: 1px solid var(--line-soft); }
+.n-agreement-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-4);
+  padding: var(--space-5) var(--space-8) 0; }
+/* A note under a short cell that should wrap at a short width. */
+.n-measure-sm { max-width: var(--measure-sm); white-space: normal; }
+.n-picklist.n-scroll { max-height: 260px; }
+.n-table td.n-flush-cell { padding: 0; }
+.n-pad-cell { padding: var(--space-4) var(--space-5); }
+
+/* ============================================ PAGE TEMPLATES AT EVERY WIDTH
+   Every page declares its template (<Page template>, data-template) and the template
+   decides how it uses the screen, so all pages scale the same way. Named widths:
+   phone <=680, tablet 681-1000 (the phone shell), desk 1001-1599, wide 1600-2199,
+   ultra 2200+. The frame grows to 2560px, then stays centred. See DESIGN.md. */
+
+/* Form and reading pages keep a readable column. On a wide screen a form's cards sit two
+   or three across (each still at reading width), so the page doesn't end at the left
+   third of the screen with a blank band beside it. */
+@media (min-width: 1600px) {
+  .n-form-page.n-form-cols { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr)); align-items: stretch; }
+  .n-form-page.n-form-cols > .n-span, .n-form-page.n-form-cols > .n-savebar { grid-column: 1 / -1; }
+  /* A form card much taller than its neighbours (a password with its rules) takes two rows, so
+     a short card after it fills the space under the first instead of leaving a gap. */
+  .n-form-page.n-form-cols > .n-tall { grid-row: span 2; }
+}
+/* With three columns (about 1,850px of form) the cards that would sit under a two-row card sit beside it
+   instead, so it takes one row and the row's cards end together. */
+.n-form-page.n-form-cols { container: formcols / inline-size; }
+@container formcols (min-width: 1850px) { .n-form-page.n-form-cols > .n-tall { grid-row: auto; } }
+/* A record inside a flow (a renewal: the map of steps, then the step with its own side
+   column): below 1600px there is no room for four columns beside the module menu, so the
+   record's side cards (the brokers, the actions) sit side by side under the step in hand,
+   which keeps the width. From 1600px all three sit side by side. */
+@media (max-width: 1599px) {
+  .n-flow-main > .n-detail { grid-template-columns: minmax(0, 1fr); }
+  .n-flow-main > .n-detail > .n-detail-side { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+}
+/* On a desk the record's side cards (a renewal's Brokers and Actions) sit in the map's column,
+   under the step map, rather than under the record: "Add the current broker" stays in the first
+   screen and the space under the map is used (INS-07). The record keeps the wide column. */
+@media (min-width: 1101px) and (max-width: 1599px) {
+  .n-flow:has(> .n-flow-main > .n-detail:only-child > .n-detail-side) { grid-template-rows: auto 1fr; }
+  .n-flow:has(> .n-flow-main > .n-detail:only-child > .n-detail-side) > .n-flow-map { grid-column: 1; grid-row: 1; position: static; }
+  .n-flow > .n-flow-main:has(> .n-detail:only-child > .n-detail-side),
+  .n-flow > .n-flow-main > .n-detail:only-child:has(> .n-detail-side) { display: contents; }
+  .n-flow > .n-flow-main > .n-detail:only-child > .n-detail-main { grid-column: 2; grid-row: 1 / span 2; }
+  .n-flow > .n-flow-main > .n-detail:only-child > .n-detail-side { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: var(--space-8); }
+  .n-flow > .n-flow-main > .n-detail:only-child > .n-detail-side > * { width: 100%; }
+}
+/* A queue row in a card that is one of several across (time-card lines two or three across on
+   a wide screen) is narrow even on a big monitor: there, as on a phone, its actions go under
+   the text instead of squeezing the text into a strip beside them. */
+.n-grid.auto > .n-card { container-type: inline-size; }
+@container (max-width: 620px) {
+  .n-queue-row { grid-template-columns: 22px minmax(0, 1fr); }
+  .n-queue-row .n-queue-end { grid-column: 2; align-items: center; flex-direction: row; flex-wrap: wrap; }
+}
+/* A reading page (a letter, a long explanation) keeps its measure and stays where the page
+   head starts, so it reads as the page's own column, never an island in the middle. */
+.n-reading { max-width: var(--measure); }
+
+/* Cards that are equals (a module's sections, a set of reports) take more columns as the
+   screen widens instead of stretching one wide card. */
+.n-grid.auto { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+/* margin and max-width reset: legacy.css has a bare .wide (a centred 1680px column) that
+   otherwise shrinks this grid to its content and pushes it out of the window. */
+.n-grid.auto.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); margin: 0; max-width: none; }
+/* A stack of cards that sits two across on a wide screen and three on an ultrawide. */
+.n-wide-cols { display: flex; flex-direction: column; gap: var(--space-9); min-width: 0; }
+@media (min-width: 1600px) {
+  .n-wide-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .n-wide-cols > .n-span { grid-column: 1 / -1; }
+}
+/* Two panels that stack on a laptop and sit side by side on a wide screen (a table and its
+   chart, two related tables). */
+.n-pair-wide { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-9); align-items: stretch; }
+@media (min-width: 1600px) { .n-pair-wide { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .n-pair-wide.even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Detail beside its register (RegList, mockup 1 of the Nov 17 review).
+   The register is open from 1440px, where it, the record and the record's side column all fit,
+   so the next record is one click away (INS-04, COL-10, ADM-02). Below that (1101-1439) it folds
+   to a "Policies · 8" button above the record, which opens it, and the record takes the room
+   with its side column beside it; the person's choice is remembered for the session
+   (RegList sets data-reg on .n-beside: open, closed, or nothing for the width's default).
+   The record's side column (Needs attention, the actions) sits beside the record whenever the
+   record still keeps 560px next to it, and above it otherwise, so what needs doing comes first
+   either way. That is decided by the room the frame has (a container query on .n-beside), not
+   the window, since the register may be open or folded. On a desk the register and the side
+   column take a little less room (260px and 280px) so all three fit at 1440. */
+.n-beside { transition: grid-template-columns var(--dur-base) var(--ease-out); }
+.n-reg-fold { display: none; justify-self: start; align-items: center; gap: var(--space-4); height: 36px; padding: 0 var(--space-6);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+  -webkit-appearance: none; appearance: none; font: inherit; font-size: var(--text-sm); font-weight: 600; color: var(--ink-700); cursor: pointer; filter: none; }
+.n-reg-fold:hover { border-color: var(--ink-300); color: var(--ink-900); }
+.n-reg-fold svg { width: 16px; height: 16px; }
+.n-reglist-hide { margin-left: auto; }
+@media (min-width: 1101px) {
+  .n-beside { container: beside / inline-size; }
+}
+@media (min-width: 1101px) and (max-width: 1919px) {
+  .n-beside { --col-side: 280px; }
+}
+@media (min-width: 1101px) and (max-width: 1599px) {
+  .n-beside { --col-reg: 260px; }
+}
+/* Folded: the register gives its room to the record, and the button to open it sits above. */
+@media (min-width: 1101px) and (max-width: 1439px) {
+  .n-beside:not([data-reg="open"]) { grid-template-columns: minmax(0, 1fr); }
+  .n-beside:not([data-reg="open"]) > .n-reglist { display: none; }
+  .n-beside:not([data-reg="open"]) > .n-reg-fold { display: inline-flex; }
+  .n-beside:not([data-reg="open"]) .n-reglist-hide { display: none; }
+}
+@media (min-width: 1440px) {
+  .n-beside[data-reg="closed"] { grid-template-columns: minmax(0, 1fr); }
+  .n-beside[data-reg="closed"] > .n-reglist { display: none; }
+  .n-beside[data-reg="closed"] > .n-reg-fold { display: inline-flex; }
+}
+/* The side column above the record: whenever the record would have under 560px beside it.
+   Folded, the record has the whole frame (560 + gap + 280 = 862px); open, it shares it with
+   the register (260 + gap more on a desk, 320 + gap on a wide screen). */
+@container beside (width < 862px) {
+    .n-beside .n-detail { grid-template-columns: minmax(0, 1fr); }
+    .n-beside .n-detail.tabbed > .n-detail-tabs, .n-beside .n-detail.tabbed > .n-detail-main,
+    .n-beside .n-detail.tabbed > .n-detail-side, .n-beside .n-detail.tabbed > .n-detail-tools { grid-column: auto; grid-row: auto; }
+    .n-beside .n-detail > .n-detail-tools { order: -2; }
+    .n-beside .n-detail > .n-detail-side { position: static; order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+    .n-beside .n-detail-side .n-actions-list { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .n-beside .n-detail-side .n-actions-list .n-btn.block { display: inline-flex; width: auto; }
+    .n-beside .n-detail-side .n-actions-list > .n-sub, .n-beside .n-detail-side .n-actions-list .n-actions-group { flex-basis: 100%; }
+    .n-beside.strip .n-detail > .n-detail-side { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); }
+    .n-beside.strip .n-detail-side .n-actions-list { gap: var(--space-5) var(--space-10); }
+    .n-beside.strip .n-detail-side .n-actions-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+    .n-beside.strip .n-detail-side .n-actions-list .n-actions-group { flex-basis: auto; margin: 0; }
+    .n-beside.strip .n-detail-side .n-actions-list > .n-sub { order: 1; flex-basis: 100%; }
+}
+@media (min-width: 1101px) and (max-width: 1439px) {
+  @container beside (width < 1144px) {
+    .n-beside[data-reg="open"] .n-detail { grid-template-columns: minmax(0, 1fr); }
+    .n-beside[data-reg="open"] .n-detail > .n-detail-side { position: static; order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+    .n-beside[data-reg="open"] .n-detail-side .n-actions-list { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .n-beside[data-reg="open"] .n-detail-side .n-actions-list .n-btn.block { display: inline-flex; width: auto; }
+    .n-beside[data-reg="open"] .n-detail-side .n-actions-list > .n-sub, .n-beside[data-reg="open"] .n-detail-side .n-actions-list .n-actions-group { flex-basis: 100%; }
+    .n-beside[data-reg="open"].strip .n-detail > .n-detail-side { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); }
+    .n-beside[data-reg="open"].strip .n-detail-side .n-actions-list { gap: var(--space-5) var(--space-10); }
+    .n-beside[data-reg="open"].strip .n-detail-side .n-actions-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+    .n-beside[data-reg="open"].strip .n-detail-side .n-actions-list .n-actions-group { flex-basis: auto; margin: 0; }
+    .n-beside[data-reg="open"].strip .n-detail-side .n-actions-list > .n-sub { order: 1; flex-basis: 100%; }
+  }
+}
+@media (min-width: 1440px) and (max-width: 1599px) {
+  @container beside (width < 1144px) {
+    .n-beside:not([data-reg="closed"]) .n-detail { grid-template-columns: minmax(0, 1fr); }
+    .n-beside:not([data-reg="closed"]) .n-detail > .n-detail-side { position: static; order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list .n-btn.block { display: inline-flex; width: auto; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list > .n-sub, .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list .n-actions-group { flex-basis: 100%; }
+    .n-beside:not([data-reg="closed"]).strip .n-detail > .n-detail-side { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list { gap: var(--space-5) var(--space-10); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list .n-actions-group { flex-basis: auto; margin: 0; }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list > .n-sub { order: 1; flex-basis: 100%; }
+  }
+}
+@media (min-width: 1600px) {
+  @container beside (width < 1204px) {
+    .n-beside:not([data-reg="closed"]) .n-detail { grid-template-columns: minmax(0, 1fr); }
+    .n-beside:not([data-reg="closed"]) .n-detail > .n-detail-side { position: static; order: -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list .n-btn.block { display: inline-flex; width: auto; }
+    .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list > .n-sub, .n-beside:not([data-reg="closed"]) .n-detail-side .n-actions-list .n-actions-group { flex-basis: 100%; }
+    .n-beside:not([data-reg="closed"]).strip .n-detail > .n-detail-side { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list { gap: var(--space-5) var(--space-10); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list .n-actions-group { flex-basis: auto; margin: 0; }
+    .n-beside:not([data-reg="closed"]).strip .n-detail-side .n-actions-list > .n-sub { order: 1; flex-basis: 100%; }
+  }
+}
+/* On a tablet or a phone the register is its own page and the side column comes first; in the
+   strip variant its actions run in wrapping rows. */
+@media (max-width: 1100px) {
+  .n-beside.strip .n-detail > .n-detail-side { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-6); }
+  .n-beside.strip .n-detail-side .n-actions-list { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-5) var(--space-10); }
+  .n-beside.strip .n-detail-side .n-actions-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+  .n-beside.strip .n-detail-side .n-actions-list .n-actions-group { flex-basis: auto; margin: 0; }
+  .n-beside.strip .n-detail-side .n-actions-list .n-btn.block { display: inline-flex; width: auto; }
+  .n-beside.strip .n-detail-side .n-actions-list > .n-sub { order: 1; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .n-beside { transition: none; } }
+/* In a side column beside the record, an actions set adds nothing (in the strip above it, each
+   group has its name in front: .n-actions-set). */
+.n-actions-set { display: contents; }
+/* Cards that sit two across whenever their own column is wide enough (a container query),
+   not when the window is: a record's main column is narrow or wide depending on what is open
+   beside it (the register, the side column). .n-span takes the whole row. */
+.n-fit { container-type: inline-size; min-width: 0; }
+.n-fit > .n-fit-cols { display: flex; flex-direction: column; gap: var(--space-9); min-width: 0; }
+@container (width >= 1080px) {
+  .n-fit > .n-fit-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .n-fit > .n-fit-cols > .n-span { grid-column: 1 / -1; }
+}
+
+/* A row of small things that belong together (the badges naming what a policy is missing). */
+.n-row.tight { gap: var(--space-2); }
+/* An auto grid takes the width it is given rather than the width of its widest content
+   (Analytics' ranked lists, whose rows don't wrap, pushed it sideways at 1280). */
+.n-grid.auto { min-width: 0; width: 100%; }
+/* Four equal panels (Analytics' ranked lists): two across on a desk, all four in a row on an
+   ultrawide, so none is left alone on a row and none stretches across the screen. */
+/* From 1920 the page is at its full width, so four fit in a row; the same on every bigger screen. */
+@media (width >= 1920px) { .n-grid.c2.n-four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Cards of different heights side by side (a person's exceptions next to another's): each
+   keeps its own height instead of stretching to the tallest in its row. */
+/* A row of panels ends together (no hole under the short ones; check:layout rule 9). The name stays for the pages that use it. */
+.n-grid.n-top { align-items: stretch; }
+/* A wide auto grid stretches across its column (an older .wide page class with auto margins
+   once stopped it, so it grew to its content and ran off the window: the time-card review). */
+.n-grid.auto.wide { max-width: none; margin: 0; }
+/* A few equal cards that should share the row between them on a wide screen rather than leave
+   empty columns after them (.n-grid.auto keeps a column width; .fit stretches the cards). */
+.n-grid.auto.fit { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+
+/* Signed-out pages on a wide screen: the logo, the pitch and the footer share one left edge in a
+   column centred in the paper half (SO-02), and the door keeps a sensible share. On an ultrawide
+   the door stops growing and the pitch moves over to it, so the two halves read as one page
+   rather than two islands with a void between them (SO-18). */
+@media (min-width: 1600px) {
+  .n-auth { grid-template-columns: minmax(0, 1fr) minmax(560px, .8fr); }
+  .n-auth-place { padding-inline: max(72px, calc((100% - var(--w-findbox)) / 2)); }
+}
+@media (min-width: 2200px) {
+  .n-auth { grid-template-columns: minmax(0, 1fr) minmax(560px, 880px); }
+  .n-auth-place { padding-inline: max(72px, calc(100% - var(--w-findbox) - 160px)) 160px; }
+}
+/* A standalone page that is reading rather than working (the approval link) keeps a column. */
+.n-standalone.reading .n-standalone-main { max-width: var(--measure-lg); }
+/* A small pill (the register's groups) and an empty state that fits a narrow list. */
+.n-pill.sm { min-height: 30px; padding: var(--space-1) var(--space-5); }
+.n-empty.tight { padding: var(--space-10); }
+/* A crumb and its separator; a link a size down (under an item in Needs attention). */
+.n-crumb { display: inline-flex; align-items: baseline; gap: var(--space-3); min-width: 0; }
+/* A long crumb (a tenant's name) wraps inside itself on a phone; its "/" stays on the first line beside it
+   instead of centring against the wrapped lines, where it read as a lone "/" (the visual sweep). */
+.n-link.sm { font-size: var(--text-sm); }
+
+/* ============================================================ GALLERY
+   Parts only /design uses to show the system: swatches and specimens of whole frames. */
+/* /design: a colour swatch, and a specimen (a whole frame drawn at half size, inert, so the
+   gallery can show the signed-out and standalone frames and a loading page in place). */
+/* The colour tokens on /design: one list in newspaper columns, a chip beside each name (not a wall of cards). */
+.n-swatches { list-style: none; margin: 0; padding: var(--space-4) var(--space-8); columns: 3 280px; column-gap: var(--space-12); }
+.n-swatches > li { break-inside: avoid; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-6); align-items: center; padding: var(--space-5) 0; border-bottom: 1px solid var(--line-soft); }
+.n-swatch-chip { width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--c, var(--paper)); box-shadow: inset 0 0 0 1px var(--line); }
+.n-swatch-name { min-width: 0; }
+.n-swatch-name .n-mono { font-size: var(--text-2xs); }
+.n-specimen { position: relative; contain: strict; width: 100%; height: 380px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper); }
+.n-specimen.short { height: 240px; }
+/* Out of the flow, so its doubled width never counts toward the page's own width. */
+.n-specimen > * { position: absolute; top: 0; left: 0; width: 200%; transform: scale(.5); transform-origin: 0 0; }
+.n-specimen .n-auth, .n-specimen .n-standalone { min-height: 760px; }
+.n-specimen > .n-page { padding: var(--space-12); }
+
+/* ------------------------------------------------------- row toggle
+   A list row that opens in place (DataTable `expanded`): its title is the button, with a chevron that
+   turns, so the whole name is the target and a keyboard reaches it (the time-card review by employee). */
+.n-rowtoggle { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit;
+  color: var(--ink-900); font-weight: 600; text-align: start; cursor: pointer; display: inline-flex; align-items: flex-start; gap: var(--space-4); }
+.n-rowtoggle:hover { color: var(--gold-800); }
+.n-rowtoggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.n-rowtoggle .n-rowtoggle-chev { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-top: 1px;
+  border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-700); transition: transform var(--dur-fast) var(--ease-out); }
+.n-rowtoggle[aria-expanded="true"] .n-rowtoggle-chev { transform: rotate(90deg); }
+@media (max-width: 1000px) { .n-rowtoggle { min-height: var(--touch); align-items: center; } }
+/* What a row opened in place holds: a table of its own lines on the band's tint, set in from the row's title. */
+.n-table td.n-expanded .n-table-wrap { background: var(--surface); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); }
+/* A work list follows its own width, not the window's (it sits full-width on its page and in a pay run's
+   narrower step): under 1100px the columns that only say more about a row (.n-col-wide) drop out, so the
+   name, what is wrong, its status and its action keep room to read. */
+.n-worklist { container: worklist / inline-size; }
+@container worklist (max-width: 1100px) { .n-table .n-col-wide { display: none; } }
+.n-table td.actions .n-btn { white-space: nowrap; }
+/* In a table on a desk a badge keeps its words on one line: a column shrinks to its content's narrowest
+   width, and a badge allowed to wrap anywhere took a state down to one letter a line ("Renewe / d" on
+   Policies at 1920). On a phone's cards it may wrap again. */
+@media (min-width: 1001px) { .n-table td .n-badge { white-space: nowrap; overflow-wrap: normal; } }
+/* On a phone a segmented switch wraps rather than hiding choices off its edge. */
+@media (max-width: 680px) { .n-seg { flex-wrap: wrap; overflow: visible; border-radius: var(--radius-lg); } }
+
+/* ============================================================ DAY GRID
+   A record read day by day across a period (a time card's fortnight, laid out as Fingercheck lays it
+   out): a column per day, labelled rows down the side in groups, the labels held still while the days
+   move sideways inside the grid's own box. Figures are tabular; an empty cell is blank. A cell that
+   opens its detail is a `.n-daygrid-cell` button. In-punches read in the ok colour, out-punches in
+   the info colour, as on Fingercheck's card. */
+.n-daygrid-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.n-daygrid { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums; }
+.n-daygrid th, .n-daygrid td { padding: var(--space-3) var(--space-4); text-align: center; white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft); min-width: 5.75rem; vertical-align: middle; }
+.n-daygrid thead th { font-weight: 600; color: var(--ink-700); background: var(--paper-2); border-bottom: 1px solid var(--line); }
+.n-daygrid th[scope='row'] { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: end;
+  font-weight: 600; color: var(--ink-700); min-width: 9.5rem; max-width: 14rem; white-space: normal;
+  border-right: 1px solid var(--line); }
+.n-daygrid thead th:first-child { position: sticky; left: 0; z-index: 2; border-right: 1px solid var(--line); }
+.n-daygrid tr.group th { position: static; text-align: start; font-size: var(--text-xs); font-weight: 600; color: var(--ink-500);
+  background: var(--paper-2); padding-top: var(--space-2); padding-bottom: var(--space-2); letter-spacing: .02em; }
+.n-daygrid tr.group th span { position: sticky; left: var(--space-4); }
+.n-daygrid .today { background: var(--gold-wash); }
+.n-daygrid thead th.today { color: var(--ink-900); box-shadow: inset 0 -3px 0 var(--gold-500); }
+.n-daygrid .in { color: var(--ok-700); }
+.n-daygrid .out { color: var(--info-700); }
+.n-daygrid .warn { color: var(--warn-700); }
+.n-daygrid-cell { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 2px 4px; margin: -2px -4px;
+  font: inherit; color: inherit; cursor: pointer; border-radius: var(--radius-sm); text-decoration: underline;
+  text-decoration-color: var(--line); text-underline-offset: 3px; }
+.n-daygrid-cell:hover { background: var(--paper-2); text-decoration-color: currentColor; }
+/* Days stay one width: a long name in a cell (an exception's) wraps under itself, never cut short. */
+.n-daygrid td { max-width: 8.5rem; white-space: normal; }
+.n-daygrid-cell { max-width: 100%; text-align: center; }
+/* On a phone the labels give the days room: narrower, and allowed to wrap. */
+@media (max-width: 760px) {
+  .n-daygrid th[scope='row'] { min-width: 5rem; max-width: 6rem; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); }
+  .n-daygrid th, .n-daygrid td { min-width: 4.25rem; padding-left: var(--space-2); padding-right: var(--space-2); }
+}
+.n-daygrid-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.n-daygrid .n-daygrid-mark { color: var(--ink-500); font-size: var(--text-2xs); margin-left: 2px; }
+.n-daygrid .n-daygrid-stack { display: flex; flex-direction: column; gap: 2px; align-items: center; }

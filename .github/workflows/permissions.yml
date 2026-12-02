@@ -1,0 +1,156 @@
+# Keeps permissions correct on every pull request (owner, Nov 2026), as design.yml does for design.
+#   rules     static: every route, action, key, column and new migration on the permissions model
+#             (npm run check:permissions, allowlist only shrinks), each rule proven on a planted
+#             violation, and the access snapshot (a change of access must say why in the PR).
+#   database  the TEST project only: check-security.sql, the access and security-review tests, the
+#             weekly check's own plant test, every column of a table with hidden parts, and
+#             test:column-parts. Needs the repository secret TEST_DATABASE_URL (the TEST project's
+#             Postgres connection string; never the live one, which the job refuses).
+name: Permissions
+
+on:
+  pull_request:
+    # "edited": the access snapshot reads the PR description, so editing it runs the check again.
+    types: [opened, synchronize, reopened, edited]
+    # A change to documents alone needs no permission check (owner, Nov 22 2026: Actions minutes).
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+# A newer push or description edit replaces the run still going (only the latest is merged).
+concurrency:
+  group: permissions-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Permission rules (allowlist only shrinks)
+        run: npm run check:permissions
+        env:
+          PERMISSIONS_BASE_REF: origin/${{ github.base_ref }}
+
+      - name: Each permission rule fails on a planted violation
+        run: npm run test:check-permissions
+
+      - name: Permission model tests
+        run: |
+          npm run test:permissions
+          npm run test:access
+          npm run test:security-check
+
+      # What every built-in role can see and do (scripts/access-snapshot.txt). It must match the code,
+      # and a PR that changes it must say why: a change of access is never silent.
+      - name: Access snapshot
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: origin/${{ github.base_ref }}
+        run: |
+          npm run access:snapshot
+          # Adding the snapshot for the first time records today's access; only a change to an existing one counts.
+          if ! git cat-file -e "$(git merge-base "$BASE_REF" HEAD):scripts/access-snapshot.txt" 2>/dev/null; then
+            echo "The base has no access snapshot yet: this PR adds it, recording access as it is."
+          elif ! git diff --quiet "$BASE_REF"...HEAD -- scripts/access-snapshot.txt; then
+            git diff "$BASE_REF"...HEAD -- scripts/access-snapshot.txt | head -80
+            if ! printf '%s' "$PR_BODY" | grep -qiE '^[[:space:]]*(- )?(\*\*)?Access change:(\*\*)?[[:space:]]*[^[:space:]]'; then
+              echo "::error::This PR changes what a built-in role can see or do (scripts/access-snapshot.txt). Say why in the PR description, on a line starting 'Access change:'."
+              exit 1
+            fi
+            echo "Access changes, and the PR says why."
+          else
+            echo "No built-in role's access changes."
+          fi
+
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One run at a time against the shared test project.
+    concurrency:
+      group: permissions-test-database
+      cancel-in-progress: false
+    env:
+      DB: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The TEST project only
+        id: guard
+        run: |
+          if [ -z "$DB" ]; then
+            echo "::warning::TEST_DATABASE_URL is not set, so the database checks did not run. Add the TEST project's connection string as a repository secret."
+            echo "run=no" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$DB" in
+            *yxdyedbtbedeewjqigwb*) echo "::error::TEST_DATABASE_URL points at the LIVE project. It must be the test project (xyuivzejlpybxxnwtxic)."; exit 1 ;;
+            *xyuivzejlpybxxnwtxic*) echo "run=yes" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::TEST_DATABASE_URL doesn't name the test project (xyuivzejlpybxxnwtxic)."; exit 1 ;;
+          esac
+
+      - uses: actions/setup-node@v4
+        if: steps.guard.outputs.run == 'yes'
+        with:
+          node-version: 22
+          cache: npm
+
+      - if: steps.guard.outputs.run == 'yes'
+        run: |
+          npm ci --no-audit --no-fund
+          sudo apt-get install -y -qq postgresql-client > /dev/null
+
+      - name: check-security.sql (all fourteen rules)
+        if: steps.guard.outputs.run == 'yes'
+        run: psql "$DB" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/check-security.sql
+
+      - name: The weekly check's function agrees, and fails on its plants
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          bad=$(psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "select rule || ': ' || coalesce(detail, '') from private.security_check() where not ok")
+          if [ -n "$bad" ]; then echo "::error::private.security_check() fails: $bad"; exit 1; fi
+          out=$(psql "$DB" -X -q -f scripts/sql/test-security-check.sql 2>&1 || true)
+          echo "$out" | grep -q 'RESULTS(all ok)' || { echo "$out"; echo "::error::test-security-check.sql failed"; exit 1; }
+          echo "$out" | grep -o 'RESULTS.*'
+
+      - name: test-permissions-access.sql (rolled back)
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          psql "$DB" -X -q -At -F '|' -v ON_ERROR_STOP=1 -f scripts/sql/test-permissions-access.sql > access.txt
+          rows=$(grep -c '|[tf]$' access.txt || true)
+          bad=$(grep '|f$' access.txt || true)
+          echo "$rows checks"
+          if [ "$rows" -eq 0 ]; then echo "::error::test-permissions-access.sql returned no checks"; exit 1; fi
+          if [ -n "$bad" ]; then echo "$bad"; echo "::error::test-permissions-access.sql has failing checks"; exit 1; fi
+
+      - name: test-security-review.sql (rolled back)
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          out=$(psql "$DB" -X -q -f scripts/sql/test-security-review.sql 2>&1 || true)
+          echo "$out" | grep -o 'RESULTS([0-9]*): .*' | cut -c1-400
+          echo "$out" | grep -qE 'RESULTS\([0-9]+\): all ok' || { echo "::error::test-security-review.sql has failing checks"; exit 1; }
+
+      - name: Every column of a table with hidden parts has a part
+        if: steps.guard.outputs.run == 'yes'
+        run: |
+          # Every public column; the check looks only at the tables lib/permissions/columns.ts lists.
+          psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "select table_name || '.' || column_name from information_schema.columns
+            where table_schema = 'public' order by 1" > columns.txt
+          npm run check:permissions -- --columns columns.txt
+
+      - name: test:column-parts
+        if: steps.guard.outputs.run == 'yes'
+        run: npm run test:column-parts

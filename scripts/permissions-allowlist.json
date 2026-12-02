@@ -1,0 +1,61 @@
+{
+  "rules": {
+    "action-unguarded": {
+      "lib/actions.ts": 64,
+      "lib/collections-actions.ts": 1,
+      "lib/compliance-make-ready-actions.ts": 1,
+      "lib/payroll-approval-actions.ts": 1,
+      "lib/payroll-demo-actions.ts": 1,
+      "lib/rm-post-actions.ts": 1
+    },
+    "key-old": {
+      "app/analytics/page.tsx": 1,
+      "app/claims/ClaimForm.tsx": 2,
+      "app/insurance/page.tsx": 1,
+      "app/manage/PropertyManager.tsx": 1,
+      "app/payroll/runs/[id]/RunGuide.tsx": 2,
+      "app/payroll/runs/[id]/as-reviewer/page.tsx": 2,
+      "app/payroll/runs/[id]/exceptions/ExceptionsView.tsx": 1,
+      "app/payroll/runs/[id]/page.tsx": 2,
+      "app/payroll/runs/[id]/panels.tsx": 5,
+      "app/payroll/runs/[id]/position-audit/page.tsx": 1,
+      "app/payroll/setup/RatesPanel.tsx": 1,
+      "app/payroll/setup/employees/EmployeesView.tsx": 2,
+      "app/payroll/setup/myctsavings/CtSavingsView.tsx": 4,
+      "app/payroll/setup/myctsavings/MatchPanel.tsx": 1,
+      "app/policies/[id]/NoticesPanel.tsx": 2,
+      "app/policies/[id]/PolicyRecord.tsx": 2,
+      "app/renewals/RemindersPanel.tsx": 1,
+      "lib/actions.ts": 7,
+      "lib/appwork-tub-actions.ts": 3,
+      "lib/ctsavings-actions.ts": 2,
+      "lib/fingercheck-run-actions.ts": 3,
+      "lib/payroll-actions.ts": 2,
+      "lib/payroll-review-actions.ts": 7,
+      "lib/payroll-run-actions.ts": 1
+    },
+    "route-unguarded": {
+      "app/collections/cases/page.tsx": 1,
+      "app/collections/letters/page.tsx": 1,
+      "app/collections/page.tsx": 1,
+      "app/collections/payments/page.tsx": 1,
+      "app/collections/review/page.tsx": 1,
+      "app/collections/review/preview/page.tsx": 1,
+      "app/collections/setup/page.tsx": 1,
+      "app/page.tsx": 1,
+      "app/payroll/people/page.tsx": 1,
+      "app/recs/page.tsx": 1,
+      "app/renewals/[id]/page.tsx": 1,
+      "app/review/[id]/page.tsx": 1,
+      "app/review/page.tsx": 1
+    },
+    "service-role-unchecked": {
+      "lib/ai.ts": 1,
+      "lib/brief-run.ts": 1,
+      "lib/collections-run.ts": 1,
+      "lib/notice-run.ts": 1,
+      "lib/payroll-approval.ts": 1,
+      "lib/renewal-run.ts": 1
+    }
+  }
+}

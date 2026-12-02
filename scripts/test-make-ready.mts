@@ -1,0 +1,316 @@
+/**
+ * Compliance › Make-ready board: the rules (lib/compliance-make-ready-core.ts) and the AppWork
+ * sign-in's pure parts (lib/appwork-board-core.ts). The card below has the shape AppWork's board
+ * page answered with on Nov 18 2026 (ids and words changed).
+ */
+import assert from 'node:assert/strict';
+import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
+import {
+  addDays, categoryOf, counts, flagsFor, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
+} from '@/lib/compliance-make-ready-core';
+import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
+
+let n = 0;
+const t = (name: string, fn: () => void) => { fn(); n++; void name; };
+
+/* ------------------------------------------------------------ sign-in */
+
+t('cookies are taken, replaced and dropped', () => {
+  let jar = takeCookies({}, ['_app_count_web_key=abc; path=/; HttpOnly', 'admin_token=t1; path=/']);
+  assert.deepEqual(jar, { _app_count_web_key: 'abc', admin_token: 't1' });
+  jar = takeCookies(jar, ['admin_token=t2; path=/']);
+  assert.equal(jar.admin_token, 't2');
+  jar = takeCookies(jar, ['admin_token=; path=/; max-age=0']);
+  assert.equal(jar.admin_token, undefined);
+  assert.equal(cookieHeader({ a: '1', b: '2' }), 'a=1; b=2');
+});
+
+t('the sign-in form token is found whatever the attribute order', () => {
+  assert.equal(csrfFrom('<form><input type="hidden" name="_csrf_token" value="Xy&amp;z"></form>'), 'Xy&z');
+  assert.equal(csrfFrom('<input value="abc" name="_csrf_token" type="hidden">'), 'abc');
+  assert.equal(csrfFrom('<meta content="m3t4" name="csrf-token">'), 'm3t4');
+  assert.equal(csrfFrom('<p>nothing</p>'), null);
+});
+
+t('a lapsed session is told apart from an error', () => {
+  assert.equal(signedOut(401, null, 'application/json'), true);
+  assert.equal(signedOut(302, '/sessions/new', null), true);
+  assert.equal(signedOut(200, null, 'text/html; charset=utf-8'), true);
+  assert.equal(signedOut(200, null, 'application/json; charset=utf-8'), false);
+  assert.equal(signedOut(422, null, 'application/json'), false);
+});
+
+t('the active properties are read from the board page, the inactive left out', () => {
+  const html = '<script>window.client_schema = "nova";\nwindow.properties = [{"id":6,"name":"Silas Deane Apartments","active":true},'
+    + '{"id":9,"name":"Hartford Towers","active":false},{"id":1,"name":"Wethersfield Apartments","active":true}];\nwindow.settings = {};</script>';
+  assert.deepEqual(activePropertiesFrom(html), [6, 1]);
+  assert.equal(activePropertiesFrom('<p>signed out</p>'), null);
+  assert.equal(activePropertiesFrom('window.properties = [oops];'), null);
+});
+
+/* ------------------------------------------------------------ a card */
+
+const RAW = {
+  id: 10, priority: null, move_out_date: '2026-11-02', move_in_date: null, completed_on: null, inserted_at: '2026-11-03T04:00:58Z',
+  property: { id: 1, name: 'Wethersfield Apartments' },
+  unit: { id: 8, number: '183-B3', floor_plan: '0/1', occupancy_status: 'vacant' },
+  card_data: [
+    { data: 'tags', id: 1, tags: [{ id: 35, name: 'Down' }], inspection_id: null, category_id: 34 },
+    { data: null, id: 2, tags: [], inspection_id: 2934, inspection_status: 'completed', category_id: 35 },
+    { data: 'stove ', id: 3, tags: [], inspection_id: null, category_id: 102 },
+  ],
+  items: [
+    { id: 806, name: 'Punch List Items', status: 'Admin Completed', completed: '2026-11-05', scheduled: null,
+      events: [{ event_name: 'created', datetime: '2026-11-04T02:32:50Z', created_by: 'Ivan Varga' }] },
+    { id: 807, name: 'Clean', status: 'N/A', completed: null, scheduled: null, events: [] },
+    { id: 6040, name: 'Trash Out', status: null, completed: null, scheduled: '2026-11-18T17:00:00.000Z', tech: 'Axel Quist', tech_id: 232, admin: null,
+      events: [{ event_name: 'created', datetime: '2026-11-18T17:43:20Z', created_by: 'Avery Ostrom' },
+        { event_name: 'assigned', description: 'Assigned' },
+        { event_name: 'comment', description: 'Testing this feature', datetime: '2026-11-18T17:43:52Z', created_by: 'Avery Ostrom' }] },
+  ],
+};
+
+t('a card is read with its columns and items', () => {
+  const { card, items } = parseCard(RAW, 'vacant');
+  assert.equal(card.card_id, 10);
+  assert.equal(card.aw_property_id, 1);
+  assert.equal(card.unit_number, '183-B3');
+  assert.equal(card.reno_type, 'Down');
+  assert.equal(card.aw_note, 'stove');
+  assert.equal(card.inspection_id, 2934);
+  assert.equal(card.inspection_status, 'completed');
+  assert.equal(items.length, 3);
+  const trash = items.find((i) => i.item_id === 6040)!;
+  // Noon UTC is the morning in New York: the same day.
+  assert.equal(trash.scheduled, '2026-11-18');
+  assert.equal(trash.created_by, 'Avery Ostrom');
+  assert.equal(trash.assignee, 'Axel Quist', 'the technician it is assigned to in AppWork');
+  assert.equal(items.find((i) => i.item_id === 806)!.assignee, null);
+  assert.equal(trash.assignee_kind, 'tech');
+  assert.equal(trash.assignee_id, 232);
+  assert.equal(card.occupancy, 'vacant');
+  assert.deepEqual(trash.comments, [{ at: '2026-11-18T17:43:52Z', by: 'Avery Ostrom', text: 'Testing this feature' }]);
+});
+
+t('an item’s state: open, done, N/A', () => {
+  assert.equal(itemState(null), 'open');
+  assert.equal(itemState(''), 'open');
+  assert.equal(itemState('Admin Completed'), 'done');
+  assert.equal(itemState('N/A'), 'na');
+  // Finished outside the admin board (a technician): AppWork gives the completed date and no status (Nov 30 2026: 232 such tasks showed open).
+  assert.equal(itemState(null, '2026-11-28'), 'done');
+  assert.equal(itemState('', '2026-11-28'), 'done');
+  assert.equal(itemState(null, null), 'open');
+  assert.equal(itemState('N/A', '2026-11-28'), 'na');
+  assert.deepEqual(counts([{ status: null, completed: '2026-11-28' }, { status: null, completed: null }]), { total: 2, open: 1, done: 1, na: 0 });
+  assert.deepEqual(counts(parseCard(RAW, 'vacant').items), { total: 3, open: 1, done: 1, na: 1 });
+});
+
+t('a late-evening moment is that day in New York, not the next', () => {
+  assert.equal(nyDay('2026-11-19T03:30:00Z'), '2026-11-18');
+  assert.equal(nyDay('2026-11-18'), '2026-11-18');
+  assert.equal(nyDay(null), null);
+});
+
+t('an item’s category is found by its name when the board does not give it', () => {
+  const cats = [{ id: 2, name: 'Trash Out' }, { id: 8, name: 'Drywall' }];
+  assert.equal(categoryOf({ category_id: null, name: 'trash out' }, cats), 2);
+  assert.equal(categoryOf({ category_id: 8, name: 'Something else' }, cats), 8);
+  assert.equal(categoryOf({ category_id: null, name: 'Gutters' }, cats), null);
+});
+
+/* ------------------------------------------------------------ flags */
+
+const TODAY = '2026-11-18';
+const NOW = Date.parse('2026-11-18T15:00:00Z');
+const keys = (fs: Array<{ key: string }>) => fs.map((f) => f.key);
+
+t('moved in with items open is flagged, first and serious', () => {
+  const fs = flagsFor({ onBoard: true, items: [{ item_id: 1, status: null, scheduled: '2026-11-20' }], crew: 'gil',
+    fromMoveOut: true, inspectionDoneAt: '2026-11-01T15:00:00Z', movedInOn: '2026-11-15' }, TODAY, NOW);
+  assert.deepEqual(keys(fs), ['moved_in']);
+  assert.equal(fs[0].tone, 'stop');
+  assert.match(fs[0].line, /Moved in Nov 15 \(3 days ago\) with 1 item still open/);
+});
+
+t('moved in is followed only for units that came from the move-outs', () => {
+  const u = { onBoard: true, items: [{ item_id: 1, status: null, scheduled: '2026-11-20' }], crew: 'gil', inspectionDoneAt: null, movedInOn: '2026-11-15' };
+  assert.deepEqual(keys(flagsFor({ ...u, fromMoveOut: true }, TODAY, NOW)), ['moved_in']);
+  assert.deepEqual(keys(flagsFor({ ...u, fromMoveOut: false }, TODAY, NOW)), []);
+});
+
+t('an occupied unit: on notice, let (archived), or AppWork says not vacant', () => {
+  assert.equal(occupied({ board_status: 'vacant', occupancy: 'vacant' }), false);
+  assert.equal(occupied({ board_status: 'notice', occupancy: 'vacant' }), true);
+  assert.equal(occupied({ board_status: 'archived', occupancy: null }), true);
+  assert.equal(occupied({ board_status: 'vacant', occupancy: 'occupied' }), true);
+  assert.equal(occupied(null), false);
+});
+
+t('a unit set aside stays aside until its day, or until brought back', () => {
+  assert.equal(isSetAside({ set_aside_at: '2026-11-18T15:00:00Z', set_aside_until: null }, TODAY), true);
+  assert.equal(isSetAside({ set_aside_at: '2026-11-18T15:00:00Z', set_aside_until: '2027-02-01' }, TODAY), true);
+  assert.equal(isSetAside({ set_aside_at: '2026-10-01T15:00:00Z', set_aside_until: '2026-11-18' }, TODAY), false, 'back on its day');
+  assert.equal(isSetAside({ set_aside_at: null, set_aside_until: null }, TODAY), false);
+});
+
+t('a sheet unit with no card stays on the working list; one lived in now does not', () => {
+  assert.equal(isGone({ fromMoveOut: false, card: null, movedInOn: null }, TODAY), false);
+  assert.equal(isGone({ fromMoveOut: false, card: { board_status: 'notice', occupancy: 'notice' }, movedInOn: null }, TODAY), true);
+  assert.equal(isGone({ fromMoveOut: false, card: { board_status: 'vacant', occupancy: 'vacant' }, movedInOn: '2026-11-10' }, TODAY), true);
+  assert.equal(isGone({ fromMoveOut: true, card: { board_status: 'archived', occupancy: 'occupied' }, movedInOn: '2026-11-10' }, TODAY), false, 'followed to the move-in');
+});
+
+t('priority reads as a word', () => {
+  assert.equal(priorityLabel(1), 'Urgent');
+  assert.equal(priorityLabel(4), 'Low');
+  assert.equal(priorityLabel(null), null);
+});
+
+t('moved in with everything done or N/A is not flagged', () => {
+  const fs = flagsFor({ onBoard: true, items: [{ item_id: 1, status: 'Admin Completed', scheduled: null }, { item_id: 2, status: 'N/A', scheduled: null }],
+    crew: null, fromMoveOut: true, inspectionDoneAt: '2026-11-01T15:00:00Z', movedInOn: '2026-11-15' }, TODAY, NOW);
+  assert.deepEqual(keys(fs), []);
+});
+
+t('a move-in still to come is not a flag yet', () => {
+  const fs = flagsFor({ onBoard: true, items: [{ item_id: 1, status: null, scheduled: '2026-11-19' }], crew: 'gil',
+    fromMoveOut: true, inspectionDoneAt: '2026-11-01T15:00:00Z', movedInOn: '2026-11-25' }, TODAY, NOW);
+  assert.deepEqual(keys(fs), []);
+});
+
+t('no items 24 hours after the inspection, and not before', () => {
+  const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+  const f = (h: number, items: any[] = []) => keys(flagsFor({ onBoard: true, items, crew: null, fromMoveOut: true, inspectionDoneAt: at(h), movedInOn: null }, TODAY, NOW));
+  assert.deepEqual(f(23), []);
+  assert.deepEqual(f(25), ['no_items']);
+  // Only N/A items on the card: nothing planned, still flagged.
+  assert.deepEqual(f(25, [{ item_id: 9, status: 'N/A', scheduled: null }]), ['no_items']);
+  // A unit with no card (from the sheet) has nowhere to put items: not flagged for it.
+  assert.deepEqual(keys(flagsFor({ onBoard: false, items: [], crew: null, fromMoveOut: true, inspectionDoneAt: at(50), movedInOn: null }, TODAY, NOW)), []);
+  assert.match(flagsFor({ onBoard: true, items: [], crew: null, fromMoveOut: true, inspectionDoneAt: at(72), movedInOn: null }, TODAY, NOW)[0].line, /3 days ago/);
+});
+
+t('behind schedule, no crew for the unit, no day', () => {
+  const fs = flagsFor({ onBoard: true, crew: null, fromMoveOut: true, inspectionDoneAt: null, movedInOn: null, items: [
+    { item_id: 1, status: null, scheduled: '2026-11-16' },
+    { item_id: 2, status: null, scheduled: null },
+    { item_id: 3, status: 'Admin Completed', scheduled: '2026-11-10' },
+  ] }, TODAY, NOW);
+  assert.deepEqual(keys(fs), ['late', 'no_crew', 'not_scheduled']);
+  assert.match(fs[0].line, /1 item past its day, the oldest due Nov 16/);
+  assert.equal(fs[1].tone, 'warn');
+  assert.match(fs[1].line, /2 open items and no crew has the unit yet/);
+});
+
+t('ready: marked ready in AppWork, or every item done or N/A with one done', () => {
+  assert.equal(isReady({ completed_on: '2026-11-17' }, [{ status: null }]), true);
+  assert.equal(isReady(null, [{ status: 'Admin Completed' }, { status: 'N/A' }]), true);
+  assert.equal(isReady(null, [{ status: 'N/A' }]), false);
+  assert.equal(isReady(null, []), false);
+  assert.equal(isReady(null, [{ status: 'Admin Completed' }, { status: null }]), false);
+  assert.equal(isReady(null, [{ status: 'Admin Completed' }, { status: null, completed: '2026-11-28' }]), true, 'a task done by a technician counts');
+});
+
+t('a task done by a technician is neither behind nor waiting for a crew', () => {
+  const fs = flagsFor({ onBoard: true, fromMoveOut: true, crew: null, inspectionDoneAt: null, movedInOn: '2026-11-17', items: [
+    { item_id: 1, status: null, scheduled: '2026-11-10', completed: '2026-11-12' },
+  ] }, TODAY, NOW);
+  assert.deepEqual(fs, []);
+});
+
+t('a card off the board read is read again from the public API, only for the same unit at the same property', () => {
+  const card = { card_id: 3105, aw_property_id: 77, unit_number: '183-A9' };
+  const raw = { id: 3105, status: 'open', property: { id: 77, name: 'Wethersfield Apartments' }, unit: { id: 9, number: '183-a9' },
+    move_out_date: '2026-11-01', move_in_date: null, completed_on: null, updated_at: '2026-11-30T15:00:00Z',
+    tasks: [
+      { id: 501, category: { id: 4, name: 'Paint' }, status: null, completed_date: '2026-11-29', scheduled_date: '2026-11-28',
+        assignee: { type: 'tech', id: 12, name: 'Gil' }, updated_at: '2026-11-29T14:00:00Z' },
+      { id: 502, category: { id: 5, name: 'Clean' }, status: null, completed_date: null, scheduled_date: null, assignee: null, updated_at: '2026-11-29T14:00:00Z' },
+    ] };
+  const p = fromPublicMakeReady(raw, card)!;
+  assert.deepEqual(p.card, { completed_on: null, move_in_date: null, move_out_date: '2026-11-01' });
+  assert.deepEqual(p.items[0], { item_id: 501, card_id: 3105, aw_property_id: 77, category_id: 4, name: 'Paint', status: null, scheduled: '2026-11-28',
+    completed: '2026-11-29', assignee: 'Gil', assignee_kind: 'tech', assignee_id: 12 });
+  assert.equal(itemState(p.items[0].status, p.items[0].completed), 'done');
+  assert.equal(p.items[1].assignee_kind, null);
+  // Marked ready in AppWork: the unit is ready.
+  assert.equal(fromPublicMakeReady({ ...raw, status: 'completed', completed_on: '2026-11-30T16:00:00Z' }, card)!.card.completed_on, '2026-11-30');
+  // Anything that is not the same unit at the same property is left alone.
+  assert.equal(fromPublicMakeReady({ ...raw, id: 3106 }, card), null);
+  assert.equal(fromPublicMakeReady({ ...raw, property: { id: 78 } }, card), null);
+  assert.equal(fromPublicMakeReady({ ...raw, unit: { number: '183-A10' } }, card), null);
+  assert.equal(fromPublicMakeReady(null, card), null);
+});
+
+t('portfolio, property and group: a part counts as its parent, and every group holding either', () => {
+  const props = new Map([
+    ['p1', { id: 'p1', name: 'Wethersfield Apartments', parent_property_id: null }],
+    ['p1a', { id: 'p1a', name: 'Wethersfield Apartments (Building A)', parent_property_id: 'p1' }],
+    ['p2', { id: 'p2', name: '101 Benton Street', parent_property_id: null }],
+  ]);
+  const groups = [
+    { id: 'g1', name: 'Nova Realty', kind: 'portfolio', members: ['p1'] },
+    { id: 'g2', name: 'Nova South', kind: 'location', members: ['p1a', 'p2'] },
+    { id: 'g3', name: 'SBM Portfolio', kind: 'portfolio', members: ['p2'] },
+  ];
+  assert.deepEqual(unitScope('p1a', props, groups), { propertyId: 'p1', propertyName: 'Wethersfield Apartments', groupIds: ['g1', 'g2'] });
+  assert.deepEqual(unitScope('p2', props, groups), { propertyId: 'p2', propertyName: '101 Benton Street', groupIds: ['g2', 'g3'] });
+  assert.deepEqual(unitScope(null, props, groups), { propertyId: null, propertyName: null, groupIds: [] }, 'no tied property: in none');
+  assert.deepEqual(unitScope('gone', props, groups), { propertyId: null, propertyName: null, groupIds: [] });
+});
+
+t('inspections from a week before the board started bring their unit in by themselves', () => {
+  assert.equal(startsBoard('2026-11-11', '2026-11-18'), true);
+  assert.equal(startsBoard('2026-11-10', '2026-11-18'), false);
+  assert.equal(startsBoard(null, '2026-11-18'), false);
+});
+
+/* ------------------------------------------------------------ the week */
+
+t('the week runs Monday to Saturday', () => {
+  assert.equal(mondayOf('2026-11-18'), '2026-11-16'); // a Wednesday
+  assert.equal(mondayOf('2026-11-22'), '2026-11-16'); // a Sunday belongs to the week before
+  assert.equal(mondayOf('2026-11-16'), '2026-11-16');
+  assert.deepEqual(weekDays('2026-11-16'), ['2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21']);
+  assert.equal(addDays('2026-11-30', 1), '2026-12-01');
+});
+
+/* ------------------------------------------------------------ units and the sheet */
+
+t('unit numbers match without spaces, case or leading zeros, and only when one card has them', () => {
+  assert.equal(unitKey('73-C06'), unitKey('73-c6'));
+  assert.equal(unitKey('101-05'), unitKey('101-5'));
+  assert.notEqual(unitKey('101-05'), unitKey('101-50'));
+  const cards = [{ unit_number: '73-C06', id: 1 }, { unit_number: '99-203', id: 2 }, { unit_number: '99-203', id: 3 }];
+  assert.equal(matchCard('73-c6', cards)?.id, 1);
+  assert.equal(matchCard('99-203', cards), null, 'two cards with the same number: no match');
+  assert.equal(matchCard('1-C01', cards), null);
+});
+
+t('the sheet: leased, the order to do it in, status, crew and the words kept', () => {
+  const p = sheetPlan({ tab: 'Nova South', leased: '4', address: '183-A9', size: 2, status: '', items: 'Patch paint, kitchen, flooring', crew: 'Gil' })!;
+  assert.deepEqual(p, { unit_label: '183-A9', loc: 'Nova South', bedrooms: 2, leased: false, priority: 4, plan_status: 'not_started', crew: 'Gil',
+    note: "From the operations lead's sheet: Patch paint, kitchen, flooring" });
+  const q = sheetPlan({ tab: 'SBM', leased: 'X', address: '166-211', size: 2, status: 'Assigned ', items: 'Paint, Replace some flooring', crew: 'Gil' })!;
+  assert.equal(q.leased, true);
+  assert.equal(q.plan_status, 'in_process');
+  const h = sheetPlan({ tab: 'Nova South', leased: '', address: '183-B3', size: 0, status: '', items: 'Full turn, check electric, DONALD', crew: 'On hold' })!;
+  assert.equal(h.plan_status, 'on_hold');
+  assert.equal(h.crew, null);
+  const c = sheetPlan({ tab: 'Nova South', leased: '', address: '11-A8', size: 2, status: 'Full Turn', items: '', crew: 'Gil on contract' })!;
+  assert.equal(c.crew, 'Gil');
+  assert.equal(c.note, "From the operations lead's sheet: Full Turn; Gil on contract");
+  assert.equal(sheetPlan({ tab: 'Carriage', leased: 'X', address: '50-N215', size: 2, status: 'Replace carpet or install lvp', items: 'QT, paint', crew: 'Cobi/Jo' })!.crew, 'Cobi/JP');
+  assert.equal(sheetPlan({ tab: 'SBM', leased: '', address: 'Waterbury', size: null, status: '', items: '', crew: '' }), null, 'a heading, not a unit');
+  assert.equal(sheetPlan({ tab: 'SBM', leased: '', address: '8-1N', size: 2, status: 'Done', items: '', crew: '' })!.plan_status, 'done');
+});
+
+t('every unit on the sheet reads', () => {
+  const plans = (SHEET as any[]).map(sheetPlan).filter(Boolean);
+  assert.equal(plans.length, 134); // 137 rows less the town headings (Waterbury, Bridgeport, New Britain)
+  assert.equal(new Set(plans.map((p) => p!.loc)).size, 3);
+  assert.ok(plans.every((p) => p!.unit_label && (p!.note == null || p!.note.length <= 1000)));
+});
+
+console.log(`make-ready: ${n} checks passed`);

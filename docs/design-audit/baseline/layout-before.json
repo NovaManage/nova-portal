@@ -1,0 +1,3521 @@
+{
+ "base": "live portal, Nov 16 2026 (before the audit)",
+ "widths": [
+  390,
+  768,
+  1280,
+  1440,
+  1920,
+  2560,
+  3440
+ ],
+ "pages": 59,
+ "pagesScrollingSideways": 1,
+ "pagesNarrowAt1920Plus": 48,
+ "pagesSideWiderThanMain": 0,
+ "pagesSpilling": 2,
+ "results": [
+  {
+   "path": "/home",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 95,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 72,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 54% of the window"
+   ],
+   "mainPct": 54,
+   "status": 200
+  },
+  {
+   "path": "/home",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 40% of the window"
+   ],
+   "mainPct": 40,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/insurance",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/policies",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/policies/0ceeeef3-168f-440f-980a-56fc30663da0",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/renewals",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/renewals/3c44d89c-0481-46c0-9c27-7027b61edb45",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/claims",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/claims/8d3bcc08-250e-4733-91d1-908084d79dab",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/recs",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/history",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/manage",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/worklist",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/analytics",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/changelog",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/exceptions",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/compare",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/packet",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/position-audit",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/rent-manager",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/tubs",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 390,
+   "ok": false,
+   "problems": [
+    "spills out of the window: table, tbody, tr"
+   ],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/runs/9721c5a1-b22a-43b0-b31f-53e8d23917c5/as-reviewer",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/insights",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 768,
+   "ok": false,
+   "problems": [
+    "scrolls sideways (844px in 768px)"
+   ],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/codes",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/employees",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/myctsavings",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/rent-manager",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/payroll/setup/diagnostics",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/review",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/performance",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/cases/4388904c-f68e-480f-b0a2-1341a88c5b94",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/review",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/review/preview",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/letters",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/court",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/court/a98f96e4-d908-4a98-9535-18318f6bb91e",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/payments",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/collections/setup",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/compliance",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/compliance/move-outs",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 390,
+   "ok": false,
+   "problems": [
+    "spills out of the window: button.n-btn.ghost"
+   ],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/compliance/technicians",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/compliance/setup",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/users",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/users/permissions",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 78,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 80,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 60,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 2560,
+   "ok": false,
+   "problems": [
+    "main content is 45% of the window"
+   ],
+   "mainPct": 45,
+   "status": 200
+  },
+  {
+   "path": "/users/properties",
+   "width": 3440,
+   "ok": false,
+   "problems": [
+    "main content is 34% of the window"
+   ],
+   "mainPct": 34,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 95,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 72,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 54,
+   "status": 200
+  },
+  {
+   "path": "/account",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 40,
+   "status": 200
+  },
+  {
+   "path": "/not-a-page",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 92,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 95,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 96,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 72,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 54,
+   "status": 404
+  },
+  {
+   "path": "/not-a-page",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 40,
+   "status": 404
+  },
+  {
+   "path": "/design",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/design",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/login",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/join/not-a-real-invite",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/reset/not-a-real-link",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/approve/not-a-real-link",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 404
+  },
+  {
+   "path": "/welcome",
+   "width": 390,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 768,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 1280,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 1440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 1920,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 2560,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  },
+  {
+   "path": "/welcome",
+   "width": 3440,
+   "ok": true,
+   "problems": [],
+   "mainPct": 100,
+   "status": 200
+  }
+ ]
+}

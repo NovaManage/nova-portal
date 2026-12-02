@@ -1,0 +1,5 @@
+/* The portal's styles: the tokens every value comes from, then the design system itself
+   (base rules, components, templates and the shell). See DESIGN.md. The pre-system
+   legacy.css is gone: every page is built on the system. */
+@import './styles/tokens.css';
+@import './styles/system.css';

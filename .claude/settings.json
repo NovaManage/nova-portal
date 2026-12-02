@@ -1,0 +1,85 @@
+{
+  "description": "Impeccable design detector: immediate-tier checks after Edit/Write on UI files, full-rule deep pass on Stop. npm run check:design on Stop keeps every page on the design system (DESIGN.md). npm run check:permissions on Stop keeps every route, action and table on the permissions model. check:private before any git commit or push and on Stop keeps real people, personal emails and real policy numbers out of the public repository.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "timeout": 5,
+            "statusMessage": "Preparing build session"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "timeout": 5,
+            "statusMessage": "Checking UI changes"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" ] || \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/impeccable\" hook",
+            "timeout": 30,
+            "statusMessage": "Design deep pass"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && [ -f scripts/check-design.mts ] || exit 0; [ -d node_modules ] || { echo 'check:design skipped: run npm ci so the design rules can be checked.' >&2; exit 0; }; out=$(npm run -s check:design 2>&1) && exit 0; echo \"$out\" | tail -40 >&2; echo 'npm run check:design failed: fix the pages (DESIGN.md) before finishing.' >&2; exit 2",
+            "timeout": 60,
+            "statusMessage": "Checking the design system rules"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && [ -f scripts/check-permissions.mts ] || exit 0; [ -d node_modules ] || { echo 'check:permissions skipped: run npm ci so the permission rules can be checked.' >&2; exit 0; }; out=$(npm run -s check:permissions 2>&1 && npm run -s access:snapshot 2>&1) && exit 0; echo \"$out\" | tail -40 >&2; echo 'npm run check:permissions or access:snapshot failed: every page, route, action and table goes into the catalog with its guards (CLAUDE.md).' >&2; exit 2",
+            "timeout": 90,
+            "statusMessage": "Checking the permission rules"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && [ -f scripts/check-private.mts ] || exit 0; out=$(npm run -s check:private 2>&1) && exit 0; echo \"$out\" | tail -40 >&2; echo 'npm run check:private failed: the repository is public; use invented people, emails and policy numbers (CLAUDE.md).' >&2; exit 2",
+            "timeout": 30,
+            "statusMessage": "Checking for real people's information"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"${CLAUDE_PROJECT_DIR}\" && [ -f scripts/private-before-git.mjs ] || exit 0; node scripts/private-before-git.mjs",
+            "timeout": 30,
+            "statusMessage": "Checking for real people's information"
+          }
+        ]
+      }
+    ]
+  }
+}

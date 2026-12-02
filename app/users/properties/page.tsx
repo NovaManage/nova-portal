@@ -1,0 +1,67 @@
+import { redirect } from 'next/navigation';
+import { supabaseServer } from '@/lib/supabase/server';
+import { proposeTies, rmKey } from '@/lib/property-links';
+import RmTieUp, { type RmRow } from './RmTieUp';
+import PropertyList from './PropertyList';
+import { Page, PageHead } from '@/components/ui';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * The one property list. Rent Manager is the source: every property in the portal is a Rent
+ * Manager property, or a part under one, and takes Rent Manager's name. AppWork and Payroll
+ * names are linked to portal properties below, and property limits trust only confirmed ties.
+ *
+ * Read with the signed-in person's own client; the redirect is so anyone who doesn't manage
+ * permissions lands somewhere useful.
+ */
+export default async function Properties() {
+  const sb = await supabaseServer();
+  const { data: canManage, error } = await sb.rpc('can_manage_permissions');
+  if (error || !canManage) redirect('/account');
+
+  const [links, props, rm] = await Promise.all([
+    sb.from('property_links').select('id, system, location_id, location_name, ext_id, ext_code, ext_name, property_id, status, proposed_how, seen_at, confirmed_at')
+      .order('system').order('ext_name'),
+    sb.from('properties').select('id, name, active, parent_property_id, rm_location_id, rm_property_id').order('name'),
+    sb.from('rm_properties').select('location_id, property_id, location_name, short_name, name, is_property, gone_at')
+      .order('location_name').order('name'),
+  ]);
+
+  const all = props.data ?? [];
+  const rmRows = (rm.data ?? []) as RmRow[];
+  const tops = all.filter((p: any) => !p.parent_property_id);
+  // Parts can be tied too (a part Rent Manager keeps as its own property): every tie counts.
+  const tiedKeys = new Set(all.filter((p: any) => p.rm_property_id != null)
+    .map((p: any) => rmKey({ location_id: p.rm_location_id, property_id: p.rm_property_id })));
+  const untiedTops = tops.filter((p: any) => p.rm_property_id == null);
+  const ties = proposeTies(untiedTops as any, rmRows, tiedKeys);
+  const free = rmRows.filter((r) => r.is_property && !r.gone_at && !tiedKeys.has(rmKey(r)));
+  const rmByKey = new Map(rmRows.map((r) => [rmKey(r), r]));
+  const gone = tops.filter((p: any) => p.rm_property_id != null && rmByKey.get(rmKey({ location_id: p.rm_location_id, property_id: p.rm_property_id }))?.gone_at)
+    .map((p: any) => ({ id: p.id, name: p.name,
+      where: rmByKey.get(rmKey({ location_id: p.rm_location_id, property_id: p.rm_property_id }))?.location_name ?? '' }));
+
+  return (
+    <Page template="list">
+      <PageHead title="Properties"
+        lede={<>Every property in the portal is a Rent Manager property, or a part under one, and uses its Rent Manager name.
+          New ones appear by themselves. Link AppWork&rsquo;s and Payroll&rsquo;s own names for them below.</>} />
+      <RmTieUp
+        untied={ties.map((t) => ({ id: t.property.id, name: t.property.name,
+          guess: t.guess ? rmKey(t.guess) : null, how: t.how,
+          parts: all.filter((p: any) => p.parent_property_id === t.property.id).length }))}
+        free={free}
+        waiting={untiedTops.length ? free.filter((r) => !ties.some((t) => t.guess && rmKey(t.guess) === rmKey(r))) : free}
+        notProperty={rmRows.filter((r) => !r.is_property)}
+        gone={gone}
+        counts={{ tied: tops.length - untiedTops.length, total: tops.length, rmRead: rmRows.length }}
+        parts={all.filter((p: any) => p.parent_property_id && p.rm_property_id == null)
+          .map((p: any) => ({ id: p.id, name: p.name, under: all.find((x: any) => x.id === p.parent_property_id)?.name ?? '' }))}
+      >
+        {/* The names to confirm are work, so they come before the reference list of entries kept out. */}
+        <PropertyList links={links.data ?? []} properties={all.filter((p: any) => p.active !== false) as any} />
+      </RmTieUp>
+    </Page>
+  );
+}

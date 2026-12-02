@@ -1,0 +1,26 @@
+{
+  "legacyCssLines": 0,
+  "rules": {
+    "raw-button": {
+      "app/collections/performance/DashboardView.tsx": 2,
+      "app/payroll/runs/[id]/tubs/TubsView.tsx": 1,
+      "components/FindAnything.tsx": 2,
+      "components/PasswordField.tsx": 1,
+      "components/Shell.tsx": 2,
+      "components/Toast.tsx": 1,
+      "components/TopBar.tsx": 2
+    },
+    "raw-dialog": {
+      "components/FindAnything.tsx": 1,
+      "components/Shell.tsx": 1
+    },
+    "raw-table": {
+      "app/collections/performance/DashboardView.tsx": 1,
+      "app/policies/[id]/FinancePanel.tsx": 2,
+      "app/policies/[id]/NoteOverview.tsx": 3,
+      "app/policies/[id]/PolicyRecord.tsx": 3,
+      "app/policies/[id]/forms.tsx": 2,
+      "app/renewals/[id]/RenewalFlow.tsx": 2
+    }
+  }
+}

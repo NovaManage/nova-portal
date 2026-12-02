@@ -1,0 +1,356 @@
+import { dtf } from '@/lib/dates';
+/**
+ * Compliance › Make-ready board: the rules, pure (tests: npm run test:make-ready).
+ *
+ * How Nova turns a unit (owner, Nov 18 2026): Rent Manager marks the unit vacant and AppWork puts it
+ * on its make-ready board by itself. Once the move-out inspection is done, Ivan (sometimes with
+ * The operations lead) decides the work and enters it as items on the unit's card in AppWork, within 24 hours. The operations lead
+ * and Ivan give each item to a crew and plan the crews' week; then they keep everyone on track.
+ * The portal's board starts a unit when its move-out inspection is done; crews live in the portal only.
+ */
+
+export type ItemState = 'open' | 'done' | 'na';
+export type Comment = { at: string | null; by: string | null; text: string };
+
+export type MrCard = {
+  card_id: number; aw_property_id: number; property_name: string | null; unit_id: number | null; unit_number: string | null;
+  floor_plan: string | null; board_status: string | null; move_out_date: string | null; move_in_date: string | null;
+  completed_on: string | null; reno_type: string | null; aw_note: string | null; inspection_id: number | null;
+  inspection_status: string | null; inserted_at: string | null;
+  /** AppWork's occupancy for the unit ("vacant", or occupied / on notice). */
+  occupancy: string | null;
+  /** The unit in Rent Manager (its location, UnitID, name) and its type there, once looked up. */
+  rm_location_id?: number | null; rm_unit_id?: number | null; rm_unit_name?: string | null; rm_unit_type?: string | null;
+  /** The portal property its AppWork property is tied to on Administration › Properties, once the read has copied it. */
+  property_id?: string | null;
+};
+export type MrItem = {
+  item_id: number; card_id: number; aw_property_id: number; category_id: number | null; name: string; status: string | null;
+  scheduled: string | null; completed: string | null; created_at_aw: string | null; created_by: string | null; comments: Comment[];
+  /** Who the task is assigned to in AppWork: a technician, a vendor or an office user, by name, kind and id. */
+  assignee: string | null; assignee_kind: 'tech' | 'vendor' | 'admin' | null; assignee_id: number | null;
+};
+export type PlanStatus = 'not_started' | 'in_process' | 'on_hold' | 'done';
+export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = {
+  not_started: 'Not started', in_process: 'In process', on_hold: 'On hold', done: 'Done',
+};
+export const PLAN_STATUSES = Object.keys(PLAN_STATUS_LABEL) as PlanStatus[];
+
+/** The day in New York of an AppWork date: a bare day stays as it is; a moment is read in New York. */
+export function nyDay(v: string | null | undefined): string | null {
+  if (!v) return null;
+  const s = String(v);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
+  return dtf('en-CA', { timeZone: 'America/New_York' }).format(new Date(t));
+}
+
+/**
+ * An item's state from AppWork: "N/A" is not needed; any other status ("Admin Completed") is done;
+ * and with no status, a completed date is done too. A task finished outside the admin board (by a
+ * technician) comes back from AppWork with its completed date and no status: on Nov 30 2026, 232 of
+ * them showed as open in the portal while AppWork had them done (owner: "marked completed in AppWork
+ * are not showing as completed"). Nothing yet is open.
+ */
+export function itemState(status: string | null | undefined, completed?: string | null): ItemState {
+  const s = String(status ?? '').trim();
+  if (!s) return completed && String(completed).trim() ? 'done' : 'open';
+  return /^n\s*\/?\s*a$/i.test(s) ? 'na' : 'done';
+}
+/** The state of an item as kept: its status and its completed date. */
+export const stateOf = (i: Pick<MrItem, 'status'> & { completed?: string | null }) => itemState(i.status, i.completed ?? null);
+
+const num = (v: any) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+const text = (v: any) => (v == null ? null : String(v).trim() || null);
+
+/**
+ * One card as AppWork's board gives it (GET /api/cards), split into the card and its items.
+ * The card's columns (card_data) are told apart by what they hold: the move-out inspection has an
+ * inspection id, the Renovation Type column holds tags, the Notes column holds text.
+ */
+export function parseCard(raw: any, boardStatus: string): { card: MrCard; items: MrItem[] } {
+  const cardId = Number(raw.id), propertyId = Number(raw.property?.id);
+  let reno: string | null = null, note: string | null = null, inspId: number | null = null, inspStatus: string | null = null;
+  for (const d of Array.isArray(raw.card_data) ? raw.card_data : []) {
+    if (d?.inspection_id != null) { inspId = num(d.inspection_id); inspStatus = text(d.inspection_status); }
+    else if (Array.isArray(d?.tags) && d.tags.length) reno = d.tags.map((t: any) => String(t.name ?? '')).filter(Boolean).join(', ') || null;
+    else if (typeof d?.data === 'string' && d.data !== 'tags') note = text(d.data);
+  }
+  const card: MrCard = {
+    card_id: cardId, aw_property_id: propertyId, property_name: text(raw.property?.name), unit_id: num(raw.unit?.id),
+    unit_number: text(raw.unit?.number), floor_plan: text(raw.unit?.floor_plan), board_status: boardStatus,
+    move_out_date: nyDay(raw.move_out_date), move_in_date: nyDay(raw.move_in_date), completed_on: nyDay(raw.completed_on),
+    reno_type: reno, aw_note: note, inspection_id: inspId, inspection_status: inspStatus, inserted_at: text(raw.inserted_at),
+    occupancy: text(raw.unit?.occupancy_status),
+  };
+  const items: MrItem[] = (Array.isArray(raw.items) ? raw.items : []).map((it: any) => {
+    const events: any[] = Array.isArray(it.events) ? it.events : [];
+    const created = events.find((e) => e?.event_name === 'created');
+    return {
+      item_id: Number(it.id), card_id: cardId, aw_property_id: propertyId, category_id: num(it.make_ready_category_id ?? it.category_id),
+      name: String(it.name ?? '').trim() || 'Item', status: text(it.status), scheduled: nyDay(it.scheduled), completed: nyDay(it.completed),
+      created_at_aw: text(created?.datetime), created_by: text(created?.created_by),
+      assignee: text(it.tech) ?? text(it.vendor) ?? text(it.admin),
+      ...assigneeOf(it),
+      comments: events.filter((e) => e?.event_name === 'comment' && text(e.description))
+        .map((e) => ({ at: text(e.datetime), by: text(e.created_by), text: String(e.description).trim() })),
+    };
+  });
+  return { card, items };
+}
+
+/**
+ * A card the portal's board follows that has left the lists the board read covers (vacant, notice,
+ * archived), read again from AppWork's public API (GET /make_readies/{id}): on Nov 30 2026, 14 units
+ * on the portal had such a card, and their tasks had stopped changing in the portal while they changed
+ * in AppWork. The answer is taken only when it is the same unit at the same property; otherwise it is
+ * set aside (null), so a wrong card never writes over a unit. Comments and who added a task are the
+ * board's alone, so they are left as last read.
+ */
+export function fromPublicMakeReady(raw: any, card: Pick<MrCard, 'card_id' | 'aw_property_id' | 'unit_number'>): {
+  card: Pick<MrCard, 'completed_on' | 'move_in_date' | 'move_out_date'>;
+  items: Array<Omit<MrItem, 'comments' | 'created_at_aw' | 'created_by'>>;
+} | null {
+  if (!raw || Number(raw.id) !== Number(card.card_id)) return null;
+  if (Number(raw.property?.id) !== Number(card.aw_property_id)) return null;
+  if (!card.unit_number || unitKey(raw.unit?.number) !== unitKey(card.unit_number)) return null;
+  const kinds = ['tech', 'vendor', 'admin'];
+  const items = (Array.isArray(raw.tasks) ? raw.tasks : []).filter((t: any) => num(t?.id) != null).map((t: any) => {
+    const kind = kinds.includes(t.assignee?.type) ? t.assignee.type as MrItem['assignee_kind'] : null;
+    return {
+      item_id: Number(t.id), card_id: Number(card.card_id), aw_property_id: Number(card.aw_property_id),
+      category_id: num(t.category?.id), name: text(t.category?.name) ?? 'Item', status: text(t.status),
+      scheduled: nyDay(t.scheduled_date), completed: nyDay(t.completed_date),
+      assignee: kind ? text(t.assignee?.name) : null, assignee_kind: kind, assignee_id: kind ? num(t.assignee?.id) : null,
+    };
+  });
+  return {
+    card: { completed_on: raw.status === 'completed' ? nyDay(raw.completed_on) ?? nyDay(raw.updated_at) : nyDay(raw.completed_on),
+      move_in_date: nyDay(raw.move_in_date), move_out_date: nyDay(raw.move_out_date) },
+    items,
+  };
+}
+
+/** Who has a task by kind and id: the board sets exactly one of tech_id, vendor_id and admin_id. */
+function assigneeOf(it: any): { assignee_kind: MrItem['assignee_kind']; assignee_id: number | null } {
+  if (num(it.tech_id) != null) return { assignee_kind: 'tech', assignee_id: num(it.tech_id) };
+  if (num(it.vendor_id) != null) return { assignee_kind: 'vendor', assignee_id: num(it.vendor_id) };
+  if (num(it.admin_id) != null) return { assignee_kind: 'admin', assignee_id: num(it.admin_id) };
+  return { assignee_kind: null, assignee_id: null };
+}
+
+/**
+ * Whether a unit is lived in, so not one to turn: AppWork has it on notice or archived (let), or says
+ * it is not vacant. An occupied unit never enters the board (owner, Nov 18 2026).
+ */
+export function occupied(card: Pick<MrCard, 'board_status' | 'occupancy'> | null): boolean {
+  if (!card) return false;
+  if (card.board_status === 'notice' || card.board_status === 'archived') return true;
+  return !!card.occupancy && !/^vacant/i.test(card.occupancy);
+}
+
+/** Priority, chosen from a short list (owner, Nov 18 2026); the sheet's 1 to 4 read the same. */
+export const PRIORITIES: Array<{ value: number; label: string }> = [
+  { value: 1, label: 'Urgent' }, { value: 2, label: 'High' }, { value: 3, label: 'Normal' }, { value: 4, label: 'Low' },
+];
+export const priorityLabel = (n: number | null | undefined) => PRIORITIES.find((p) => p.value === n)?.label ?? (n != null ? `Priority ${n}` : null);
+
+/** The category an item's name stands for, when the board did not say (its items carry the category's name). */
+export function categoryOf(item: Pick<MrItem, 'category_id' | 'name'>, categories: Array<{ id: number; name: string }>): number | null {
+  if (item.category_id != null) return item.category_id;
+  const c = categories.find((k) => k.name.trim().toLowerCase() === item.name.trim().toLowerCase());
+  return c ? c.id : null;
+}
+
+/* ================================================================ the board */
+
+export type Plan = {
+  id: number; card_id: number | null; aw_property_id: number | null; unit_label: string; loc: string | null; bedrooms: number | null;
+  leased: boolean; priority: number | null; plan_status: PlanStatus; crew_id: string | null; note: string | null;
+  source: 'inspection' | 'sheet' | 'added'; inspection_done_at: string | null; added_at: string;
+  /** Set aside for later (owner, Nov 18 2026): when, until when (none: until brought back), why. */
+  set_aside_at?: string | null; set_aside_until?: string | null; set_aside_note?: string | null;
+};
+
+/**
+ * Whether a unit is set aside today: too much work to start now, done later when there is less work
+ * (owner, Nov 18 2026). It comes back by itself on the day chosen; with no day, when someone brings it back.
+ */
+export function isSetAside(p: Pick<Plan, 'set_aside_at' | 'set_aside_until'>, today: string): boolean {
+  return !!p.set_aside_at && (!p.set_aside_until || p.set_aside_until > today);
+}
+
+/**
+ * Whether a unit no longer belongs on the working list: it came from the sheet or by hand (not from a
+ * move-out, so not followed to the move-in), and AppWork has it lived in now (on notice, let, or a
+ * move-in passed). A unit from the sheet that AppWork's board has no card for stays: nothing says it
+ * is lived in (owner, Nov 18 2026: bring in every unit on the sheet).
+ */
+export function isGone(u: { fromMoveOut: boolean; card: Pick<MrCard, 'board_status' | 'occupancy'> | null; movedInOn: string | null }, today: string): boolean {
+  return !u.fromMoveOut && !!u.card && (occupied(u.card) || (!!u.movedInOn && u.movedInOn <= today));
+}
+
+export type FlagKey = 'moved_in' | 'no_items' | 'late' | 'no_crew' | 'not_scheduled';
+export type Flag = { key: FlagKey; tone: 'stop' | 'warn'; label: string; line: string };
+export const FLAG_LABEL: Record<FlagKey, string> = {
+  moved_in: 'Moved in, not finished', no_items: 'No items after 24 hours', late: 'Behind schedule',
+  no_crew: 'No crew for the unit', not_scheduled: 'Items with no day',
+};
+
+export type UnitCounts = { total: number; open: number; done: number; na: number };
+export function counts(items: Array<Pick<MrItem, 'status'> & { completed?: string | null }>): UnitCounts {
+  const c = { total: items.length, open: 0, done: 0, na: 0 };
+  for (const i of items) c[stateOf(i)]++;
+  return c;
+}
+
+const DAY_MS = 86_400_000;
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / DAY_MS);
+export const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const dayWords = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** The hours the items have to be on the card after the inspection is done (owner, Nov 18 2026). */
+export const ITEMS_WITHIN_HOURS = 24;
+
+/**
+ * What is wrong with a unit on the board now, most serious first.
+ *  - Moved in, not finished: a unit that came from the move-outs (its inspection) has a new tenant in
+ *    (Rent Manager's move-in, or AppWork's), and items are still open.
+ *  - No items after 24 hours: the inspection was done more than 24 hours ago and the card has no items
+ *    (items marked N/A don't count: nothing is planned).
+ *  - Behind schedule: an open item whose day has passed.
+ *  - No crew for the unit: work is open and no crew has the turnover (a crew takes a whole unit,
+ *    never a single task; owner, Nov 18 2026). Items with no day: open items not planned yet.
+ */
+export function flagsFor(u: {
+  onBoard: boolean; items: Array<Pick<MrItem, 'item_id' | 'status' | 'scheduled'> & { completed?: string | null }>; crew: string | null;
+  inspectionDoneAt: string | null; movedInOn: string | null;
+  /** Only units that came from the move-outs (their inspection) are followed to the move-in (owner, Nov 18 2026). */
+  fromMoveOut: boolean;
+}, today: string, nowMs: number): Flag[] {
+  const out: Flag[] = [];
+  const open = u.items.filter((i) => stateOf(i) === 'open');
+  if (u.fromMoveOut && u.movedInOn && u.movedInOn <= today && open.length) {
+    const ago = daysBetween(u.movedInOn, today);
+    out.push({ key: 'moved_in', tone: 'stop', label: FLAG_LABEL.moved_in,
+      line: `Moved in ${dayWords(u.movedInOn)}${ago > 0 ? ` (${pl(ago, 'day')} ago)` : ' (today)'} with ${pl(open.length, 'item')} still open.` });
+  }
+  const active = u.items.filter((i) => stateOf(i) !== 'na');
+  const doneAt = u.inspectionDoneAt ? Date.parse(u.inspectionDoneAt) : NaN;
+  if (u.onBoard && !active.length && Number.isFinite(doneAt) && nowMs - doneAt > ITEMS_WITHIN_HOURS * 3_600_000) {
+    const h = Math.floor((nowMs - doneAt) / 3_600_000);
+    out.push({ key: 'no_items', tone: 'stop', label: FLAG_LABEL.no_items,
+      line: `The inspection was done ${h < 48 ? pl(h, 'hour') : pl(Math.floor(h / 24), 'day')} ago and the card in AppWork has no items yet.` });
+  }
+  const late = open.filter((i) => i.scheduled && i.scheduled < today);
+  if (late.length) {
+    const oldest = late.map((i) => i.scheduled!).sort()[0];
+    out.push({ key: 'late', tone: 'stop', label: FLAG_LABEL.late,
+      line: `${pl(late.length, 'item')} past ${late.length === 1 ? 'its' : 'their'} day, the oldest due ${dayWords(oldest)}.` });
+  }
+  if (open.length && !u.crew) out.push({ key: 'no_crew', tone: 'warn', label: FLAG_LABEL.no_crew, line: `${pl(open.length, 'open item')} and no crew has the unit yet.` });
+  const noDay = open.filter((i) => !i.scheduled);
+  if (noDay.length) out.push({ key: 'not_scheduled', tone: 'warn', label: FLAG_LABEL.not_scheduled, line: `${pl(noDay.length, 'open item')} with no day planned.` });
+  return out;
+}
+
+/**
+ * Whether a unit is ready: AppWork's board marked it ready, or every item is done or N/A (at least one
+ * done). Nothing on the card is not ready: the work has not been decided yet.
+ */
+export function isReady(card: Pick<MrCard, 'completed_on'> | null, items: Array<Pick<MrItem, 'status'> & { completed?: string | null }>): boolean {
+  if (card?.completed_on) return true;
+  const c = counts(items);
+  return c.total > 0 && c.open === 0 && c.done > 0;
+}
+
+/** The unit's status in one word, for the list: Ready, or the plan's status. */
+export function statusWord(ready: boolean, plan: Pick<Plan, 'plan_status'>): string {
+  return ready ? 'Ready' : PLAN_STATUS_LABEL[plan.plan_status];
+}
+
+/** Whether an inspection done at this moment starts a unit on the board by itself: from a week before the board's first day. */
+export const startsBoard = (doneOn: string | null, startedOn: string) => !!doneOn && doneOn >= addDays(startedOn, -7);
+
+/* ================================================================ the week */
+
+/** The Monday of the week a day falls in. */
+export function mondayOf(day: string): string {
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay(); // 0 Sunday
+  return addDays(day, dow === 0 ? -6 : 1 - dow);
+}
+/** The working days of a week, Monday to Saturday (crews work Saturdays). */
+export const weekDays = (monday: string) => Array.from({ length: 6 }, (_, k) => addDays(monday, k));
+
+/* ================================================================ units and the sheet */
+
+/** A unit number to match by: capitals, no spaces, no leading zeros in a run of digits ("73-C06" and "73-c6" match). */
+export function unitKey(s: string | null | undefined): string {
+  return String(s ?? '').toUpperCase().replace(/\s+/g, '').replace(/(^|[^0-9])0+(?=\d)/g, '$1');
+}
+
+/** The board's card for a unit, matched by unit number only when exactly one card has it; otherwise none. */
+export function matchCard<C extends Pick<MrCard, 'unit_number'>>(label: string, cards: C[]): C | null {
+  const k = unitKey(label);
+  if (!k) return null;
+  const hits = cards.filter((c) => unitKey(c.unit_number) === k);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+export type SheetRow = { tab: string; leased: string; address: string; size: number | null; status: string; items: string; crew: string };
+export type SheetPlan = {
+  unit_label: string; loc: string; bedrooms: number | null; leased: boolean; priority: number | null; plan_status: PlanStatus;
+  crew: string | null; note: string | null;
+};
+
+/** The sheet's crew names as the portal keeps them. */
+const CREW_NAMES: Array<[RegExp, string]> = [[/^gil\b/i, 'Gil'], [/^leo\b/i, 'Leo'], [/^jace\b/i, 'Jace'], [/^cobi/i, 'Cobi/JP'], [/^jory\b/i, 'Jory']];
+
+/**
+ * One row of the operations lead's Vacants sheet (Nov 18 2026), as the board keeps it. The sheet was typed freely,
+ * so only plain words are read: "X" under Leased is leased and a number there is the order to do it
+ * in; Done, In process and Assigned are the plan's status; a crew's name is the crew; "On hold" holds
+ * it. Everything else written (the scope, "Full Turn", "Gil on contract") is kept word for word in the note.
+ */
+export function sheetPlan(r: SheetRow): SheetPlan | null {
+  const unit = r.address.trim();
+  if (!unit || !/\d/.test(unit)) return null;
+  const leasedCell = r.leased.trim();
+  const leased = /^x$/i.test(leasedCell);
+  const priority = /^\d+(\.0+)?$/.test(leasedCell) && Number(leasedCell) >= 1 ? Math.round(Number(leasedCell)) : null;
+  const status = r.status.trim(), crewCell = r.crew.trim();
+  let plan: PlanStatus = 'not_started';
+  if (/^done$/i.test(status)) plan = 'done';
+  else if (/^(in process|assigned)$/i.test(status)) plan = 'in_process';
+  if (/^on hold$/i.test(crewCell)) plan = 'on_hold';
+  const crew = CREW_NAMES.find(([re]) => re.test(crewCell))?.[1] ?? null;
+  const notes: string[] = [];
+  if (status && !/^(done|in process|assigned)$/i.test(status)) notes.push(status);
+  if (r.items.trim()) notes.push(r.items.trim());
+  if (crewCell && (!crew || crewCell.toLowerCase() !== crew.toLowerCase()) && !/^on hold$/i.test(crewCell)) notes.push(crewCell);
+  const note = notes.length ? `From the operations lead's sheet: ${notes.join('; ')}`.slice(0, 1000) : null;
+  return { unit_label: unit, loc: r.tab, bedrooms: r.size == null || !Number.isFinite(r.size) ? null : Math.round(r.size), leased, priority,
+    plan_status: plan, crew, note };
+}
+
+/* ================================================================ portfolio, property and group */
+
+export type ScopeProperty = { id: string; name: string; parent_property_id: string | null };
+export type ScopeGroup = { id: string; name: string; kind: string | null; members: string[] };
+export type UnitScope = { propertyId: string | null; propertyName: string | null; groupIds: string[] };
+
+/**
+ * Where a unit sits for the board's filters (owner, Nov 30 2026): its property is the Rent Manager
+ * property (a part counts as its parent, as everywhere in the portal), and it is in every group, a
+ * portfolio or any other kind, that holds the property or its parent. A card with no tied property is
+ * in none, and shows only when no filter is picked.
+ */
+export function unitScope(propertyId: string | null | undefined, props: Map<string, ScopeProperty>, groups: ScopeGroup[]): UnitScope {
+  const own = propertyId ? props.get(propertyId) ?? null : null;
+  if (!own) return { propertyId: null, propertyName: null, groupIds: [] };
+  const top = own.parent_property_id ? props.get(own.parent_property_id) ?? own : own;
+  const mine = new Set([own.id, top.id]);
+  return { propertyId: top.id, propertyName: top.name, groupIds: groups.filter((g) => g.members.some((m) => mine.has(m))).map((g) => g.id) };
+}

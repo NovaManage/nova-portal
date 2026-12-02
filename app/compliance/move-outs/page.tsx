@@ -1,0 +1,26 @@
+import { supabaseServer } from '@/lib/supabase/server';
+import { holds, myPermissions } from '@/lib/permissions/server';
+import { lastRuns, loadSettingsFor, readMoveOuts, signedIn, toMoveOuts } from '@/lib/compliance-data';
+import { todayNY } from '@/lib/dates';
+import MoveOutsView from './MoveOutsView';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Every tenant who moved out of Rent Manager, held to its move-out inspection in AppWork: created,
+ * assigned, done within the days allowed; and, on the second tab, why they left and how long they
+ * stayed. Everything is read at once. ?show=action opens on what needs doing; ?tab=why on the reasons;
+ * ?open=<location>-<lease> opens that move-out's record (the Today page links each move-out here).
+ */
+export default async function MoveOutsPage({ searchParams }: { searchParams: Promise<{ show?: string; tab?: string; open?: string }> }) {
+  const [q, sb] = await Promise.all([searchParams, supabaseServer()]);
+  const id = await signedIn(sb);
+  const [settings, runs, p, raw] = await Promise.all([
+    loadSettingsFor(sb), lastRuns(sb), myPermissions(), readMoveOuts(sb),
+  ]);
+  const today = todayNY();
+  return <MoveOutsView rows={toMoveOuts(raw, today, settings.inspect_days)} today={today} inspectDays={settings.inspect_days} good={runs.good} last={runs.last}
+    canRefresh={holds(p, 'compliance.refresh', 'allow')} canMark={holds(p, 'compliance.move_outs.reasons', 'edit')}
+    initialShow={q.show === 'action' ? 'action' : 'all'} initialTab={q.tab === 'why' ? 'why' : 'inspections'}
+    initialOpen={typeof q.open === 'string' && /^\d+-\d+$/.test(q.open) ? q.open : null} />;
+}

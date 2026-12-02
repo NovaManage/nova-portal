@@ -1,0 +1,193 @@
+/**
+ * The Collections Dashboard formulas, checked without Rent Manager. The cases
+ * are real ones from 11/8/2026, where the portal's numbers were held against
+ * the emailed Report Writer reports and matched to the cent.
+ */
+import assert from 'node:assert/strict';
+import {
+  keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, parseTypeLists, monthsBack, monthEndOf, dayBefore,
+  type Charge, type RawLocation, type TypeLists,
+} from '@/lib/collections-dashboard';
+
+let n = 0;
+const t = (name: string, f: () => void) => { f(); n++; console.log('ok', name); };
+
+const SBM: TypeLists = { rentOpen: ['RC', 'U&O', 'CONDO'], rent: ['RC', 'U&O'], other: ['INS', 'LC', 'BD', 'DP'] };
+const ch = (id: number, tenant: number, unit: number, date: string, amount: number, code: string, allocs: Charge['allocs'] = []): Charge =>
+  ({ id, tenant, unit, date, amount, code, allocs });
+
+t('dates', () => {
+  assert.equal(monthsBack('2026-11-08', 1), '2026-10-01');
+  assert.equal(monthsBack('2026-01-15', 2), '2025-11-01');
+  assert.equal(monthEndOf('2026-02-10'), '2026-02-28');
+  assert.equal(dayBefore('2026-11-01'), '2026-10-31');
+});
+
+t('type lists are read from the report script', () => {
+  const s = '[\n$_end=$_asof;\n$rentTypes="RC,U&O,CONDO";\n]\n[\n$cRent="RC,U&O";\n$cOther="BB,DP,NSFFEE";\n]';
+  assert.deepEqual(parseTypeLists(s), { rentOpen: ['RC', 'U&O', 'CONDO'], rent: ['RC', 'U&O'], other: ['BB', 'DP', 'NSFFEE'] });
+  assert.equal(parseTypeLists('[$x=1;]'), null);
+});
+
+// 15 Colonial Street (SBM) on 11/8: rent charged 4,880, open 2,835; Section 8 1,050 paid by prepayment; other 120, open 80.
+const colonial: Charge[] = [
+  ch(1, 8, 5, '2026-11-01', 800, 'RC'),
+  ch(2, 9, 6, '2026-11-01', 985, 'RC', [{ date: '2026-11-07', amount: 985, src: 'PR' }]),
+  ch(3, 27241, 2, '2026-11-01', 1060, 'RC', [{ date: '2026-11-07', amount: 1060, src: 'PR' }]),
+  ch(4, 31902, 4, '2026-11-01', 985, 'RC'),
+  ch(5, 37788, 1, '2026-11-01', 1050, 'SEC8', [{ date: '2026-11-01', amount: 1050, src: 'PR' }]),
+  ch(6, 37895, 3, '2026-11-01', 1050, 'RC'),
+  ...[[8, 5], [9, 6], [27241, 2], [31902, 4], [37788, 1], [37895, 3]].map(([tn, u], i) =>
+    ch(10 + i, tn, u, '2026-11-02', 20, 'INS', tn === 9 || tn === 27241 ? [{ date: '2026-11-07', amount: 20, src: 'PR' }] : [])),
+];
+
+t('15 Colonial Street ties to the 11/8 Collections by Property line', () => {
+  const tot = { cR: 0, cS: 0, cO: 0, oR: 0, oS: 0, oO: 0 };
+  for (const [u] of [[5], [6], [2], [4], [1], [3]]) {
+    const m = leaseMonth(colonial, u, SBM, '2026-11-08');
+    for (const k of Object.keys(tot) as (keyof typeof tot)[]) tot[k] += m[k];
+  }
+  assert.deepEqual(tot, { cR: 4880, cS: 1050, cO: 120, oR: 2835, oS: 0, oO: 80 });
+});
+
+t('a payment after the as-of day leaves the charge open on that day', () => {
+  assert.equal(leaseMonth(colonial, 6, SBM, '2026-11-06').oR, 985);
+  assert.equal(leaseMonth(colonial, 6, SBM, '2026-11-07').oR, 0);
+});
+
+t('ordinary credits reduce charged; write-offs stay open; payments are collected', () => {
+  const cs = [ch(1, 1, 1, '2026-11-01', 1000, 'RC', [
+    { date: '2026-11-02', amount: 100, src: 'CR' },   // a rent credit: not charged, not open
+    { date: '2026-11-03', amount: 300, src: 'WO' },   // a write-off: still open, still charged
+    { date: '2026-11-04', amount: 400, src: 'PR' },   // a payment: collected
+  ])];
+  assert.deepEqual(leaseMonth(cs, 1, SBM, '2026-11-08'), { cR: 900, cS: 0, cO: 0, oR: 500, oS: 0, oO: 0 });
+});
+
+t('charges later in the month count as charged; open counts only through the day', () => {
+  const cs = [ch(1, 1, 1, '2026-11-30', 500, 'LC')];
+  assert.equal(leaseMonth(cs, 1, SBM, '2026-11-08').cO, 500);
+  assert.equal(openCharges(cs, null, '2026-11-01', '2026-11-08', '2026-11-08'), 0);
+});
+
+// Bennett Rook, 65 Sumner 65-308 (SBM): $12,825 owed on 11/8 — a year of unpaid Section 8 and a key charge.
+const rivers = [
+  ...['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']
+    .map((m, i) => ch(100 + i, 594, 639, `${m}-01`, 1050, 'SEC8')),
+  ch(200, 594, 639, '2026-06-12', 225, 'KC'),
+];
+const units = new Map([[639, { id: 639, name: '65-308', property: 19, pm: '' }]]);
+
+t('Bennett Rook: the Who Still Owes line and the Section 8 aging', () => {
+  const c = tenantCalc({ id: 594, name: 'Rook, Bennett', status: 'Current', balance: 12825,
+    leases: [{ unit: 639, moveIn: '2019-10-01', moveOut: null }] }, rivers, units, SBM, '2026-11-08');
+  assert.equal(c.listed, true);
+  assert.deepEqual([c.open_rent, c.open_s8, c.open_other, c.open_prior, c.unapplied, c.balance], [0, 1050, 0, 11775, 0, 12825]);
+  // this month, 1, 2, 3–5, 6–11, 12+ months ago
+  assert.deepEqual(c.s8, [1050, 1050, 1050, 3150, 6300, 0]);
+});
+
+t('a past tenant is listed only when charged this month', () => {
+  const tn = { id: 1, name: 'A, B', status: 'Past', balance: 50, leases: [{ unit: 639, moveIn: '2020-01-01', moveOut: '2026-10-15' }] };
+  assert.equal(tenantCalc(tn, [ch(1, 1, 639, '2026-10-01', 50, 'RC')], units, SBM, '2026-11-08').listed, false);
+  assert.equal(tenantCalc(tn, [ch(1, 1, 639, '2026-11-02', 50, 'LC')], units, SBM, '2026-11-08').listed, true);
+});
+
+t('the dashboard: portfolios, managers, moved-out tenants and Carriage by the unit’s manager', () => {
+  const nova: RawLocation = {
+    key: 'nova', id: 3, asOf: '2026-11-08', types: SBM, agencies: { 7: ['Hartford Housing Authority'] },
+    properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }, { id: 25, name: 'Staff Personal', manager: '' }],
+    units: [{ id: 1, name: '217-A6', property: 10, pm: '' }, { id: 2, name: 'TP-1', property: 25, pm: '' }],
+    tenants: [
+      { id: 7, name: 'Stanton, Tobias', status: 'Current', balance: 1867, leases: [{ unit: 1, moveIn: '2024-01-01', moveOut: null }] },
+      { id: 8, name: 'Gone, Moved', status: 'Past', balance: 400, leases: [{ unit: 1, moveIn: '2023-01-01', moveOut: '2026-11-03' }] },
+      { id: 9, name: 'Owner, Own', status: 'Current', balance: 900, leases: [{ unit: 2, moveIn: '2024-01-01', moveOut: null }] },
+    ],
+    charges: [
+      ch(1, 7, 1, '2026-11-01', 817, 'SEC8'), ch(2, 7, 1, '2026-10-01', 1050, 'SEC8'),
+      ch(3, 8, 1, '2026-11-01', 400, 'RC'), ch(4, 9, 2, '2026-11-01', 900, 'RC'),
+    ],
+  };
+  const cra: RawLocation = {
+    key: 'carriage', id: 12, asOf: '2026-11-08', types: SBM, agencies: {},
+    properties: [{ id: 18, name: 'Carriage-Regency Apartments', manager: '' }],
+    units: [{ id: 5, name: '34-B7', property: 18, pm: 'Paloma Bardo' }, { id: 6, name: '69-220', property: 18, pm: 'Nerys Stanton' }],
+    tenants: [
+      { id: 1, name: 'P, One', status: 'Current', balance: 1000, leases: [{ unit: 5, moveIn: '2025-01-01', moveOut: null }] },
+      { id: 2, name: 'N, Two', status: 'Current', balance: 0, leases: [{ unit: 6, moveIn: '2025-01-01', moveOut: null }] },
+    ],
+    charges: [ch(1, 1, 5, '2026-11-01', 1000, 'RC'), ch(2, 2, 6, '2026-11-01', 1100, 'RC', [{ date: '2026-11-03', amount: 1100, src: 'PR' }])],
+  };
+  const d = buildDashboard([cra, nova], '2026-11-08');
+  assert.equal(d.month, 'November 2026'); assert.equal(d.through, '11/8/2026');
+  assert.deepEqual(d.collections.map((r) => [r.portfolio, r.property, r.manager, r.rent_charged, r.rent_open, r.s8_charged]), [
+    ['CRA', 'Carriage-Regency Apartments', 'Nerys', 1100, 0, 0],
+    ['CRA', 'Carriage-Regency Apartments', 'Paloma', 1000, 1000, 0],
+    ['CT', 'Wethersfield Apartments', 'Delia', 400, 400, 817],
+  ]);
+  // The owners' own property (no manager) is not on the dashboard, and not a problem.
+  assert.equal(d.owes.some((o) => o.tenant === 'Owner, Own'), false);
+  assert.deepEqual(d.issues.problems.filter((p) => !p.startsWith('No collections rows')), []);
+  const gone = d.owes.find((o) => o.tenant === 'Gone, Moved')!;
+  assert.equal(gone.moved_out, 'moved out 11/03/2026');
+  assert.equal(gone.portfolio, 'CT');
+  const st = d.subsidy.find((s) => s.tenant === 'Stanton, Tobias')!;
+  assert.deepEqual([st.s_month, st.s_1, st.s_total, st.agency], [817, 1050, 1867, 'Hartford Housing Authority']);
+  assert.equal(d.owes[0].balance >= d.owes[d.owes.length - 1].balance, true);
+});
+
+// A fake Rent Manager: 2,500 records, a thousand a page, the total on the first answer.
+// `sorted: false` is what happened on 11/9 with SBM's charges: the answer was not in ID order.
+const fakeRm = (ids: number[], { sorted = true, total = ids.length } = {}) => {
+  const seen: Record<string, string | number>[] = [];
+  const order = sorted ? ids : [...ids].sort((a, b) => (a * 7919) % 2503 - (b * 7919) % 2503);
+  return { seen, rm: { async request(_m: string, _p: string, o: any) {
+    seen.push(o.query);
+    const after = Number(/ChargeID,gt,(\d+)/.exec(o.query.filters ?? '')?.[1] ?? 0);
+    const pool = order.filter((id) => id > after);
+    const start = (Number(o.query.pagenumber) - 1) * o.query.pagesize;
+    const page = pool.slice(start, start + o.query.pagesize).map((id) => ({ ChargeID: id }));
+    return { status: 200, data: page, total: seen.length === 1 || !o.query.filters?.includes(',gt,') ? total : null };
+  } } };
+};
+
+await (async () => {
+  const ids = Array.from({ length: 2500 }, (_, i) => i + 1);
+  const a = fakeRm(ids);
+  assert.equal((await keyed(a.rm as any, 'Charges', 17, 'ChargeID', { fields: 'Amount' })).length, 2500);
+  assert.equal(a.seen.length, 3);
+  assert.equal(a.seen.every((q) => q.orderby === 'ChargeID' && !('orderingOptions' in q)), true);
+  assert.equal(a.seen[0].fields, 'ChargeID,Amount');
+
+  // Not in ID order: paging by ID would have read 1,014 of 1,455; it starts again by page number.
+  const b = fakeRm(ids, { sorted: false });
+  const got = await keyed(b.rm as any, 'Charges', 17, 'ChargeID');
+  assert.equal(new Set(got.map((x: any) => x.ChargeID)).size, 2500);
+  assert.equal(b.seen.slice(1).every((q) => !('orderby' in q)), true);
+
+  // Short of Rent Manager's own total: stop, keep nothing.
+  await assert.rejects(keyed(fakeRm(ids, { total: 2600 }).rm as any, 'Charges', 17, 'ChargeID'), /read 2500 of 2600/);
+  n++; console.log('ok paging: by ID when sorted, by page number when not, and stops when short');
+})();
+
+await (async () => {
+  const err = (status: number) => Object.assign(new Error(`Rent Manager returned HTTP ${status}`), { status });
+  // 11/9: "HTTP 502 for GET ReportWriterReports" — the same read worked a minute later.
+  let calls = 0;
+  const flaky = { async request() { calls++; if (calls <= 2) throw err(502); return { status: 200, data: [{ ok: 1 }], total: 1 }; } };
+  assert.deepEqual((await getWithRetry(flaky as any, 'ReportWriterReports', 12, {}, [0, 0, 0])).data, [{ ok: 1 }]);
+  assert.equal(calls, 3);
+  // A real refusal is not retried.
+  let c404 = 0;
+  const refuses = { async request() { c404++; throw err(404); } };
+  await assert.rejects(getWithRetry(refuses as any, 'ChargeTypes', 17, {}, [0, 0, 0]), /404/);
+  assert.equal(c404, 1);
+  // A gateway that never comes back fails the run after three more tries.
+  let cDown = 0;
+  const down = { async request() { cDown++; throw err(502); } };
+  await assert.rejects(getWithRetry(down as any, 'Charges', 3, {}, [0, 0, 0]), /502/);
+  assert.equal(cDown, 4);
+  n++; console.log('ok a 502 from Rent Manager is tried again; a 404 is not');
+})();
+
+console.log(`\n${n} passed`);

@@ -1,0 +1,527 @@
+{
+ "schemaVersion": 2,
+ "generatedAt": "2026-11-15T06:10:50.143539+00:00",
+ "title": "Design System: Nova Management Portal",
+ "extensions": {
+  "colorMeta": {
+   "brand-gold": {
+    "role": "primary",
+    "displayName": "Ledger Gold",
+    "canonical": "#c9a227",
+    "tonalRamp": [
+     "#5a4912",
+     "#836919",
+     "#ab8a21",
+     "#c9a227",
+     "#d9be68",
+     "#e7d59e",
+     "#f3ebcf",
+     "#fbf8ee"
+    ]
+   },
+   "gold-deep": {
+    "role": "primary",
+    "displayName": "Stamp Gold",
+    "canonical": "#8a6a22",
+    "tonalRamp": [
+     "#3e300f",
+     "#5a4516",
+     "#755a1d",
+     "#8a6a22",
+     "#ad9764",
+     "#cabc9c",
+     "#e5dece",
+     "#f6f3ed"
+    ]
+   },
+   "gold-soft": {
+    "role": "primary",
+    "displayName": "Soft Gold",
+    "canonical": "#e2c489",
+    "tonalRamp": [
+     "#66583e",
+     "#937f59",
+     "#c0a774",
+     "#e2c489",
+     "#ebd6ac",
+     "#f2e4ca",
+     "#f9f2e5",
+     "#fdfaf6"
+    ]
+   },
+   "gold-press": {
+    "role": "primary",
+    "displayName": "Pressed Gold",
+    "canonical": "#6f5518",
+    "tonalRamp": [
+     "#32260b",
+     "#483710",
+     "#5e4814",
+     "#6f5518",
+     "#9a885d",
+     "#beb297",
+     "#dfdacc",
+     "#f3f1ed"
+    ]
+   },
+   "ink": {
+    "role": "neutral",
+    "displayName": "Ledger Ink",
+    "canonical": "#240c04",
+    "tonalRamp": [
+     "#100502",
+     "#170803",
+     "#1f0a03",
+     "#240c04",
+     "#66554f",
+     "#9c928e",
+     "#cfcac8",
+     "#edeceb"
+    ]
+   },
+   "ink-2": {
+    "role": "neutral",
+    "displayName": "Soft Ink",
+    "canonical": "#4a352b",
+    "tonalRamp": [
+     "#211813",
+     "#30221c",
+     "#3f2d25",
+     "#4a352b",
+     "#80726b",
+     "#aea4a0",
+     "#d7d3d0",
+     "#f1efee"
+    ]
+   },
+   "slate": {
+    "role": "neutral",
+    "displayName": "Warm Slate",
+    "canonical": "#776960",
+    "tonalRamp": [
+     "#362f2b",
+     "#4d443e",
+     "#655952",
+     "#776960",
+     "#a09690",
+     "#c2bcb7",
+     "#e1dedc",
+     "#f4f3f2"
+    ]
+   },
+   "page": {
+    "role": "neutral",
+    "displayName": "Paper",
+    "canonical": "#f7f5f1",
+    "tonalRamp": [
+     "#6f6e6c",
+     "#a19f9d",
+     "#d2d0cd",
+     "#f7f5f1",
+     "#f9f8f5",
+     "#fbfaf9",
+     "#fdfdfc",
+     "#fefefe"
+    ]
+   },
+   "panel": {
+    "role": "neutral",
+    "displayName": "Card White",
+    "canonical": "#ffffff",
+    "tonalRamp": [
+     "#737373",
+     "#a6a6a6",
+     "#d9d9d9",
+     "#ffffff",
+     "#ffffff",
+     "#ffffff",
+     "#ffffff",
+     "#ffffff"
+    ]
+   },
+   "rule": {
+    "role": "neutral",
+    "displayName": "Rule",
+    "canonical": "#e8e3da",
+    "tonalRamp": [
+     "#686662",
+     "#97948e",
+     "#c5c1b9",
+     "#e8e3da",
+     "#efebe5",
+     "#f5f2ee",
+     "#faf9f7",
+     "#fdfdfc"
+    ]
+   },
+   "rule-soft": {
+    "role": "neutral",
+    "displayName": "Soft Rule",
+    "canonical": "#f1ede6",
+    "tonalRamp": [
+     "#6c6b67",
+     "#9d9a96",
+     "#cdc9c4",
+     "#f1ede6",
+     "#f5f2ee",
+     "#f9f7f4",
+     "#fcfbfa",
+     "#fefefd"
+    ]
+   },
+   "ok": {
+    "role": "status",
+    "displayName": "Settled Green",
+    "canonical": "#1a6308",
+    "tonalRamp": [
+     "#0c2d04",
+     "#114005",
+     "#165407",
+     "#1a6308",
+     "#5f9252",
+     "#98b990",
+     "#cdddc9",
+     "#edf3eb"
+    ]
+   },
+   "warn": {
+    "role": "status",
+    "displayName": "Amber Notice",
+    "canonical": "#8a5a00",
+    "tonalRamp": [
+     "#3e2800",
+     "#5a3a00",
+     "#754c00",
+     "#8a5a00",
+     "#ad8c4c",
+     "#cab58c",
+     "#e5dbc7",
+     "#f6f2eb"
+    ]
+   },
+   "stop": {
+    "role": "status",
+    "displayName": "Brick Stop",
+    "canonical": "#a1330c",
+    "tonalRamp": [
+     "#481705",
+     "#692108",
+     "#892b0a",
+     "#a1330c",
+     "#bd7055",
+     "#d5a392",
+     "#ead2ca",
+     "#f7efec"
+    ]
+   },
+   "info": {
+    "role": "status",
+    "displayName": "Ledger Blue",
+    "canonical": "#2c51aa",
+    "tonalRamp": [
+     "#14244c",
+     "#1d356e",
+     "#254590",
+     "#2c51aa",
+     "#6b85c4",
+     "#a0b1d9",
+     "#d1d9ec",
+     "#eef1f8"
+    ]
+   },
+   "plum": {
+    "role": "category",
+    "displayName": "Plum",
+    "canonical": "#6b3a8f",
+    "tonalRamp": [
+     "#301a40",
+     "#46265d",
+     "#5b317a",
+     "#6b3a8f",
+     "#9775b1",
+     "#bca6cd",
+     "#ded4e6",
+     "#f3eff6"
+    ]
+   },
+   "teal": {
+    "role": "category",
+    "displayName": "Harbor Teal",
+    "canonical": "#0f6b6b",
+    "tonalRamp": [
+     "#073030",
+     "#0a4646",
+     "#0d5b5b",
+     "#0f6b6b",
+     "#579797",
+     "#93bcbc",
+     "#cadede",
+     "#ecf3f3"
+    ]
+   },
+   "rose": {
+    "role": "category",
+    "displayName": "Rose",
+    "canonical": "#a32663",
+    "tonalRamp": [
+     "#49112d",
+     "#6a1940",
+     "#8b2054",
+     "#a32663",
+     "#bf6792",
+     "#d69db9",
+     "#ebcfdd",
+     "#f8eef3"
+    ]
+   },
+   "slate-chip": {
+    "role": "category",
+    "displayName": "Slate Chip",
+    "canonical": "#4a5568",
+    "tonalRamp": [
+     "#21262f",
+     "#303744",
+     "#3f4858",
+     "#4a5568",
+     "#808895",
+     "#aeb2bb",
+     "#d7dade",
+     "#f1f1f3"
+    ]
+   },
+   "field-line": {
+    "role": "neutral",
+    "displayName": "Field Line",
+    "canonical": "#9a8f82",
+    "tonalRamp": [
+     "#45403a",
+     "#645d54",
+     "#837a6e",
+     "#9a8f82",
+     "#b8b1a8",
+     "#d2cdc7",
+     "#e9e6e4",
+     "#f7f6f5"
+    ]
+   },
+   "umber": {
+    "role": "category",
+    "displayName": "Umber",
+    "canonical": "#6b4a2e",
+    "tonalRamp": [
+     "#302115",
+     "#46301e",
+     "#5b3f27",
+     "#6b4a2e",
+     "#97806d",
+     "#bcaea1",
+     "#ded7d1",
+     "#f3f1ee"
+    ]
+   }
+  },
+  "typographyMeta": {
+   "display": {
+    "displayName": "Display",
+    "purpose": "Page titles and record names."
+   },
+   "headline": {
+    "displayName": "Headline",
+    "purpose": "Panel and section titles."
+   },
+   "title": {
+    "displayName": "Title",
+    "purpose": "Sub-sections and dialogs."
+   },
+   "body": {
+    "displayName": "Body",
+    "purpose": "Prose and table cells."
+   },
+   "label": {
+    "displayName": "Label",
+    "purpose": "Uppercase table headers, figure labels, crumbs."
+   },
+   "figure": {
+    "displayName": "Figure",
+    "purpose": "Money, counts and dates that line up."
+   }
+  },
+  "shadows": [
+   {
+    "name": "lift",
+    "value": "0 1px 2px rgba(36,20,4,.04), 0 6px 16px -10px rgba(36,20,4,.14)",
+    "purpose": "Cards, stats, figure rail, active rail item."
+   },
+   {
+    "name": "popover",
+    "value": "0 16px 40px -16px rgba(36,12,4,.4)",
+    "purpose": "Menus."
+   },
+   {
+    "name": "modal",
+    "value": "0 24px 60px -20px rgba(36,12,4,.5)",
+    "purpose": "Dialogs."
+   },
+   {
+    "name": "toast",
+    "value": "0 12px 34px -14px rgba(0,0,0,.6)",
+    "purpose": "Toasts."
+   }
+  ],
+  "motion": [
+   {
+    "name": "state",
+    "value": ".12s–.14s ease",
+    "purpose": "Hover and selection changes."
+   },
+   {
+    "name": "enter",
+    "value": ".18s ease-out",
+    "purpose": "Toasts and popovers appearing."
+   }
+  ],
+  "breakpoints": [
+   {
+    "name": "stack-side",
+    "value": "1080px"
+   },
+   {
+    "name": "drawer",
+    "value": "760px"
+   }
+  ]
+ },
+ "components": [
+  {
+   "name": "Primary Button",
+   "kind": "button",
+   "refersTo": "button-primary",
+   "description": "Default solid action: save, confirm.",
+   "html": "<button class=\"ds-btn\">Save changes</button>",
+   "css": ".ds-btn{font:550 13px/1.35 'Source Sans 3',system-ui,sans-serif;padding:8px 15px;border-radius:8px;border:1px solid var(--ink,#240c04);background:var(--ink,#240c04);color:#fff;cursor:pointer;transition:filter .13s ease}.ds-btn:hover{filter:brightness(1.22)}.ds-btn:focus-visible{outline:2px solid var(--focus,#8a6a22);outline-offset:2px}"
+  },
+  {
+   "name": "Gold Button",
+   "kind": "button",
+   "refersTo": "button-gold",
+   "description": "The one main action on a screen.",
+   "html": "<button class=\"ds-btn-gold\">+ New policy</button>",
+   "css": ".ds-btn-gold{font:550 13px/1.35 'Source Sans 3',system-ui,sans-serif;padding:8px 15px;border-radius:8px;border:1px solid var(--gold-deep,#8a6a22);background:var(--gold-deep,#8a6a22);color:#fff;cursor:pointer;transition:background .13s ease}.ds-btn-gold:hover{background:#6f5518;border-color:#6f5518}.ds-btn-gold:focus-visible{outline:2px solid var(--focus,#8a6a22);outline-offset:2px}"
+  },
+  {
+   "name": "Ghost Button",
+   "kind": "button",
+   "refersTo": "button-ghost",
+   "description": "Secondary actions and side-column action lists.",
+   "html": "<button class=\"ds-btn-ghost\">Record an endorsement…</button>",
+   "css": ".ds-btn-ghost{font:550 13px/1.35 'Source Sans 3',system-ui,sans-serif;padding:8px 15px;border-radius:8px;border:1px solid var(--rule,#e8e3da);background:#fff;color:var(--ink-2,#4a352b);box-shadow:0 1px 1px rgba(36,20,4,.03);cursor:pointer}.ds-btn-ghost:hover{background:#faf8f4;border-color:#ddd6c8}.ds-btn-ghost:focus-visible{outline:2px solid var(--focus,#8a6a22);outline-offset:2px}"
+  },
+  {
+   "name": "Text Field",
+   "kind": "input",
+   "refersTo": "input",
+   "description": "Labelled field with gold focus.",
+   "html": "<label class=\"ds-label\">Search<input class=\"ds-input\" placeholder=\"Policy number, carrier, broker…\"></label>",
+   "css": ".ds-label{display:block;font:600 11.5px 'Source Sans 3',sans-serif;color:var(--slate,#7d6f66)}.ds-input{display:block;width:100%;margin-top:5px;padding:8px 11px;border:1px solid var(--rule,#e8e3da);border-radius:8px;background:#fff;font:13.5px 'Source Sans 3',sans-serif;color:var(--ink,#240c04)}.ds-input:focus{outline:2px solid var(--focus,#8a6a22);outline-offset:-1px;border-color:var(--gold,#c9a227)}"
+  },
+  {
+   "name": "Status Chips",
+   "kind": "chip",
+   "refersTo": "chip-ok",
+   "description": "State spoken as a hue on its own tint.",
+   "html": "<span class=\"ds-chip ok\">in force</span> <span class=\"ds-chip warn\">draft</span> <span class=\"ds-chip stop\">missing</span>",
+   "css": ".ds-chip{display:inline-block;font:600 11px 'Source Sans 3',sans-serif;padding:3px 10px;border-radius:999px}.ds-chip.ok{background:#e6f2e2;color:#1a6308}.ds-chip.warn{background:#fbeed6;color:#8a5a00}.ds-chip.stop{background:#fbe6de;color:#a1330c}"
+  },
+  {
+   "name": "Filter Pills",
+   "kind": "chip",
+   "refersTo": "pill-filter-on",
+   "description": "Single-choice list filter.",
+   "html": "<div class=\"ds-pills\"><button class=\"on\">Current</button><button>Drafts</button><button>Ended</button></div>",
+   "css": ".ds-pills{display:flex;gap:7px}.ds-pills button{background:#fff;border:1px solid var(--rule,#e8e3da);color:var(--ink-2,#4a352b);border-radius:999px;padding:5px 13px;font:500 12.5px 'Source Sans 3',sans-serif;cursor:pointer}.ds-pills button:hover{background:#f7f5f0}.ds-pills button.on{background:var(--ink,#240c04);border-color:var(--ink,#240c04);color:#fff}.ds-pills button:focus-visible{outline:2px solid var(--focus,#8a6a22);outline-offset:2px}"
+  },
+  {
+   "name": "Panel",
+   "kind": "card",
+   "refersTo": "panel",
+   "description": "White card on paper with the lift.",
+   "html": "<section class=\"ds-panel\"><header>Policy details</header><div>Body</div></section>",
+   "css": ".ds-panel{background:#fff;border:1px solid var(--rule,#e8e3da);border-radius:12px;box-shadow:0 1px 2px rgba(36,20,4,.04),0 6px 16px -10px rgba(36,20,4,.14);overflow:hidden;font:14px/1.55 'Source Sans 3',sans-serif;color:var(--ink,#240c04)}.ds-panel header{padding:15px 20px;border-bottom:1px solid var(--rule-soft,#f1ede6);font-weight:600;font-size:17px}.ds-panel>div{padding:20px}"
+  },
+  {
+   "name": "Record Band + Figure Rail",
+   "kind": "custom",
+   "refersTo": "record-band",
+   "description": "The cover of a single record.",
+   "html": "<div class=\"ds-band\"><div class=\"c\">← All policies / UMB</div><div class=\"r\"><b>UMB-100417</b><span>$9,180.04</span></div></div><dl class=\"ds-fig\"><div><dt>Monthly accrual</dt><dd>$765.00</dd></div><div><dt>Scheduled cash</dt><dd>$9,180.00</dd></div></dl>",
+   "css": ".ds-band{background:#240c04;color:#ece7dd;border-radius:12px 12px 0 0;padding:26px 30px}.ds-band .c{font:600 11px 'Source Sans 3',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#c9a227}.ds-band .r{display:flex;justify-content:space-between;align-items:center;margin-top:10px}.ds-band b{font:600 33px 'Source Serif 4',Georgia,serif;color:#fff}.ds-band span{font:30px 'IBM Plex Mono',monospace;color:#c9a227}.ds-fig{display:flex;margin:0;background:#fff;border:1px solid #e8e3da;border-top:0;border-radius:0 0 12px 12px}.ds-fig>div{flex:1;padding:17px 22px;border-right:1px solid #f1ede6}.ds-fig dt{font:600 10px 'Source Sans 3',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#7d6f66}.ds-fig dd{margin:5px 0 0;font:19px 'IBM Plex Mono',monospace}"
+  },
+  {
+   "name": "Danger Button",
+   "kind": "button",
+   "refersTo": "button-danger",
+   "description": "Commits that write off, cancel or delete. Never gold.",
+   "html": "<button class=\"ds-btn-danger\">Cancel and write off $3,376.99</button>",
+   "css": ".ds-btn-danger{font:550 13px/1.35 'Source Sans 3',system-ui,sans-serif;padding:8px 15px;border-radius:8px;border:1px solid var(--stop,#a1330c);background:var(--stop,#a1330c);color:#fff;cursor:pointer}.ds-btn-danger:hover{filter:brightness(1.15)}.ds-btn-danger:focus-visible{outline:2px solid var(--focus,#8a6a22);outline-offset:2px}"
+  }
+ ],
+ "narrative": {
+  "northStar": "The Ledger Room",
+  "overview": "A well-kept accounting office: warm paper under the work, white cards laid on it, exact figures set in a typewriter-steady mono, and gold used the way a clerk uses an approval stamp, sparingly and only where it means something. Nothing on a screen is decoration. Every element either reports a figure, says what state something is in, or offers the next action.\n\nDensity is high and intentional. People sit in this tool for hours at a desktop, reading long tables of policies, payroll lines and cases. The system favors scannable rows, aligned numbers and quiet chrome over whitespace for its own sake. The brand lives in the warm neutrals, the ink and the gold, never in heavy slabs of color. The rail is light on purpose: a dark band down every screen read as severe for an all-day tool.\n\nThe one dark surface is the record band at the top of a single record (a policy, a run). It works as the folder cover, and it is the only place gold appears on dark.",
+  "keyCharacteristics": [
+   "Warm paper page (`page`), white cards (`panel`), hairline warm rules.",
+   "Ink (near-black brown) for text and the default solid button; gold-deep for the one primary action per screen.",
+   "Money and counts in IBM Plex Mono with tabular figures, right-aligned.",
+   "Serif (Source Serif 4) only for page and record titles; everything else is Source Sans 3.",
+   "Status is spoken through tinted chips, each a hue with its own 100-tint background."
+  ],
+  "rules": [
+   {
+    "name": "The Approval Stamp Rule",
+    "body": "Gold marks only the primary action, the current selection and key totals. One gold button per screen. Never use gold for decorative borders, stripes or headings.",
+    "section": "colors"
+   },
+   {
+    "name": "The Paired Tint Rule",
+    "body": "A status hue never appears as a bare fill. It is the text color on its own -100 tint, so every chip passes contrast on its background.",
+    "section": "colors"
+   },
+   {
+    "name": "The Status Means Something Rule",
+    "body": "Green, amber and brick are reserved for state (ok, attention, problem). Category coding uses plum, teal, rose, blue and slate, never the state hues.",
+    "section": "colors"
+   },
+   {
+    "name": "The Counted In Mono Rule",
+    "body": "Any number a person might add, compare or tie out is set in IBM Plex Mono with tabular figures and right-aligned in tables. Prose numbers stay in the sans.",
+    "section": "typography"
+   },
+   {
+    "name": "The One Serif Rule",
+    "body": "The serif appears once per view, on the title. Never use it for buttons, labels or table text.",
+    "section": "typography"
+   },
+   {
+    "name": "The Paper Stack Rule",
+    "body": "Depth says \"this sits on top of something\". Cards get the lift; nothing inside a card gets its own shadow.",
+    "section": "elevation"
+   }
+  ],
+  "dos": [
+   "**Do** set every comparable number in IBM Plex Mono with tabular figures, right-aligned.",
+   "**Do** pair every status color with its own `-100` tint.",
+   "**Do** keep one gold-deep button per screen and make it the main action.",
+   "**Do** show the count first in a page title (`17 policies`).",
+   "**Do** put what needs action (drafts, missing fields, open notices) where it is seen before the rest of the page.",
+   "**Do** keep text at 11px or larger; uppercase labels use 11px with tracking of .1em or less.",
+   "**Do** keep the rail's shortcut button white; the page owns the gold."
+  ],
+  "donts": [
+   "**Don't** add thick colored side borders to cards, rows or toasts as an accent; use a chip, an icon or a tinted background to signal state.",
+   "**Don't** use gold for decoration (rules, stripes, large fills) or for text on white (use gold-deep).",
+   "**Don't** use green, amber or brick for categories; they mean state.",
+   "**Don't** box key figures into separate cards when they belong in one figure rail.",
+   "**Don't** let a wide table scroll the page; it scrolls inside its own panel."
+  ]
+ }
+}

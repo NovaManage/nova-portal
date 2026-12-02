@@ -1,0 +1,116 @@
+{
+  "date": "2026-11-17",
+  "legacyCssLines": 0,
+  "legacyClassesDefined": 0,
+  "legacyClassesStillUsed": 0,
+  "filesUsingLegacyClasses": 0,
+  "inlineStyles": 19,
+  "hardcodedColors": {
+    "tsx": 1,
+    "css": 0,
+    "total": 1
+  },
+  "pxFontSizes": {
+    "tsx": 0,
+    "css": 0,
+    "total": 0
+  },
+  "filesNotUsingUi": 21,
+  "browserDialogs": 0,
+  "rawElementsOutsideUi": {
+    "button": 11,
+    "table": 13,
+    "select": 174,
+    "dialog": 2
+  },
+  "distinctPatterns": {
+    "button": 8,
+    "table": 3,
+    "dialog": 4,
+    "badge": 1,
+    "empty": 1
+  },
+  "patternNames": {
+    "button": [
+      "Button",
+      "`n-link${depth ?",
+      "n-avatar",
+      "n-close",
+      "n-find",
+      "n-findbox-esc",
+      "n-password-toggle",
+      "n-sort"
+    ],
+    "table": [
+      "DataTable",
+      "ServerTable",
+      "n-table"
+    ],
+    "dialog": [
+      "Confirm",
+      "Dialog",
+      "Drawer",
+      "hand-made role=dialog"
+    ],
+    "badge": [
+      "Badge"
+    ],
+    "empty": [
+      "Empty"
+    ]
+  },
+  "detail": {
+    "inline": [
+      "app/compliance/technicians/TechniciansView.tsx:147",
+      "app/design/DesignGallery.tsx:99",
+      "app/design/DesignGallery.tsx:375",
+      "app/design/DesignGallery.tsx:524",
+      "app/history/BuildingTable.tsx:61",
+      "app/payroll/page.tsx:176",
+      "app/payroll/runs/[id]/RunGuide.tsx:894",
+      "app/payroll/runs/[id]/rent-manager/RmPostView.tsx:264",
+      "components/ui/BarList.tsx:30",
+      "components/ui/Charts.tsx:21",
+      "components/ui/Charts.tsx:26",
+      "components/ui/Charts.tsx:48",
+      "components/ui/Charts.tsx:66",
+      "components/ui/Journey.tsx:46",
+      "components/ui/Journey.tsx:47",
+      "components/ui/Journey.tsx:48",
+      "components/ui/Journey.tsx:68",
+      "components/ui/core.tsx:135",
+      "components/ui/core.tsx:174"
+    ],
+    "colors": [
+      "app/layout.tsx:30"
+    ],
+    "cssColors": [],
+    "pxFonts": [],
+    "cssPx": [],
+    "noUi": [
+      "app/auth/complete/page.tsx",
+      "app/collections/cases/[id]/caseScreen.tsx",
+      "app/collections/layout.tsx",
+      "app/compliance/setup/page.tsx",
+      "app/layout.tsx",
+      "app/payroll/runs/[id]/page.tsx",
+      "app/payroll/runs/page.tsx",
+      "app/renewals/[id]/page.tsx",
+      "app/reset/page.tsx",
+      "components/FindAnything.tsx",
+      "components/Hidden.tsx",
+      "components/LabelLinker.tsx",
+      "components/NotFoundMark.tsx",
+      "components/PasswordField.tsx",
+      "components/Rail.tsx",
+      "components/Session.tsx",
+      "components/Shell.tsx",
+      "components/Skeleton.tsx",
+      "components/Toast.tsx",
+      "components/TopBar.tsx",
+      "components/payroll/ReviewerScreen.tsx"
+    ],
+    "legacyUse": {},
+    "browserDialogs": []
+  }
+}
