@@ -1335,7 +1335,9 @@ button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-sh
 .n-menu-wrap.block { display: flex; width: 100%; }
 .n-menu-wrap.block > .n-btn { justify-content: center; }
 .n-menu-wrap > .n-menu { top: calc(100% + 4px); right: 0; }
-.n-menu.fixed { position: fixed; z-index: var(--z-drawer); } /* <Menu>: placed against the window so a scrolling table cannot cut it off */
+/* <Menu>: placed against the window so a scrolling table cannot cut it off, and kept inside it (Menu.tsx placeMenu):
+   from its left edge (not the wrap's right: 0), never wider than the window, and a menu taller than the window scrolls in itself. */
+.n-menu.fixed { position: fixed; z-index: var(--z-drawer); right: auto; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: contain; }
 
 /* <DatePicker>: a calendar where only some days can be picked (DESIGN.md, Date picker). Placed against
    the window as <Menu> is. Days that can't be picked stay in place, faint, so the month still reads. */

@@ -433,7 +433,7 @@ export default function DesignGallery() {
             { label: 'Remove access…', danger: true, onSelect: () => {} },
           ]} />
         </div>
-        <p className="n-sub n-m0">A record's actions: one <strong>Actions</strong> button with its arrow, the items under their group's name, each named for what it does.</p>
+        <p className="n-sub n-m0">A record's actions: one <strong>Actions</strong> button with its arrow, the items under their group's name, each named for what it does. The menu always opens wholly on screen: under the button, right edges together; from the button's left edge where that would run off the left (a phone, the button wrapped to the left of the head); above it with no room below; over it when neither side has room.</p>
         <div className="n-btn-group">
           <Menu text="Actions" label="Actions for an invented policy" items={[
             { heading: 'Change the cover' },
