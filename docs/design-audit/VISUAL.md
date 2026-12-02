@@ -453,3 +453,20 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text: a see
 |---|---|---|
 | NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | Actions › Change course has "The attorney already filed the summons" on an intake not yet with the attorney: a dialog with the summons date and a reason; the case goes on to Legal at the return date |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | The stipulation drawer, on a final stay with no payments, says so in one line ("the tenant moves out by the end date") and can be saved with its end date; the summary then shows "Final stay · No payments · Moves out by …" |
+
+## Every module: a menu always opens on screen (Dec 2, 2026)
+
+Found in a visual review: on a phone a Collections case's **Actions** button wraps to the left under the balance, and its menu, which always kept its right edge on the button's, ran off the left of the screen ("Read Rent Manager now", "Undo the last step" cut off; rubric line 7 fair). Fixed in the system, `<Menu>` (`components/ui/Menu.tsx`, `place.ts`): under the button, right edges together; from the button's left edge where that would run off the left; above with no room below; over the button when neither side has room, so every item shows; only a menu taller than the window scrolls in itself. `check:layout` now opens the first few menus on every page on the phones and fails one partly off the screen (rule 15, proved on planted pages).
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 100% and 160% text, the first menu on each page opened; nothing chosen or saved. On a desk every menu opens where it did before.
+
+| Page | Score | What changed |
+|---|---|---|
+| An NTQ case `/collections/cases/[id]` | good (g g g g g g g g) | Phone: Actions opens from the button's left edge, every item on screen; at 160% text it slides over the button so Close the case still shows. Was fair on line 7. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | Actions opens under its button at the right, as before; on screen at every size. |
+| A claim `/claims/[id]` | good (g g g g g g g g) | As before; on screen at every size. |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The column's Actions: at 160% text on a phone its eleven items fill the window, all showing. |
+| People `/users` | good (g g g g g g g g) | A person's "⋯": on screen at every size. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | A row's "⋯": on screen at every size. |
+| Collections performance `/collections/performance` | good (g g g g g g g g) | A row's "⋯": on screen at every size. |
+| Design system `/design` | good (g g g g g g g g) | The Menu example says where a menu opens; the examples open on screen at every size. |

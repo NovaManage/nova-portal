@@ -41,7 +41,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 | Auth / scheduler | `npm run test:password`, `npm run test:register`, `npm run test:scheduler` |
 | Find anything (header search) | `npm run test:search` |
 | Permissions | `npm run check:permissions`, `npm run test:check-permissions` (each rule on a planted violation), `npm run access:snapshot`, `npm run test:permissions`, `npm run test:access`, `npm run test:security-check` (and `scripts/sql/test-permissions-access.sql`, `test-security-review.sql`, `test-security-check.sql` on the test database; CI runs them with `TEST_DATABASE_URL`) |
-| Design system / layout | `npm run check:design`, `npm run check:layout`, `npm run test:layout-rules` (the layout rules on planted pages), `npm run test:layout-scope` (which pages CI checks for a PR), `npm run check:gates` / `npm run test:gates` (test data and a visual review for every page) (`-- --signed-in` with `PORTAL_TEST_EMAIL` / `PORTAL_TEST_PASSWORD` in `.env.local`) |
+| Design system / layout | `npm run check:design`, `npm run check:layout`, `npm run test:layout-rules` (the layout rules on planted pages), `npm run test:menu-place` (where a menu opens), `npm run test:layout-scope` (which pages CI checks for a PR), `npm run check:gates` / `npm run test:gates` (test data and a visual review for every page) (`-- --signed-in` with `PORTAL_TEST_EMAIL` / `PORTAL_TEST_PASSWORD` in `.env.local`) |
 
 When you change a rule, add or update a case in its test script. Never skip or weaken a test to get green.
 

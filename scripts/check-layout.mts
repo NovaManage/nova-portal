@@ -23,7 +23,9 @@
  *   - no monospace outside a table's cells (headline figures use the body font, tabular digits);
  *   - a figure rail or a row of key figures never leaves one figure alone in half a row;
  *   - every marker carries a shape that says what it means (never a plain dot);
- *   - the phone's tab bar never covers the end of the page.
+ *   - the phone's tab bar never covers the end of the page;
+ *   - a <Menu> (a record's Actions, a row's "⋯") opens wholly on screen (rule 15: the first few on
+ *     the page are opened and shut again with Escape; no item is chosen).
  * Larger text is the Android setting's effect on this portal: every type token (--text-*,
  * --fig-*, all in px) is scaled, so text grows while the window keeps its width.
  * It saves a screenshot of every page at every width for review.
@@ -46,7 +48,7 @@
  *   --select-file <scope.json>  signed in, only the pages scripts/layout-scope.mts picked for a pull
  *                  request (its "pages", written as in SIGNED_IN_PAGES), each printed with its reason
  *
- * Read-only: it only loads pages. On a live server it signs in as the test account.
+ * Read-only: it only loads pages, and opens menus without choosing anything in them. On a live server it signs in as the test account.
  */
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -638,6 +640,48 @@ export async function clickFocusProblem(page: any): Promise<string | null> {
 }
 
 /**
+ * 15. A <Menu> opens wholly inside the window (Dec 2 2026: on a phone a Collections case's Actions
+ * button wraps to the left of the head, and its menu ran off the left of the screen). The first few
+ * menus on the page are opened, their panel measured against the window, and shut with Escape; nothing
+ * in them is chosen. The page is put back at its top afterwards, for the checks that follow.
+ */
+export const MENUS_PER_PAGE = 4;
+export async function menuProblem(page: any): Promise<string | null> {
+  const buttons = await page.$$('.n-menu-wrap > button[aria-haspopup="menu"]');
+  const out: string[] = [];
+  let opened = 0;
+  for (const b of buttons) {
+    if (opened >= MENUS_PER_PAGE) break;
+    if (!(await b.isVisible())) continue;
+    // Scrolled to the middle of the window first and left to settle: the menu shuts when the page
+    // scrolls, so a scroll the click itself caused (a button under the phone's tab bar) would shut it
+    // before it could be measured.
+    await b.evaluate((el: Element) => el.scrollIntoView({ block: 'center' })).catch(() => {});
+    await page.waitForTimeout(100);
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(100);
+    const r = await page.evaluate(() => {
+      const m = document.querySelector('.n-menu.fixed') as HTMLElement | null;
+      if (!m) return null;
+      const box = m.getBoundingClientRect();
+      const btn = document.querySelector('.n-menu-wrap > button[aria-expanded="true"]');
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, vw: document.documentElement.clientWidth, vh: innerHeight,
+        name: (btn?.getAttribute('aria-label') ?? '').slice(0, 40) };
+    });
+    opened++;
+    if (r) {
+      const off = [r.left < -1 && `${Math.round(-r.left)}px past the left`, r.right > r.vw + 1 && `${Math.round(r.right - r.vw)}px past the right`,
+        r.top < -1 && `${Math.round(-r.top)}px above`, r.bottom > r.vh + 1 && `${Math.round(r.bottom - r.vh)}px below`].filter(Boolean);
+      if (off.length) out.push(`“${r.name}” (${off.join(', ')})`);
+    }
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.waitForTimeout(50);
+  }
+  if (opened) await page.evaluate(() => scrollTo(0, 0));
+  return out.length ? `a menu opens partly off the screen: ${out.join(', ')}` : null;
+}
+
+/**
  * Sign in once for the whole run (every other page and phone shares the saved session). The test project's
  * sign-in service slows down when many CI jobs sign in at once (Nov 19 2026: about 12 runners timed it out),
  * so a stalled attempt is retried after 20, 60 and 120 seconds, and each attempt says which step stalled.
@@ -804,6 +848,12 @@ async function main() {
         const f = await timed(clickFocusProblem(page), 15000).catch(() => null);
         if (f) problems.push(f);
       }
+      // On a phone, at every text size: each of the first few menus opens on screen (rule 15). After the
+      // screenshot, so it shows the page as it loaded.
+      if (device) {
+        const f = await timed(menuProblem(page), 30000).catch(() => null);
+        if (f) problems.push(f);
+      }
       results.push({ path: p.path, width, device, text, ok: problems.length === 0, problems, mainPct, shot, status });
       process.stdout.write(problems.length ? `✗ ${label}: ${problems.join('; ')}\n` : `✓ ${label}\n`);
       }
@@ -833,6 +883,7 @@ async function main() {
     pagesRepeatedPlaceholder: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('a column repeats'))).map((r) => r.path)).size,
     pagesOverTinted: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('more than a fifth'))).map((r) => r.path)).size,
     pagesWastedColumn: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('a column is far wider'))).map((r) => r.path)).size,
+    pagesMenuOffScreen: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('a menu opens partly off'))).map((r) => r.path)).size,
     pagesFocusOnClick: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('a focus ring shows'))).map((r) => r.path)).size,
     pagesHeaderShort: new Set(results.filter((r) => r.problems.some((x) => x.startsWith('the header'))).map((r) => r.path)).size,
     pagesPastContentWidth: new Set(results.filter((r) => r.problems.some((x) => /past the \d+px content width/.test(x))).map((r) => r.path)).size,

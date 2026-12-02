@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
-import { measure, clickFocusProblem } from './check-layout.mts';
+import { measure, clickFocusProblem, menuProblem } from './check-layout.mts';
 
 const css = readFileSync('app/styles/tokens.css', 'utf8') + readFileSync('app/styles/system.css', 'utf8');
 const browser = await chromium.launch();
@@ -163,6 +163,31 @@ await check('focus on click: a tab that keeps a ring after a mouse click fails',
 });
 await check('focus on click: the system tab shows no ring after a click', async () => {
   const p = await clickPage('');
+  assert.equal(p, null, p ?? '');
+});
+
+/** A phone page with one menu button, whose panel opens where `place` puts it (as <Menu> would). */
+async function menuPage(place: string) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 664 } });
+  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body><main class="n-main"><div class="n-page" data-template="detail">
+    <span class="n-menu-wrap"><button class="n-btn sm" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for an invented case">Actions</button></span>
+    </div></main><script>
+    const b = document.querySelector('button');
+    b.addEventListener('click', () => { b.setAttribute('aria-expanded', 'true');
+      const m = document.createElement('span'); m.className = 'n-menu fixed'; m.setAttribute('role', 'menu'); m.style.cssText = '${place}';
+      m.innerHTML = '<button role="menuitem">Read Rent Manager now</button><button role="menuitem">Undo the last step</button>'; b.parentElement.append(m); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.querySelector('.n-menu')?.remove(); b.setAttribute('aria-expanded', 'false'); } });
+    </script></body></html>`);
+  const out = await menuProblem(page);
+  await page.close();
+  return out;
+}
+await check('menu off screen: a menu kept right-aligned to a button at the left of a phone fails (a Collections case, Dec 2 2026)', async () => {
+  const p = await menuPage('top: 60px; left: -120px; width: 260px');
+  assert.ok(p && p.startsWith('a menu opens partly off the screen') && p.includes('past the left'), p ?? 'no problem found');
+});
+await check('menu off screen: a menu inside the window passes', async () => {
+  const p = await menuPage('top: 60px; left: 16px; width: 260px');
   assert.equal(p, null, p ?? '');
 });
 
