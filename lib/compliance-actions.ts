@@ -7,7 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { rmConfigured } from '@/lib/rm-client';
 import { appworkConfigured } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
-import { REASONS, REASON_LABEL, addDays, type Reason } from '@/lib/compliance-core';
+import { REASONS, REASON_LABEL, addDays, typedOverCap, type Reason, type Span } from '@/lib/compliance-core';
 import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { runCompliance } from '@/lib/compliance-run';
 import { dtf } from '@/lib/dates';
@@ -103,7 +103,7 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   if ('error' in me) return { ok: false, error: me.error };
   const day = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (!day(input.from) || !day(input.to)) return { ok: false, error: 'Bad dates.' };
-  const cols = 'order_id, assigned_to, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes';
+  const cols = 'order_id, assigned_to, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes, work_spans';
   const all = async (build: () => any) => {
     const out: any[] = [];
     for (let from = 0; from < 20_000; from += 1000) {
@@ -130,9 +130,20 @@ export async function periodOrders(input: { from: string; to: string }): Promise
       .gte('completed_at', `${input.from}T00:00:00Z`).lte('completed_at', doneTo).order('inspection_id')),
   ]);
   const ny = (iso: string | null) => (iso ? dtf('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso)) : '');
+  // Time typed by hand that someone accepted as real time is marked, as the feed marks it (owner, Dec 3 2026).
+  const typedIds = [...o, ...d].filter((r) => Array.isArray(r.work_spans) && r.work_spans.some((x: any) => Array.isArray(x) && x.length === 3)).map((r) => Number(r.order_id));
+  const accepted = new Set<string>();
+  for (let i = 0; i < typedIds.length; i += 500) {
+    const { data, error } = await me.sb.from('compliance_accepted_time').select('order_id, span_start').in('order_id', typedIds.slice(i, i + 500));
+    if (error && error.code !== '42P01') return { ok: false, error: error.message }; // 42P01: before the table is in place
+    for (const a of data ?? []) accepted.add(`${a.order_id}:${a.span_start}`);
+  }
+  const spansOf = (r: any): Span[] | null => (Array.isArray(r.work_spans)
+    ? r.work_spans.map((x: any) => (x.length === 3 && accepted.has(`${r.order_id}:${x[0]}`) ? [x[0], x[1], 2] : x)) : null);
   const map = (r: any): TechOrder => ({ kind: 'order', id: Number(r.order_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: [r.category, r.subcategory].filter(Boolean).join(' · '), description: String(r.description ?? '').slice(0, 160), status: r.status ?? '',
-    created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: r.work_minutes != null ? Number(r.work_minutes) : null });
+    created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: r.work_minutes != null ? Number(r.work_minutes) : null,
+    spans: spansOf(r) });
   const mapI = (r: any): TechOrder => ({ kind: 'inspection', id: Number(r.inspection_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: r.template ? `Inspection · ${r.template}` : 'Inspection', description: '', status: r.status ?? '',
     created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: null });
@@ -146,6 +157,36 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   for (const k of Object.keys(open)) open[k].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   for (const k of Object.keys(done)) done[k].sort((a, b) => String(b.completed_at).localeCompare(String(a.completed_at)));
   return { ok: true, open, done };
+}
+
+/**
+ * Accept time a technician typed in by hand as real time, or take that back (owner, Dec 3 2026: typed
+ * time stays as it is, under the 8-hour cap, but someone with Edit can accept an entry, and it then counts
+ * in full). Only an entry the work order has, typed and over the cap; the row is written with the person's
+ * own session, and a delete refused by row level security is caught by reading back.
+ */
+export async function acceptTypedTime(input: { order_id: number; span_start: number; on: boolean }): Promise<Result> {
+  const me = await who([['compliance.technicians.ranking', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const order = Number(input.order_id), start = Number(input.span_start);
+  if (!Number.isInteger(order) || !Number.isInteger(start)) return { ok: false, error: 'That entry is not known.' };
+  const { data: w, error: e1 } = await me.sb.from('compliance_work_orders').select('order_id, assigned_to, work_spans').eq('order_id', order).maybeSingle();
+  if (e1) return { ok: false, error: e1.message };
+  const span = (Array.isArray(w?.work_spans) ? w.work_spans : []).find((x: any) => Array.isArray(x) && x.length === 3 && Number(x[0]) === start) as Span | undefined;
+  if (!w || !span) return { ok: false, error: 'That typed-in time is no longer on the work order. Refresh the page.' };
+  if (!typedOverCap(span)) return { ok: false, error: 'Only time typed in over 8 hours needs accepting; the rest already counts.' };
+  const hours = `${(span[1] / 60).toFixed(1)} h`;
+  if (input.on) {
+    const { error } = await me.sb.from('compliance_accepted_time').upsert({ order_id: order, span_start: start, minutes: span[1] }, { onConflict: 'order_id,span_start', ignoreDuplicates: true });
+    if (error) return { ok: false, error: error.message };
+  } else {
+    const { error } = await me.sb.from('compliance_accepted_time').delete().eq('order_id', order).eq('span_start', start);
+    if (error) return { ok: false, error: error.message };
+  }
+  const { count } = await me.sb.from('compliance_accepted_time').select('order_id', { count: 'exact', head: true }).eq('order_id', order).eq('span_start', start);
+  if (input.on ? !count : count) return { ok: false, error: 'It could not be changed (you may not change the technicians’ hours).' };
+  revalidatePath('/compliance/technicians');
+  return { ok: true, message: input.on ? `${hours} typed in by ${w.assigned_to ?? 'the technician'} now counts as worked` : `${hours} typed in by hand no longer counts` };
 }
 
 export async function saveComplianceSettings(input: {

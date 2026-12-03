@@ -3,8 +3,8 @@
  * and their property limit decide what they see.
  */
 import {
-  counts, flagsFor, isGone, isReady, isSetAside, itemState, occupied, unitScope,
-  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type ScopeGroup, type ScopeProperty, type UnitCounts, type UnitScope,
+  addDays, counts, expectedMoveIn, flagsFor, isGone, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
+  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type ScopeGroup, type ScopeProperty, type UnitCounts, type UnitScope, type WeekPick,
 } from '@/lib/compliance-make-ready-core';
 
 type Db = any;
@@ -14,6 +14,14 @@ export type BoardItem = MrItem & { state: ItemState };
 export type BoardUnit = {
   plan: Plan; card: MrCard | null; items: BoardItem[]; counts: UnitCounts; flags: Flag[]; ready: boolean;
   movedInOn: string | null; nextDay: string | null;
+  /** The move-in AppWork expects for a unit still vacant (a date on its card is not a move-in until AppWork has it lived in). */
+  expectedMoveIn: string | null;
+  /** Being turned this week (owner, Dec 3 2026): picked for it, or carried over from last week not finished. */
+  thisWeek: boolean;
+  /** On this week because last week's work on it is not finished, not picked for it. */
+  fromLastWeek: boolean;
+  /** No longer needs turning: ready, lived in, or set aside. A week's unit that is finished is not carried on. */
+  finished: boolean;
   /** The open items' names, and the done ones', for reading a unit at a glance in the list. */
   openNames: string[]; doneNames: string[];
   /** The unit type as Rent Manager has it (from Compliance's move-outs). */
@@ -36,6 +44,10 @@ export type Board = {
   units: BoardUnit[]; crews: Crew[]; state: BoardState; writes: BoardWrite[];
   /** Cards on AppWork's board not on the portal's, for adding one by hand. */
   others: Array<Pick<MrCard, 'card_id' | 'unit_number' | 'property_name' | 'move_out_date'>>;
+  /** The weeks planned: which units were picked for which week (its Monday), and those taken off a week they were carried into. */
+  picks: WeekPick[];
+  /** This week's Monday, and whether anyone has planned it yet. */
+  week: { monday: string; planned: boolean };
   /** The choices for the filters: only properties, portfolios and groups some unit on the board is in. */
   filters: { properties: Array<{ id: string; name: string }>; portfolios: Array<{ id: string; name: string }>; groups: Array<{ id: string; name: string }> };
 };
@@ -61,7 +73,7 @@ const inChunks = async (ids: number[], make: (part: number[], from: number, to: 
 };
 
 export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<Board> {
-  const [plans, crews, stRow, boardCards, propRows, groupRows] = await Promise.all([
+  const [plans, crews, stRow, boardCards, propRows, groupRows, pickRows] = await Promise.all([
     all((f, t) => sb.from('compliance_make_readies').select('*').order('id').range(f, t)),
     all((f, t) => sb.from('compliance_mr_crews').select('id, name, active, sort').order('sort').order('name').range(f, t)),
     sb.from('compliance_mr_state').select('read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
@@ -69,6 +81,15 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     // The portal's own property list and its groups (portfolios and the rest), for the filters.
     all((f, t) => sb.from('properties').select('id, name, parent_property_id').order('id').range(f, t)),
     all((f, t) => sb.from('property_groups').select('id, name, kind, active, property_group_members(property_id)').order('id').range(f, t)),
+    // The weeks planned, from four weeks back (the board's week plan pages back and forward a week at a time).
+    // A unit carried from week to week stays on until finished, so the weeks are read from eight weeks back.
+    all((f, t) => sb.from('compliance_mr_week_units').select('week_of, make_ready_id, left_off').gte('week_of', mondayOf(addDays(today, -56)))
+      .order('week_of').order('make_ready_id').range(f, t))
+      // Before scripts/sql/2026-12-23-…-week-carry.sql is in place: the weeks without anything taken off.
+      .catch(() => all((f, t) => sb.from('compliance_mr_week_units').select('week_of, make_ready_id').gte('week_of', mondayOf(addDays(today, -56)))
+        .order('week_of').order('make_ready_id').range(f, t)))
+      // A board read before the weeks' table is in place (scripts/sql/2026-12-22-…-week-units.sql) shows no week planned.
+      .catch(() => [] as any[]),
   ]);
   const props = new Map<string, ScopeProperty>(propRows.map((p: any) => [p.id, { id: p.id, name: p.name, parent_property_id: p.parent_property_id ?? null }]));
   const groups: ScopeGroup[] = groupRows.filter((g: any) => g.active !== false).map((g: any) => ({ id: g.id, name: g.name, kind: g.kind ?? null,
@@ -106,11 +127,11 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const units: BoardUnit[] = plans.map((p: Plan) => {
     const card = p.card_id ? cardById.get(Number(p.card_id)) ?? null : null;
     const its: BoardItem[] = (p.card_id ? byCard.get(Number(p.card_id)) ?? [] : []).map((i) => ({ ...i, state: itemState(i.status, i.completed) }));
-    const movedInOn = (card?.inspection_id != null ? letOn.get(card.inspection_id) : undefined) ?? card?.move_in_date ?? null;
+    const movedInOn = movedInDay(card?.inspection_id != null ? letOn.get(card.inspection_id) : null, card);
     const open = its.filter((i) => i.state === 'open');
     const fromMoveOut = p.source === 'inspection';
     return {
-      plan: p, card, items: its, counts: counts(its), ready: isReady(card, its), movedInOn,
+      plan: p, card, items: its, counts: counts(its), ready: isReady(card, its), movedInOn, expectedMoveIn: movedInOn ? null : expectedMoveIn(card), thisWeek: false, fromLastWeek: false, finished: false,
       // A unit set aside raises nothing until it comes back.
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
@@ -121,6 +142,15 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       scope: unitScope(card?.property_id, props, groups),
     };
   });
+  // This week's units: those picked for it, and last week's not finished yet (carried over).
+  const picks: WeekPick[] = pickRows.map((r: any) => ({ week_of: String(r.week_of).slice(0, 10), make_ready_id: Number(r.make_ready_id), left_off: r.left_off === true }));
+  // Finished: ready in AppWork (and nobody moved in on open work), marked Done on its plan, lived in, or set aside.
+  for (const u of units) u.finished = u.gone || u.setAside || u.plan.plan_status === 'done' || (u.ready && !u.flags.some((f) => f.key === 'moved_in'));
+  const byId = new Map(units.map((u) => [u.plan.id, u]));
+  const finished = (id: number) => byId.get(id)?.finished ?? true;
+  const monday = mondayOf(today);
+  const week = weekUnits(picks, monday, finished);
+  for (const u of units) { u.thisWeek = week.ids.has(u.plan.id); u.fromLastWeek = week.carried.has(u.plan.id); }
   // Only what some unit is in, by name: a choice that would show nothing is left off.
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   const usedProps = new Map<string, string>(), usedGroups = new Set<string>();
@@ -129,7 +159,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const onPortal = new Set(cardIds);
   const st = stRow?.data ?? null;
   return {
-    units, crews,
+    units, crews, picks, week: { monday, planned: week.planned },
     state: { read_at: st?.read_at ?? null, read_ok: st?.read_ok ?? null, error: st?.error ?? null, cards: st?.cards ?? null, items: st?.items ?? null,
       categories: Array.isArray(st?.categories) ? st.categories : [], people: Array.isArray(st?.people) ? st.people : [], sheet_imported_at: st?.sheet_imported_at ?? null, sheet_result: st?.sheet_result ?? null },
     writes: (writes?.data ?? []) as BoardWrite[],

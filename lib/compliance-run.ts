@@ -15,7 +15,7 @@ import { appworkConfigured, awInspections, awInspectionTemplates, awOrder, awOrd
 import { todayNY } from '@/lib/dates';
 import {
   LOCATIONS, addDays, classifyEviction, clean, d10, excludedProperty, findInspection, fold, isMoveOutTemplate, isTransfer,
-  normalizeOrder, portfolioOf, timeOf, readReason, samePlace, toInspection, unitKey,
+  normalizeOrder, portfolioOf, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
   type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
 } from '@/lib/compliance-core';
 
@@ -27,6 +27,9 @@ const KEEP_FAILED_DAYS = 14;
 const ORDER_DAYS = 400;
 /** Orders read in full per run (for their timers and assignment times); the rest next run. */
 const DETAIL_CAP = 600;
+/** Open orders assigned to a technician, read in full again on every run for their timers (the hours
+    worked on jobs not finished yet); the oldest wait for the next run past this many. */
+const OPEN_DETAIL_CAP = 600;
 /** The move-outs re-read every day: all of them from the start date, so a unit let again is seen on every one; and the next two months. */
 const MOVE_OUT_AHEAD = 60;
 /** History note categories that carry why a tenant left, by name (their IDs differ by location). */
@@ -214,7 +217,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
 
   // What was read in full before is kept: a completed order does not change.
   const { data: have } = await db.from('compliance_work_orders')
-    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, state');
+    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, state, seen_at');
   const kept = new Map<number, any>((have ?? []).map((r: any) => [Number(r.order_id), r]));
 
   // Read in full once it is completed (for when the tech started it); a completed order does not change.
@@ -225,7 +228,13 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   });
   // Newest first, so a backlog fills in from today backwards.
   wants.sort((a, b) => String(b.completed_at ?? b.created_at ?? '').localeCompare(String(a.completed_at ?? a.created_at ?? '')));
-  const batch = wants.slice(0, DETAIL_CAP);
+  /* An open order assigned to a technician is read in full on every run, for its timers: the hours he
+     worked on a job he has not finished count on the days he worked it (owner, Dec 3 2026). It changes
+     until it is done, so it is never marked read in full; once completed it is read once more as above. */
+  const openWants = [...listed.values()].filter((o) => { const n = normalizeOrder(o); return n.state === 'open' && !!n.assignedTo; })
+    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
+  if (openWants.length > OPEN_DETAIL_CAP) issues.push(`${openWants.length - OPEN_DETAIL_CAP} open AppWork orders were not read for their timers this time.`);
+  const batch = [...wants.slice(0, DETAIL_CAP), ...openWants.slice(0, OPEN_DETAIL_CAP)];
   const details = new Map<number, any>();
   await inBatches(batch, 8, async (o) => {
     try { details.set(Number(o.id), await awOrder(Number(o.id))); } catch { /* read next run */ }
@@ -251,12 +260,20 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
     const timing = d ? (Array.isArray(d.events) ? d.events : [])
       .filter((e: any) => /timer|time|start|progress|assign|complet/i.test(String(e?.event_name ?? '')))
       .map((e: any) => { const { attachments, ...rest } = e ?? {}; return rest; }) : k?.timing_raw ?? null;
+    // An open order read for its timers is not "read in full": that is kept for its read once completed.
+    if (n.state !== 'completed') n.detail = false;
+    /* Its timers' stretches, finished or not: hours worked are counted day by day from them (owner, Dec 3
+       2026). Worked out again from the events kept on every run, as the time to done is. A timer never
+       stopped runs to completion on a finished job, and to the moment it was read on an open one. */
+    const spans = (n.state === 'open' || n.state === 'completed') && Array.isArray(timing)
+      ? timerSpans(timing, n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
+    n.spans = spans;
     rows.push({
       order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,
       category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
       assigned_to: n.assignedTo, assigned_to_id: n.assignedToId, assigned_to_type: n.assignedToType,
       created_at_aw: n.createdAt, assigned_at: n.assignedAt, started_at: n.startedAt, completed_at: n.completedAt,
-      work_minutes: n.workMinutes, work_from: n.workFrom, detail: n.detail, timing_raw: timing, seen_at: seen,
+      work_minutes: n.workMinutes, work_from: n.workFrom, detail: n.detail, timing_raw: timing, work_spans: spans, seen_at: seen,
     });
   }
   for (const part of chunks(rows, 500)) {

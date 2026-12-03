@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
   rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
-  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
 let failures = 0;
@@ -210,6 +210,58 @@ check('only technicians are ranked: vendors and admins are left out; an inspecti
   assert.deepEqual([b.completed, b.workKnown], [1, 0]);
 });
 
+check('hours worked are counted day by day from when the timers ran, on any job (owner, 12/3/2026)', () => {
+  const m = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
+  const evs = [ev('assigned', '2026-11-30T12:00:00Z'),
+    // Time on it before it came to him is someone else's.
+    ev('stop_timer', '2026-11-29T15:00:00Z', { from: '2026-11-29T13:00:00Z', to: '2026-11-29T15:00:00Z' }),
+    ev('start_timer', '2026-12-01T13:00:00Z', { from: '2026-12-01T13:00:00Z', to: null }),
+    ev('stop_timer', '2026-12-01T16:30:00Z', { from: '2026-12-01T13:00:00Z', to: '2026-12-01T16:30:00Z' }),
+    ev('stop_timer', '2026-12-01T16:30:01Z', { from: '2026-12-01T13:00:00Z', to: '2026-12-01T16:30:00Z' }),
+    // Typed in by hand: AppWork sets "from" that much before it was typed, so it is kept as typed.
+    ev('add_timer', '2026-12-01T19:00:00Z', { from: '2026-12-01T18:00:00Z', to: '2026-12-01T19:00:00Z' }),
+    // Still running when read: counts up to the read.
+    ev('start_timer', '2026-12-02T14:00:00Z', { from: '2026-12-02T14:00:00Z', to: null })];
+  const spans = timerSpans(evs, '2026-12-02T16:00:00Z');
+  assert.deepEqual(spans, [[m('2026-12-01T13:00:00Z'), 210], [m('2026-12-01T18:00:00Z'), 60, 1], [m('2026-12-02T14:00:00Z'), 120]], 'the same stretch twice counts once');
+  assert.deepEqual(timerSpans(evs.slice(0, 6), null).length, 2, 'a timer still running with no read time is not guessed');
+  assert.deepEqual(dayMinutes(spans, periodFor('day', '2026-12-01')), { byDay: { '2026-12-01': 270 }, minutes: 270, leftOut: 0 });
+  assert.deepEqual(dayMinutes(spans, periodFor('week', '2026-12-01')).byDay, { '2026-12-01': 270, '2026-12-02': 120 }, 'each day its own');
+  // Two jobs timed at once count once; a timer left running all night is left out, and said.
+  const other: Span[] = [[m('2026-12-01T15:00:00Z'), 120], [m('2026-12-01T20:00:00Z'), (JOB_HOURS_CAP + 4) * 60]];
+  assert.deepEqual(dayMinutes([...spans, ...other], periodFor('day', '2026-12-01')), { byDay: { '2026-12-01': 300 }, minutes: 300, leftOut: 1 });
+  // A stretch past midnight in New York (11 PM to 1 AM) counts an hour on each day.
+  const late: Span[] = [[m('2026-12-02T04:00:00Z'), 120]];
+  assert.deepEqual(dayMinutes(late, periodFor('week', '2026-12-01')).byDay, { '2026-12-01': 60, '2026-12-02': 60 });
+  // Time typed late at night counts on the day it was typed, even though AppWork's "from" is the day before.
+  const typed: Span[] = [[m('2026-12-02T02:00:00Z'), 600, 1]];
+  assert.deepEqual(dayMinutes(typed, periodFor('week', '2026-12-01')), { byDay: {}, minutes: 0, leftOut: 1 }, 'ten hours typed is over the cap');
+  assert.deepEqual(dayMinutes([[m('2026-12-02T15:00:00Z'), 120, 1]], periodFor('week', '2026-12-01')).byDay, { '2026-12-02': 120 });
+  // Accepted as real time by someone with Edit: the ten hours count, on the day they were typed.
+  assert.deepEqual(dayMinutes([[m('2026-12-02T02:00:00Z'), 600, 2]], periodFor('week', '2026-12-01')), { byDay: { '2026-12-02': 600 }, minutes: 600, leftOut: 0 });
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600, 1]), true);
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600, 2]), false, 'accepted already');
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600]), false, 'timed, not typed: a timer left running is never accepted');
+
+  // In the table: a technician with nothing finished that day still worked 4.5 hours.
+  const open = wo({ orderId: 7, assignedTo: 'Tech B', assignedToType: 'tech', state: 'open', createdAt: '2026-11-30T12:00:00Z', completedAt: null, spans });
+  const [b] = techTable([open], periodFor('day', '2026-12-01'), '2026-12-03');
+  assert.deepEqual([b.completed, b.hours, b.openHours, b.open], [0, 4.5, 4.5, 1]);
+  // A finished job's hours are when its timers ran, not start to done (90 minutes timed, 8 hours start to done).
+  const done = wo({ orderId: 8, assignedTo: 'Tech B', assignedToType: 'tech', state: 'completed', createdAt: '2026-12-01T12:00:00Z',
+    completedAt: '2026-12-01T21:00:00Z', workMinutes: 480, spans: [[m('2026-12-01T19:00:00Z'), 90]] });
+  const [c] = techTable([open, done], periodFor('day', '2026-12-01'), '2026-12-03');
+  assert.deepEqual([c.completed, c.hours, c.openHours, c.workMinutes], [1, 6, 4.5, 480], 'finished and unfinished added up; start to complete kept apart');
+  // Worked on Monday, finished Wednesday: Monday's hours are on Monday.
+  const later = wo({ orderId: 9, assignedTo: 'Tech C', assignedToType: 'tech', state: 'completed', createdAt: '2026-11-30T12:00:00Z',
+    completedAt: '2026-12-03T15:00:00Z', workMinutes: 3000, spans: [[m('2026-12-01T14:00:00Z'), 300], [m('2026-12-03T14:00:00Z'), 60]] });
+  const [e] = techTable([later], periodFor('day', '2026-12-01'), '2026-12-04');
+  assert.deepEqual([e.completed, e.hours], [0, 5]);
+  assert.deepEqual(techTable([later], periodFor('day', '2026-11-28'), '2026-12-04'), [], 'nobody listed for a day nothing was done or timed');
+  const [d] = techTable([open], periodFor('day', '2026-11-28'), '2026-12-03');
+  assert.deepEqual([d.hours, d.openHours], [null, 0], 'no hours on a day he did not time it');
+});
+
 /* --------------------------------------------------------- move-out status */
 
 check('the process: inspected within the days allowed', () => {
@@ -259,15 +311,16 @@ check('technicians ranked by completed, open-to-done and hands-on time; few jobs
   assert.equal(by.Bobby.rank, 2);
   assert.equal(by.Cy.rank, null, 'one job is not enough to rank');
   assert.equal(by.Bobby.open, 12);
-  assert.equal(by.Ana.hours, 2.2, 'Ana: 60 + 30 + 40 minutes on jobs');
+  assert.equal(by.Ana.hours, null, 'start to done is how long a job took, not hours: with no timer logs there are no hours (owner, 12/3/2026)');
   assert.equal(by.Bobby.flags.length, 2);
   assert.equal(t[0].name, 'Ana');
   assert.equal(t[t.length - 1].name, 'Cy');
 });
-check('hours on jobs: a job left running past the cap is not counted', () => {
-  const o = (id: number, mins: number) => wo({ orderId: id, assignedTo: 'A', assignedToType: 'tech', state: 'completed', createdAt: '2026-11-03T00:00:00Z',
-    completedAt: '2026-11-03T20:00:00Z', workMinutes: mins });
-  const [r] = techTable([o(1, 90), o(2, 30), o(3, JOB_HOURS_CAP * 60 + 1)], periodFor('day', '2026-11-03'), '2026-11-12');
+check('hours on jobs: a timer left running past the cap is not counted', () => {
+  const at = Math.floor(Date.parse('2026-11-03T14:00:00Z') / 60_000);
+  const o = (id: number, mins: number, start: number) => wo({ orderId: id, assignedTo: 'A', assignedToType: 'tech', state: 'completed', createdAt: '2026-11-03T00:00:00Z',
+    completedAt: '2026-11-03T20:00:00Z', workMinutes: mins, spans: [[start, mins]] });
+  const [r] = techTable([o(1, 90, at), o(2, 30, at + 120), o(3, JOB_HOURS_CAP * 60 + 1, at)], periodFor('day', '2026-11-03'), '2026-11-12');
   assert.deepEqual([r.hours, r.hoursLeftOut, r.workKnown], [2, 1, 3]);
 });
 check('when nobody has timers the hands-on measure is left out of everyone\'s score', () => {

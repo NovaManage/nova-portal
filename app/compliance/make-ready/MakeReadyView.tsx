@@ -5,9 +5,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAct } from '@/components/collections/useAct';
 import {
-  addCrew, addItemToAppWork, addUnit, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, setUnitAside, savePlan, setCrewActive,
+  addCrew, addItemToAppWork, addUnit, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
 } from '@/lib/compliance-make-ready-actions';
-import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priorityLabel, statusWord, weekDays, type PlanStatus } from '@/lib/compliance-make-ready-core';
+import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priorityLabel, statusWord, weekDays, weekUnits, type PlanStatus } from '@/lib/compliance-make-ready-core';
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Dialog, Disclosure, DL, Drawer, Empty, Field, Figures, Footnote, Freshness, Icon, LinkButton, Mark,
@@ -16,18 +16,21 @@ import {
 
 /*
  * Three tabs over one board.
- *  Units — every unit being turned, the ones that need someone first: moved in with work still open,
+ *  Units — the units being turned this week (owner, Dec 3 2026: the week is planned, and the list opens on
+ *  its units; every vacant unit is one press away), the ones that need someone first: moved in with work still open,
  *  no items 24 hours after the inspection, behind schedule. A unit opens in a panel beside the list
  *  with its items as AppWork holds them, open first, one line each (who it is assigned to in AppWork, its
  *  day, when it was done), each item's history folded until wanted; then the plan.
- *  Week plan — the crews down the side and the days across, Monday to Saturday: who is where.
+ *  Week plan — where a week is planned (owner, Dec 3 2026): the week's units, each with its scope of work
+ *  one click away, picked with Pick the week's units; then the crews down the side and the days across,
+ *  Monday to Saturday, for those units: who is where. One place for the week, not a button and a tab.
  *  Crews — the crews the operations lead and Ivan give whole units to (a crew takes a unit's turnover, never a
  *  single task). They live in the portal only.
  * Items are AppWork's: a change here is sent to AppWork, then the card is read back.
  */
 
 type Tab = 'units' | 'week' | 'crews';
-type Show = 'turning' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
+type Show = 'turning' | 'vacant' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
 /* AppWork's board. It can't be opened on one unit: its page keeps its search on screen only (tried
    Nov 18 2026: ?search= does nothing), so the page says which unit to search for beside the link. */
 const APPWORK_BOARD = 'https://admin.appworkco.com/make_ready';
@@ -35,11 +38,14 @@ const wd = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US',
 const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : 'Not on AppWork’s board');
 const serious = (u: BoardUnit) => u.flags.some((f) => f.tone === 'stop');
 const asideWords = (u: BoardUnit) => (u.plan.set_aside_until ? `Set aside until ${fmtDate(u.plan.set_aside_until, { year: false })}` : 'Set aside');
-/** Being turned: not ready, or let with work still open. A unit lived in that came from the sheet or by hand is not followed,
+/** Still to turn: not ready, or let with work still open. A unit lived in that came from the sheet or by hand is not followed,
     and one set aside for later waits off the list. */
 const turning = (u: BoardUnit) => !u.gone && !u.setAside && (!u.ready || u.flags.some((f) => f.key === 'moved_in'));
+/** Being turned: picked for this week, or carried over from last week not finished, and still on the
+    board; one finished this week stays on the week's list, shown Ready. */
+const thisWeek = (u: BoardUnit) => u.thisWeek && !u.gone && !u.setAside;
 
-const SHOWS = ['turning', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
+const SHOWS = ['turning', 'vacant', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
@@ -71,6 +77,10 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const scoped = has_(filters.portfolios, portfolio) || has_(filters.properties, property) || has_(filters.groups, group);
   const [open, setOpen] = useState<number | null>(initialOpen);
   const [adding, setAdding] = useState(false);
+  // The week shown on the Week plan tab (its Monday), and whether its units are being picked.
+  const [weekShown, setWeekShown] = useSticky('cm.mr.week', mondayOf(today));
+  const [planning, setPlanning] = useState(false);
+  const planWeek = () => { setTab('week'); setWeekShown(board.week.monday); setPlanning(true); };
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const { run, busy } = useAct();
 
@@ -118,6 +128,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 
   const crewName = useMemo(() => new Map(crews.map((c) => [c.id, c.name])), [crews]);
   const live = units.filter(turning);
+  const week = units.filter(thisWeek);
   const has = (u: BoardUnit, k: string) => u.flags.some((f) => f.key === k);
   const flagged = (k: string) => live.filter((u) => has(u, k)).length;
   const nMoved = flagged('moved_in'), nNoItems = flagged('no_items'), nLate = flagged('late');
@@ -127,7 +138,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const toggle = (k: Show) => { setTab('units'); setShow(show === k ? 'turning' : k); };
 
   const rows = units.filter((u) => {
-    if (show === 'turning' && !turning(u)) return false;
+    if (show === 'turning' && !thisWeek(u)) return false;
+    if (show === 'vacant' && !turning(u)) return false;
     if (show === 'attention' && !(turning(u) && serious(u))) return false;
     if ((show === 'moved_in' || show === 'no_items' || show === 'late') && !(turning(u) && has(u, show))) return false;
     if (show === 'ready' && (u.gone || u.setAside || turning(u))) return false;
@@ -142,6 +154,24 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const idx = open == null ? -1 : order.findIndex((u) => u.plan.id === open);
   // A unit opened from a link still opens when the filters leave it out.
   const current = board.units.find((u) => u.plan.id === open) ?? null;
+
+  /* Portfolio, property and group narrow the whole board (the counts too), and sit in each tab's own
+     toolbar, beside the list they narrow (owner, Dec 3 2026: closer to the register). */
+  const scopeBar = (filters.portfolios.length + filters.properties.length + filters.groups.length > 0) ? <>
+    {filters.portfolios.length > 0 && <select className="n-select" aria-label="Portfolio" value={has_(filters.portfolios, portfolio) ? portfolio : ''} onChange={(e) => setPortfolio(e.target.value)}>
+      <option value="">Every portfolio</option>
+      {filters.portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>}
+    <select className="n-select" aria-label="Property" value={has_(filters.properties, property) ? property : ''} onChange={(e) => setProperty(e.target.value)}>
+      <option value="">Every property</option>
+      {filters.properties.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
+    {filters.groups.length > 0 && <select className="n-select" aria-label="Group" value={has_(filters.groups, group) ? group : ''} onChange={(e) => setGroup(e.target.value)}>
+      <option value="">Every group</option>
+      {filters.groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>}
+    {scoped && <TextButton size="sm" onClick={() => { setPortfolio(''); setProperty(''); setGroup(''); }}>Clear</TextButton>}
+  </> : null;
 
   const refresh = async () => {
     setResult(null);
@@ -169,6 +199,9 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
         {u.plan.leased && <Badge tone="teal">Leased</Badge>}
         {u.gone && <Badge>Lived in, not followed</Badge>}
         {u.setAside && <Badge tone="slate">{asideWords(u)}</Badge>}
+        {/* Which units are this week's shows only where the list holds others too. */}
+        {show !== 'turning' && thisWeek(u) && <Badge tone="info">This week</Badge>}
+        {show === 'turning' && u.fromLastWeek && <Badge tone="info">From last week</Badge>}
       </div>) },
     /* Priority has its own column: beside the status, a unit not started (its status left blank) read
        as if its status were its priority (owner, Nov 30 2026: 183-A9). */
@@ -198,9 +231,9 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 
   return (
     <Page template="list">
-      <PageHead title={`${plural(live.length, 'unit')} being turned`}
-        lede="Each unit from its move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind."
-        short="From the inspection to ready."
+      <PageHead title={`${plural(week.length, 'unit')} being turned this week`}
+        lede={`The units planned for this week, from the move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind. ${plural(live.length, 'vacant unit')} in all.`}
+        short="This week’s units, from the inspection to ready."
         actions={<>
           <Freshness line={readLine} warn={state.read_ok === false ? <>{state.error} The page shows the last good read.</> : undefined} result={result}
             action={canRefresh && connected ? <Button size="sm" onClick={refresh} busy={busy}>Refresh now</Button> : undefined} />
@@ -216,29 +249,15 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           The Vacants sheet of Nov 18 (Nova South, Carriage and SBM) comes onto the board once: each unit with its crew, status, leased and what was written, matched to its card in AppWork.
         </Alert>)}
 
-      {/* Portfolio, property and group narrow the whole board, so they sit above it, not in the list's card. */}
-      {board.units.length > 0 && (filters.portfolios.length + filters.properties.length + filters.groups.length > 0) && (
-        <Toolbar end={scoped ? <TextButton size="sm" onClick={() => { setPortfolio(''); setProperty(''); setGroup(''); }}>Clear</TextButton> : undefined}>
-          {filters.portfolios.length > 0 && <select className="n-select" aria-label="Portfolio" value={has_(filters.portfolios, portfolio) ? portfolio : ''} onChange={(e) => setPortfolio(e.target.value)}>
-            <option value="">Every portfolio</option>
-            {filters.portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>}
-          <select className="n-select" aria-label="Property" value={has_(filters.properties, property) ? property : ''} onChange={(e) => setProperty(e.target.value)}>
-            <option value="">Every property</option>
-            {filters.properties.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-          {filters.groups.length > 0 && <select className="n-select" aria-label="Group" value={has_(filters.groups, group) ? group : ''} onChange={(e) => setGroup(e.target.value)}>
-            <option value="">Every group</option>
-            {filters.groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>}
-        </Toolbar>)}
-
       {board.units.length === 0 ? (
         <Card><Empty title="No unit is being turned yet">
           A unit comes onto the board by itself once its move-out inspection is done in AppWork.{canEdit ? ' You can also add one from AppWork’s board, or bring in the operations lead’s sheet.' : ''}
         </Empty></Card>
       ) : units.length === 0 ? (
-        <Card><Empty title="No unit here">No unit on the board is in this portfolio, property and group together. Pick another, or press Clear.</Empty></Card>
+        <Card>
+          {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
+          <Empty title="No unit here">No unit on the board is in this portfolio, property and group together. Pick another, or press Clear.</Empty>
+        </Card>
       ) : <>
         <Figures label="Show units" items={[
           { label: 'Needs attention', value: nAttention, tone: nAttention ? 'stop' : undefined, onClick: () => toggle('attention'),
@@ -251,32 +270,48 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
             sub: 'Every item done, or marked ready in AppWork' },
         ]} />
 
+        {!board.week.planned && <Alert tone="info" title={week.length ? 'This week is not planned yet' : 'No unit is planned for this week'}
+          action={canEdit ? { label: 'Plan the week', onClick: planWeek } : undefined}>
+          {week.length
+            ? `Being turned shows last week’s ${plural(week.length, 'unit')} still not ready, carried over. Plan the week on the Week plan tab to add this week’s.`
+            : `Being turned shows the units planned for the week. ${canEdit ? 'Plan the week on the Week plan tab to pick them' : 'Once the week is planned they show here'}; Every vacant unit shows them all now.`}
+        </Alert>}
+
         <Tabs label="Make-ready board" idPrefix="mr" value={tab} onChange={setTab}
           items={[{ key: 'units', label: 'Units' }, { key: 'week', label: 'Week plan' }, { key: 'crews', label: 'Crews' }]} />
 
         {tab === 'units' && <Card>
+          {/* The fields together on one row (the search and every drop-down: crew, portfolio, property,
+              group), the pills on their own below, so like shapes sit side by side (owner, Dec 3 2026). */}
           <Toolbar end={<span className="n-sub">{plural(rows.length, 'unit')}</span>}>
             <input className="n-input n-search" type="search" placeholder="Unit, property or note" aria-label="Find a unit" value={q} onChange={(e) => setQ(e.target.value)} />
-            <Pills label="Which units" value={show} onChange={setShow} items={[
-              { key: 'turning', label: 'Being turned', count: live.length }, { key: 'attention', label: 'Needs attention', count: nAttention },
-              { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },
-              { key: 'late', label: 'Behind', count: nLate }, { key: 'ready', label: 'Ready', count: nReady },
-              { key: 'aside', label: 'Set aside', count: nAside }, { key: 'all', label: 'All', count: units.length },
-            ]} />
             <select className="n-select" aria-label="Crew" value={crewPick} onChange={(e) => setCrewPick(e.target.value)}>
               <option value="">Every crew</option>
               {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            {scopeBar}
+          </Toolbar>
+          <Toolbar>
+            <Pills label="Which units" value={show} onChange={setShow} items={[
+              { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: live.length },
+              { key: 'attention', label: 'Needs attention', count: nAttention },
+              { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },
+              { key: 'late', label: 'Behind', count: nLate }, { key: 'ready', label: 'Ready', count: nReady },
+              { key: 'aside', label: 'Set aside', count: nAside }, { key: 'all', label: 'All', count: units.length },
+            ]} />
           </Toolbar>
           <DataTable columns={columns} rows={order} rowKey={(u) => String(u.plan.id)} onRowClick={(u) => setOpen(u.plan.id)}
             /* No row tint: a third of the units have a serious flag, so a tint marked no exception; the
                Needs attention column says it on the row (owner, Nov 19 2026). */
             selected={(u) => u.plan.id === open} stickyKey="cm.mr.sort" pageSize={100}
-            caption="Units being turned" empty={<Empty title="No unit matches">Change the search, the crew or which units to show.</Empty>} />
+            caption="Units being turned" empty={show === 'turning' && !week.length
+              ? <Empty title="No unit planned for this week">{canEdit ? 'Press Plan the week to pick the units the crews turn this week, or show every vacant unit.' : 'Show every vacant unit to see them all.'}</Empty>
+              : <Empty title="No unit matches">Change the search, the crew or which units to show.</Empty>} />
         </Card>}
 
-        {tab === 'week' && <WeekPlan units={live} crews={crews} today={today} onOpen={(id) => setOpen(id)} />}
-        {tab === 'crews' && <Crews crews={crews} units={live} canEdit={canEdit} />}
+        {tab === 'week' && <WeekPlan units={units} picks={board.picks} crews={crews} crewName={crewName} today={today} monday={weekShown} setMonday={setWeekShown}
+          canEdit={canEdit} scopeBar={scopeBar} onPlan={() => setPlanning(true)} onOpen={(id) => setOpen(id)} />}
+        {tab === 'crews' && <Crews crews={crews} units={live} canEdit={canEdit} scopeBar={scopeBar} />}
 
         <Footnote>Items, their days and whether they are done are AppWork’s: a change here is sent to AppWork and read back.
           Crews, status, priority, leased and notes are the portal’s own. A unit counts as moved in from Rent Manager’s move-in, else AppWork’s.</Footnote>
@@ -288,22 +323,86 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
         prev={idx > 0 ? () => setOpen(order[idx - 1].plan.id) : null}
         next={idx >= 0 && idx < order.length - 1 ? () => setOpen(order[idx + 1].plan.id) : null} />}
       {adding && <AddUnit board={board} onClose={() => setAdding(false)} />}
+      {planning && <PlanWeek board={board} units={units} today={today} monday={weekShown < board.week.monday ? board.week.monday : weekShown}
+        crewName={crewName} onClose={() => setPlanning(false)} />}
     </Page>
   );
 }
 
 /* ------------------------------------------------------------ the week */
 
-/** A crew's open items on a day: by unit, since a crew takes a whole unit's turnover. */
-function WeekPlan({ units, crews, today, onOpen }: { units: BoardUnit[]; crews: Crew[]; today: string; onOpen: (id: number) => void }) {
-  const [monday, setMonday] = useSticky('cm.mr.week', mondayOf(today));
+/** A unit's state in words, for the week's lists. */
+const stateBadges = (u: BoardUnit) => (
+  <div className="n-row tight">
+    {(u.ready || u.plan.plan_status !== 'not_started') && <Badge tone={u.ready ? 'ok' : u.plan.plan_status === 'on_hold' ? 'warn' : u.plan.plan_status === 'in_process' ? 'info' : 'neutral'}>{statusWord(u.ready, u.plan)}</Badge>}
+    {u.plan.leased && <Badge tone="teal">Leased</Badge>}
+    {u.plan.priority != null && <Badge tone={u.plan.priority === 1 ? 'stop' : u.plan.priority === 2 ? 'warn' : 'slate'}>{priorityLabel(u.plan.priority)}</Badge>}
+  </div>);
+
+/**
+ * A unit's scope of work, to decide whether to turn it this week (owner, Dec 3 2026: "to know which units
+ * to pick when planning my week I need to see the scope of work and related details"): every task on its
+ * AppWork card with who has it and its day, then the facts that weigh on it.
+ */
+function ScopeOfWork({ u, crewName, today }: { u: BoardUnit; crewName: Map<string, string>; today: string }) {
+  const open = u.items.filter((i) => i.state === 'open');
+  const done = u.items.filter((i) => i.state === 'done');
+  const na = u.items.length - open.length - done.length;
+  const vacant = u.card?.move_out_date ? Math.max(0, Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${u.card.move_out_date.slice(0, 10)}T12:00:00Z`)) / 86_400_000)) : null;
+  return (
+    <div className="n-stack tight">
+      {!u.card ? <p className="n-sub n-m0">Not on AppWork’s make-ready board, so it has no tasks there.</p>
+        : !u.items.length ? <p className="n-sub n-m0">No tasks on its AppWork card yet: the work the inspection found has not been added.</p>
+        : <>
+          <p className="n-strong n-m0">{`Scope of work: ${plural(open.length, 'task')} open, ${done.length} done${na ? `, ${na} not needed` : ''}`}</p>
+          {open.length > 0 && <ul className="n-list n-small">
+            {open.map((i) => (
+              <li key={i.item_id}><span>
+                <span className="n-strong">{i.name}</span>
+                <span className="n-sub">{[i.status, i.assignee ? `with ${i.assignee}` : 'nobody assigned', i.scheduled ? `on ${fmtDate(i.scheduled, { year: false })}` : 'no day yet']
+                  .filter(Boolean).join(' · ')}</span>
+              </span></li>))}
+          </ul>}
+          {done.length > 0 && <p className="n-sub n-m0">Done: {done.map((i) => i.name).join(', ')}.</p>}
+        </>}
+      <DL items={[
+        { label: 'Moved out', value: u.card?.move_out_date ? `${fmtDate(u.card.move_out_date)}${vacant != null ? ` (vacant ${plural(vacant, 'day')})` : ''}` : 'Not recorded' },
+        { label: 'Inspection done', value: u.plan.inspection_done_at
+          ? <>{fmtDate(u.plan.inspection_done_at)}{u.card?.inspection_id ? <> · <a className="n-link" href={`https://admin.appworkco.com/inspections/${u.card.inspection_id}`}
+            target="_blank" rel="noreferrer">See it in AppWork</a></> : null}</> : 'Not recorded' },
+        u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
+        { label: 'Unit type', value: [u.unitType, u.card?.floor_plan].filter(Boolean).join(' · ') || 'Not known' },
+        u.card?.reno_type ? { label: 'Renovation', value: u.card.reno_type } : null,
+        { label: 'Crew', value: u.plan.crew_id ? crewName.get(u.plan.crew_id) ?? 'A crew no longer listed' : 'Nobody yet' },
+        u.plan.note ? { label: 'Note', value: u.plan.note } : null,
+        u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
+      ]} />
+    </div>
+  );
+}
+
+/**
+ * The Week plan tab: the week's units (picked, and last week's not finished, carried over), each with its
+ * scope of work, and then the crews' days for them. A week is picked here, with Pick the week's units.
+ */
+function WeekPlan({ units, picks, crews, crewName, today, monday, setMonday, canEdit, scopeBar, onPlan, onOpen }: {
+  units: BoardUnit[]; picks: Board['picks']; crews: Crew[]; crewName: Map<string, string>; today: string; monday: string; setMonday: (m: string) => void;
+  canEdit: boolean; scopeBar: React.ReactNode; onPlan: () => void; onOpen: (id: number) => void;
+}) {
   const days = weekDays(monday);
+  const thisMonday = mondayOf(today);
+  const byId = new Map(units.map((u) => [u.plan.id, u]));
+  const wk = weekUnits(picks, monday, (id) => byId.get(id)?.finished ?? true);
+  const mine = units.filter((u) => wk.ids.has(u.plan.id) && !u.gone && !u.setAside);
+  const [shown, setShown] = useState<Set<number>>(new Set());
+  const flip = (id: number) => setShown((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
   type Cell = { unit: BoardUnit; items: BoardItem[] };
   type Row = { id: string; name: string; byDay: Map<string, Cell[]>; unplanned: Cell[]; late: Cell[] };
   const rows: Row[] = [...crews.filter((c) => c.active).map((c) => ({ id: c.id, name: c.name })), { id: '', name: 'No crew yet' }].map((c) => {
     const byDay = new Map<string, Cell[]>(days.map((d) => [d, []]));
     const unplanned: Cell[] = [], late: Cell[] = [];
-    for (const u of units.filter((x) => (x.plan.crew_id ?? '') === c.id)) {
+    for (const u of mine.filter((x) => (x.plan.crew_id ?? '') === c.id)) {
       const open = u.items.filter((i) => i.state === 'open');
       const put = (list: Cell[], its: BoardItem[]) => { if (its.length) list.push({ unit: u, items: its }); };
       for (const d of days) put(byDay.get(d)!, open.filter((i) => i.scheduled === d));
@@ -324,8 +423,8 @@ function WeekPlan({ units, crews, today, onOpen }: { units: BoardUnit[]; crews: 
 
   const units_ = (r: Row) => new Set([...r.byDay.values()].flat().map((x) => x.unit.plan.id)).size;
   const columns: Column<Row>[] = [
-    { key: 'crew', label: 'Crew', sortValue: (r) => (r.id ? r.name : '\uffff'), render: (r) => (
-      <div className="n-stack tight"><span className="n-strong">{r.name}</span><span className="n-sub">{plural(units_(r), 'unit')} this week</span></div>) },
+    { key: 'crew', label: 'Crew', sortValue: (r) => (r.id ? r.name : '￿'), render: (r) => (
+      <div className="n-stack tight"><span className="n-strong">{r.name}</span><span className="n-sub">{plural(units_(r), 'unit')} on these days</span></div>) },
     ...days.map((d): Column<Row> => ({ key: d, label: `${wd(d)} ${fmtDate(d, { year: false })}`, noSort: true, render: (r) => cell(r.byDay.get(d)!) })),
   ];
   /* Work that is behind, and work with no day yet, are their own lists under the week (DESIGN.md, week plans):
@@ -340,32 +439,134 @@ function WeekPlan({ units, crews, today, onOpen }: { units: BoardUnit[]; crews: 
       render: (l: Line) => <span className="n-tone-stop">{fmtDate(l.items.map((i) => i.scheduled).filter(Boolean).sort()[0] as string)}</span> } as Column<Line>] : []),
     { key: 'items', label: 'Open items', noSort: true, render: (l) => l.items.map((i) => i.name).join(', ') },
   ];
-  return (
+  const unitCols: Column<BoardUnit>[] = [
+    { key: 'unit', label: 'Unit', sortValue: (u) => u.plan.unit_label, render: (u) => (
+      <div className="n-stack tight">
+        <span><TextButton size="sm" onClick={() => onOpen(u.plan.id)}>{u.plan.unit_label}</TextButton></span>
+        <span className="n-sub">{place(u)}</span>
+      </div>) },
+    { key: 'why', label: 'On the week', sortValue: (u) => (wk.carried.has(u.plan.id) ? 1 : 0), render: (u) => (wk.carried.has(u.plan.id)
+      ? <Badge tone="info">From last week</Badge> : <span className="n-sub">Picked</span>) },
+    { key: 'status', label: 'Status', sortValue: (u) => (u.ready ? 'z' : u.plan.plan_status), render: stateBadges },
+    { key: 'items', label: 'Scope of work', sortValue: (u) => u.counts.open, render: (u) => (u.counts.total - u.counts.na
+      ? <div className="n-stack tight"><span>{`${u.counts.open} open of ${u.counts.total - u.counts.na}`}</span>
+        {u.openNames.length > 0 && <span className="n-sub">{u.openNames.join(', ')}</span>}</div>
+      : <span className="n-sub">No tasks yet</span>) },
+    { key: 'crew', label: 'Crew', sortValue: (u) => (u.plan.crew_id ? crewName.get(u.plan.crew_id) ?? null : null),
+      render: (u) => (u.plan.crew_id ? crewName.get(u.plan.crew_id) ?? 'A crew no longer listed' : null) },
+    { key: 'more', label: 'Details', noSort: true, width: 132, render: (u) => (
+      <TextButton size="sm" aria-expanded={shown.has(u.plan.id)} onClick={() => flip(u.plan.id)}>{shown.has(u.plan.id) ? 'Hide' : 'Show the work'}</TextButton>) },
+  ];
+  const week = `${fmtDate(days[0], { year: false })} to ${fmtDate(days[5])}`;
+  const canPlan = canEdit && monday >= thisMonday;
+  return <>
     <Card>
-      <CardHead title={`Week of ${fmtDate(days[0], { year: false })} to ${fmtDate(days[5])}`}
-        sub="Each crew’s units, with the open items on the day AppWork has for them. A unit’s crew is set on the unit."
+      <CardHead title={`Week of ${week} · ${plural(mine.length, 'unit')}`}
+        sub={monday === thisMonday ? 'The units being turned this week: those picked for it, and last week’s not finished yet. Show the work to see a unit’s scope.'
+          : monday > thisMonday ? 'The units picked for that week, and those still not finished that will carry over to it.' : 'The units turned that week.'}
         actions={<div className="n-row tight">
           <Button size="sm" onClick={() => setMonday(addDays(monday, -7))}><Icon name="arrowLeft" size={14} />Last week</Button>
-          <Button size="sm" onClick={() => setMonday(mondayOf(today))} disabled={monday === mondayOf(today)}>This week</Button>
+          <Button size="sm" onClick={() => setMonday(thisMonday)} disabled={monday === thisMonday}>This week</Button>
           <Button size="sm" onClick={() => setMonday(addDays(monday, 7))}>Next week<Icon name="arrowRight" size={14} /></Button>
+          {canPlan && <Button size="sm" variant="primary" onClick={onPlan}>Pick the week’s units</Button>}
         </div>} />
+      {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
+      <DataTable columns={unitCols} rows={mine} rowKey={(u) => String(u.plan.id)} caption={`Units for the week of ${week}`} stickyKey="cm.mr.weekunits"
+        defaultSort={{ key: 'why', dir: 'desc' }} onRowClick={(u) => flip(u.plan.id)} selected={(u) => shown.has(u.plan.id)}
+        expanded={(u) => (shown.has(u.plan.id) ? <ScopeOfWork u={u} crewName={crewName} today={today} /> : null)}
+        empty={<Empty title="No unit planned for this week">{canPlan ? 'Press Pick the week’s units to choose the units the crews turn that week.' : 'Nothing was picked for it.'}</Empty>} />
+    </Card>
+    <Card>
+      <CardHead title="The crews’ days" sub="The week’s units by crew, with their open tasks on the day AppWork has for them. A unit’s crew is set on the unit." />
       <DataTable columns={columns} rows={rows} rowKey={(r) => r.id || 'none'} defaultSort={null} caption="The crews’ week"
-        empty={<Empty title="No open items">Nothing is open on any unit being turned.</Empty>} />
+        empty={<Empty title="No open tasks">Nothing is open on the week’s units.</Empty>} />
       {behind.length > 0 && <>
-        <CardHead title={`Behind\u00a0· ${behind.length}`} sub="Open items whose day has passed, before this week." />
+        <CardHead title={`Behind · ${behind.length}`} sub="Open items whose day has passed, before this week." />
         <DataTable columns={lineCols(true)} rows={behind} rowKey={(l) => l.key} caption="Behind" defaultSort={{ key: 'day', dir: 'asc' }} />
       </>}
       {noDay.length > 0 && <>
-        <CardHead title={`No day yet\u00a0· ${noDay.length}`} sub="Open items with no day in AppWork: give each a day so its crew can plan it." />
+        <CardHead title={`No day yet · ${noDay.length}`} sub="Open items with no day in AppWork: give each a day so its crew can plan it." />
         <DataTable columns={lineCols(false)} rows={noDay} rowKey={(l) => l.key} caption="No day yet" />
       </>}
     </Card>
+  </>;
+}
+
+/* ------------------------------------------------------------ planning the week */
+
+/**
+ * Pick the units the crews turn in a week (owner, Dec 3 2026), from the Week plan tab. It starts from the
+ * week as it stands: the units picked for it and last week's not finished, carried over and ticked
+ * already, so planning is mostly adding new ones. Each unit's scope of work opens in place. A carried unit
+ * unticked is kept as taken off that week.
+ */
+function PlanWeek({ board, units, today, monday: start, crewName, onClose }: {
+  board: Board; units: BoardUnit[]; today: string; monday: string; crewName: Map<string, string>; onClose: () => void;
+}) {
+  const { run, busy } = useAct();
+  const thisMonday = mondayOf(today);
+  const byId = new Map(board.units.map((u) => [u.plan.id, u]));
+  const weekOf_ = (w: string) => weekUnits(board.picks, w, (id) => byId.get(id)?.finished ?? true);
+  const [weekOf, setWeekOf] = useState(start);
+  const [carried, setCarried] = useState<Set<number>>(() => weekOf_(start).carried);
+  const startFor = (w: string) => new Set([...weekOf_(w).ids].filter((id) => { const u = byId.get(id); return u && !u.gone && !u.setAside; }));
+  const [picked, setPicked] = useState<Set<number>>(() => startFor(start));
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState<Set<number>>(new Set());
+  const choose = (w: string) => { setWeekOf(w); setPicked(startFor(w)); setCarried(weekOf_(w).carried); };
+  const flip = (set: (f: (x: Set<number>) => Set<number>) => void, id: number) => set((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // Every unit still to turn, and any on the week (one finished stays, to be taken off).
+  const s = q.trim().toLowerCase();
+  const rows = units.filter((u) => !u.gone && !u.setAside && (turning(u) || picked.has(u.plan.id) || carried.has(u.plan.id)))
+    .filter((u) => !s || `${u.plan.unit_label} ${u.card?.property_name ?? ''} ${u.plan.note ?? ''} ${u.openNames.join(' ')}`.toLowerCase().includes(s));
+  const cols: Column<BoardUnit>[] = [
+    { key: 'pick', label: 'That week', noSort: true, render: (u) => (
+      <label className="n-check n-tap" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.has(u.plan.id)} onChange={() => flip(setPicked, u.plan.id)}
+        aria-label={`Turn ${u.plan.unit_label} that week`} /></label>) },
+    { key: 'unit', label: 'Unit', sortValue: (u) => u.plan.unit_label, render: (u) => (
+      <div className="n-stack tight"><span className="n-strong">{u.plan.unit_label}</span><span className="n-sub">{place(u)}</span>
+        {carried.has(u.plan.id) && <span><Badge tone="info">From last week, not finished</Badge></span>}</div>) },
+    { key: 'status', label: 'Status', sortValue: (u) => (u.ready ? 'z' : u.plan.plan_status), render: stateBadges },
+    { key: 'items', label: 'Scope of work', sortValue: (u) => u.counts.open, render: (u) => (u.counts.total - u.counts.na
+      ? <div className="n-stack tight"><span>{`${u.counts.open} open of ${u.counts.total - u.counts.na}`}</span>
+        {u.openNames.length > 0 && <span className="n-sub">{u.openNames.join(', ')}</span>}</div>
+      : <span className="n-sub">No tasks yet</span>) },
+    { key: 'crew', label: 'Crew', sortValue: (u) => (u.plan.crew_id ? crewName.get(u.plan.crew_id) ?? null : null),
+      render: (u) => (u.plan.crew_id ? crewName.get(u.plan.crew_id) ?? 'A crew no longer listed' : null) },
+    { key: 'inspected', label: 'Inspected', kind: 'date', phoneHide: true, sortValue: (u) => u.plan.inspection_done_at,
+      render: (u) => (u.plan.inspection_done_at ? fmtDate(u.plan.inspection_done_at) : null) },
+    { key: 'more', label: 'Details', noSort: true, width: 132, render: (u) => (
+      <TextButton size="sm" aria-expanded={shown.has(u.plan.id)} onClick={(e) => { e.stopPropagation(); flip(setShown, u.plan.id); }}>
+        {shown.has(u.plan.id) ? 'Hide' : 'Show the work'}</TextButton>) },
+  ];
+  const label = (w: string) => `${w === thisMonday ? 'This week' : w === addDays(thisMonday, 7) ? 'Next week' : 'Week'}, ${fmtDate(w, { year: false })} to ${fmtDate(addDays(w, 5), { year: false })}`;
+  const weeks = [...new Set([thisMonday, addDays(thisMonday, 7), start])].sort();
+  const off = [...carried].filter((id) => !picked.has(id));
+  return (
+    <Drawer wide title="Pick the week’s units" context={label(weekOf)} onClose={onClose}
+      note="Last week’s units not finished are ticked already. Show the work to see a unit’s tasks. Nothing is sent to AppWork."
+      footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} onClick={() => void run(() => saveWeek({ week_of: weekOf, ids: [...picked], off })).then((ok) => ok && onClose())}>
+          {`Save the week (${plural(picked.size, 'unit')})`}</Button>
+      </>}>
+      <Toolbar end={<span className="n-sub">{plural(picked.size, 'unit')} picked{off.length ? `, ${off.length} from last week left off` : ''}</span>}>
+        <select className="n-select" aria-label="Which week" value={weekOf} onChange={(e) => choose(e.target.value)}>
+          {weeks.map((w) => <option key={w} value={w}>{label(w)}</option>)}
+        </select>
+        <input className="n-input n-search" type="search" placeholder="Unit, property, task or note" aria-label="Find a unit" value={q} onChange={(e) => setQ(e.target.value)} />
+      </Toolbar>
+      <DataTable columns={cols} rows={rows} rowKey={(u) => String(u.plan.id)} compact caption="Units to pick from" onRowClick={(u) => flip(setShown, u.plan.id)}
+        selected={(u) => picked.has(u.plan.id)} defaultSort={{ key: 'inspected', dir: 'asc' }}
+        expanded={(u) => (shown.has(u.plan.id) ? <ScopeOfWork u={u} crewName={crewName} today={today} /> : null)}
+        empty={<Empty title="No unit to pick">Every vacant unit is ready or set aside.</Empty>} />
+    </Drawer>
   );
 }
 
 /* ------------------------------------------------------------ crews */
 
-function Crews({ crews, units, canEdit }: { crews: Crew[]; units: BoardUnit[]; canEdit: boolean }) {
+function Crews({ crews, units, canEdit, scopeBar }: { crews: Crew[]; units: BoardUnit[]; canEdit: boolean; scopeBar: React.ReactNode }) {
   const { run, busy } = useAct();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState(false);
@@ -385,6 +586,8 @@ function Crews({ crews, units, canEdit }: { crews: Crew[]; units: BoardUnit[]; c
       <CardHead title={plural(crews.filter((c) => c.active).length, 'crew')}
         sub="Who the operations lead and the maintenance lead give a unit’s turnover to. A crew takes the whole unit; crews are kept in the portal only, never in AppWork."
         actions={canEdit ? <Button size="sm" onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit crews'}</Button> : null} />
+      {/* The units counted for each crew follow the portfolio, property and group. */}
+      {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
       {canEdit && editing && <CardBody>
         <form className="n-inline-form" onSubmit={(e) => { e.preventDefault(); void run(() => addCrew({ name })).then((ok) => ok && setName('')); }}>
           <Field label="New crew" htmlFor="mr-crew"><input id="mr-crew" className="n-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
@@ -524,6 +727,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         {u.gone && <Badge>Lived in, not followed</Badge>}
         {u.setAside && <Badge tone="slate">{asideWords(u)}</Badge>}
         {!u.card && <Badge tone="warn">Not on AppWork’s board</Badge>}
+        {thisWeek(u) && <Badge tone="info">Being turned this week</Badge>}
       </div>
 
       {u.setAside && (
@@ -562,6 +766,8 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           { label: 'Moved out', value: fmtDate(u.card?.move_out_date, { missing: 'Not recorded' }) },
           { label: 'Inspection done', value: p.inspection_done_at ? fmtDateTime(p.inspection_done_at) : 'Not recorded' },
           { label: 'Moved in', value: u.movedInOn ? fmtDate(u.movedInOn) : 'Nobody yet' },
+          /* A date on a vacant card is the move-in AppWork expects, not one that happened (44-B4, Dec 3 2026). */
+          u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
           { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' },
           u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
           { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : ', when inspected'}` },
@@ -572,6 +778,10 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         <div className="n-row between">
           <h3 id="mr-plan" className="n-h3">The plan</h3>
           {canEdit && !editing && <span className="n-row tight">
+            {/* Putting a unit on this week's plan, or taking it off (one carried over from last week too). */}
+            {!u.setAside && !u.gone && (u.thisWeek
+              ? <Button size="sm" busy={busy} onClick={() => void run(() => setUnitWeek({ id: p.id, week_of: board.week.monday, on: false }))}>Take off this week</Button>
+              : <Button size="sm" busy={busy} onClick={() => void run(() => setUnitWeek({ id: p.id, week_of: board.week.monday, on: true }))}>Turn it this week</Button>)}
             {!u.setAside && <Button size="sm" onClick={() => setAsiding(true)}>Set aside for later</Button>}
             <Button size="sm" onClick={() => setEditing(true)}>Edit the plan</Button>
           </span>}

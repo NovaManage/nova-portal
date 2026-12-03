@@ -366,7 +366,7 @@ export const PAGES: Page[] = [
     paths: ['/compliance/make-ready'],
     parts: [
       part('compliance.make_ready.board', 'The board', 'The week plan, crews and units set aside.',
-        { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_writes', 'compliance_mr_state'],
+        { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'],
           // The portfolio, property and group filters (owner, Nov 30 2026): the portal's own list and groups.
           reads: ['properties', 'property_groups', 'property_group_members'] }),
       act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),
@@ -376,9 +376,9 @@ export const PAGES: Page[] = [
     paths: ['/compliance/technicians'],
     parts: [
       part('compliance.technicians.ranking', 'Ranking', 'How technicians rank, honouring the excluded list and the minimums.',
-        { tables: ['compliance_work_orders', 'compliance_tech_inspections'], reads: ['compliance_settings', 'compliance_runs'] }),
+        { tables: ['compliance_work_orders', 'compliance_tech_inspections', 'compliance_accepted_time'], reads: ['compliance_settings', 'compliance_runs'] }),
       part('compliance.technicians.jobs', 'Work orders and inspections', 'Each technician’s jobs.',
-        { reads: ['compliance_work_orders', 'compliance_tech_inspections', 'compliance_runs'] }),
+        { reads: ['compliance_work_orders', 'compliance_tech_inspections', 'compliance_runs', 'compliance_accepted_time'] }),
       act('compliance.tech_refresh', 'Refresh now', 'Reads Rent Manager and AppWork again now.', 'view'),
     ] },
   { key: 'compliance.settings', module: 'compliance', label: 'Compliance setup', limitedCap: 'view',

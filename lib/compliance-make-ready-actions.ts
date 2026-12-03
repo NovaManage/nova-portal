@@ -15,7 +15,7 @@ import { refusalAll, type Need } from '@/lib/permissions/server';
 import { signedIn } from '@/lib/compliance-data';
 import { todayNY } from '@/lib/dates';
 import { addItem, boardCard, boardSession, boardWritesOn, changeItem, BoardError, type Board, type ItemAction, type PersonKind } from '@/lib/appwork-board';
-import { categoryOf, itemState, occupied, parseCard } from '@/lib/compliance-make-ready-core';
+import { categoryOf, itemState, mondayOf, occupied, parseCard } from '@/lib/compliance-make-ready-core';
 import { checkBoard, importSheet, readBoard } from '@/lib/compliance-make-ready-run';
 
 type Result = { ok: true; message: string } | { ok: false; error: string };
@@ -131,6 +131,71 @@ export async function bringUnitBack(input: { id: number }): Promise<Result> {
   if (!data?.length) return { ok: false, error: 'That unit is not on the board, or not one of your properties.' };
   touch();
   return { ok: true, message: `${data[0].unit_label} is back on the list` };
+}
+
+/**
+ * Save a week's plan (owner, Dec 3 2026): the units picked for it (`ids`), and the units carried into it
+ * from last week that were taken off it (`off`: kept with left_off, so they stay off that week and are
+ * not carried on). A week is named by its Monday; this week or a later one. Rows are written with the
+ * person's own session (their property limit applies); a delete row level security refuses returns no
+ * error, so what is left is checked.
+ */
+export async function saveWeek(input: { week_of: string; ids: number[]; off?: number[] }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isDay(input.week_of) || new Date(`${input.week_of}T12:00:00Z`).getUTCDay() !== 1) return { ok: false, error: 'A week is planned from its Monday.' };
+  if (input.week_of < mondayOf(todayNY())) return { ok: false, error: 'A week that is over can’t be planned again.' };
+  const clean = (xs: number[] | undefined) => [...new Set((xs ?? []).map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  const ids = clean(input.ids);
+  const off = clean(input.off).filter((x) => !ids.includes(x));
+  if (ids.length + off.length > 1000) return { ok: false, error: 'That is more units than the board holds.' };
+  const want = [...ids.map((x) => ({ week_of: input.week_of, make_ready_id: x, left_off: false })),
+    ...off.map((x) => ({ week_of: input.week_of, make_ready_id: x, left_off: true }))];
+  const { data: had, error: e1 } = await me.sb.from('compliance_mr_week_units').select('make_ready_id, left_off').eq('week_of', input.week_of);
+  if (e1) return { ok: false, error: e1.message };
+  const before = new Map<number, boolean>((had ?? []).map((r: any) => [Number(r.make_ready_id), r.left_off === true]));
+  // Only rows that change, so the change log says what was changed.
+  const put = want.filter((r) => before.get(r.make_ready_id) !== r.left_off);
+  const keep = new Set(want.map((r) => r.make_ready_id));
+  const drop = [...before.keys()].filter((x) => !keep.has(x));
+  if (put.length) {
+    // Only units on the board this person can see.
+    const pick = put.map((r) => r.make_ready_id);
+    const { data: seen, error: e2 } = await me.sb.from('compliance_make_readies').select('id').in('id', pick);
+    if (e2) return { ok: false, error: e2.message };
+    if ((seen ?? []).length !== pick.length) return { ok: false, error: 'A unit picked is no longer on the board, or not one of your properties. Nothing was changed.' };
+    const { error } = await me.sb.from('compliance_mr_week_units').upsert(put, { onConflict: 'week_of,make_ready_id' });
+    if (error) return { ok: false, error: error.message };
+  }
+  if (drop.length) {
+    const { error } = await me.sb.from('compliance_mr_week_units').delete().eq('week_of', input.week_of).in('make_ready_id', drop);
+    if (error) return { ok: false, error: error.message };
+    const { count } = await me.sb.from('compliance_mr_week_units').select('make_ready_id', { count: 'exact', head: true })
+      .eq('week_of', input.week_of).in('make_ready_id', drop);
+    if (count) return { ok: false, error: `${count} unit${count === 1 ? '' : 's'} could not be taken off the week (you may not change the plan).` };
+  }
+  touch();
+  const n = ids.length;
+  return { ok: true, message: `The week of ${input.week_of} is planned: ${n} unit${n === 1 ? '' : 's'} picked${off.length ? `, ${off.length} from last week left off` : ''}` };
+}
+
+/**
+ * Put one unit on a week's plan, or take it off, from the unit itself. Taking it off is kept as a row
+ * with left_off rather than deleted, so a unit carried over from last week comes off too.
+ */
+export async function setUnitWeek(input: { id: number; week_of: string; on: boolean }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isDay(input.week_of) || new Date(`${input.week_of}T12:00:00Z`).getUTCDay() !== 1 || input.week_of < mondayOf(todayNY())) return { ok: false, error: 'Pick this week or a later one.' };
+  const { data: u } = await me.sb.from('compliance_make_readies').select('id, unit_label').eq('id', input.id).maybeSingle();
+  if (!u) return { ok: false, error: 'That unit is not on the board, or not one of your properties.' };
+  const { error } = await me.sb.from('compliance_mr_week_units')
+    .upsert({ week_of: input.week_of, make_ready_id: input.id, left_off: !input.on }, { onConflict: 'week_of,make_ready_id' });
+  if (error) return { ok: false, error: error.message };
+  const { data: now } = await me.sb.from('compliance_mr_week_units').select('left_off').eq('week_of', input.week_of).eq('make_ready_id', input.id).maybeSingle();
+  if (!now || now.left_off === input.on) return { ok: false, error: 'The week’s plan could not be changed (you may not change the plan).' };
+  touch();
+  return { ok: true, message: input.on ? `${u.unit_label} is on the week’s plan` : `${u.unit_label} taken off the week’s plan` };
 }
 
 /** Bring the operations lead's sheet onto the board, once. */

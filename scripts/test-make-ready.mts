@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, categoryOf, counts, flagsFor, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, categoryOf, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -159,6 +159,34 @@ t('a sheet unit with no card stays on the working list; one lived in now does no
   assert.equal(isGone({ fromMoveOut: false, card: { board_status: 'notice', occupancy: 'notice' }, movedInOn: null }, TODAY), true);
   assert.equal(isGone({ fromMoveOut: false, card: { board_status: 'vacant', occupancy: 'vacant' }, movedInOn: '2026-11-10' }, TODAY), true);
   assert.equal(isGone({ fromMoveOut: true, card: { board_status: 'archived', occupancy: 'occupied' }, movedInOn: '2026-11-10' }, TODAY), false, 'followed to the move-in');
+});
+
+t('a date on a vacant card is the move-in AppWork expects, not a move-in (12/3/2026: 44-B4 was off the list)', () => {
+  const vacant = { board_status: 'vacant', occupancy: 'vacant', move_in_date: '2026-10-20' };
+  assert.equal(movedInDay(null, vacant), null);
+  assert.equal(expectedMoveIn(vacant), '2026-10-20');
+  assert.equal(isGone({ fromMoveOut: false, card: vacant, movedInOn: movedInDay(null, vacant) }, TODAY), false, 'still on the working list');
+  const let_ = { board_status: 'archived', occupancy: 'occupied', move_in_date: '2026-10-20' };
+  assert.equal(movedInDay(null, let_), '2026-10-20', 'AppWork has it lived in: its date is the move-in');
+  assert.equal(expectedMoveIn(let_), null);
+  assert.equal(movedInDay('2026-11-01', vacant), '2026-11-01', 'Rent Manager’s move-in stands, whatever AppWork says');
+});
+
+t('the week’s units: those picked for it and last week’s not finished, unless taken off (owner, 12/3/2026)', () => {
+  const picks = [{ week_of: '2026-11-23', make_ready_id: 1 }, { week_of: '2026-11-23', make_ready_id: 2 }, { week_of: '2026-11-30', make_ready_id: 3 }];
+  const done = (id: number) => id === 2;
+  const w = (ids: number[], carried: number[], planned: boolean) => ({ ids: new Set(ids), carried: new Set(carried), planned });
+  assert.deepEqual(weekUnits(picks, '2026-11-30', done), w([3, 1], [1], true), 'planned already: last week’s unfinished one is still in it');
+  assert.deepEqual(weekUnits(picks.slice(0, 2), '2026-11-30', done), w([1], [1], false), 'the ready one stays behind');
+  assert.deepEqual(weekUnits(picks, '2026-11-23', done), w([1, 2], [], true), 'one finished stays on the week it was finished in');
+  assert.deepEqual(weekUnits([], '2026-11-30', done), w([], [], false));
+  assert.deepEqual(weekUnits(picks, '2026-12-14', done), w([3, 1], [3, 1], false), 'still not finished two weeks on: still carried');
+  // Taken off a week it was carried into: off that week, and so off the next too.
+  const off = [...picks, { week_of: '2026-11-30', make_ready_id: 1, left_off: true }];
+  assert.deepEqual(weekUnits(off, '2026-11-30', done), w([3], [], true));
+  assert.deepEqual(weekUnits(off, '2026-12-07', done), w([3], [3], false));
+  // Picked again later, it is back.
+  assert.deepEqual(weekUnits([...off, { week_of: '2026-12-07', make_ready_id: 1 }], '2026-12-07', done), w([1, 3], [3], true));
 });
 
 t('priority reads as a word', () => {
