@@ -92,6 +92,9 @@ export default function ExceptionsView({ x, inStep = false }: { x: any; inStep?:
         </Alert>
       )}
 
+      {/* A note the translator could not read shows as written; it is tried again on the next load. */}
+      {x.noteTrouble && <Alert tone="warn">{x.noteTrouble} Notes it missed show as written for now.</Alert>}
+
       {/* The office's board: full detail for anyone who can see the run, the buttons only for whoever accepts answers. */}
       <ExceptionsBoard runId={runId} mode="admin" rules={cardRules} cards={x.cards} jobPlaces={x.jobPlaces}
         stillOnClock={x.stillOnClock} waitingForPull={Boolean(x.pull?.stale)} excludedCount={x.excluded.length} closed={closed || !canAccept} />

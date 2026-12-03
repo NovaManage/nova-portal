@@ -76,6 +76,8 @@ export function shortWhat(detail: string): string {
 
 type Item = { rule: string; ruleTitle: string; key: string; who: string; emp: string; date: string | null; time: string | null;
   job: string | null; detail: string; state: string; note: string | null; by: string | null; at: string | null;
+  /** The note in English when it was written in another language (lib/payroll-note-english); the office's board only. */
+  noteEnglish: string | null;
   /** The rule's money-free words for it, when it has them: what a mark keeps a copy of. */
   plain: string | null;
   /** When the office reopened the reviewer's "not an error": its note to the reviewer, who, and when. */
@@ -141,7 +143,7 @@ export default function ExceptionsBoard({ runId, mode, rules, cards, jobPlaces, 
     rule: r.key, ruleTitle: RULE_NAMES[r.key] ?? String(r.title).replace(/^\d+\.\s*/, ''), key: f.key, who: f.who,
     emp: String(f.emp ?? f.who), date: f.date ?? null, time: f.time ?? null, job: f.job ?? null,
     detail: admin ? f.detail : (f.plain ?? f.detail), plain: f.plain ?? null, state: overrides[`${r.key}|${f.key}`]?.state ?? f.state,
-    note: f.note ?? null, by: f.by ?? null, at: f.at ?? null,
+    note: f.note ?? null, noteEnglish: f.noteEnglish ?? null, by: f.by ?? null, at: f.at ?? null,
     officeNote: f.officeNote ?? null, reopenedBy: f.reopenedBy ?? null, reopenedAt: f.reopenedAt ?? null }))), [rules, admin, overrides]);
   const ruleOf = useMemo(() => new Map<string, any>(rules.map((r: any) => [r.key, r])), [rules]);
 
@@ -266,9 +268,11 @@ export default function ExceptionsBoard({ runId, mode, rules, cards, jobPlaces, 
   const whenSort = (i: Item) => `${i.date ?? '0000'}|${i.time ?? ''}`;
   const jobCell = (i: Item) => (i.job ? <>{i.job}{placeOf(i.job) ? `${SEP}${placeOf(i.job)}` : ''}</> : null);
   /* The reviewer's note, and under it the office's when it reopened the item: both stay, so each side
-     sees what the other said. */
+     sees what the other said. A note in Spanish (often the tech's own words from the punch) reads in
+     English, with what was written beneath it, whole, as the tubs show theirs. */
   const noteCell = (i: Item) => (i.note || i.officeNote ? <span className="n-stack tight">
-    {i.note && <span className="n-prewrap">“<WithHidden text={i.note} />”</span>}
+    {i.note && <span className="n-prewrap">“<WithHidden text={i.noteEnglish ?? i.note} />”</span>}
+    {i.note && i.noteEnglish && <span className="n-sub n-prewrap">As written: “<WithHidden text={i.note} />”</span>}
     {i.officeNote && <span className="n-prewrap"><span className="n-strong">Office:</span> “<WithHidden text={i.officeNote} />”</span>}
   </span> : null);
 
@@ -285,7 +289,7 @@ export default function ExceptionsBoard({ runId, mode, rules, cards, jobPlaces, 
     { key: 'when', label: 'When', sortValue: whenSort, render: when, width: '10.5rem' },
     { key: 'what', label: 'What is wrong', sortValue: (i) => shortWhat(i.detail), render: (i) => <WithHidden text={shortWhat(i.detail)} /> },
     { key: 'job', label: 'Job · property', sortValue: (i) => i.job ?? '', render: jobCell, className: 'n-col-wide' },
-    { key: 'note', label: 'Notes', sortValue: (i) => i.note ?? i.officeNote ?? null, render: noteCell },
+    { key: 'note', label: 'Notes', sortValue: (i) => i.noteEnglish ?? i.note ?? i.officeNote ?? null, render: noteCell },
     { key: 'state', label: 'Status', sortValue: (i) => stateLabel(i.state, mode), render: (i) => <StatusCell i={i} />, width: '13rem' },
     { key: 'act', label: '', noSort: true, className: 'actions', render: (i) => <ActionCell i={i} />, width: '12rem' },
   ];
@@ -560,7 +564,8 @@ function ReopenDrawer({ item, who, busy, onClose, onReopen }: any) {
       <ItemSummary item={item} who={who} />
       {item.note && <div className="n-quote">
         <span className="n-quote-by">The reviewer said it is not an error</span>
-        <span className="n-quote-text"><WithHidden text={item.note} /></span>
+        <span className="n-quote-text"><WithHidden text={item.noteEnglish ?? item.note} /></span>
+        {item.noteEnglish && <span className="n-quote-orig"><WithHidden text={item.note} /></span>}
       </div>}
       <Field label="Note for the reviewer" htmlFor={id}
         hint="Optional. Say what to fix. The reviewer sees this as you write it, so leave out pay and rates.">

@@ -478,3 +478,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 100% and 160% te
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | A row's "⋯": on screen at every size. |
 | Collections performance `/collections/performance` | good (g g g g g g g g) | A row's "⋯": on screen at every size. |
 | Design system `/design` | good (g g g g g g g g) | The Menu example says where a menu opens; the examples open on screen at every size. |
+
+## Time-card review notes in English (Dec 3, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the seed's run filtered to To accept, By rule; the seed now has three Spanish notes with their kept English. Nothing was clicked or saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | A note in Spanish reads in English in the Notes column, with "As written: “…”" beneath it in the muted small type; an English note is unchanged. The Reopen drawer quotes the English with the original under it, as the tubs do. At 2752 the original sits on two lines under the English; on the phone it wraps in the stacked row with no overflow. |
