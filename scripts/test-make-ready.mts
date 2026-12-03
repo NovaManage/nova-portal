@@ -172,13 +172,21 @@ t('a date on a vacant card is the move-in AppWork expects, not a move-in (12/3/2
   assert.equal(movedInDay('2026-11-01', vacant), '2026-11-01', 'Rent Manager’s move-in stands, whatever AppWork says');
 });
 
-t('the week’s units: those picked for it; until any is, last week’s not finished carry over (owner, 12/3/2026)', () => {
+t('the week’s units: those picked for it and last week’s not finished, unless taken off (owner, 12/3/2026)', () => {
   const picks = [{ week_of: '2026-11-23', make_ready_id: 1 }, { week_of: '2026-11-23', make_ready_id: 2 }, { week_of: '2026-11-30', make_ready_id: 3 }];
   const done = (id: number) => id === 2;
-  assert.deepEqual(weekUnits(picks, '2026-11-30', done), { ids: new Set([3]), carried: false });
-  assert.deepEqual(weekUnits(picks.slice(0, 2), '2026-11-30', done), { ids: new Set([1]), carried: true }, 'the ready one stays behind');
-  assert.deepEqual(weekUnits([], '2026-11-30', done), { ids: new Set(), carried: true });
-  assert.deepEqual(weekUnits(picks, '2026-12-14', done), { ids: new Set(), carried: true }, 'only last week carries, never older');
+  const w = (ids: number[], carried: number[], planned: boolean) => ({ ids: new Set(ids), carried: new Set(carried), planned });
+  assert.deepEqual(weekUnits(picks, '2026-11-30', done), w([3, 1], [1], true), 'planned already: last week’s unfinished one is still in it');
+  assert.deepEqual(weekUnits(picks.slice(0, 2), '2026-11-30', done), w([1], [1], false), 'the ready one stays behind');
+  assert.deepEqual(weekUnits(picks, '2026-11-23', done), w([1, 2], [], true), 'one finished stays on the week it was finished in');
+  assert.deepEqual(weekUnits([], '2026-11-30', done), w([], [], false));
+  assert.deepEqual(weekUnits(picks, '2026-12-14', done), w([3, 1], [3, 1], false), 'still not finished two weeks on: still carried');
+  // Taken off a week it was carried into: off that week, and so off the next too.
+  const off = [...picks, { week_of: '2026-11-30', make_ready_id: 1, left_off: true }];
+  assert.deepEqual(weekUnits(off, '2026-11-30', done), w([3], [], true));
+  assert.deepEqual(weekUnits(off, '2026-12-07', done), w([3], [3], false));
+  // Picked again later, it is back.
+  assert.deepEqual(weekUnits([...off, { week_of: '2026-12-07', make_ready_id: 1 }], '2026-12-07', done), w([1, 3], [3], true));
 });
 
 t('priority reads as a word', () => {

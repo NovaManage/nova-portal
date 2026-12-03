@@ -284,18 +284,34 @@ export function mondayOf(day: string): string {
 /** The working days of a week, Monday to Saturday (crews work Saturdays). */
 export const weekDays = (monday: string) => Array.from({ length: 6 }, (_, k) => addDays(monday, k));
 
+/** A unit picked for a week (its Monday), or, with left_off, one taken off a week it was carried into. */
+export type WeekPick = { week_of: string; make_ready_id: number; left_off?: boolean };
+
 /**
  * The units being turned in a week (owner, Dec 3 2026: plan the week, and the board opens on that
- * week's units only). They are the units picked for that week. Until anyone has picked a unit for it,
- * the week before's picks that are not finished yet carry over, so the list a crew opens on Monday is
- * last week's work still to do; it is worked out, never saved, and the first unit picked for the week
- * replaces it. `finished` says whether a unit no longer needs turning (ready, lived in, or set aside).
+ * week's units only). They are the units picked for that week and, carried over, every unit of the week
+ * before that is not finished yet ("the uncompleted units from last week should be included in this
+ * week's plan"), however far back it was picked, unless someone took it off this week (left_off): then
+ * it is off this week and does not carry on to the next. Worked out when the board is read, never saved.
+ * `finished` says whether a unit no longer needs turning (ready, lived in, or set aside): one finished
+ * stays on the week it was finished in, and is not carried on.
+ * `carried` are the week's units that come from the week before, not picked for it; `planned` says
+ * whether anyone has planned the week at all.
  */
-export function weekUnits(picks: Array<{ week_of: string; make_ready_id: number }>, monday: string, finished: (id: number) => boolean): { ids: Set<number>; carried: boolean } {
-  const of = (w: string) => picks.filter((p) => p.week_of === w).map((p) => Number(p.make_ready_id));
-  const mine = of(monday);
-  if (mine.length) return { ids: new Set(mine), carried: false };
-  return { ids: new Set(of(addDays(monday, -7)).filter((id) => !finished(id))), carried: true };
+export function weekUnits(picks: WeekPick[], monday: string, finished: (id: number) => boolean): { ids: Set<number>; carried: Set<number>; planned: boolean } {
+  const weeks = [...new Set(picks.map((p) => p.week_of))].sort();
+  let w = weeks.length && weeks[0] < monday ? weeks[0] : monday;
+  let prev = new Set<number>();
+  for (;;) {
+    const rows = picks.filter((p) => p.week_of === w);
+    const picked = new Set(rows.filter((p) => !p.left_off).map((p) => Number(p.make_ready_id)));
+    const off = new Set(rows.filter((p) => p.left_off).map((p) => Number(p.make_ready_id)));
+    const carried = new Set([...prev].filter((id) => !finished(id) && !picked.has(id) && !off.has(id)));
+    const ids = new Set([...picked, ...carried]);
+    if (w >= monday) return { ids, carried, planned: rows.length > 0 };
+    prev = ids;
+    w = addDays(w, 7);
+  }
 }
 
 /**
