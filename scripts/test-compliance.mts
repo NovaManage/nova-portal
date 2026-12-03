@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
   rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
-  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
 let failures = 0;
@@ -237,6 +237,11 @@ check('hours worked are counted day by day from when the timers ran, on any job 
   const typed: Span[] = [[m('2026-12-02T02:00:00Z'), 600, 1]];
   assert.deepEqual(dayMinutes(typed, periodFor('week', '2026-12-01')), { byDay: {}, minutes: 0, leftOut: 1 }, 'ten hours typed is over the cap');
   assert.deepEqual(dayMinutes([[m('2026-12-02T15:00:00Z'), 120, 1]], periodFor('week', '2026-12-01')).byDay, { '2026-12-02': 120 });
+  // Accepted as real time by someone with Edit: the ten hours count, on the day they were typed.
+  assert.deepEqual(dayMinutes([[m('2026-12-02T02:00:00Z'), 600, 2]], periodFor('week', '2026-12-01')), { byDay: { '2026-12-02': 600 }, minutes: 600, leftOut: 0 });
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600, 1]), true);
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600, 2]), false, 'accepted already');
+  assert.equal(typedOverCap([m('2026-12-02T02:00:00Z'), 600]), false, 'timed, not typed: a timer left running is never accepted');
 
   // In the table: a technician with nothing finished that day still worked 4.5 hours.
   const open = wo({ orderId: 7, assignedTo: 'Tech B', assignedToType: 'tech', state: 'open', createdAt: '2026-11-30T12:00:00Z', completedAt: null, spans });

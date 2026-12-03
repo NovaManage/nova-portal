@@ -139,7 +139,7 @@ export const AREAS: Area[] = [
     description: 'Units being turned after their move-out inspection: their tasks in AppWork, crews, the week plan and units set aside.',
     tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'] },
   { key: 'compliance.technicians', module: 'compliance', label: 'Technicians',
-    description: 'Work orders, inspections done and the technician ranking.', tables: ['compliance_work_orders', 'compliance_tech_inspections'] },
+    description: 'Work orders, inspections done and the technician ranking.', tables: ['compliance_work_orders', 'compliance_tech_inspections', 'compliance_accepted_time'] },
   { key: 'compliance.settings', module: 'compliance', label: 'Compliance setup',
     description: 'Templates, limits and data reads.', tables: ['compliance_settings', 'compliance_runs'] },
 
@@ -199,7 +199,7 @@ export const RECORD: Record<string, string> = {
   collections_alloc_groups: 'Online payment', collections_dashboard_runs: 'Performance read',
   collections_settings: 'Collections settings',
   collections_pm_contacts: 'Property manager contact',
-  compliance_move_outs: 'Move-out', compliance_inspections: 'Inspection', compliance_work_orders: 'Work order',
+  compliance_move_outs: 'Move-out', compliance_inspections: 'Inspection', compliance_work_orders: 'Work order', compliance_accepted_time: 'Time typed by hand, accepted',
   compliance_tech_inspections: "Technician's inspection",
   compliance_make_readies: 'Unit being turned', compliance_mr_cards: 'Make-ready card', compliance_mr_items: 'Make-ready task',
   compliance_mr_crews: 'Crew', compliance_mr_week_units: 'Unit planned for a week', compliance_mr_writes: 'Change sent to AppWork', compliance_mr_state: 'Make-ready board read',

@@ -14,6 +14,7 @@ export const MADE_LATER: Record<string, string> = {
   policy_coverage_terms: '2026-12-20-insurance-renewal-end-to-end.sql',
   renewal_learnings: '2026-12-20-insurance-renewal-end-to-end.sql',
   compliance_mr_week_units: '2026-12-22-compliance-make-ready-week-units.sql',
+  compliance_accepted_time: '2026-12-24-compliance-accepted-time.sql',
 };
 
 /**

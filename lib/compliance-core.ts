@@ -352,9 +352,14 @@ export function timeOf(events: any[], order: any = {}): { startedAt: string | nu
  *    is kept as typed (the third value, 1) and counted on the day it was typed.
  * Only stretches from the last assignment on count: time on it before was someone else's. The same
  * stretch reported twice counts once. Each is [start in minutes since 1970, minutes] or, typed,
- * [start, minutes, 1].
+ * [start, minutes, 1]; a typed entry someone with Edit accepted as real time is [start, minutes, 2]
+ * (compliance_accepted_time, marked by the feed and the period read, never by the morning read).
  */
-export type Span = [number, number] | [number, number, 1];
+export type Span = [number, number] | [number, number, 1] | [number, number, 2];
+/** Typed in by hand, accepted or not. */
+export const isTyped = (sp: Span) => sp.length === 3;
+/** A typed entry over the cap, not counted until someone with Edit accepts it. */
+export const typedOverCap = (sp: Span) => sp.length === 3 && sp[2] === 1 && sp[1] > JOB_HOURS_CAP * 60;
 export function timerSpans(events: any[], until: string | null = null): Span[] {
   const name = (e: any) => fold(e?.event_name).replace(/\s+/g, '_');
   const assigned = events.filter((e) => name(e) === 'assigned').map((e) => ts(e?.datetime)).filter(Boolean).sort().pop() ?? null;
@@ -401,7 +406,8 @@ function nextNyMidnight(min: number): number {
  * A technician's hours day by day, from when his timers ran on any job, finished or not (owner, Dec 3
  * 2026). Stretches that overlap (two jobs timed at once) count once; a stretch that runs past midnight
  * counts on each day for its part; a stretch longer than `JOB_HOURS_CAP` was left running and is left
- * out, counted apart (`leftOut`). Time typed in by hand counts on the day it was typed, under the same cap.
+ * out, counted apart (`leftOut`). Time typed in by hand counts on the day it was typed, under the same cap,
+ * unless someone with Edit accepted it as real time (owner, Dec 3 2026): then it counts in full.
  * Only the New York days of the period count.
  */
 export function dayMinutes(spans: Span[], period: Period): { byDay: Record<string, number>; minutes: number; leftOut: number } {
@@ -414,11 +420,11 @@ export function dayMinutes(spans: Span[], period: Period): { byDay: Record<strin
   const runs: Array<[number, number]> = [];
   for (const sp of spans) {
     const [s, m] = sp;
-    const typed = sp.length === 3;
+    const typed = sp.length === 3, accepted = sp.length === 3 && sp[2] === 2;
     // Whether it touches the period at all: a stretch wholly outside it is neither counted nor left out here.
     const touches = typed ? inPeriod(day(s + m)) : inPeriod(day(s)) || inPeriod(day(s + m));
     if (!touches) continue;
-    if (m > cap) { leftOut++; continue; }
+    if (m > cap && !accepted) { leftOut++; continue; }
     if (typed) add(day(s + m), m); else runs.push([s, s + m]);
   }
   runs.sort((a, b) => a[0] - b[0]);

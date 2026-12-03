@@ -491,3 +491,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 |---|---|---|
 | Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | A note in Spanish reads in English in the Notes column, with "As written: “…”" beneath it in the muted small type; an English note is unchanged. The Reopen drawer quotes the English with the original under it, as the tubs do. At 2752 the original sits on two lines under the English; on the phone it wraps in the stacked row with no overflow. |
 | A pay run, Step 2 `/payroll/runs/[id]` | good (g g g g g g g g) | Nothing on screen changed: the Step 2 summary of the time-card review shows no notes, so it is not given their English (`reviewPanel` skips it in a step). Looked at on the seed's run at 1440, 2752 and an iPhone 14 at 160% text. |
+
+## Compliance: typed time accepted as worked; the make-ready filters in one row (Dec 3, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, with timer stretches put on the seed's completed orders for the week of Nov 9 (taken off afterwards).
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians: typed time accepted `/compliance/technicians` | good (g g g g g g g g) | A technician's record has "Time typed in by hand, over 8 hours · N": where, when it was typed, the time typed, and whether it counts (a green "Accepted, counted" or "Not counted"); a person with Edit has Accept as worked / Stop counting it on each. Accepting raises the day's hours and the record reloads at once (10.7 h to 20.7 h on the test week). On the phone each entry stacks with its button under Change; no overflow at any size. |
+| Make-ready board: filters in one row `/compliance/make-ready` | good (g g g g g g g g) | On the Units tab the search, the crew and the portfolio, property and group dropdowns share the first row, with the unit count at its end; the status pills have the second row to themselves. At 2752 the row ends well short of the edge; on the phone the controls stack, full width. |

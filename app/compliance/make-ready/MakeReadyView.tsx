@@ -281,9 +281,17 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           items={[{ key: 'units', label: 'Units' }, { key: 'week', label: 'Week plan' }, { key: 'crews', label: 'Crews' }]} />
 
         {tab === 'units' && <Card>
-          {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
+          {/* The fields together on one row (the search and every drop-down: crew, portfolio, property,
+              group), the pills on their own below, so like shapes sit side by side (owner, Dec 3 2026). */}
           <Toolbar end={<span className="n-sub">{plural(rows.length, 'unit')}</span>}>
             <input className="n-input n-search" type="search" placeholder="Unit, property or note" aria-label="Find a unit" value={q} onChange={(e) => setQ(e.target.value)} />
+            <select className="n-select" aria-label="Crew" value={crewPick} onChange={(e) => setCrewPick(e.target.value)}>
+              <option value="">Every crew</option>
+              {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {scopeBar}
+          </Toolbar>
+          <Toolbar>
             <Pills label="Which units" value={show} onChange={setShow} items={[
               { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: live.length },
               { key: 'attention', label: 'Needs attention', count: nAttention },
@@ -291,10 +299,6 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
               { key: 'late', label: 'Behind', count: nLate }, { key: 'ready', label: 'Ready', count: nReady },
               { key: 'aside', label: 'Set aside', count: nAside }, { key: 'all', label: 'All', count: units.length },
             ]} />
-            <select className="n-select" aria-label="Crew" value={crewPick} onChange={(e) => setCrewPick(e.target.value)}>
-              <option value="">Every crew</option>
-              {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
           </Toolbar>
           <DataTable columns={columns} rows={order} rowKey={(u) => String(u.plan.id)} onRowClick={(u) => setOpen(u.plan.id)}
             /* No row tint: a third of the units have a serious flag, so a tint marked no exception; the
