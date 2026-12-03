@@ -17,6 +17,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
+import { hashOf } from '@/lib/translate';
 
 const TEST_REF = 'xyuivzejlpybxxnwtxic';
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
@@ -112,6 +113,17 @@ const REOPEN_NOTES = [
   'The PM says he was not called in that morning. Please check the punch with him and fix it in Fingercheck.',
   'This is not on the arrangement list. Ask the supervisor who agreed to it, and say so in your note.',
   'The gate camera is not enough for us. Add the clock-out in Fingercheck with the time he left.',
+];
+/* Notes the reviewer passes on in the tech's own Spanish, from the punch, each with the English the
+   translator gave (lib/payroll-note-english): kept beside the note, as the portal keeps it, because the
+   test project has no translator. The office's board shows the English with the original beneath. */
+const SPANISH_NOTES: [string, string][] = [
+  ['Me quedé arreglando la cerradura del 4B porque el inquilino se mudaba hoy y no tenía cómo cerrar la puerta.',
+    'I stayed fixing the lock in 4B because the tenant was moving out today and had no way to lock the door.'],
+  ['Me mandaron a montar una ventana nueva en el 2C por eso ponché tarde.',
+    'They sent me to put in a new window in 2C, that is why I punched out late.'],
+  ['Estaba terminando de abrir el apartamento 3A para el plomero de la oficina.',
+    'I was finishing opening apartment 3A for the office plumber.'],
 ];
 const NOTES = [
   'Approved by the property manager: the boiler at 22 Sample Avenue failed overnight and he came in at 6:10 AM to restart it before the tenants woke up. He texted the office at 6:15 and the PM confirmed by email the same morning, so the early start stands.',
@@ -213,7 +225,13 @@ async function seedMarks() {
     const row = { run_id: RUN, rule: f.rule, record_key: f.key, who: f.who, item_date: f.date, detail: f.plain ?? f.detail, employee_id: f.emp ?? null };
     if (k === 1 || k === 11) reviews.push({ ...row, status: 'fixed', reviewed_by: REVIEWER, reviewed_at: at(20) });            // being checked
     else if (k === 2) reviews.push({ ...row, status: 'fixed', reviewed_by: REVIEWER, reviewed_at: at(-6) });                    // still present
-    else if (k === 3 || k === 13) reviews.push({ ...row, status: 'not_error', note: NOTES[i % NOTES.length], reviewed_by: REVIEWER, reviewed_at: at(22) });
+    else if (k === 3) reviews.push({ ...row, status: 'not_error', note: NOTES[i % NOTES.length], reviewed_by: REVIEWER, reviewed_at: at(22) });
+    else if (k === 13) {
+      // Waiting for the office, in Spanish, with its kept English.
+      const [es, en] = SPANISH_NOTES[Math.floor(i / 20) % SPANISH_NOTES.length];
+      reviews.push({ ...row, status: 'not_error', note: es, note_english: { of: hashOf(es), text: en, lang: 'es' },
+        reviewed_by: REVIEWER, reviewed_at: at(22) });
+    }
     else if (k === 4 || k === 14) reviews.push({ ...row, status: 'not_error', note: NOTES[(i + 3) % NOTES.length], reviewed_by: REVIEWER,
       reviewed_at: at(21), accepted_by: ADMIN, accepted_at: at(26) });
     else if (k === 15) {

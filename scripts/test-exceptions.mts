@@ -11,6 +11,8 @@ import { applyBillAs, inputsFromSnapshot } from '../lib/fingercheck-inputs.ts';
 import { withDeptNames, teamLabel, noteExplains } from '../lib/payroll-words.ts';
 import { reviewState } from '../lib/payroll-review-notices.ts';
 import { buildReviewRows, seenOf, sameSeen } from '../lib/payroll-review-rows.ts';
+import { englishOf, needsEnglish } from '../lib/payroll-note-english.ts';
+import { hashOf, looksEnglish } from '../lib/translate.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -614,6 +616,39 @@ check('the email notices name people by their job, never by a gendered pronoun (
     assert.match(src('app/payroll/runs/[id]/RunGuide.tsx'), /d\.counts\.withReviewer/, 'Send names what is emailed');
   });
 }
+
+/* A note in Spanish reads in English on the office's board (lib/payroll-note-english), the original beneath. */
+check('a Spanish note is sent to the translator once; an English one never', () => {
+  const es = 'Me quedé arreglando la cerradura del apartamento 4B porque el inquilino se mudaba hoy';
+  const es2 = 'me mandaron a montar una ventana nueva, por eso ponche tarde';
+  const en = 'Stayed late to finish the boiler at the office building';
+  assert.ok(!looksEnglish(es) && !looksEnglish(es2), 'the techs’ Spanish is recognized');
+  assert.ok(looksEnglish(en), 'plain English is left alone');
+  assert.equal(needsEnglish(es, null), true);
+  assert.equal(needsEnglish(en, null), false);
+  assert.equal(needsEnglish(null, null), false);
+  // Kept once for this note: not sent again, and shown.
+  const kept = { of: hashOf(es), text: 'I stayed fixing the lock of apartment 4B because the tenant was moving today', lang: 'es' };
+  assert.equal(needsEnglish(es, kept), false);
+  assert.equal(englishOf(es, kept), kept.text);
+});
+
+check('English kept for an earlier wording of the note is not shown for the new one', () => {
+  const was = 'Me quedé arreglando la puerta';
+  const now = 'Me quedé arreglando la puerta y la ventana';
+  const kept = { of: hashOf(was), text: 'I stayed fixing the door', lang: 'es' };
+  assert.equal(englishOf(now, kept), null, 'a changed note shows as written');
+  assert.equal(needsEnglish(now, kept), true, 'and is translated again');
+  // A translator that hands the same words back adds nothing to show.
+  assert.equal(englishOf(was, { of: hashOf(was), text: was, lang: 'es' }), null);
+});
+
+check('only someone shown the notes as written gets their English, and only an editor sends any', () => {
+  const panels = readFileSync('app/payroll/runs/[id]/panels.tsx', 'utf8');
+  assert.match(panels, /seesAllPay\(reader\.perms\)\)\s*\n?\s*x\.noteTrouble = await addNoteEnglish\(sb, id, x, holds\(reader\.perms, 'payroll\.runs\.hours', 'edit'\)\)/);
+  // The reviewer's page is handed reviewerView() only, which names its fields: no English there.
+  assert.ok(!/noteEnglish/.test(readFileSync('lib/payroll-exceptions-load.ts', 'utf8')));
+});
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
 else console.log('\nall passed');
