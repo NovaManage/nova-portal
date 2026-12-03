@@ -4,7 +4,8 @@ import { audienceOf, cached } from '@/lib/payroll-cache';
 import { holds, myPermissions } from '@/lib/permissions/server';
 import { loadTubs, tubStep } from '@/lib/appwork-tubs';
 import { payReader, tableReader } from '@/lib/permissions/pay-reader';
-import { redactTubs, redactTubStep, stripExceptions, stripServerOnly } from '@/lib/permissions/redact';
+import { redactTubs, redactTubStep, seesAllPay, stripExceptions, stripServerOnly } from '@/lib/permissions/redact';
+import { addNoteEnglish } from '@/lib/payroll-note-english';
 import { computeRunFull } from '@/lib/payroll-run-compute';
 import { packetSummary } from '@/lib/payroll-packet';
 import { withRm, rmConfigured, rmPostingEnabled, rmEnvironment } from '@/lib/rm-client';
@@ -41,6 +42,13 @@ export async function reviewPanel(id: string, opts: { inStep?: boolean } = {}) {
   const work = async () => stripExceptions(await loadRunExceptions(reader.db, id), reader.perms);
   const x: any = audience ? await cached('exceptions', id, audience, work) : await work();
   if (!x) return { x: null, node: null };
+  /* Notes in Spanish read in English, the original beneath (lib/payroll-note-english). Only for
+     someone shown the notes as written; whoever may change the review sends new ones and keeps the
+     answer, anyone else sees only what is kept. Added after the stored copy, on this person's own
+     session, so the copy is the same as before and a kept answer shows at once. Not on Step 2's
+     summary, which shows no notes. */
+  if (x.snap && !opts.inStep && seesAllPay(reader.perms))
+    x.noteTrouble = await addNoteEnglish(sb, id, x, holds(reader.perms, 'payroll.runs.hours', 'edit'));
   const node = !x.snap
     ? <Alert tone="warn" title="Nothing has been pulled from Fingercheck for this run yet." />
     : opts.inStep ? <ReviewSummary id={id} x={x} />

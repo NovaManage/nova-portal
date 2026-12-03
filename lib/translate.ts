@@ -18,7 +18,7 @@ export const hashOf = (text: string) => createHash('sha256').update(text.trim())
 
 /* Words the techs' Spanish notes are full of and English ones never have. Unaccented
    forms too: a phone keyboard drops the accents half the time. */
-const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso)\b|[ñáéíóú¿¡]/i;
+const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso|que|por|una|hoy|estaba|porque|oficina|trabajando)\b|[ñáéíóú¿¡]/i;
 export const looksEnglish = (text: string) => !SPANISH.test(text);
 
 export type Translation = { translated: string; lang: string | null; cached: boolean };
@@ -38,6 +38,27 @@ export async function cachedTranslations(db: any, texts: string[]): Promise<Map<
   return out;
 }
 
+/**
+ * One note through the translator, nothing kept: the caller keeps the answer where its note lives
+ * (the tubs in appwork_translations, the time-card review beside the note itself). Only call it
+ * once translateConfigured() is true.
+ */
+export async function translateOne(text: string): Promise<{ translated: string; lang: string | null } | { error: string }> {
+  try {
+    const res = await fetch(process.env.TRANSLATE_URL!, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, secret: process.env.TRANSLATE_SECRET }),
+      cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20_000),
+    });
+    const body: any = await res.json().catch(() => null);
+    if (!res.ok || !body || body.error || typeof body.translated !== 'string')
+      return { error: `The translator did not answer properly${body?.error ? `: ${body.error}` : ''}.` };
+    return { translated: body.translated, lang: body.detectedLanguage ?? null };
+  } catch (e: any) {
+    return { error: `The translator did not answer: ${String(e?.message ?? e)}` };
+  }
+}
+
 /** Translate whatever is not kept yet, keep it, and return every note's English. */
 export async function translateAll(db: any, texts: string[]): Promise<{ map: Map<string, Translation>; sent: number; error: string | null }> {
   const map = await cachedTranslations(db, texts);
@@ -47,24 +68,12 @@ export async function translateAll(db: any, texts: string[]): Promise<{ map: Map
   for (const t of missing) {
     if (looksEnglish(t)) { map.set(t, { translated: t, lang: 'en', cached: false }); continue; }
     if (!translateConfigured()) { error = 'The translator is not set up yet, so notes are shown as written.'; break; }
-    try {
-      const res = await fetch(process.env.TRANSLATE_URL!, {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: t, secret: process.env.TRANSLATE_SECRET }),
-        cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(20_000),
-      });
-      const body: any = await res.json().catch(() => null);
-      sent++;
-      if (!res.ok || !body || body.error || typeof body.translated !== 'string') {
-        error = `The translator did not answer properly${body?.error ? `: ${body.error}` : ''}.`;
-        continue;
-      }
-      const row = { hash: hashOf(t), original: t, translated: body.translated, source_lang: body.detectedLanguage ?? null };
-      await db.from('appwork_translations').upsert(row, { onConflict: 'hash' });
-      map.set(t, { translated: body.translated, lang: row.source_lang, cached: false });
-    } catch (e: any) {
-      error = `The translator did not answer: ${String(e?.message ?? e)}`;
-    }
+    const one = await translateOne(t);
+    sent++;
+    if ('error' in one) { error = one.error; continue; }
+    const row = { hash: hashOf(t), original: t, translated: one.translated, source_lang: one.lang };
+    await db.from('appwork_translations').upsert(row, { onConflict: 'hash' });
+    map.set(t, { translated: one.translated, lang: one.lang, cached: false });
   }
   return { map, sent, error };
 }

@@ -480,3 +480,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 100% and 160% te
 | Design system `/design` | good (g g g g g g g g) | The Menu example says where a menu opens; the examples open on screen at every size. |
 | Make-ready board: this week's units `/compliance/make-ready` | good (g g g g g g g g) | Dec 3 2026: the list opens on the units planned for this week ("32 units being turned this week"); "Every vacant unit" holds the rest. Plan the week (beside Add a unit) opens a wide panel: this week or next, a search, and every vacant unit with a tick box, the week's ones first by inspection day; Save the week. Until a week is planned, last week's units still open carry over, said in a note. A unit's record has Turn it this week / Take off this week. Looked at 1440, 2752 and a phone at 160% text on the seed board with 30 and 32 units planned; saved one change through the page |
 | Technicians: hours on jobs not finished `/compliance/technicians` | good (g g g g g g g g) | Dec 3 2026: Hours worked includes the time a technician's timers ran on work orders not finished yet, with "x h on jobs not finished" under the figure on the row, in the summary and in their record; the record's open list has a Worked column. On a day with nothing completed, every technician who timed open work now shows hours. Looked at 1440, 2752 and a phone at 160% text on the seed with timers on 175 open orders |
+
+## Time-card review notes in English (Dec 3, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the seed's run filtered to To accept, By rule; the seed now has three Spanish notes with their kept English. Nothing was clicked or saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | A note in Spanish reads in English in the Notes column, with "As written: “…”" beneath it in the muted small type; an English note is unchanged. The Reopen drawer quotes the English with the original under it, as the tubs do. At 2752 the original sits on two lines under the English; on the phone it wraps in the stacked row with no overflow. |
+| A pay run, Step 2 `/payroll/runs/[id]` | good (g g g g g g g g) | Nothing on screen changed: the Step 2 summary of the time-card review shows no notes, so it is not given their English (`reviewPanel` skips it in a step). Looked at on the seed's run at 1440, 2752 and an iPhone 14 at 160% text. |
