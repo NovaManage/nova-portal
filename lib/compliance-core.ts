@@ -230,6 +230,9 @@ export type WorkOrder = {
   /** Minutes from the technician first pressing start (after the last assignment) to done. */
   workMinutes: number | null; workFrom: 'timer' | 'started' | null;
   detail: boolean;
+  /** On an order not completed yet: the stretches the technician's timer ran, as [start, minutes]
+      (start in minutes since 1970). They are his hours on the days he worked it (timerSpans). */
+  spans?: Array<[number, number]> | null;
 };
 
 const ts = (v: unknown): string | null => {
@@ -334,6 +337,57 @@ export function timeOf(events: any[], order: any = {}): { startedAt: string | nu
   const s = ts(st?.datetime) ?? ts(order.started_at) ?? ts(order.start_date) ?? (after(ts(order.timer_started)) ? ts(order.timer_started) : null);
   if (s && done && done >= s) return { startedAt: s, minutes: span(s), from: 'started' };
   return { startedAt: s, minutes: null, from: null };
+}
+
+/**
+ * The stretches a technician's timer ran on a job, for a job not completed yet (owner, Dec 3 2026:
+ * technicians were held to account for days the portal showed no hours, when they had worked all day
+ * on jobs they had not finished, for many reasons). A completed job's hours are start to done (timeOf);
+ * an open one has no done, so its hours are what the timers recorded:
+ *  - stop_timer and add_timer carry the stretch itself (`from`, `to`); add_timer is time typed in by hand;
+ *  - a start_timer with no stop yet is still running, and counts up to `until` (the moment the order was
+ *    read), so a timer left running overnight comes out longer than a job is worked straight through and
+ *    is left out where hours are added up (JOB_HOURS_CAP), as a completed job left running is.
+ * Only stretches from the last assignment on count: time on it before was someone else's. The same
+ * stretch reported twice counts once. Each is [start in minutes since 1970, minutes].
+ */
+export function timerSpans(events: any[], until: string | null = null): Array<[number, number]> {
+  const name = (e: any) => fold(e?.event_name).replace(/\s+/g, '_');
+  const assigned = events.filter((e) => name(e) === 'assigned').map((e) => ts(e?.datetime)).filter(Boolean).sort().pop() ?? null;
+  const out = new Map<string, [number, number]>();
+  const put = (from: string | null, to: string | null) => {
+    if (!from || !to || to <= from || (assigned && from < assigned)) return;
+    const s = Date.parse(from), m = Math.round((Date.parse(to) - s) / 6000) / 10;
+    if (m > 0) out.set(from, [Math.floor(s / 60_000), Math.max(m, out.get(from)?.[1] ?? 0)]);
+  };
+  const ended = new Set<string>();
+  for (const e of events) {
+    if (!/^(stop|add)_?timer$/.test(name(e))) continue;
+    const from = ts(e?.from), to = ts(e?.to);
+    if (from) ended.add(from);
+    put(from, to);
+  }
+  const now = ts(until);
+  for (const e of events) {
+    if (!/^start_?timer$/.test(name(e))) continue;
+    const from = ts(e?.from) ?? ts(e?.datetime);
+    if (from && !ended.has(from)) put(from, now);
+  }
+  return [...out.values()].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * The minutes a technician's timers ran on his open jobs in a period, counted on the New York day each
+ * stretch started: stretches that overlap (two jobs timed at once) count once, and a stretch longer than
+ * `JOB_HOURS_CAP` (left running) is left out and counted apart, as a completed job left running is.
+ */
+export function openMinutes(spans: Array<[number, number]>, period: Period): { minutes: number; leftOut: number } {
+  const day = (s: number) => nyDay(new Date(s * 60_000).toISOString())!;
+  const inside = spans.filter(([s]) => { const d = day(s); return d >= period.from && d <= period.to; });
+  const keep = inside.filter(([, m]) => m <= JOB_HOURS_CAP * 60).map(([s, m]): [number, number] => [s, s + m]).sort((a, b) => a[0] - b[0]);
+  let minutes = 0, end = -Infinity;
+  for (const [s, e] of keep) { const from = Math.max(s, end); if (e > from) minutes += e - from; end = Math.max(end, e); }
+  return { minutes: Math.round(minutes * 10) / 10, leftOut: inside.length - keep.length };
 }
 
 /* ============================================================ inspections */
@@ -469,8 +523,9 @@ export type TechRow = {
   leadHours: number | null; leadAvg: number | null;
   /** Median minutes from the technician's first start to done, and how many orders that is known for. */
   workMinutes: number | null; workAvg: number | null; workKnown: number;
-  /** Hours on jobs: start → done added up, for jobs he started and finished within `JOB_HOURS_CAP`. */
-  hours: number | null; hoursLeftOut: number;
+  /** Hours on jobs: start → done added up, for jobs he started and finished within `JOB_HOURS_CAP`,
+      and the time his timers ran in the period on jobs not completed yet (`openHours`, part of `hours`). */
+  hours: number | null; hoursLeftOut: number; openHours: number;
   open: number; openOver: number; oldestOpenDays: number | null;
   /** Completed per day across the period, for a sparkline. */
   perDay: number[];
@@ -481,6 +536,23 @@ export type TechRow = {
 
 export type TechSettings = { openLimit: number; staleDays: number; minToRank: number; exclude: string[] };
 export const DEFAULT_TECH_SETTINGS: TechSettings = { openLimit: 10, staleDays: 7, minToRank: 3, exclude: [] };
+
+/**
+ * The technicians' work in one compact read: completed work orders and inspections since a day, and those open now (as
+ * the latest good read saw them). Each name once: rows are [name index, created, completed (minutes
+ * since 1970), minutes start → done, open, and on an open work order the stretches its timers ran
+ * ([start in minutes since 1970, minutes]: the hours on jobs not finished yet)].
+ */
+export type Feed = { n: string[]; r: [number, number | null, number | null, number | null, boolean, Array<[number, number]>?][] };
+
+/** The feed as orders the core can rank. */
+export const feedOrders = (feed: Feed): WorkOrder[] => feed.r.map(([t, c, d, w, isOpen, spans], k) => ({
+  kind: 'order' as const, orderId: k, propertyId: null, propertyName: '', unitId: null, unitNumber: '', category: '', subcategory: '', description: '',
+  priority: null, status: '', state: (isOpen ? 'open' : 'completed') as OrderState, assignedTo: feed.n[t] ?? null, assignedToId: null, assignedToType: 'tech',
+  createdAt: c != null ? new Date(c * 60_000).toISOString() : null, assignedAt: null, startedAt: null,
+  completedAt: d != null ? new Date(d * 60_000).toISOString() : null, workMinutes: w != null ? Number(w) : null, workFrom: null, detail: true,
+  spans: Array.isArray(spans) ? spans : null,
+}));
 
 /** A job "started" and finished more than this many hours apart was left running, not worked straight through. */
 export const JOB_HOURS_CAP = 8;
@@ -536,6 +608,8 @@ export function techTable(orders: WorkOrder[], period: Period, today: string, s:
       .filter((x): x is number => x != null && x >= 0);
     const works = g.done.map((o) => o.workMinutes).filter((x): x is number => x != null && x >= 0);
     const counted = works.filter((m) => m <= JOB_HOURS_CAP * 60);
+    // Time on jobs not finished yet counts on the days it was worked (owner, Dec 3 2026).
+    const onOpen = openMinutes(g.open.flatMap((o) => o.spans ?? []), period);
     const ages = g.open.map((o) => (nyDay(o.createdAt) ? daysBetween(nyDay(o.createdAt)!, today) : null)).filter((x): x is number => x != null);
     const perDay = Array.from({ length: Math.min(days, 92) }, () => 0);
     const start = days > 92 ? addDays(period.to, -91) : period.from;
@@ -548,7 +622,8 @@ export function techTable(orders: WorkOrder[], period: Period, today: string, s:
       name: g.name, id: g.id, completed: g.done.length,
       leadHours: r1(median(leads)), leadAvg: r1(mean(leads)),
       workMinutes: r1(median(works)), workAvg: r1(mean(works)), workKnown: works.length,
-      hours: works.length ? r1(counted.reduce((a, b) => a + b, 0) / 60) : null, hoursLeftOut: works.length - counted.length,
+      hours: works.length || onOpen.minutes ? r1((counted.reduce((a, b) => a + b, 0) + onOpen.minutes) / 60) : null,
+      hoursLeftOut: works.length - counted.length + onOpen.leftOut, openHours: r1(onOpen.minutes / 60) ?? 0,
       open: g.open.length, openOver, oldestOpenDays: ages.length ? Math.max(...ages) : null, perDay,
       ranks: { completed: null, lead: null, work: null }, score: null, rank: null, flags,
     };

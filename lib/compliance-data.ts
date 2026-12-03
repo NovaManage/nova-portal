@@ -4,7 +4,7 @@
  */
 import { todayNY } from '@/lib/dates';
 import { holds, isLimited, myPermissions } from '@/lib/permissions/server';
-import { actionCounts, addDays, moveOutStatus, tenancyMonths, PROBLEM_REASONS, type MoveOutStatus, type Reason, type OrderState, type WorkOrder } from '@/lib/compliance-core';
+import { actionCounts, addDays, moveOutStatus, tenancyMonths, PROBLEM_REASONS, type MoveOutStatus, type Reason, type Feed, type OrderState, type WorkOrder } from '@/lib/compliance-core';
 import { SETTINGS_DEFAULT, type ComplianceSettings } from '@/lib/compliance-run';
 
 type Db = any;
@@ -121,26 +121,17 @@ export async function loadMoveOuts(db: Db, s: ComplianceSettings, opts: { since?
 
 /* ============================================================ technicians */
 
-/**
- * The technicians' work in one compact read: completed work orders and inspections since a day, and those open now (as
- * the latest good read saw them). Each name once: rows are [name index, created, completed (minutes
- * since 1970), minutes start → done, open].
- */
-export type Feed = { n: string[]; r: [number, number | null, number | null, number | null, boolean][] };
+export type { Feed } from '@/lib/compliance-core';
 
 export async function loadTechFeed(db: Db, sinceDay = addDays(todayNY(), -400)): Promise<Feed> {
-  const { data, error } = await db.rpc('compliance_tech_feed_v3', { p_since: `${sinceDay}T00:00:00Z` });
+  let { data, error } = await db.rpc('compliance_tech_feed_v4', { p_since: `${sinceDay}T00:00:00Z` });
+  // Until scripts/sql/2026-12-22-compliance-open-job-hours.sql is applied: the feed without the open jobs' timers.
+  if (error?.code === 'PGRST202') ({ data, error } = await db.rpc('compliance_tech_feed_v3', { p_since: `${sinceDay}T00:00:00Z` }));
   if (error) throw new Error(error.message);
   return { n: data?.n ?? [], r: data?.r ?? [] };
 }
 
-/** The feed as orders the core can rank. */
-export const feedOrders = (feed: Feed): WorkOrder[] => feed.r.map(([t, c, d, w, isOpen], k) => ({
-  kind: 'order' as const, orderId: k, propertyId: null, propertyName: '', unitId: null, unitNumber: '', category: '', subcategory: '', description: '',
-  priority: null, status: '', state: (isOpen ? 'open' : 'completed') as OrderState, assignedTo: feed.n[t] ?? null, assignedToId: null, assignedToType: 'tech',
-  createdAt: c != null ? new Date(c * 60_000).toISOString() : null, assignedAt: null, startedAt: null,
-  completedAt: d != null ? new Date(d * 60_000).toISOString() : null, workMinutes: w != null ? Number(w) : null, workFrom: null, detail: true,
-}));
+export { feedOrders } from '@/lib/compliance-core';
 
 /** Who is signed in, checked locally against Supabase's published key: no round trip to Supabase on every page. */
 export async function signedIn(db: Db): Promise<string | null> {
@@ -150,7 +141,9 @@ export async function signedIn(db: Db): Promise<string | null> {
 
 /** A technician's job: a work order, or an inspection (AppWork counts both as his work). */
 export type TechOrder = { kind: 'order' | 'inspection'; id: number; property: string; unit: string; category: string; description: string; status: string;
-  created_at: string | null; completed_at: string | null; work_minutes: number | null };
+  created_at: string | null; completed_at: string | null; work_minutes: number | null;
+  /** On an open work order: the stretches its timers ran, [start in minutes since 1970, minutes]. */
+  spans?: Array<[number, number]> | null };
 
 /**
  * The move-outs of the last 60 days and how many need action, by the one rule (lib/compliance-core

@@ -103,7 +103,7 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   if ('error' in me) return { ok: false, error: me.error };
   const day = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (!day(input.from) || !day(input.to)) return { ok: false, error: 'Bad dates.' };
-  const cols = 'order_id, assigned_to, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes';
+  const cols = 'order_id, assigned_to, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes, work_spans';
   const all = async (build: () => any) => {
     const out: any[] = [];
     for (let from = 0; from < 20_000; from += 1000) {
@@ -132,7 +132,8 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   const ny = (iso: string | null) => (iso ? dtf('en-CA', { timeZone: 'America/New_York' }).format(new Date(iso)) : '');
   const map = (r: any): TechOrder => ({ kind: 'order', id: Number(r.order_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: [r.category, r.subcategory].filter(Boolean).join(' · '), description: String(r.description ?? '').slice(0, 160), status: r.status ?? '',
-    created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: r.work_minutes != null ? Number(r.work_minutes) : null });
+    created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: r.work_minutes != null ? Number(r.work_minutes) : null,
+    spans: Array.isArray(r.work_spans) ? r.work_spans : null });
   const mapI = (r: any): TechOrder => ({ kind: 'inspection', id: Number(r.inspection_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: r.template ? `Inspection · ${r.template}` : 'Inspection', description: '', status: r.status ?? '',
     created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: null });

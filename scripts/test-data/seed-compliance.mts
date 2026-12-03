@@ -4,7 +4,7 @@
  *   state, some not moved out yet, some linked by hand or with a reason set by a person),
  *   compliance_inspections (AppWork move-out inspections), compliance_tech_inspections (every
  *   template, for the Technicians page), compliance_work_orders (the full live volume, 11,047,
- *   written in batches) and compliance_runs (a week of morning reads and one failed refresh).
+ *   written in batches; about two in five open ones a technician has carry their timers' stretches) and compliance_runs (a week of morning reads and one failed refresh).
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts --remove
@@ -186,6 +186,21 @@ async function seed() {
       assigned_to: who, assigned_to_id: who ? (toTech ? techId(who) : 9_800 + OTHERS.indexOf(who)) : null, assigned_to_type: toTech ? 'tech' : null,
       created_at_aw: created.toISOString(), assigned_at: assigned?.toISOString() ?? null, started_at: started ? past(started.getTime()) : null, completed_at: done ? past(done.getTime()) : null,
       work_minutes: minutes, work_from: started ? (r.chance(0.12) ? 'timer' : 'started') : null, detail: state === 'completed' && r.chance(0.08), timing_raw: null, seen_at: now });
+  }
+  /* Time on jobs not finished yet (owner, Dec 3 2026): about two in five open orders a technician has were
+     timed in the tech app, one to three stretches of 20 minutes to 4 hours on the days before the read, and
+     now and then one left running all night (the page leaves that out). Their own random stream, so the
+     orders above come out as before. */
+  const rs = rng(5150);
+  for (const o of orders) {
+    if (o.state !== 'open' || o.assigned_to_type !== 'tech' || !rs.chance(0.4)) continue;
+    const spans: Array<[number, number]> = [];
+    for (let k = rs.int(1, 3); k > 0; k--) {
+      const at = Date.parse(nyAt(addDays(TODAY, -rs.int(0, 6)), rs.int(7, 15), rs.int(0, 59)));
+      if (at < Date.parse(o.created_at_aw)) continue;
+      spans.push([Math.floor(at / 60_000), rs.chance(0.04) ? rs.int(9, 16) * 60 : rs.int(20, 240)]);
+    }
+    o.work_spans = spans.length ? spans.sort((a, b) => a[0] - b[0]) : null;
   }
   counts.compliance_work_orders = await insertAll(db, 'compliance_work_orders', orders, 1000);
 

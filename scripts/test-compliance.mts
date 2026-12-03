@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
   rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
-  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, timerSpans, openMinutes, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
 let failures = 0;
@@ -208,6 +208,36 @@ check('only technicians are ranked: vendors and admins are left out; an inspecti
   // No timer on an inspection: it counts as done with no hours, never as hours of zero.
   const [b] = techTable([c(1, 'Tech A', 'tech', 'inspection')], periodFor('day', '2026-11-03'), '2026-11-12');
   assert.deepEqual([b.completed, b.workKnown], [1, 0]);
+});
+
+check('a job not finished yet: its timers are hours on the days it was worked (owner, 12/3/2026)', () => {
+  const m = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
+  const evs = [ev('assigned', '2026-11-30T12:00:00Z'),
+    // Time on it before it came to him is someone else's.
+    ev('stop_timer', '2026-11-29T15:00:00Z', { from: '2026-11-29T13:00:00Z', to: '2026-11-29T15:00:00Z' }),
+    ev('start_timer', '2026-12-01T13:00:00Z', { from: '2026-12-01T13:00:00Z', to: null }),
+    ev('stop_timer', '2026-12-01T16:30:00Z', { from: '2026-12-01T13:00:00Z', to: '2026-12-01T16:30:00Z' }),
+    ev('stop_timer', '2026-12-01T16:30:01Z', { from: '2026-12-01T13:00:00Z', to: '2026-12-01T16:30:00Z' }),
+    ev('add_timer', '2026-12-01T22:00:00Z', { from: '2026-12-01T18:00:00Z', to: '2026-12-01T19:00:00Z' }),
+    // Still running when read: counts up to the read.
+    ev('start_timer', '2026-12-02T14:00:00Z', { from: '2026-12-02T14:00:00Z', to: null })];
+  const spans = timerSpans(evs, '2026-12-02T16:00:00Z');
+  assert.deepEqual(spans, [[m('2026-12-01T13:00:00Z'), 210], [m('2026-12-01T18:00:00Z'), 60], [m('2026-12-02T14:00:00Z'), 120]], 'the same stretch twice counts once');
+  assert.deepEqual(timerSpans(evs.slice(0, 6), null).length, 2, 'a timer still running with no read time is not guessed');
+  assert.deepEqual(openMinutes(spans, periodFor('day', '2026-12-01')), { minutes: 270, leftOut: 0 });
+  // Two jobs timed at once count once; a timer left running all night is left out, and said.
+  const other: Array<[number, number]> = [[m('2026-12-01T15:00:00Z'), 120], [m('2026-12-01T20:00:00Z'), (JOB_HOURS_CAP + 4) * 60]];
+  assert.deepEqual(openMinutes([...spans, ...other], periodFor('day', '2026-12-01')), { minutes: 300, leftOut: 1 });
+  // In the table: a technician with nothing finished that day still worked 4.5 hours.
+  const open = wo({ orderId: 7, assignedTo: 'Tech B', assignedToType: 'tech', state: 'open', createdAt: '2026-11-30T12:00:00Z', completedAt: null, spans });
+  const [b] = techTable([open], periodFor('day', '2026-12-01'), '2026-12-03');
+  assert.deepEqual([b.completed, b.hours, b.openHours, b.open], [0, 4.5, 4.5, 1]);
+  const done = wo({ orderId: 8, assignedTo: 'Tech B', assignedToType: 'tech', state: 'completed', createdAt: '2026-12-01T12:00:00Z',
+    completedAt: '2026-12-01T21:00:00Z', workMinutes: 90 });
+  const [c] = techTable([open, done], periodFor('day', '2026-12-01'), '2026-12-03');
+  assert.deepEqual([c.completed, c.hours, c.openHours], [1, 6, 4.5], 'finished and unfinished added up');
+  const [d] = techTable([open], periodFor('day', '2026-11-28'), '2026-12-03');
+  assert.deepEqual([d.hours, d.openHours], [null, 0], 'no hours on a day he did not time it');
 });
 
 /* --------------------------------------------------------- move-out status */
