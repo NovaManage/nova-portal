@@ -353,7 +353,7 @@ check('the make-ready board is its own page, its AppWork writes its own action n
   const pg = PAGE_BY_KEY.get('compliance.make_ready')!;
   assert.ok(pg && pg.module === 'compliance' && pg.paths.includes('/compliance/make-ready'));
   const board = PART_BY_KEY.get('compliance.make_ready.board')!;
-  for (const t of ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_writes', 'compliance_mr_state']) {
+  for (const t of ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state']) {
     assert.equal(TABLE_OWNER.get(t), board.key, t);
   }
   assert.equal(PART_BY_KEY.get('compliance.change_tasks')?.needs, 'edit');

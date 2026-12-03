@@ -284,6 +284,38 @@ export function mondayOf(day: string): string {
 /** The working days of a week, Monday to Saturday (crews work Saturdays). */
 export const weekDays = (monday: string) => Array.from({ length: 6 }, (_, k) => addDays(monday, k));
 
+/**
+ * The units being turned in a week (owner, Dec 3 2026: plan the week, and the board opens on that
+ * week's units only). They are the units picked for that week. Until anyone has picked a unit for it,
+ * the week before's picks that are not finished yet carry over, so the list a crew opens on Monday is
+ * last week's work still to do; it is worked out, never saved, and the first unit picked for the week
+ * replaces it. `finished` says whether a unit no longer needs turning (ready, lived in, or set aside).
+ */
+export function weekUnits(picks: Array<{ week_of: string; make_ready_id: number }>, monday: string, finished: (id: number) => boolean): { ids: Set<number>; carried: boolean } {
+  const of = (w: string) => picks.filter((p) => p.week_of === w).map((p) => Number(p.make_ready_id));
+  const mine = of(monday);
+  if (mine.length) return { ids: new Set(mine), carried: false };
+  return { ids: new Set(of(addDays(monday, -7)).filter((id) => !finished(id))), carried: true };
+}
+
+/**
+ * The day a new tenant moved in, ending the turn: Rent Manager's (a new tenant in the unit after the
+ * move-out), else AppWork's move-in date, but only once AppWork has the unit as lived in. A vacant
+ * card's move-in date is the one AppWork expects (a lease signed, or one that fell through), not a
+ * move-in: on Dec 3 2026, 13 units still vacant in AppWork and Rent Manager had a move-in date on their
+ * card, 44-B4's six weeks past, and were taken off the working list as lived in (owner: "44-B4 has a
+ * completed inspection but is not on the Make Ready page").
+ */
+export function movedInDay(rmMoveIn: string | null | undefined, card: Pick<MrCard, 'board_status' | 'occupancy' | 'move_in_date'> | null): string | null {
+  if (rmMoveIn) return rmMoveIn;
+  return card && occupied(card) ? card.move_in_date ?? null : null;
+}
+
+/** The move-in AppWork expects for a unit still vacant (its card's date), for the record; none once it is lived in. */
+export function expectedMoveIn(card: Pick<MrCard, 'board_status' | 'occupancy' | 'move_in_date'> | null): string | null {
+  return card && !occupied(card) ? card.move_in_date ?? null : null;
+}
+
 /* ================================================================ units and the sheet */
 
 /** A unit number to match by: capitals, no spaces, no leading zeros in a run of digits ("73-C06" and "73-c6" match). */

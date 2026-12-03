@@ -366,7 +366,7 @@ export const PAGES: Page[] = [
     paths: ['/compliance/make-ready'],
     parts: [
       part('compliance.make_ready.board', 'The board', 'The week plan, crews and units set aside.',
-        { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_writes', 'compliance_mr_state'],
+        { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'],
           // The portfolio, property and group filters (owner, Nov 30 2026): the portal's own list and groups.
           reads: ['properties', 'property_groups', 'property_group_members'] }),
       act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),

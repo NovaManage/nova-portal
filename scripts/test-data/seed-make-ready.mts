@@ -8,7 +8,8 @@
  *   - the board's read state (when AppWork was read, its categories and the people tasks go to);
  *   - each card's portal property (the seed's properties, location 900), and for the board's filters five
  *     property groups like live's (four portfolios and a location group, Nov 30 2026), marked by their note;
- *   - about one done item in fifteen finished by a technician: a completed date and no status, as AppWork gives it.
+ *   - about one done item in fifteen finished by a technician: a completed date and no status, as AppWork gives it;
+ *   - the weeks planned: about thirty units last week and this week (by the real calendar), most carried on.
  * The five crews already on the test project are used as they are.
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-make-ready.mts
@@ -18,6 +19,7 @@
  * completed inspections. Marker: card ids 97,000,001+, item ids 97,500,001+; units (whose ids the
  * database gives) by their AppWork property, the seed's 95,100–95,199; the read state carries sheet_result.seed = 'make-ready' and is emptied again on --remove.
  */
+import { mondayOf } from '@/lib/compliance-make-ready-core';
 import { LIVED_IN, PROPERTIES, TECHS, TODAY, addDays, client, insertAll, nyAt, removeWhere, removing, report, rng, unitName } from './_seed-lib.mts';
 
 const db = client();
@@ -195,6 +197,18 @@ async function seed() {
   }).eq('id', true);
   if (se) throw new Error(se.message);
   counts.compliance_mr_state = 1;
+
+  /* The weeks planned (owner, Dec 3 2026): last week's and this week's units, by the real calendar, since
+     the board's "this week" is today's. About thirty a week, as many as the crews turn; this week keeps most
+     of last week's still open and adds new ones. Removed with the units (on delete cascade). */
+  const { data: ours, error: oe } = await db.from('compliance_make_readies').select('id, card_id').gte('aw_property_id', AW_FROM).lt('aw_property_id', AW_TO).order('id');
+  if (oe) throw new Error(oe.message);
+  const ids = (ours ?? []).filter((u: any) => u.card_id).map((u: any) => Number(u.id));
+  const monday = mondayOf(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()));
+  const last = ids.slice(0, 30), now = [...ids.slice(4, 30), ...ids.slice(30, 36)];
+  counts.compliance_mr_week_units = await insertAll(db, 'compliance_mr_week_units', [
+    ...last.map((id) => ({ week_of: addDays(monday, -7), make_ready_id: id })), ...now.map((id) => ({ week_of: monday, make_ready_id: id })),
+  ]);
   return counts;
 }
 
