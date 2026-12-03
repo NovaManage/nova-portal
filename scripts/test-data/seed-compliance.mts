@@ -202,6 +202,18 @@ async function seed() {
     }
     o.work_spans = spans.length ? spans.sort((a, b) => a[0] - b[0]) : null;
   }
+  /* A finished work order started in the app was timed too: its hours are counted day by day from these
+     (owner, Dec 3 2026). One stretch up to its completion and, on a long job, one the working day before;
+     now and then time typed in by hand instead. A stream of its own, so everything above comes out as before. */
+  const rc = rng(6160);
+  for (const o of orders) {
+    if (o.state !== 'completed' || o.assigned_to_type !== 'tech' || o.work_minutes == null || !o.completed_at) continue;
+    const end = Math.floor(Date.parse(o.completed_at) / 60_000);
+    const last = Math.max(5, Math.min(Number(o.work_minutes), rc.int(25, 240)));
+    const spans: Array<[number, number] | [number, number, 1]> = [rc.chance(0.1) ? [end - last, last, 1] : [end - last, last]];
+    if (Number(o.work_minutes) > 24 * 60 && rc.chance(0.6)) spans.unshift([end - 24 * 60 - rc.int(60, 180), rc.int(60, 240)]);
+    o.work_spans = spans;
+  }
   counts.compliance_work_orders = await insertAll(db, 'compliance_work_orders', orders, 1000);
 
   /* -------------------------------------------------------------------- runs */

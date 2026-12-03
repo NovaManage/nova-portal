@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { periodOrders } from '@/lib/compliance-actions';
 import {
-  JOB_HOURS_CAP, addDays, daysBetween, feedOrders, hoursText, minutesText, openMinutes, openTone, periodFor, shiftPeriod, techTable, waitingDays,
+  JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
 import type { TechOrder } from '@/lib/compliance-data';
@@ -200,7 +200,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       <Figures label={`The technicians, ${label(mode, period, yesterday)}`} items={[
         { label: 'Jobs done', value: totals.done, sub: `Work orders and inspections completed ${when}, all technicians` },
         { label: 'Hours worked', value: `${totals.hours.toFixed(1)} h`,
-          sub: `Start to Complete in AppWork, added up${totals.openHours > 0 ? `, with ${totals.openHours.toFixed(1)} h timed on jobs not finished yet` : ''}${totals.leftOut ? `; ${plural(totals.leftOut, 'job')} left running not counted` : ''}` },
+          sub: `When the timers ran in AppWork, day by day${totals.openHours > 0 ? `, ${totals.openHours.toFixed(1)} h of it on jobs not finished yet` : ''}${totals.leftOut ? `; ${plural(totals.leftOut, 'timer')} left running not counted` : ''}` },
         { label: 'Tenant waited, typically', value: totals.lead != null ? hoursText(totals.lead) : totals.done ? 'Not known' : 'No finished jobs', word: totals.lead == null, sub: 'From the request being made to the job being done' },
         { label: 'A job took, typically', value: totals.work != null ? minutesText(totals.work) : noTime(totals.done), word: totals.work == null, sub: `Start to Complete; ${totals.started} of ${totals.done} started in the app` },
         { label: 'Open now', value: totals.open, sub: 'Work orders and inspections assigned to a technician today, whatever the period' },
@@ -222,11 +222,12 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
               <p><span className="n-strong">Tenant waited</span> is the time from the work order being created (by the office or the tenant) to the technician
                 completing it. <span className="n-strong">Job took</span> is from when the technician first pressed Start in the AppWork app to completing. Both are the
                 typical job (the middle one), so a single job left over a weekend does not skew it.</p>
-              <p><span className="n-strong">Hours worked</span> adds up Start to Complete for every job they completed. A job left running more than {JOB_HOURS_CAP} hours
-                (started one day, finished another) is not counted, since it was not worked straight through. A job never started in the app counts as done, with no hours.</p>
-              <p>It also counts the time on work orders <span className="n-strong">not finished yet</span>: each time the technician’s timer ran on one in AppWork
-                (Start to Stop, or time added by hand), on the day it ran. Two jobs timed at once count once, and a timer left running more than {JOB_HOURS_CAP} hours is not counted.
-                A job not finished and never timed in the app shows no hours. When the job is completed, its hours count as Start to Complete on the day it is done.</p>
+              <p><span className="n-strong">Hours worked</span> is counted day by day from when the technician’s timer ran in the AppWork app (Start to Stop),
+                on every work order, finished or not: a day’s hours are the time timed that day, whichever job it was on and whenever the job was completed.
+                Two jobs timed at once count once; a stretch that runs past midnight counts on each day for its part. Time added by hand counts on the day it was added.
+                A timer left running more than {JOB_HOURS_CAP} hours is not counted, since it was not worked straight through. Work never timed in the app has no hours,
+                and an inspection adds none (AppWork does not give its time to the portal).</p>
+              <p><span className="n-strong">Job took</span> is separate: for each finished job, from the first Start to Complete.</p>
               <p><span className="n-strong">Flagged</span>: more than {settings.openLimit} open work orders and inspections, or any open longer than {plural(settings.staleDays, 'day')}.
                 Open counts are as of today, whatever period is shown. The limits are on <Link href="/compliance/setup">Setup</Link>.</p>
             </div>
@@ -263,8 +264,8 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
   r: TechRow; today: string; data: { open: TechOrder[]; done: TechOrder[] } | null; error: string | null; when: string;
   settings: TechSettings; periodLabel: string; period: Period; onClose: () => void;
 }) {
-  // Minutes his timers ran on an open job in the period, as Hours worked counts them.
-  const timed = (o: TechOrder) => (o.spans?.length ? openMinutes(o.spans, period).minutes : 0);
+  // Minutes his timers ran on a job in the period, as Hours worked counts them.
+  const timed = (o: TechOrder) => (o.spans?.length ? dayMinutes(o.spans, period).minutes : 0);
   // Calendar days in New York, as the "Oldest open" column counts them, so the two always agree.
   const age = (iso: string | null) => waitingDays(iso, today);
   const where = (o: TechOrder) => `${o.property}${o.unit ? `\u00a0· ${o.unit}` : ''}`;
@@ -293,8 +294,18 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
     { key: 'completed_at', label: 'Completed', render: (o) => fmtDate(o.completed_at) },
     { key: 'wait', label: 'Tenant waited', kind: 'num', sortValue: (o) => (o.created_at && o.completed_at ? Date.parse(o.completed_at) - Date.parse(o.created_at) : null),
       render: (o) => { const h = o.created_at && o.completed_at ? (Date.parse(o.completed_at) - Date.parse(o.created_at)) / 3_600_000 : null; return hoursText(h == null ? null : Math.round(h * 10) / 10); } },
-    { key: 'work_minutes', label: 'Job took', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
+    { key: 'timed', label: `Timed ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
+    // How long the job took, start to complete: shown beside its hours, not added into them (owner, Dec 3 2026).
+    { key: 'work_minutes', label: 'Start to complete', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
       : o.kind === 'inspection' ? 'time not available for inspections' : 'not started in app') },
+  ];
+  /* Every day of the period up to today, a day with nothing timed included: that is the day someone asks about. */
+  const last = period.to < today ? period.to : today;
+  const days = daysBetween(period.from, last) >= 1
+    ? Array.from({ length: daysBetween(period.from, last) + 1 }, (_, i) => addDays(period.from, i)).map((day) => ({ day, minutes: r.byDay[day] ?? 0 })) : [];
+  const dayCols: Column<{ day: string; minutes: number }>[] = [
+    { key: 'day', label: 'Day', sortValue: (d) => d.day, render: (d) => fmtDate(d.day, { weekday: true }) },
+    { key: 'minutes', label: 'Hours worked', kind: 'num', sortValue: (d) => d.minutes, render: (d) => (d.minutes > 0 ? `${(d.minutes / 60).toFixed(1)} h` : <span className="n-muted">Nothing timed</span>) },
   ];
   return (
     <Drawer wide onClose={onClose} title={r.name} context={`Technician\u00a0· ${periodLabel}`}
@@ -308,12 +319,19 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
       <Figures label={`${r.name} in figures`} items={[
         { label: 'Rank', value: r.rank ?? 'Not ranked', word: r.rank == null, sub: r.rank != null ? `Places added up: ${r.score}` : `Under ${plural(settings.minToRank, 'job')} done` },
         { label: 'Jobs done', value: r.completed, sub: `Completed ${when}` },
-        { label: 'Hours worked', value: `${(r.hours ?? 0).toFixed(1)} h`, sub: [r.openHours > 0 ? `${r.openHours.toFixed(1)} h on jobs not finished yet` : 'Start to Complete, added up',
-          r.hoursLeftOut ? `${plural(r.hoursLeftOut, 'job')} left running, not counted` : ''].filter(Boolean).join('; ') },
+        { label: 'Hours worked', value: `${(r.hours ?? 0).toFixed(1)} h`, sub: [r.openHours > 0 ? `${r.openHours.toFixed(1)} h on jobs not finished yet` : 'When the timers ran, day by day',
+          r.hoursLeftOut ? `${plural(r.hoursLeftOut, 'timer')} left running, not counted` : ''].filter(Boolean).join('; ') },
         { label: 'Open now', value: r.open, tone: r.open > settings.openLimit ? 'stop' : undefined, sub: r.oldestOpenDays != null ? `Oldest ${plural(r.oldestOpenDays, 'day')}` : 'Nothing open' },
       ]} />
       {err && <Alert tone="stop" title="This technician's work orders and inspections could not be read">{err}</Alert>}
       {!data && !err && <Skeleton lines={4} />}
+      {days.length > 1 && (
+        <section className="n-stack tight" aria-labelledby="t-days">
+          <h3 id="t-days" className="n-h3">Hours by day</h3>
+          <DataTable caption="Hours worked each day" rows={days} rowKey={(d) => d.day} columns={dayCols} compact defaultSort={{ key: 'day', dir: 'asc' }}
+            empty={<Empty title="No days in this period" />} />
+        </section>
+      )}
       {data && <>
         <section className="n-stack tight" aria-labelledby="t-done">
           <h3 id="t-done" className="n-h3">Done {when}&nbsp;· {data.done.length}</h3>

@@ -262,8 +262,11 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
       .map((e: any) => { const { attachments, ...rest } = e ?? {}; return rest; }) : k?.timing_raw ?? null;
     // An open order read for its timers is not "read in full": that is kept for its read once completed.
     if (n.state !== 'completed') n.detail = false;
-    // Its timers' stretches; a timer still running counts up to now (left out if it ran past a working stretch).
-    const spans = n.state === 'open' && Array.isArray(timing) ? timerSpans(timing, d ? seen : (k?.seen_at ?? seen)) : null;
+    /* Its timers' stretches, finished or not: hours worked are counted day by day from them (owner, Dec 3
+       2026). Worked out again from the events kept on every run, as the time to done is. A timer never
+       stopped runs to completion on a finished job, and to the moment it was read on an open one. */
+    const spans = (n.state === 'open' || n.state === 'completed') && Array.isArray(timing)
+      ? timerSpans(timing, n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
     n.spans = spans;
     rows.push({
       order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,

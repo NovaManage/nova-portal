@@ -4,7 +4,7 @@
  */
 import { todayNY } from '@/lib/dates';
 import { holds, isLimited, myPermissions } from '@/lib/permissions/server';
-import { actionCounts, addDays, moveOutStatus, tenancyMonths, PROBLEM_REASONS, type MoveOutStatus, type Reason, type Feed, type OrderState, type WorkOrder } from '@/lib/compliance-core';
+import { actionCounts, addDays, moveOutStatus, tenancyMonths, PROBLEM_REASONS, type MoveOutStatus, type Reason, type Feed, type OrderState, type Span, type WorkOrder } from '@/lib/compliance-core';
 import { SETTINGS_DEFAULT, type ComplianceSettings } from '@/lib/compliance-run';
 
 type Db = any;
@@ -125,7 +125,7 @@ export type { Feed } from '@/lib/compliance-core';
 
 export async function loadTechFeed(db: Db, sinceDay = addDays(todayNY(), -400)): Promise<Feed> {
   let { data, error } = await db.rpc('compliance_tech_feed_v4', { p_since: `${sinceDay}T00:00:00Z` });
-  // Until scripts/sql/2026-12-22-compliance-open-job-hours.sql is applied: the feed without the open jobs' timers.
+  // Until scripts/sql/2026-12-22-compliance-open-job-hours.sql is applied: the feed without the timers.
   if (error?.code === 'PGRST202') ({ data, error } = await db.rpc('compliance_tech_feed_v3', { p_since: `${sinceDay}T00:00:00Z` }));
   if (error) throw new Error(error.message);
   return { n: data?.n ?? [], r: data?.r ?? [] };
@@ -142,8 +142,8 @@ export async function signedIn(db: Db): Promise<string | null> {
 /** A technician's job: a work order, or an inspection (AppWork counts both as his work). */
 export type TechOrder = { kind: 'order' | 'inspection'; id: number; property: string; unit: string; category: string; description: string; status: string;
   created_at: string | null; completed_at: string | null; work_minutes: number | null;
-  /** On an open work order: the stretches its timers ran, [start in minutes since 1970, minutes]. */
-  spans?: Array<[number, number]> | null };
+  /** On a work order: the stretches its timers ran (Span in lib/compliance-core). */
+  spans?: Span[] | null };
 
 /**
  * The move-outs of the last 60 days and how many need action, by the one rule (lib/compliance-core
