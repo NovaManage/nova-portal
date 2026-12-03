@@ -486,3 +486,4 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | A note in Spanish reads in English in the Notes column, with "As written: “…”" beneath it in the muted small type; an English note is unchanged. The Reopen drawer quotes the English with the original under it, as the tubs do. At 2752 the original sits on two lines under the English; on the phone it wraps in the stacked row with no overflow. |
+| A pay run, Step 2 `/payroll/runs/[id]` | good (g g g g g g g g) | Nothing on screen changed: the Step 2 summary of the time-card review shows no notes, so it is not given their English (`reviewPanel` skips it in a step). Looked at on the seed's run at 1440, 2752 and an iPhone 14 at 160% text. |
