@@ -59,7 +59,7 @@ check('an administrator opens everything and is no reviewer', () => {
   for (const path of ['/', '/policies', '/payroll', '/payroll/runs/x/as-reviewer', '/collections/setup', '/compliance', '/users', '/users/permissions']) {
     assert.equal(pageOpen(p, path), true, path);
   }
-  assert.deepEqual(openModules(p).sort(), ['collections', 'compliance', 'insurance', 'payroll']);
+  assert.deepEqual(openModules(p).sort(), ['collections', 'compliance', 'insurance', 'leasing', 'payroll']);
 });
 
 check('an office editor does not open People', () => {

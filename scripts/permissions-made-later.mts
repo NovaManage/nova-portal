@@ -15,6 +15,14 @@ export const MADE_LATER: Record<string, string> = {
   renewal_learnings: '2026-12-20-insurance-renewal-end-to-end.sql',
   compliance_mr_week_units: '2026-12-22-compliance-make-ready-week-units.sql',
   compliance_accepted_time: '2026-12-24-compliance-accepted-time.sql',
+  leasing_settings: '2026-12-25-leasing.sql',
+  leasing_listings: '2026-12-25-leasing.sql',
+  leasing_agents: '2026-12-25-leasing.sql',
+  leasing_agent_properties: '2026-12-25-leasing.sql',
+  leasing_leads: '2026-12-25-leasing.sql',
+  leasing_events: '2026-12-25-leasing.sql',
+  leasing_inbox_runs: '2026-12-25-leasing.sql',
+  leasing_inbox_skipped: '2026-12-25-leasing.sql',
 };
 
 /**
@@ -26,6 +34,17 @@ export const KEYS_MADE_LATER: Record<string, string> = {
   'admin.changelog.collections': '2026-11-26-change-log-administration.sql',
   'admin.changelog.compliance': '2026-11-26-change-log-administration.sql',
   'admin.changelog.admin': '2026-11-26-change-log-administration.sql',
+  'admin.changelog.leasing': '2026-12-25-leasing.sql',
+};
+
+/**
+ * Whole pages added after the same migrations, with every part and action on them (a module made
+ * later: Leasing). The Nov 25 files leave them out; the migration named here adds them to the catalog.
+ */
+export const PAGES_MADE_LATER: Record<string, string> = {
+  'leasing.today': '2026-12-25-leasing.sql',
+  'leasing.leads': '2026-12-25-leasing.sql',
+  'leasing.settings': '2026-12-25-leasing.sql',
 };
 
 /**
@@ -94,7 +113,7 @@ export const fromNov25 = (k: string) => NEW_OF.get(k) ?? k;
 
 /** The catalog's pages as they were on Nov 25: moved pages back in their old place, later parts left out. */
 export function pagesAsOfNov25(pages: readonly Page[]): Page[] {
-  const out = pages.filter((p) => !(p.key in PAGES_MOVED_LATER)).map((p) => {
+  const out = pages.filter((p) => !(p.key in PAGES_MOVED_LATER) && !(p.key in PAGES_MADE_LATER)).map((p) => {
     const words = PAGE_WORDS_CHANGED_LATER[p.key];
     const parts = p.parts.map((x) => {
       const later = READS_ADDED_LATER[x.key];

@@ -465,7 +465,7 @@ check('the change log is an Administration page with a part per section; the old
   assert.equal(pg.module, 'admin');
   assert.deepEqual(pg.paths, ['/changelog']);
   assert.deepEqual(pg.parts.map((x) => x.key), ['admin.changelog.insurance', 'admin.changelog.payroll', 'admin.changelog.collections',
-    'admin.changelog.compliance', 'admin.changelog.admin']);
+    'admin.changelog.compliance', 'admin.changelog.leasing', 'admin.changelog.admin']);
   assert.ok(!PAGE_BY_KEY.has('insurance.changelog'), 'no Insurance change log page any more');
   for (const [old, now] of Object.entries({ 'insurance.changelog': 'admin.changelog', 'insurance.changelog.insurance': 'admin.changelog.insurance',
     'insurance.changelog.payroll': 'admin.changelog.payroll' })) {
@@ -494,13 +494,16 @@ checkAsync('a change\'s section is the module of the part that owns its table, i
   assert.deepEqual(CHANGE_SECTIONS.map((x) => x.part), PAGE_BY_KEY.get('admin.changelog')!.parts.map((x) => x.key));
   // The database's function names the same Administration tables and prefixes.
   const { ADMIN_LOG_TABLES } = await import('../lib/change-log.ts');
-  const sql = fs.readFileSync('scripts/sql/2026-11-26-change-log-sections.sql', 'utf8');
+  // The latest migration that defines the function (Leasing added its section, Dec 2026).
+  const file = fs.readdirSync('scripts/sql').filter((f) => /^\d{4}-\d\d-\d\d-.*\.sql$/.test(f)).sort()
+    .filter((f) => fs.readFileSync(`scripts/sql/${f}`, 'utf8').includes('create or replace function private.change_log_section')).pop()!;
+  const sql = fs.readFileSync(`scripts/sql/${file}`, 'utf8');
   const at = sql.indexOf('create or replace function private.change_log_section');
   const fn = sql.slice(at, sql.indexOf('$$;', at));
   assert.match(fn, /t in \(([^)]*)\)/);
   const listed = fn.match(/t in \(([^)]*)\)/)![1].split(',').map((x) => x.trim().replace(/'/g, ''));
   assert.deepEqual(listed, ADMIN_LOG_TABLES);
-  for (const [pre, sec] of [['payroll', 'payroll'], ['collections', 'collections'], ['compliance', 'compliance'], ['perm', 'admin']]) {
+  for (const [pre, sec] of [['payroll', 'payroll'], ['collections', 'collections'], ['compliance', 'compliance'], ['leasing', 'leasing'], ['perm', 'admin']]) {
     assert.match(fn, new RegExp(`t like '${pre}\\\\_%' then '${sec}'|t like '${pre}\\\\_%' or`), pre);
   }
 });

@@ -1,0 +1,333 @@
+'use server';
+
+/**
+ * Leasing: what people change (owner, Dec 4 2026). Leads, their timelines and Leasing setup are the
+ * portal's own and are written with the person's own session, so row level security and their
+ * property limit decide. Each action checks the person's permission first and says what to fix in
+ * words. Nothing here writes to Rent Manager or Zillow: answering a renter happens in Zillow, by phone
+ * or by text, and the agent logs it here.
+ *
+ * "Read the inbox now" is the one action that reaches outside: it reads (and, when archiving is on,
+ * archives) the leasing inbox's Zillow emails, with the service client, after the person's own
+ * permission (leasing.read_inbox) is checked.
+ */
+import { revalidatePath } from 'next/cache';
+import { supabaseServer } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { signedIn } from '@/lib/supabase/who';
+import { refusalAll, type Need } from '@/lib/permissions/server';
+import {
+  checkNewLead, cleanName, isStage, likelySame, LOGGABLE, CONTACT_KINDS, normEmail, normPhone, STAGE_LABEL,
+  stampFirstContact, SOURCE_IS_CONTACT, type EventKind, type NewLeadInput, type Stage,
+} from '@/lib/leasing-core';
+import { readLeasingInbox } from '@/lib/leasing-inbox';
+
+type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
+
+const LEADS: Array<[string, Need]> = [['leasing.leads.leads', 'edit']];
+const touch = () => revalidatePath('/leasing', 'layout');
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+
+async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+  const sb = await supabaseServer();
+  const me = await signedIn(sb);
+  if (!me) return { error: 'Not signed in.' };
+  const refused = await refusalAll(sb, checks);
+  return refused ? { error: refused } : { sb, id: me.id };
+}
+
+/* ------------------------------------------------------------------ adding a lead by hand */
+
+/**
+ * A lead from a call, a text, an email, a walk-in or another site (the leasing team's ask, Dec 4 2026).
+ * Warns, without adding, when an open lead for the same property already has the phone or email;
+ * `anyway` adds it all the same. A call or a walk-in was already a conversation, so the lead starts
+ * as Contacted and the contact is on its timeline.
+ */
+export async function addLead(x: NewLeadInput & { anyway?: boolean }): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  const now = new Date();
+  const c = checkNewLead(x, now);
+  if (c.ok === false) return { ok: false, error: c.error };
+  const lead = c.lead;
+  if (lead.property_id && !isId(lead.property_id)) return { ok: false, error: 'Choose the property from the list.' };
+  if (lead.agent_id && !isId(lead.agent_id)) return { ok: false, error: 'Choose the agent from the list.' };
+
+  if (!x.anyway && (lead.phone || lead.email)) {
+    const ors = [lead.phone && `phone.eq."${lead.phone}"`, lead.email && `email.eq."${lead.email}"`].filter(Boolean).join(',');
+    const { data: near } = await me.sb.from('leasing_leads').select('id, name, phone, email, property_id, stage').or(ors).limit(50);
+    const same = likelySame((near ?? []) as any[], lead);
+    if (same) return { ok: false, error: `${same.name ?? 'This person'} is already an open lead${same.property_id && same.property_id === lead.property_id ? ' for this property' : ''}, with the same phone or email. Open that lead, or add this one anyway.`, same: { id: same.id, name: same.name } };
+  }
+
+  const contacted = Boolean(SOURCE_IS_CONTACT[lead.source]);
+  const row = {
+    ...lead, stage: contacted ? 'contacted' : 'new', first_contact_at: contacted ? lead.received_at : null,
+    last_activity_at: lead.received_at, created_by: me.id, updated_by: me.id,
+  };
+  const { data, error } = await me.sb.from('leasing_leads').insert(row).select('id').single();
+  if (error || !data) return { ok: false, error: `The lead wasn’t saved: ${error?.message ?? 'no answer'}.` };
+
+  const kind: EventKind = lead.source === 'phone' ? 'call' : lead.source === 'walk_in' ? 'visit' : lead.source === 'text' ? 'text' : lead.source === 'email' ? 'email' : 'note';
+  await me.sb.from('leasing_events').insert({
+    lead_id: data.id, at: lead.received_at, kind, body: lead.message, source: 'person', by: me.id,
+    detail: { title: 'Added by hand', source: lead.source, ...(lead.source_detail ? { source_detail: lead.source_detail } : {}) },
+  });
+  touch();
+  return { ok: true, id: data.id, message: `Added ${lead.name ?? 'the lead'}${contacted ? ' as Contacted' : ''}.` };
+}
+
+/* ------------------------------------------------------------------ working a lead */
+
+async function leadOf(sb: any, id: string) {
+  const { data } = await sb.from('leasing_leads').select('id, stage, first_contact_at, agent_id, waiting_since').eq('id', id).maybeSingle();
+  return data as { id: string; stage: Stage; first_contact_at: string | null; agent_id: string | null; waiting_since: string | null } | null;
+}
+
+/**
+ * A call, text, email, visit or note on the lead's timeline. Any contact but a note moves a new lead to
+ * Contacted (stamping its first answer) and clears "wrote again".
+ */
+export async function logContact(leadId: string, kind: string, body: string, at?: string | null): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  if (!LOGGABLE.includes(kind as EventKind)) return { ok: false, error: 'Choose what happened: a call, a text, an email, a visit or a note.' };
+  const text = String(body ?? '').trim().slice(0, 4000);
+  if (kind === 'note' && !text) return { ok: false, error: 'Write the note first.' };
+  const now = new Date();
+  let when = now;
+  if (at) {
+    when = new Date(at);
+    if (Number.isNaN(+when)) return { ok: false, error: 'The time isn’t a date.' };
+    if (+when > +now + 5 * 60_000) return { ok: false, error: 'The time is in the future.' };
+  }
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const iso = when.toISOString();
+  const { error } = await me.sb.from('leasing_events').insert({ lead_id: leadId, at: iso, kind, body: text || null, source: 'person', by: me.id });
+  if (error) return { ok: false, error: `It wasn’t saved: ${error.message}.` };
+
+  const patch: Record<string, unknown> = { last_activity_at: iso, updated_at: now.toISOString(), updated_by: me.id };
+  if (CONTACT_KINDS.includes(kind as EventKind)) {
+    patch.waiting_since = null;
+    if (lead.stage === 'new') {
+      patch.stage = 'contacted';
+      patch.first_contact_at = stampFirstContact(lead, 'contacted', iso);
+      await me.sb.from('leasing_events').insert({ lead_id: leadId, at: iso, kind: 'stage', source: 'person', by: me.id, detail: { from: 'new', to: 'contacted' } });
+    }
+  }
+  const up = await me.sb.from('leasing_leads').update(patch).eq('id', leadId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The lead wasn’t updated: you may not have Edit on Leads.' };
+  touch();
+  return { ok: true, message: kind === 'note' ? 'Note added.' : 'Logged.' };
+}
+
+/** Answered in Zillow: the renter's message was answered there; clears "wrote again". */
+export async function markAnswered(leadId: string): Promise<Result> {
+  return logContactAs(leadId, 'answered', 'Answered in Zillow');
+}
+
+async function logContactAs(leadId: string, kind: EventKind, title: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const iso = new Date().toISOString();
+  await me.sb.from('leasing_events').insert({ lead_id: leadId, at: iso, kind, source: 'person', by: me.id, detail: { title } });
+  const patch: Record<string, unknown> = { last_activity_at: iso, waiting_since: null, updated_at: iso, updated_by: me.id };
+  if (lead.stage === 'new') { patch.stage = 'contacted'; patch.first_contact_at = stampFirstContact(lead, 'contacted', iso); }
+  const up = await me.sb.from('leasing_leads').update(patch).eq('id', leadId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The lead wasn’t updated.' };
+  touch();
+  return { ok: true, message: 'Marked as answered.' };
+}
+
+/** Move a lead to another stage. Lost needs a reason from setup's list. */
+export async function setStage(leadId: string, stage: string, lostReason?: string | null): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId) || !isStage(stage)) return { ok: false, error: 'Choose a stage from the list.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage === stage) return { ok: true, message: 'No change.' };
+  let reason: string | null = null;
+  if (stage === 'lost') {
+    const { data: s } = await me.sb.from('leasing_settings').select('lost_reasons').eq('id', 1).maybeSingle();
+    reason = String(lostReason ?? '').trim();
+    if (!reason) return { ok: false, error: 'Choose why the lead was lost.' };
+    if (s?.lost_reasons?.length && !s.lost_reasons.includes(reason)) return { ok: false, error: 'Choose a reason from the list.' };
+  }
+  const iso = new Date().toISOString();
+  const patch: Record<string, unknown> = {
+    stage, lost_reason: reason, last_activity_at: iso, updated_at: iso, updated_by: me.id,
+    first_contact_at: stampFirstContact(lead, stage, iso),
+  };
+  if (stage === 'lost' || stage === 'moved') patch.waiting_since = null;
+  const up = await me.sb.from('leasing_leads').update(patch).eq('id', leadId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: `The stage wasn’t changed${up.error ? `: ${up.error.message}` : ''}.` };
+  await me.sb.from('leasing_events').insert({ lead_id: leadId, at: iso, kind: 'stage', source: 'person', by: me.id,
+    body: reason, detail: { from: lead.stage, to: stage } });
+  touch();
+  return { ok: true, message: `Now ${STAGE_LABEL[stage]}.` };
+}
+
+/** Who works the lead; empty for nobody. */
+export async function assignAgent(leadId: string, agentId: string | null): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId) || (agentId && !isId(agentId))) return { ok: false, error: 'Choose an agent from the list.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if ((lead.agent_id ?? null) === (agentId || null)) return { ok: true, message: 'No change.' };
+  let name: string | null = null;
+  if (agentId) {
+    const { data: a } = await me.sb.from('leasing_agents').select('name').eq('id', agentId).maybeSingle();
+    if (!a) return { ok: false, error: 'No such agent.' };
+    name = a.name;
+  }
+  const iso = new Date().toISOString();
+  const up = await me.sb.from('leasing_leads').update({ agent_id: agentId || null, updated_at: iso, updated_by: me.id }).eq('id', leadId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t changed.' };
+  await me.sb.from('leasing_events').insert({ lead_id: leadId, at: iso, kind: 'assigned', source: 'person', by: me.id, body: name ?? 'Nobody' });
+  touch();
+  return { ok: true, message: name ? `${name} has it.` : 'No agent now.' };
+}
+
+/** The lead's own details: who they are, how to reach them, the property it is for. */
+export async function saveLeadDetails(leadId: string, x: { name?: string; phone?: string; email?: string; property_id?: string | null }): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const phoneTyped = String(x.phone ?? '').trim();
+  const phone = normPhone(phoneTyped);
+  if (phoneTyped && !phone) return { ok: false, error: 'The phone number needs ten digits.' };
+  const emailTyped = String(x.email ?? '').trim();
+  const email = normEmail(emailTyped);
+  if (emailTyped && !email) return { ok: false, error: 'That email address doesn’t look right.' };
+  if (x.property_id && !isId(x.property_id)) return { ok: false, error: 'Choose the property from the list.' };
+  const iso = new Date().toISOString();
+  const up = await me.sb.from('leasing_leads').update({
+    name: cleanName(x.name), phone, email, property_id: x.property_id || null, updated_at: iso, updated_by: me.id,
+  }).eq('id', leadId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: `The details weren’t saved${up.error ? `: ${up.error.message}` : ''}.` };
+  touch();
+  return { ok: true, message: 'Saved.' };
+}
+
+/** An email from Zillow the reader couldn't read, dealt with by a person: off Today's list. */
+export async function dismissUnreadable(gmailId: string): Promise<Result> {
+  const me = await who([['leasing.leads.leads', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (typeof gmailId !== 'string' || !/^[0-9a-zA-Z_-]{6,64}$/.test(gmailId)) return { ok: false, error: 'No such email.' };
+  const up = await me.sb.from('leasing_inbox_skipped').update({ dismissed_at: new Date().toISOString(), dismissed_by: me.id })
+    .eq('gmail_id', gmailId).select('gmail_id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'It wasn’t set aside.' };
+  touch();
+  return { ok: true, message: 'Set aside.' };
+}
+
+/* ------------------------------------------------------------------ setup */
+
+export async function saveLeasingSettings(x: {
+  mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
+}): Promise<Result> {
+  const me = await who([['leasing.settings.general', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const mailboxTyped = String(x.mailbox ?? '').trim();
+  const mailbox = mailboxTyped ? normEmail(mailboxTyped) : null;
+  if (mailboxTyped && !mailbox) return { ok: false, error: 'The inbox address doesn’t look right.' };
+  const label = String(x.import_label ?? '').trim().slice(0, 100);
+  if (!label) return { ok: false, error: 'Name the label read emails are filed under.' };
+  const mins = Math.round(Number(x.first_contact_minutes));
+  if (!Number.isFinite(mins) || mins < 5 || mins > 1440) return { ok: false, error: 'The answer target is between 5 minutes and 24 hours.' };
+  const days = Math.round(Number(x.follow_up_days));
+  if (!Number.isFinite(days) || days < 1 || days > 30) return { ok: false, error: 'Follow up after 1 to 30 days.' };
+  const reasons = [...new Set((x.lost_reasons ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 30);
+  if (!reasons.length) return { ok: false, error: 'Keep at least one reason a lead is lost.' };
+  const up = await me.sb.from('leasing_settings').update({
+    mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
+    updated_at: new Date().toISOString(), updated_by: me.id,
+  }).eq('id', 1).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
+  touch();
+  return { ok: true, message: 'Saved.' };
+}
+
+/** A Zillow listing tied to the portal property it is for; its untied leads follow. */
+export async function tieListing(listingId: string, propertyId: string | null): Promise<Result> {
+  const me = await who([['leasing.settings.listings', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(listingId) || (propertyId && !isId(propertyId))) return { ok: false, error: 'Choose the property from the list.' };
+  const up = await me.sb.from('leasing_listings').update({ property_id: propertyId || null }).eq('id', listingId).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The listing wasn’t changed.' };
+  // Its leads with no property yet take this one, if the person may change leads.
+  let moved = 0;
+  if (propertyId && !(await refusalAll(me.sb, LEADS))) {
+    const r = await me.sb.from('leasing_leads').update({ property_id: propertyId, updated_by: me.id, updated_at: new Date().toISOString() })
+      .eq('listing_id', listingId).is('property_id', null).select('id');
+    moved = r.data?.length ?? 0;
+  }
+  touch();
+  return { ok: true, message: moved ? `Tied, with ${moved} lead${moved === 1 ? '' : 's'}.` : 'Tied.' };
+}
+
+export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[] }): Promise<Result> {
+  const me = await who([['leasing.settings.agents', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const name = cleanName(x.name);
+  if (!name) return { ok: false, error: 'Give the agent’s name.' };
+  const emailTyped = String(x.email ?? '').trim();
+  const email = normEmail(emailTyped);
+  if (emailTyped && !email) return { ok: false, error: 'That email address doesn’t look right.' };
+  const phoneTyped = String(x.phone ?? '').trim();
+  const phone = normPhone(phoneTyped);
+  if (phoneTyped && !phone) return { ok: false, error: 'The phone number needs ten digits.' };
+  const props = [...new Set(x.property_ids ?? [])];
+  if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
+  if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
+
+  let id = x.id ?? null;
+  if (id) {
+    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false }).eq('id', id).select('id');
+    if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t saved.' };
+  } else {
+    const { data: last } = await me.sb.from('leasing_agents').select('sort').order('sort', { ascending: false }).limit(1);
+    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
+    if (ins.error || !ins.data) return { ok: false, error: `The agent wasn’t added${ins.error ? `: ${ins.error.message}` : ''}.` };
+    id = ins.data.id;
+  }
+  // The properties they cover: the ones taken off are removed (checked: a refused delete says nothing), then the new ones added.
+  const { data: had } = await me.sb.from('leasing_agent_properties').select('property_id').eq('agent_id', id);
+  const before = new Set((had ?? []).map((r: any) => r.property_id));
+  const off = [...before].filter((p) => !props.includes(p as string));
+  if (off.length) {
+    const del = await me.sb.from('leasing_agent_properties').delete().eq('agent_id', id).in('property_id', off).select('property_id');
+    if (del.error || (del.data?.length ?? 0) !== off.length) return { ok: false, error: 'Some properties couldn’t be taken off this agent.' };
+  }
+  const on = props.filter((p) => !before.has(p));
+  if (on.length) {
+    const ins = await me.sb.from('leasing_agent_properties').insert(on.map((property_id) => ({ agent_id: id, property_id })));
+    if (ins.error) return { ok: false, error: `The properties weren’t saved: ${ins.error.message}.` };
+  }
+  touch();
+  return { ok: true, id: id!, message: x.id ? 'Saved.' : `Added ${name}.` };
+}
+
+/** Read the leasing inbox now, as the schedule does every five minutes. */
+export async function readInboxNow(): Promise<Result> {
+  const me = await who([['leasing.settings', 'edit'], ['leasing.read_inbox', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const db = supabaseAdmin();
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
+  const r = await readLeasingInbox(db, { trigger: 'person', by: me.id });
+  touch();
+  if (r.ok === false) return { ok: false, error: r.error };
+  const c = r.counts;
+  const bits = [`${c.leads} new lead${c.leads === 1 ? '' : 's'}`, `${c.messages} message${c.messages === 1 ? '' : 's'} on leads`];
+  if (c.unreadable) bits.push(`${c.unreadable} couldn’t be read`);
+  if (r.archiving) bits.push(`${c.archived} archived`);
+  return { ok: true, message: `Read ${c.read} email${c.read === 1 ? '' : 's'}: ${bits.join(' · ')}.${r.archiving ? '' : ' Archiving is off, so they stay in the inbox.'}` };
+}
