@@ -22,5 +22,7 @@ export default async function TechniciansPage() {
   const today = todayNY();
   return <TechniciansView feed={feed} hasRun={!!runs.good} good={runs.good} last={runs.last} today={today} yesterday={addDays(today, -1)}
     settings={{ openLimit: settings.open_limit, staleDays: settings.stale_days, minToRank: settings.min_to_rank, exclude: settings.exclude_techs }}
-    canRefresh={holds(p, 'compliance.tech_refresh', 'allow')} />;
+    canRefresh={holds(p, 'compliance.tech_refresh', 'allow')}
+    // Accepting time typed in by hand as worked changes the ranking's hours: Edit on the ranking.
+    canAccept={holds(p, 'compliance.technicians.ranking', 'edit')} />;
 }

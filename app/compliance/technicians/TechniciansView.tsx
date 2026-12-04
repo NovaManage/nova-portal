@@ -3,15 +3,16 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
-import { periodOrders } from '@/lib/compliance-actions';
+import { acceptTypedTime, periodOrders } from '@/lib/compliance-actions';
+import { useAct } from '@/components/collections/useAct';
 import {
-  JOB_HOURS_CAP, addDays, daysBetween, hoursText, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
-  type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
+  JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
+  type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
-import type { Feed, TechOrder } from '@/lib/compliance-data';
+import type { TechOrder } from '@/lib/compliance-data';
 import {
   Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
-  CountSpark, Skeleton, Toolbar, fmtDate, plural, useSticky, type Column,
+  CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
 } from '@/components/ui';
 import { dtf } from '@/lib/dates';
 
@@ -39,8 +40,8 @@ function label(mode: Mode, p: Period, yesterday: string) {
 
 type Row = TechRow & { trend: number[] | null };
 
-export default function TechniciansView({ feed, hasRun, good, last, today, yesterday, settings, canRefresh }: {
-  feed: Feed; hasRun: boolean; good: RunInfo; last: RunInfo; today: string; yesterday: string;
+export default function TechniciansView({ feed, hasRun, good, last, today, yesterday, settings, canRefresh, canAccept }: {
+  feed: Feed; hasRun: boolean; good: RunInfo; last: RunInfo; today: string; yesterday: string; canAccept: boolean;
   settings: TechSettings; canRefresh: boolean;
 }) {
   const [mode, setMode] = useSticky<Mode>('cm.tech.mode', 'day');
@@ -70,12 +71,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
     window.history.replaceState(null, '', `${window.location.pathname}${q}${open ? `&open=${encodeURIComponent(open)}` : ''}`);
   }, [mode, anchor, range, open]);
 
-  const orders: WorkOrder[] = useMemo(() => feed.r.map(([t, c, d, w, isOpen], k) => ({
-    kind: 'order', orderId: k, propertyId: null, propertyName: '', unitId: null, unitNumber: '', category: '', subcategory: '', description: '',
-    priority: null, status: '', state: isOpen ? 'open' : 'completed', assignedTo: feed.n[t] ?? null, assignedToId: null, assignedToType: 'tech',
-    createdAt: c != null ? new Date(c * 60_000).toISOString() : null, assignedAt: null, startedAt: null,
-    completedAt: d != null ? new Date(d * 60_000).toISOString() : null, workMinutes: w != null ? Number(w) : null, workFrom: null, detail: true,
-  })), [feed]);
+  const orders: WorkOrder[] = useMemo(() => feedOrders(feed), [feed]);
 
   const period: Period = mode === 'range' ? (range.from <= range.to ? range : { from: range.to, to: range.from }) : periodFor(mode, anchor);
 
@@ -83,6 +79,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
      a row is opened — and kept, so opening a row, or coming back to a period, is instant. */
   const [details, setDetails] = useState<Record<string, { open: Record<string, TechOrder[]>; done: Record<string, TechOrder[]> } | { error: string }>>({});
   const pkey = `${period.from}|${period.to}`;
+  // Bumped after a change in a record (time typed by hand accepted), so the period is read again.
+  const [reread, setReread] = useState(0);
   useEffect(() => {
     if (!hasRun || details[pkey]) return;
     let live = true;
@@ -91,7 +89,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       .catch((e) => live && setDetails((m) => ({ ...m, [pkey]: { error: String(e?.message ?? e) } })));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pkey, hasRun]);
+  }, [pkey, hasRun, reread]);
   const here = details[pkey];
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const rows = useMemo(() => techTable(orders, period, today, settings), [orders, period.from, period.to, today, settings]);
@@ -122,8 +120,10 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
     const med = (xs: number[]) => { if (!xs.length) return null; const t = [...xs].sort((a, b) => a - b), m = Math.floor(t.length / 2); return t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2; };
     const leads = inPeriod.map((o) => (o.createdAt ? (Date.parse(o.completedAt!) - Date.parse(o.createdAt)) / 3_600_000 : null)).filter((x): x is number => x != null && x >= 0);
     const works = inPeriod.map((o) => o.workMinutes).filter((x): x is number => x != null && x >= 0);
-    return { done, lead: med(leads), work: med(works), started: works.length, hours: active.reduce((a, r) => a + (r.hours ?? 0), 0),
-      leftOut: active.reduce((a, r) => a + r.hoursLeftOut, 0), open: rows.reduce((a, r) => a + r.open, 0) };
+    // Every technician's hours, those with nothing finished too: time on jobs not finished yet is work (owner, Dec 3 2026).
+    return { done, lead: med(leads), work: med(works), started: works.length, hours: rows.reduce((a, r) => a + (r.hours ?? 0), 0),
+      openHours: rows.reduce((a, r) => a + r.openHours, 0),
+      leftOut: rows.reduce((a, r) => a + r.hoursLeftOut, 0), open: rows.reduce((a, r) => a + r.open, 0) };
   })();
 
   const list: Row[] = [...active, ...(showIdle ? idle : [])].map((r) => ({ ...r, trend: trend[r.name] ?? null }));
@@ -160,7 +160,11 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
     // With no finished job there is no wait or job time to show: blank, like Jobs done (the summary above says why).
     { key: 'leadHours', label: 'Tenant waited', kind: 'num', render: (r) => (r.leadHours != null ? hoursText(r.leadHours) : r.completed === 0 ? null : 'Not known') },
     { key: 'workMinutes', label: 'Job took', kind: 'num', render: (r) => (r.workMinutes != null ? minutesText(r.workMinutes) : r.completed === 0 ? null : noTime(r.completed)) },
-    { key: 'hours', label: 'Hours worked', kind: 'num', total: `${totals.hours.toFixed(1)} h`, render: (r) => ((r.hours ?? 0) > 0 ? `${r.hours.toFixed(1)} h` : null) },
+    /* Time on jobs not finished yet is in the hours, and said under them (owner, Dec 3 2026: technicians were
+       held to account for days they worked on jobs they had not finished). */
+    { key: 'hours', label: 'Hours worked', kind: 'num', total: `${totals.hours.toFixed(1)} h`, sortValue: (r) => r.hours ?? 0, render: (r) => ((r.hours ?? 0) > 0
+      ? <div className="n-stack tight"><span>{`${r.hours!.toFixed(1)} h`}</span>{r.openHours > 0 && <span className="n-sub">{`${r.openHours.toFixed(1)} h on jobs not finished`}</span>}</div>
+      : null) },
     { key: 'open', label: 'Open now', kind: 'num', total: 'sum', render: (r) => {
       const t = openTone(r, settings.openLimit);
       return <Badge tone={t === 'mute' ? 'neutral' : t}>{r.open}</Badge>;
@@ -199,7 +203,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       <Figures label={`The technicians, ${label(mode, period, yesterday)}`} items={[
         { label: 'Jobs done', value: totals.done, sub: `Work orders and inspections completed ${when}, all technicians` },
         { label: 'Hours worked', value: `${totals.hours.toFixed(1)} h`,
-          sub: `Start to Complete in AppWork, added up${totals.leftOut ? `; ${plural(totals.leftOut, 'job')} left running not counted` : ''}` },
+          sub: `When the timers ran in AppWork, day by day${totals.openHours > 0 ? `, ${totals.openHours.toFixed(1)} h of it on jobs not finished yet` : ''}${totals.leftOut ? `; ${plural(totals.leftOut, 'timer')} left running not counted` : ''}` },
         { label: 'Tenant waited, typically', value: totals.lead != null ? hoursText(totals.lead) : totals.done ? 'Not known' : 'No finished jobs', word: totals.lead == null, sub: 'From the request being made to the job being done' },
         { label: 'A job took, typically', value: totals.work != null ? minutesText(totals.work) : noTime(totals.done), word: totals.work == null, sub: `Start to Complete; ${totals.started} of ${totals.done} started in the app` },
         { label: 'Open now', value: totals.open, sub: 'Work orders and inspections assigned to a technician today, whatever the period' },
@@ -221,8 +225,13 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
               <p><span className="n-strong">Tenant waited</span> is the time from the work order being created (by the office or the tenant) to the technician
                 completing it. <span className="n-strong">Job took</span> is from when the technician first pressed Start in the AppWork app to completing. Both are the
                 typical job (the middle one), so a single job left over a weekend does not skew it.</p>
-              <p><span className="n-strong">Hours worked</span> adds up Start to Complete for every job they completed. A job left running more than {JOB_HOURS_CAP} hours
-                (started one day, finished another) is not counted, since it was not worked straight through. A job never started in the app counts as done, with no hours.</p>
+              <p><span className="n-strong">Hours worked</span> is counted day by day from when the technician’s timer ran in the AppWork app (Start to Stop),
+                on every work order, finished or not: a day’s hours are the time timed that day, whichever job it was on and whenever the job was completed.
+                Two jobs timed at once count once; a stretch that runs past midnight counts on each day for its part. Time added by hand counts on the day it was added.
+                A timer left running more than {JOB_HOURS_CAP} hours is not counted, since it was not worked straight through; nor is time typed in over {JOB_HOURS_CAP} hours,
+                until someone who can change the technicians’ hours accepts it as real time in the technician’s record. Work never timed in the app has no hours,
+                and an inspection adds none (AppWork does not give its time to the portal).</p>
+              <p><span className="n-strong">Job took</span> is separate: for each finished job, from the first Start to Complete.</p>
               <p><span className="n-strong">Flagged</span>: more than {settings.openLimit} open work orders and inspections, or any open longer than {plural(settings.staleDays, 'day')}.
                 Open counts are as of today, whatever period is shown. The limits are on <Link href="/compliance/setup">Setup</Link>.</p>
             </div>
@@ -247,18 +256,31 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       </Card>
 
       {openRow && (
-        <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)}
+        <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)} period={period}
           data={here && 'open' in here ? { open: here.open[openRow.name] ?? [], done: here.done[openRow.name] ?? [] } : null}
-          error={here && 'error' in here ? here.error : null} onClose={() => setOpen(null)} />
+          error={here && 'error' in here ? here.error : null} onClose={() => setOpen(null)} canAccept={canAccept}
+          onChanged={() => { setDetails((m) => { const n = { ...m }; delete n[pkey]; return n; }); setReread((x) => x + 1); }} />
       )}
     </Page>
   );
 }
 
-function TechRecord({ r, today, data, error: err, when, settings, periodLabel, onClose }: {
+function TechRecord({ r, today, data, error: err, when, settings, periodLabel, period, onClose, canAccept, onChanged }: {
   r: TechRow; today: string; data: { open: TechOrder[]; done: TechOrder[] } | null; error: string | null; when: string;
-  settings: TechSettings; periodLabel: string; onClose: () => void;
+  settings: TechSettings; periodLabel: string; period: Period; onClose: () => void; canAccept: boolean; onChanged: () => void;
 }) {
+  const { run, busy } = useAct();
+  /* Time typed in by hand over the cap, on the days of the period: not counted unless someone with Edit
+     accepts it as real time (owner, Dec 3 2026: "leave the typed in by hand hours as is, but add the
+     option to accept that time as real time and include it"). */
+  type Typed = { key: string; order: TechOrder; start: number; minutes: number; at: string; accepted: boolean };
+  const typed: Typed[] = data ? [...data.open, ...data.done].flatMap((o) => (o.spans ?? [])
+    .filter((sp) => sp.length === 3 && sp[1] > JOB_HOURS_CAP * 60)
+    .map((sp) => ({ key: `${o.id}:${sp[0]}`, order: o, start: sp[0], minutes: sp[1], at: new Date((sp[0] + sp[1]) * 60_000).toISOString(), accepted: sp[2] === 2 }))
+    .filter((t) => { const d = nyDay(Date.parse(t.at)); return d >= period.from && d <= period.to; })) : [];
+  const accept = (t: Typed, on: boolean) => void run(() => acceptTypedTime({ order_id: t.order.id, span_start: t.start, on })).then((ok) => ok && onChanged());
+  // Minutes his timers ran on a job in the period, as Hours worked counts them.
+  const timed = (o: TechOrder) => (o.spans?.length ? dayMinutes(o.spans, period).minutes : 0);
   // Calendar days in New York, as the "Oldest open" column counts them, so the two always agree.
   const age = (iso: string | null) => waitingDays(iso, today);
   const where = (o: TechOrder) => `${o.property}${o.unit ? `\u00a0· ${o.unit}` : ''}`;
@@ -275,6 +297,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, o
     // No status: everything listed here is open and assigned to him.
     { key: 'category', label: 'What', render: (o) => <>{o.category || 'No category'}{o.description && <span className="n-sub">{o.description}</span>}</> },
     { key: 'created_at', label: 'Created', render: (o) => fmtDate(o.created_at) },
+    { key: 'timed', label: `Worked ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
     { key: 'waiting', label: 'Waiting', kind: 'num', sortValue: (o) => age(o.created_at), render: (o) => {
       const a = age(o.created_at);
       return a != null && a > settings.staleDays ? <Badge tone="warn">{plural(a, 'day')}</Badge> : a != null ? plural(a, 'day') : 'not known';
@@ -286,8 +309,18 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, o
     { key: 'completed_at', label: 'Completed', render: (o) => fmtDate(o.completed_at) },
     { key: 'wait', label: 'Tenant waited', kind: 'num', sortValue: (o) => (o.created_at && o.completed_at ? Date.parse(o.completed_at) - Date.parse(o.created_at) : null),
       render: (o) => { const h = o.created_at && o.completed_at ? (Date.parse(o.completed_at) - Date.parse(o.created_at)) / 3_600_000 : null; return hoursText(h == null ? null : Math.round(h * 10) / 10); } },
-    { key: 'work_minutes', label: 'Job took', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
+    { key: 'timed', label: `Timed ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
+    // How long the job took, start to complete: shown beside its hours, not added into them (owner, Dec 3 2026).
+    { key: 'work_minutes', label: 'Start to complete', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
       : o.kind === 'inspection' ? 'time not available for inspections' : 'not started in app') },
+  ];
+  /* Every day of the period up to today, a day with nothing timed included: that is the day someone asks about. */
+  const last = period.to < today ? period.to : today;
+  const days = daysBetween(period.from, last) >= 1
+    ? Array.from({ length: daysBetween(period.from, last) + 1 }, (_, i) => addDays(period.from, i)).map((day) => ({ day, minutes: r.byDay[day] ?? 0 })) : [];
+  const dayCols: Column<{ day: string; minutes: number }>[] = [
+    { key: 'day', label: 'Day', sortValue: (d) => d.day, render: (d) => fmtDate(d.day, { weekday: true }) },
+    { key: 'minutes', label: 'Hours worked', kind: 'num', sortValue: (d) => d.minutes, render: (d) => (d.minutes > 0 ? `${(d.minutes / 60).toFixed(1)} h` : <span className="n-muted">Nothing timed</span>) },
   ];
   return (
     <Drawer wide onClose={onClose} title={r.name} context={`Technician\u00a0· ${periodLabel}`}
@@ -301,11 +334,34 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, o
       <Figures label={`${r.name} in figures`} items={[
         { label: 'Rank', value: r.rank ?? 'Not ranked', word: r.rank == null, sub: r.rank != null ? `Places added up: ${r.score}` : `Under ${plural(settings.minToRank, 'job')} done` },
         { label: 'Jobs done', value: r.completed, sub: `Completed ${when}` },
-        { label: 'Hours worked', value: `${(r.hours ?? 0).toFixed(1)} h`, sub: r.hoursLeftOut ? `${plural(r.hoursLeftOut, 'job')} left running, not counted` : 'Start to Complete, added up' },
+        { label: 'Hours worked', value: `${(r.hours ?? 0).toFixed(1)} h`, sub: [r.openHours > 0 ? `${r.openHours.toFixed(1)} h on jobs not finished yet` : 'When the timers ran, day by day',
+          r.hoursLeftOut ? `${plural(r.hoursLeftOut, 'timer')} left running, not counted` : ''].filter(Boolean).join('; ') },
         { label: 'Open now', value: r.open, tone: r.open > settings.openLimit ? 'stop' : undefined, sub: r.oldestOpenDays != null ? `Oldest ${plural(r.oldestOpenDays, 'day')}` : 'Nothing open' },
       ]} />
       {err && <Alert tone="stop" title="This technician's work orders and inspections could not be read">{err}</Alert>}
       {!data && !err && <Skeleton lines={4} />}
+      {days.length > 1 && (
+        <section className="n-stack tight" aria-labelledby="t-days">
+          <h3 id="t-days" className="n-h3">Hours by day</h3>
+          <DataTable caption="Hours worked each day" rows={days} rowKey={(d) => d.day} columns={dayCols} compact defaultSort={{ key: 'day', dir: 'asc' }}
+            empty={<Empty title="No days in this period" />} />
+        </section>
+      )}
+      {typed.length > 0 && (
+        <section className="n-stack tight" aria-labelledby="t-typed">
+          <h3 id="t-typed" className="n-h3">Time typed in by hand, over {JOB_HOURS_CAP} hours&nbsp;· {typed.length}</h3>
+          <p className="n-sub n-m0">Typed in the app rather than timed, so it says how long, not when. It is not counted unless it is accepted as real time{canAccept ? '' : ' by someone who can change the technicians’ hours'}.</p>
+          <DataTable caption="Time typed in by hand over the cap" rows={typed} rowKey={(t) => t.key} compact defaultSort={{ key: 'at', dir: 'asc' }} columns={[
+            { key: 'where', label: 'Where', sortValue: (t) => where(t.order), render: (t) => <><span className="n-strong">{where(t.order)}</span>{link(t.order)}</> },
+            { key: 'at', label: 'Typed in', kind: 'date', sortValue: (t) => t.at, render: (t) => fmtDateTime(t.at) },
+            { key: 'minutes', label: 'Time typed', kind: 'num', sortValue: (t) => t.minutes, render: (t) => minutesText(t.minutes) },
+            { key: 'state', label: 'Counted', sortValue: (t) => (t.accepted ? 1 : 0), render: (t) => (t.accepted
+              ? <Badge tone="ok">Accepted, counted</Badge> : <Badge tone="warn">Not counted</Badge>) },
+            ...(canAccept ? [{ key: 'act', label: 'Change', noSort: true, render: (t: Typed) => (
+              <Button size="sm" busy={busy} onClick={() => accept(t, !t.accepted)}>{t.accepted ? 'Stop counting it' : 'Accept as worked'}</Button>) } as Column<Typed>] : []),
+          ]} />
+        </section>
+      )}
       {data && <>
         <section className="n-stack tight" aria-labelledby="t-done">
           <h3 id="t-done" className="n-h3">Done {when}&nbsp;· {data.done.length}</h3>
