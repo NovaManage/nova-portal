@@ -220,10 +220,26 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
     })().catch(() => {}));
   }
 
+  /* -------------------------------------------------------------- Leasing */
+  if (granted.includes('leasing') && holds(perms, 'leasing.today.queue')) {
+    jobs.push((async () => {
+      // A new lead not answered yet: the answer target is Leasing setup's (an hour unless changed).
+      const { count } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true }).eq('stage', 'new');
+      const { count: waiting } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true })
+        .not('waiting_since', 'is', null).not('stage', 'in', '(moved,lost)');
+      if (count) items.push({ module: 'leasing', late: null, count,
+        title: `${plural(count, 'new lead')} to answer`, line: 'Not contacted yet.',
+        tone: 'warn', state: 'attention', href: '/leasing', go: 'Open Today' });
+      if (waiting) items.push({ module: 'leasing', late: null, count: waiting,
+        title: `${plural(waiting, 'renter')} wrote again`, line: 'A Zillow message no one has answered.',
+        tone: 'neutral', state: 'todo', href: '/leasing', go: 'Open Today' });
+    })().catch(() => {}));
+  }
+
   await Promise.all(jobs);
   // Most urgent first: the latest late, then today, then soonest, then work with no date.
   items.sort((a, b) => (b.late ?? -999) - (a.late ?? -999));
-  const order = ['insurance', 'payroll', 'collections', 'compliance'];
+  const order = ['insurance', 'payroll', 'collections', 'compliance', 'leasing'];
   figures.sort((a, b) => order.indexOf(a.module) - order.indexOf(b.module));
   return { items, figures };
 }
