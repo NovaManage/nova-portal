@@ -716,18 +716,27 @@ t('court: filed for execution, then obtained; Rent Manager stages follow', () =>
   assert.deepEqual(NTQ_STAGE.slice(-1), ['notice']);
 });
 
-t('stipulation: a new one after a non-compliance; the earlier round is kept', () => {
+t('stipulation: a new one after a non-compliance only through an objection and its court date; the earlier round is kept', () => {
   const sent = '2026-10-01';
   let ct: any = { filed_on: 'a', return_on: 'b', appeared: 'yes', court_on: '2026-10-20', judgment_on: '2026-10-20', stipulation: 'yes', noncompliance_on: '2026-11-10' };
-  const st = courtStep({ sent_attorney_on: sent, court: ct });
-  const ch = st.choices!.find((x) => x.v === 'new_stip')!;
-  assert.ok(ch.stip);
-  ct = applyCourtStep(ct, st, 'new_stip', '2026-11-18').court;
-  assert.equal(ct.noncompliance_on, undefined); assert.equal(ct.judgment_on, '2026-11-18');
+  let st = courtStep({ sent_attorney_on: sent, court: ct });
+  assert.equal(st.key, 'execution');
+  // Never a new stipulation straight at the execution (owner, Dec 7 2026).
+  assert.ok(!st.choices!.some((x) => x.stip));
+  const ob = st.choices!.find((x) => x.v === 'objection')!;
+  assert.ok(ob.date && !ob.stip && !ob.close);
+  ct = applyCourtStep(ct, st, 'objection', '2026-11-18').court;
+  assert.equal(ct.motion_open, 'yes'); assert.equal(ct.motion_on, '2026-11-18'); assert.equal(ct.motion_kind, 'Objection to the non-compliance');
+  st = courtStep({ sent_attorney_on: sent, court: ct });
+  assert.equal(st.key, 'motion_result');
+  assert.ok(st.choices!.find((x) => x.v === 'stip')!.stip);
+  ct = applyCourtStep(ct, st, 'stip', '2026-11-18').court;
+  assert.equal(ct.noncompliance_on, undefined); assert.equal(ct.judgment_on, '2026-11-18'); assert.equal(ct.stipulation, 'yes');
   assert.equal(ct.rounds.length, 1); assert.equal(ct.rounds[0].noncompliance_on, '2026-11-10');
   assert.equal(stageOf({ ...blank, sent_attorney_on: sent, court: ct }, S, '2026-11-19'), 'stipulation');
-  // The first stipulation (judgment, no non-compliance) offers no new one.
-  assert.ok(!courtStep({ sent_attorney_on: sent, court: { ...ct, stipulation: 'no' } }).choices?.some((x) => x.v === 'new_stip'));
+  // On a judgment with no stipulation, it is an objection to execution.
+  const j: any = { filed_on: 'a', return_on: 'b', appeared: 'no', court_on: 'c', judgment_on: '2026-10-26', stipulation: 'no' };
+  assert.equal(applyCourtStep(j, courtStep({ sent_attorney_on: sent, court: j }), 'objection', '2026-11-20').court.motion_kind, 'Objection to execution');
 });
 
 t('judgment kept after paying in full: open six months, rent checked on the 11th', () => {
@@ -895,6 +904,16 @@ t('a broken stipulation leaves the Stipulations tab; non-compliance and executio
   // The next question is when the execution was obtained, followed up like a non-compliance (6 business days).
   assert.equal(courtStep({ sent_attorney_on: 'x', court: broke }).key, 'execution');
   assert.equal(followUp('x', broke, null).date, addWorkdays('2026-12-01', 6));
+});
+
+t('the execution offers an appearance only to a tenant who never appeared (owner, Dec 7 2026)', () => {
+  const offers = (ct: any) => courtStep({ sent_attorney_on: 'x', court: ct }).choices!.some((x) => x.v === 'appearance');
+  const base = { filed_on: '2026-09-20', return_on: '2026-09-28', court_on: '2026-10-01', judgment_on: '2026-10-08' };
+  assert.equal(offers({ ...base, appeared: 'no', stipulation: 'no' }), true);                   // defaulted: can still appear
+  assert.equal(offers({ ...base, appeared: 'yes', stipulation: 'no' }), false);                 // appeared, then a judgment
+  assert.equal(offers({ ...base, appeared: 'yes', stipulation: 'yes', noncompliance_on: '2026-11-10' }), false); // stipulation broken
+  // Appeared in an earlier round (e.g. a late appearance, then a motion): still not asked again.
+  assert.equal(offers({ ...base, appeared: 'no', stipulation: 'no', rounds: [{ appeared: 'yes', ended: 'x' }] }), false);
 });
 
 t('after a judgment the tenant can still appear; the court date is set and the judgment kept in the record', () => {
