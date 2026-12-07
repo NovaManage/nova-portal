@@ -88,7 +88,8 @@ check('no such field from Fingercheck: worked hours no check in three months pai
   ];
   const r = carriedHours({ hours, lines: [line(1, '2026-10-30'), { ...line(9, '2026-10-30'), RecordType: 'D' }], period, upcoming });
   assert.equal(r.meta.basis, 'unpaid');
-  assert.deepEqual(r.rows.map((x) => [x.EmployeeID, x.EarningCode]), [[1, 'RG1'], [2, 'OT1']]);
+  // In the order worked.
+  assert.deepEqual(r.rows.map((x) => [x.EmployeeID, x.EarningCode]), [[2, 'OT1'], [1, 'RG1']]);
   assert.ok(r.rows.every((x) => x.carried === 'unpaid'));
 });
 
@@ -97,6 +98,37 @@ check('the earlier checks unread: nothing comes in, and it is said', () => {
   assert.equal(r.meta.basis, 'failed');
   assert.equal(r.rows.length, 0);
   assert.match(r.meta.error!, /could not be read/);
+});
+
+/* Dec 7 2026: punches the earlier checks had paid came back into the next run, so a contractor read as
+   paid less than they punched and the owner would have been billed twice. */
+check('a day paid on one check line for two punches at the job: nothing comes back', () => {
+  const hours = [hour(1, '2026-10-30', { ActualTimeIn: '2026-10-30T08:00:00' }), hour(1, '2026-10-30', { ActualTimeIn: '2026-10-30T13:00:00' })];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-30', { Hours: 8 })], period, upcoming });
+  assert.equal(r.rows.length, 0);
+});
+
+check('a punch whose job was changed after the check, or paid as overtime: nothing comes back', () => {
+  const hours = [hour(1, '2026-10-30', { JobPunch: 'B7' }), hour(2, '2026-10-31')];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-30'), line(2, '2026-10-31', { Code: 'OT1' })], period, upcoming });
+  assert.equal(r.rows.length, 0);
+});
+
+check('more punched than paid that day: only the hours beyond the check come in', () => {
+  const hours = [hour(1, '2026-10-30', { Hours: 6, ActualTimeIn: '2026-10-30T07:00:00' }), hour(1, '2026-10-30', { Hours: 4, ActualTimeIn: '2026-10-30T14:00:00' })];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-30', { Hours: 8 })], period, upcoming });
+  assert.deepEqual(r.rows.map((x) => [x.Hours, x.HoursPunched]), [[2, 4]]);
+});
+
+check('an hour Fingercheck is told not to send to payroll never comes in', () => {
+  const hours = [hour(1, '2026-10-30', { DoNotTransferHoursToPayroll: true }), hour(2, '2026-10-30', { DoNotTransferHoursToPayroll: true, PayWithPayroll: '11/24/2026' })];
+  assert.equal(carriedHours({ hours: [hours[0]], lines: [], period, upcoming }).rows.length, 0);
+  assert.equal(carriedHours({ hours: [hours[1]], lines: [], period, upcoming }).rows.length, 0);
+});
+
+check('a check\'s rounding of a hundredth is paid, not left over', () => {
+  const r = carriedHours({ hours: [hour(1, '2026-10-30', { Hours: 4.005 })], lines: [line(1, '2026-10-30', { Hours: 4 })], period, upcoming });
+  assert.equal(r.rows.length, 0);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
