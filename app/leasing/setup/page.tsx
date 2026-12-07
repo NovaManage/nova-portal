@@ -22,7 +22,7 @@ export default async function LeasingSetup() {
     <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs}
       can={{
         general: holds(p, 'leasing.settings.general', 'edit'), listings: holds(p, 'leasing.settings.listings', 'edit'),
-        agents: holds(p, 'leasing.settings.agents', 'edit'),
+        agents: holds(p, 'leasing.settings.agents', 'edit'), leads: holds(p, 'leasing.leads.leads', 'edit'),
         read: holds(p, 'leasing.settings', 'edit') && holds(p, 'leasing.read_inbox', 'allow'),
       }}
       google={googleConfigured()} archiving={archiveEnabled()} />

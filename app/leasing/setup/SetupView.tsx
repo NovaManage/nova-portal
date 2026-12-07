@@ -5,6 +5,7 @@ import type { Agent, InboxRun, JobRun, LeasingSettings, Listing } from '@/lib/le
 import { fmtPhone } from '@/lib/leasing-core';
 import { readInboxNow, saveAgent, saveLeasingSettings, tieListing } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
+import SheetImport from '@/components/leasing/SheetImport';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Drawer, Field, Page, PageHead, SaveBar, fmtDateTime, plural, type Column,
 } from '@/components/ui';
@@ -20,7 +21,7 @@ type V = { mailbox: string; import_label: string; first_contact_minutes: number 
  */
 export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving }: {
   settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
-  can: { general: boolean; listings: boolean; agents: boolean; read: boolean }; google: boolean; archiving: boolean;
+  can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean;
 }) {
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
@@ -202,6 +203,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <DataTable columns={runCols} rows={runs} rowKey={(r) => r.id} defaultSort={{ key: 'started_at', dir: 'desc' }} stickyKey="leasing.setup.runs"
             empty={settings.mailbox ? 'Not read yet.' : 'Not read yet: add the inbox address above first.'} />
         </Card>
+
+        {can.general && can.leads && <SheetImport properties={properties} />}
 
         <Card className="n-span">
           <CardHead title="Phone and Rent Manager reads" sub="Calls are read from Telebroad every five minutes; Rent Manager’s prospects every two hours from 6 AM to 8 PM." />

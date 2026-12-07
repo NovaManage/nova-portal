@@ -30,7 +30,7 @@ function columns(first: string, target: number, label?: (r: Row) => string): Col
     { key: 'label', label: first, render: label, sortValue: (r) => (label ? r.key : r.label) },
     { key: 'leads', label: 'Leads', kind: 'num' },
     { key: 'medianAnswerMin', label: 'Typical answer', kind: 'num', render: (r) => wait(r.medianAnswerMin) },
-    { key: 'inTarget', label: `Answered in ${target} min`, kind: 'num', render: (r) => share(r.inTarget, r.leads), sortValue: (r) => pct(r.inTarget, r.leads), phoneHide: true },
+    { key: 'inTarget', label: `Answered in ${target} min`, kind: 'num', render: (r) => share(r.inTarget, r.timed), sortValue: (r) => pct(r.inTarget, r.timed), phoneHide: true },
     { key: 'showed', label: 'Shown a unit', kind: 'num', render: (r) => share(r.showed, r.leads), sortValue: (r) => pct(r.showed, r.leads) },
     { key: 'applied', label: 'Applied', kind: 'num', render: (r) => share(r.applied, r.leads), sortValue: (r) => pct(r.applied, r.leads) },
     { key: 'moved', label: 'Moved in', kind: 'num', render: (r) => share(r.moved, r.leads), sortValue: (r) => pct(r.moved, r.leads) },
@@ -63,7 +63,7 @@ export default function ReportsView({ range, target, total, funnel, byMonth, byS
       {head}
       <Figures label={RANGE_LABEL[range]} items={[
         { label: 'Leads', value: total.leads.toLocaleString('en-US') },
-        { label: 'Typical first answer', value: wait(total.medianAnswerMin), sub: `${pct(total.inTarget, total.leads)}% within ${target} min` },
+        { label: 'Typical first answer', value: wait(total.medianAnswerMin), sub: `${pct(total.inTarget, total.timed)}% within ${target} min` },
         { label: 'Shown a unit', value: `${pct(total.showed, total.leads)}%`, sub: plural(total.showed, 'lead') },
         { label: 'Moved in', value: `${pct(total.moved, total.leads)}%`, sub: plural(total.moved, 'lead') },
         { label: 'Lost', value: `${pct(total.lost, total.leads)}%`, sub: plural(total.lost, 'lead') },

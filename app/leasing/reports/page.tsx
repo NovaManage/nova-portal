@@ -4,6 +4,7 @@ import { refusal } from '@/lib/permissions/server';
 import { loadLeads, loadLeasingSettings } from '@/lib/leasing-data';
 import { breakdown, FUNNEL, insights, monthOf, reached, summarize, type RCall, type RShowing, type RUnit } from '@/lib/leasing-reports-core';
 import { SOURCE_LABEL } from '@/lib/leasing-core';
+import { SHEET_DETAIL } from '@/lib/leasing-sheet-core';
 import ReportsView from './ReportsView';
 
 export const dynamic = 'force-dynamic';
@@ -37,13 +38,15 @@ export default async function LeasingReports({ searchParams }: { searchParams: P
   const range: Range = sp.range && sp.range in RANGES ? (sp.range as Range) : '365';
   const now = new Date();
   const since = new Date(+now - RANGES[range] * 86_400_000).toISOString();
-  const [settings, leads, moves, showings, calls, { data: units }] = await Promise.all([
+  const [settings, rawLeads, moves, showings, calls, { data: units }] = await Promise.all([
     loadLeasingSettings(sb), loadLeads(sb, since),
     all(sb, 'leasing_events', 'lead_id, detail', since, 'at', (q) => q.eq('kind', 'stage')),
     all(sb, 'leasing_showings', 'lead_id, status, starts_at, agent_id', since, 'starts_at'),
     all(sb, 'leasing_calls', 'at, direction, status, talk_sec, leasing_queue, lead_id', since, 'at'),
     sb.from('leasing_units').select('property_id, status, kind, property:properties(name), facts:leasing_unit_facts(offer)').is('gone_at', null).limit(20000),
   ]);
+  // A lead from the old sheet has a contact day but no time: counted as answered, never timed.
+  const leads = rawLeads.map((l) => ({ ...l, timed: l.source_detail !== SHEET_DETAIL }));
   const target = settings.first_contact_minutes;
   const far = reached(leads as any, moves.map((m) => ({ lead_id: m.lead_id, to: m.detail?.to })).filter((m) => m.to), showings as RShowing[]);
   const runits: RUnit[] = ((units ?? []) as any[]).filter((u) => (u.kind ?? 'residential') === 'residential').map((u) => {

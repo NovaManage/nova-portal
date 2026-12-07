@@ -33,6 +33,8 @@ export const googleConfigured = () => serviceKey() !== null;
 
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
+/** Read only, for bringing in the old inquiries sheet once (lib/leasing-sheet.ts). */
+export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const tokens = new Map<string, { token: string; until: number }>();

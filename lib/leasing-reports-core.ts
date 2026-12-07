@@ -7,7 +7,11 @@
 import { median, minutesBetween, SOURCE_LABEL, STAGE_LABEL, type Source, type Stage } from '@/lib/leasing-core';
 
 export type RLead = { id: string; source: Source; property_id: string | null; property_name: string | null; agent_id: string | null;
-  agent_name: string | null; stage: Stage; lost_reason: string | null; received_at: string; first_contact_at: string | null };
+  agent_name: string | null; stage: Stage; lost_reason: string | null; received_at: string; first_contact_at: string | null;
+  /** False for a lead from the old sheet: its contact has a day, not a time, so it is never timed. */
+  timed?: boolean };
+/** The reason the sheet import closes old open leads with (lib/leasing-sheet-core.ts): not a reason the team chose. */
+const SHEET_CLOSED = 'Closed when the inquiries sheet was brought in';
 export type RShowing = { lead_id: string; status: 'booked' | 'showed' | 'no_show' | 'cancelled'; starts_at: string; agent_id: string | null };
 export type RCall = { at: string; direction: 'incoming' | 'outgoing'; status: string; talk_sec: number; leasing_queue: boolean; lead_id: string | null };
 export type RUnit = { property_id: string; property_name: string; available: boolean; offered: boolean };
@@ -29,14 +33,17 @@ export function reached(leads: RLead[], stageMoves: { lead_id: string; to: strin
   return new Map(leads.map((l) => [l.id, FUNNEL[best.get(l.id) ?? 0]]));
 }
 
-export type Row = { key: string; label: string; leads: number; answered: number; medianAnswerMin: number | null; inTarget: number;
+export type Row = { key: string; label: string; leads: number; answered: number;
+  /** Answered leads whose answer has a time (the sheet's don't): the base for answer speed. */
+  timed: number; medianAnswerMin: number | null; inTarget: number;
   showed: number; applied: number; moved: number; lost: number };
 
 /** One line of a breakdown: how many leads, how fast they were answered, and how far they got. */
 export function summarize(key: string, label: string, leads: RLead[], far: Map<string, Stage>, targetMin: number): Row {
-  const waits = leads.filter((l) => l.first_contact_at).map((l) => minutesBetween(l.received_at, l.first_contact_at!));
+  const waits = leads.filter((l) => l.first_contact_at && l.timed !== false).map((l) => minutesBetween(l.received_at, l.first_contact_at!));
   const at = (s: Stage) => leads.filter((l) => rank(far.get(l.id) ?? 'new') >= rank(s)).length;
-  return { key, label, leads: leads.length, answered: waits.length, medianAnswerMin: median(waits), inTarget: waits.filter((w) => w <= targetMin).length,
+  return { key, label, leads: leads.length, answered: leads.filter((l) => l.first_contact_at).length, timed: waits.length,
+    medianAnswerMin: median(waits), inTarget: waits.filter((w) => w <= targetMin).length,
     showed: at('showed'), applied: at('applied'), moved: at('moved'), lost: leads.filter((l) => l.stage === 'lost').length };
 }
 
@@ -73,7 +80,7 @@ export function insights(o: { leads: RLead[]; far: Map<string, Stage>; targetMin
   const showedOf = (list: RLead[]) => list.filter((l) => rank(far.get(l.id) ?? 'new') >= rank('showed')).length;
 
   // 1. Answer speed and showings.
-  const answered = leads.filter((l) => l.first_contact_at);
+  const answered = leads.filter((l) => l.first_contact_at && l.timed !== false);
   const fast = answered.filter((l) => minutesBetween(l.received_at, l.first_contact_at!) <= targetMin);
   const slow = answered.filter((l) => minutesBetween(l.received_at, l.first_contact_at!) > targetMin);
   if (fast.length >= MIN_GROUP && slow.length >= MIN_GROUP) {
@@ -85,7 +92,7 @@ export function insights(o: { leads: RLead[]; far: Map<string, Stage>; targetMin
     else out.push({ tone: 'info', title: 'Answer speed makes little difference to showings here',
       line: `${a}% of leads answered within ${targetMin} minutes came to a showing, ${b}% of those answered later.` });
   }
-  const never = leads.filter((l) => !l.first_contact_at && l.stage === 'lost').length;
+  const never = leads.filter((l) => !l.first_contact_at && l.stage === 'lost' && l.lost_reason !== SHEET_CLOSED).length;
   if (never >= 5) out.push({ tone: 'stop', title: `${never} leads were lost without a logged answer`,
     line: 'Marked lost with no call, text, email or Zillow answer on their timeline. Log each contact so the answer times are right.' });
 
@@ -118,7 +125,7 @@ export function insights(o: { leads: RLead[]; far: Map<string, Stage>; targetMin
     line: 'Demand runs well ahead of what is offered: the asking rent may have room, or similar units elsewhere could be shown.' });
 
   // 4. Lost reasons.
-  const lost = leads.filter((l) => l.stage === 'lost' && l.lost_reason);
+  const lost = leads.filter((l) => l.stage === 'lost' && l.lost_reason && l.lost_reason !== SHEET_CLOSED);
   if (lost.length >= MIN_GROUP) {
     const counts = new Map<string, number>();
     for (const l of lost) counts.set(l.lost_reason!, (counts.get(l.lost_reason!) ?? 0) + 1);

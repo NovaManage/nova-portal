@@ -58,7 +58,7 @@
     "check:private": "node --experimental-strip-types --no-warnings scripts/check-private.mts",
     "test:check-private": "node --experimental-strip-types --no-warnings scripts/test-check-private.mts",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
-    "test:leasing": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-zillow.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-core.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-units.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-sync.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-reports.mts"
+    "test:leasing": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-zillow.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-core.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-units.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-sync.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-reports.mts && node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-leasing-sheet.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.134.0",
