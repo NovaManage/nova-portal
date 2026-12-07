@@ -1,0 +1,115 @@
+/**
+ * Leasing: reading every property's units from Rent Manager (owner, Dec 7 2026). Server only.
+ *
+ * Every two hours in the office's day (pg_cron → /api/cron/leasing-units) and on "Read units now"
+ * (the Units page), the portal reads each location's units for the portal's Rent Manager properties,
+ * with their type, address, market rents and current occupancy, and the last move-out of each vacant
+ * unit. GET only: nothing is written to Rent Manager. Each location is its own database: a unit is its
+ * location and UnitID together, and each is placed only among its own property's parts and buildings.
+ *
+ * A unit Rent Manager no longer lists is marked gone, never deleted, so the team's facts about it are
+ * kept. A location that can't be read is left as it was, never marked gone.
+ *
+ * Runs with the service-role client: the cron route checks CRON_SECRET, and the button's server action
+ * checks leasing.read_units before calling it.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { withRm, rmConfigured } from '@/lib/rm-client';
+import { todayNY } from '@/lib/dates';
+import { placeUnit, unitRow, type PortalBuilding, type PortalProperty } from '@/lib/leasing-units-core';
+
+export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
+  unplaced: number; byName: number; problems: string[] };
+export type UnitReadResult = { ok: true; counts: UnitCounts } | { ok: false; error: string; setup?: boolean };
+
+const FIELDS = 'UnitID,PropertyID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus';
+const EMBEDS = 'UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus';
+
+const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+
+export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; by?: string | null; now?: Date }): Promise<UnitReadResult> {
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).', setup: true };
+  const now = o.now ?? new Date();
+  const today = todayNY(now);
+  const [{ data: props, error: pe }, { data: blds, error: be }] = await Promise.all([
+    db.from('properties').select('id, parent_property_id, rm_location_id, rm_property_id, active'),
+    db.from('buildings').select('id, property_id, name, active'),
+  ]);
+  if (pe || be) return { ok: false, error: `The portal's properties could not be read: ${(pe ?? be)!.message}` };
+  const portal = (props ?? []).filter((p: any) => p.active !== false) as (PortalProperty & { active: boolean })[];
+  const buildings = (blds ?? []).filter((b: any) => b.active !== false) as PortalBuilding[];
+  const tops = portal.filter((p) => !p.parent_property_id && p.rm_location_id && p.rm_property_id);
+  const byLocation = new Map<number, number[]>();
+  for (const p of tops) byLocation.set(p.rm_location_id!, [...(byLocation.get(p.rm_location_id!) ?? []), p.rm_property_id!]);
+  if (!byLocation.size) return { ok: false, error: 'No portal property is tied to Rent Manager yet.', setup: true };
+
+  const { data: run } = await db.from('leasing_unit_reads')
+    .insert({ trigger: o.trigger, by: o.by ?? null, status: 'running', started_at: now.toISOString() }).select('id').single();
+  const counts: UnitCounts = { locations: 0, units: 0, vacant: 0, notice: 0, reserved: 0, gone: 0, unplaced: 0, byName: 0, problems: [] };
+  const finish = async (status: 'done' | 'failed', error: string | null) => {
+    if (run) await db.from('leasing_unit_reads').update({ status, error, counts, finished_at: new Date().toISOString() }).eq('id', run.id);
+  };
+
+  try {
+    const seenAt = new Date().toISOString();
+    await withRm(async (rm) => {
+      for (const [loc, propertyIds] of byLocation) {
+        let raw: any[] = [];
+        try {
+          for (const ids of chunks(propertyIds, 100)) {
+            raw.push(...await rm.getAll('Units', loc, { fields: FIELDS, embeds: EMBEDS, filters: `PropertyID,in,(${ids.join(',')})` }));
+          }
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc} could not be read (${String(e?.message ?? e).slice(0, 160)}); its units were left as they were.`);
+          continue;
+        }
+        const rows = raw.map((u) => unitRow(u, loc, today));
+
+        // The last move-out of each vacant unit, from its own location's leases.
+        const vacantIds = rows.filter((r) => r.status === 'vacant').map((r) => r.rm_unit_id);
+        const lastOut = new Map<number, string>();
+        try {
+          for (const ids of chunks(vacantIds, 150)) {
+            const leases = await rm.getAll('Leases', loc, { fields: 'UnitID,MoveOutDate', filters: `UnitID,in,(${ids.join(',')})` });
+            for (const l of leases) {
+              const d = typeof l.MoveOutDate === 'string' ? l.MoveOutDate.slice(0, 10) : null;
+              if (d && d > '1900-01-01' && d <= today && (!lastOut.has(Number(l.UnitID)) || lastOut.get(Number(l.UnitID))! < d)) lastOut.set(Number(l.UnitID), d);
+            }
+          }
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc}: move-out dates could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
+        }
+
+        const out: any[] = [];
+        for (const r of rows) {
+          const place = placeUnit({ location_id: loc, rm_property_id: r.rm_property_id, name: r.name, street: r.street }, portal, buildings);
+          if (!place) { counts.unplaced++; continue; }
+          if (place.how === 'unit name') counts.byName++;
+          out.push({ ...r, property_id: place.property_id, building_id: place.building_id, placed_by: place.how,
+            last_move_out: r.status === 'vacant' ? lastOut.get(r.rm_unit_id) ?? null : null, seen_at: seenAt, gone_at: null });
+          if (r.status === 'vacant') counts.vacant++;
+          if (r.status === 'notice') counts.notice++;
+          if (r.status === 'reserved') counts.reserved++;
+        }
+        for (const part of chunks(out, 500)) {
+          const { error } = await db.from('leasing_units').upsert(part, { onConflict: 'rm_location_id,rm_unit_id' });
+          if (error) throw new Error(`The units could not be saved: ${error.message}`);
+        }
+        counts.units += out.length;
+        counts.locations++;
+
+        // Units of the properties just read that Rent Manager no longer lists.
+        const { data: gone, error: ge } = await db.from('leasing_units').update({ gone_at: seenAt })
+          .eq('rm_location_id', loc).in('rm_property_id', propertyIds).is('gone_at', null).lt('seen_at', seenAt).select('id');
+        if (ge) throw new Error(`Units no longer in Rent Manager could not be marked: ${ge.message}`);
+        counts.gone += gone?.length ?? 0;
+      }
+    }, { patient: o.trigger === 'schedule' });
+    await finish('done', counts.problems.length ? counts.problems.join(' ') : null);
+    return { ok: true, counts };
+  } catch (e: any) {
+    const msg = String(e?.message ?? e).slice(0, 400);
+    await finish('failed', msg);
+    return { ok: false, error: msg };
+  }
+}

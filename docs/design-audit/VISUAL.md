@@ -513,3 +513,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Leasing setup `/leasing/setup` | fair (g g g g g g g f) | New. The inbox address and label, answer targets, lost reasons, Zillow listings tied to properties, agents and the properties they cover, and the inbox reads. Open: the 66 listings are a long table (50, then "Show 16 more"), and on the phone each is a card with its property select, about 75,000px in all; a filter for untied listings would shorten it. |
 | Home `/home` | fair (f g g g g g g g) | Leasing joins the queue with its own card (new leads to answer, renters who wrote again), opening Leasing today; nothing else changed. Open: with five modules the queue's grid at 2752 leaves Leasing alone in its row beside an empty half (the same hole any odd count leaves); Leasing has no figure under "December so far" yet. |
 | Permissions `/users/permissions` | good (g g g g g g g g) | Leasing is a module like the others: "Leasing 3 of 3" in a person's summary, and its three pages (Leasing today, Leads, Leasing setup) with their parts and the action Read the leasing inbox now under "Pages they can open". Nothing else changed. |
+
+## Leasing: Units, from Rent Manager (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (1,444 units at the seed's Rent Manager properties: 62 vacant, 38 on notice, 16 held for an applicant). Nothing was saved. Rent Manager isn't connected on a local server, so its warning shows above the figures; on the live portal it doesn't.
+
+| Page | Score | What changed |
+|---|---|---|
+| Units `/leasing/units` | good (g g g g g g g g) | New. Figures (vacant with the median days empty, on notice, held for an applicant, held back by the team), then search, property and bedroom selects and status pills (vacant or on notice first), then the table, 50 at a time: unit and address, property and building, type (beds and baths over square feet and Rent Manager's type), asking rent, status with when it can be offered (now, empty N days; or the move-out date), and the team's floor and access notes. A row opens a drawer with Rent Manager's details and, for someone with Edit, the floor, elevator, step-free access, a note and "Offer this unit". "Read units now" is the one main action. On the phone each unit is a card and the four figures sit two by two. |
+

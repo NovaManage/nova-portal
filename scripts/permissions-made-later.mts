@@ -23,6 +23,9 @@ export const MADE_LATER: Record<string, string> = {
   leasing_events: '2026-12-25-leasing.sql',
   leasing_inbox_runs: '2026-12-25-leasing.sql',
   leasing_inbox_skipped: '2026-12-25-leasing.sql',
+  leasing_units: '2026-12-26-leasing-units.sql',
+  leasing_unit_facts: '2026-12-26-leasing-units.sql',
+  leasing_unit_reads: '2026-12-26-leasing-units.sql',
 };
 
 /**
@@ -45,6 +48,7 @@ export const PAGES_MADE_LATER: Record<string, string> = {
   'leasing.today': '2026-12-25-leasing.sql',
   'leasing.leads': '2026-12-25-leasing.sql',
   'leasing.settings': '2026-12-25-leasing.sql',
+  'leasing.units': '2026-12-26-leasing-units.sql',
 };
 
 /**

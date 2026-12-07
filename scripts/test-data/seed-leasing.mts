@@ -10,22 +10,29 @@
  *   - every lead's timeline (the Zillow email, calls, texts, stage changes, agent changes);
  *   - one Zillow listing per unit type at the seed's properties (some not tied to a property yet),
  *     six agents covering them, the inbox address (an invented one) and two weeks of inbox reads,
- *     with two emails the reader couldn't read.
+ *     with two emails the reader couldn't read;
+ *   - every unit of the seed's Rent Manager properties (location 900), placed in its part and building by
+ *     address as the Rent Manager read places them: most occupied, about one in twenty vacant, a few on
+ *     notice or held for an applicant; asking rents by size; the team's floor and access notes on some,
+ *     two held back; and two weeks of unit reads.
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-leasing.mts
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-leasing.mts --remove
  *
  * Run after seed-insurance.mts (it names its properties). Marker: uuids 5eed0e10… (leads), 5eed0e11…
- * (events), 5eed0e12… (listings), 5eed0e13… (agents), 5eed0e14… (inbox reads); skipped emails' ids start
+ * (events), 5eed0e12… (listings), 5eed0e13… (agents), 5eed0e14… (inbox reads), 5eed0e15… (units, whose
+ * facts go with them), 5eed0e16… (unit reads); skipped emails' ids start
  * "seed"; the settings row goes back to empty on --remove.
  */
 import { LIVED_IN, client, insertAll, personName, removeChangeLog, removeWhere, removing, report, rng, sid, bySid } from './_seed-lib.mts';
 import { DEFAULT_LOST_REASONS } from '@/lib/leasing-core';
+import { placeUnit } from '@/lib/leasing-units-core';
 
 const db = client();
 const r = rng(5150);
-const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14 } as const;
-const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped'];
+const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16 } as const;
+const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
+  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -37,6 +44,9 @@ async function remove() {
   out.leasing_listings = await removeWhere(db, 'leasing_listings', bySid(T.listing));
   out.leasing_inbox_runs = await removeWhere(db, 'leasing_inbox_runs', bySid(T.run));
   out.leasing_inbox_skipped = await removeWhere(db, 'leasing_inbox_skipped', (q) => q.like('gmail_id', 'seed%'));
+  out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
+  out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
+  out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
     lost_reasons: DEFAULT_LOST_REASONS }).eq('id', 1);
   if (error) throw new Error(error.message);
@@ -188,10 +198,88 @@ async function seed() {
   out.leasing_events = await insertAll(db, 'leasing_events', events, 1000);
   out.leasing_inbox_runs = await insertAll(db, 'leasing_inbox_runs', runs);
   out.leasing_inbox_skipped = await insertAll(db, 'leasing_inbox_skipped', skipped);
+  Object.assign(out, await seedUnits());
   const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com') }).eq('id', 1);
   if (e2) throw new Error(e2.message);
   out.leasing_settings = 1;
   return out;
+}
+
+/** Every unit of the seed's Rent Manager properties, as the Rent Manager read would leave them. */
+async function seedUnits() {
+  const [{ data: props, error: pe }, { data: blds, error: be }] = await Promise.all([
+    db.from('properties').select('id, name, parent_property_id, rm_location_id, rm_property_id, unit_count, street, active'),
+    db.from('buildings').select('id, property_id, name, unit_count, active'),
+  ]);
+  if (pe || be) throw new Error((pe ?? be)!.message);
+  const portal = (props ?? []).filter((p: any) => p.active !== false);
+  const buildings = (blds ?? []).filter((b: any) => b.active !== false);
+  const dayOff = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const family = (topId: string) => {
+    const ids = new Set([topId]);
+    for (let grew = true; grew;) { grew = false; for (const p of portal) if (p.parent_property_id && ids.has(p.parent_property_id) && !ids.has(p.id)) { ids.add(p.id); grew = true; } }
+    return ids;
+  };
+  const TYPES = [{ t: '1/1', beds: 1, baths: 1, sqft: [600, 780], rent: [1150, 1450] }, { t: '2/1', beds: 2, baths: 1, sqft: [820, 1000], rent: [1400, 1750] },
+    { t: '2/1.5', beds: 2, baths: 1.5, sqft: [950, 1150], rent: [1550, 1900] }, { t: '3/1.5', beds: 3, baths: 1.5, sqft: [1100, 1350], rent: [1750, 2200] },
+    { t: 'Studio', beds: 0, baths: 1, sqft: [380, 520], rent: [950, 1150] }];
+  const units: any[] = [];
+  const facts: any[] = [];
+  let n = 0;
+  for (const top of portal.filter((p: any) => !p.parent_property_id && p.rm_location_id && p.rm_property_id && (p.unit_count ?? 0) > 0)) {
+    const fam = family(top.id);
+    // Each building with a street gets its share of the units; the rest are on the property's own address.
+    const streets = buildings.filter((b: any) => fam.has(b.property_id) && /^\d/.test(b.name));
+    const total = Math.max(top.unit_count, streets.reduce((a: number, b: any) => a + (b.unit_count ?? 0), 0));
+    for (let i = 0; i < total; i++) {
+      const b = streets.length ? streets[i % streets.length] : null;
+      const floor = 1 + (i % 4);
+      const label = `${floor}${String.fromCharCode(65 + Math.floor(i / 4) % 8)}`;
+      const name = b ? `${b.name.split(' ')[0]}-${label}` : `${top.rm_property_id}-${label}`;
+      // One unit in sixty has a typo in its address, as Rent Manager's do; the unit name still places it.
+      const streetName = b ? (i % 60 === 7 ? b.name.replace(/(\w)(\w)(\w*)$/, '$2$1$3') : b.name) : (top.street ?? top.name);
+      const street = `${streetName} Unit ${label}`;
+      const place = placeUnit({ location_id: top.rm_location_id, rm_property_id: top.rm_property_id, name, street }, portal, buildings);
+      if (!place) continue;
+      const ty = r.weighted([[TYPES[0], 5], [TYPES[1], 6], [TYPES[2], 2], [TYPES[3], 2], [TYPES[4], 1]] as const);
+      const status = r.weighted([['occupied', 180], ['vacant', 10], ['notice', 5], ['reserved', 2], ['off', 1]] as const);
+      const id = sid(T.unit, ++n);
+      units.push({
+        id, rm_location_id: top.rm_location_id, rm_unit_id: 50000 + n, rm_property_id: top.rm_property_id, property_id: place.property_id,
+        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t,
+        unit_type_note: r.chance(0.4) ? r.pick(['Heat and hot water included', 'Tenant pays electric and gas', 'Renovated kitchen']) : null,
+        bedrooms: ty.beds, bathrooms: ty.baths, sqft: r.chance(0.85) ? Math.round(r.int(ty.sqft[0], ty.sqft[1]) / 5) * 5 : null,
+        // One in forty has no asking rent set in Rent Manager.
+        rent_cents: r.chance(0.025) ? null : Math.round(r.int(ty.rent[0], ty.rent[1]) / 5) * 500,
+        status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900)) : status === 'notice' ? dayOff(-r.int(5, 40))
+          : status === 'occupied' ? dayOff(-r.int(30, 3000)) : null,
+        notice_date: status === 'notice' ? dayOff(-r.int(5, 40)) : null,
+        move_out_date: status === 'notice' ? (r.chance(0.85) ? dayOff(r.int(3, 55)) : null) : null,
+        last_move_out: status === 'vacant' ? (r.chance(0.9) ? dayOff(-r.int(0, 120)) : null) : null,
+        seen_at: new Date().toISOString(), gone_at: null,
+      });
+      if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
+        facts.push({ id, floor, elevator: total > 30 ? r.chance(0.6) : false, step_free: floor === 1 && r.chance(0.5),
+          offer: !r.chance(0.08), note: r.chance(0.5) ? r.pick(['Off-street parking for one car.', 'Laundry in the basement.', 'New floors and paint this fall.',
+            'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null });
+      }
+    }
+  }
+  // Two weeks of reads, one a day at the morning slot; one failed.
+  const reads = Array.from({ length: 14 }, (_, i) => {
+    const st = Date.now() - i * 86_400_000 - 40 * 60_000;
+    const failed = i === 4;
+    return { id: sid(T.unitRead, i + 1), trigger: i === 1 ? 'person' : 'schedule', status: failed ? 'failed' : 'done',
+      started_at: new Date(st).toISOString(), finished_at: new Date(st + 21_000).toISOString(),
+      counts: failed ? null : { locations: 1, units: units.length, vacant: units.filter((u) => u.status === 'vacant').length,
+        notice: units.filter((u) => u.status === 'notice').length, reserved: units.filter((u) => u.status === 'reserved').length, gone: 0, unplaced: 0, byName: 0, problems: [] },
+      error: failed ? 'Rent Manager has no free session for this user right now; try again in a few minutes.' : null };
+  });
+  return {
+    leasing_units: await insertAll(db, 'leasing_units', units),
+    leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
+    leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),
+  };
 }
 
 if (removing) report('Leasing seed removed', await remove());

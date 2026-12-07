@@ -1,0 +1,120 @@
+/**
+ * Leasing: available units (lib/leasing-units-core.ts): a unit's status from Rent Manager, its asking
+ * rent, and which part and building it belongs to. Run with: npm run test:leasing
+ */
+import assert from 'node:assert/strict';
+import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable } from '../lib/leasing-units-core.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+const TODAY = '2026-12-07';
+
+check('nobody on a unit is vacant; Rent Manager sends an empty object for it', () => {
+  assert.equal(unitStatus({}, TODAY).status, 'vacant');
+  assert.equal(unitStatus(null, TODAY).status, 'vacant');
+});
+check('a prospect holding a unit is reserved, from the day they took it', () => {
+  const s = unitStatus({ OccupancyType: 'CurrentProspectReservation', ProspectID: 7, StartDate: '2026-11-27T00:00:00' }, TODAY);
+  assert.deepEqual([s.status, s.since], ['reserved', '2026-11-27']);
+});
+check('a unit status (an office, a model, down) is off the market', () => {
+  assert.equal(unitStatus({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 47, StartDate: '2022-07-21T00:00:00' }, TODAY).status, 'off');
+});
+check('a tenant with a notice and a move-out date still ahead is on notice', () => {
+  const s = unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-11-11T00:00:00', ExpectedMoveOutDate: '2027-01-31T00:00:00' }, TODAY);
+  assert.deepEqual([s.status, s.notice, s.moveOut], ['notice', '2026-11-11', '2027-01-31']);
+});
+check('a notice whose move-out date has passed, on a tenant still there, is an old note: occupied', () => {
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2023-03-07T00:00:00', ExpectedMoveOutDate: '2023-04-10T00:00:00' }, TODAY).status, 'occupied');
+});
+check('a notice with no move-out date counts for 90 days, then not', () => {
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-10-01T00:00:00' }, TODAY).status, 'notice');
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2024-06-01T00:00:00' }, TODAY).status, 'occupied');
+});
+check('Rent Manager’s 0001-01-01 is no date', () => {
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '0001-01-01T00:00:00' }, TODAY).status, 'occupied');
+});
+check('only vacant and on-notice units are offered', () => {
+  assert.deepEqual((['vacant', 'notice', 'reserved', 'occupied', 'off'] as const).map(isAvailable), [true, true, false, false, false]);
+});
+
+check('the asking rent is the one whose dates cover today, in cents', () => {
+  const rents = [{ Amount: 1050, FromDate: null, ToDate: '2022-06-30T00:00:00' }, { Amount: 1095, FromDate: '2023-03-15T00:00:00', ToDate: '2026-08-31T00:00:00' },
+    { Amount: 1187.5, FromDate: '2026-09-01T00:00:00', ToDate: null }];
+  assert.equal(currentRentCents(rents, TODAY), 118750);
+});
+check('with no rent covering today, the latest one that started; none at all is null, not zero', () => {
+  assert.equal(currentRentCents([{ Amount: 900, FromDate: '2025-01-01T00:00:00', ToDate: '2025-12-31T00:00:00' }], TODAY), 90000);
+  assert.equal(currentRentCents([], TODAY), null);
+  assert.equal(currentRentCents(undefined, TODAY), null);
+});
+check('a rent set to start later is not today’s rent', () => {
+  assert.equal(currentRentCents([{ Amount: 1000, FromDate: '2026-01-01T00:00:00', ToDate: null }, { Amount: 1100, FromDate: '2027-01-01T00:00:00', ToDate: null }], TODAY), 100000);
+});
+
+check('days empty counts from the last move-out', () => {
+  assert.equal(daysEmpty('2026-11-30', TODAY), 7);
+  assert.equal(daysEmpty(null, TODAY), null);
+});
+
+// An invented property: Rent Manager property 18 at location 12, with two parts under a middle part.
+const props = [
+  { id: 'top', parent_property_id: null, rm_location_id: 12, rm_property_id: 18 },
+  { id: 'mid', parent_property_id: 'top', rm_location_id: null, rm_property_id: null },
+  { id: 'east', parent_property_id: 'mid', rm_location_id: null, rm_property_id: null },
+  { id: 'west', parent_property_id: 'mid', rm_location_id: null, rm_property_id: null },
+  { id: 'other', parent_property_id: null, rm_location_id: 3, rm_property_id: 18 },
+];
+const buildings = [
+  { id: 'b14', property_id: 'east', name: '14 Orchard Street' },
+  { id: 'b140', property_id: 'east', name: '140 Orchard Street' },
+  { id: 'b7', property_id: 'west', name: '7 Linden Avenue' },
+  { id: 'bA', property_id: 'west', name: 'Building A' },
+  { id: 'bx', property_id: 'other', name: '7 Linden Avenue' },
+];
+const u = (name: string, street: string | null, location_id = 12) => ({ location_id, rm_property_id: 18, name, street });
+
+check('a unit goes to the part whose building’s street begins its address', () => {
+  assert.deepEqual(placeUnit(u('7-101', '7 Linden Avenue Unit 101'), props, buildings), { property_id: 'west', building_id: 'b7', how: 'address' });
+});
+check('the longest street wins: 140 is not 14', () => {
+  assert.equal(placeUnit(u('140-2', '140 Orchard Street Unit 2'), props, buildings)?.building_id, 'b140');
+  assert.equal(placeUnit(u('14-2', '14 Orchard Street Unit 2'), props, buildings)?.building_id, 'b14');
+});
+check('Street and St, Avenue and Ave, and case are the same street', () => {
+  assert.equal(normStreet('7 LINDEN Ave., Unit 3'), '7 linden ave unit 3');
+  assert.equal(placeUnit(u('7-3', '7 linden ave unit 3'), props, buildings)?.building_id, 'b7');
+});
+check('a typo in the address falls back to the one building whose number begins the unit name', () => {
+  assert.deepEqual(placeUnit(u('140-6', '140 Orchrad Street Unit 6'), props, buildings), { property_id: 'east', building_id: 'b140', how: 'unit name' });
+});
+check('with no address match and no single building by number, the unit stays on the Rent Manager property', () => {
+  assert.deepEqual(placeUnit(u('Office', ''), props, buildings), { property_id: 'top', building_id: null, how: 'property' });
+});
+check('locations are separate: the same street at another location is never used', () => {
+  assert.equal(placeUnit(u('7-101', '7 Linden Avenue Unit 101', 3), props, buildings)?.property_id, 'other');
+  assert.equal(placeUnit({ location_id: 12, rm_property_id: 99, name: '1', street: null }, props, buildings), null);
+});
+check('a building named without a street (Building A) is never matched by address', () => {
+  assert.equal(placeUnit(u('A1', 'Building A Unit 1'), props, buildings)?.building_id, null);
+});
+
+check('a Rent Manager unit becomes a row: dollars to cents, an empty status is vacant', () => {
+  const row = unitRow({ UnitID: 1260, PropertyID: 18, Name: '36-3', Bedrooms: 1, Bathrooms: 1, SquareFootage: 775,
+    PrimaryAddress: { Street: '36 Linden Avenue Unit 3' }, UnitType: { Name: '1/1', Comment: 'Heat and hot water included' },
+    MarketRent: [{ Amount: 1250, FromDate: '2026-01-01T00:00:00', ToDate: null }], CurrentOccupancyStatus: {} }, 12, TODAY);
+  assert.equal(row.rent_cents, 125000);
+  assert.equal(row.status, 'vacant');
+  assert.equal(row.unit_type_note, 'Heat and hot water included');
+  assert.equal(row.street, '36 Linden Avenue Unit 3');
+});
+check('the unit’s shape reads plainly; a studio says so', () => {
+  assert.equal(unitShape({ bedrooms: 2, bathrooms: 1.5, sqft: 1050 }), '2 bd · 1.5 ba · 1,050 sq ft');
+  assert.equal(unitShape({ bedrooms: 0, bathrooms: 1, sqft: null }), 'Studio · 1 ba');
+});
+
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nall passed');

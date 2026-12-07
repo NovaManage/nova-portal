@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_LOST_REASONS, type Stage, type Source } from '@/lib/leasing-core';
+import type { UnitStatus } from '@/lib/leasing-units-core';
 
 export type LeasingSettings = {
   mailbox: string | null; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
@@ -119,4 +120,44 @@ export async function loadUnreadable(sb: SupabaseClient): Promise<Skipped[]> {
   const { data } = await sb.from('leasing_inbox_skipped').select('gmail_id, received_at, from_addr, subject, reason')
     .eq('reason', 'unreadable').is('dismissed_at', null).order('received_at', { ascending: false }).limit(50);
   return data ?? [];
+}
+
+/* ------------------------------------------------------------------ units */
+
+export type UnitView = {
+  id: string; name: string; street: string | null; property_id: string; property_name: string; building_name: string | null;
+  unit_type: string | null; unit_type_note: string | null; bedrooms: number | null; bathrooms: number | null; sqft: number | null;
+  rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
+  last_move_out: string | null; placed_by: string;
+  floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
+};
+
+/** Every unit Rent Manager still lists, at the properties the person can see, with the team's facts. */
+export async function loadUnits(sb: SupabaseClient): Promise<UnitView[]> {
+  const out: UnitView[] = [];
+  const num = (v: any) => (v === null || v === undefined ? null : Number(v));
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('leasing_units')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note)')
+      .is('gone_at', null).order('name').range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as any[]) {
+      const f = Array.isArray(r.facts) ? r.facts[0] : r.facts;
+      out.push({ id: r.id, name: r.name, street: r.street, property_id: r.property_id, property_name: r.property?.name ?? 'A property',
+        building_name: r.building?.name ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
+        bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), rent_cents: num(r.rent_cents), status: r.status,
+        status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
+        floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null });
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+export type UnitRead = { id: string; trigger: 'schedule' | 'person'; status: 'running' | 'done' | 'failed'; started_at: string;
+  finished_at: string | null; counts: any; error: string | null };
+export async function loadUnitReads(sb: SupabaseClient, n: number): Promise<UnitRead[]> {
+  const { data } = await sb.from('leasing_unit_reads').select('id, trigger, status, started_at, finished_at, counts, error')
+    .order('started_at', { ascending: false }).limit(n);
+  return (data ?? []) as UnitRead[];
 }
