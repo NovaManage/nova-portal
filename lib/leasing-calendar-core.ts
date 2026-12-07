@@ -94,3 +94,46 @@ export function unitFor(code: string, units: UnitPick[], propertyId: string | nu
   const open = same.filter((u) => u.status === 'vacant' || u.status === 'notice');
   return open.length === 1 ? open[0] : null;
 }
+
+/*
+ * The leasing calendar's other events (owner, Dec 7 2026: "I think it should also include other events
+ * from the Leasing calendar since it reflects the agent's availability"): meetings, days off, showings
+ * not brought in. Shown on the calendar page by their title and time, and taken off the free times of
+ * the agents they are for. Read live when the page opens; nothing is kept.
+ */
+export type OtherEvent = { id: string; title: string; start: string; end: string; allDay: boolean; agentIds: string[] };
+
+const nyMidnight = (day: string) => {
+  // New York midnight of a day, as an instant: -05:00 or -04:00, whichever New York keeps that day.
+  for (const off of ['-05:00', '-04:00']) {
+    const t = new Date(`${day}T00:00:00${off}`);
+    if (new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(t) === '00') return t.toISOString();
+  }
+  return new Date(`${day}T05:00:00Z`).toISOString();
+};
+
+/**
+ * One event as the calendar page shows it, or null when it isn't one to show: cancelled, a working-place
+ * marker or a birthday, or a showing the portal already holds (`known`). Its agents are the teammates
+ * invited (by email); with none, an agent whose first name is a word of the title ("Sam off"), when
+ * only one agent has that first name. An event for nobody in particular is for every agent.
+ */
+export function otherEventOf(ev: CalendarEvent, calendar: string, agents: { id: string; name: string; email: string | null }[], known: Set<string>): OtherEvent | null {
+  if (!ev?.id || ev.status === 'cancelled' || known.has(ev.id)) return null;
+  const type = String(ev.eventType ?? 'default').toLowerCase();
+  if (type === 'workinglocation' || type === 'birthday' || type === 'fromgmail') return null;
+  const allDay = !ev.start?.dateTime && !!ev.start?.date;
+  const start = ev.start?.dateTime ? new Date(ev.start.dateTime).toISOString() : ev.start?.date ? nyMidnight(ev.start.date) : null;
+  const end = ev.end?.dateTime ? new Date(ev.end.dateTime).toISOString() : ev.end?.date ? nyMidnight(ev.end.date) : null;
+  if (!start || !end || Number.isNaN(Date.parse(start)) || Date.parse(end) <= Date.parse(start)) return null;
+  const cal = calendar.toLowerCase();
+  const invited = new Set((ev.attendees ?? []).filter((a) => a.email && a.email.toLowerCase() !== cal && a.responseStatus !== 'declined').map((a) => a.email!.toLowerCase()));
+  let agentIds = agents.filter((a) => a.email && invited.has(a.email.toLowerCase())).map((a) => a.id);
+  if (!agentIds.length) {
+    const words = new Set(String(ev.summary ?? '').toLowerCase().split(/[^a-z']+/).filter(Boolean));
+    const byFirst = agents.filter((a) => words.has(a.name.split(/\s+/)[0].toLowerCase()));
+    const firsts = new Set(byFirst.map((a) => a.name.split(/\s+/)[0].toLowerCase()));
+    if (byFirst.length && firsts.size === byFirst.length) agentIds = byFirst.map((a) => a.id);
+  }
+  return { id: ev.id, title: String(ev.summary ?? '').trim() || 'Busy', start, end, allDay, agentIds };
+}

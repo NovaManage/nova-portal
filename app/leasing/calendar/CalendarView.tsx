@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Showing } from '@/lib/leasing-data';
+import type { OtherEvent } from '@/lib/leasing-calendar-core';
 import { SHOWING_LABEL, SHOWING_TONE, showingWhen } from '@/components/leasing/Showings';
 import { freeRanges, freeSlots, hoursLabel, hoursSummary, weekdayOf, type Hours, type Slot } from '@/lib/leasing-contacts-core';
 import {
@@ -25,10 +26,10 @@ type Agent = { id: string; name: string; hours: Hours };
  * shows one agent's weeks. "Only free times" swaps the showings for the agent's free times: their hours
  * on Leasing setup, less their showings and the leasing calendar's busy times. Each showing opens its lead.
  */
-export default function CalendarView({ view, today, agentId, free, month, nav, days, showings, waiting, busy, calendar, minutes, agents }: {
+export default function CalendarView({ view, today, agentId, free, month, nav, days, showings, waiting, others, calendar, calendarError, minutes, agents }: {
   view: 'week' | 'month'; today: string; agentId: string | null; free: boolean; month: string;
   nav: { prev: string; next: string; now: string | null }; days: string[]; showings: Showing[]; waiting: Showing[];
-  busy: Slot[]; calendar: boolean; minutes: number; agents: Agent[];
+  others: OtherEvent[]; calendar: boolean; calendarError: string | null; minutes: number; agents: Agent[];
 }) {
   const router = useRouter();
   const agent = agents.find((a) => a.id === agentId) ?? null;
@@ -48,10 +49,22 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
 
   const shown = showings.filter((s) => s.status !== 'cancelled');
   const mine = (a: string | null, d: string) => shown.filter((s) => (s.agent_id ?? '') === (a ?? '') && dayOf(s.starts_at) === d);
-  /** An agent's free times on a day, as ranges. */
+  /** The calendar's other events for an agent (theirs, and the ones for everyone) on a day; with no agent, all of them. */
+  const eventsOn = (a: Agent | null, d: string) => others.filter((e) => (!a || !e.agentIds.length || e.agentIds.includes(a.id))
+    && dayOf(e.start) <= d && (e.allDay ? dayOf(new Date(Date.parse(e.end) - 1).toISOString()) : dayOf(e.end)) >= d)
+    .sort((x, y) => Number(y.allDay) - Number(x.allDay) || x.start.localeCompare(y.start));
+  const busyOf = (a: Agent): Slot[] => others.filter((e) => !e.agentIds.length || e.agentIds.includes(a.id)).map((e) => ({ start: e.start, end: e.end }));
+  /** An agent's free times on a day, as ranges: their hours less their showings and their calendar events. */
   const freeOn = (a: Agent, d: string) => freeRanges(freeSlots(a.hours, d,
-    [...busy, ...shown.filter((s) => s.agent_id === a.id && s.status === 'booked').map((s) => ({ start: s.starts_at, end: s.ends_at }))],
+    [...busyOf(a), ...shown.filter((s) => s.agent_id === a.id && s.status === 'booked').map((s) => ({ start: s.starts_at, end: s.ends_at }))],
     { minutes, step: 15, now: new Date() }));
+  /** One of the calendar's other events, in a day's cell. */
+  const first = (n: string) => n.split(' ')[0];
+  const nameOf = new Map(agents.map((a) => [a.id, first(a.name)]));
+  const eventLine = (e: OtherEvent, withAgent: boolean) => (
+    <span key={e.id} className="n-sub" title={`On the leasing calendar${e.agentIds.length ? `, for ${e.agentIds.map((i) => nameOf.get(i) ?? 'an agent').join(', ')}` : ''}`}>
+      {e.allDay ? 'All day' : fmtTime(e.start)} {e.title}{withAgent && e.agentIds.length ? `\u00a0· ${e.agentIds.map((i) => nameOf.get(i)).filter(Boolean).join(', ')}` : ''}
+    </span>);
   const range = view === 'month' ? monthWords(month) : `${fmtDate(days[0])} to ${fmtDate(days[6])}`;
   // With one agent chosen, the showings waiting for a result are theirs.
   const late = agent ? waiting.filter((s) => s.agent_id === agent.id) : waiting;
@@ -79,6 +92,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
               <span className="n-strong">{fmtTime(s.starts_at)}</span> {s.lead_name ?? 'A renter'}
               {s.status !== 'booked' && <> <Badge tone={SHOWING_TONE[s.status]}>{SHOWING_LABEL[s.status]}</Badge></>}
             </Link>))}
+          {a && eventsOn(a, d).filter((e) => e.agentIds.length || withDate || agentId).map((e) => eventLine(e, false))}
           {a && withDate && !list.length && d >= today && (off ? <span className="n-sub">Off</span>
             : freeList.length === 1 ? <span className="n-sub">Free {fmtTime(freeList[0].start)} to {fmtTime(freeList[0].end)}</span>
             : freeList.length ? <span className="n-sub">Free at {freeList.length} times</span> : null)}
@@ -88,7 +102,6 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
   };
 
   /** A day of the month for every agent: each showing with its agent, or with "only free times" each agent's free times. */
-  const first = (n: string) => n.split(' ')[0];
   const everyone = (d: string) => {
     const list = shown.filter((s) => dayOf(s.starts_at) === d).sort((x, y) => x.starts_at.localeCompare(y.starts_at));
     return (
@@ -104,6 +117,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
               <span className="n-strong">{fmtTime(s.starts_at)}</span> {s.lead_name ?? 'A renter'}{s.agent_name ? <span className="n-sub">{'\u00a0· '}{first(s.agent_name)}</span> : null}
               {s.status !== 'booked' && <> <Badge tone={SHOWING_TONE[s.status]}>{SHOWING_LABEL[s.status]}</Badge></>}
             </Link>))}
+        {!free && eventsOn(null, d).map((e) => eventLine(e, true))}
       </DayStack>
     );
   };
@@ -131,6 +145,10 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
           tone: (d: string) => (mine(r.a?.id ?? null, d).some((s) => s.status === 'no_show') ? 'warn' as const : undefined),
         })),
     };
+    // The calendar's events for nobody in particular (an office closing), once, in their own row.
+    const team = others.filter((e) => !e.agentIds.length);
+    if (!agent && !free && team.length) grid.rows.push({ key: 'team', label: 'The whole team', title: 'Events on the leasing calendar for no agent in particular',
+      cell: (d: string) => <DayStack>{eventsOn(null, d).filter((e) => !e.agentIds.length).map((e) => eventLine(e, false))}</DayStack> });
   }
 
   return (
@@ -166,9 +184,10 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
           {late.length > 30 && <p className="n-sub">And {late.length - 30} more.</p>}
         </CardBody>
       </Card>}
+      {calendarError && <Alert tone="warn" title="The leasing calendar couldn’t be read, so its other events aren’t shown">{calendarError}</Alert>}
       <Card clip aria-label={view === 'month' ? 'The month' : 'The week'}>
         <CardHead title={view === 'month' ? (agent ? `${agent.name}, ${range}` : range) : agent ? `${agent.name}, by day` : 'By agent and day'}
-          sub={agent ? `Works ${hoursSummary(agent.hours)}.` : free ? 'Each agent’s free times: their hours less their showings and the calendar’s busy times.' : undefined} />
+          sub={agent ? `Works ${hoursSummary(agent.hours)}.${calendar ? ' Grey lines are the leasing calendar’s other events.' : ''}` : free ? 'Each agent’s free times: their hours less their showings and their events on the leasing calendar.' : calendar ? 'Grey lines are the leasing calendar’s other events: meetings, days off, showings not brought in.' : undefined} />
         <Toolbar>
           <Seg<'week' | 'month'> label="Show" value={view} items={[{ key: 'week', label: 'Week' }, { key: 'month', label: 'Month' }]}
             onChange={(v) => router.push(href({ view: v, at: v === 'month' ? `month=${(days.includes(today) ? today : days[0]).slice(0, 7)}` : `week=${days.includes(today) ? today : days[0]}` }))} />
@@ -180,7 +199,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
             onChange={(v) => router.push(href({ free: v === 'free' }))} />
         </Toolbar>
         {free && (!calendar || (agent ? [agent] : agents).some((a) => !Object.keys(a.hours).length)) && <CardBody><div className="n-stack">
-          {!calendar && <Alert tone="info" title="The leasing calendar can’t be read, so free times leave out its busy times">
+          {!calendar && <Alert tone="info" title="The leasing calendar can’t be read, so free times leave out its other events">
             Only the showings booked in the portal are taken away from the agents’ hours.</Alert>}
           {(agent ? [agent] : agents).some((a) => !Object.keys(a.hours).length) && <Alert tone="info" title="Some agents have no working hours yet">
             Set their hours on Leasing setup, under Agents and their hours, to see their free times.</Alert>}

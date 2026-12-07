@@ -25,6 +25,7 @@ import { readCalls, readOutcomes } from '@/lib/leasing-sync';
 import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
 import { readCalendar } from '@/lib/leasing-calendar-import';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
+import { plural } from '@/components/ui/format';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -342,6 +343,46 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   }
   touch();
   return { ok: true, id: id!, message: x.id ? 'Saved.' : `Added ${name}.` };
+}
+
+/**
+ * Take an agent off the team (owner, Dec 7 2026: "I need the option to remove or to inactivate an agent").
+ * One with no leads and no showings is deleted; one with history is kept for it, marked removed and not
+ * taking leads, so the leads and showings that name them still read true. Their open leads keep them
+ * until someone gives those leads to another agent.
+ */
+export async function removeAgent(id: string): Promise<Result> {
+  const me = await who([['leasing.settings.agents', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(id)) return { ok: false, error: 'No such agent.' };
+  const { data: a } = await me.sb.from('leasing_agents').select('name').eq('id', id).maybeSingle();
+  if (!a) return { ok: false, error: 'No such agent.' };
+  const [{ count: leads }, { count: shows }] = await Promise.all([
+    me.sb.from('leasing_leads').select('id', { count: 'exact', head: true }).eq('agent_id', id),
+    me.sb.from('leasing_showings').select('id', { count: 'exact', head: true }).eq('agent_id', id),
+  ]);
+  if (!leads && !shows) {
+    // A refused delete says nothing: check it took.
+    const del = await me.sb.from('leasing_agents').delete().eq('id', id).select('id');
+    if (del.error || !del.data?.length) return { ok: false, error: 'The agent wasn’t removed.' };
+    touch();
+    return { ok: true, id, message: `Removed ${a.name}.` };
+  }
+  const up = await me.sb.from('leasing_agents').update({ removed_at: new Date().toISOString(), active: false }).eq('id', id).select('id');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t removed.' };
+  touch();
+  return { ok: true, id, message: `Removed ${a.name}. Their ${[leads ? plural(leads, 'lead') : '', shows ? plural(shows, 'showing') : ''].filter(Boolean).join(' and ')} still show their name.` };
+}
+
+/** Pause an agent (no new leads, off the calendar) or have them take leads again. */
+export async function setAgentActive(id: string, active: boolean): Promise<Result> {
+  const me = await who([['leasing.settings.agents', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(id)) return { ok: false, error: 'No such agent.' };
+  const up = await me.sb.from('leasing_agents').update({ active: !!active }).eq('id', id).is('removed_at', null).select('name');
+  if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t changed.' };
+  touch();
+  return { ok: true, id, message: active ? `${up.data[0].name} takes leads again.` : `${up.data[0].name} is paused: no new leads, and off the calendar.` };
 }
 
 /** Read the leasing inbox now, as the schedule does every five minutes. */

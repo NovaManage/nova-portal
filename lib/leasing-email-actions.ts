@@ -13,6 +13,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import { gmailContent, gmailGet, googleConfigured } from '@/lib/google-workspace';
 import { htmlToLines } from '@/lib/leasing-zillow';
+import { cleanEmail } from '@/lib/leasing-contacts-core';
 
 export type WholeEmail = { ok: true; from: string; to: string; subject: string; text: string } | { ok: false; error: string };
 
@@ -26,7 +27,8 @@ export async function wholeEmail(eventId: string): Promise<WholeEmail> {
     sb.from('leasing_settings').select('mailbox').eq('id', 1).maybeSingle(),
   ]);
   const kept = ev?.email as { from?: string; to?: string; subject?: string; text?: string } | null;
-  if (kept?.text !== undefined) return { ok: true, from: kept.from ?? '', to: kept.to ?? '', subject: kept.subject ?? '', text: kept.text || 'The email has no text.' };
+  // Shown without quoted replies, the signature or footers (owner, Dec 7 2026: "don't show email signatures and other noise").
+  if (kept?.text !== undefined) return { ok: true, from: kept.from ?? '', to: kept.to ?? '', subject: kept.subject ?? '', text: cleanEmail(kept.text) || 'The email has no text.' };
   if (!ev?.gmail_id) return { ok: false, error: 'This entry has no email behind it.' };
   if (!settings?.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected, so the email can’t be opened from here.' };
   try {
@@ -34,7 +36,7 @@ export async function wholeEmail(eventId: string): Promise<WholeEmail> {
     const [box, gid] = ev.gmail_id.includes(':') ? [ev.gmail_id.slice(0, ev.gmail_id.lastIndexOf(':')), ev.gmail_id.slice(ev.gmail_id.lastIndexOf(':') + 1)] : [settings.mailbox, ev.gmail_id];
     const c = gmailContent(await gmailGet(box, gid));
     const text = (c.text?.trim() ? c.text : c.html ? htmlToLines(c.html).join('\n') : '').replace(/\n{3,}/g, '\n\n').trim();
-    return { ok: true, from: c.from, to: c.to, subject: c.subject, text: text.slice(0, 40_000) || 'The email has no text.' };
+    return { ok: true, from: c.from, to: c.to, subject: c.subject, text: cleanEmail(text) || 'The email has no text.' };
   } catch (e: any) {
     const msg = String(e?.message ?? e);
     return { ok: false, error: /404|not ?found/i.test(msg) ? 'The email is no longer in the leasing inbox (it may have been deleted).' : `The email couldn’t be read: ${msg.slice(0, 160)}` };

@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanHours, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, cleanHours, emailGist, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 
 let failures = 0;
@@ -22,6 +22,22 @@ check('what they wrote, without the quoted earlier messages', () => {
   assert.equal(ownWords('Yes please\nOn Mon, Dec 7, 2026 at 10:02 AM Leasing\n<leasing@nova.example.com> wrote:\n> earlier'), 'Yes please');
   assert.equal(ownWords('Sounds good\n-----Original Message-----\nFrom: x'), 'Sounds good');
   assert.equal(ownWords('> only quoted'), '> only quoted');   // never empty when the email has text
+});
+check('the whole email without its signature, phone footer, notices or stray links', () => {
+  const mail = 'Hi Sam,\n\nIs the 2 bedroom on Elm still open? I can come Saturday after 11.\n[image: logo]\n<https://track.example.com/x>\n\nThanks,\nPat Renter\nSenior Analyst | Example Co\n(555) 201-0147\nwww.example.com\n\nOn Mon, Dec 7, 2026 at 10:02 AM Leasing <leasing@nova.example.com> wrote:\n> Hi Pat';
+  assert.equal(cleanEmail(mail), 'Hi Sam,\n\nIs the 2 bedroom on Elm still open? I can come Saturday after 11.');
+  assert.equal(cleanEmail('Yes, Saturday works.\n\nSent from my iPhone'), 'Yes, Saturday works.');
+  assert.equal(cleanEmail('See you then.\n--\nPat\n555-201-0147'), 'See you then.');
+  assert.equal(cleanEmail('Attached is my ID.\nCONFIDENTIALITY NOTICE: This email is for the named person only.'), 'Attached is my ID.');
+  // A "thanks" in the middle of a long email is not its end.
+  const long = 'Thanks for the tour.\nA\nB\nC\nD\nE\nF\nG\nH\nI\nJ';
+  assert.equal(cleanEmail(long), long);
+  assert.equal(cleanEmail('Thanks,\nPat'), 'Thanks,\nPat');   // never empty when the email has text
+});
+check('an email’s gist: its first sentences, without the greeting', () => {
+  assert.equal(emailGist('Hi Sam,\n\nIs the 2 bedroom on Elm still open? I can come Saturday after 11.\n\nThanks,\nPat'), 'Is the 2 bedroom on Elm still open? I can come Saturday after 11.');
+  const g = emailGist('Hello,\n' + 'We would like to apply for the unit and have a few questions about parking, pets and the deposit. '.repeat(3));
+  assert.ok(g.length <= 161 && g.endsWith('.'), g);
 });
 const leads = [
   { id: 'a', email: 'renter.one@example.com', received_at: '2026-11-10T15:00:00Z' },
@@ -72,6 +88,17 @@ check('a payload without an id, a direction or a real number is no text', () => 
   assert.equal(smsOf({ id: 1, direction: 'sideways', fromNumber: '5552010147', startTime: '2026-12-07T19:05:00Z' }), null);
   assert.equal(smsOf({ id: 1, direction: 'received', fromNumber: '12345', startTime: '2026-12-07T19:05:00Z' }), null);
   assert.equal(smsOf(null), null);
+});
+check('a text from a conversation: Telebroad’s other names, the conversation’s numbers, and an id made when it has none', () => {
+  const ctx = { line: '5550100000', other: '5552010147' };
+  assert.deepEqual(smsOf({ idx: 5, direction: 'in', time: 1796670300, msgdata: 'Still open?' }, ctx),
+    { id: '5', at: new Date(1796670300 * 1000).toISOString(), direction: 'incoming', outside: '5552010147', line: '5550100000', text: 'Still open?', media: 0 });
+  const out = smsOf({ sender: '15550100000', receiver: '5552010147', created_at: '2026-12-07T19:05:00Z', body: 'Yes' }, ctx);
+  assert.equal(out?.direction, 'outgoing');
+  assert.equal(out?.outside, '5552010147');
+  const again = smsOf({ sender: '15550100000', receiver: '5552010147', created_at: '2026-12-07T19:05:00Z', body: 'Yes' }, ctx);
+  assert.equal(out?.id, again?.id);
+  assert.ok(out?.id.startsWith('h'));
 });
 
 /* hours and free times */

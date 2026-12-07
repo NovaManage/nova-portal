@@ -8,6 +8,7 @@
  * cancelling the showing changes or deletes the event, and the agent is told by Google.
  */
 import { CALENDAR_SCOPE, gapi, googleConfigured } from '@/lib/google-workspace';
+import type { CalendarEvent } from '@/lib/leasing-calendar-core';
 
 const CAL = 'https://www.googleapis.com/calendar/v3';
 export const calendarConfigured = googleConfigured;
@@ -50,4 +51,20 @@ export async function busyTimes(calendar: string, from: string, to: string): Pro
   });
   const busy = r?.calendars?.[calendar]?.busy ?? [];
   return busy.map((b: any) => ({ start: String(b.start), end: String(b.end) }));
+}
+
+/** Every event on the leasing calendar between two times, repeating ones as their single days. Read only. */
+export async function calendarEvents(calendar: string, from: string, to: string): Promise<CalendarEvent[]> {
+  const out: CalendarEvent[] = [];
+  let page: string | undefined;
+  for (let i = 0; i < 10; i++) {
+    const u = new URL(`${CAL}/calendars/${encodeURIComponent(calendar)}/events`);
+    for (const [k, v] of Object.entries({ singleEvents: 'true', orderBy: 'startTime', maxResults: '250', timeMin: from, timeMax: to })) u.searchParams.set(k, v);
+    if (page) u.searchParams.set('pageToken', page);
+    const r = await gapi<{ items?: CalendarEvent[]; nextPageToken?: string }>(calendar, CALENDAR_SCOPE, u.toString());
+    out.push(...(r.items ?? []));
+    page = r.nextPageToken;
+    if (!page) break;
+  }
+  return out;
 }
