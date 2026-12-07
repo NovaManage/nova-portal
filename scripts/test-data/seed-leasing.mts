@@ -79,11 +79,20 @@ async function seed() {
       last_seen_at: new Date().toISOString(), home: p.name });
   });
 
+  // Working hours: weekdays, a Tuesday-to-Saturday week, part-time days, and one agent with none set yet.
+  const hrs = (a: string, b: string) => [a, b];
+  const HOURS: any[] = [
+    { mon: hrs('10:00', '17:00'), tue: hrs('10:00', '17:00'), wed: hrs('10:00', '17:00'), thu: hrs('10:00', '17:00'), fri: hrs('10:00', '17:00') },
+    { tue: hrs('09:00', '17:00'), wed: hrs('09:00', '17:00'), thu: hrs('09:00', '17:00'), fri: hrs('09:00', '17:00'), sat: hrs('10:00', '14:00') },
+    { mon: hrs('12:00', '19:00'), wed: hrs('12:00', '19:00'), fri: hrs('12:00', '19:00') },
+    { mon: hrs('09:30', '16:30'), tue: hrs('09:30', '16:30'), thu: hrs('09:30', '16:30'), sat: hrs('10:00', '15:00'), sun: hrs('11:00', '15:00') },
+    null,
+  ];
   // Six agents, each covering a share of the properties; one not taking leads.
   const agents = Array.from({ length: 6 }, (_, i) => {
     const name = personName(r).split(' & ')[0];
     return { id: sid(T.agent, i + 1), name, email: at(name.toLowerCase().replace(/[^a-z]+/g, '.'), 'example.com'),
-      phone: `555${String(2000100 + i * 37).slice(0, 7)}`, active: i !== 5, sort: i + 1 };
+      phone: `555${String(2000100 + i * 37).slice(0, 7)}`, active: i !== 5, sort: i + 1, hours: HOURS[i % HOURS.length] };
   });
   const covers: any[] = [];
   homes.forEach((p, i) => { covers.push({ agent_id: agents[i % 5].id, property_id: byName.get(p.name) }); if (i % 3 === 0) covers.push({ agent_id: agents[(i + 2) % 5].id, property_id: byName.get(p.name) }); });
@@ -99,7 +108,10 @@ async function seed() {
   let ev = 0;
   const addEvent = (leadId: string, t: number, kind: string, body: string | null, detail: any, by: 'inbox' | 'person' = 'person') =>
     events.push({ id: sid(T.event, ++ev), lead_id: leadId, at: new Date(t).toISOString(), kind, body, detail, source: by,
-      gmail_id: by === 'inbox' ? `seed${String(ev).padStart(10, '0')}` : null });
+      gmail_id: by === 'inbox' ? `seed${String(ev).padStart(10, '0')}` : null,
+      email: by === 'inbox' ? { from: `Zillow Rentals <${at('rentals', 'zillow.com')}>`, to: at('leasing', 'example.com'),
+        subject: kind === 'zillow_reply' ? 'New message from a renter' : `New inquiry: ${detail?.listing ?? 'your listing'}`,
+        text: `A renter sent a message about ${detail?.listing ?? 'your listing'}.\n\n${body ?? ''}\n\nReply to this email or answer in Zillow.\n\nZillow Rentals` } : null });
   const QUESTIONS = ['Is this still available?', 'Hi, I’d like to schedule a viewing this weekend if possible.', 'Do you accept Section 8?',
     'Are pets allowed? I have a small dog.', 'What is the move-in cost? First, last and security?', 'Is heat included in the rent?',
     'Is there parking? We have two cars.', 'Can I see it after 5 PM on a weekday?', 'Is the unit on the first floor? My mother uses a walker.',
@@ -160,6 +172,8 @@ async function seed() {
         conversation_url: null, stage, lost_reason: lost, agent_id: agent, received_at: new Date(t).toISOString(),
         first_contact_at: first ? new Date(first).toISOString() : null, last_activity_at: new Date(Math.max(lastAct, waiting ?? 0, t)).toISOString(),
         waiting_since: waiting ? new Date(waiting).toISOString() : null, created_at: new Date(t).toISOString(),
+        // Their earlier calls, emails and texts already looked up, as the readers leave a lead.
+        history_calls_at: new Date(t).toISOString(), history_emails_at: new Date(t).toISOString(), history_texts_at: new Date(t).toISOString(),
       });
 
       // Its timeline.
@@ -226,8 +240,17 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
   const ny = (t: number, hour: number, min: number) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour + 5, min); };
   const showings: any[] = [], calls: any[] = [], rm: any[] = [], events: any[] = [];
   let sh = 0, cn = 0, ev = 0;
-  const event = (lead_id: string, t: number, kind: string, source: string, detail: any, ext: string | null) =>
-    events.push({ id: sid(T.actEvent, ++ev), lead_id, at: new Date(t).toISOString(), kind, source, body: null, detail, ext_id: ext });
+  const event = (lead_id: string, t: number, kind: string, source: string, detail: any, ext: string | null, more: any = {}) =>
+    events.push({ id: sid(T.actEvent, ++ev), lead_id, at: new Date(t).toISOString(), kind, source, body: null, detail, ext_id: ext, ...more });
+  const MAILS_OUT = ['Thanks for asking about the apartment. It is still available. Would Saturday at 11 or Monday at 5 work to see it?',
+    'Here is the application link. It takes about ten minutes; the fee is $50 per adult.', 'Just checking in: are you still looking? We have a 2 bedroom opening on the first.'];
+  const MAILS_IN = ['Saturday at 11 works. Is there parking on the street?', 'I filled it out last night, did it come through?', 'Yes, still looking. Can I see it this week after work?'];
+  const TEXTS_OUT = ['Hi, this is the leasing office about the apartment you asked about. When is a good time to call?', 'Confirming your showing tomorrow at 11. Text back if you need to move it.',
+    'The application link is in your email.'];
+  const TEXTS_IN = ['Tomorrow after 5 is good', 'See you then', 'Got it, thanks!', 'Running 10 min late'];
+  const VOICEMAILS = ['hi I am calling about the apartment on your listing is it still available please call me back thanks',
+    'hello this is about the showing tomorrow I need to move it to the afternoon if possible call me back'];
+  let mn = 0, tn = 0;
   const AGENT_EXT = agents.map((a: any) => a.name.split(' ')[0]);
   const LINES = ['5550100200', '5550100300'];
   const RM_STAGE: Record<string, string> = { applied: 'Application Completed', approved: 'Application Approved', moved: 'Lease Completed' };
@@ -263,7 +286,31 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
         const c = calls.at(-1);
         const title = incoming ? (status === 'voicemail' ? 'Called and left a voicemail' : status === 'answered' && talk >= 10 ? `Called in, ${talk >= 60 ? `${Math.round(talk / 60)} min` : `${talk} sec`}` : 'Called; missed')
           : status === 'answered' ? `Called them, ${talk >= 60 ? `${Math.round(talk / 60)} min` : `${talk} sec`}` : 'Called them; no answer';
-        event(l.id, at, 'call', 'telebroad', { title, direction: c.direction, status, talk_sec: talk, agent: c.agent_name, leasing_queue: c.leasing_queue }, `tb:${c.tb_call_id}`);
+        event(l.id, at, 'call', 'telebroad', { title, direction: c.direction, status, talk_sec: talk, agent: c.agent_name, leasing_queue: c.leasing_queue,
+          ...(status === 'voicemail' ? { vm: `seedvm${cn}`, transcript: r.pick(VOICEMAILS), vm_seconds: r.int(12, 70), mailbox: '102' } : {}) }, `tb:${c.tb_call_id}`);
+      }
+    }
+    // Emails both ways with a lead's own address (the team's from the leasing inbox), whole emails kept.
+    if (l.email && first && r.chance(0.45)) {
+      const k = r.int(0, MAILS_OUT.length - 1);
+      const out = Math.min(now - 10 * 60_000, first + r.int(5, 90) * 60_000);
+      const mailOut = { from: `Leasing <${at('leasing', 'example.com')}>`, to: `${l.name ?? 'Renter'} <${l.email}>`, subject: 'The apartment you asked about', text: `Hi,\n\n${MAILS_OUT[k]}\n\nThe leasing office` };
+      event(l.id, out, 'email', 'inbox', { title: 'Emailed them', direction: 'out', subject: mailOut.subject }, null, { body: MAILS_OUT[k], gmail_id: `seedm${++mn}`, email: mailOut });
+      if (r.chance(0.6)) {
+        const back = Math.min(now - 5 * 60_000, out + r.int(30, 600) * 60_000);
+        const mailIn = { from: `${l.name ?? 'Renter'} <${l.email}>`, to: at('leasing', 'example.com'), subject: 'Re: The apartment you asked about',
+          text: `${MAILS_IN[k]}\n\nOn a weekday, Leasing <${at('leasing', 'example.com')}> wrote:\n> ${MAILS_OUT[k]}` };
+        event(l.id, back, 'email', 'inbox', { title: 'They emailed', direction: 'in', subject: mailIn.subject }, null, { body: MAILS_IN[k], gmail_id: `seedm${++mn}`, email: mailIn });
+      }
+    }
+    // Texts both ways, as Telebroad's webhook leaves them.
+    if (l.phone && first && r.chance(0.4)) {
+      const n = r.int(1, 3);
+      for (let k = 0; k < n; k++) {
+        const t2 = Math.min(now - 3 * 60_000, first + k * r.int(20, 300) * 60_000);
+        const mine = k % 2 === 0;
+        event(l.id, t2, 'text', 'telebroad', { title: mine ? 'Texted them' : 'They texted', direction: mine ? 'out' : 'in', line: LINES[0] }, `tbsms:seed${++tn}`,
+          { body: mine ? r.pick(TEXTS_OUT) : r.pick(TEXTS_IN) });
       }
     }
     // Rent Manager: every lead that applied has a prospect in its location (the seed's made-up 900).
@@ -294,6 +341,13 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
     jobs.push({ id: sid(T.job, jobs.length + 1), job: 'outcomes', trigger: i === 5 ? 'person' : 'schedule', status: 'done', started_at: new Date(so).toISOString(),
       finished_at: new Date(so + 18_000).toISOString(), counts: { prospects: r.int(40, 90), matched: r.int(5, 20), applied: r.int(0, 3), approved: r.int(0, 2), moved: r.int(0, 2), problems: [] }, error: null });
   }
+  for (let i = 0; i < 14; i++) {
+    const se = now - i * 86_400_000 - 2 * 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'email', trigger: 'schedule', status: 'done', started_at: new Date(se).toISOString(),
+      finished_at: new Date(se + 6_000).toISOString(), counts: { emails: r.int(0, 9), voicemails: r.int(0, 3), history: { leads: i > 11 ? 20 : 0, emails: i > 11 ? r.int(10, 40) : 0 } }, error: null });
+  }
+  jobs.push({ id: sid(T.job, jobs.length + 1), job: 'texts', trigger: 'schedule', status: 'done', started_at: new Date(now - 13 * 86_400_000).toISOString(),
+    finished_at: new Date(now - 13 * 86_400_000 + 40_000).toISOString(), counts: { conversations: 61, leads: 412, texts: 188 }, error: null });
   return {
     leasing_showings: await insertAll(db, 'leasing_showings', showings),
     leasing_calls: await insertAll(db, 'leasing_calls', calls),

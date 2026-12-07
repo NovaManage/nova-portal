@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import type { Showing, UnitChoice } from '@/lib/leasing-data';
-import { bookShowing, changeShowing, dayForBooking, setShowingStatus } from '@/lib/leasing-showing-actions';
+import { bookShowing, changeShowing, dayForBooking, setShowingStatus, type BusyTime } from '@/lib/leasing-showing-actions';
+import { freeSlots, hoursLabel, weekdayOf, type Hours, type Slot } from '@/lib/leasing-contacts-core';
 import { useAct } from '@/components/leasing/useAct';
 import { Alert, Badge, Button, Drawer, Field, fmtDate, fmtTime, type Tone } from '@/components/ui';
 
@@ -31,7 +32,18 @@ export function ShowingActions({ s, canEdit }: { s: Showing; canEdit: boolean })
   );
 }
 
-type Agent = { id: string; name: string; property_ids: string[] };
+type Agent = { id: string; name: string; property_ids: string[]; hours?: Hours };
+
+/**
+ * An agent's free showing times on a day (owner, Dec 7 2026: "an option to see only available slots"):
+ * their working hours, less their own showings and the leasing calendar's busy blocks (other agents'
+ * showings don't take their time). The showing being moved doesn't count against itself.
+ */
+export function agentFree(a: Agent | undefined, day: string, busy: BusyTime[], minutes: number, skip?: string | null): Slot[] {
+  if (!a?.hours) return [];
+  const taken = busy.filter((b) => b.showing_id !== skip && (!b.showing_id || b.agent_id === a.id));
+  return freeSlots(a.hours, day, taken, { minutes, now: new Date() });
+}
 
 /**
  * Book a showing, or move one: the day and time (New York), how long, the agent and the unit. The day's
@@ -51,7 +63,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
   });
   const [error, setError] = useState<string | null>(null);
   const [clash, setClash] = useState<string | null>(null);
-  const [day, setDay] = useState<{ busy: { start: string; end: string; what: string }[]; calendar: boolean } | null>(null);
+  const [day, setDay] = useState<{ busy: BusyTime[]; calendar: boolean } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -110,6 +122,24 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
         <Field label="Note for the agent" htmlFor="sh-note" optional>
           <textarea id="sh-note" className="n-textarea" rows={2} maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </Field>
+        {f.agent_id && (() => {
+          const a = agents.find((x) => x.id === f.agent_id);
+          const free = day ? agentFree(a, f.date, day.busy, f.minutes, showing?.id) : [];
+          const set = a?.hours && Object.keys(a.hours).length;
+          return (
+            <div className="n-stack">
+              <div className="n-strong">{a?.name ?? 'The agent'}’s free times on {fmtDate(f.date)}</div>
+              {!set ? <p className="n-sub">Their working hours aren’t set on Leasing setup, so free times can’t be shown.</p>
+                : !a!.hours![weekdayOf(f.date)] ? <p className="n-sub">They don’t work that day.</p>
+                : !day ? <p className="n-sub">Looking at the calendar…</p>
+                : !free.length ? <p className="n-sub">No free time left that day ({hoursLabel(a!.hours![weekdayOf(f.date)])}).</p>
+                : <div className="n-chips">{free.map((sl) => {
+                  const t = nyTime(sl.start);
+                  return <Button key={sl.start} size="sm" variant={f.time === t ? 'primary' : undefined} aria-pressed={f.time === t}
+                    onClick={() => { setClash(null); setF({ ...f, time: t }); }}>{fmtTime(sl.start)}</Button>;
+                })}</div>}
+            </div>);
+        })()}
         <div className="n-stack">
           <div className="n-strong">Taken on {fmtDate(f.date)}</div>
           {!day ? <p className="n-sub">Looking at the calendar…</p>

@@ -215,14 +215,16 @@ export async function setShowingStatus(id: string, status: 'showed' | 'no_show' 
 }
 
 /** A day's busy times for booking: the leasing calendar's busy blocks and the portal's booked showings, with their agents. */
-export async function dayForBooking(date: string): Promise<{ ok: true; busy: { start: string; end: string; what: string }[]; calendar: boolean } | { ok: false; error: string }> {
+export type BusyTime = { start: string; end: string; what: string; agent_id?: string | null; showing_id?: string };
+export async function dayForBooking(date: string): Promise<{ ok: true; busy: BusyTime[]; calendar: boolean } | { ok: false; error: string }> {
   const m = await me();
   if ('error' in m) return { ok: false, error: m.error };
   const start = nyToIso(date, '00:00'), end = nyToIso(date, '23:59');
   if (!start || !end) return { ok: false, error: 'Choose a day.' };
-  const { data: shows } = await m.sb.from('leasing_showings').select('starts_at, ends_at, agent:leasing_agents(name)').eq('status', 'booked')
+  const { data: shows } = await m.sb.from('leasing_showings').select('id, starts_at, ends_at, agent_id, agent:leasing_agents(name)').eq('status', 'booked')
     .gte('starts_at', start).lte('starts_at', end).order('starts_at');
-  const busy = (shows ?? []).map((s: any) => ({ start: s.starts_at, end: s.ends_at, what: `Showing${s.agent?.name ? `, ${s.agent.name}` : ''}` }));
+  const busy: BusyTime[] = (shows ?? []).map((s: any) => ({ start: s.starts_at, end: s.ends_at, what: `Showing${s.agent?.name ? `, ${s.agent.name}` : ''}`,
+    agent_id: s.agent_id ?? null, showing_id: s.id }));
   const cal = await calendarOf(m.sb);
   let calendar = false;
   if (cal && calendarConfigured()) {

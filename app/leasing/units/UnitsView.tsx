@@ -65,6 +65,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
   const [group, setGroup] = useSticky('leasing.units.group', '');
   const [beds, setBeds] = useSticky('leasing.units.beds', '');
   const [kind, setKind] = useSticky('leasing.units.kind', '');
+  const [offered, setOffered] = useSticky('leasing.units.offered', '');
   const [q, setQ] = useSticky('leasing.units.q', '');
   const [open, setOpen] = useState<UnitView | null>(null);
   const [offering, setOffering] = useState<string | null>(null);
@@ -80,21 +81,23 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
     group: (u) => !group || u.group_ids.includes(group),
     beds: (u) => beds === '' || String(u.bedrooms) === beds,
     kind: (u) => !kind || u.kind === kind,
+    // Offered or held back by the team (owner, Dec 7 2026: "show only Offered or not offered").
+    offered: (u) => !offered || (offered === 'yes') === u.offer,
     status: byStatus, words: byWords,
   };
   const except = (skip: string) => units.filter((u) => Object.entries(filters).every(([k, f]) => k === skip || f(u)));
 
   const propChoices = useMemo(() => [...new Map(except('property').map((u) => [u.property_id, u.property_name])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1])), [units, portfolio, group, beds, kind, show, words]);
+    .sort((a, b) => a[1].localeCompare(b[1])), [units, portfolio, group, beds, kind, offered, show, words]);
   const groupChoices = (wanted: 'portfolio' | 'other', skip: string) => {
     const ids = new Set(except(skip).flatMap((u) => u.group_ids));
     return groups.filter((g) => ids.has(g.id) && ((g.kind === 'portfolio') === (wanted === 'portfolio')));
   };
-  const portfolioChoices = useMemo(() => groupChoices('portfolio', 'portfolio'), [units, groups, property, group, beds, kind, show, words]);
-  const otherGroupChoices = useMemo(() => groupChoices('other', 'group'), [units, groups, property, portfolio, beds, kind, show, words]);
+  const portfolioChoices = useMemo(() => groupChoices('portfolio', 'portfolio'), [units, groups, property, group, beds, kind, offered, show, words]);
+  const otherGroupChoices = useMemo(() => groupChoices('other', 'group'), [units, groups, property, portfolio, beds, kind, offered, show, words]);
   const bedChoices = useMemo(() => [...new Set(except('beds').map((u) => u.bedrooms).filter((b): b is number => b !== null))].sort((a, b) => a - b),
-    [units, property, portfolio, group, kind, show, words]);
-  const kindChoices = useMemo(() => UNIT_KINDS.filter((k) => except('kind').some((u) => u.kind === k.key)), [units, property, portfolio, group, beds, show, words]);
+    [units, property, portfolio, group, kind, offered, show, words]);
+  const kindChoices = useMemo(() => UNIT_KINDS.filter((k) => except('kind').some((u) => u.kind === k.key)), [units, property, portfolio, group, beds, offered, show, words]);
 
   // The figures and status counts follow every filter but the status.
   const inScope = except('status');
@@ -147,7 +150,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
       <option value="">{all}</option>
       {opts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select> : null);
-  const filtered = !!(property || portfolio || group || beds !== '' || kind || words);
+  const filtered = !!(property || portfolio || group || beds !== '' || kind || offered || words);
 
   return (
     <Page template="list">
@@ -162,7 +165,8 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           onClick: () => setShow('available'), pressed: show === 'available' },
         { label: 'On notice', value: String(n('notice')), sub: 'Can be shown before they leave' },
         { label: 'Held for an applicant', value: String(n('reserved')), onClick: () => setShow('reserved'), pressed: show === 'reserved' },
-        { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered' },
+        { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered',
+          onClick: () => { setShow('available'); setOffered('no'); }, pressed: show === 'available' && offered === 'no' },
       ]} />
       {show === 'off' && <Alert tone="info" title="Off the market: a unit status in Rent Manager">
         The office has put these units in a unit status in Rent Manager (Down, Unrentable, Inactive, Construction, Remodel and the like), so
@@ -179,7 +183,12 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           {select('Property', property, setProperty, 'Every property', propChoices)}
           {select('Kind of unit', kind, setKind, 'Every kind', kindChoices.map((k) => [k.key, k.label]))}
           {select('Bedrooms', beds, setBeds, 'Any bedrooms', bedChoices.map((b) => [String(b), b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`]))}
-          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setQ(''); }}>Clear filters</Button>}
+          <select className="n-select" aria-label="Offered" value={offered} onChange={(e) => setOffered(e.target.value)}>
+            <option value="">Offered or not</option>
+            <option value="yes">Offered only</option>
+            <option value="no">Not offered only</option>
+          </select>
+          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setOffered(''); setQ(''); }}>Clear filters</Button>}
           <Pills<Show> label="Status" value={show} onChange={setShow} items={pills} />
         </Toolbar>
         <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} onRowClick={(u) => setOpen(u)}

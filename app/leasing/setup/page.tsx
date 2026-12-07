@@ -16,7 +16,7 @@ export default async function LeasingSetup() {
   // Every property's listings and agents: not for someone limited to certain properties (permissions part 4).
   if (await isLimited()) return <PropertyLimitNote what="Leasing setup" />;
   const [p, settings, listings, agents, properties, runs, jobs] = await Promise.all([
-    myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12), loadJobRuns(sb, 12),
+    myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12), loadJobRuns(sb, 20),
   ]);
   return (
     <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs}
@@ -25,6 +25,6 @@ export default async function LeasingSetup() {
         agents: holds(p, 'leasing.settings.agents', 'edit'), leads: holds(p, 'leasing.leads.leads', 'edit'),
         read: holds(p, 'leasing.settings', 'edit') && holds(p, 'leasing.read_inbox', 'allow'),
       }}
-      google={googleConfigured()} archiving={archiveEnabled()} />
+      google={googleConfigured()} archiving={archiveEnabled()} webhook={Boolean(process.env.TELEBROAD_WEBHOOK_SECRET)} />
   );
 }

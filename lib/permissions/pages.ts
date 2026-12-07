@@ -426,11 +426,11 @@ export const PAGES: Page[] = [
   /* Calendar (owner, Dec 7 2026: "I don't see the Calendar page"): the week's showings by agent and day,
      read from what the lead pages book; booking and moving a showing stay on the lead. */
   { key: 'leasing.calendar', module: 'leasing', label: 'Showings calendar',
-    what: 'The week’s showings by agent and day, what came of each, and the ones still waiting for their result.',
+    what: 'The week’s showings by agent and day, or one agent’s month, their free times, what came of each, and the ones still waiting for their result.',
     paths: ['/leasing/calendar'],
     parts: [
       part('leasing.calendar.showings', 'Showings', 'Each showing: when, with whom, which unit, and whether they came.',
-        { reads: ['leasing_showings', 'leasing_leads', 'leasing_agents', 'leasing_units', 'properties'] }),
+        { reads: ['leasing_showings', 'leasing_leads', 'leasing_agents', 'leasing_units', 'properties', 'leasing_settings'] }),
     ] },
   /* Reports (owner, Dec 7 2026): the funnel, answer times, lost reasons, calls and showings, read from
      what the other Leasing pages read, with the insights drawn from them. */

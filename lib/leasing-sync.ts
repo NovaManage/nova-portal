@@ -154,7 +154,7 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
   if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const finish = await running(db, 'phone', o.trigger);
-  const counts = { calls: 0, onLeads: 0, contacts: 0, leasingLine: 0, newNumbers: 0 };
+  const counts: Record<string, any> = { calls: 0, onLeads: 0, contacts: 0, leasingLine: 0, newNumbers: 0 };
   try {
     const { data: s } = await db.from('leasing_settings').select('phone_read_until').eq('id', 1).maybeSingle();
     const until = new Date(+now - LAG_MS);
@@ -176,36 +176,16 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
       const lead = leadForCall(leads, c);
       const onQueue = queued.has(c.tb_call_id);
       if (!lead && !(onQueue && c.direction === 'incoming')) continue;
-      const row = { ...c, leasing_queue: onQueue, lead_id: lead?.id ?? null };
-      const ins = await db.from('leasing_calls').insert(row);
-      if (ins.error) continue;   // read already by an overlapping run
+      const made = await saveCall(db, c, lead, onQueue);
+      if (made === 'seen') continue;   // read already by an overlapping run
       if (onQueue) counts.leasingLine++;
-      if (!lead) { counts.newNumbers++; continue; }
+      if (made === 'number') { counts.newNumbers++; continue; }
       counts.onLeads++;
-      await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'call', source: 'telebroad', ext_id: `tb:${c.tb_call_id}`,
-        detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: onQueue } });
-      const patch: Record<string, unknown> = {};
-      if (c.at > lead.last_activity_at) patch.last_activity_at = c.at;
-      const open = lead.stage !== 'moved' && lead.stage !== 'lost';
-      if (spoke(c)) {
-        counts.contacts++;
-        if (lead.waiting_since && lead.waiting_since <= c.at) patch.waiting_since = null;
-        if (lead.stage === 'new') {
-          patch.stage = 'contacted';
-          if (!lead.first_contact_at) patch.first_contact_at = c.at;
-          await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'stage', source: 'telebroad', ext_id: `tb:${c.tb_call_id}:stage`,
-            detail: { from: 'new', to: 'contacted' } });
-        }
-      } else if (c.direction === 'incoming' && open && !lead.waiting_since && lead.stage !== 'new') {
-        // A lead who called and wasn't answered is waiting for a call back, like one who wrote again.
-        patch.waiting_since = c.at;
-      }
-      if (Object.keys(patch).length) {
-        await db.from('leasing_leads').update(patch).eq('id', lead.id);
-        Object.assign(lead, patch);
-      }
+      if (made === 'contact') counts.contacts++;
     }
     await db.from('leasing_settings').update({ phone_read_until: until.toISOString() }).eq('id', 1);
+    // Then the earlier calls of a few leads not looked up yet.
+    counts.history = await readCallHistory(db, now);
     await finish('done', counts, queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.');
     return { ok: true, counts };
   } catch (e: any) {
@@ -221,4 +201,72 @@ export async function outcomesDue(db: SupabaseClient, now = new Date()): Promise
   if (hour < 6 || hour >= 20) return false;
   const { data } = await db.from('leasing_job_runs').select('started_at').eq('job', 'outcomes').order('started_at', { ascending: false }).limit(1);
   return !data?.[0] || +now - Date.parse(data[0].started_at) > 115 * 60_000;
+}
+
+type CallLead = { id: string; stage: string; first_contact_at: string | null; waiting_since: string | null; last_activity_at: string };
+/**
+ * One call kept, and on its lead's timeline: a conversation is a contact (a new lead becomes Contacted,
+ * its first contact stamped, and a lead waiting on us is answered); a missed call from a lead being
+ * worked shows it waiting, except when reading a lead's history (`history`), where an old missed call
+ * says nothing about now. Returns what it did: 'seen' (kept already), 'number' (no lead), 'call', 'contact'.
+ */
+export async function saveCall(db: SupabaseClient, c: Call, lead: CallLead | null, onQueue: boolean, o: { history?: boolean } = {}): Promise<'seen' | 'number' | 'call' | 'contact'> {
+  const ins = await db.from('leasing_calls').insert({ ...c, leasing_queue: onQueue, lead_id: lead?.id ?? null });
+  if (ins.error) return 'seen';
+  if (!lead) return 'number';
+  await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'call', source: 'telebroad', ext_id: `tb:${c.tb_call_id}`,
+    detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: onQueue } });
+  const patch: Record<string, unknown> = {};
+  if (c.at > lead.last_activity_at) patch.last_activity_at = c.at;
+  const open = lead.stage !== 'moved' && lead.stage !== 'lost';
+  const talked = spoke(c);
+  if (talked) {
+    if (lead.waiting_since && lead.waiting_since <= c.at) patch.waiting_since = null;
+    if (lead.stage === 'new') {
+      patch.stage = 'contacted';
+      if (!lead.first_contact_at) patch.first_contact_at = c.at;
+      await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'stage', source: 'telebroad', ext_id: `tb:${c.tb_call_id}:stage`,
+        detail: { from: 'new', to: 'contacted' } });
+    } else if (lead.first_contact_at && c.at < lead.first_contact_at) {
+      patch.first_contact_at = c.at;   // history: an earlier answer than the one stamped
+    }
+  } else if (!o.history && c.direction === 'incoming' && open && !lead.waiting_since && lead.stage !== 'new') {
+    // A lead who called and wasn't answered is waiting for a call back, like one who wrote again.
+    patch.waiting_since = c.at;
+  }
+  if (Object.keys(patch).length) {
+    await db.from('leasing_leads').update(patch).eq('id', lead.id);
+    Object.assign(lead, patch);
+  }
+  return talked ? 'contact' : 'call';
+}
+
+/** How many leads' call history is looked up a run: each is one Telebroad search. */
+const HISTORY_PER_RUN = 15;
+
+/**
+ * Every call with a lead's phone from a day before it came in until now, once per lead (owner, Dec 7
+ * 2026: "Check all older leads for phone calls"). A few leads a run, oldest first, so the leads that came
+ * in before the reader ran fill in over the first hour, and every new lead gets its earlier calls too.
+ */
+export async function readCallHistory(db: SupabaseClient, now = new Date()): Promise<{ leads: number; calls: number }> {
+  const counts = { leads: 0, calls: 0 };
+  if (!telebroadConfigured()) return counts;
+  const { data } = await db.from('leasing_leads').select('id, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
+    .is('history_calls_at', null).not('phone', 'is', null).order('received_at').limit(HISTORY_PER_RUN);
+  const leads = (data ?? []) as any[];
+  const all = (await allLeads(db)).filter((l) => l.phone);
+  for (const l of leads) {
+    const start = new Date(Date.parse(l.received_at) - 86_400_000).toISOString();
+    const rows = await callsBetween(start, now.toISOString(), { search: l.phone });
+    for (const c of rows.map(callOf).filter((x): x is Call => !!x && x.outside_number === l.phone)) {
+      // The call goes to whichever of the person's leads it belongs to (leadForCall), as a live read would.
+      const owner = leadForCall(all, c) ?? l;
+      const made = await saveCall(db, c, owner, false, { history: true });
+      if (made === 'call' || made === 'contact') counts.calls++;
+    }
+    await db.from('leasing_leads').update({ history_calls_at: now.toISOString() }).eq('id', l.id);
+    counts.leads++;
+  }
+  return counts;
 }

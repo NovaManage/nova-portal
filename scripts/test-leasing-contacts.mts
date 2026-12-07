@@ -1,0 +1,136 @@
+/**
+ * Leasing: emails, texts, voicemails, agents' free times and a lead's next step
+ * (lib/leasing-contacts-core.ts), on invented people and numbers. Run with: npm run test:leasing
+ */
+import assert from 'node:assert/strict';
+import {
+  addressesIn, cleanHours, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+} from '../lib/leasing-contacts-core.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+/* emails */
+check('every address in a header, lower case, once', () => {
+  assert.deepEqual(addressesIn('Renter One <Renter.One@Example.com>, leasing@nova.example.com, renter.one@example.com'), ['renter.one@example.com', 'leasing@nova.example.com']);
+});
+check('what they wrote, without the quoted earlier messages', () => {
+  assert.equal(ownWords('Is Saturday ok?\n\nThanks\n\nOn Mon, Dec 7, 2026 at 10:02 AM Leasing <leasing@nova.example.com> wrote:\n> Hi, when can you come?'), 'Is Saturday ok?\n\nThanks');
+  assert.equal(ownWords('Yes please\nOn Mon, Dec 7, 2026 at 10:02 AM Leasing\n<leasing@nova.example.com> wrote:\n> earlier'), 'Yes please');
+  assert.equal(ownWords('Sounds good\n-----Original Message-----\nFrom: x'), 'Sounds good');
+  assert.equal(ownWords('> only quoted'), '> only quoted');   // never empty when the email has text
+});
+const leads = [
+  { id: 'a', email: 'renter.one@example.com', received_at: '2026-11-10T15:00:00Z' },
+  { id: 'b', email: 'renter.one@example.com', received_at: '2026-12-01T15:00:00Z' },
+  { id: 'c', email: 'renter.two@example.com', received_at: '2026-11-20T15:00:00Z' },
+];
+check('an email from a lead is theirs, coming in; to the latest lead that came in before it', () => {
+  const r = leadForEmail(leads, { from: 'Renter One <renter.one@example.com>', to: 'leasing@nova.example.com', at: '2026-12-03T10:00:00Z' }, 'nova.example.com');
+  assert.deepEqual([r?.lead.id, r?.direction], ['b', 'in']);
+  const earlier = leadForEmail(leads, { from: 'renter.one@example.com', to: 'leasing@nova.example.com', at: '2026-11-15T10:00:00Z' }, 'nova.example.com');
+  assert.equal(earlier?.lead.id, 'a');
+});
+check('an email the team sent is the recipient’s, going out', () => {
+  const r = leadForEmail(leads, { from: 'Leasing <leasing@nova.example.com>', to: 'Renter Two <renter.two@example.com>, agent@nova.example.com', at: '2026-11-21T10:00:00Z' }, 'nova.example.com');
+  assert.deepEqual([r?.lead.id, r?.direction], ['c', 'out']);
+});
+check('an email with no lead’s address is no lead’s', () => {
+  assert.equal(leadForEmail(leads, { from: 'vendor@supplies.example.com', to: 'leasing@nova.example.com', at: '2026-11-21T10:00:00Z' }, 'nova.example.com'), null);
+});
+
+/* voicemails */
+const VM_TEXT = ' New voicemail from 15552010147 in mailbox 102.\n\n| |\n| Hi, You have received a new voicemail. |\n\n| From | 15552010147 () |\n| Date & Time | 12/07/2026 2:05:09 PM |\n| Duration | 01:12 |\n| Mailbox | 102 |\n| Transcript | hi this is a renter calling about the two bedroom is it still available please call me back |\n\n| [ Delete this voicemail ](https://service.example/x) |';
+check('Telebroad’s voicemail email: the caller, when (New York), how long, and the transcript', () => {
+  const v = parseVoicemailEmail({ from: 'Voicemail Notification <voicemail@telebroad.example.com>', subject: 'New voicemail from  15552010147 in mailbox 102.', text: VM_TEXT });
+  assert.deepEqual(v, { phone: '5552010147', at: '2026-12-07T19:05:00.000Z', seconds: 72,
+    transcript: 'hi this is a renter calling about the two bedroom is it still available please call me back', mailbox: '102' });
+});
+check('a caller with a place name in the subject is still found by number', () => {
+  const v = parseVoicemailEmail({ from: 'voicemail@telebroad.example.com', subject: 'New voicemail from SPRINGFIELD 15552010199 in mailbox 7.', text: 'no table' });
+  assert.deepEqual([v?.phone, v?.mailbox, v?.transcript, v?.at], ['5552010199', '7', null, null]);
+});
+check('another email is no voicemail', () => {
+  assert.equal(parseVoicemailEmail({ from: 'someone@example.com', subject: 'New voicemail from 15552010147', text: '' }), null);
+  assert.equal(parseVoicemailEmail({ from: 'voicemail@telebroad.example.com', subject: 'Your invoice', text: '' }), null);
+});
+
+/* texts */
+check('a text from Telebroad’s webhook: received is incoming from the renter, to the line', () => {
+  assert.deepEqual(smsOf({ id: 991, direction: 'received', startTime: '2026-12-07T19:05:00Z', fromNumber: '15552010147', toNumber: '15550100000', message: 'Is it available?', media: [], webhookType: 'AccountSMS' }),
+    { id: '991', at: '2026-12-07T19:05:00.000Z', direction: 'incoming', outside: '5552010147', line: '5550100000', text: 'Is it available?', media: 0 });
+});
+check('sent is outgoing to the renter; epoch seconds are read as a time', () => {
+  const s = smsOf({ id: 'x2', direction: 'sent', startTime: 1796670300, fromNumber: '5550100000', toNumber: '(555) 201-0147', message: 'Yes, come Saturday' });
+  assert.deepEqual([s?.direction, s?.outside, s?.line, s?.at], ['outgoing', '5552010147', '5550100000', '2026-12-07T19:05:00.000Z']);
+});
+check('a payload without an id, a direction or a real number is no text', () => {
+  assert.equal(smsOf({ direction: 'received', fromNumber: '5552010147' }), null);
+  assert.equal(smsOf({ id: 1, direction: 'sideways', fromNumber: '5552010147', startTime: '2026-12-07T19:05:00Z' }), null);
+  assert.equal(smsOf({ id: 1, direction: 'received', fromNumber: '12345', startTime: '2026-12-07T19:05:00Z' }), null);
+  assert.equal(smsOf(null), null);
+});
+
+/* hours and free times */
+check('hours keep only real days with a start before the end', () => {
+  assert.deepEqual(cleanHours({ mon: ['10:00', '17:00'], tue: ['17:00', '10:00'], wed: ['9', '5'], sun: null, xyz: ['10:00', '11:00'] }), { mon: ['10:00', '17:00'] });
+  assert.deepEqual(cleanHours('nonsense'), {});
+});
+check('a weekday from a New York date, and hours in words', () => {
+  assert.deepEqual([weekdayOf('2026-12-07'), weekdayOf('2026-12-13')], ['mon', 'sun']);
+  assert.deepEqual([hoursLabel(['10:00', '17:30']), hoursLabel(['09:00', '12:00']), hoursLabel(undefined)], ['10am to 5:30pm', '9am to 12pm', 'Off']);
+});
+check('hours in a line: the same hours together, a run of days as a range', () => {
+  const nine: [string, string] = ['10:00', '17:00'];
+  assert.equal(hoursSummary({ mon: nine, tue: nine, wed: nine, thu: nine, fri: nine, sat: ['10:00', '14:00'] }), 'Mon to Fri 10am to 5pm; Sat 10am to 2pm');
+  assert.equal(hoursSummary({ mon: nine, wed: nine }), 'Mon, Wed 10am to 5pm');
+  assert.equal(hoursSummary({}), 'No hours set');
+});
+check('free times: the hours in half hours, long enough, not over a taken time', () => {
+  const hours = { mon: ['10:00', '12:00'] as [string, string] };
+  // 11:00–11:30 New York is taken (16:00–16:30 UTC in December).
+  const s = freeSlots(hours, '2026-12-07', [{ start: '2026-12-07T16:00:00Z', end: '2026-12-07T16:30:00Z' }], { minutes: 30 });
+  assert.deepEqual(s.map((x) => x.start), ['2026-12-07T15:00:00.000Z', '2026-12-07T15:30:00.000Z', '2026-12-07T16:30:00.000Z']);
+});
+check('no free time on a day off, or before now', () => {
+  assert.deepEqual(freeSlots({ mon: ['10:00', '12:00'] }, '2026-12-08', [], { minutes: 30 }), []);
+  const s = freeSlots({ mon: ['10:00', '12:00'] }, '2026-12-07', [], { minutes: 30, now: new Date('2026-12-07T16:10:00Z') });
+  assert.deepEqual(s.map((x) => x.start), ['2026-12-07T16:30:00.000Z']);
+});
+check('free times run together into ranges', () => {
+  const s = freeSlots({ mon: ['10:00', '13:00'] }, '2026-12-07', [{ start: '2026-12-07T16:00:00Z', end: '2026-12-07T16:30:00Z' }], { minutes: 30 });
+  assert.deepEqual(freeRanges(s).map((r) => [r.start, r.end]), [['2026-12-07T15:00:00.000Z', '2026-12-07T16:00:00.000Z'], ['2026-12-07T16:30:00.000Z', '2026-12-07T18:00:00.000Z']]);
+});
+check('summer time: 10am in July is 14:00 UTC', () => {
+  assert.equal(freeSlots({ wed: ['10:00', '11:00'] }, '2027-07-07', [], { minutes: 60 })[0].start, '2027-07-07T14:00:00.000Z');
+});
+
+/* next step */
+const now = new Date('2026-12-07T18:00:00Z');
+const L = (x: any) => ({ stage: 'new', waiting_since: null, phone: '5552010147', conversation_url: null, ...x });
+check('a new lead: answer them, by phone where there is one', () => {
+  const n = nextStep(L({}), [], now);
+  assert.deepEqual([n.key, n.line.includes('call or text')], ['answer', true]);
+});
+check('a contacted lead: book a showing; one waiting on us: answer first', () => {
+  assert.equal(nextStep(L({ stage: 'contacted' }), [], now).key, 'book');
+  assert.equal(nextStep(L({ stage: 'contacted', waiting_since: '2026-12-07T15:00:00Z' }), [], now).key, 'reply');
+});
+check('a showing gone past still booked: did they come; one to come: showing booked', () => {
+  assert.equal(nextStep(L({ stage: 'booked' }), [{ status: 'booked', starts_at: '2026-12-07T15:00:00Z' }], now).key, 'result');
+  const n = nextStep(L({ stage: 'booked' }), [{ status: 'booked', starts_at: '2026-12-08T15:00:00Z' }], now);
+  assert.deepEqual([n.key, n.title], ['result', 'Showing booked']);
+  assert.equal(nextStep(L({ stage: 'booked' }), [], now).key, 'book');
+});
+check('showed: the application; applied: Rent Manager; moved and lost: nothing', () => {
+  assert.equal(nextStep(L({ stage: 'showed' }), [{ status: 'showed', starts_at: '2026-12-05T15:00:00Z' }], now).key, 'apply');
+  assert.equal(nextStep(L({ stage: 'applied' }), [], now).key, 'wait_rm');
+  assert.equal(nextStep(L({ stage: 'moved' }), [], now).key, 'done');
+  assert.equal(nextStep(L({ stage: 'lost' }), [], now).key, 'lost');
+});
+
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nAll leasing contact checks passed.');

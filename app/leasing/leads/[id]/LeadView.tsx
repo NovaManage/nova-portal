@@ -9,9 +9,12 @@ import {
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
+import { JOURNEY, nextStep, nyDay } from '@/lib/leasing-contacts-core';
+import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Page, PageHead, Seg, TextButton, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
+  type JourneyStep,
   fmtDate, fmtDateTime, plural,
 } from '@/components/ui';
 
@@ -60,6 +63,9 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         ]} />
       <Detail
         main={<>
+          <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit}
+            onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onLog={(k) => { setKind(k); document.getElementById('log-body')?.focus(); }}
+            onLose={() => setLosing(true)} />
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
               actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
@@ -229,9 +235,74 @@ function EmailToggle({ id }: { id: string }) {
       {open && (loading ? <p className="n-sub">Opening the email…</p>
         : mail && 'error' in mail ? <Alert tone="warn" title={mail.error} />
         : mail ? <div className="n-stack">
-          <DL items={[{ label: 'From', value: (mail as any).from }, { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
+          <DL items={[{ label: 'From', value: (mail as any).from }, ...((mail as any).to ? [{ label: 'To', value: (mail as any).to }] : []),
+            { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
           <div className="n-prewrap">{(mail as any).text}</div>
         </div> : null)}
     </div>
+  );
+}
+
+/**
+ * What's next on the lead (owner, Dec 7 2026: "the lead page details will take the user through the
+ * process of what is next"): the road from Came in to Moved in, where the lead is on it, the one thing
+ * to do now (lib/leasing-contacts-core.ts nextStep) and the buttons that do it. Applied, Approved and
+ * Moved in come from Rent Manager.
+ */
+function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, onLose }: {
+  lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean;
+  onBook: () => void; onMove: (s: Showing) => void; onLog: (k: EventKind) => void; onLose: () => void;
+}) {
+  const { run, busy } = useAct();
+  const now = new Date();
+  const step = nextStep(lead, showings, now);
+  const days = Math.max(0, Math.floor((+now - Date.parse(lead.received_at)) / 86_400_000));
+  // When each stage was reached: the stage entries on the timeline, the first answer, and when they came in.
+  const reached = new Map<string, string>([['new', lead.received_at]]);
+  if (lead.first_contact_at) reached.set('contacted', lead.first_contact_at);
+  for (const e of [...events].reverse()) if (e.kind === 'stage' && e.detail?.to && !reached.has(e.detail.to)) reached.set(e.detail.to, e.at);
+  // The stages reached are done; the one ahead is the step in hand, with what to do for it.
+  const at = JOURNEY.findIndex((j) => j.key === lead.stage);
+  const steps: JourneyStep[] = JOURNEY.map((j, i) => {
+    const state = lead.stage === 'lost' || lead.stage === 'moved' ? (reached.has(j.key) || i <= at ? 'done' : 'ahead')
+      : i <= at ? 'done' : i === at + 1 ? 'now' : 'ahead';
+    const when = reached.get(j.key);
+    return { key: j.key, label: j.label, state, when: when ? fmtDate(nyDay(when)) : undefined,
+      about: state === 'now' ? step.line : ['applied', 'approved', 'moved'].includes(j.key) && state === 'ahead' ? 'From Rent Manager.' : undefined };
+  });
+  const booked = showings.filter((s) => s.status === 'booked').sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const past = booked.find((s) => Date.parse(s.starts_at) <= +now + 30 * 60_000);
+  const tel = lead.phone ? `+1${lead.phone}` : null;
+  const open = lead.stage !== 'lost' && lead.stage !== 'moved';
+  return (
+    <Card aria-label="What’s next">
+      <CardHead title="What’s next" sub={lead.stage === 'lost' ? `Lost: ${lead.lost_reason ?? 'no reason given'}` : undefined} />
+      <CardBody>
+        <div className="n-stack loose">
+          <Journey label="The lead’s road" day={days + 1} dayLabel="Day" headline={step.title}
+            sub={`Came in ${fmtDate(nyDay(lead.received_at))}. ${step.key === 'lost' || step.key === 'done' ? '' : 'The step in hand is marked below.'}`.trim()} steps={steps} />
+          {canEdit && open && <div className="n-row">
+            {(step.key === 'answer' || step.key === 'reply') && <>
+              {tel && <LinkButton href={`tel:${tel}`} variant="primary" size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}
+              {tel && <LinkButton href={`sms:${tel}`} size="sm">Text them</LinkButton>}
+              {lead.conversation_url && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
+              <Button size="sm" onClick={() => onLog('call')}>Log what happened</Button>
+              {step.key === 'reply' && lead.waiting_since && <Button size="sm" busy={busy} onClick={() => run(() => markAnswered(lead.id))}>Mark answered</Button>}
+            </>}
+            {step.key === 'book' && <Button variant="primary" size="sm" onClick={onBook}>Book a showing</Button>}
+            {step.key === 'result' && past && <>
+              <Button variant="primary" size="sm" busy={busy} onClick={() => run(() => setShowingStatus(past.id, 'showed'))}>They came</Button>
+              <Button size="sm" busy={busy} onClick={() => run(() => setShowingStatus(past.id, 'no_show'))}>They didn’t come</Button>
+            </>}
+            {step.key === 'result' && !past && booked[0] && <Button size="sm" onClick={() => onMove(booked[0])}>Move the showing</Button>}
+            {step.key === 'apply' && <>
+              {tel && <LinkButton href={`sms:${tel}`} variant="primary" size="sm">Text them the application</LinkButton>}
+              <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, 'applied'))}>They applied</Button>
+            </>}
+            <Button size="sm" variant="ghost" onClick={onLose}>Mark lost</Button>
+          </div>}
+        </div>
+      </CardBody>
+    </Card>
   );
 }

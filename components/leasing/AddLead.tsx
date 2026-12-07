@@ -7,7 +7,7 @@ import { useAct } from '@/components/leasing/useAct';
 import { Alert, Button, Drawer, Field } from '@/components/ui';
 
 export type Choice = { id: string; name: string };
-export type AgentChoice = { id: string; name: string; property_ids: string[] };
+export type AgentChoice = { id: string; name: string; property_ids: string[]; hours?: import('@/lib/leasing-contacts-core').Hours };
 
 /** What each way in means for the lead, said under its choice. */
 const HINT: Partial<Record<Source, string>> = {

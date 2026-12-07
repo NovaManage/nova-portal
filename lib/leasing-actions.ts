@@ -21,6 +21,7 @@ import {
   stampFirstContact, SOURCE_IS_CONTACT, type EventKind, type NewLeadInput, type Stage,
 } from '@/lib/leasing-core';
 import { readLeasingInbox } from '@/lib/leasing-inbox';
+import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -233,7 +234,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
-  calendar?: string; showing_minutes?: number; telebroad_link?: string;
+  calendar?: string; showing_minutes?: number; telebroad_link?: string; voicemail_mailbox?: string;
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -257,12 +258,16 @@ export async function saveLeasingSettings(x: {
   if (tbTyped && (!/^https:\/\/[^\s]+$/.test(tbTyped) || !/\{(id|phone)\}/.test(tbTyped) || tbTyped.length > 300)) {
     return { ok: false, error: 'The Telebroad link starts with https:// and has {id} or {phone} where the call’s id or the number goes.' };
   }
+  const vmTyped = String(x.voicemail_mailbox ?? '').trim();
+  const voicemail = vmTyped ? normEmail(vmTyped) : null;
+  if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
     ...(x.parking_types ? { parking_types: parking } : {}),
     ...(x.calendar !== undefined ? { calendar } : {}), ...(showing !== null ? { showing_minutes: showing } : {}),
     ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
+    ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
@@ -288,7 +293,7 @@ export async function tieListing(listingId: string, propertyId: string | null): 
   return { ok: true, message: moved ? `Tied, with ${moved} lead${moved === 1 ? '' : 's'}.` : 'Tied.' };
 }
 
-export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[] }): Promise<Result> {
+export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[]; hours?: Hours }): Promise<Result> {
   const me = await who([['leasing.settings.agents', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   const name = cleanName(x.name);
@@ -302,14 +307,20 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const props = [...new Set(x.property_ids ?? [])];
   if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
   if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
+  // Working hours: each day a start before its end, or left out (a day off).
+  const hours = x.hours === undefined ? undefined : cleanHours(x.hours);
+  if (hours && Object.keys(x.hours ?? {}).filter((k) => (x.hours as any)[k]).length !== Object.keys(hours).length) {
+    return { ok: false, error: 'Each working day needs a start before its end.' };
+  }
+  const withHours = hours === undefined ? {} : { hours };
 
   let id = x.id ?? null;
   if (id) {
-    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false }).eq('id', id).select('id');
+    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false, ...withHours }).eq('id', id).select('id');
     if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t saved.' };
   } else {
     const { data: last } = await me.sb.from('leasing_agents').select('sort').order('sort', { ascending: false }).limit(1);
-    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
+    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, ...withHours, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
     if (ins.error || !ins.data) return { ok: false, error: `The agent wasn’t added${ins.error ? `: ${ins.error.message}` : ''}.` };
     id = ins.data.id;
   }

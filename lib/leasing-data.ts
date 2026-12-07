@@ -3,6 +3,7 @@
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
@@ -11,15 +12,17 @@ export type LeasingSettings = {
   parking_types: string[]; showing_minutes: number; calendar: string | null;
   /** A link with {id} (Telebroad's call id) and {phone}, to open a call or text in Telebroad. */
   telebroad_link: string | null;
+  /** Where Telebroad emails voicemails (blank: the leasing inbox). */
+  voicemail_mailbox: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
-  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null,
+  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, voicemail_mailbox: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, voicemail_mailbox').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
@@ -27,6 +30,7 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
     parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
     showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null,
+    voicemail_mailbox: data.voicemail_mailbox ?? null,
   };
 }
 
@@ -80,10 +84,10 @@ export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow 
 }
 
 export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null;
-  /** Telebroad's id for a call or text read from it; whether the whole email can be opened from the inbox. */
+  /** Telebroad's id for a call read from it; whether the whole email can be opened (kept with the entry, or in the inbox). */
   tb_id: string | null; email: boolean };
 export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<LeadEvent[]> {
-  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
+  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id, has_email:email->>subject').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
   const byIds = [...new Set((data ?? []).map((e) => e.by).filter(Boolean))];
   const names = new Map<string, string>();
   if (byIds.length) {
@@ -91,16 +95,18 @@ export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<Le
     for (const p of people ?? []) names.set(p.id, p.full_name || p.email);
   }
   return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null,
-    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: !!e.gmail_id }));
+    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)) }));
 }
 
-export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[] };
+export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[];
+  /** Working hours by weekday; a day left out is a day off (lib/leasing-contacts-core.ts cleanHours). */
+  hours: Hours };
 export async function loadAgents(sb: SupabaseClient): Promise<Agent[]> {
   const [{ data: agents }, { data: links }] = await Promise.all([
-    sb.from('leasing_agents').select('id, name, email, phone, active, sort').order('sort').order('name'),
+    sb.from('leasing_agents').select('id, name, email, phone, active, sort, hours').order('sort').order('name'),
     sb.from('leasing_agent_properties').select('agent_id, property_id'),
   ]);
-  return (agents ?? []).map((a) => ({ ...a, property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
+  return (agents ?? []).map((a) => ({ ...a, hours: cleanHours(a.hours), property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
 }
 
 export type Listing = { id: string; name: string; property_id: string | null; first_seen_at: string; last_seen_at: string; leads: number };
@@ -288,7 +294,7 @@ export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
   return [...by.values()];
 }
 
-export type JobRun = { id: string; job: 'phone' | 'outcomes'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
+export type JobRun = { id: string; job: 'phone' | 'outcomes' | 'email' | 'texts'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
 export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]> {
   const { data } = await sb.from('leasing_job_runs').select('id, job, trigger, status, started_at, finished_at, counts, error').order('started_at', { ascending: false }).limit(n);
   return (data ?? []) as JobRun[];
