@@ -13,6 +13,7 @@ import { inputsFromSnapshot, isOnCallCode } from '../lib/fingercheck-inputs.ts';
 import { pullSummary, hasChecks } from '../lib/fingercheck-classify.ts';
 import { approvedCents, finalAgainstApproved, finalBreakdown } from '../lib/payroll-final-changes.ts';
 import { readXlsRows } from '../lib/xls-read.ts';
+import { gapAudit } from '../lib/payroll-gap-audit.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -208,6 +209,26 @@ check('with the register PDF’s lines, a contractor gap that is the on-call on 
   assert.ok(e.explain.some((t) => /^Bonus: \$300\.00 on the register, not on any punch: typed in at Payroll Entry/.test(t)), e.explain.join(' | '));
   assert.ok(e.explain.some((t) => /^Regular 1: \$767\.87 on the register \(29\.53 h\), \$781\.74 on the punches \(30\.07 h\)/.test(t)), e.explain.join(' | '));
 });
+check('holiday pay on the register is standard pay: it accounts for the gap and holds nothing (Dec 7 2026)', () => {
+  const cdata: any = { employees: [E(7, '0063', 'Doe, Jo', 'NM', 'Contractor', { EETaxType: 'NEC1099' })],
+    paid_hours: [{ EmployeeID: 7, EarningCode: 'RG1', Hours: 40, DateWorked: '2026-11-23', cc2Code: 'Contractor', JobPunch: 'SP19' }] };
+  const lines = [{ name: 'Regular 1', hours: 40, rate: 20, amount: 80000 }, { name: 'Holiday', hours: 8, rate: 20, amount: 16000 }];
+  const reg = [{ name: 'Doe, Jo', number: '0063', type: 'Standard', hours: 48, gross: 960, deductions: 0,
+    eeTax: 0, erTax: 0, directDeposit: 960, net: 960, lines }];
+  const [d] = contractorDifferences(reg as any, cdata, () => 20);
+  assert.equal(d.difference, 160);
+  assert.equal(d.holidayOnRegister, 16000);
+  assert.equal(d.onCallExplains, true);
+  assert.equal(withOnCall([d], [])[0].explained, true);
+  assert.match(d.explain[0], /^Holiday: \$160\.00 on the register \(8 h\): standard holiday pay/);
+  assert.match(d.explain[d.explain.length - 1], /whole gap is the holiday pay/);
+  // Holiday and on-call together, to five cents.
+  const both = [{ ...reg[0], gross: 960 + 39, lines: [...lines, { name: 'On-call', hours: 1, rate: 39, amount: 3900 }] }];
+  assert.equal(contractorDifferences(both as any, cdata, () => 20)[0].onCallExplains, true);
+  // Anything beyond the holiday still holds the run.
+  const more = [{ ...reg[0], gross: 960 + 50, lines: [...lines, { name: 'Bonus', hours: 0, rate: 50, amount: 5000 }] }];
+  assert.equal(contractorDifferences(more as any, cdata, () => 20)[0].onCallExplains, false);
+});
 check('the gap said: same hours means money (a flat amount, or hours at the rate); nothing to say when it ties', () => {
   assert.deepEqual(explainGap({ name: 'A', difference: 0.03, registerHours: 10, punchHours: 10, rate: 20 }), []);
   assert.match(explainGap({ name: 'A', difference: 660, registerHours: 10, punchHours: 10, rate: 22 })[0], /flat amount of \$660\.00/);
@@ -372,6 +393,44 @@ check('an on-call mark is held to the checks only once there are checks, never t
   assert.equal(hasChecks({ classification: { mode: 'preview' }, register: { used: false } }), true);
   assert.equal(hasChecks({ classification: { mode: 'actual' }, register: { used: false } }), true);
   assert.equal(hasChecks(null), false);
+});
+
+/* The guided audit of a register gap (owner, Dec 7 2026): one step at a time, ending in the one fix. */
+const P = { start: '2026-11-22', end: '2026-12-05' };
+const L = (date: string, hours: number, rate = 20, carried = false) => ({ date, code: 'RG1', job: 'SP19', hours, amount: hours * rate, carried });
+check('audit: earlier punches that are the whole gap are named as the cause, with the pull as the fix', () => {
+  const a = gapAudit({ name: 'Jo Doe', register: 800, punches: 960, difference: -160, registerHours: 40, punchHours: 48,
+    lines: [L('2026-11-14', 8, 20, true), L('2026-11-24', 10), L('2026-11-25', 10), L('2026-12-01', 10), L('2026-12-02', 10)] }, P);
+  assert.deepEqual(a.steps.map((s) => s.key), ['flag', 'earlier', 'register_only', 'days', 'fix']);
+  assert.equal(a.cause, 'earlier');
+  assert.match(a.steps[0].says[1], /\$160\.00 less than the punches/);
+  assert.match(a.steps[1].says[1], /whole gap/);
+  assert.match(a.steps[1].check!, /11\/14\/2026/);
+  assert.equal(a.steps[3].tone, 'ok');                       // this period's 40 h are all paid
+  assert.match(a.fix, /^Pull from Fingercheck again/);
+});
+check('audit: holiday pay on the register is expected and fixes nothing', () => {
+  const a = gapAudit({ name: 'Jo Doe', register: 960, punches: 800, difference: 160, registerHours: 48, punchHours: 40,
+    lines: [L('2026-11-24', 40)], byType: [{ name: 'Regular 1', register: 80000, punches: 80000, registerHours: 40, punchHours: 40 },
+      { name: 'Holiday', register: 16000, punches: 0, registerHours: 8, punchHours: 0 }] }, P);
+  assert.equal(a.cause, 'register_only');
+  assert.match(a.steps[2].says[0], /^Holiday pay \$160\.00: standard pay/);
+  assert.equal(a.steps[3].tone, 'ok');                       // 48 h less 8 h holiday is the 40 h punched
+});
+check('audit: hours on the time cards the register does not pay are found, and the fix says where', () => {
+  const a = gapAudit({ name: 'Jo Doe', register: 760, punches: 800, difference: -40, registerHours: 38, punchHours: 40,
+    lines: [L('2026-11-24', 20), L('2026-11-25', 20)] }, P);
+  assert.equal(a.cause, 'held');
+  assert.match(a.steps[3].says[1], /^2 h on the time cards is not on the register/);
+  assert.match(a.fix, /Find the 2 h in Fingercheck/);
+});
+check('audit: pay typed in at Payroll Entry, and a gap that matches', () => {
+  const t = gapAudit({ name: 'Jo Doe', register: 1100, punches: 800, difference: 300, registerHours: 40, punchHours: 40,
+    lines: [L('2026-11-24', 40)], byType: [{ name: 'Regular 1', register: 80000, punches: 80000, registerHours: 40, punchHours: 40 },
+      { name: 'Bonus', register: 30000, punches: 0, registerHours: 0, punchHours: 0 }] }, P);
+  assert.equal(t.cause, 'typed_in');
+  assert.match(t.fix, /\$300\.00 typed in at Payroll Entry/);
+  assert.equal(gapAudit({ name: 'A', register: 800, punches: 800, difference: 0, registerHours: 40, punchHours: 40, lines: [L('2026-11-24', 40)] }, P).cause, 'none');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

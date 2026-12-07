@@ -65,7 +65,7 @@ export async function computeRunFull(sb: any, runId: string) {
       note: [
         off.length ? off.map((d) => `${d.name} register $${d.register.toFixed(2)}, punches $${d.punches.toFixed(2)}`
           + (d.onCall ? ` (marked on-call for $${(d.onCall.cents / 100).toFixed(2)}, but the gap is now $${d.difference.toFixed(2)})` : '')).join('; ') : '',
-        onCallLines.length ? `${onCallLines.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} on-call on the register’s own lines` : '',
+        onCallLines.length ? `${onCallLines.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} on-call or holiday pay on the register’s own lines` : '',
         marked.length ? `${marked.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} marked on-call, checked again once the payroll is processed` : '',
         acceptedGaps.length ? `${acceptedGaps.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} accepted as it is, not billed` : '',
         !gap.length ? `${diffs.length} contractors within $0.05` : '',

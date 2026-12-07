@@ -72,27 +72,65 @@ export function payWithSays(v: unknown, target: { start: string; end: string;
   const up = target.upcoming;
   if (up && ((up.ID != null && s === clean(up.ID)) || (up.Code != null && s === clean(up.Code)))) return 'this';
   const d = isoOf(s);
-  // The period itself, or the ten days after it the pull looks for its checks in.
-  if (d && d >= target.start && d <= addDays(target.end, 10)) return 'this';
+  /* A check date names this payroll only when it is after the period: this payroll's checks are
+     written in the ten days after it ends. A date inside the period is the PREVIOUS payroll's check:
+     its checks go out a few days into the next period (Nov 25 2026 for the period ending Nov 21).
+     Read as this run's, every adjustment that payroll had already paid came back into the next one
+     (owner, Dec 7 2026: three contractors' 10/31–11/07 punches, all paid on the Nov 25 checks). */
+  if (d && d > target.end && d <= addDays(target.end, 10)) return 'this';
   return 'other';
 }
 
-/** The earlier hours no check paid: matched to check lines on employee, day, code and job, one for one. */
+/**
+ * The earlier hours no check paid, as a function from an hour to what of it is still unpaid
+ * (the row, its Hours cut to the part not paid, or null when it was paid).
+ *
+ * Worked hours are matched by the hour, per person and day, not line for line (owner, Dec 7 2026:
+ * "it looks like it pulled in some older punches", and contractors read as paid less than they
+ * punched). A check pays a day's punches on one line when they are at one job, puts hours on
+ * overtime that the punch has as regular once the week passes forty, and keeps the job the punch had
+ * when it was processed even if the punch is edited later. Matched one for one on day, code and job,
+ * each of those left a punch that WAS paid looking unpaid, so it was brought into this run again:
+ * counted against the register (the contractor "paid less than punched") and billed to the owner a
+ * second time. Now a day's worked hours on the earlier checks pay that day's worked punches, in the
+ * order they were worked, whatever their code or job; only hours beyond what the checks paid are left.
+ * Anything else (gas, money) still matches on day, code and job, one for one.
+ */
 function unpaid(hours: any[], lines: any[]) {
-  const paid = new Map<string, number>();
+  const paidHours = new Map<string, number>();
+  const paidOther = new Map<string, number>();
+  const dayKey = (id: unknown, d: unknown) => `${id}|${day(d)}`;
   const k = (id: unknown, d: unknown, code: unknown, job: unknown) => `${id}|${day(d)}|${clean(code)}|${clean(job)}`;
   for (const l of lines ?? []) {
     if (l.RecordType && l.RecordType !== 'E') continue;
-    const key = k(l.EmployeeID, l.ChargeDate, l.Code, l.JobCode);
-    paid.set(key, (paid.get(key) ?? 0) + 1);
+    if (WORKED.has(clean(l.Code))) {
+      const key = dayKey(l.EmployeeID, l.ChargeDate);
+      paidHours.set(key, (paidHours.get(key) ?? 0) + Number(l.Hours ?? 0));
+    } else {
+      const key = k(l.EmployeeID, l.ChargeDate, l.Code, l.JobCode);
+      paidOther.set(key, (paidOther.get(key) ?? 0) + 1);
+    }
   }
-  return (r: any) => {
+  return (r: any): any | null => {
+    if (WORKED.has(clean(r.EarningCode))) {
+      const key = dayKey(r.EmployeeID, r.DateWorked);
+      const left = paidHours.get(key) ?? 0;
+      const h = Number(r.Hours ?? 0);
+      // A hundredth of an hour either way is the check's rounding, not unpaid time.
+      if (left >= h - 0.01) { paidHours.set(key, left - h); return null; }
+      paidHours.set(key, 0);
+      return left > 0 ? { ...r, Hours: Math.round((h - left) * 100) / 100, HoursPunched: h } : r;
+    }
     const key = k(r.EmployeeID, r.DateWorked, r.EarningCode, r.JobPunch);
-    const n = paid.get(key) ?? 0;
-    if (n > 0) { paid.set(key, n - 1); return false; }
-    return true;
+    const n = paidOther.get(key) ?? 0;
+    if (n > 0) { paidOther.set(key, n - 1); return null; }
+    return r;
   };
 }
+
+/* In the order they were worked, so a day's checks pay its first punches first. */
+const byDay = (a: any, b: any) => day(a.DateWorked).localeCompare(day(b.DateWorked))
+  || clean(a.ActualTimeIn).localeCompare(clean(b.ActualTimeIn));
 
 /**
  * The earlier hours this run pays.
@@ -107,8 +145,10 @@ export function carriedHours(input: {
   upcoming?: { ID?: unknown; Code?: unknown } | null;
 }): { rows: any[]; meta: CarriedMeta } {
   const { from, to } = carriedWindow(input.period.start);
+  /* An hour Fingercheck is told not to send to payroll was never meant to be paid: no check pays it,
+     so the three-month check took it for an adjustment and brought it in every run (Dec 7 2026). */
   const earlier = (input.hours ?? []).filter((r) => day(r.DateWorked) && day(r.DateWorked) < input.period.start
-    && Number(r.Hours ?? 0) !== 0);
+    && Number(r.Hours ?? 0) !== 0 && r.DoNotTransferHoursToPayroll !== true).sort(byDay);
   const field = payWithField(input.hours ?? [], input.cards ?? []);
 
   if (field) {
@@ -120,15 +160,19 @@ export function carriedHours(input: {
       onCard.set(`${c.EmployeeID}|${day(c.DateWorked)}|*`, c[field]);
     }
     const notPaid = input.lines ? unpaid(earlier, input.lines) : null;
-    const rows = earlier.filter((r) => {
+    const rows = earlier.map((r) => {
+      /* Every earlier hour is held to the checks in order, so a day's paid hours go to that day's
+         first punches whether or not they are marked; a plain yes keeps only what is left unpaid. */
+      const left = notPaid ? notPaid(r) : undefined;
       const v = !isNo(r[field]) ? r[field]
         : onCard.get(`${r.EmployeeID}|${day(r.DateWorked)}|${clean(r.JobPunch)}`)
           ?? onCard.get(`${r.EmployeeID}|${day(r.DateWorked)}|*`);
       const says = payWithSays(v, { ...input.period, upcoming: input.upcoming });
-      if (says === 'this') return true;
-      if (says === 'yes') return notPaid ? notPaid(r) : false;
-      return false;
-    });
+      /* Even when it names this payroll, hours an earlier check already paid are not paid again. */
+      if (says === 'this') return left === undefined ? r : left;
+      if (says === 'yes') return left ?? null;
+      return null;
+    }).filter(Boolean);
     return { rows: rows.map((r) => ({ ...r, carried: 'pay_with_payroll' })), meta: { basis: 'pay_with_payroll', field, from, to } };
   }
 
@@ -137,6 +181,6 @@ export function carriedHours(input: {
   /* Worked hours only: gas and other money can sit under a check's own date rather than the day,
      so an "unpaid" one there is not a sign of an adjustment — it would be billed twice. */
   const notPaid = unpaid(earlier, input.lines);
-  const rows = earlier.filter((r) => WORKED.has(clean(r.EarningCode)) && notPaid(r));
+  const rows = earlier.filter((r) => WORKED.has(clean(r.EarningCode))).map(notPaid).filter(Boolean);
   return { rows: rows.map((r) => ({ ...r, carried: 'unpaid' })), meta: { basis: 'unpaid', field: null, from, to } };
 }
