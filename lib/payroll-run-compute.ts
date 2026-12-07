@@ -62,16 +62,18 @@ export async function computeRunFull(sb: any, runId: string) {
     const sum = (f: 'register' | 'punches') => Math.round(diffs.reduce((t, d) => t + d[f], 0) * 100) / 100;
     result.checks = [...(result.checks ?? []), {
       label: 'Contractors: register gross against punch pay',
-      note: [
-        off.length ? off.map((d) => `${d.name} register $${d.register.toFixed(2)}, punches $${d.punches.toFixed(2)}`
-          + (d.onCall ? ` (marked on-call for $${(d.onCall.cents / 100).toFixed(2)}, but the gap is now $${d.difference.toFixed(2)})` : '')).join('; ') : '',
+      /* When someone is out, only who is out (owner, Dec 7 2026: "It is showing me others that does not require
+         me to do anything"), and the gap is theirs alone; the explained ones are said once nothing is out. */
+      note: (off.length ? [off.map((d) => `${d.name} register $${d.register.toFixed(2)}, punches $${d.punches.toFixed(2)}`
+          + (d.onCall ? ` (marked on-call for $${(d.onCall.cents / 100).toFixed(2)}, but the gap is now $${d.difference.toFixed(2)})` : '')).join('; ')] : [
         onCallLines.length ? `${onCallLines.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} on-call or holiday pay on the register’s own lines` : '',
         marked.length ? `${marked.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} marked on-call, checked again once the payroll is processed` : '',
         acceptedGaps.length ? `${acceptedGaps.map((d) => `${d.name} $${d.difference.toFixed(2)}`).join('; ')} accepted as it is, not billed` : '',
         !gap.length ? `${diffs.length} contractors within $0.05` : '',
-      ].filter(Boolean).join('. '),
+      ]).filter(Boolean).join('. '),
       expected: sum('register'), billed: sum('punches'),
-      difference: Math.round((sum('punches') - sum('register')) * 100) / 100, ok: off.length === 0 }];
+      difference: off.length ? Math.round(off.reduce((t, d) => t - d.difference, 0) * 100) / 100
+        : Math.round((sum('punches') - sum('register')) * 100) / 100, ok: off.length === 0 }];
   }
   /* Processed (or computed) checks: each on-call mark against the on-call the checks pay that person. */
   /* Only once there are checks: the pull's own reading, not fc.mode, which the Preview register sets to

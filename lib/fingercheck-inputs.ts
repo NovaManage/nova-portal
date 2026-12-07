@@ -104,6 +104,25 @@ export function paidHoursOf(data: Record<string, any[]>): any[] {
   ];
 }
 
+/**
+ * Everyone this period's hours pay, in the employee list. Fingercheck's employee list is its ACTIVE
+ * employees only, so someone made inactive before the payroll — but still punched and paid on it — was
+ * missing (owner, Dec 7 2026: one person's $1,022.63 left the register "out" on three checks, gross, employer
+ * tax and "not found in Fingercheck", and was billed nowhere). Their paid hours carry the same fields, so the
+ * record is made from them, marked `fromHours`.
+ */
+export function withPaidEmployees(data: Record<string, any[]>): Record<string, any[]> {
+  const known = new Set((data.employees ?? []).map((e: any) => String(e.EmployeeID)));
+  const added = new Map<string, any>();
+  for (const p of [...(data.paid_hours ?? []), ...(data.carried_hours ?? [])]) {
+    const id = String(p.EmployeeID ?? '');
+    if (!id || known.has(id) || added.has(id)) continue;
+    added.set(id, { EmployeeID: p.EmployeeID, EmployeeNumber: p.EmployeeNumber, LastFirst: p.LastFirst,
+      CostCenter1: p.cc1Code, CostCenter2: p.cc2Code, PayType: p.PayType, EETaxType: p.EETaxType, fromHours: true });
+  }
+  return added.size ? { ...data, employees: [...(data.employees ?? []), ...added.values()] } : data;
+}
+
 /** Nova's own department (NOVA MGMT): its pay is billed to nobody. */
 export const NOVA_DEPT = 'NM';
 /**
