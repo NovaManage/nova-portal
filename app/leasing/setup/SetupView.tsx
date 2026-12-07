@@ -12,7 +12,7 @@ import {
 
 type Choice = { id: string; name: string };
 type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
-  calendar: string; showing_minutes: number };
+  calendar: string; showing_minutes: number; telebroad_link: string };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -26,7 +26,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
-    calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes };
+    calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '' };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
@@ -139,6 +139,11 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 <select id="s-showing" className="n-select" value={String(v.showing_minutes)} disabled={!can.general} onChange={(e) => set('showing_minutes', Number(e.target.value))}>
                   {[15, 20, 30, 45, 60, 90].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : '1½ hours'}</option>)}
                 </select>
+              </Field>
+              <Field label="Open a call in Telebroad" htmlFor="s-tb" optional
+                hint="A call’s or text’s address in Telebroad, with {id} where the call’s id goes (or {phone} for the number). Each call and text on a lead’s timeline then links to it.">
+                <input id="s-tb" className="n-input" type="url" value={v.telebroad_link} placeholder="https://…{id}" disabled={!can.general}
+                  onChange={(e) => set('telebroad_link', e.target.value)} />
               </Field>
             </div>
           </CardBody>

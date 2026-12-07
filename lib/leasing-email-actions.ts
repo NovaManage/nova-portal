@@ -1,0 +1,38 @@
+'use server';
+
+/**
+ * Leasing: the whole email behind a lead's timeline entry (owner, Dec 7 2026: "an email should have the
+ * same info as now visible but add an option to expand and show the whole email"). The timeline keeps
+ * what the renter wrote; the whole message (its sender, subject and every line) is read from the leasing
+ * inbox when someone opens it, never stored again.
+ *
+ * Row level security decides whether the person may see the entry: a lead outside their property limit
+ * reads as no entry. Only then is Gmail read, as the inbox address on Leasing setup.
+ */
+import { supabaseServer } from '@/lib/supabase/server';
+import { refusal } from '@/lib/permissions/server';
+import { gmailContent, gmailGet, googleConfigured } from '@/lib/google-workspace';
+import { htmlToLines } from '@/lib/leasing-zillow';
+
+export type WholeEmail = { ok: true; from: string; subject: string; text: string } | { ok: false; error: string };
+
+export async function wholeEmail(eventId: string): Promise<WholeEmail> {
+  if (typeof eventId !== 'string' || !/^[0-9a-f-]{36}$/i.test(eventId)) return { ok: false, error: 'That entry wasn’t found.' };
+  const sb = await supabaseServer();
+  const refused = await refusal(sb, 'leasing.leads.leads', 'view');
+  if (refused) return { ok: false, error: refused };
+  const [{ data: ev }, { data: settings }] = await Promise.all([
+    sb.from('leasing_events').select('gmail_id').eq('id', eventId).maybeSingle(),
+    sb.from('leasing_settings').select('mailbox').eq('id', 1).maybeSingle(),
+  ]);
+  if (!ev?.gmail_id) return { ok: false, error: 'This entry has no email behind it.' };
+  if (!settings?.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected, so the email can’t be opened from here.' };
+  try {
+    const c = gmailContent(await gmailGet(settings.mailbox, ev.gmail_id));
+    const text = (c.text?.trim() ? c.text : c.html ? htmlToLines(c.html).join('\n') : '').replace(/\n{3,}/g, '\n\n').trim();
+    return { ok: true, from: c.from, subject: c.subject, text: text.slice(0, 40_000) || 'The email has no text.' };
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    return { ok: false, error: /404|not ?found/i.test(msg) ? 'The email is no longer in the leasing inbox (it may have been deleted).' : `The email couldn’t be read: ${msg.slice(0, 160)}` };
+  }
+}

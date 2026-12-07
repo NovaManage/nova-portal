@@ -9,22 +9,24 @@ import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 export type LeasingSettings = {
   mailbox: string | null; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
   parking_types: string[]; showing_minutes: number; calendar: string | null;
+  /** A link with {id} (Telebroad's call id) and {phone}, to open a call or text in Telebroad. */
+  telebroad_link: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
-  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null,
+  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
     parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
-    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null,
+    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null,
   };
 }
 
@@ -77,16 +79,19 @@ export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow 
   return data ? shape(data) : null;
 }
 
-export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null };
+export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null;
+  /** Telebroad's id for a call or text read from it; whether the whole email can be opened from the inbox. */
+  tb_id: string | null; email: boolean };
 export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<LeadEvent[]> {
-  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
+  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
   const byIds = [...new Set((data ?? []).map((e) => e.by).filter(Boolean))];
   const names = new Map<string, string>();
   if (byIds.length) {
     const { data: people } = await sb.from('profiles').select('id, full_name, email').in('id', byIds);
     for (const p of people ?? []) names.set(p.id, p.full_name || p.email);
   }
-  return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null }));
+  return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null,
+    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: !!e.gmail_id }));
 }
 
 export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[] };
@@ -136,12 +141,52 @@ export type UnitView = {
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
   last_move_out: string | null; placed_by: string; rm_status: string | null; rm_status_note: string | null; rm_status_until: string | null;
   floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
-  parking_included: boolean | null; parking_type: string | null;
+  parking_included: boolean | null; parking_type: string | null; held_reason: string | null;
   /** The property groups (portfolios and others) its property, or the property it is part of, belongs to. */
   group_ids: string[];
 };
 
 export type PropertyGroup = { id: string; name: string; kind: string };
+
+/** A Rent Manager unit type, what the reader makes of it and what the team set instead, with where it is used. */
+export type UnitTypeView = {
+  id: string; rm_location_id: number; rm_unit_type_id: number; name: string; comment: string | null;
+  rm_bedrooms: number | null; rm_bathrooms: number | null;
+  read: { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean };
+  team: { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; unitsOwn: boolean } | null;
+  set_at: string | null; units: number; where: string[];
+};
+
+/**
+ * Every unit type of the locations the portal reads, with how many of the person's units use each and at
+ * which properties. A type no unit of theirs uses is still listed, last, so the whole list can be checked.
+ */
+export async function loadUnitTypes(sb: SupabaseClient): Promise<UnitTypeView[]> {
+  const num = (v: any) => (v === null || v === undefined ? null : Number(v));
+  const { data, error } = await sb.from('leasing_unit_types').select('*').order('rm_location_id').order('name');
+  if (error) throw new Error(error.message);
+  const use = new Map<string, { n: number; where: Set<string> }>();
+  for (let from = 0; ; from += 1000) {
+    const { data: us, error: ue } = await sb.from('leasing_units').select('rm_location_id, rm_unit_type_id, property:properties(name)')
+      .is('gone_at', null).not('rm_unit_type_id', 'is', null).range(from, from + 999);
+    if (ue) throw new Error(ue.message);
+    for (const u of (us ?? []) as any[]) {
+      const k = `${u.rm_location_id}:${u.rm_unit_type_id}`;
+      const e = use.get(k) ?? { n: 0, where: new Set<string>() };
+      e.n++; if (u.property?.name) e.where.add(u.property.name);
+      use.set(k, e);
+    }
+    if (!us || us.length < 1000) break;
+  }
+  return (data ?? []).map((t: any) => {
+    const u = use.get(`${t.rm_location_id}:${t.rm_unit_type_id}`);
+    return { id: t.id, rm_location_id: t.rm_location_id, rm_unit_type_id: t.rm_unit_type_id, name: t.name, comment: t.comment,
+      rm_bedrooms: num(t.rm_bedrooms), rm_bathrooms: num(t.rm_bathrooms),
+      read: { kind: t.read_kind, bedrooms: num(t.read_bedrooms), bathrooms: num(t.read_bathrooms), den: !!t.read_den },
+      team: t.team_kind ? { kind: t.team_kind, bedrooms: num(t.team_bedrooms), bathrooms: num(t.team_bathrooms), den: !!t.team_den, unitsOwn: !!t.team_units_own } : null,
+      set_at: t.set_at, units: u?.n ?? 0, where: [...(u?.where ?? [])].sort() };
+  });
+}
 
 /** Every unit Rent Manager still lists, at the properties the person can see, with the team's facts and its groups. */
 export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[] }> {
@@ -163,7 +208,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   };
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -175,7 +220,8 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
         rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
         floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,
-        parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, group_ids: groupsOf(r.property_id) });
+        parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, held_reason: f?.held_reason ?? null,
+        group_ids: groupsOf(r.property_id) });
     }
     if (!data || data.length < 1000) break;
   }

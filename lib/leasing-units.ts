@@ -16,13 +16,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
-import { placeUnit, unitRow, type PortalBuilding, type PortalProperty, type StatusType } from '@/lib/leasing-units-core';
+import { placeUnit, readTypeAlone, unitRow, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
 
 export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
   unplaced: number; byName: number; problems: string[] };
 export type UnitReadResult = { ok: true; counts: UnitCounts } | { ok: false; error: string; setup?: boolean };
 
-const FIELDS = 'UnitID,PropertyID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
+const FIELDS = 'UnitID,PropertyID,UnitTypeID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
 const EMBEDS = 'UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
 
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -73,7 +73,8 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
         } catch (e: any) {
           counts.problems.push(`Location ${loc}: unit status types could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
         }
-        const rows = raw.map((u) => unitRow(u, loc, today, types));
+        const choices = await readUnitTypes(db, rm, loc, seenAt, counts);
+        const rows = raw.map((u) => unitRow(u, loc, today, types, choices));
 
         // The last move-out of each vacant unit, from its own location's leases.
         const vacantIds = rows.filter((r) => r.status === 'vacant').map((r) => r.rm_unit_id);
@@ -122,4 +123,34 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
     await finish('failed', msg);
     return { ok: false, error: msg };
   }
+}
+
+/**
+ * Every unit type of one location, kept in leasing_unit_types with what the reader makes of it (owner,
+ * Dec 7 2026: each Rent Manager type matched to a portal unit type), and the team's choices for the
+ * location's types to apply to its units. A location whose types can't be read keeps its list as it was
+ * and its units are still read: the team's choices already saved still apply.
+ */
+async function readUnitTypes(db: SupabaseClient, rm: any, loc: number, seenAt: string, counts: UnitCounts): Promise<Map<number, TypeChoice>> {
+  const num = (v: any) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  try {
+    const list = await rm.getAll('UnitTypes', loc, { fields: 'UnitTypeID,Name,Comment,Bedrooms,Bathrooms' });
+    const rows = list.map((t: any) => {
+      const name = String(t.Name ?? '').trim() || `Type ${t.UnitTypeID}`;
+      const comment = t.Comment ? String(t.Comment).trim() || null : null;
+      const r = readTypeAlone({ name, comment, beds: t.Bedrooms, baths: t.Bathrooms });
+      return { rm_location_id: loc, rm_unit_type_id: Number(t.UnitTypeID), name, comment, rm_bedrooms: num(t.Bedrooms), rm_bathrooms: num(t.Bathrooms),
+        read_kind: r.kind, read_bedrooms: r.bedrooms, read_bathrooms: r.bathrooms, read_den: r.den, seen_at: seenAt };
+    });
+    if (rows.length) {
+      const { error } = await db.from('leasing_unit_types').upsert(rows, { onConflict: 'rm_location_id,rm_unit_type_id' });
+      if (error) counts.problems.push(`Location ${loc}: its unit types could not be saved (${error.message.slice(0, 120)}).`);
+    }
+  } catch (e: any) {
+    counts.problems.push(`Location ${loc}: its unit types could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
+  }
+  const { data } = await db.from('leasing_unit_types').select('rm_unit_type_id, team_kind, team_bedrooms, team_bathrooms, team_den, team_units_own')
+    .eq('rm_location_id', loc).not('team_kind', 'is', null);
+  return new Map((data ?? []).map((t: any) => [Number(t.rm_unit_type_id), { kind: t.team_kind, bedrooms: num(t.team_bedrooms),
+    bathrooms: num(t.team_bathrooms), den: !!t.team_den, unitsOwn: !!t.team_units_own } as TypeChoice]));
 }

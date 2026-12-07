@@ -26,14 +26,14 @@
  */
 import { LIVED_IN, client, insertAll, personName, removeChangeLog, removeWhere, removing, report, rng, sid, bySid } from './_seed-lib.mts';
 import { DEFAULT_LOST_REASONS } from '@/lib/leasing-core';
-import { placeUnit, readUnitType } from '@/lib/leasing-units-core';
+import { placeUnit, readTypeAlone, readUnitType } from '@/lib/leasing-units-core';
 
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
-  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs'];
+  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -53,6 +53,7 @@ async function remove() {
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
+  out.leasing_unit_types = await removeWhere(db, 'leasing_unit_types', bySid(T.utype));
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
     lost_reasons: DEFAULT_LOST_REASONS }).eq('id', 1);
   if (error) throw new Error(error.message);
@@ -335,6 +336,7 @@ async function seedUnits() {
   const OFF = ['Down', 'Unrentable/Undeveloped', 'Construction', 'Maintenance or Storage', 'Inactive'];
   const units: any[] = [];
   const facts: any[] = [];
+  const locations = new Set<number>();
   let n = 0;
   for (const top of portal.filter((p: any) => !p.parent_property_id && p.rm_location_id && p.rm_property_id && (p.unit_count ?? 0) > 0)) {
     const fam = family(top.id);
@@ -358,9 +360,10 @@ async function seedUnits() {
       // One vacant unit in five is in Make Ready; every off-market one has its Rent Manager reason.
       const rmStatus = status === 'off' ? r.pick(OFF) : status === 'vacant' && r.chance(0.2) ? 'Make Ready' : null;
       const id = sid(T.unit, ++n);
+      locations.add(top.rm_location_id);
       units.push({
         id, rm_location_id: top.rm_location_id, rm_unit_id: 50000 + n, rm_property_id: top.rm_property_id, property_id: place.property_id,
-        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t, unit_type_note: ty.c,
+        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t, unit_type_note: ty.c, rm_unit_type_id: 900 + TYPES.indexOf(ty),
         kind: shape.kind, bedrooms: shape.bedrooms, bathrooms: shape.bathrooms, den: shape.den, heat_included: shape.heat,
         sqft: ty.sqft[1] && r.chance(0.85) ? Math.round(r.int(ty.sqft[0], ty.sqft[1]) / 5) * 5 : null,
         rm_status: rmStatus, rm_status_note: rmStatus && r.chance(0.4) ? r.pick(['Water damage from the unit above', 'Kitchen being redone', 'Used as the site office']) : null,
@@ -377,7 +380,8 @@ async function seedUnits() {
       if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
         const parking = r.chance(0.7) ? r.chance(0.6) : null;
         facts.push({ id, floor, elevator: total > 30 ? r.chance(0.6) : false, step_free: floor === 1 && r.chance(0.5),
-          offer: !r.chance(0.08), note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
+          ...(r.chance(0.08) ? { offer: false, held_reason: r.pick(['Kept for a transfer from another building', 'The owner’s family is moving in', null]) } : { offer: true, held_reason: null }),
+          note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
             'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null,
           parking_included: parking, parking_type: parking ? r.pick(['Off-street lot', 'Driveway', 'Garage', 'Carport', null]) : null });
       }
@@ -393,7 +397,18 @@ async function seedUnits() {
         notice: units.filter((u) => u.status === 'notice').length, reserved: units.filter((u) => u.status === 'reserved').length, gone: 0, unplaced: 0, byName: 0, problems: [] },
       error: failed ? 'Rent Manager has no free session for this user right now; try again in a few minutes.' : null };
   });
+  // Each location's unit types, as the units read keeps them; the team has set one by hand.
+  let tn = 0;
+  const types = [...locations].flatMap((loc) => TYPES.map((ty, i) => {
+    const read = readTypeAlone({ name: ty.t, comment: ty.c, beds: ty.beds, baths: ty.baths });
+    const team = ty.t === 'Studio';
+    return { id: sid(T.utype, ++tn), rm_location_id: loc, rm_unit_type_id: 900 + i, name: ty.t, comment: ty.c, rm_bedrooms: ty.beds, rm_bathrooms: ty.baths,
+      read_kind: read.kind, read_bedrooms: read.bedrooms, read_bathrooms: read.bathrooms, read_den: read.den,
+      team_kind: team ? 'residential' : null, team_bedrooms: team ? 0 : null, team_bathrooms: team ? 1 : null, team_den: team ? false : null,
+      team_units_own: false, set_at: team ? new Date(Date.now() - 6 * 86_400_000).toISOString() : null, seen_at: new Date().toISOString() };
+  }));
   return {
+    leasing_unit_types: await insertAll(db, 'leasing_unit_types', types),
     leasing_units: await insertAll(db, 'leasing_units', units),
     leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),

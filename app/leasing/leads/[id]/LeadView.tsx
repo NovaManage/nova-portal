@@ -8,9 +8,10 @@ import {
 } from '@/lib/leasing-core';
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
+import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Page, PageHead, Seg, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Page, PageHead, Seg, TextButton, Timeline,
   fmtDate, fmtDateTime, plural,
 } from '@/components/ui';
 
@@ -19,7 +20,8 @@ import {
  * needs attention, the stage, the agent and the details. Logging a call, text, email or visit moves
  * a new lead to Contacted and stamps its first answer. Lost asks for a reason from setup's list.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink }: {
+  telebroadLink: string | null;
   lead: LeadRow; events: LeadEvent[]; canEdit: boolean; agents: AgentChoice[]; properties: Choice[]; lostReasons: string[]; targetMin: number;
   showings: Showing[]; rm: LeadRm | null; units: UnitChoice[]; showingMinutes: number;
 }) {
@@ -88,6 +90,9 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                   <div className="n-strong">{e.kind === 'stage' && e.detail?.to ? `Moved to ${STAGE_LABEL[e.detail.to as Stage] ?? e.detail.to}`
                     : e.kind === 'assigned' ? `Agent: ${e.body ?? 'nobody'}` : e.detail?.title ?? EVENT_LABEL[e.kind as EventKind] ?? e.kind}</div>
                   {e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.body}</div>}
+                  {e.detail?.transcript && <div className="n-prewrap">“{e.detail.transcript}”</div>}
+                  {e.tb_id && <TelebroadLine e={e} template={telebroadLink} phone={lead.phone} />}
+                  {e.email && <EmailToggle id={e.id} />}
                 </>,
                 who: e.source === 'inbox' ? 'From the leasing inbox' : e.source === 'telebroad' ? `From Telebroad${e.detail?.agent ? `, ${e.detail.agent}` : ''}`
                   : e.source === 'rm' ? 'From Rent Manager' : e.source === 'sheet' ? 'From the old inquiries sheet' : e.by_name ?? undefined,
@@ -197,5 +202,36 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         </fieldset>
       </Dialog>}
     </Page>
+  );
+}
+
+/** Where a call or text read from Telebroad opens there, from the link on Leasing setup; without one, its id to search by. */
+function TelebroadLine({ e, template, phone }: { e: LeadEvent; template: string | null; phone: string | null }) {
+  const voicemail = e.detail?.status === 'voicemail';
+  if (!template) return <div className="n-sub">Telebroad call {e.tb_id}{voicemail && !e.detail?.transcript ? '; the voicemail is in Telebroad' : ''}</div>;
+  const href = template.replace(/\{id\}/g, encodeURIComponent(e.tb_id!)).replace(/\{phone\}/g, encodeURIComponent(phone ?? ''));
+  return <a className="n-link arrow" href={href} target="_blank" rel="noreferrer">{voicemail ? 'Listen in Telebroad' : 'Open in Telebroad'}</a>;
+}
+
+/** "Show the whole email": read from the leasing inbox when opened, with who sent it and its subject. */
+function EmailToggle({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const [mail, setMail] = useState<WholeEmail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const toggle = async () => {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    if (!mail || mail.ok === false) { setLoading(true); try { setMail(await wholeEmail(id)); } finally { setLoading(false); } }
+  };
+  return (
+    <div className="n-stack">
+      <div><TextButton aria-expanded={open} onClick={toggle}>{open ? 'Hide the whole email' : 'Show the whole email'}</TextButton></div>
+      {open && (loading ? <p className="n-sub">Opening the email…</p>
+        : mail && 'error' in mail ? <Alert tone="warn" title={mail.error} />
+        : mail ? <div className="n-stack">
+          <DL items={[{ label: 'From', value: (mail as any).from }, { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
+          <div className="n-prewrap">{(mail as any).text}</div>
+        </div> : null)}
+    </div>
   );
 }

@@ -12,6 +12,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { readLeasingUnits } from '@/lib/leasing-units';
+import { UNIT_KINDS, type UnitKind } from '@/lib/leasing-units-core';
 
 type Result = { ok: true; message: string } | { ok: false; error: string };
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
@@ -25,7 +26,7 @@ async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string
 }
 
 export type UnitFactsInput = { floor?: number | null; elevator?: boolean | null; step_free?: boolean | null; offer?: boolean; note?: string | null;
-  parking_included?: boolean | null; parking_type?: string | null };
+  parking_included?: boolean | null; parking_type?: string | null; held_reason?: string | null };
 
 /** Floors offered on the unit: a basement, the ground floor and up to the 15th (owner, Dec 7 2026). */
 const FLOOR_MIN = -1, FLOOR_MAX = 15;
@@ -42,10 +43,11 @@ export async function saveUnitFacts(unitId: string, x: UnitFactsInput): Promise<
   const parkingType = String(x.parking_type ?? '').trim().slice(0, 60) || null;
   const note = (x.note ?? '').trim() || null;
   if (note && note.length > 500) return { ok: false, error: 'Keep the note under 500 characters.' };
+  const heldReason = x.offer === false ? String(x.held_reason ?? '').trim().slice(0, 200) || null : null;
   const { data: unit } = await me.sb.from('leasing_units').select('id, name').eq('id', unitId).maybeSingle();
   if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
   const row = { id: unitId, floor, elevator: x.elevator ?? null, step_free: x.step_free ?? null, offer: x.offer !== false, note,
-    parking_included: x.parking_included ?? null, parking_type: x.parking_included === false ? null : parkingType,
+    parking_included: x.parking_included ?? null, parking_type: x.parking_included === false ? null : parkingType, held_reason: heldReason,
     updated_at: new Date().toISOString(), updated_by: me.id };
   const { error } = await me.sb.from('leasing_unit_facts').upsert(row, { onConflict: 'id' });
   if (error) return { ok: false, error: `It couldn’t be saved: ${error.message}` };
@@ -54,7 +56,7 @@ export async function saveUnitFacts(unitId: string, x: UnitFactsInput): Promise<
 }
 
 /** Offer a unit to renters or hold it back, from its row on Units; the other facts stay as they are. */
-export async function setUnitOffer(unitId: string, offer: boolean): Promise<Result> {
+export async function setUnitOffer(unitId: string, offer: boolean, reason?: string | null): Promise<Result> {
   if (!isId(unitId) || typeof offer !== 'boolean') return { ok: false, error: 'That unit wasn’t found.' };
   const me = await who([['leasing.units.units', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -62,7 +64,7 @@ export async function setUnitOffer(unitId: string, offer: boolean): Promise<Resu
   if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
   // Only offer and who changed it: an upsert sets just these columns, so the floor and notes are kept.
   const { error } = await me.sb.from('leasing_unit_facts')
-    .upsert({ id: unitId, offer, updated_at: new Date().toISOString(), updated_by: me.id }, { onConflict: 'id' });
+    .upsert({ id: unitId, offer, held_reason: offer ? null : String(reason ?? '').trim().slice(0, 200) || null, updated_at: new Date().toISOString(), updated_by: me.id }, { onConflict: 'id' });
   if (error) return { ok: false, error: `It couldn’t be changed: ${error.message}` };
   revalidatePath('/leasing/units');
   return { ok: true, message: offer ? `${unit.name} is offered to renters.` : `${unit.name} is held back.` };
@@ -81,4 +83,42 @@ export async function readUnitsNow(): Promise<Result> {
   const bits = [`${c.vacant} vacant`, `${c.notice} on notice`, `${c.reserved} held for an applicant`];
   if (c.gone) bits.push(`${c.gone} no longer in Rent Manager`);
   return { ok: true, message: `Read ${c.units.toLocaleString('en-US')} units: ${bits.join(' · ')}.${c.problems.length ? ` ${c.problems.join(' ')}` : ''}` };
+}
+
+export type UnitTypeInput = { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; unitsOwn: boolean } | null;
+
+/**
+ * Set what a Rent Manager unit type is in the portal (null: back to what the reader makes of it), then
+ * read the units again so every unit of the type shows it at once (owner, Dec 7 2026: "match each type
+ * in Rent Manager to a portal unit type"). One type covers every unit of its kind at its location, so
+ * only a person who sees every property may change it (row level security checks that as well).
+ */
+export async function saveUnitType(typeId: string, x: UnitTypeInput): Promise<Result> {
+  if (!isId(typeId)) return { ok: false, error: 'That unit type wasn’t found.' };
+  const me = await who([['leasing.units.units', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  let row: Record<string, any> = { team_kind: null, team_bedrooms: null, team_bathrooms: null, team_den: null, team_units_own: false };
+  if (x) {
+    if (!UNIT_KINDS.some((k) => k.key === x.kind)) return { ok: false, error: 'Choose what kind of unit it is.' };
+    const n = (v: any) => (v === null || v === undefined || (v as any) === '' ? null : Number(v));
+    const beds = x.kind === 'residential' && !x.unitsOwn ? n(x.bedrooms) : null;
+    const baths = x.unitsOwn ? null : n(x.bathrooms);
+    if (x.kind === 'residential' && !x.unitsOwn && (beds === null || !Number.isInteger(beds) || beds < 0 || beds > 8)) {
+      return { ok: false, error: 'Choose the bedrooms: a studio or 1 to 8.' };
+    }
+    if (baths !== null && (!(baths * 2 === Math.round(baths * 2)) || baths < 0 || baths > 6)) return { ok: false, error: 'Choose the bathrooms from the list.' };
+    row = { team_kind: x.kind, team_bedrooms: beds, team_bathrooms: baths, team_den: x.kind === 'residential' && !x.unitsOwn ? !!x.den : false,
+      team_units_own: x.kind === 'residential' && !!x.unitsOwn };
+  }
+  const { data, error } = await me.sb.from('leasing_unit_types')
+    .update({ ...row, set_by: x ? me.id : null, set_at: x ? new Date().toISOString() : null }).eq('id', typeId).select('name');
+  if (error) return { ok: false, error: `It couldn’t be saved: ${error.message}` };
+  // An update refused by row level security changes nothing and says nothing.
+  if (!data?.length) return { ok: false, error: 'Only someone who sees every property can change a unit type, since it covers every unit of that type.' };
+  const db = supabaseAdmin();
+  const read = db ? await readLeasingUnits(db, { trigger: 'person', by: me.id }) : null;
+  revalidatePath('/leasing/units');
+  const name = data[0].name;
+  if (!read || read.ok === false) return { ok: true, message: `Saved “${name}”. Its units show it after the next read of Rent Manager.` };
+  return { ok: true, message: x ? `Saved “${name}”; its units show it now.` : `“${name}” is back to what Rent Manager’s type says; its units show it now.` };
 }

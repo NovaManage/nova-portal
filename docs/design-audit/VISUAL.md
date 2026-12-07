@@ -535,3 +535,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Adds a Showings card (Book a showing opens a drawer with day, time, length, agent, unit, note and that day's busy times; Move and Cancel it on a booked one) and, once matched, an "In Rent Manager" card with the prospect's stage. Calls read from Telebroad and Rent Manager's stage changes sit in the timeline with where they came from. |
 | Leasing setup `/leasing/setup` | fair (g g g g g g g f) | Adds a Showings card (the leasing calendar's address, defaulting to the inbox, and how long a showing usually takes), "The old inquiries sheet" (paste its link, then a property per tab and Bring in, each tab's result on its line) and a table of the Telebroad and Rent Manager reads. Open, as before: the 66 listings make a long table. |
 
+## Leasing: unit types, the showings calendar and contact details (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (1,444 units in 11 unit types, one set by the team; 1,502 showings). Nothing was saved. Gmail and Telebroad aren't connected on a local server, so "Show the whole email" says the inbox isn't connected, and calls show their Telebroad id because no link is set.
+
+| Page | Score | What changed |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | New. Previous, this and next week; figures (showings, still booked, came, didn't come); "Did they come?" lists past showings still marked booked, each opening its lead; then a day grid of agents by day (Monday to Sunday), each showing its time and renter, linking to the lead, with a badge once marked. On the phone the grid keeps the agent names still and scrolls the days sideways. |
+| Units `/leasing/units` | good (g g g g g g g g) | Adds a "Unit types" card under the list: each Rent Manager type with its note, what the portal reads it as and from what (or "Set by the team"), its units and where; a row opens a drawer to set the kind, bedrooms, bathrooms and den, or "each unit's own", or go back to what the type says. An off-market unit's status line carries the office's comment; a held-back unit shows the team's reason under its switch, and the unit's drawer asks for it when Offer is unticked. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow email on the timeline has "Show the whole email" (from, subject and the whole text, read from the inbox when opened); a call from Telebroad links to it ("Listen in Telebroad" on a voicemail) once the link is set on Setup, else shows its Telebroad id. |
+| Leasing setup `/leasing/setup` | fair (g g g g g g g f) | The Showings card adds "Open a call in Telebroad", the link with {id}. Open, as before: the 66 listings make a long table. |
+
