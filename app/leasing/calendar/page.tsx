@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
-import { loadAgents, loadLeasingSettings, loadShowingsBetween, type Showing } from '@/lib/leasing-data';
+import { loadAgents, loadLeasingSettings, loadShowingsBetween } from '@/lib/leasing-data';
 import { nyToIso } from '@/lib/leasing-sync-core';
 import { calendarEvents, calendarConfigured } from '@/lib/leasing-calendar';
 import { otherEventOf, type OtherEvent } from '@/lib/leasing-calendar-core';
@@ -19,8 +19,9 @@ const isDay = (d?: string) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && !Number.isN
  * The showings calendar: a week of showings by agent and day, or one agent's month (owner, Dec 7 2026:
  * "choose an agent and have a month view calendar for that agent ... And an option to see only available
  * slots"), New York time; the free times are the agent's hours less their showings and the leasing
- * calendar's other events. Below, the showings gone past still marked booked. The calendar's other events
- * (meetings, days off) are read live from Google and shown with their titles (owner, Dec 7 2026).
+ * calendar's other events. The calendar's other events (meetings, days off) are read live from Google and
+ * shown with their titles (owner, Dec 7 2026). The showings gone past still marked booked are flagged on
+ * Leads and Today, not here (owner, Dec 7 2026).
  */
 export default async function LeasingCalendar({ searchParams }: { searchParams: Promise<{ week?: string; month?: string; view?: string; agent?: string; free?: string }> }) {
   const sb = await supabaseServer();
@@ -38,13 +39,8 @@ export default async function LeasingCalendar({ searchParams }: { searchParams: 
   const daysTo = (d: string) => Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${first}T12:00:00Z`)) / 86_400_000);
   const span = view === 'month' ? Math.ceil((daysTo(lastOfMonth) + 1) / 7) * 7 : 7;
   const from = nyToIso(first, '00:00')!, to = nyToIso(addDays(first, span), '00:00')!;
-  const now = new Date().toISOString();
 
-  const [showings, waiting, settings] = await Promise.all([
-    loadShowingsBetween(sb, from, to),
-    loadShowingsBetween(sb, nyToIso(addDays(today, -60), '00:00')!, now).then((s: Showing[]) => s.filter((x) => x.status === 'booked')),
-    loadLeasingSettings(sb),
-  ]);
+  const [showings, settings] = await Promise.all([loadShowingsBetween(sb, from, to), loadLeasingSettings(sb)]);
   // The leasing calendar's other events in the days shown, each for the agents it names (none: everyone).
   let others: OtherEvent[] = [];
   let calendar = false;
@@ -64,7 +60,7 @@ export default async function LeasingCalendar({ searchParams }: { searchParams: 
       nav={view === 'month'
         ? { prev: `month=${prevMonth}`, next: `month=${nextMonth}`, now: month !== today.slice(0, 7) ? '' : null }
         : { prev: `week=${addDays(first, -7)}`, next: `week=${addDays(first, 7)}`, now: first !== monday(today) ? '' : null }}
-      days={Array.from({ length: span }, (_, i) => addDays(first, i))} showings={showings} waiting={waiting}
+      days={Array.from({ length: span }, (_, i) => addDays(first, i))} showings={showings}
       others={others} calendar={calendar} calendarError={calendarError} minutes={settings.showing_minutes}
       agents={agents.map((a) => ({ id: a.id, name: a.name, hours: a.hours }))} />
   );

@@ -9,7 +9,7 @@ import {
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
-import { JOURNEY, emailGist, nextStep, nyDay } from '@/lib/leasing-contacts-core';
+import { JOURNEY, emailGist, formatEmail, nextStep, nyDay } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
@@ -234,7 +234,10 @@ function EmailToggle({ id }: { id: string }) {
         : mail ? <div className="n-stack">
           <DL items={[{ label: 'From', value: (mail as any).from }, ...((mail as any).to ? [{ label: 'To', value: (mail as any).to }] : []),
             { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
-          <div className="n-prewrap">{(mail as any).text}</div>
+          {/* Laid out to read: headings, paragraphs and lists, without the signature or the quoted replies. */}
+          <div className="n-stack">{formatEmail((mail as any).text).map((b, i) => b.kind === 'list'
+            ? <ul key={i} className="n-bullets">{b.items.map((x, j) => <li key={j}>{x}</li>)}</ul>
+            : <p key={i} className={b.kind === 'h' ? 'n-strong' : 'n-prewrap'}>{b.text}</p>)}</div>
         </div> : null)}
     </div>
   );

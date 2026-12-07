@@ -59,10 +59,14 @@ export default function SetupView({ settings, listings, agents, properties, runs
   /** A section's fields are locked unless it is the one being changed: shown as words, not as greyed boxes (owner, Dec 7 2026). */
   const locked = (id: string) => !can.general || edit !== id;
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
-  /** Change, or while changing, Cancel and Save. */
-  const editActions = (id: string) => (!can.general ? null : edit === id
+  /**
+   * The section's button, or while it is open, Cancel and Save. Its word says what it does (owner, Dec 7
+   * 2026: "Edit, Change, or Add based on what make sense for that field"): Add when nothing is set yet,
+   * Change for one setting swapped for another (an address, a target), Edit for a list worked on.
+   */
+  const editActions = (id: string, word: 'Add' | 'Change' | 'Edit') => (!can.general ? null : edit === id
     ? <><Button size="sm" onClick={cancel}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
-    : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>Change</Button>);
+    : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>{word}</Button>);
   const addParking = () => { const r = parking.trim(); if (r && !v.parking_types.includes(r)) set('parking_types', [...v.parking_types, r]); setParking(''); };
   const addReason = () => { const r = reason.trim(); if (r && !v.lost_reasons.includes(r)) set('lost_reasons', [...v.lost_reasons, r]); setReason(''); };
   const propName = new Map(properties.map((p) => [p.id, p.name]));
@@ -88,7 +92,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { key: 'hours', label: 'Hours', noSort: true, render: (a) => (Object.keys(a.hours).length ? hoursSummary(a.hours) : <span className="n-sub">Not set: no free times shown</span>) },
     { key: 'covers', label: 'Covers', sortValue: (a) => a.property_ids.length, render: (a) => (a.property_ids.length
       ? a.property_ids.map((id) => propName.get(id) ?? 'A property').join(', ') : 'No property yet') },
-    { key: 'edit', label: '', noSort: true, render: (a) => (can.agents ? <Button size="sm" variant="ghost" onClick={() => setAgent(a)}>Change</Button> : null) },
+    { key: 'edit', label: '', noSort: true, render: (a) => (can.agents ? <Button size="sm" variant="ghost" onClick={() => setAgent(a)}>Edit</Button> : null) },
   ];
   const runCols: Column<InboxRun>[] = [
     { key: 'started_at', label: 'When', kind: 'date', render: (r) => fmtDateTime(r.started_at) },
@@ -144,7 +148,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
             (GOOGLE_SERVICE_ACCOUNT_JSON), Zillow’s leads don’t arrive here: add them by hand on Leads.
           </Alert>}
           <Card>
-            <CardHead title="The address and its label" level={3} actions={editActions('inbox')} />
+            <CardHead title="The address and its label" level={3} actions={editActions('inbox', initial.mailbox ? 'Change' : 'Add')} />
             <CardBody>
               {locked('inbox') ? <DL items={[
                 { label: 'Inbox address', value: shown(v.mailbox) },
@@ -170,7 +174,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <Card clip>
             <CardHead title="Each listing’s property" level={3}
               actions={!can.listings ? null : edit === 'listings' ? <Button size="sm" variant="primary" onClick={() => setEdit(null)}>Done</Button>
-                : <Button size="sm" disabled={edit !== null} onClick={() => setEdit('listings')}>Change</Button>} />
+                : <Button size="sm" disabled={edit !== null || !listings.length} onClick={() => setEdit('listings')}>{untied ? 'Add properties' : 'Edit'}</Button>} />
             <DataTable columns={listingCols} rows={listings} rowKey={(l) => l.id} defaultSort={{ key: 'last_seen_at', dir: 'desc' }}
               stickyKey="leasing.setup.listings" attention={(l) => !l.property_id} pageSize={10}
               empty="No listing yet. Each Zillow listing appears here with its first inquiry." />
@@ -180,7 +184,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
         <PageSection id="phone" title="Phone, texts and voicemail"
           sub="Calls and texts are read from Telebroad every five minutes, and texts also arrive as they are sent; voicemails come from Telebroad’s emails.">
           <Card>
-            <CardHead title="Telebroad" level={3} actions={editActions('phone')} />
+            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link ? 'Edit' : 'Add')} />
             <CardBody>
               <div className="n-stack loose">
                 <DL items={[
@@ -210,7 +214,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="targets" title="Targets" sub="What Leasing today holds each lead to.">
           <Card>
-            <CardHead title="How fast" level={3} actions={editActions('targets')} />
+            <CardHead title="How fast" level={3} actions={editActions('targets', 'Change')} />
             <CardBody>
               {locked('targets') ? <DL items={[
                 { label: 'Answer a new lead within', value: `${v.first_contact_minutes} minutes` },
@@ -235,7 +239,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           sub="A new Zillow lead goes to the first agent taking leads who covers its property. Their hours are the free showing times on the calendar and when booking."
 >
           <Card clip>
-            <CardHead title="The team" level={3} sub="Change an agent to set their hours and properties, pause them or remove them."
+            <CardHead title="The team" level={3} sub="Edit an agent to set their hours and properties, pause them or remove them."
               actions={can.agents ? <Button size="sm" onClick={() => setAgent({ name: '', email: '', phone: '', active: true, property_ids: [], hours: {} })}>Add an agent</Button> : null} />
             <DataTable columns={agentCols} rows={agents} rowKey={(a) => a.id} stickyKey="leasing.setup.agents"
               empty="No agent yet. Add the leasing agents so leads can be given to them." />
@@ -244,7 +248,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="showings" title="Showings" sub="Booked on the leasing Google Calendar, with the agent invited so it is on their own calendar.">
           <Card>
-            <CardHead title="The calendar and a showing’s length" level={3} actions={editActions('showings')} />
+            <CardHead title="The calendar and a showing’s length" level={3} actions={editActions('showings', 'Change')} />
             <CardBody>
               {locked('showings') ? <DL items={[
                 { label: 'Leasing calendar', value: shown(v.calendar, v.mailbox ? `The inbox’s own calendar (${v.mailbox})` : 'The inbox’s own calendar') },
@@ -265,7 +269,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="lost" title="Why a lead is lost" sub="Chosen from this list when a lead is marked lost, so the reasons can be counted.">
           <Card>
-            <CardHead title="The reasons" level={3} actions={editActions('lost')} />
+            <CardHead title="The reasons" level={3} actions={editActions('lost', 'Edit')} />
             <CardBody>
               <div className="n-stack">
                 <div className="n-chips">
@@ -286,7 +290,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="parking" title="Kinds of parking" sub="Chosen on a unit in Units when parking comes with it, so renters can be told what they get.">
           <Card>
-            <CardHead title="The kinds" level={3} actions={editActions('parking')} />
+            <CardHead title="The kinds" level={3} actions={editActions('parking', initial.parking_types.length ? 'Edit' : 'Add')} />
             <CardBody>
               <div className="n-stack">
                 <div className="n-chips">

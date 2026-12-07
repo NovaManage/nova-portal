@@ -2,42 +2,58 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
-import { loadInboxRuns, loadJobRuns, loadLeasingSettings, loadLeads, loadLineCalls, loadOpenLeads, loadShowingsBetween, loadUnreadable, type LeadRow } from '@/lib/leasing-data';
+import { loadInboxRuns, loadJobRuns, loadLeasingSettings, loadLeads, loadLineCalls, loadBookedShowings, loadOpenLeads, loadShowingsBetween, loadUnreadable } from '@/lib/leasing-data';
 import { nyToIso } from '@/lib/leasing-sync-core';
 import { todayNY } from '@/lib/dates';
-import { ShowingActions, ShowingLine } from '@/components/leasing/Showings';
 import LineCalls from './LineCalls';
-import { fmtPhone, fmtWait, median, minutesBetween, queue, SOURCE_LABEL, STAGE_LABEL } from '@/lib/leasing-core';
+import { fmtWait, median, minutesBetween } from '@/lib/leasing-core';
+import { leadTodo, TODO_KINDS, type TodoKey } from '@/lib/leasing-contacts-core';
 import UnreadableList from './UnreadableList';
 import {
-  Badge, Card, CardBody, CardFoot, CardHead, Empty, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDateTime, plural,
+  Badge, Card, CardHead, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDateTime, fmtTime, plural,
 } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Leasing today: who needs an answer now. New leads not contacted yet (oldest first, late past the
- * answer target in Leasing setup), renters who wrote again in Zillow with no answer yet, and leads
- * contacted with nothing done for a few days. Beside them: how fast leads were answered over the
- * last 30 days, and when the inbox was last read.
+ * Leasing today, all at once (owner, Dec 7 2026: "Make the Today page more simple that everything should be
+ * visible at once, then the user can click to see more details ... When clicking to see more details it
+ * should take the user to that page filtered by those items"). One row per kind of work with how many are
+ * waiting (lib/leasing-contacts-core.ts leadTodo, the same rule the Leads page's To do column uses); each
+ * opens Leads filtered to it, today's showings open the calendar, and the calls and emails no lead owns
+ * open below. Beside it: how fast leads were answered over the last 30 days, and when each read ran.
  */
-export default async function LeasingToday() {
+export default async function LeasingToday({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const sb = await supabaseServer();
   if (await refusal(sb, 'leasing.today', 'view')) notFound();
+  const sp = await searchParams;
   const now = new Date();
   const since = new Date(+now - 30 * 86_400_000).toISOString();
   const day = todayNY(now);
-  const [p, settings, open, recent, runs, unreadable, todays, lineCalls, jobs] = await Promise.all([
+  const dayStart = nyToIso(day, '00:00')!;
+  const [p, settings, open, recent, runs, unreadable, showings, lineCalls, jobs, today] = await Promise.all([
     myPermissions(), loadLeasingSettings(sb), loadOpenLeads(sb), loadLeads(sb, since), loadInboxRuns(sb, 1), loadUnreadable(sb),
-    loadShowingsBetween(sb, nyToIso(day, '00:00')!, new Date(Date.parse(nyToIso(day, '00:00')!) + 86_400_000).toISOString()),
-    loadLineCalls(sb), loadJobRuns(sb, 30),
+    loadBookedShowings(sb), loadLineCalls(sb), loadJobRuns(sb, 30),
+    loadShowingsBetween(sb, dayStart, new Date(Date.parse(dayStart) + 86_400_000).toISOString()),
   ]);
   const lastPhone = jobs.find((j) => j.job === 'phone') ?? null;
   const lastRm = jobs.find((j) => j.job === 'outcomes') ?? null;
-  const showingsToday = todays.filter((s) => s.status !== 'cancelled');
   const canEdit = holds(p, 'leasing.leads.leads', 'edit');
-  const q = queue(open, now, { targetMin: settings.first_contact_minutes, followDays: settings.follow_up_days });
-  const SHOW = 12;
+
+  // What is waiting on each open lead, counted by kind, with how many of them are late.
+  const booked = new Map<string, typeof showings>();
+  for (const s of showings) booked.set(s.lead_id, [...(booked.get(s.lead_id) ?? []), s]);
+  const tally = new Map<TodoKey, { n: number; late: number }>();
+  for (const l of open) {
+    const t = leadTodo(l, booked.get(l.id) ?? [], now, { targetMin: settings.first_contact_minutes, followDays: settings.follow_up_days });
+    if (!t?.due) continue;
+    const c = tally.get(t.key) ?? { n: 0, late: 0 };
+    c.n++; if (t.late) c.late++;
+    tally.set(t.key, c);
+  }
+  const waiting = [...tally.values()].reduce((a, c) => a + c.n, 0);
+  const todays = today.filter((s) => s.status !== 'cancelled');
+  const nextUp = todays.find((s) => Date.parse(s.ends_at) > +now) ?? null;
 
   // The last 30 days: how long the first answer took, and how many met the target.
   const answered = recent.filter((l) => l.first_contact_at && l.source === 'zillow');
@@ -45,72 +61,43 @@ export default async function LeasingToday() {
   const med = median(waits);
   const inTarget = waits.filter((m) => m <= settings.first_contact_minutes).length;
   const zillow = recent.filter((l) => l.source === 'zillow').length;
-  const showings = recent.filter((l) => ['booked', 'showed', 'applied', 'approved', 'moved'].includes(l.stage)).length;
+  const reached = recent.filter((l) => ['booked', 'showed', 'applied', 'approved', 'moved'].includes(l.stage)).length;
   const last = runs[0] ?? null;
-
-  const who = (l: LeadRow) => l.name ?? (l.phone ? fmtPhone(l.phone) : l.email) ?? 'No name given';
-  const where = (l: LeadRow) => [l.property_name ?? l.listing_name ?? 'No property yet', l.agent_name ?? 'No agent', SOURCE_LABEL[l.source]];
+  const kindLine: Partial<Record<TodoKey, string>> = {
+    answer: `Not contacted yet. The target is ${fmtWait(settings.first_contact_minutes)}.`,
+    follow: `Contacted, no showing booked, nothing done for ${plural(settings.follow_up_days, 'day')}.`,
+    apply: `They came to a showing; nothing done for ${plural(settings.follow_up_days, 'day')}. Send the application.`,
+  };
 
   return (
     <Page template="dashboard">
       <PageHead title="Leasing today"
-        lede={`A new lead should hear from us within ${fmtWait(settings.first_contact_minutes)}. Here: who is waiting, oldest first.`}
+        lede={waiting ? `${plural(waiting, 'lead')} waiting on the team. Open a row to see those leads.` : 'Nothing is waiting on the team right now.'}
         actions={canEdit ? <LinkButton href="/leasing/leads?add=1" variant="primary">Add a lead</LinkButton> : null} />
       <div className="n-dash">
         <div>
-          <Card aria-label="New leads">
-            <CardHead title={q.fresh.length ? `${plural(q.fresh.length, 'new lead')} to answer` : 'No new lead is waiting'}
-              sub={q.fresh.length ? `Not contacted yet. ${q.fresh.filter((x) => x.late).length} past the ${fmtWait(settings.first_contact_minutes)} target.` : 'Every lead has been answered.'} />
-            {q.fresh.length === 0
-              ? <Empty ok title="Nobody is waiting for a first answer">New Zillow inquiries show here as they arrive, and leads added by hand that weren’t spoken to yet.</Empty>
-              : q.fresh.slice(0, SHOW).map(({ lead: l, minutes, late }) => (
-                <QueueRow key={l.id} state={late ? 'blocked' : 'attention'} title={who(l)}
-                  line={l.message ? l.message.slice(0, 140) + (l.message.length > 140 ? '…' : '') : 'Call, text or answer in Zillow, then log it.'}
-                  where={where(l)}
-                  badge={<Badge tone={late ? 'stop' : 'warn'}>Waiting {fmtWait(minutes)}</Badge>}
-                  href={`/leasing/leads/${l.id}`} go="Open" />
-              ))}
-            {q.fresh.length > SHOW && <CardFoot><span className="n-sub">{q.fresh.length - SHOW} more not shown here.</span>
-              <Link href="/leasing/leads?stage=new" className="n-link arrow">See every new lead</Link></CardFoot>}
+          <Card aria-label="What is waiting">
+            <CardHead title="What is waiting" sub="Each row opens the leads it counts, on the Leads page." />
+            {TODO_KINDS.map((k) => {
+              const c = tally.get(k.key) ?? { n: 0, late: 0 };
+              return (
+                <QueueRow key={k.key} state={!c.n ? 'done' : c.late ? 'blocked' : 'attention'} count={c.n || undefined} title={k.title}
+                  line={c.n ? kindLine[k.key] ?? k.line : 'Nothing waiting.'}
+                  badge={c.late ? <Badge tone="stop">{k.key === 'result' ? `${c.late} overdue` : `${c.late} late`}</Badge> : null}
+                  href={c.n ? `/leasing/leads?todo=${k.key}` : undefined} go="See them" />
+              );
+            })}
+            <QueueRow state={todays.length ? 'today' : 'done'} count={todays.length || undefined} title={todays.length ? `${plural(todays.length, 'showing')} today` : 'No showing today'}
+              line={nextUp ? `Next: ${fmtTime(nextUp.starts_at)}, ${nextUp.lead_name ?? 'a renter'}${nextUp.agent_name ? ` with ${nextUp.agent_name}` : ''}.` : todays.length ? 'All of today’s are over.' : 'Book one from a lead’s page.'}
+              href={todays.length ? '/leasing/calendar' : undefined} go="Open the calendar" />
+            <QueueRow state={lineCalls.length ? 'attention' : 'done'} count={lineCalls.length || undefined} title="Calls from numbers that aren’t leads"
+              line={lineCalls.length ? 'Called the leasing line. Make each a lead, or set it aside.' : 'Nothing waiting.'}
+              href={lineCalls.length ? '/leasing?show=calls#calls' : undefined} go="See them" />
+            {unreadable.length > 0 && <QueueRow state="attention" count={unreadable.length} title="Zillow emails that couldn’t be read"
+              line="Add each as a lead by hand, or set it aside." href="/leasing?show=emails#emails" go="See them" />}
           </Card>
-
-          <Card aria-label="Showings today">
-            <CardHead title={showingsToday.length ? `${plural(showingsToday.length, 'showing')} today` : 'No showing today'}
-              sub={showingsToday.length ? 'On the leasing calendar, each agent invited. Say how each went once it is over.' : 'Book one from a lead’s page.'} />
-            {showingsToday.length > 0 && <CardBody><ul className="n-list">{showingsToday.map((s) => (
-              <li key={s.id}>
-                <div><ShowingLine s={s} withLead /><Link className="n-link arrow" href={`/leasing/leads/${s.lead_id}`}>Open the lead</Link></div>
-                <ShowingActions s={s} canEdit={canEdit} />
-              </li>))}
-            </ul></CardBody>}
-          </Card>
-
-          {lineCalls.length > 0 && <LineCalls rows={lineCalls} canEdit={canEdit} />}
-
-          {q.waiting.length > 0 && <Card aria-label="Wrote again">
-            <CardHead title={`${plural(q.waiting.length, 'renter')} wrote or called again`} sub="A new Zillow message, or a missed call, on a lead already being worked. Answer it; a call back or “Mark answered” clears it." />
-            {q.waiting.slice(0, SHOW).map((l) => (
-              <QueueRow key={l.id} state="attention" title={who(l)} line={`${STAGE_LABEL[l.stage]}. Waiting since ${fmtDateTime(l.waiting_since)}.`}
-                where={where(l)} badge={<Badge tone="warn">Waiting {fmtWait(minutesBetween(l.waiting_since!, now))}</Badge>}
-                href={`/leasing/leads/${l.id}`} go="Open" />
-            ))}
-          </Card>}
-
-          <Card aria-label="Follow up">
-            <CardHead title={q.follow.length ? `${plural(q.follow.length, 'lead')} to follow up` : 'No lead needs a follow-up'}
-              sub={`Contacted, no showing booked, and nothing done for ${plural(settings.follow_up_days, 'day')}.`} />
-            {q.follow.length === 0
-              ? <Empty ok title="Every contacted lead is moving">Nobody has gone quiet without a showing.</Empty>
-              : q.follow.slice(0, SHOW).map((l) => (
-                <QueueRow key={l.id} state="todo" title={who(l)} line="Try again, book a showing, or mark it lost with the reason."
-                  where={where(l)} badge={<Badge>Last touched {fmtWait(minutesBetween(l.last_activity_at, now))} ago</Badge>}
-                  href={`/leasing/leads/${l.id}`} go="Open" />
-              ))}
-            {q.follow.length > SHOW && <CardFoot><span className="n-sub">{q.follow.length - SHOW} more not shown here.</span>
-              <Link href="/leasing/leads?stage=contacted" className="n-link arrow">See contacted leads</Link></CardFoot>}
-          </Card>
-
-          {unreadable.length > 0 && <UnreadableList rows={unreadable} canEdit={canEdit} />}
+          {sp.show === 'calls' && lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} /></div>}
+          {sp.show === 'emails' && unreadable.length > 0 && <div id="emails"><UnreadableList rows={unreadable} canEdit={canEdit} /></div>}
         </div>
 
         <div className="n-stack">
@@ -119,19 +106,15 @@ export default async function LeasingToday() {
           <Kpi label={`Answered within ${fmtWait(settings.first_contact_minutes)}`}
             value={`${answered.length ? Math.round((inTarget / answered.length) * 100) : 0}%`}
             meter={answered.length ? (inTarget / answered.length) * 100 : 0} sub={`${inTarget} of ${answered.length}`} />
-          <Kpi label="Leads, last 30 days" value={String(recent.length)} sub={`${zillow} from Zillow · ${recent.length - zillow} added by hand`} />
-          <Kpi label="Reached a showing or further" value={String(showings)}
-            sub={`${recent.length ? Math.round((showings / recent.length) * 100) : 0}% of the last 30 days’ leads`} />
-          <Card aria-label="The leasing inbox">
-            <CardHead title="The leasing inbox" level={3}
-              sub={!settings.mailbox ? 'Not set up: add the inbox in Leasing setup.'
-                : last ? <>Last read {fmtDateTime(last.started_at)}{last.status === 'failed' ? ' · it failed' : ''}</> : 'Not read yet.'}
+          <Kpi label="Leads, last 30 days" value={String(recent.length)} sub={`${zillow} from Zillow · ${recent.length - zillow} from elsewhere`} />
+          <Kpi label="Reached a showing or further" value={String(reached)}
+            sub={`${recent.length ? Math.round((reached / recent.length) * 100) : 0}% of the last 30 days’ leads`} />
+          <Card aria-label="The reads">
+            <CardHead title="The reads" level={3}
+              sub={<>{!settings.mailbox ? 'The inbox isn’t set up yet.' : last ? `Inbox read ${fmtDateTime(last.started_at)}${last.status === 'failed' ? ' (it failed)' : ''}.` : 'Inbox not read yet.'}{' '}
+                {lastPhone ? `Calls read ${fmtDateTime(lastPhone.started_at)}${lastPhone.status === 'failed' ? ' (it failed)' : ''}.` : 'Calls not read yet.'}{' '}
+                {lastRm ? `Rent Manager read ${fmtDateTime(lastRm.started_at)}${lastRm.status === 'failed' ? ' (it failed)' : ''}.` : 'Rent Manager not read yet.'}</>}
               actions={<LinkButton href="/leasing/setup" size="sm">Setup</LinkButton>} />
-          </Card>
-          <Card aria-label="Calls and Rent Manager">
-            <CardHead title="Calls and Rent Manager" level={3}
-              sub={<>{lastPhone ? `Telebroad’s calls read ${fmtDateTime(lastPhone.started_at)}${lastPhone.status === 'failed' ? ' (it failed)' : ''}` : 'Telebroad’s calls not read yet'}.{' '}
-                {lastRm ? `Rent Manager’s prospects read ${fmtDateTime(lastRm.started_at)}${lastRm.status === 'failed' ? ' (it failed)' : ''}.` : 'Rent Manager’s prospects not read yet.'}</>} />
           </Card>
           <Footnote>The first answer counts from the Zillow email’s arrival to the first call, text, email, visit or Zillow answer logged.</Footnote>
         </div>

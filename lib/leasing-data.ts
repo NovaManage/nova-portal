@@ -271,6 +271,13 @@ export async function loadShowingsBetween(sb: SupabaseClient, from: string, to: 
   return (data ?? []).map(showingOf);
 }
 
+/** Every showing still marked booked, past and to come: what the leads' to-dos read (only a few hundred, unlike all showings). */
+export async function loadBookedShowings(sb: SupabaseClient): Promise<Showing[]> {
+  const { data, error } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('status', 'booked').order('starts_at').limit(5000);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map(showingOf);
+}
+
 export type LeadRm = { rm_location_id: number; rm_prospect_id: number; matched_by: string; rm_stage: string | null; rm_status: string | null;
   applied_on: string | null; seen_at: string };
 export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<LeadRm | null> {

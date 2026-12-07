@@ -21,10 +21,13 @@ export async function GET(req: NextRequest) {
   }
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
-  const phone = await readCalls(db, { trigger: 'schedule' });
-  const email = await readEmails(db, { trigger: 'schedule' });
+  /* Each read stops its slow part (summaries, earlier texts) at its own time, so every read gets its turn
+     within the 280 seconds the server allows: a run cut off there never records that it stopped. */
+  const t0 = Date.now();
+  const phone = await readCalls(db, { trigger: 'schedule', until: t0 + 70_000 });
+  const email = await readEmails(db, { trigger: 'schedule', until: t0 + 130_000 });
   const calendar = await readCalendar(db, { trigger: 'schedule' });
-  const texts = (await textsDue(db)) ? await readTextHistory(db, { trigger: 'schedule' }) : null;
+  const texts = (await textsDue(db)) ? await readTextHistory(db, { trigger: 'schedule', until: t0 + 235_000 }) : null;
   const outcomes = (await outcomesDue(db)) ? await readOutcomes(db, { trigger: 'schedule' }) : null;
   const bad = (r: any) => r && r.ok === false && !r.setup;
   // A refused texts read is shown on Leasing setup; it doesn't fail the run the calls and emails made.

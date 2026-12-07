@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanEmail, cleanHours, emailGist, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 
 let failures = 0;
@@ -158,6 +158,54 @@ check('showed: the application; applied: Rent Manager; moved and lost: nothing',
   assert.equal(nextStep(L({ stage: 'moved' }), [], now).key, 'done');
   assert.equal(nextStep(L({ stage: 'lost' }), [], now).key, 'lost');
 });
+
+/* an email laid out to read */
+check('an HTML email as text: stars become a heading, split points a list, wrapped lines one paragraph', () => {
+  const mail = 'Hello Pat,\n*Apartment Availability List for 1 bedroom *\n\n*Elm Court*\n\n   -\n\n   554-A2 — $1,150\n   -\n\n   554-A5 — Price not listed\n\nThank you for your inquiry regarding our available apartments. We\nappreciate your interest and are happy to help.\n\n--\n[image: photo]\n*An Agent*\n*Leasing Coordinator*';
+  assert.deepEqual(formatEmail(mail), [
+    { kind: 'p', text: 'Hello Pat,' },
+    { kind: 'h', text: 'Apartment Availability List for 1 bedroom' },
+    { kind: 'h', text: 'Elm Court' },
+    { kind: 'list', items: ['554-A2 — $1,150', '554-A5 — Price not listed'] },
+    { kind: 'p', text: 'Thank you for your inquiry regarding our available apartments. We appreciate your interest and are happy to help.' },
+  ]);
+});
+check('short lines stay one to a line; "- " points are a list; bold inside a sentence loses its stars', () => {
+  assert.deepEqual(formatEmail('11 Elm St — C9 — $1,150\n99 Oak St — 204 — $1,150\n\n- Bring ID\n- Bring a pay stub\n\nThe *deposit* is due Friday.'), [
+    { kind: 'p', text: '11 Elm St — C9 — $1,150\n99 Oak St — 204 — $1,150' },
+    { kind: 'list', items: ['Bring ID', 'Bring a pay stub'] },
+    { kind: 'p', text: 'The deposit is due Friday.' },
+  ]);
+});
+
+/* what is outstanding on a lead */
+{
+  const T = { targetMin: 15, followDays: 3 };
+  const at = new Date('2026-12-07T17:00:00Z');
+  const lead = (x: any) => ({ stage: 'contacted', received_at: '2026-12-01T15:00:00Z', waiting_since: null, last_activity_at: '2026-12-06T15:00:00Z', ...x });
+  check('a booked showing gone past is overdue before anything else', () => {
+    const t = leadTodo(lead({ stage: 'new' }), [{ status: 'booked', starts_at: '2026-12-05T15:00:00Z', ends_at: '2026-12-05T15:30:00Z' }], at, T)!;
+    assert.deepEqual([t.key, t.due, t.late], ['result', true, true]);
+    assert.match(t.label, /Sat, Dec 5/);
+  });
+  check('new: answer them, late past the target; wrote again: answer that', () => {
+    assert.deepEqual(leadTodo(lead({ stage: 'new', received_at: '2026-12-07T16:50:00Z' }), [], at, T), { key: 'answer', label: 'Answer them\u00a0· waiting 10 min', due: true, late: false });
+    assert.equal(leadTodo(lead({ stage: 'new', received_at: '2026-12-07T14:00:00Z' }), [], at, T)!.late, true);
+    assert.equal(leadTodo(lead({ waiting_since: '2026-12-07T16:00:00Z' }), [], at, T)!.key, 'reply');
+  });
+  check('a showing to come: not due, says when; booked with none on the calendar: book it', () => {
+    const t = leadTodo(lead({ stage: 'booked' }), [{ status: 'booked', starts_at: '2026-12-08T20:00:00Z' }], at, T)!;
+    assert.deepEqual([t.key, t.due, t.label], ['upcoming', false, 'Showing Tue, Dec 8, 3:00 PM']);
+    assert.deepEqual([leadTodo(lead({ stage: 'booked' }), [], at, T)!.key, leadTodo(lead({ stage: 'booked' }), [], at, T)!.due], ['book', true]);
+  });
+  check('contacted or showed: due only once quiet for the follow-up days', () => {
+    assert.equal(leadTodo(lead({}), [], at, T)!.due, false);
+    assert.deepEqual([leadTodo(lead({ last_activity_at: '2026-12-02T15:00:00Z' }), [], at, T)!.key, leadTodo(lead({ last_activity_at: '2026-12-02T15:00:00Z' }), [], at, T)!.due], ['follow', true]);
+    assert.equal(leadTodo(lead({ stage: 'showed', last_activity_at: '2026-12-02T15:00:00Z' }), [], at, T)!.key, 'apply');
+    assert.equal(leadTodo(lead({ stage: 'applied' }), [], at, T)!.due, false);
+    assert.equal(leadTodo(lead({ stage: 'lost' }), [], at, T), null);
+  });
+}
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nAll leasing contact checks passed.');
