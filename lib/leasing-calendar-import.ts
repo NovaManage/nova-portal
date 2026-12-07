@@ -74,8 +74,9 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
 
     const { data: had } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id').in('google_event_id', list.map((e) => e.id));
     const byEvent = new Map((had ?? []).map((x: any) => [x.google_event_id as string, x]));
-    const { data: agentRows } = await db.from('leasing_agents').select('id, email');
-    const agents = new Map((agentRows ?? []).filter((a: any) => a.email).map((a: any) => [String(a.email).toLowerCase(), a.id as string]));
+    // Removed agents are known too, so they aren't added again; their showings come in with no agent.
+    const { data: agentRows } = await db.from('leasing_agents').select('id, email, removed_at');
+    const agents = new Map((agentRows ?? []).filter((a: any) => a.email).map((a: any) => [String(a.email).toLowerCase(), a.removed_at ? '' : a.id as string]));
     const units: UnitPick[] = [];
     for (let from = 0; ; from += 1000) {
       const { data } = await db.from('leasing_units').select('id, name, property_id, status').is('gone_at', null).range(from, from + 999);
@@ -112,8 +113,9 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       let agentId: string | null = null;
       const a = agentOf(ev, calendar);
       if (a) {
-        agentId = agents.get(a.email) ?? null;
-        if (!agentId) {
+        const known = agents.get(a.email);
+        agentId = known || null;
+        if (known === undefined) {
           const { data: made } = await db.from('leasing_agents').insert({ name: agentName(a), email: a.email, active: true }).select('id').single();
           if (made) { agentId = made.id; agents.set(a.email, made.id); counts.agents++; }
         }

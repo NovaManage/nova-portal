@@ -19,6 +19,7 @@
  * Nothing here writes to Gmail or Telebroad.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { summarizeEmails } from '@/lib/leasing-summaries';
 import { gmailContent, gmailGet, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { htmlToLines } from '@/lib/leasing-zillow';
 import { smsConversation, smsConversations, telebroadConfigured } from '@/lib/telebroad';
@@ -158,7 +159,7 @@ async function saveFound(db: SupabaseClient, mb: { mailbox: string; leasing: str
  */
 async function mailboxesOf(db: SupabaseClient, leasing: string): Promise<string[]> {
   const domain = leasing.split('@')[1]?.toLowerCase();
-  const { data } = await db.from('leasing_agents').select('email, active');
+  const { data } = await db.from('leasing_agents').select('email, active').is('removed_at', null);
   const agents = (data ?? []).filter((a: any) => a.active && a.email && String(a.email).toLowerCase().endsWith(`@${domain}`)).map((a: any) => String(a.email).toLowerCase().trim());
   return [...new Set([leasing.toLowerCase(), ...agents])];
 }
@@ -217,8 +218,11 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
       await db.from('leasing_leads').update({ history_emails_at: now.toISOString() }).eq('id', d.id);
       counts.history.leads++;
     }
-    const note = refused.length ? `Not read: ${refused.join('; ')}` : null;
-    await finish('done', counts, note);
+    // Claude's one-sentence summaries of the emails kept (lib/leasing-summaries.ts).
+    const sum = await summarizeEmails(db, { until: o.history?.until });
+    (counts as any).summaries = sum.done;
+    const notes = [refused.length ? `Not read: ${refused.join('; ')}` : null, sum.error ?? null].filter(Boolean);
+    await finish('done', counts, notes.length ? notes.join(' ') : null);
     return { ok: true, counts };
   } catch (e: any) {
     const msg = e instanceof GoogleError ? e.message : `The email read stopped: ${String(e?.message ?? e).slice(0, 300)}`;
@@ -311,6 +315,7 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
   const since = lastRun?.[0] ? Date.parse(lastRun[0].started_at) - OVERLAP_MS : 0;
   const finish = await running(db, 'texts', o.trigger);
   const counts = { conversations: 0, leads: 0, texts: 0 };
+  let shape: Record<string, unknown> | null = null;
   try {
     const leads = (await allLeads(db)).filter((l) => l.phone);
     const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).not('phone', 'is', null).limit(2000);
@@ -325,18 +330,29 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
       const wanted = fresh.has(other) || (last != null ? last >= since : open.has(other));
       if (!wanted) continue;
       counts.conversations++;
-      for (const m of await smsConversation(line, other)) {
+      const msgs = await smsConversation(line, other);
+      let kept = 0;
+      for (const m of msgs) {
         // A conversation's message may leave out the numbers it is between: they are the conversation's.
-        const incoming = /^(in|received)/i.test(String(m?.direction ?? m?.dir));
-        const sms = smsOf({ fromNumber: incoming ? other : line, toNumber: incoming ? line : other, ...m });
-        if (sms && (await saveText(db, sms, { history: Date.parse(sms.at) < +now - 86_400_000, leads })) === 'text') counts.texts++;
+        const sms = smsOf(m, { line, other });
+        if (!sms) continue;
+        kept++;
+        if ((await saveText(db, sms, { history: Date.parse(sms.at) < +now - 86_400_000, leads })) === 'text') counts.texts++;
+      }
+      /* What Telebroad's answer looked like, by its field names only (never what was written), when its
+         messages weren't understood: so a change in its shape shows on Setup and can be fixed. */
+      if (!shape && (!msgs.length || kept < msgs.length)) {
+        shape = { conversation: Object.keys(conv ?? {}).slice(0, 25), answer: (msgs as any).keys ?? null, messages: msgs.length, understood: kept,
+          message: msgs[0] && typeof msgs[0] === 'object' ? Object.keys(msgs[0]).slice(0, 30) : null,
+          direction: msgs[0] ? String(msgs[0].direction ?? msgs[0].dir ?? msgs[0].type ?? '').slice(0, 20) : null };
       }
     }
     if (due?.length) {
       await db.from('leasing_leads').update({ history_texts_at: now.toISOString() }).in('id', due.map((d: any) => d.id));
       counts.leads = due.length;
     }
-    await finish('done', counts, null);
+    if (shape) (counts as any).shape = shape;
+    await finish('done', counts, shape && !counts.texts && counts.conversations ? 'Telebroad’s conversations were found but their texts weren’t understood; their fields are kept with this read.' : null);
     return { ok: true, counts };
   } catch (e: any) {
     const msg = String(e?.message ?? e).slice(0, 400);

@@ -39,6 +39,47 @@ export function ownWords(text: string | null | undefined, max = 4000): string {
   return (words || String(text ?? '').trim()).slice(0, max);
 }
 
+/*
+ * An email as the lead page shows it (owner, Dec 7 2026: "emails to be a summary only and the full email
+ * only by clicking ... and even then don't show email signatures and other noise"): the writer's own
+ * words (ownWords: no quoted replies), less the signature, the "Sent from my phone" line, legal notices,
+ * links standing alone, image placeholders and tracking footers.
+ */
+const SIGN_OFF = /^\s*(thanks|thank you|thanks again|many thanks|thx|best|best regards|kind regards|warm regards|regards|sincerely|cheers|respectfully|all the best|take care|talk soon|warmly|have a (great|good|nice) (day|one|weekend))[\s,.!]*$/i;
+const SENT_FROM = /^\s*(sent from my|sent from (yahoo|outlook|mail for)|get outlook for|sent via|sent with)\b/i;
+const NOTICE = /^\s*(confidentiality notice|this (e-?mail|message|communication)( and any attachments)? (is|are|may|contains?)|disclaimer:|privileged and confidential|if you (have )?received this (e-?mail|message) in error|please consider the environment|to unsubscribe|unsubscribe|you are receiving this|you received this (email|message) because|view (this email )?in (your )?browser|manage (your )?(email )?preferences)/i;
+const JUNK_LINE = /^\s*(\[(image|cid|logo)[^\]]*\]|<?https?:\/\/\S+>?|www\.\S+|\[https?:\/\/[^\]]*\])\s*$/i;
+
+export function cleanEmail(text: string | null | undefined, max = 20000): string {
+  const lines = ownWords(text, 60000).split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    // A signature delimiter, a mobile footer or a legal notice: everything after is noise.
+    if (/^\s*(--|__+|—)\s*$/.test(l) || SENT_FROM.test(l) || NOTICE.test(l)) break;
+    // A sign-off near the end ("Thanks,", "Best regards") ends the email: what follows is the signature.
+    if (SIGN_OFF.test(l) && lines.slice(i + 1).filter((x) => x.trim()).length <= 8) break;
+    if (JUNK_LINE.test(l)) continue;
+    out.push(l.replace(/<https?:\/\/[^>]+>/g, '').replace(/\[cid:[^\]]*\]/gi, '').trimEnd());
+  }
+  const t = out.join('\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return (t || ownWords(text, max)).slice(0, max);
+}
+
+/**
+ * A one-line gist of an email when no AI summary is kept yet: its first sentences, after a greeting
+ * ("Hi Sam,"), to about 160 characters.
+ */
+export function emailGist(text: string | null | undefined, max = 160): string {
+  const t = cleanEmail(text).split('\n').map((l) => l.trim()).filter(Boolean)
+    .filter((l, i) => !(i === 0 && /^(hi|hello|hey|dear|good (morning|afternoon|evening))\b[^.!?]{0,40}[,!:]?$/i.test(l)))
+    .join(' ').replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
+  return end > max * 0.5 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, '')}…`;
+}
+
 export type EmailLead = { id: string; email: string | null; received_at: string };
 /**
  * The lead an email is with: the other side's address (the sender of one that came in; a recipient of
@@ -105,21 +146,33 @@ export type Sms = { id: string; at: string; direction: 'incoming' | 'outgoing'; 
  * portal keeps it, or null when it isn't one. Telebroad's names vary between its APIs, so each field is
  * looked for under the names it has used: direction received/sent/in/out, startTime/time/date.
  */
-export function smsOf(x: any): Sms | null {
+export function smsOf(x: any, ctx: { line?: string | null; other?: string | null } = {}): Sms | null {
   if (!x || typeof x !== 'object') return null;
-  const id = x.id ?? x.messageId ?? x.msgid ?? x.sms_id;
-  const d = String(x.direction ?? x.dir ?? '').toLowerCase();
-  const direction = /^(received|in|incoming|inbound)$/.test(d) ? 'incoming' : /^(sent|out|outgoing|outbound)$/.test(d) ? 'outgoing' : null;
-  if (id === undefined || id === null || !direction) return null;
-  const from = normPhone(x.fromNumber ?? x.from ?? x.sender), to = normPhone(x.toNumber ?? x.to ?? x.receiver);
-  const outside = direction === 'incoming' ? from : to;
+  const pick = (...k: string[]) => k.map((n) => x[n]).find((v) => v !== undefined && v !== null && v !== '');
+  const from = normPhone(pick('fromNumber', 'from', 'sender', 'from_number', 'src', 'source')),
+    to = normPhone(pick('toNumber', 'to', 'receiver', 'to_number', 'dst', 'destination'));
+  const d = String(pick('direction', 'dir', 'type', 'msgType') ?? '').toLowerCase();
+  // The direction as Telebroad words it; failing that, which side the conversation's own line is on.
+  let direction: Sms['direction'] | null = /^(received|in|incoming|inbound|i|mo)$/.test(d) ? 'incoming' : /^(sent|out|outgoing|outbound|o|mt)$/.test(d) ? 'outgoing' : null;
+  if (!direction && ctx.line && (from === ctx.line || to === ctx.other)) direction = 'outgoing';
+  else if (!direction && ctx.line && (to === ctx.line || from === ctx.other)) direction = 'incoming';
+  if (!direction) return null;
+  const outside = (direction === 'incoming' ? from : to) ?? ctx.other ?? null;
   if (!outside) return null;
-  const raw = x.startTime ?? x.time ?? x.date ?? x.timestamp ?? x.created;
+  const raw = pick('startTime', 'time', 'date', 'timestamp', 'created', 'createdAt', 'created_at', 'sentAt', 'sent_at', 'dateTime', 'datetime', 'msgTime');
   const at = typeof raw === 'number' || /^\d{9,13}$/.test(String(raw ?? '')) ? new Date(Number(raw) * (Number(raw) < 1e12 ? 1000 : 1)) : new Date(String(raw ?? ''));
   if (Number.isNaN(+at)) return null;
+  const text = String(pick('message', 'msgdata', 'text', 'body', 'msg', 'content', 'messageText', 'sms') ?? '').slice(0, 4000);
   const media = Array.isArray(x.media) ? x.media.length : x.media ? 1 : 0;
-  return { id: String(id), at: at.toISOString(), direction, outside, line: direction === 'incoming' ? to : from,
-    text: String(x.message ?? x.msgdata ?? x.text ?? x.body ?? '').slice(0, 4000), media };
+  // Telebroad's id for the text, else one made from what it is, so a text read twice is kept once.
+  const own = pick('id', 'messageId', 'msgid', 'sms_id', 'message_id', 'msg_id', 'idx', 'uuid', 'sid');
+  let id = own != null ? String(own) : null;
+  if (!id) {
+    let h = 0;
+    for (const c of `${direction}|${outside}|${at.toISOString()}|${text}`) h = (Math.imul(31, h) + c.charCodeAt(0)) | 0;
+    id = `h${(h >>> 0).toString(36)}${+at}`;
+  }
+  return { id, at: at.toISOString(), direction, outside, line: (direction === 'incoming' ? to : from) ?? ctx.line ?? null, text, media };
 }
 
 /* ------------------------------------------------------------------ working hours and free times */

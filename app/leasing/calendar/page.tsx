@@ -3,7 +3,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import { loadAgents, loadLeasingSettings, loadShowingsBetween, type Showing } from '@/lib/leasing-data';
 import { nyToIso } from '@/lib/leasing-sync-core';
-import { busyTimes, calendarConfigured } from '@/lib/leasing-calendar';
+import { calendarEvents, calendarConfigured } from '@/lib/leasing-calendar';
+import { otherEventOf, type OtherEvent } from '@/lib/leasing-calendar-core';
 import { todayNY } from '@/lib/dates';
 import CalendarView from './CalendarView';
 
@@ -18,7 +19,8 @@ const isDay = (d?: string) => /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') && !Number.isN
  * The showings calendar: a week of showings by agent and day, or one agent's month (owner, Dec 7 2026:
  * "choose an agent and have a month view calendar for that agent ... And an option to see only available
  * slots"), New York time; the free times are the agent's hours less their showings and the leasing
- * calendar's busy times. Below, the showings gone past still marked booked.
+ * calendar's other events. Below, the showings gone past still marked booked. The calendar's other events
+ * (meetings, days off) are read live from Google and shown with their titles (owner, Dec 7 2026).
  */
 export default async function LeasingCalendar({ searchParams }: { searchParams: Promise<{ week?: string; month?: string; view?: string; agent?: string; free?: string }> }) {
   const sb = await supabaseServer();
@@ -43,12 +45,18 @@ export default async function LeasingCalendar({ searchParams }: { searchParams: 
     loadShowingsBetween(sb, nyToIso(addDays(today, -60), '00:00')!, now).then((s: Showing[]) => s.filter((x) => x.status === 'booked')),
     loadLeasingSettings(sb),
   ]);
-  // The leasing calendar's busy times (only times, never what), for the days still to come.
-  let busy: { start: string; end: string }[] = [];
+  // The leasing calendar's other events in the days shown, each for the agents it names (none: everyone).
+  let others: OtherEvent[] = [];
   let calendar = false;
-  const cal = settings.calendar ?? settings.mailbox;
-  if (cal && calendarConfigured() && to > now) {
-    try { busy = await busyTimes(cal, from > now ? from : now, to); calendar = true; } catch { /* shown without them */ }
+  let calendarError: string | null = null;
+  const cal = (settings.calendar ?? settings.mailbox ?? '').toLowerCase();
+  if (cal && calendarConfigured()) {
+    try {
+      const known = new Set(showings.map((s) => s.google_event_id).filter(Boolean) as string[]);
+      const team = agents.map((a) => ({ id: a.id, name: a.name, email: a.email }));
+      others = (await calendarEvents(cal, from, to)).map((e) => otherEventOf(e, cal, team, known)).filter((e): e is OtherEvent => !!e);
+      calendar = true;
+    } catch (e: any) { calendarError = String(e?.message ?? e).slice(0, 300); }
   }
   const prevMonth = addDays(`${month}-01`, -1).slice(0, 7), nextMonth = addDays(`${month}-28`, 7).slice(0, 7);
   return (
@@ -57,7 +65,7 @@ export default async function LeasingCalendar({ searchParams }: { searchParams: 
         ? { prev: `month=${prevMonth}`, next: `month=${nextMonth}`, now: month !== today.slice(0, 7) ? '' : null }
         : { prev: `week=${addDays(first, -7)}`, next: `week=${addDays(first, 7)}`, now: first !== monday(today) ? '' : null }}
       days={Array.from({ length: span }, (_, i) => addDays(first, i))} showings={showings} waiting={waiting}
-      busy={busy} calendar={calendar} minutes={settings.showing_minutes}
+      others={others} calendar={calendar} calendarError={calendarError} minutes={settings.showing_minutes}
       agents={agents.map((a) => ({ id: a.id, name: a.name, hours: a.hours }))} />
   );
 }

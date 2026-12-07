@@ -572,3 +572,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Every section with fields is read-only until its Change; then Cancel and Save, one section at a time (the save bar is gone). Zillow listings show the property as text (Not tied yet as a badge) until Change, then the selects, and Done. "Read everything now" replaces "Read the inbox now". The reads table adds the calendar's. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The Stage card is gone: the stage moves by itself (contacts, showings, Rent Manager); Mark lost and, on a lost lead, Bring it back sit on What's next. An email from an agent's mailbox says whose. |
 | Units `/leasing/units` | good (g g g g g g g g) | Offered only by default; "Offered or not" shows every unit. |
+
+## Leasing: summaries on the timeline, the calendar's other events, agents paused or removed (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (now with Telebroad AI summaries on most calls someone spoke on, one-sentence summaries on most emails, a paused agent and one taken off the team). Nothing was saved. The calendar's other events come live from Google, which the test project has no access to: the page was looked at without them, and with them on the live preview.
+
+| Page | Score | What changed |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call shows Telebroad's AI summary under a badge, with its key points, above the link that opens it in Telebroad. An email shows a one-line summary only; "Show the whole email" opens it without quoted replies, the signature, the phone footer or legal notices. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Each section's Change sits in its card's own header, next to what it changes (on a phone it had fallen under the section's text, away from the card). Settings read as plain values until Change, no greyed boxes. Agents show Taking leads or Paused; an agent's drawer pauses them, has them take leads again, or removes them (asked first). |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | The leasing calendar's other events (meetings, days off) show as grey lines under each agent's showings, and events for nobody in particular in a row of their own; an agent's free times leave out their events. A calendar Google refuses shows why above the grid. |
+| Showings calendar, month `/leasing/calendar?view=month` | good (g g g g g g g g) | The month lists the calendar's other events in each day, with the agents they are for. |

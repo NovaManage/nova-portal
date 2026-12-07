@@ -158,6 +158,10 @@ export async function smsConversations(): Promise<any[]> {
 }
 export async function smsConversation(line: string, number: string): Promise<any[]> {
   const r = await rest(`/sms/conversations/${encodeURIComponent(line)}/${encodeURIComponent(number)}?limit=200`, 'messages:read');
-  const rows = Array.isArray(r?.messages) ? r.messages : list(r);
-  return rows.filter(Boolean);
+  const inner = r && !Array.isArray(r) && typeof r === 'object' ? (r.data && !Array.isArray(r.data) && typeof r.data === 'object' ? r.data : r) : r;
+  const rows = Array.isArray(inner?.messages) ? inner.messages : Array.isArray(inner?.sms) ? inner.sms : Array.isArray(inner?.conversation) ? inner.conversation : list(r);
+  const out = rows.filter(Boolean);
+  // The answer's own field names, for Setup when its messages aren't understood (lib/leasing-contacts.ts).
+  (out as any).keys = r && typeof r === 'object' && !Array.isArray(r) ? Object.keys(r).slice(0, 20) : Array.isArray(r) ? ['(a list)'] : [String(r)];
+  return out;
 }

@@ -3,7 +3,7 @@
  * invented renters, numbers and addresses. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { agentName, agentOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
+import { agentName, agentOf, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -68,6 +68,23 @@ check('a unit code that names two units: the lead’s property, else the one tha
   assert.equal(unitFor('99-304', units, null)?.id, 'u2');
   assert.equal(unitFor('99-304', [...units, { id: 'u4', name: '99-304', property_id: 'p4', status: 'notice' }], null), null);
   assert.equal(unitFor('1-1', units, null), null);
+});
+
+const team = [
+  { id: 'a1', name: 'Agent One', email: 'agent.one@nova.example.com' },
+  { id: 'a2', name: 'Robin Two', email: 'robin.two@nova.example.com' },
+];
+check('the calendar’s other events: their agents by invite, else by first name; for everyone when neither', () => {
+  const meet = otherEventOf(ev({ id: 'm1', summary: 'Weekly check-in', attendees: [{ email: CAL }, { email: 'agent.one@nova.example.com' }, { email: 'robin.two@nova.example.com', responseStatus: 'declined' }] }), CAL, team, new Set());
+  assert.deepEqual([meet?.title, meet?.allDay, meet?.agentIds], ['Weekly check-in', false, ['a1']]);
+  const off = otherEventOf(ev({ id: 'o1', summary: 'Robin off', attendees: [], start: { date: '2026-12-09' }, end: { date: '2026-12-10' } }), CAL, team, new Set());
+  assert.deepEqual([off?.allDay, off?.agentIds, off?.start, off?.end], [true, ['a2'], '2026-12-09T05:00:00.000Z', '2026-12-10T05:00:00.000Z']);
+  assert.deepEqual(otherEventOf(ev({ id: 'x', summary: 'Office closed', attendees: [] }), CAL, team, new Set())?.agentIds, []);
+});
+check('not shown again: a showing the portal holds, a cancelled event, a working-place marker', () => {
+  assert.equal(otherEventOf(ev({}), CAL, team, new Set(['e1'])), null);
+  assert.equal(otherEventOf(ev({ status: 'cancelled' }), CAL, team, new Set()), null);
+  assert.equal(otherEventOf(ev({ eventType: 'workingLocation' }), CAL, team, new Set()), null);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

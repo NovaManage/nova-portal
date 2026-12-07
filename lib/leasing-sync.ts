@@ -11,6 +11,7 @@
  * Calls through a leasing queue from a number that is no lead wait on Today.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { summarizeCalls } from '@/lib/leasing-summaries';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { tb, telebroadConfigured } from '@/lib/telebroad';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
@@ -186,7 +187,11 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
     await db.from('leasing_settings').update({ phone_read_until: until.toISOString() }).eq('id', 1);
     // Then the earlier calls of a few leads not looked up yet.
     counts.history = await readCallHistory(db, now, o.history);
-    await finish('done', counts, queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.');
+    // Telebroad's AI summaries of the calls on leads, once it has made them (lib/leasing-summaries.ts).
+    const sum = await summarizeCalls(db, { now, until: o.history?.until });
+    counts.summaries = sum.found;
+    const notes = [queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.', sum.error ?? null].filter(Boolean);
+    await finish('done', counts, notes.length ? notes.join(' ') : null);
     return { ok: true, counts };
   } catch (e: any) {
     const msg = String(e?.message ?? e).slice(0, 400);

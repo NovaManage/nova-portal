@@ -16,7 +16,7 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   const lead = await loadLead(sb, id);
   if (!lead) notFound();
   const [p, events, agents, properties, settings, showings, rm, units] = await Promise.all([
-    myPermissions(), loadEvents(sb, id), loadAgents(sb), loadPropertyChoices(sb), loadLeasingSettings(sb),
+    myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb), loadLeasingSettings(sb),
     loadLeadShowings(sb, id), loadLeadRm(sb, id), loadUnitChoices(sb),
   ]);
   return (

@@ -99,14 +99,19 @@ export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<Le
 }
 
 export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[];
+  /** Taken off the team: kept only for the leads and showings that name them (2027-01-03 migration). */
+  removed?: boolean;
   /** Working hours by weekday; a day left out is a day off (lib/leasing-contacts-core.ts cleanHours). */
   hours: Hours };
-export async function loadAgents(sb: SupabaseClient): Promise<Agent[]> {
+/** The team's agents; with `removed`, also the ones taken off it (a lead or showing may still name one). */
+export async function loadAgents(sb: SupabaseClient, o: { removed?: boolean } = {}): Promise<Agent[]> {
+  let q = sb.from('leasing_agents').select('id, name, email, phone, active, sort, hours, removed_at').order('sort').order('name');
+  if (!o.removed) q = q.is('removed_at', null);
   const [{ data: agents }, { data: links }] = await Promise.all([
-    sb.from('leasing_agents').select('id, name, email, phone, active, sort, hours').order('sort').order('name'),
+    q,
     sb.from('leasing_agent_properties').select('agent_id, property_id'),
   ]);
-  return (agents ?? []).map((a) => ({ ...a, hours: cleanHours(a.hours), property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
+  return (agents ?? []).map(({ removed_at, ...a }: any) => ({ ...a, removed: !!removed_at, hours: cleanHours(a.hours), property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
 }
 
 export type Listing = { id: string; name: string; property_id: string | null; first_seen_at: string; last_seen_at: string; leads: number };
@@ -247,12 +252,14 @@ export async function loadUnitReads(sb: SupabaseClient, n: number): Promise<Unit
 
 export type Showing = { id: string; lead_id: string; lead_name: string | null; agent_id: string | null; agent_name: string | null;
   unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
-  status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null };
+  status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null;
+  /** Its event on the leasing calendar, so the calendar page shows it once. */
+  google_event_id?: string | null };
 const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
 const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
   agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
   property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
-  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error });
+  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null });
 
 export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
   const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });

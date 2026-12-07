@@ -9,7 +9,7 @@ import {
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
-import { JOURNEY, nextStep, nyDay } from '@/lib/leasing-contacts-core';
+import { JOURNEY, emailGist, nextStep, nyDay } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
@@ -96,7 +96,14 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                 what: <>
                   <div className="n-strong">{e.kind === 'stage' && e.detail?.to ? `Moved to ${STAGE_LABEL[e.detail.to as Stage] ?? e.detail.to}`
                     : e.kind === 'assigned' ? `Agent: ${e.body ?? 'nobody'}` : e.detail?.title ?? EVENT_LABEL[e.kind as EventKind] ?? e.kind}</div>
-                  {e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.body}</div>}
+                  {/* An email shows its summary only; the whole of it, cleaned, opens below (owner, Dec 7 2026). */}
+                  {e.kind === 'email' && e.email ? <div>{e.detail?.summary ?? emailGist(e.body)}</div>
+                    : e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.body}</div>}
+                  {e.kind === 'call' && e.detail?.summary && <div className="n-stack">
+                    <div><Badge tone="info">Telebroad AI summary</Badge></div>
+                    <div>{e.detail.summary}</div>
+                    {Array.isArray(e.detail.bullets) && e.detail.bullets.length > 0 && <ul className="n-bullets">{e.detail.bullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>}
+                  </div>}
                   {e.detail?.transcript && <div className="n-prewrap">“{e.detail.transcript}”</div>}
                   {e.tb_id && <TelebroadLine e={e} template={telebroadLink} phone={lead.phone} />}
                   {e.email && <EmailToggle id={e.id} />}
