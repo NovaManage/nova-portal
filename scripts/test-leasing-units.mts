@@ -112,8 +112,8 @@ check('a Rent Manager unit becomes a row: dollars to cents, an empty status is v
   assert.equal(row.street, '36 Linden Avenue Unit 3');
 });
 check('the unit’s shape reads plainly; a studio says so', () => {
-  assert.equal(unitShape({ bedrooms: 2, bathrooms: 1.5, sqft: 1050 }), '2 bd · 1.5 ba · 1,050 sq ft');
-  assert.equal(unitShape({ bedrooms: 0, bathrooms: 1, sqft: null }), 'Studio · 1 ba');
+  assert.equal(unitShape({ bedrooms: 2, bathrooms: 1.5, sqft: 1050 }), '2 bd\u00a0· 1.5 ba\u00a0· 1,050 sq ft');
+  assert.equal(unitShape({ bedrooms: 0, bathrooms: 1, sqft: null }), 'Studio\u00a0· 1 ba');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

@@ -128,13 +128,16 @@ export function placeUnit(unit: { location_id: number; rm_property_id: number; n
   return { property_id: top.id, building_id: null, how: 'property' };
 }
 
+/** Between short facts: a non-breaking space before the dot, so a wrapped line never starts with "·" (check:layout). */
+export const SEP = '\u00a0· ';
+
 /** "2 bd · 1 ba · 775 sq ft", from what Rent Manager has. */
 export function unitShape(u: { bedrooms: number | null; bathrooms: number | null; sqft: number | null }): string {
   const parts: string[] = [];
   if (u.bedrooms !== null && u.bedrooms !== undefined) parts.push(u.bedrooms === 0 ? 'Studio' : `${u.bedrooms} bd`);
   if (u.bathrooms !== null && u.bathrooms !== undefined) parts.push(`${u.bathrooms} ba`);
   if (u.sqft) parts.push(`${u.sqft.toLocaleString('en-US')} sq ft`);
-  return parts.join(' · ');
+  return parts.join(SEP);
 }
 
 /** A Rent Manager unit, read with the embeds lib/leasing-units.ts asks for, as a row of leasing_units. */

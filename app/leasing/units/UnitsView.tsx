@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import type { UnitRead, UnitView } from '@/lib/leasing-data';
-import { daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
+import { SEP, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts } from '@/lib/leasing-unit-actions';
 import { useAct } from '@/components/leasing/useAct';
 import {
@@ -19,14 +19,14 @@ function access(u: UnitView): string {
   if (u.floor !== null) bits.push(u.floor === 0 ? 'Ground floor' : u.floor < 0 ? 'Lower level' : `Floor ${u.floor}`);
   if (u.elevator !== null) bits.push(u.elevator ? 'Elevator' : 'No elevator');
   if (u.step_free) bits.push('Step-free');
-  return bits.join(' · ');
+  return bits.join(SEP);
 }
 
 /** When a unit can be offered: now (vacant) or from its move-out (on notice). */
 function when(u: UnitView, today: string): string {
   if (u.status === 'vacant') {
     const d = daysEmpty(u.last_move_out, today);
-    return d === null ? 'Now' : d === 0 ? 'Now · empty since today' : `Now · empty ${plural(d, 'day')}`;
+    return d === null ? 'Now' : d === 0 ? `Now${SEP}empty since today` : `Now${SEP}empty ${plural(d, 'day')}`;
   }
   if (u.status === 'notice') return u.move_out_date ? `Moves out ${fmtDate(u.move_out_date)}` : `Notice given ${fmtDate(u.notice_date)}, no move-out date`;
   if (u.status === 'reserved') return u.status_since ? `Held since ${fmtDate(u.status_since)}` : 'Held';
@@ -69,7 +69,7 @@ export default function UnitsView({ units, lastRead, today, rm, can }: {
       <div>{u.property_name}</div>{u.building_name && <div className="n-sub">{u.building_name}</div>}</> },
     { key: 'bedrooms', label: 'Type', sortValue: (u) => (u.bedrooms ?? -1) * 10 + (u.bathrooms ?? 0), render: (u) => <>
       <div>{unitShape({ ...u, sqft: null }) || 'Not in Rent Manager'}</div>
-      {(u.sqft || u.unit_type) && <div className="n-sub">{[u.sqft && `${u.sqft.toLocaleString('en-US')} sq ft`, u.unit_type].filter(Boolean).join(' · ')}</div>}</> },
+      {(u.sqft || u.unit_type) && <div className="n-sub">{[u.sqft && `${u.sqft.toLocaleString('en-US')} sq ft`, u.unit_type].filter(Boolean).join(SEP)}</div>}</> },
     { key: 'rent_cents', label: 'Asking rent', kind: 'money', sortValue: (u) => u.rent_cents ?? -1,
       render: (u) => (u.rent_cents === null ? <span className="n-sub">Not set</span> : fmtMoney(u.rent_cents / 100)) },
     { key: 'status', label: 'Status', sortValue: (u) => ['vacant', 'notice', 'reserved', 'occupied', 'off'].indexOf(u.status), render: (u) => <>
@@ -134,7 +134,7 @@ function UnitDrawer({ unit: u, today, canEdit, onClose }: { unit: UnitView; toda
   const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: f.elevator === '' ? null : f.elevator === 'yes',
     step_free: f.step_free, offer: f.offer, note: f.note }), { quiet: true }).then((r) => { if (r?.ok) onClose(); else if (r) setError((r as any).error); });
   return (
-    <Drawer title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(' · ')} onClose={onClose}
+    <Drawer title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
       footer={canEdit ? <><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the unit</Button></>
         : <Button onClick={onClose}>Close</Button>}
       note="Rent Manager’s details change only in Rent Manager.">
@@ -143,7 +143,7 @@ function UnitDrawer({ unit: u, today, canEdit, onClose }: { unit: UnitView; toda
         <dl className="n-dl">
           <div><dt>Status</dt><dd><Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>{when(u, today) && <> {when(u, today)}</>}</dd></div>
           <div><dt>Address</dt><dd>{u.street ?? 'No address in Rent Manager'}</dd></div>
-          <div><dt>Type</dt><dd>{[unitShape(u), u.unit_type].filter(Boolean).join(' · ') || 'Not in Rent Manager'}</dd></div>
+          <div><dt>Type</dt><dd>{[unitShape(u), u.unit_type].filter(Boolean).join(SEP) || 'Not in Rent Manager'}</dd></div>
           {u.unit_type_note && <><div><dt>Rent Manager’s note</dt><dd>{u.unit_type_note}</dd></div></>}
           <div><dt>Asking rent</dt><dd>{u.rent_cents === null ? 'Not set in Rent Manager' : fmtMoney(u.rent_cents / 100)}</dd></div>
           {u.placed_by === 'property' && <><div><dt>Building</dt><dd>No building’s street matched this unit’s address, so it is listed under the property.</dd></div></>}
