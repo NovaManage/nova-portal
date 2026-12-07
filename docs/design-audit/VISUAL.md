@@ -525,3 +525,49 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Units `/leasing/units` (types, filters, offer switch) | good (g g g g g g g g) | Re-checked Dec 7 2026 at 1440, 2752 and the phone. The toolbar adds portfolio, group, kind of unit and a Clear filters button; each select lists only what the list narrowed by the others holds, and a status pill with nothing in it is gone. The type column reads the worked-out size ("1 bd + den · 1 ba", "Store or office") over Rent Manager's own type name. A new Offered column has a switch per row (it doesn't open the drawer). Off the market shows the Rent Manager unit status and why, with a note on how to bring a unit back; a unit in Make Ready reads vacant, being made ready. The drawer's floor is a list (basement, ground, 1 to 15) and adds parking and its kind. |
 | Leasing setup `/leasing/setup` (kinds of parking) | fair (g g g g g g g f) | Re-checked Dec 7 2026 at 1440, 2752 and the phone. A "Kinds of parking" card under the lost reasons: the kinds as chips (each removable with Edit) and a field with "Add the kind", the same pattern as the lost reasons; a unit's drawer offers these. Open, as before: the 66 listings make a long table. |
 
+## Leasing: outcomes, phone, showings and reports (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (3,453 leads over a year, 1,542 showings, 4,257 calls, 487 leads matched to a Rent Manager prospect). Nothing was saved. Google, Telebroad and Rent Manager aren't connected on a local server, so a few seeded showings say the calendar couldn't be written.
+
+| Page | Score | What changed |
+|---|---|---|
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | New. Period pills (90 days, 12 months, everything); figures (leads, typical first answer and the share within the target, shown a unit, moved in, lost); "What stands out", each insight an alert with its numbers; the funnel from lead to move-in as a ranked bar list with each step's share; showings and calls figures; then sortable tables by month, source, property (15 at a time) and agent, and lost reasons as a bar list. On the phone each table row is a labelled card, so the page is long but reads in order. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Adds "Showings today" (each with its lead, unit and agent, and Shown / Didn't come once its time has come), the numbers that called the leasing line and aren't a lead yet (Make a lead or Set aside), and a "Calls and Rent Manager" card with when each was last read. The waiting card now also counts a missed call on a lead being worked. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Adds a Showings card (Book a showing opens a drawer with day, time, length, agent, unit, note and that day's busy times; Move and Cancel it on a booked one) and, once matched, an "In Rent Manager" card with the prospect's stage. Calls read from Telebroad and Rent Manager's stage changes sit in the timeline with where they came from. |
+| Leasing setup `/leasing/setup` | fair (g g g g g g g f) | Adds a Showings card (the leasing calendar's address, defaulting to the inbox, and how long a showing usually takes), "The old inquiries sheet" (paste its link, then a property per tab and Bring in, each tab's result on its line) and a table of the Telebroad and Rent Manager reads. Open, as before: the 66 listings make a long table. |
+
+## Leasing: unit types, the showings calendar and contact details (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (1,444 units in 11 unit types, one set by the team; 1,502 showings). Nothing was saved. Gmail and Telebroad aren't connected on a local server, so "Show the whole email" says the inbox isn't connected, and calls show their Telebroad id because no link is set.
+
+| Page | Score | What changed |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | New. Previous, this and next week; figures (showings, still booked, came, didn't come); "Did they come?" lists past showings still marked booked, each opening its lead; then a day grid of agents by day (Monday to Sunday), each showing its time and renter, linking to the lead, with a badge once marked. On the phone the grid keeps the agent names still and scrolls the days sideways. |
+| Units `/leasing/units` | good (g g g g g g g g) | Adds a "Unit types" card under the list: each Rent Manager type with its note, what the portal reads it as and from what (or "Set by the team"), its units and where; a row opens a drawer to set the kind, bedrooms, bathrooms and den, or "each unit's own", or go back to what the type says. An off-market unit's status line carries the office's comment; a held-back unit shows the team's reason under its switch, and the unit's drawer asks for it when Offer is unticked. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow email on the timeline has "Show the whole email" (from, subject and the whole text, read from the inbox when opened); a call from Telebroad links to it ("Listen in Telebroad" on a voicemail) once the link is set on Setup, else shows its Telebroad id. |
+| Leasing setup `/leasing/setup` | fair (g g g g g g g f) | The Showings card adds "Open a call in Telebroad", the link with {id}. Open, as before: the 66 listings make a long table. |
+
+
+## Leasing: every email, texts, voicemails, agents' hours and the next step (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (3,453 leads with emails both ways, texts and voicemail transcripts on their timelines; six agents with working hours). Nothing was saved. Gmail, Google Calendar and Telebroad aren't connected on a local server, so the calendar's busy times are left out (an info alert says so) and the webhook reads as waiting to be set up.
+
+| Page | Score | What changed |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A "What's next" card at the top: the day count since the lead came in, the step in hand and a journey from Came in to Moved in (reached steps dated, the next one marked with what to do), with that step's buttons (Call and Text on the phone, Answer in Zillow, Book a showing, They came / didn't come, Move the showing, Text them the application, Mark lost). Every email with the lead, both ways, and texts and voicemail transcripts sit in the timeline; each email has "Show the whole email" (with To), stored when it was read. |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Week or "Month, one agent", an agent select and "Showings / Only free times". The month is one agent's weeks, Monday to Sunday, each day with its showings (and "Free at N times" under them) or, with free times, the free ranges (their hours less their showings and the calendar's busy times), "Off" or "Fully booked". "Did they come?" follows the chosen agent and sits in two columns, so its rows stay under 1,400px at 2752. On the phone the grid keeps the week labels still and scrolls the days. |
+| Showings calendar, month `/leasing/calendar?view=month` | good (g g g g g g g g) | The month view on its own address, checked like the week. |
+| Units `/leasing/units` | good (g g g g g g g g) | An Offered select (all, offered only, not offered only) in the toolbar, kept between visits; the "Held back" figure opens the not-offered list. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Rebuilt in sections like Payroll and Insurance setup: a section list on the left (Leads coming in, Working the leads, Units, Reads and history) beside the inbox, Zillow listings (10 at a time, with Show more, which closes the long-table note), phone, texts and voicemail (each reader's state, the voicemail mailbox and the Telebroad link), targets, agents and their hours (a column, and an hour range per weekday in the agent's drawer), showings, lost reasons, kinds of parking, what the portal read (8 at a time) and the old sheet. |
+
+## Leasing: the calendar's showings, every agent's month, setup behind Change (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (now with leads and showings from the leasing calendar, emails from agents' own mailboxes and calendar reads). Nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Showings calendar, month `/leasing/calendar?view=month` | good (g g g g g g g g) | The month now opens for every agent: each day lists its showings with the renter and the agent's first name (kept on one line with the name before it), or with "Only free times" each working agent's free ranges; the agent select still narrows it to one. "Month, one agent" is now "Month". |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | The agent select offers "Every agent" in both views. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Every section with fields is read-only until its Change; then Cancel and Save, one section at a time (the save bar is gone). Zillow listings show the property as text (Not tied yet as a badge) until Change, then the selects, and Done. "Read everything now" replaces "Read the inbox now". The reads table adds the calendar's. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The Stage card is gone: the stage moves by itself (contacts, showings, Rent Manager); Mark lost and, on a lost lead, Bring it back sit on What's next. An email from an agent's mailbox says whose. |
+| Units `/leasing/units` | good (g g g g g g g g) | Offered only by default; "Offered or not" shows every unit. |

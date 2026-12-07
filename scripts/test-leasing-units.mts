@@ -3,7 +3,7 @@
  * rent, and which part and building it belongs to. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, type StatusType } from '../lib/leasing-units-core.ts';
+import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -182,6 +182,51 @@ check('heat: included when the type says so, not in a cold flat, else unknown', 
 check('the shape of a store says so, with no bedrooms', () => {
   assert.equal(unitShape({ kind: 'commercial', bedrooms: null, bathrooms: 1, sqft: 900 }), 'Store or office · 1 ba · 900 sq ft');
   assert.equal(unitShape({ bedrooms: 2, bathrooms: 1, sqft: null, den: true }), '2 bd + den · 1 ba');
+});
+
+check('a number written as a word: "1Bed/a Bath" is a 1 bedroom, never a studio', () => {
+  assert.deepEqual(shape(readUnitType(T('1Bed/a Bath'), U())), ['residential', 1, 1, false]);
+  assert.deepEqual(parseTypeText('2 Bed / One Bath'), { beds: 2, baths: 1, studio: false, den: false });
+  assert.deepEqual(parseTypeText('Two Bedrooms Two Baths'), { beds: 2, baths: 2, studio: false, den: false });
+});
+
+/* ---- every unit type Rent Manager has today (Dec 7 2026), by name and note only: what each one reads as */
+check('every Rent Manager type today reads as its portal type', () => {
+  const L = (t: ReturnType<typeof readTypeAlone>) => typeLabel({ ...t });
+  const cases: [string, string, number, number, string][] = [
+    ['2/1', '2 Bedrooms 1 Bathroom', 2, 1, '2 bd · 1 ba'], ['3/1.5', '3 Bedrooms 1 and a half Bath', 3, 1.5, '3 bd · 1.5 ba'],
+    ['0/1', 'Studio', 0, 1, 'Studio · 1 ba'], ['1/1', '1 Bedroom 1 Bath', 1, 1, '1 bd · 1 ba'], ['Store', 'Store', 0, 0, 'Store or office'],
+    ['4/2', '4 Bedroom 2 Bath', 4, 2, '4 bd · 2 ba'], ['1/1 CF', '1 Bedroom 1 Bathroom Cold Flat', 1, 1, '1 bd · 1 ba'],
+    ['5/2', '5 Bedroom 2 Bath', 5, 2, '5 bd · 2 ba'], ['Apartment', '', 0, 0, 'Each unit’s own size'],
+    ['3/1.5', '3 Bedrooms 1.5 Bathrooms Heat and hot water includ', 3, 1.5, '3 bd · 1.5 ba'],
+    ['1/1', '1 Bedroom 1 Bath', 2, 1, '1 bd · 1 ba'],   // the type's fields say 2 beds; its name says 1
+    ['2/1.5', '2 Bedroom 1.5 Bathroom', 2, 1.5, '2 bd · 1.5 ba'], ['3/2', '3 Bedroom 2 Bathroom', 3, 2, '3 bd · 2 ba'],
+    ['Office', 'Office', 0, 0, 'Store or office'], ['TBD', 'To be Decided', 0, 0, 'Each unit’s own size'],
+    ['12 Orchard', 'All 1B 1B except for one 2B 1B', 0, 0, 'Each unit’s own size'],
+    ['4/1', '4 Bedrooms 1 Bathroom', 4, 1, '4 bd · 1 ba'], ['2/1', '', 0, 0, '2 bd · 1 ba'], ['0/1', '', 0, 0, 'Studio · 1 ba'],
+    ['Studio', 'Studio', 0, 0, 'Studio · 1 ba'], ['2Bd/1BR', '2Bd/1BR', 2, 1, '2 bd · 1 ba'], ['3Bd/1BR', '3 Bedroom / 1 Bathroom', 3, 1, '3 bd · 1 ba'],
+    ['1Bed/ 1 bath', '1Bed/ 1 bath', 1, 1, '1 bd · 1 ba'], ['2Bd/BR', '2Bd/BR', 0, 0, '2 bd · 1 ba'], ['4Bd/1BR', '4Bd/1BR', 0, 0, '4 bd · 1 ba'],
+    ['4Bd/2BR', '4Bd/2BR', 0, 0, '4 bd · 2 ba'], ['2Bd/2BR', '2Bd/2BR', 2, 2, '2 bd · 2 ba'], ['Commercial', 'Commercial', 0, 0, 'Store or office'],
+    ['Garage', 'Garage', 0, 0, 'Garage or parking'], ['1.5Bd/1BR', '', 0, 0, '1 bd + den · 1 ba'], ['3bd/2br', '', 0, 0, '3 bd · 2 ba'],
+    ['1br w den', '1 bedroom 1 bathroom with den', 1, 1, '1 bd + den · 1 ba'], ['2br w den', '2 bedroom 1 bathroom with den', 2, 1, '2 bd + den · 1 ba'],
+    ['XQ01', '2Bd 1Br', 2, 1, '2 bd · 1 ba'], ['XQ02', '1bd W den', 1, 1, '1 bd + den · 1 ba'], ['XQ03', '1Bd 1br', 1, 1, '1 bd · 1 ba'],
+    ['XQ14', '2Bd w den', 2, 1, '2 bd + den · 1 ba'], ['XQ15', 'Studio', 0, 1, 'Studio · 1 ba'],
+  ];
+  for (const [name, comment, beds, baths, want] of cases) {
+    assert.equal(L(readTypeAlone({ name, comment, beds, baths })).replace(/\u00a0/g, ' '), want, `${name} / ${comment}`);
+  }
+});
+
+check('the team’s choice for a type wins, and "each unit’s own" uses the unit’s fields', () => {
+  const t = readUnitType(T('0/1', 'Studio'), U(1, 1));
+  const c = (x: Partial<TypeChoice>): TypeChoice => ({ kind: 'residential', bedrooms: 1, bathrooms: 1, den: false, unitsOwn: false, ...x });
+  assert.deepEqual(shape(applyTypeChoice(t, c({}), U(1, 1))), ['residential', 1, 1, false]);
+  assert.deepEqual(shape(applyTypeChoice(t, c({ unitsOwn: true }), U(2, 1))), ['residential', 2, 1, false]);
+  assert.deepEqual(shape(applyTypeChoice(t, c({ kind: 'storage', bathrooms: null }), U(1, 1))), ['storage', null, null, false]);
+  assert.deepEqual(shape(applyTypeChoice(t, null, U(1, 1))), ['residential', 0, 1, false]);
+  const r = unitRow({ UnitID: 1, PropertyID: 18, Name: '1', UnitType: { UnitTypeID: 9, Name: '0/1', Comment: 'Studio' }, Bedrooms: 1, Bathrooms: 1 }, 12, TODAY,
+    new Map(), new Map([[9, c({ bedrooms: 2, den: true })]]));
+  assert.deepEqual([r.rm_unit_type_id, r.bedrooms, r.den], [9, 2, true]);
 });
 
 /* ---- unit statuses: being made ready is vacant; the rest are off the market, with the reason */

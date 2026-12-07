@@ -33,6 +33,8 @@ export const googleConfigured = () => serviceKey() !== null;
 
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
+/** Read only, for bringing in the old inquiries sheet once (lib/leasing-sheet.ts). */
+export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const tokens = new Map<string, { token: string; until: number }>();
@@ -142,7 +144,7 @@ export async function gmailArchive(mailbox: string, id: string, labelId: string)
 const unb64 = (s: string) => Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
 
 /** A message's headers, HTML and plain text, read from its parts. */
-export function gmailContent(m: GmailMessage): { from: string; subject: string; messageId: string | null; html: string | null; text: string | null; at: Date } {
+export function gmailContent(m: GmailMessage): { from: string; to: string; subject: string; messageId: string | null; html: string | null; text: string | null; at: Date } {
   const h = (n: string) => m.payload.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? '';
   let html: string | null = null, text: string | null = null;
   const walk = (p: GmailMessage['payload']) => {
@@ -151,5 +153,5 @@ export function gmailContent(m: GmailMessage): { from: string; subject: string; 
     for (const c of p.parts ?? []) walk(c);
   };
   walk(m.payload);
-  return { from: h('from'), subject: h('subject'), messageId: h('message-id') || null, html, text, at: new Date(Number(m.internalDate)) };
+  return { from: h('from'), to: [h('to'), h('cc')].filter(Boolean).join(', '), subject: h('subject'), messageId: h('message-id') || null, html, text, at: new Date(Number(m.internalDate)) };
 }

@@ -3,27 +3,34 @@
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_LOST_REASONS, type Stage, type Source } from '@/lib/leasing-core';
+import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
+import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
 export type LeasingSettings = {
   mailbox: string | null; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
-  parking_types: string[];
+  parking_types: string[]; showing_minutes: number; calendar: string | null;
+  /** A link with {id} (Telebroad's call id) and {phone}, to open a call or text in Telebroad. */
+  telebroad_link: string | null;
+  /** Where Telebroad emails voicemails (blank: the leasing inbox). */
+  voicemail_mailbox: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
-  parking_types: DEFAULT_PARKING_TYPES,
+  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, voicemail_mailbox: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, voicemail_mailbox').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
     parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
+    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null,
+    voicemail_mailbox: data.voicemail_mailbox ?? null,
   };
 }
 
@@ -76,25 +83,30 @@ export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow 
   return data ? shape(data) : null;
 }
 
-export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null };
+export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null;
+  /** Telebroad's id for a call read from it; whether the whole email can be opened (kept with the entry, or in the inbox). */
+  tb_id: string | null; email: boolean };
 export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<LeadEvent[]> {
-  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
+  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id, has_email:email->>subject').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
   const byIds = [...new Set((data ?? []).map((e) => e.by).filter(Boolean))];
   const names = new Map<string, string>();
   if (byIds.length) {
     const { data: people } = await sb.from('profiles').select('id, full_name, email').in('id', byIds);
     for (const p of people ?? []) names.set(p.id, p.full_name || p.email);
   }
-  return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null }));
+  return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null,
+    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)) }));
 }
 
-export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[] };
+export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[];
+  /** Working hours by weekday; a day left out is a day off (lib/leasing-contacts-core.ts cleanHours). */
+  hours: Hours };
 export async function loadAgents(sb: SupabaseClient): Promise<Agent[]> {
   const [{ data: agents }, { data: links }] = await Promise.all([
-    sb.from('leasing_agents').select('id, name, email, phone, active, sort').order('sort').order('name'),
+    sb.from('leasing_agents').select('id, name, email, phone, active, sort, hours').order('sort').order('name'),
     sb.from('leasing_agent_properties').select('agent_id, property_id'),
   ]);
-  return (agents ?? []).map((a) => ({ ...a, property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
+  return (agents ?? []).map((a) => ({ ...a, hours: cleanHours(a.hours), property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
 }
 
 export type Listing = { id: string; name: string; property_id: string | null; first_seen_at: string; last_seen_at: string; leads: number };
@@ -135,12 +147,52 @@ export type UnitView = {
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
   last_move_out: string | null; placed_by: string; rm_status: string | null; rm_status_note: string | null; rm_status_until: string | null;
   floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
-  parking_included: boolean | null; parking_type: string | null;
+  parking_included: boolean | null; parking_type: string | null; held_reason: string | null;
   /** The property groups (portfolios and others) its property, or the property it is part of, belongs to. */
   group_ids: string[];
 };
 
 export type PropertyGroup = { id: string; name: string; kind: string };
+
+/** A Rent Manager unit type, what the reader makes of it and what the team set instead, with where it is used. */
+export type UnitTypeView = {
+  id: string; rm_location_id: number; rm_unit_type_id: number; name: string; comment: string | null;
+  rm_bedrooms: number | null; rm_bathrooms: number | null;
+  read: { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean };
+  team: { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; unitsOwn: boolean } | null;
+  set_at: string | null; units: number; where: string[];
+};
+
+/**
+ * Every unit type of the locations the portal reads, with how many of the person's units use each and at
+ * which properties. A type no unit of theirs uses is still listed, last, so the whole list can be checked.
+ */
+export async function loadUnitTypes(sb: SupabaseClient): Promise<UnitTypeView[]> {
+  const num = (v: any) => (v === null || v === undefined ? null : Number(v));
+  const { data, error } = await sb.from('leasing_unit_types').select('*').order('rm_location_id').order('name');
+  if (error) throw new Error(error.message);
+  const use = new Map<string, { n: number; where: Set<string> }>();
+  for (let from = 0; ; from += 1000) {
+    const { data: us, error: ue } = await sb.from('leasing_units').select('rm_location_id, rm_unit_type_id, property:properties(name)')
+      .is('gone_at', null).not('rm_unit_type_id', 'is', null).range(from, from + 999);
+    if (ue) throw new Error(ue.message);
+    for (const u of (us ?? []) as any[]) {
+      const k = `${u.rm_location_id}:${u.rm_unit_type_id}`;
+      const e = use.get(k) ?? { n: 0, where: new Set<string>() };
+      e.n++; if (u.property?.name) e.where.add(u.property.name);
+      use.set(k, e);
+    }
+    if (!us || us.length < 1000) break;
+  }
+  return (data ?? []).map((t: any) => {
+    const u = use.get(`${t.rm_location_id}:${t.rm_unit_type_id}`);
+    return { id: t.id, rm_location_id: t.rm_location_id, rm_unit_type_id: t.rm_unit_type_id, name: t.name, comment: t.comment,
+      rm_bedrooms: num(t.rm_bedrooms), rm_bathrooms: num(t.rm_bathrooms),
+      read: { kind: t.read_kind, bedrooms: num(t.read_bedrooms), bathrooms: num(t.read_bathrooms), den: !!t.read_den },
+      team: t.team_kind ? { kind: t.team_kind, bedrooms: num(t.team_bedrooms), bathrooms: num(t.team_bathrooms), den: !!t.team_den, unitsOwn: !!t.team_units_own } : null,
+      set_at: t.set_at, units: u?.n ?? 0, where: [...(u?.where ?? [])].sort() };
+  });
+}
 
 /** Every unit Rent Manager still lists, at the properties the person can see, with the team's facts and its groups. */
 export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[] }> {
@@ -162,7 +214,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   };
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -174,7 +226,8 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
         rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
         floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,
-        parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, group_ids: groupsOf(r.property_id) });
+        parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, held_reason: f?.held_reason ?? null,
+        group_ids: groupsOf(r.property_id) });
     }
     if (!data || data.length < 1000) break;
   }
@@ -188,4 +241,61 @@ export async function loadUnitReads(sb: SupabaseClient, n: number): Promise<Unit
   const { data } = await sb.from('leasing_unit_reads').select('id, trigger, status, started_at, finished_at, counts, error')
     .order('started_at', { ascending: false }).limit(n);
   return (data ?? []) as UnitRead[];
+}
+
+/* ------------------------------------------------------------------ showings, calls, Rent Manager */
+
+export type Showing = { id: string; lead_id: string; lead_name: string | null; agent_id: string | null; agent_name: string | null;
+  unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
+  status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null };
+const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
+const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
+  agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
+  property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
+  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error });
+
+export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
+  const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });
+  return (data ?? []).map(showingOf);
+}
+/** Showings between two instants (a day on Today), earliest first. */
+export async function loadShowingsBetween(sb: SupabaseClient, from: string, to: string): Promise<Showing[]> {
+  const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).gte('starts_at', from).lt('starts_at', to).order('starts_at');
+  return (data ?? []).map(showingOf);
+}
+
+export type LeadRm = { rm_location_id: number; rm_prospect_id: number; matched_by: string; rm_stage: string | null; rm_status: string | null;
+  applied_on: string | null; seen_at: string };
+export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<LeadRm | null> {
+  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, matched_by, rm_stage, rm_status, applied_on, seen_at').eq('id', leadId).maybeSingle();
+  return (data as LeadRm) ?? null;
+}
+
+export type UnitChoice = { id: string; name: string; property_id: string; property_name: string; shape: string; status: string };
+/** Units a showing can be for: vacant or on notice, offered, apartments, at the properties the person sees. */
+export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]> {
+  const { data } = await sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, property:properties(name), facts:leasing_unit_facts(offer)')
+    .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').limit(2000);
+  return ((data ?? []) as any[]).filter((u) => { const f = Array.isArray(u.facts) ? u.facts[0] : u.facts; return !f || f.offer !== false; })
+    .map((u) => ({ id: u.id, name: u.name, property_id: u.property_id, property_name: u.property?.name ?? 'A property', status: u.status,
+      shape: u.kind && u.kind !== 'residential' ? 'Not an apartment' : u.bedrooms === null ? '' : `${Number(u.bedrooms) === 0 ? 'Studio' : `${Number(u.bedrooms)} bd`}, ${Number(u.bathrooms ?? 1)} ba` }));
+}
+
+export type LineCall = { id: string; at: string; outside_number: string; status: string; talk_sec: number; agent_name: string | null; calls: number };
+/** Calls to the leasing line from numbers that are no lead, not set aside: one row per number, its latest call. */
+export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
+  const { data } = await sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name')
+    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).limit(500);
+  const by = new Map<string, LineCall>();
+  for (const c of (data ?? []) as any[]) {
+    const had = by.get(c.outside_number);
+    if (had) had.calls++; else by.set(c.outside_number, { ...c, calls: 1 });
+  }
+  return [...by.values()];
+}
+
+export type JobRun = { id: string; job: 'phone' | 'outcomes' | 'email' | 'texts' | 'calendar'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
+export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]> {
+  const { data } = await sb.from('leasing_job_runs').select('id, job, trigger, status, started_at, finished_at, counts, error').order('started_at', { ascending: false }).limit(n);
+  return (data ?? []) as JobRun[];
 }

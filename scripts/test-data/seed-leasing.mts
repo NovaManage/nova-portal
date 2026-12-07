@@ -26,18 +26,24 @@
  */
 import { LIVED_IN, client, insertAll, personName, removeChangeLog, removeWhere, removing, report, rng, sid, bySid } from './_seed-lib.mts';
 import { DEFAULT_LOST_REASONS } from '@/lib/leasing-core';
-import { placeUnit, readUnitType } from '@/lib/leasing-units-core';
+import { placeUnit, readTypeAlone, readUnitType } from '@/lib/leasing-units-core';
 
 const db = client();
 const r = rng(5150);
-const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16 } as const;
+const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
-  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads'];
+  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
   const out: Record<string, number> = {};
+  out.leasing_showings = await removeWhere(db, 'leasing_showings', bySid(T.showing));
+  out.leasing_calls = await removeWhere(db, 'leasing_calls', bySid(T.call));
+  out.leasing_lead_rm = await removeWhere(db, 'leasing_lead_rm', bySid(T.lead));
+  out.leasing_job_runs = await removeWhere(db, 'leasing_job_runs', bySid(T.job));
   out.leasing_events = await removeWhere(db, 'leasing_events', bySid(T.event));
+  out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.actEvent));
   out.leasing_leads = await removeWhere(db, 'leasing_leads', bySid(T.lead));
   out.leasing_agent_properties = await removeWhere(db, 'leasing_agent_properties', bySid(T.agent, 'agent_id'));
   out.leasing_agents = await removeWhere(db, 'leasing_agents', bySid(T.agent));
@@ -47,6 +53,7 @@ async function remove() {
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
+  out.leasing_unit_types = await removeWhere(db, 'leasing_unit_types', bySid(T.utype));
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
     lost_reasons: DEFAULT_LOST_REASONS }).eq('id', 1);
   if (error) throw new Error(error.message);
@@ -72,11 +79,20 @@ async function seed() {
       last_seen_at: new Date().toISOString(), home: p.name });
   });
 
+  // Working hours: weekdays, a Tuesday-to-Saturday week, part-time days, and one agent with none set yet.
+  const hrs = (a: string, b: string) => [a, b];
+  const HOURS: any[] = [
+    { mon: hrs('10:00', '17:00'), tue: hrs('10:00', '17:00'), wed: hrs('10:00', '17:00'), thu: hrs('10:00', '17:00'), fri: hrs('10:00', '17:00') },
+    { tue: hrs('09:00', '17:00'), wed: hrs('09:00', '17:00'), thu: hrs('09:00', '17:00'), fri: hrs('09:00', '17:00'), sat: hrs('10:00', '14:00') },
+    { mon: hrs('12:00', '19:00'), wed: hrs('12:00', '19:00'), fri: hrs('12:00', '19:00') },
+    { mon: hrs('09:30', '16:30'), tue: hrs('09:30', '16:30'), thu: hrs('09:30', '16:30'), sat: hrs('10:00', '15:00'), sun: hrs('11:00', '15:00') },
+    null,
+  ];
   // Six agents, each covering a share of the properties; one not taking leads.
   const agents = Array.from({ length: 6 }, (_, i) => {
     const name = personName(r).split(' & ')[0];
     return { id: sid(T.agent, i + 1), name, email: at(name.toLowerCase().replace(/[^a-z]+/g, '.'), 'example.com'),
-      phone: `555${String(2000100 + i * 37).slice(0, 7)}`, active: i !== 5, sort: i + 1 };
+      phone: `555${String(2000100 + i * 37).slice(0, 7)}`, active: i !== 5, sort: i + 1, hours: HOURS[i % HOURS.length] };
   });
   const covers: any[] = [];
   homes.forEach((p, i) => { covers.push({ agent_id: agents[i % 5].id, property_id: byName.get(p.name) }); if (i % 3 === 0) covers.push({ agent_id: agents[(i + 2) % 5].id, property_id: byName.get(p.name) }); });
@@ -92,7 +108,10 @@ async function seed() {
   let ev = 0;
   const addEvent = (leadId: string, t: number, kind: string, body: string | null, detail: any, by: 'inbox' | 'person' = 'person') =>
     events.push({ id: sid(T.event, ++ev), lead_id: leadId, at: new Date(t).toISOString(), kind, body, detail, source: by,
-      gmail_id: by === 'inbox' ? `seed${String(ev).padStart(10, '0')}` : null });
+      gmail_id: by === 'inbox' ? `seed${String(ev).padStart(10, '0')}` : null,
+      email: by === 'inbox' ? { from: `Zillow Rentals <${at('rentals', 'zillow.com')}>`, to: at('leasing', 'example.com'),
+        subject: kind === 'zillow_reply' ? 'New message from a renter' : `New inquiry: ${detail?.listing ?? 'your listing'}`,
+        text: `A renter sent a message about ${detail?.listing ?? 'your listing'}.\n\n${body ?? ''}\n\nReply to this email or answer in Zillow.\n\nZillow Rentals` } : null });
   const QUESTIONS = ['Is this still available?', 'Hi, I’d like to schedule a viewing this weekend if possible.', 'Do you accept Section 8?',
     'Are pets allowed? I have a small dog.', 'What is the move-in cost? First, last and security?', 'Is heat included in the rent?',
     'Is there parking? We have two cars.', 'Can I see it after 5 PM on a weekday?', 'Is the unit on the first floor? My mother uses a walker.',
@@ -114,7 +133,7 @@ async function seed() {
       if (t > now - 4 * 60_000) continue;
       const id = sid(T.lead, ++n);
       const manual = r.chance(1 / 7);
-      const source = manual ? r.weighted([['phone', 5], ['walk_in', 2], ['text', 3], ['email', 2], ['referral', 1], ['other_site', 1]] as const) : 'zillow';
+      const source = manual ? r.weighted([['phone', 5], ['walk_in', 2], ['text', 3], ['email', 2], ['referral', 1], ['other_site', 1], ['calendar', 2]] as const) : 'zillow';
       const listing = manual ? null : r.pick(listings);
       const propertyId = listing ? listing.property_id : r.chance(0.7) ? byName.get(r.pick(homes).name)! : null;
       const name = r.chance(0.92) ? personName(r) : null;
@@ -153,6 +172,8 @@ async function seed() {
         conversation_url: null, stage, lost_reason: lost, agent_id: agent, received_at: new Date(t).toISOString(),
         first_contact_at: first ? new Date(first).toISOString() : null, last_activity_at: new Date(Math.max(lastAct, waiting ?? 0, t)).toISOString(),
         waiting_since: waiting ? new Date(waiting).toISOString() : null, created_at: new Date(t).toISOString(),
+        // Their earlier calls, emails and texts already looked up, as the readers leave a lead.
+        history_calls_at: new Date(t).toISOString(), history_emails_at: new Date(t).toISOString(), history_texts_at: new Date(t).toISOString(),
       });
 
       // Its timeline.
@@ -199,10 +220,155 @@ async function seed() {
   out.leasing_inbox_runs = await insertAll(db, 'leasing_inbox_runs', runs);
   out.leasing_inbox_skipped = await insertAll(db, 'leasing_inbox_skipped', skipped);
   Object.assign(out, await seedUnits());
+  Object.assign(out, await seedActivity(leads, agents, now));
   const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com') }).eq('id', 1);
   if (e2) throw new Error(e2.message);
   out.leasing_settings = 1;
   return out;
+}
+
+/**
+ * What the phone, calendar and Rent Manager reads would have left (release 3 to 5): showings for the
+ * leads that got that far, calls on the leads' numbers and a few on the leasing line from numbers no
+ * lead has, the Rent Manager prospect matched to each lead that applied, and the two jobs' runs.
+ */
+async function seedActivity(leads: any[], agents: any[], now: number) {
+  const { data: units, error } = await db.from('leasing_units').select('id, property_id, status').gte('id', sid(T.unit, 0)).lte('id', sid(T.unit, 999_999_999_999));
+  if (error) throw new Error(error.message);
+  const open = (units ?? []).filter((u: any) => u.status === 'vacant' || u.status === 'notice');
+  const unitFor = (propertyId: string | null) => { const m = open.filter((u: any) => u.property_id === propertyId); return m.length && r.chance(0.8) ? r.pick(m).id : null; };
+  const ny = (t: number, hour: number, min: number) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), hour + 5, min); };
+  const showings: any[] = [], calls: any[] = [], rm: any[] = [], events: any[] = [];
+  let sh = 0, cn = 0, ev = 0;
+  const event = (lead_id: string, t: number, kind: string, source: string, detail: any, ext: string | null, more: any = {}) =>
+    events.push({ id: sid(T.actEvent, ++ev), lead_id, at: new Date(t).toISOString(), kind, source, body: null, detail, ext_id: ext, ...more });
+  const MAILS_OUT = ['Thanks for asking about the apartment. It is still available. Would Saturday at 11 or Monday at 5 work to see it?',
+    'Here is the application link. It takes about ten minutes; the fee is $50 per adult.', 'Just checking in: are you still looking? We have a 2 bedroom opening on the first.'];
+  const MAILS_IN = ['Saturday at 11 works. Is there parking on the street?', 'I filled it out last night, did it come through?', 'Yes, still looking. Can I see it this week after work?'];
+  const TEXTS_OUT = ['Hi, this is the leasing office about the apartment you asked about. When is a good time to call?', 'Confirming your showing tomorrow at 11. Text back if you need to move it.',
+    'The application link is in your email.'];
+  const TEXTS_IN = ['Tomorrow after 5 is good', 'See you then', 'Got it, thanks!', 'Running 10 min late'];
+  const VOICEMAILS = ['hi I am calling about the apartment on your listing is it still available please call me back thanks',
+    'hello this is about the showing tomorrow I need to move it to the afternoon if possible call me back'];
+  let mn = 0, tn = 0;
+  const AGENT_EXT = agents.map((a: any) => a.name.split(' ')[0]);
+  const LINES = ['5550100200', '5550100300'];
+  const RM_STAGE: Record<string, string> = { applied: 'Application Completed', approved: 'Application Approved', moved: 'Lease Completed' };
+
+  for (const l of leads) {
+    const t = Date.parse(l.received_at);
+    const first = l.first_contact_at ? Date.parse(l.first_contact_at) : null;
+    const reached = ['booked', 'showed', 'applied', 'approved', 'moved'].includes(l.stage);
+    // Showings: one for each lead that booked; lost ones sometimes had one that they missed or cancelled.
+    if (first && (reached || (l.stage === 'lost' && r.chance(0.35)))) {
+      let day = first + r.int(1, 4) * 86_400_000;
+      let status = l.stage === 'booked' ? 'booked' : l.stage === 'lost' ? r.weighted([['no_show', 3], ['cancelled', 2]] as const) : 'showed';
+      // A booked lead's showing is still ahead (some of them today); one that went past is waiting for its result.
+      if (status === 'booked') day = now + r.int(-1, 6) * 86_400_000;
+      const start = ny(day, r.int(10, 17), r.pick([0, 15, 30, 45]));
+      const len = r.pick([30, 30, 30, 45, 60]);
+      showings.push({ id: sid(T.showing, ++sh), lead_id: l.id, agent_id: l.agent_id, unit_id: unitFor(l.property_id), starts_at: new Date(start).toISOString(),
+        ends_at: new Date(start + len * 60_000).toISOString(), status, note: r.chance(0.2) ? r.pick(['Bring the key to the side door.', 'They are coming with a co-signer.', 'Ask about the parking spot.']) : null,
+        google_event_id: r.chance(0.95) ? `seed${sh}` : null, calendar_error: null, created_at: new Date(first).toISOString(), updated_at: new Date(first).toISOString() });
+      if (showings.at(-1).google_event_id === null) showings.at(-1).calendar_error = 'The leasing calendar could not be reached; book it there by hand.';
+      // A share were put on the leasing calendar by hand and read from it (lib/leasing-calendar-import.ts).
+      else if (l.source === 'calendar' || r.chance(0.2)) showings.at(-1).note = r.chance(0.3) ? 'Also asked to see 2-B4. From the leasing calendar.' : 'From the leasing calendar.';
+    }
+    // Calls: on most leads with a phone number, the agent calling out, and some calling in.
+    if (l.phone && first && r.chance(0.8)) {
+      const n = r.int(1, 3);
+      for (let k = 0; k < n; k++) {
+        const at = Math.min(now - 5 * 60_000, first + k * r.int(1, 3) * 86_400_000 + r.int(0, 120) * 60_000);
+        const incoming = k > 0 && r.chance(0.4);
+        const status = incoming ? r.weighted([['answered', 7], ['missed', 2], ['voicemail', 1]] as const) : r.weighted([['answered', 6], ['missed', 4]] as const);
+        const talk = status === 'answered' ? r.int(12, 540) : 0;
+        const id = sid(T.call, ++cn);
+        calls.push({ id, tb_call_id: `seed${cn}`, at: new Date(at).toISOString(), direction: incoming ? 'incoming' : 'outgoing', outside_number: l.phone,
+          line: r.pick(LINES), status, talk_sec: talk, leasing_queue: incoming && r.chance(0.7), agent_name: status === 'answered' || !incoming ? r.pick(AGENT_EXT) : null, lead_id: l.id });
+        const c = calls.at(-1);
+        const title = incoming ? (status === 'voicemail' ? 'Called and left a voicemail' : status === 'answered' && talk >= 10 ? `Called in, ${talk >= 60 ? `${Math.round(talk / 60)} min` : `${talk} sec`}` : 'Called; missed')
+          : status === 'answered' ? `Called them, ${talk >= 60 ? `${Math.round(talk / 60)} min` : `${talk} sec`}` : 'Called them; no answer';
+        event(l.id, at, 'call', 'telebroad', { title, direction: c.direction, status, talk_sec: talk, agent: c.agent_name, leasing_queue: c.leasing_queue,
+          ...(status === 'voicemail' ? { vm: `seedvm${cn}`, transcript: r.pick(VOICEMAILS), vm_seconds: r.int(12, 70), mailbox: '102' } : {}) }, `tb:${c.tb_call_id}`);
+      }
+    }
+    // Emails both ways with a lead's own address (the team's from the leasing inbox), whole emails kept.
+    if (l.email && first && r.chance(0.45)) {
+      const k = r.int(0, MAILS_OUT.length - 1);
+      const out = Math.min(now - 10 * 60_000, first + r.int(5, 90) * 60_000);
+      const mailOut = { from: `Leasing <${at('leasing', 'example.com')}>`, to: `${l.name ?? 'Renter'} <${l.email}>`, subject: 'The apartment you asked about', text: `Hi,\n\n${MAILS_OUT[k]}\n\nThe leasing office` };
+      // Some are written from the agent's own mailbox, which is read too.
+      const own = l.agent_id && r.chance(0.35) ? agents.find((a) => a.id === l.agent_id) : null;
+      if (own) mailOut.from = `${own.name} <${own.email}>`;
+      event(l.id, out, 'email', 'inbox', { title: 'Emailed them', direction: 'out', subject: mailOut.subject, ...(own ? { mailbox: own.email.split('@')[0] } : {}) }, null,
+        { body: MAILS_OUT[k], gmail_id: own ? `${own.email}:seedm${++mn}` : `seedm${++mn}`, email: mailOut });
+      if (r.chance(0.6)) {
+        const back = Math.min(now - 5 * 60_000, out + r.int(30, 600) * 60_000);
+        const mailIn = { from: `${l.name ?? 'Renter'} <${l.email}>`, to: at('leasing', 'example.com'), subject: 'Re: The apartment you asked about',
+          text: `${MAILS_IN[k]}\n\nOn a weekday, Leasing <${at('leasing', 'example.com')}> wrote:\n> ${MAILS_OUT[k]}` };
+        event(l.id, back, 'email', 'inbox', { title: 'They emailed', direction: 'in', subject: mailIn.subject }, null, { body: MAILS_IN[k], gmail_id: `seedm${++mn}`, email: mailIn });
+      }
+    }
+    // Texts both ways, as Telebroad's webhook leaves them.
+    if (l.phone && first && r.chance(0.4)) {
+      const n = r.int(1, 3);
+      for (let k = 0; k < n; k++) {
+        const t2 = Math.min(now - 3 * 60_000, first + k * r.int(20, 300) * 60_000);
+        const mine = k % 2 === 0;
+        event(l.id, t2, 'text', 'telebroad', { title: mine ? 'Texted them' : 'They texted', direction: mine ? 'out' : 'in', line: LINES[0] }, `tbsms:seed${++tn}`,
+          { body: mine ? r.pick(TEXTS_OUT) : r.pick(TEXTS_IN) });
+      }
+    }
+    // Rent Manager: every lead that applied has a prospect in its location (the seed's made-up 900).
+    if (['applied', 'approved', 'moved'].includes(l.stage)) {
+      const applied = new Date(Math.min(now, (first ?? t) + r.int(3, 10) * 86_400_000)).toISOString().slice(0, 10);
+      rm.push({ id: l.id, rm_location_id: 900, rm_prospect_id: 70000 + rm.length, matched_by: l.email && r.chance(0.7) ? 'email' : 'phone',
+        rm_stage: RM_STAGE[l.stage], rm_status: l.stage === 'moved' ? 'Customer' : 'Prospect', applied_on: applied, created_on: applied,
+        seen_at: new Date(now - 40 * 60_000).toISOString() });
+    }
+  }
+  // The leasing line: calls from numbers no lead has, the last three days; a few already set aside.
+  for (let k = 0; k < 9; k++) {
+    const at = now - r.int(20, 72 * 60) * 60_000;
+    const status = r.weighted([['answered', 4], ['missed', 3], ['voicemail', 2]] as const);
+    calls.push({ id: sid(T.call, ++cn), tb_call_id: `seed${cn}`, at: new Date(at).toISOString(), direction: 'incoming',
+      outside_number: `555${String(3000000 + k * 4111).padStart(7, '0')}`, line: LINES[0], status, talk_sec: status === 'answered' ? r.int(20, 400) : 0,
+      leasing_queue: true, agent_name: status === 'answered' ? r.pick(AGENT_EXT) : null, lead_id: null,
+      dismissed_at: k >= 7 ? new Date(at + 3600_000).toISOString() : null });
+  }
+  // The two jobs: the phone read every five minutes (a day's worth shown as one a day), Rent Manager every two hours.
+  const jobs: any[] = [];
+  for (let i = 0; i < 14; i++) {
+    const st = now - i * 86_400_000 - 3 * 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'phone', trigger: 'schedule', status: i === 3 ? 'failed' : 'done', started_at: new Date(st).toISOString(),
+      finished_at: new Date(st + 4_000).toISOString(), counts: i === 3 ? null : { calls: r.int(4, 30), leasingLine: r.int(2, 12), newNumbers: r.int(0, 3), onLeads: r.int(1, 8), contacts: r.int(0, 4) },
+      error: i === 3 ? 'Telebroad could not be reached: fetch failed' : null });
+    const so = now - i * 86_400_000 - 95 * 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'outcomes', trigger: i === 5 ? 'person' : 'schedule', status: 'done', started_at: new Date(so).toISOString(),
+      finished_at: new Date(so + 18_000).toISOString(), counts: { prospects: r.int(40, 90), matched: r.int(5, 20), applied: r.int(0, 3), approved: r.int(0, 2), moved: r.int(0, 2), problems: [] }, error: null });
+  }
+  for (let i = 0; i < 14; i++) {
+    const se = now - i * 86_400_000 - 2 * 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'email', trigger: 'schedule', status: 'done', started_at: new Date(se).toISOString(),
+      finished_at: new Date(se + 6_000).toISOString(), counts: { emails: r.int(0, 9), voicemails: r.int(0, 3), history: { leads: i > 11 ? 20 : 0, emails: i > 11 ? r.int(10, 40) : 0 } }, error: null });
+  }
+  jobs.push({ id: sid(T.job, jobs.length + 1), job: 'texts', trigger: 'schedule', status: 'done', started_at: new Date(now - 13 * 86_400_000).toISOString(),
+    finished_at: new Date(now - 13 * 86_400_000 + 40_000).toISOString(), counts: { conversations: 61, leads: 412, texts: 188 }, error: null });
+  for (let i = 0; i < 12; i++) {
+    const sc = now - i * 86_400_000 - 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'texts', trigger: 'schedule', status: 'done', started_at: new Date(sc - 30_000).toISOString(),
+      finished_at: new Date(sc - 25_000).toISOString(), counts: { conversations: r.int(0, 6), leads: 0, texts: r.int(0, 9) }, error: null });
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'calendar', trigger: i === 11 ? 'person' : 'schedule', status: 'done', started_at: new Date(sc).toISOString(),
+      finished_at: new Date(sc + 3_000).toISOString(), counts: i === 11 ? { events: 214, showings: 96, leads: 31, agents: 2, units: 88, moved: 0, cancelled: 0 }
+        : { events: r.int(0, 6), showings: r.int(0, 3), leads: r.int(0, 1), agents: 0, units: r.int(0, 3), moved: r.int(0, 1), cancelled: r.int(0, 1) }, error: null });
+  }
+  return {
+    leasing_showings: await insertAll(db, 'leasing_showings', showings),
+    leasing_calls: await insertAll(db, 'leasing_calls', calls),
+    leasing_lead_rm: await insertAll(db, 'leasing_lead_rm', rm),
+    leasing_job_runs: await insertAll(db, 'leasing_job_runs', jobs),
+    'leasing_events (calls)': await insertAll(db, 'leasing_events', events, 1000),
+  };
 }
 
 /** Every unit of the seed's Rent Manager properties, as the Rent Manager read would leave them. */
@@ -238,6 +404,7 @@ async function seedUnits() {
   const OFF = ['Down', 'Unrentable/Undeveloped', 'Construction', 'Maintenance or Storage', 'Inactive'];
   const units: any[] = [];
   const facts: any[] = [];
+  const locations = new Set<number>();
   let n = 0;
   for (const top of portal.filter((p: any) => !p.parent_property_id && p.rm_location_id && p.rm_property_id && (p.unit_count ?? 0) > 0)) {
     const fam = family(top.id);
@@ -261,9 +428,10 @@ async function seedUnits() {
       // One vacant unit in five is in Make Ready; every off-market one has its Rent Manager reason.
       const rmStatus = status === 'off' ? r.pick(OFF) : status === 'vacant' && r.chance(0.2) ? 'Make Ready' : null;
       const id = sid(T.unit, ++n);
+      locations.add(top.rm_location_id);
       units.push({
         id, rm_location_id: top.rm_location_id, rm_unit_id: 50000 + n, rm_property_id: top.rm_property_id, property_id: place.property_id,
-        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t, unit_type_note: ty.c,
+        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t, unit_type_note: ty.c, rm_unit_type_id: 900 + TYPES.indexOf(ty),
         kind: shape.kind, bedrooms: shape.bedrooms, bathrooms: shape.bathrooms, den: shape.den, heat_included: shape.heat,
         sqft: ty.sqft[1] && r.chance(0.85) ? Math.round(r.int(ty.sqft[0], ty.sqft[1]) / 5) * 5 : null,
         rm_status: rmStatus, rm_status_note: rmStatus && r.chance(0.4) ? r.pick(['Water damage from the unit above', 'Kitchen being redone', 'Used as the site office']) : null,
@@ -280,7 +448,8 @@ async function seedUnits() {
       if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
         const parking = r.chance(0.7) ? r.chance(0.6) : null;
         facts.push({ id, floor, elevator: total > 30 ? r.chance(0.6) : false, step_free: floor === 1 && r.chance(0.5),
-          offer: !r.chance(0.08), note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
+          ...(r.chance(0.08) ? { offer: false, held_reason: r.pick(['Kept for a transfer from another building', 'The owner’s family is moving in', null]) } : { offer: true, held_reason: null }),
+          note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
             'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null,
           parking_included: parking, parking_type: parking ? r.pick(['Off-street lot', 'Driveway', 'Garage', 'Carport', null]) : null });
       }
@@ -296,7 +465,18 @@ async function seedUnits() {
         notice: units.filter((u) => u.status === 'notice').length, reserved: units.filter((u) => u.status === 'reserved').length, gone: 0, unplaced: 0, byName: 0, problems: [] },
       error: failed ? 'Rent Manager has no free session for this user right now; try again in a few minutes.' : null };
   });
+  // Each location's unit types, as the units read keeps them; the team has set one by hand.
+  let tn = 0;
+  const types = [...locations].flatMap((loc) => TYPES.map((ty, i) => {
+    const read = readTypeAlone({ name: ty.t, comment: ty.c, beds: ty.beds, baths: ty.baths });
+    const team = ty.t === 'Studio';
+    return { id: sid(T.utype, ++tn), rm_location_id: loc, rm_unit_type_id: 900 + i, name: ty.t, comment: ty.c, rm_bedrooms: ty.beds, rm_bathrooms: ty.baths,
+      read_kind: read.kind, read_bedrooms: read.bedrooms, read_bathrooms: read.bathrooms, read_den: read.den,
+      team_kind: team ? 'residential' : null, team_bedrooms: team ? 0 : null, team_bathrooms: team ? 1 : null, team_den: team ? false : null,
+      team_units_own: false, set_at: team ? new Date(Date.now() - 6 * 86_400_000).toISOString() : null, seen_at: new Date().toISOString() };
+  }));
   return {
+    leasing_unit_types: await insertAll(db, 'leasing_unit_types', types),
     leasing_units: await insertAll(db, 'leasing_units', units),
     leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),

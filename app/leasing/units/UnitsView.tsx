@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { PropertyGroup, UnitRead, UnitView } from '@/lib/leasing-data';
+import type { PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
+import UnitTypes from './UnitTypes';
 import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
 import { useAct } from '@/components/leasing/useAct';
@@ -42,7 +43,8 @@ function when(u: UnitView, today: string): string {
   }
   if (u.status === 'notice') return u.move_out_date ? `Moves out ${fmtDate(u.move_out_date)}` : `Notice given ${fmtDate(u.notice_date)}, no move-out date`;
   if (u.status === 'reserved') return u.status_since ? `Held since ${fmtDate(u.status_since)}` : 'Held';
-  if (u.status === 'off') return [rmStatus(u), u.status_since && `since ${fmtDate(u.status_since)}`].filter(Boolean).join(' ');
+  if (u.status === 'off') return [rmStatus(u), u.status_since && `since ${fmtDate(u.status_since)}`].filter(Boolean).join(' ')
+    + (u.rm_status_note ? `: ${u.rm_status_note}` : '');
   return '';
 }
 
@@ -52,9 +54,9 @@ function when(u: UnitView, today: string): string {
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, groups, parkingTypes, lastRead, today, rm, can }: {
-  units: UnitView[]; groups: PropertyGroup[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
-  can: { edit: boolean; read: boolean };
+export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can }: {
+  units: UnitView[]; groups: PropertyGroup[]; types: UnitTypeView[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
+  can: { edit: boolean; read: boolean; types: boolean };
 }) {
   const { run, busy } = useAct();
   const [show, setShow] = useSticky<Show>('leasing.units.show', 'available');
@@ -63,13 +65,14 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
   const [group, setGroup] = useSticky('leasing.units.group', '');
   const [beds, setBeds] = useSticky('leasing.units.beds', '');
   const [kind, setKind] = useSticky('leasing.units.kind', '');
+  const [offered, setOffered] = useSticky('leasing.units.offered.v2', 'yes')  // offered only unless asked (owner, Dec 7 2026);
   const [q, setQ] = useSticky('leasing.units.q', '');
   const [open, setOpen] = useState<UnitView | null>(null);
   const [offering, setOffering] = useState<string | null>(null);
 
   const words = q.trim().toLowerCase();
   const byStatus = (u: UnitView) => (show === 'all' ? true : show === 'available' ? isAvailable(u.status) : u.status === show);
-  const byWords = (u: UnitView) => !words || [u.name, u.street, u.property_name, u.building_name, u.unit_type, u.note, u.rm_status]
+  const byWords = (u: UnitView) => !words || [u.name, u.street, u.property_name, u.building_name, u.unit_type, u.note, u.rm_status, u.rm_status_note, u.held_reason]
     .some((x) => x?.toLowerCase().includes(words));
   // Each filter, so each one's choices can be drawn from the list narrowed by all the others.
   const filters: Record<string, (u: UnitView) => boolean> = {
@@ -78,21 +81,23 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
     group: (u) => !group || u.group_ids.includes(group),
     beds: (u) => beds === '' || String(u.bedrooms) === beds,
     kind: (u) => !kind || u.kind === kind,
+    // Offered or held back by the team (owner, Dec 7 2026: "show only Offered or not offered").
+    offered: (u) => offered === 'all' || (offered === 'yes') === u.offer,
     status: byStatus, words: byWords,
   };
   const except = (skip: string) => units.filter((u) => Object.entries(filters).every(([k, f]) => k === skip || f(u)));
 
   const propChoices = useMemo(() => [...new Map(except('property').map((u) => [u.property_id, u.property_name])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1])), [units, portfolio, group, beds, kind, show, words]);
+    .sort((a, b) => a[1].localeCompare(b[1])), [units, portfolio, group, beds, kind, offered, show, words]);
   const groupChoices = (wanted: 'portfolio' | 'other', skip: string) => {
     const ids = new Set(except(skip).flatMap((u) => u.group_ids));
     return groups.filter((g) => ids.has(g.id) && ((g.kind === 'portfolio') === (wanted === 'portfolio')));
   };
-  const portfolioChoices = useMemo(() => groupChoices('portfolio', 'portfolio'), [units, groups, property, group, beds, kind, show, words]);
-  const otherGroupChoices = useMemo(() => groupChoices('other', 'group'), [units, groups, property, portfolio, beds, kind, show, words]);
+  const portfolioChoices = useMemo(() => groupChoices('portfolio', 'portfolio'), [units, groups, property, group, beds, kind, offered, show, words]);
+  const otherGroupChoices = useMemo(() => groupChoices('other', 'group'), [units, groups, property, portfolio, beds, kind, offered, show, words]);
   const bedChoices = useMemo(() => [...new Set(except('beds').map((u) => u.bedrooms).filter((b): b is number => b !== null))].sort((a, b) => a - b),
-    [units, property, portfolio, group, kind, show, words]);
-  const kindChoices = useMemo(() => UNIT_KINDS.filter((k) => except('kind').some((u) => u.kind === k.key)), [units, property, portfolio, group, beds, show, words]);
+    [units, property, portfolio, group, kind, offered, show, words]);
+  const kindChoices = useMemo(() => UNIT_KINDS.filter((k) => except('kind').some((u) => u.kind === k.key)), [units, property, portfolio, group, beds, offered, show, words]);
 
   // The figures and status counts follow every filter but the status.
   const inScope = except('status');
@@ -135,6 +140,7 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
       <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <Switch on={u.offer} label={`Offer ${u.name} to renters`} disabled={!can.edit || offering === u.id || busy}
           onChange={(on) => toggleOffer(u, on)} />
+        {!u.offer && u.held_reason && <div className="n-sub">{u.held_reason}</div>}
       </span>) },
     { key: 'floor', label: 'Floor and access', sortValue: (u) => u.floor ?? 99, render: (u) => access(u) || <span className="n-sub">Not noted yet</span> },
   ];
@@ -144,7 +150,7 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
       <option value="">{all}</option>
       {opts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select> : null);
-  const filtered = !!(property || portfolio || group || beds !== '' || kind || words);
+  const filtered = !!(property || portfolio || group || beds !== '' || kind || offered !== 'yes' || words);
 
   return (
     <Page template="list">
@@ -159,7 +165,8 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
           onClick: () => setShow('available'), pressed: show === 'available' },
         { label: 'On notice', value: String(n('notice')), sub: 'Can be shown before they leave' },
         { label: 'Held for an applicant', value: String(n('reserved')), onClick: () => setShow('reserved'), pressed: show === 'reserved' },
-        { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered' },
+        { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered',
+          onClick: () => { setShow('available'); setOffered('no'); }, pressed: show === 'available' && offered === 'no' },
       ]} />
       {show === 'off' && <Alert tone="info" title="Off the market: a unit status in Rent Manager">
         The office has put these units in a unit status in Rent Manager (Down, Unrentable, Inactive, Construction, Remodel and the like), so
@@ -176,7 +183,12 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
           {select('Property', property, setProperty, 'Every property', propChoices)}
           {select('Kind of unit', kind, setKind, 'Every kind', kindChoices.map((k) => [k.key, k.label]))}
           {select('Bedrooms', beds, setBeds, 'Any bedrooms', bedChoices.map((b) => [String(b), b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`]))}
-          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setQ(''); }}>Clear filters</Button>}
+          <select className="n-select" aria-label="Offered" value={offered} onChange={(e) => setOffered(e.target.value)}>
+            <option value="all">Offered or not</option>
+            <option value="yes">Offered only</option>
+            <option value="no">Not offered only</option>
+          </select>
+          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setOffered('yes'); setQ(''); }}>Clear filters</Button>}
           <Pills<Show> label="Status" value={show} onChange={setShow} items={pills} />
         </Toolbar>
         <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} onRowClick={(u) => setOpen(u)}
@@ -185,13 +197,14 @@ export default function UnitsView({ units, groups, parkingTypes, lastRead, today
           empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
+      <UnitTypes types={types} canEdit={can.types} />
       {open && <UnitDrawer unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
 
 type YesNo = '' | 'yes' | 'no';
-type F = { floor: string; elevator: YesNo; step_free: boolean; offer: boolean; note: string; parking: YesNo; parking_type: string };
+type F = { floor: string; elevator: YesNo; step_free: boolean; offer: boolean; note: string; parking: YesNo; parking_type: string; held_reason: string };
 const yn = (v: boolean | null): YesNo => (v === null ? '' : v ? 'yes' : 'no');
 const fromYn = (v: YesNo) => (v === '' ? null : v === 'yes');
 
@@ -200,12 +213,14 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose }: {
 }) {
   const { run, busy } = useAct();
   const [f, setF] = useState<F>({ floor: u.floor === null ? '' : String(u.floor), elevator: yn(u.elevator),
-    step_free: !!u.step_free, offer: u.offer, note: u.note ?? '', parking: yn(u.parking_included), parking_type: u.parking_type ?? '' });
+    step_free: !!u.step_free, offer: u.offer, note: u.note ?? '', parking: yn(u.parking_included), parking_type: u.parking_type ?? '',
+    held_reason: u.held_reason ?? '' });
   const [error, setError] = useState<string | null>(null);
   // A kind taken off the list on setup still shows on a unit that has it.
   const kinds = u.parking_type && !parkingTypes.includes(u.parking_type) ? [...parkingTypes, u.parking_type] : parkingTypes;
   const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: fromYn(f.elevator),
-    step_free: f.step_free, offer: f.offer, note: f.note, parking_included: fromYn(f.parking), parking_type: f.parking === 'yes' ? f.parking_type || null : null }),
+    step_free: f.step_free, offer: f.offer, note: f.note, parking_included: fromYn(f.parking), parking_type: f.parking === 'yes' ? f.parking_type || null : null,
+    held_reason: f.offer ? null : f.held_reason }),
   { quiet: true }).then((r) => { if (r?.ok) onClose(); else if (r) setError((r as any).error); });
   return (
     <Drawer title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
@@ -254,12 +269,15 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose }: {
           </div>
           <label className="n-check"><input type="checkbox" checked={f.step_free} onChange={(e) => setF({ ...f, step_free: e.target.checked })} /> Step-free from the street to the door</label>
           <label className="n-check"><input type="checkbox" checked={f.offer} onChange={(e) => setF({ ...f, offer: e.target.checked })} /> Offer this unit to renters</label>
+          {!f.offer && <Field label="Why it is held back" htmlFor="u-held" optional hint="Kept for a transfer, an owner’s family, a renovation…">
+            <input id="u-held" className="n-input" maxLength={200} value={f.held_reason} onChange={(e) => setF({ ...f, held_reason: e.target.value })} />
+          </Field>}
           <Field label="Note for the team" htmlFor="u-note" optional hint="What renters ask about: laundry, a view, a recent renovation.">
             <textarea id="u-note" className="n-input" rows={3} maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
           </Field>
         </> : <dl className="n-dl">
           <div><dt>Floor and access</dt><dd>{access(u) || 'Not noted yet'}</dd></div>
-          <div><dt>Offered</dt><dd>{u.offer ? 'Yes' : 'Held back by the team'}</dd></div>
+          <div><dt>Offered</dt><dd>{u.offer ? 'Yes' : `Held back by the team${u.held_reason ? `: ${u.held_reason}` : ''}`}</dd></div>
           {u.note && <><div><dt>Note</dt><dd>{u.note}</dd></div></>}
         </dl>}
       </div>

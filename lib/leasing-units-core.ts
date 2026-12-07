@@ -155,8 +155,12 @@ const NOT_HOMES: [UnitKind, RegExp][] = [
 function plainType(s: string | null | undefined): string {
   return String(s ?? '').toLowerCase().replace(/½/g, '.5')
     .replace(/\b(\d+)\s*(?:and|&)\s*(?:a\s+)?half\b/g, '$1.5').replace(/\bone\s+and\s+(?:a\s+)?half\b/g, '1.5')
-    .replace(/\b(\d+)\s*-\s*(?:1\/2|half)\b/g, '$1.5');
+    .replace(/\b(\d+)\s*-\s*(?:1\/2|half)\b/g, '$1.5')
+    // "1Bed/a Bath", "one bath", "Two Bedrooms": a number written as a word.
+    .replace(/\b(a|an|one|single|two|three|four|five|six)\s*(?=(?:bd|bds|bdr|bdrm|bdrms|bed|beds|bedroom|bedrooms|ba|bth|bath|baths|bathroom|bathrooms|brs?)\b)/g,
+      (_m, w: string) => `${NUMBER_WORDS[w]} `);
 }
+const NUMBER_WORDS: Record<string, number> = { a: 1, an: 1, one: 1, single: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
 
 /**
  * What a type's name or comment says about beds and baths. Each location names its types its own way:
@@ -234,6 +238,40 @@ export function readUnitType(type: { name?: string | null; comment?: string | nu
   return { kind, bedrooms: beds, bathrooms: baths, den: den || halfRoom, heat };
 }
 
+/**
+ * What a Rent Manager unit type is by itself, before any unit: the portal unit type it matches. A type
+ * that says nothing about its size ("Apartment", "TBD", a street) has no bedrooms or bathrooms here, and
+ * each of its units keeps its own.
+ */
+export function readTypeAlone(type: { name?: string | null; comment?: string | null; beds?: any; baths?: any }):
+  { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean } {
+  const t = readUnitType(type, { name: '', beds: null, baths: null });
+  const sized = t.kind !== 'residential' || t.bedrooms !== null;
+  return { kind: t.kind, bedrooms: t.bedrooms, bathrooms: sized ? t.bathrooms : null, den: t.den };
+}
+
+/** What the team set a Rent Manager type to on the Units page, in place of what the reader made of it. */
+export type TypeChoice = { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; unitsOwn: boolean };
+
+/**
+ * A unit's kind and size once the team's choice for its type is applied: the team's kind always; for an
+ * apartment, the team's size, or each unit's own Bedrooms and Bathrooms when the team said the type
+ * covers units of different sizes. Heat stays as the type's words say.
+ */
+export function applyTypeChoice(t: UnitType, c: TypeChoice | null | undefined, unit: { name?: string | null; beds?: any; baths?: any }): UnitType {
+  if (!c) return t;
+  if (c.kind !== 'residential') return { ...t, kind: c.kind, bedrooms: null, den: false, bathrooms: c.bathrooms && c.bathrooms > 0 ? c.bathrooms : null };
+  if (c.unitsOwn) { const own = readUnitType(null, unit); return { ...t, kind: 'residential', bedrooms: own.bedrooms, bathrooms: own.bathrooms, den: false }; }
+  return { ...t, kind: 'residential', bedrooms: c.bedrooms ?? t.bedrooms, bathrooms: c.bathrooms && c.bathrooms > 0 ? c.bathrooms : 1, den: c.den };
+}
+
+/** "2 bd + den · 1 ba", "Studio · 1 ba", "Store or office", or that each unit keeps its own size. */
+export function typeLabel(c: { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; unitsOwn?: boolean }): string {
+  if (c.kind !== 'residential') return kindLabel(c.kind);
+  if (c.unitsOwn || c.bedrooms === null) return 'Each unit’s own size';
+  return unitShape({ kind: 'residential', bedrooms: c.bedrooms, bathrooms: c.bathrooms ?? 1, den: c.den, sqft: null });
+}
+
 /* ------------------------------------------------------------------ a unit status (off the market, or being made ready) */
 
 /** One of a location's unit status types ("Make Ready", "Down", "Unrentable"), with Rent Manager's own flags. */
@@ -264,21 +302,25 @@ export function unitShape(u: { bedrooms: number | null; bathrooms: number | null
 }
 
 /** A Rent Manager unit, read with the embeds lib/leasing-units.ts asks for, as a row of leasing_units. */
-export function unitRow(u: any, location_id: number, today: string, types: Map<number, StatusType> = new Map()) {
+export function unitRow(u: any, location_id: number, today: string, types: Map<number, StatusType> = new Map(),
+  choices: Map<number, TypeChoice> = new Map()) {
   let st = unitStatus(u.CurrentOccupancyStatus, today);
   const us = readUnitStatus(u.CurrentOccupancyStatus, u.UnitStatuses, types);
   // A unit being made ready is vacant: it can be shown and offered.
   if (us?.ready) st = { ...st, status: 'vacant' };
   const addr = u.PrimaryAddress && typeof u.PrimaryAddress === 'object' ? u.PrimaryAddress : null;
   const num = (v: any) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-  const t = readUnitType(u.UnitType ? { name: u.UnitType.Name, comment: u.UnitType.Comment, beds: u.UnitType.Bedrooms, baths: u.UnitType.Bathrooms } : null,
-    { name: u.Name, beds: u.Bedrooms, baths: u.Bathrooms });
+  const typeId = num(u.UnitType?.UnitTypeID ?? u.UnitTypeID);
+  const own = { name: u.Name, beds: u.Bedrooms, baths: u.Bathrooms };
+  const t = applyTypeChoice(readUnitType(u.UnitType ? { name: u.UnitType.Name, comment: u.UnitType.Comment, beds: u.UnitType.Bedrooms, baths: u.UnitType.Bathrooms } : null, own),
+    typeId === null ? null : choices.get(typeId), own);
   return {
     rm_location_id: location_id,
     rm_unit_id: Number(u.UnitID),
     rm_property_id: Number(u.PropertyID),
     name: String(u.Name ?? u.UnitID).trim(),
     street: addr?.Street ? String(addr.Street).trim() : null,
+    rm_unit_type_id: typeId,
     unit_type: u.UnitType?.Name ? String(u.UnitType.Name).trim() : null,
     unit_type_note: u.UnitType?.Comment ? String(u.UnitType.Comment).trim() || null : null,
     kind: t.kind,

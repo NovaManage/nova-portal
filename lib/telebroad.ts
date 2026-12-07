@@ -96,7 +96,7 @@ export type TbTranscript = { summary: string | null; bullets: string[]; purpose:
 const PUBLIC = 'https://api.account.telebroad.com/api/public/v1';
 
 /** One read from Telebroad's public REST API (the address API keys work on). */
-async function rest(path: string): Promise<any> {
+async function rest(path: string, needs = 'recordings:read'): Promise<any> {
   const key = process.env.TELEBROAD_API_KEY;
   if (!key) throw new TelebroadError('Telebroad is not connected: TELEBROAD_API_KEY is not set in Vercel.', 'key');
   const ctl = new AbortController();
@@ -104,7 +104,7 @@ async function rest(path: string): Promise<any> {
   const r = await fetch(`${PUBLIC}${path}`, { signal: ctl.signal, cache: 'no-store',
     headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' } }).finally(() => clearTimeout(t));
   if (r.status === 401) throw new TelebroadError('Telebroad refused the API key (expired or revoked).', 'key');
-  if (r.status === 403) throw new TelebroadError('The Telebroad API key cannot read recordings/transcripts (it needs recordings:read).', 'access');
+  if (r.status === 403) throw new TelebroadError(`The Telebroad API key was refused for ${path.split('?')[0]} (it needs the ${needs} permission).`, 'access');
   if (r.status === 404) return null;
   if (!r.ok) throw new TelebroadError(`Telebroad answered HTTP ${r.status}.`);
   const text = await r.text();
@@ -140,4 +140,24 @@ export async function transcriptOf(id: string): Promise<TbTranscript | null> {
   if (!summary && !bullets.length) return null;
   return { summary, bullets, purpose: first(['purpose', 'callPurpose']), sentiment: first(['sentiment', 'callSentiment']),
     scores, actionRequired: first(['actionRequired']), text: full ? full.slice(0, 20000) : null };
+}
+
+/*
+ * Texts, read from the public REST API with the same key (scope messages:read): the account's SMS
+ * conversations, and the messages of one (line, outside number). Telebroad's answer shapes are read
+ * loosely, the way transcriptOf reads them, and each message is checked by smsOf (leasing-contacts-core).
+ */
+export async function smsConversations(): Promise<any[]> {
+  const out: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const rows = list(await rest(`/sms/conversations?page=${page}&limit=100`, 'messages:read')).filter(Boolean);
+    out.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return out;
+}
+export async function smsConversation(line: string, number: string): Promise<any[]> {
+  const r = await rest(`/sms/conversations/${encodeURIComponent(line)}/${encodeURIComponent(number)}?limit=200`, 'messages:read');
+  const rows = Array.isArray(r?.messages) ? r.messages : list(r);
+  return rows.filter(Boolean);
 }

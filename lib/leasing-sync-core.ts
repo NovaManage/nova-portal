@@ -1,0 +1,200 @@
+/**
+ * Leasing: the rules for what Rent Manager and Telebroad say about a lead (owner, Dec 7 2026). Pure
+ * functions, no I/O, so scripts/test-leasing-sync.mts checks each one.
+ *
+ * Outcomes: a lead who applied shows up in Rent Manager as a prospect at the property's location, with
+ * the same email or phone. Its prospect stage (each location names its own: "Guest Card",
+ * "Application Completed", "Lease Completed"...) and status say how far it got; a prospect who
+ * became a tenant is a Customer. A lead only moves forward from it.
+ *
+ * Calls: Telebroad's account-wide call records, matched to leads by the outside number.
+ */
+import { normEmail, normPhone, STAGES, type Stage } from '@/lib/leasing-core';
+
+/* ------------------------------------------------------------------ outcomes */
+
+export type Prospect = {
+  location_id: number; prospect_id: number; property_id: number; created: string | null; applied: string | null;
+  stage: string | null; status: string | null; emails: string[]; phones: string[];
+};
+
+const day = (v: any): string | null => {
+  const d = typeof v === 'string' ? v.slice(0, 10) : null;
+  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d > '1900-01-01' ? d : null;
+};
+
+/** A Rent Manager prospect, read with its contacts and their phones, with its stage named from its own location's list. */
+export function prospectOf(p: any, location_id: number, stageNames: Map<number, string>): Prospect {
+  const contacts = Array.isArray(p?.Contacts) ? p.Contacts : [];
+  const emails = new Set<string>(), phones = new Set<string>();
+  for (const c of contacts) {
+    const e = normEmail(c?.Email);
+    if (e) emails.add(e);
+    for (const n of Array.isArray(c?.PhoneNumbers) ? c.PhoneNumbers : []) {
+      const ph = normPhone(n?.StrippedPhoneNumber ?? n?.PhoneNumber);
+      if (ph) phones.add(ph);
+    }
+  }
+  const sid = Number(p?.CurrentProspectStageID);
+  return {
+    location_id, prospect_id: Number(p.ProspectID), property_id: Number(p.PropertyID), created: day(p.CreateDate), applied: day(p.ApplicationDate),
+    stage: sid > 0 ? stageNames.get(sid) ?? null : null, status: p?.ProspectStatus ? String(p.ProspectStatus) : null,
+    emails: [...emails], phones: [...phones],
+  };
+}
+
+/**
+ * How far a prospect got, as a lead stage, or null for a guest card that hasn't applied:
+ *   - a Customer is a tenant now: moved in;
+ *   - an approved application or a lease (published, completed, ready for move-in): approved;
+ *   - an application date, or an application or screening completed, or denied: applied.
+ * Stage names are matched by their words, because each location keeps its own list and IDs.
+ */
+export function outcomeOf(p: Pick<Prospect, 'stage' | 'status' | 'applied'>): { stage: Stage | null; denied: boolean } {
+  const s = String(p.stage ?? '').toLowerCase();
+  const denied = /denied|declined|rejected/.test(s);
+  if (/^customer$/i.test(String(p.status ?? '').trim())) return { stage: 'moved', denied: false };
+  if (!denied && /approved|lease|move.?in/.test(s)) return { stage: 'approved', denied };
+  if (p.applied || /application|screening/.test(s) || denied) return { stage: 'applied', denied };
+  return { stage: null, denied: false };
+}
+
+const ORDER = STAGES.map((s) => s.key).filter((k) => k !== 'lost') as Stage[];
+/** The stage a lead moves to from an outcome: forward only; a lost lead comes back when Rent Manager shows it applied. */
+export function advance(current: Stage, outcome: Stage | null): Stage | null {
+  if (!outcome || current === outcome) return null;
+  if (current === 'lost') return outcome;
+  return ORDER.indexOf(outcome) > ORDER.indexOf(current) ? outcome : null;
+}
+
+export type MatchLead = { id: string; email: string | null; phone: string | null; received_at: string; location_id: number | null };
+export type Match = { lead_id: string; prospect: Prospect; by: 'email' | 'phone' };
+
+/** A prospect made more than this long before the lead came in is someone else's earlier inquiry. */
+export const PROSPECT_BEFORE_LEAD_DAYS = 30;
+
+/**
+ * Which prospect each lead became. A prospect counts for a lead when:
+ *   - it is at the lead's own location (a lead with no property yet may match any location; IDs are
+ *     never compared across locations, only the person's email and phone);
+ *   - it shares the lead's email, or else its phone;
+ *   - it was made no earlier than 30 days before the lead came in.
+ * A person with two leads (two listings) is the prospect of the latest lead that came in before the
+ * prospect was made; each prospect goes to one lead. Email beats phone (a shared family phone).
+ */
+export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match[] {
+  const byEmail = new Map<string, Prospect[]>(), byPhone = new Map<string, Prospect[]>();
+  for (const p of prospects) {
+    for (const e of p.emails) byEmail.set(e, [...(byEmail.get(e) ?? []), p]);
+    for (const ph of p.phones) byPhone.set(ph, [...(byPhone.get(ph) ?? []), p]);
+  }
+  const key = (p: Prospect) => `${p.location_id}:${p.prospect_id}`;
+  const fits = (l: MatchLead, p: Prospect) => (l.location_id === null || l.location_id === p.location_id)
+    && (!p.created || p.created >= addDays(l.received_at.slice(0, 10), -PROSPECT_BEFORE_LEAD_DAYS));
+  // Every pairing, then each prospect to its best lead and each lead to its best prospect.
+  const pairs: { l: MatchLead; p: Prospect; by: 'email' | 'phone' }[] = [];
+  for (const l of leads) {
+    const seen = new Set<string>();
+    for (const [list, by] of [[l.email ? byEmail.get(l.email) ?? [] : [], 'email'], [l.phone ? byPhone.get(l.phone) ?? [] : [], 'phone']] as const) {
+      for (const p of list) if (fits(l, p) && !seen.has(key(p))) { seen.add(key(p)); pairs.push({ l, p, by }); }
+    }
+  }
+  const score = (x: (typeof pairs)[number]) => {
+    const made = x.p.created ?? '9999-12-31';
+    const before = x.l.received_at.slice(0, 10) <= made;     // the lead came first: the usual order
+    return [x.by === 'email' ? 0 : 1, before ? 0 : 1, before ? -Date.parse(x.l.received_at) : Date.parse(x.l.received_at)];
+  };
+  const cmp = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+  pairs.sort((a, b) => cmp(score(a), score(b)));
+  const leadTaken = new Set<string>(), prospectTaken = new Set<string>();
+  const out: Match[] = [];
+  for (const x of pairs) {
+    if (leadTaken.has(x.l.id) || prospectTaken.has(key(x.p))) continue;
+    leadTaken.add(x.l.id); prospectTaken.add(key(x.p));
+    out.push({ lead_id: x.l.id, prospect: x.p, by: x.by });
+  }
+  return out;
+}
+
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/* ------------------------------------------------------------------ calls */
+
+export type TbCallRow = { id: string; time: string; direction: string; from: string; fromName?: string; to: string; toName?: string;
+  dialled?: string; status: string; talkSec?: number; durationSec?: number };
+export type Call = { tb_call_id: string; at: string; direction: 'incoming' | 'outgoing'; outside_number: string; line: string | null;
+  status: string; talk_sec: number; agent_name: string | null };
+
+/**
+ * A Telebroad call as the portal keeps it, or null when it isn't a call with someone outside (an
+ * internal call, or a number that isn't ten digits). Incoming: the caller is `from`, the account's
+ * number is `dialled`. Outgoing: the number called is `to` (or `dialled`), the extension is `from`.
+ */
+export function callOf(c: TbCallRow): Call | null {
+  const dir = c.direction === 'incoming' || c.direction === 'outgoing' ? c.direction : null;
+  if (!dir || !c.id || !c.time) return null;
+  const outside = dir === 'incoming' ? normPhone(c.from) : normPhone(c.to) ?? normPhone(c.dialled);
+  if (!outside) return null;
+  const at = new Date(c.time);
+  if (Number.isNaN(+at)) return null;
+  const status = String(c.status ?? '').toLowerCase() || 'answered';
+  return {
+    tb_call_id: String(c.id), at: at.toISOString(), direction: dir, outside_number: outside,
+    line: dir === 'incoming' ? normPhone(c.dialled) ?? normPhone(c.to) : null,
+    status, talk_sec: Math.max(0, Math.round(Number(c.talkSec ?? 0)) || 0),
+    agent_name: (dir === 'incoming' ? c.toName : c.fromName)?.trim() || null,
+  };
+}
+
+/** A call that was a conversation: answered and talked in (an outgoing call to voicemail has some talk too). */
+export const spoke = (c: Pick<Call, 'status' | 'talk_sec'>) => c.status === 'answered' && c.talk_sec >= 10;
+
+/** "Incoming call, 3 min" / "Missed call" / "Outgoing call, no answer", for the timeline. */
+export function callTitle(c: Pick<Call, 'direction' | 'status' | 'talk_sec'>): string {
+  if (c.direction === 'incoming') {
+    if (c.status === 'voicemail') return 'Called and left a voicemail';
+    if (!spoke(c)) return 'Called; missed';
+    return `Called in${talk(c.talk_sec)}`;
+  }
+  return spoke(c) ? `Called them${talk(c.talk_sec)}` : 'Called them; no answer';
+}
+const talk = (s: number) => (s >= 60 ? `, ${Math.round(s / 60)} min` : `, ${s} sec`);
+
+export type PhoneLead = { id: string; phone: string | null; stage: Stage; received_at: string };
+/**
+ * The lead a call is about: among the leads with that phone, an open one (latest first), else the
+ * latest lead within a year; a call before a lead came in belongs to it only from a day before.
+ */
+export function leadForCall<L extends PhoneLead>(leads: L[], c: Pick<Call, 'outside_number' | 'at'>): L | null {
+  const mine = leads.filter((l) => l.phone === c.outside_number && Date.parse(l.received_at) <= Date.parse(c.at) + 86_400_000
+    && Date.parse(c.at) - Date.parse(l.received_at) < 365 * 86_400_000)
+    .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+  return mine.find((l) => l.stage !== 'moved' && l.stage !== 'lost') ?? mine[0] ?? null;
+}
+
+/* ------------------------------------------------------------------ showings */
+
+const NY_PARTS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** A New York wall-clock date and time ("2026-12-09", "14:30") as an instant, summer time or not. Null if not a real time. */
+export function nyToIso(date: string, time: string): string | null {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? ''), tm = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+  if (!dm || !tm) return null;
+  const [y, m, d, h, mi] = [Number(dm[1]), Number(dm[2]), Number(dm[3]), Number(tm[1]), Number(tm[2])];
+  if (h > 23 || mi > 59) return null;
+  const want = Date.UTC(y, m - 1, d, h, mi);
+  let t = want + 5 * 3_600_000;
+  for (let i = 0; i < 3; i++) {
+    const p = Object.fromEntries(NY_PARTS.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    const seen = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+    if (seen === want) break;
+    t += want - seen;
+  }
+  return new Date(t).toISOString();
+}
+
+/** The times that overlap [start, end): a showing never runs into another of the agent's, or into a busy block. */
+export function overlaps<T extends { start: string; end: string }>(list: T[], start: string, end: string): T[] {
+  const s = Date.parse(start), e = Date.parse(end);
+  return list.filter((x) => Date.parse(x.start) < e && Date.parse(x.end) > s);
+}

@@ -1,0 +1,179 @@
+/**
+ * Leasing: the showings the team puts on the leasing Google Calendar by hand come into the portal
+ * (owner, Dec 7 2026: "There are currently a lot of scheduled events on the Leasing calendar can you
+ * bring them in to the portal? Make sure you only bring in the ones that are relevant ... you will also
+ * be able to see which agents we have based on who has scheduled showings and match them to their unit
+ * and prospect"). Server only, with the service-role client: the cron route checks CRON_SECRET, the
+ * "Read everything now" action its person's rights.
+ *
+ * Which events are showings, and what their titles say, is lib/leasing-calendar-core.ts. Each showing is
+ * kept once (leasing_showings.google_event_id, unique), with:
+ *  - its agent: the teammate invited; one the portal doesn't know yet is added to the agents, taking leads,
+ *    with no hours and no properties (set them on Leasing setup);
+ *  - its lead: the lead with the title's phone (the latest one before the showing), else a new lead from the
+ *    calendar (source 'calendar') with the title's name and phone, at the unit's property;
+ *  - its unit: the first unit named in the title that the portal can tell apart (unitFor); the others go in
+ *    the showing's note.
+ * A showing booked here moves its lead to Showing booked, like booking in the portal. A showing moved on the
+ * calendar moves here; one deleted there is cancelled here. Showings booked in the portal are events too:
+ * they are recognised by their id and only follow moves and deletions. Nothing is written to Google.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { CALENDAR_SCOPE, gapi, googleConfigured, GoogleError } from '@/lib/google-workspace';
+import { normPhone } from '@/lib/leasing-core';
+import { advance } from '@/lib/leasing-sync-core';
+import { agentName, agentOf, showingOf, unitFor, type CalendarEvent, type UnitPick } from '@/lib/leasing-calendar-core';
+import type { Stage } from '@/lib/leasing-core';
+
+const CAL = 'https://www.googleapis.com/calendar/v3';
+/** The first read looks this far back and ahead; later reads ask Google for what changed since the last. */
+const BACK_DAYS = 120, AHEAD_DAYS = 180;
+const OVERLAP_MS = 10 * 60_000;
+
+export type CalendarResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string; setup?: boolean };
+
+async function events(calendar: string, q: Record<string, string>): Promise<CalendarEvent[]> {
+  const out: CalendarEvent[] = [];
+  let page: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const u = new URL(`${CAL}/calendars/${encodeURIComponent(calendar)}/events`);
+    for (const [k, v] of Object.entries({ singleEvents: 'true', showDeleted: 'true', maxResults: '250', ...q })) u.searchParams.set(k, v);
+    if (page) u.searchParams.set('pageToken', page);
+    const r = await gapi<{ items?: CalendarEvent[]; nextPageToken?: string }>(calendar, CALENDAR_SCOPE, u.toString());
+    out.push(...(r.items ?? []));
+    page = r.nextPageToken;
+    if (!page) break;
+  }
+  return out;
+}
+
+type LeadRow = { id: string; name: string | null; phone: string | null; stage: Stage; property_id: string | null; agent_id: string | null;
+  received_at: string; first_contact_at: string | null; last_activity_at: string };
+
+export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<CalendarResult> {
+  const now = o.now ?? new Date();
+  const { data: s } = await db.from('leasing_settings').select('calendar, mailbox').eq('id', 1).maybeSingle();
+  const calendar = String(s?.calendar || s?.mailbox || '').trim().toLowerCase();
+  if (!calendar) return { ok: false, error: 'No leasing calendar is set. Add the inbox address in Leasing setup.', setup: true };
+  if (!googleConfigured()) return { ok: false, error: 'Google Workspace is not connected yet: GOOGLE_SERVICE_ACCOUNT_JSON is not set in Vercel.', setup: true };
+
+  const { data: run } = await db.from('leasing_job_runs').insert({ job: 'calendar', trigger: o.trigger, status: 'running' }).select('id').single();
+  const counts = { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0 };
+  const finish = async (status: 'done' | 'failed', error: string | null) => {
+    if (run) await db.from('leasing_job_runs').update({ status, counts, error, finished_at: new Date().toISOString() }).eq('id', run.id);
+  };
+  try {
+    const { data: last } = await db.from('leasing_job_runs').select('started_at').eq('job', 'calendar').eq('status', 'done')
+      .order('started_at', { ascending: false }).limit(1);
+    const q: Record<string, string> = last?.[0]
+      ? { updatedMin: new Date(Date.parse(last[0].started_at) - OVERLAP_MS).toISOString(), timeMin: new Date(+now - 400 * 86_400_000).toISOString() }
+      : { timeMin: new Date(+now - BACK_DAYS * 86_400_000).toISOString(), timeMax: new Date(+now + AHEAD_DAYS * 86_400_000).toISOString() };
+    const list = await events(calendar, q);
+    counts.events = list.length;
+    if (!list.length) { await finish('done', null); return { ok: true, counts }; }
+
+    const { data: had } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id').in('google_event_id', list.map((e) => e.id));
+    const byEvent = new Map((had ?? []).map((x: any) => [x.google_event_id as string, x]));
+    const { data: agentRows } = await db.from('leasing_agents').select('id, email');
+    const agents = new Map((agentRows ?? []).filter((a: any) => a.email).map((a: any) => [String(a.email).toLowerCase(), a.id as string]));
+    const units: UnitPick[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from('leasing_units').select('id, name, property_id, status').is('gone_at', null).range(from, from + 999);
+      units.push(...((data ?? []) as UnitPick[]));
+      if (!data || data.length < 1000) break;
+    }
+    const leads: LeadRow[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data } = await db.from('leasing_leads').select('id, name, phone, stage, property_id, agent_id, received_at, first_contact_at, last_activity_at')
+        .not('phone', 'is', null).order('received_at').range(from, from + 999);
+      leads.push(...((data ?? []) as LeadRow[]));
+      if (!data || data.length < 1000) break;
+    }
+
+    for (const ev of list) {
+      const was = byEvent.get(ev.id);
+      const sh = showingOf(ev, calendar);
+      if (was) {
+        // Known already (booked here, or read before): it only follows the calendar's moves and deletions.
+        if (ev.status === 'cancelled') {
+          if (was.status === 'booked') { await db.from('leasing_showings').update({ status: 'cancelled', updated_by: null, updated_at: now.toISOString() }).eq('id', was.id); counts.cancelled++; }
+        } else if (ev.start?.dateTime && ev.end?.dateTime) {
+          const st = new Date(ev.start.dateTime).toISOString(), en = new Date(ev.end.dateTime).toISOString();
+          if (st !== new Date(was.starts_at).toISOString() || en !== new Date(was.ends_at).toISOString()) {
+            await db.from('leasing_showings').update({ starts_at: st, ends_at: en, updated_by: null, updated_at: now.toISOString() }).eq('id', was.id);
+            counts.moved++;
+          }
+        }
+        continue;
+      }
+      if (!sh || sh.cancelled) continue;
+
+      // The agent: the teammate invited, added when the portal doesn't know them yet.
+      let agentId: string | null = null;
+      const a = agentOf(ev, calendar);
+      if (a) {
+        agentId = agents.get(a.email) ?? null;
+        if (!agentId) {
+          const { data: made } = await db.from('leasing_agents').insert({ name: agentName(a), email: a.email, active: true }).select('id').single();
+          if (made) { agentId = made.id; agents.set(a.email, made.id); counts.agents++; }
+        }
+      }
+
+      // The lead: by the title's phone (the latest that came in before the showing), else a new one.
+      const phone = normPhone(sh.title.phone);
+      let lead = phone ? [...leads].reverse().find((l) => l.phone === phone && l.received_at <= sh.end) ?? leads.find((l) => l.phone === phone) ?? null : null;
+      const firstUnit = (pid: string | null) => {
+        for (const code of sh.title.units) { const u = unitFor(code, units, pid); if (u) return u; }
+        return null;
+      };
+      let unit = firstUnit(lead?.property_id ?? null);
+      if (!lead) {
+        const came = ev.created && ev.created < sh.start ? new Date(ev.created).toISOString() : sh.start;
+        const { data: made, error } = await db.from('leasing_leads').insert({
+          lead_key: `calendar:${ev.id}`, source: 'calendar', name: sh.title.name, phone, property_id: unit?.property_id ?? null, agent_id: agentId,
+          stage: 'booked', received_at: came, first_contact_at: came, last_activity_at: sh.start, created_by: null, updated_by: null,
+          message: ev.summary?.slice(0, 500) ?? null,
+        }).select('id, name, phone, stage, property_id, agent_id, received_at, first_contact_at, last_activity_at').single();
+        if (error || !made) continue;   // made by an overlapping read
+        lead = made as LeadRow;
+        leads.push(lead);
+        counts.leads++;
+        await db.from('leasing_events').insert({ lead_id: lead.id, at: came, kind: 'note', source: 'calendar', ext_id: `cal:${ev.id}:lead`,
+          body: 'Came in through a showing on the leasing calendar.', detail: { title: 'From the leasing calendar' } });
+        unit = firstUnit(lead.property_id);
+      }
+
+      const others = sh.title.units.filter((c) => c !== unit?.name.toUpperCase());
+      const note = [others.length ? `Also asked to see ${others.join(', ')}.` : '', 'From the leasing calendar.'].filter(Boolean).join(' ');
+      const { data: show, error } = await db.from('leasing_showings').insert({
+        lead_id: lead.id, agent_id: agentId, unit_id: unit?.id ?? null, starts_at: sh.start, ends_at: sh.end, status: 'booked', note,
+        google_event_id: ev.id, created_by: null, updated_by: null,
+      }).select('id').single();
+      if (error || !show) continue;
+      counts.showings++;
+      if (unit) counts.units++;
+      const at = ev.created && ev.created < sh.start ? new Date(ev.created).toISOString() : sh.start;
+      await db.from('leasing_events').insert({ lead_id: lead.id, at, kind: 'showing', source: 'calendar', ext_id: `cal:${ev.id}`,
+        detail: { title: `Showing booked on the calendar for ${new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sh.start))}`, showing_id: show.id } });
+
+      // The lead moves to Showing booked, as when booked in the portal, and takes the agent if it has none.
+      const patch: Record<string, unknown> = {};
+      const next = lead.stage === 'lost' ? null : advance(lead.stage, 'booked');
+      if (next) {
+        patch.stage = next;
+        if (!lead.first_contact_at) patch.first_contact_at = at;
+        await db.from('leasing_events').insert({ lead_id: lead.id, at, kind: 'stage', source: 'calendar', ext_id: `cal:${ev.id}:stage`, detail: { from: lead.stage, to: next } });
+      }
+      if (!lead.agent_id && agentId) patch.agent_id = agentId;
+      if (!lead.property_id && unit?.property_id) patch.property_id = unit.property_id;
+      if (sh.start > lead.last_activity_at && sh.start <= now.toISOString()) patch.last_activity_at = sh.start;
+      if (Object.keys(patch).length) { await db.from('leasing_leads').update(patch).eq('id', lead.id); Object.assign(lead, patch); }
+    }
+    await finish('done', null);
+    return { ok: true, counts };
+  } catch (e: any) {
+    const msg = e instanceof GoogleError ? e.message : `The calendar read stopped: ${String(e?.message ?? e).slice(0, 300)}`;
+    await finish('failed', msg);
+    return { ok: false, error: msg, setup: e instanceof GoogleError && e.kind === 'setup' };
+  }
+}

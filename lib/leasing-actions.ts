@@ -21,6 +21,10 @@ import {
   stampFirstContact, SOURCE_IS_CONTACT, type EventKind, type NewLeadInput, type Stage,
 } from '@/lib/leasing-core';
 import { readLeasingInbox } from '@/lib/leasing-inbox';
+import { readCalls, readOutcomes } from '@/lib/leasing-sync';
+import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
+import { readCalendar } from '@/lib/leasing-calendar-import';
+import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -233,6 +237,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
+  calendar?: string; showing_minutes?: number; telebroad_link?: string; voicemail_mailbox?: string;
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -247,10 +252,25 @@ export async function saveLeasingSettings(x: {
   if (!Number.isFinite(days) || days < 1 || days > 30) return { ok: false, error: 'Follow up after 1 to 30 days.' };
   const reasons = [...new Set((x.lost_reasons ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 30);
   if (!reasons.length) return { ok: false, error: 'Keep at least one reason a lead is lost.' };
+  const calTyped = String(x.calendar ?? '').trim();
+  const calendar = calTyped ? normEmail(calTyped) : null;
+  if (calTyped && !calendar) return { ok: false, error: 'The leasing calendar’s address doesn’t look right.' };
+  const showing = x.showing_minutes === undefined ? null : Math.round(Number(x.showing_minutes));
+  if (showing !== null && (!Number.isFinite(showing) || showing < 15 || showing > 240)) return { ok: false, error: 'A showing takes 15 minutes to 4 hours.' };
+  const tbTyped = String(x.telebroad_link ?? '').trim();
+  if (tbTyped && (!/^https:\/\/[^\s]+$/.test(tbTyped) || !/\{(id|phone)\}/.test(tbTyped) || tbTyped.length > 300)) {
+    return { ok: false, error: 'The Telebroad link starts with https:// and has {id} or {phone} where the call’s id or the number goes.' };
+  }
+  const vmTyped = String(x.voicemail_mailbox ?? '').trim();
+  const voicemail = vmTyped ? normEmail(vmTyped) : null;
+  if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
     ...(x.parking_types ? { parking_types: parking } : {}),
+    ...(x.calendar !== undefined ? { calendar } : {}), ...(showing !== null ? { showing_minutes: showing } : {}),
+    ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
+    ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
@@ -276,7 +296,7 @@ export async function tieListing(listingId: string, propertyId: string | null): 
   return { ok: true, message: moved ? `Tied, with ${moved} lead${moved === 1 ? '' : 's'}.` : 'Tied.' };
 }
 
-export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[] }): Promise<Result> {
+export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[]; hours?: Hours }): Promise<Result> {
   const me = await who([['leasing.settings.agents', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   const name = cleanName(x.name);
@@ -290,14 +310,20 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const props = [...new Set(x.property_ids ?? [])];
   if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
   if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
+  // Working hours: each day a start before its end, or left out (a day off).
+  const hours = x.hours === undefined ? undefined : cleanHours(x.hours);
+  if (hours && Object.keys(x.hours ?? {}).filter((k) => (x.hours as any)[k]).length !== Object.keys(hours).length) {
+    return { ok: false, error: 'Each working day needs a start before its end.' };
+  }
+  const withHours = hours === undefined ? {} : { hours };
 
   let id = x.id ?? null;
   if (id) {
-    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false }).eq('id', id).select('id');
+    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false, ...withHours }).eq('id', id).select('id');
     if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t saved.' };
   } else {
     const { data: last } = await me.sb.from('leasing_agents').select('sort').order('sort', { ascending: false }).limit(1);
-    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
+    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, ...withHours, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
     if (ins.error || !ins.data) return { ok: false, error: `The agent wasn’t added${ins.error ? `: ${ins.error.message}` : ''}.` };
     id = ins.data.id;
   }
@@ -332,4 +358,41 @@ export async function readInboxNow(): Promise<Result> {
   if (c.unreadable) bits.push(`${c.unreadable} couldn’t be read`);
   if (r.archiving) bits.push(`${c.archived} archived`);
   return { ok: true, message: `Read ${c.read} email${c.read === 1 ? '' : 's'}: ${bits.join(' · ')}.${r.archiving ? '' : ' Archiving is off, so they stay in the inbox.'}` };
+}
+
+/**
+ * Every reader at once, for the leads already in the portal (owner, Dec 7 2026: "Can it be done to the ones
+ * already in the portal now? I wanna see if it works"): Zillow's inbox, the leasing calendar's showings,
+ * calls, emails and texts, with as many leads' earlier calls and emails looked up as about four minutes
+ * allow (the five-minute reads do the rest), and Rent Manager's outcomes. Needs the action "Read everything now" (leasing.read_inbox).
+ */
+export async function readEverythingNow(): Promise<Result> {
+  const me = await who([['leasing.settings', 'edit'], ['leasing.read_inbox', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const db = supabaseAdmin();
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
+  const t0 = Date.now();
+  const said: string[] = [];
+  const failed: string[] = [];
+  const note = (what: string, r: { ok: boolean; error?: string } | null, words: () => string) => {
+    if (!r) return;
+    if (r.ok) said.push(words()); else failed.push(`${what}: ${(r as any).error}`);
+  };
+  const inbox = await readLeasingInbox(db, { trigger: 'person', by: me.id });
+  note('Zillow inbox', inbox as any, () => `${(inbox as any).counts?.leads ?? 0} new Zillow leads`);
+  const cal = await readCalendar(db, { trigger: 'person' });
+  note('Calendar', cal, () => `${(cal as any).counts.showings} showings from the calendar (${(cal as any).counts.leads} new leads, ${(cal as any).counts.agents} new agents)`);
+  const calls = await readCalls(db, { trigger: 'person', history: { limit: 500, until: t0 + 100_000 } });
+  note('Calls', calls as any, () => `${(calls as any).counts.onLeads ?? 0} new calls and ${(calls as any).counts.history?.calls ?? 0} earlier calls on ${(calls as any).counts.history?.leads ?? 0} leads`);
+  const mail = await readEmails(db, { trigger: 'person', history: { limit: 500, until: t0 + 200_000 } });
+  note('Emails', mail, () => `${(mail as any).counts.emails + (mail as any).counts.history.emails} emails on ${(mail as any).counts.history.leads} leads looked up, ${(mail as any).counts.voicemails} voicemails`);
+  const texts = Date.now() < t0 + 240_000 ? await readTextHistory(db, { trigger: 'person' }) : null;
+  note('Texts', texts, () => `${(texts as any).counts.texts} texts`);
+  const out = Date.now() < t0 + 250_000 ? await readOutcomes(db, { trigger: 'person' }) : null;
+  note('Rent Manager', out as any, () => 'Rent Manager outcomes read');
+  touch();
+  const { count } = await db.from('leasing_leads').select('id', { count: 'exact', head: true }).or('history_calls_at.is.null,history_emails_at.is.null');
+  const left = count ? ` ${count} leads still to look up; the five-minute reads finish them, or press again.` : ' Every lead has been looked up.';
+  if (!said.length && failed.length) return { ok: false, error: failed.join(' · ') };
+  return { ok: true, message: `${said.join(' · ')}.${failed.length ? ` Not read: ${failed.join(' · ')}.` : ''}${left}` };
 }

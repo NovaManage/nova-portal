@@ -21,7 +21,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
-import { parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
+import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
 
 export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true';
 
@@ -87,7 +87,9 @@ export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedu
         counts.unreadable++;
         continue;
       }
-      const made = await saveZillowEmail(db, lead, key, { gmailId: id, at: mail.at });
+      const text = (mail.text?.trim() ? mail.text : mail.html ? htmlToLines(mail.html).join('\n') : '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+      const made = await saveZillowEmail(db, lead, key, { gmailId: id, at: mail.at,
+        email: { from: mail.from.slice(0, 300), to: mail.to.slice(0, 600), subject: mail.subject.slice(0, 300), text: text.slice(0, 40_000) } });
       if (made === 'lead') counts.leads++; else if (made === 'message') counts.messages++;
       await archive(id);
     }
@@ -105,7 +107,7 @@ export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedu
  * else a line on its timeline. Returns what it did ('lead', 'message' or 'seen' when the email
  * was already there).
  */
-export async function saveZillowEmail(db: SupabaseClient, z: ZillowLead, key: string, o: { gmailId: string; at: Date }): Promise<'lead' | 'message' | 'seen'> {
+export async function saveZillowEmail(db: SupabaseClient, z: ZillowLead, key: string, o: { gmailId: string; at: Date; email?: Record<string, string> }): Promise<'lead' | 'message' | 'seen'> {
   const at = o.at.toISOString();
   const listingId = z.listing ? await listingFor(db, z.listing, at) : null;
   const { data: listing } = listingId
@@ -132,7 +134,7 @@ export async function saveZillowEmail(db: SupabaseClient, z: ZillowLead, key: st
   const label = z.kind === 'application' ? 'Asked for an application on Zillow' : z.kind === 'tour' ? 'Asked for a tour on Zillow'
     : kind === 'zillow_reply' ? 'New Zillow message' : 'Zillow inquiry';
   const ev = await db.from('leasing_events').upsert({
-    lead_id: lead.id, at, kind, body: z.message, source: 'inbox', gmail_id: o.gmailId,
+    lead_id: lead.id, at, kind, body: z.message, source: 'inbox', gmail_id: o.gmailId, email: o.email ?? null,
     detail: { title: label, listing: z.listing, format: z.format },
   }, { onConflict: 'gmail_id', ignoreDuplicates: true }).select('id');
   if (!ev.data?.length) return 'seen';

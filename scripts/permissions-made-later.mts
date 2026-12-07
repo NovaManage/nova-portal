@@ -26,6 +26,11 @@ export const MADE_LATER: Record<string, string> = {
   leasing_units: '2026-12-26-leasing-units.sql',
   leasing_unit_facts: '2026-12-26-leasing-units.sql',
   leasing_unit_reads: '2026-12-26-leasing-units.sql',
+  leasing_lead_rm: '2026-12-28-leasing-outcomes-phone-calendar.sql',
+  leasing_calls: '2026-12-28-leasing-outcomes-phone-calendar.sql',
+  leasing_showings: '2026-12-28-leasing-outcomes-phone-calendar.sql',
+  leasing_job_runs: '2026-12-28-leasing-outcomes-phone-calendar.sql',
+  leasing_unit_types: '2026-12-29-leasing-unit-types-links.sql',
 };
 
 /**
@@ -49,6 +54,8 @@ export const PAGES_MADE_LATER: Record<string, string> = {
   'leasing.leads': '2026-12-25-leasing.sql',
   'leasing.settings': '2026-12-25-leasing.sql',
   'leasing.units': '2026-12-26-leasing-units.sql',
+  'leasing.reports': '2026-12-28-leasing-outcomes-phone-calendar.sql',
+  'leasing.calendar': '2026-12-30-leasing-calendar.sql',
 };
 
 /**

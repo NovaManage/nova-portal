@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
-import { holds, myPermissions, refusal } from '@/lib/permissions/server';
-import { loadLeasingSettings, loadUnitReads, loadUnits } from '@/lib/leasing-data';
+import { holds, isLimited, myPermissions, refusal } from '@/lib/permissions/server';
+import { loadLeasingSettings, loadUnitReads, loadUnitTypes, loadUnits } from '@/lib/leasing-data';
 import { rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
 import UnitsView from './UnitsView';
@@ -12,9 +12,10 @@ export const dynamic = 'force-dynamic';
 export default async function LeasingUnits() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'leasing.units', 'view')) notFound();
-  const [p, { units, groups }, reads, settings] = await Promise.all([myPermissions(), loadUnits(sb), loadUnitReads(sb, 1), loadLeasingSettings(sb)]);
+  const [p, { units, groups }, reads, settings, types, limited] = await Promise.all([myPermissions(), loadUnits(sb), loadUnitReads(sb, 1),
+    loadLeasingSettings(sb), loadUnitTypes(sb), isLimited(sb)]);
   return (
-    <UnitsView units={units} groups={groups} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
-      can={{ edit: holds(p, 'leasing.units.units', 'edit'), read: holds(p, 'leasing.units', 'edit') && holds(p, 'leasing.read_units', 'allow') }} />
+    <UnitsView units={units} groups={groups} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
+      can={{ edit: holds(p, 'leasing.units.units', 'edit'), types: holds(p, 'leasing.units.units', 'edit') && !limited, read: holds(p, 'leasing.units', 'edit') && holds(p, 'leasing.read_units', 'allow') }} />
   );
 }

@@ -15,6 +15,9 @@ export async function middleware(req: NextRequest) {
      bearer token, REPORT_SEND_SECRET, so it is let through the same way. */
   if (req.nextUrl.pathname === '/api/reports/send') return NextResponse.next();
 
+  /* Telebroad's webhooks arrive with no session and carry their own key, TELEBROAD_WEBHOOK_SECRET. */
+  if (req.nextUrl.pathname === '/api/webhooks/telebroad') return NextResponse.next();
+
   const res = NextResponse.next({ request: { headers: req.headers } });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

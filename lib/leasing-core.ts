@@ -35,12 +35,14 @@ export const SOURCES = [
   { key: 'referral', label: 'Referral' },
   { key: 'other_site', label: 'Another listing site' },
   { key: 'other', label: 'Other' },
+  // Read from a showing put on the leasing calendar by hand (lib/leasing-calendar-import.ts).
+  { key: 'calendar', label: 'Leasing calendar' },
 ] as const;
 export type Source = (typeof SOURCES)[number]['key'];
 export const SOURCE_LABEL: Record<Source, string> = Object.fromEntries(SOURCES.map((s) => [s.key, s.label])) as any;
 export const isSource = (s: unknown): s is Source => SOURCES.some((x) => x.key === s);
-/** The sources a person may choose when adding a lead: Zillow's come from the inbox. */
-export const MANUAL_SOURCES = SOURCES.filter((s) => s.key !== 'zillow');
+/** The sources a person may choose when adding a lead: Zillow's come from the inbox, the calendar's from it. */
+export const MANUAL_SOURCES = SOURCES.filter((s) => s.key !== 'zillow' && s.key !== 'calendar');
 
 /** A lead added by hand from a call or a walk-in was already spoken to: it starts as Contacted. */
 export const SOURCE_IS_CONTACT: Partial<Record<Source, boolean>> = { phone: true, walk_in: true };
@@ -68,6 +70,8 @@ export const EVENT_KINDS = [
   { key: 'stage', label: 'Stage changed' },
   { key: 'assigned', label: 'Agent changed' },
   { key: 'answered', label: 'Answered in Zillow' },
+  { key: 'showing', label: 'Showing' },
+  { key: 'rm', label: 'Rent Manager' },
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number]['key'];
 /** The kinds a person logs by hand from a lead's page; each but a note counts as contact. */
@@ -119,7 +123,7 @@ export function checkNewLead(x: NewLeadInput, now: Date): { ok: true; lead: {
   const email = normEmail(emailTyped);
   if (emailTyped && !email) return { ok: false, error: 'That email address doesn’t look right.' };
   if (!name && !phone && !email) return { ok: false, error: 'Give at least a name, a phone number or an email.' };
-  if (!isSource(x.source) || x.source === 'zillow') return { ok: false, error: 'Choose where the lead came from.' };
+  if (!isSource(x.source) || x.source === 'zillow' || x.source === 'calendar') return { ok: false, error: 'Choose where the lead came from.' };
   let at = now;
   if (x.received_at) {
     const t = new Date(x.received_at);
