@@ -1,0 +1,74 @@
+/**
+ * Leasing: the showings typed on the leasing calendar by hand (lib/leasing-calendar-core.ts), on
+ * invented renters, numbers and addresses. Run with: npm run test:leasing
+ */
+import assert from 'node:assert/strict';
+import { agentName, agentOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+check('name, units and phone, the way the team writes them', () => {
+  assert.deepEqual(parseShowingTitle('Pat Renter 166-304, 65-302 (555) 201-0147'), { name: 'Pat Renter', units: ['166-304', '65-302'], phone: '5552010147' });
+  assert.deepEqual(parseShowingTitle('Lee 4-2n, 100-209 555-201-0148 '), { name: 'Lee', units: ['4-2N', '100-209'], phone: '5552010148' });
+  assert.deepEqual(parseShowingTitle('Sam Q 17-b5 (555)-201-0149'), { name: 'Sam Q', units: ['17-B5'], phone: '5552010149' });
+  assert.deepEqual(parseShowingTitle('Kim Renter 554-a2 Transfer 555-201-0150'), { name: 'Kim Renter', units: ['554-A2'], phone: '5552010150' });
+  assert.deepEqual(parseShowingTitle('Dana 103-304 5552010151'), { name: 'Dana', units: ['103-304'], phone: '5552010151' });
+});
+check('a title with only a phone and units has no name; one with no phone still has its units', () => {
+  assert.deepEqual(parseShowingTitle('(555) 201-0152 101-203, 59-202'), { name: null, units: ['101-203', '59-202'], phone: '5552010152' });
+  assert.deepEqual(parseShowingTitle('Jo 101-203 '), { name: 'Jo', units: ['101-203'], phone: null });
+});
+check('a phone is never read as a unit, nor a unit’s last 1 as a country code', () => {
+  assert.deepEqual(parseShowingTitle('Ash 7-211 (555)201-0154'), { name: 'Ash', units: ['7-211'], phone: '5552010154' });
+  const t = parseShowingTitle('Ray 30-207 555-201-0153');
+  assert.deepEqual(t.units, ['30-207']);
+});
+check('meetings and days off are not showings', () => {
+  assert.deepEqual(parseShowingTitle('Morning meeting with the team'), { name: 'Morning meeting with the team', units: [], phone: null });
+});
+
+const CAL = 'leasing@nova.example.com';
+const ev = (x: any) => ({ id: 'e1', summary: 'Pat Renter 166-304 (555) 201-0147', status: 'confirmed', eventType: 'default',
+  start: { dateTime: '2026-12-09T12:00:00-05:00' }, end: { dateTime: '2026-12-09T12:30:00-05:00' },
+  organizer: { email: CAL }, attendees: [{ email: CAL, responseStatus: 'accepted' }, { email: 'agent.one@nova.example.com' }], ...x });
+check('a showing: made by the calendar, at a time, a unit or phone in the title', () => {
+  const s = showingOf(ev({}), CAL);
+  assert.deepEqual([s?.start, s?.end, s?.cancelled, s?.title.units], ['2026-12-09T17:00:00.000Z', '2026-12-09T17:30:00.000Z', false, ['166-304']]);
+});
+check('not a showing: repeating, all day, out of office, someone else’s, or no unit or phone', () => {
+  assert.equal(showingOf(ev({ recurringEventId: 'r1' }), CAL), null);
+  assert.equal(showingOf(ev({ start: { date: '2026-12-09' }, end: { date: '2026-12-10' } }), CAL), null);
+  assert.equal(showingOf(ev({ eventType: 'outOfOffice' }), CAL), null);
+  assert.equal(showingOf(ev({ organizer: { email: 'someone@nova.example.com' } }), CAL), null);
+  assert.equal(showingOf(ev({ summary: 'Morning meeting' }), CAL), null);
+});
+check('a cancelled showing is read, to cancel it in the portal', () => {
+  assert.equal(showingOf(ev({ status: 'cancelled' }), CAL)?.cancelled, true);
+});
+check('the agent is the one teammate invited; none when two or none are', () => {
+  assert.deepEqual(agentOf(ev({}), CAL), { email: 'agent.one@nova.example.com', name: null });
+  assert.equal(agentOf(ev({ attendees: [{ email: CAL }] }), CAL), null);
+  assert.equal(agentOf(ev({ attendees: [{ email: 'a@nova.example.com' }, { email: 'b@nova.example.com' }] }), CAL), null);
+  assert.equal(agentOf(ev({ attendees: [{ email: 'renter@example.com' }] }), CAL), null);
+  assert.equal(agentName({ email: 'agent.one@nova.example.com', name: null }), 'Agent One');
+  assert.equal(agentName({ email: 'x@nova.example.com', name: 'Agent Two' }), 'Agent Two');
+});
+check('a unit code that names two units: the lead’s property, else the one that can be offered, else none', () => {
+  const units = [
+    { id: 'u1', name: '99-304', property_id: 'p1', status: 'occupied' },
+    { id: 'u2', name: '99-304', property_id: 'p2', status: 'vacant' },
+    { id: 'u3', name: '17-B5', property_id: 'p3', status: 'occupied' },
+  ];
+  assert.equal(unitFor('17-b5', units, null)?.id, 'u3');
+  assert.equal(unitFor('99-304', units, 'p1')?.id, 'u1');
+  assert.equal(unitFor('99-304', units, null)?.id, 'u2');
+  assert.equal(unitFor('99-304', [...units, { id: 'u4', name: '99-304', property_id: 'p4', status: 'notice' }], null), null);
+  assert.equal(unitFor('1-1', units, null), null);
+});
+
+if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
+console.log('\nAll leasing calendar checks passed.');

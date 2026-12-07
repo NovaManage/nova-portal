@@ -4,8 +4,8 @@
  * older leads for phone calls, texts, emails and fill them in"). Server only, with the service-role
  * client: the cron route checks CRON_SECRET, the webhook route TELEBROAD_WEBHOOK_SECRET.
  *
- * Emails: the leasing mailbox (Leasing setup) is searched for mail from or to each lead's address, both
- * ways (the team's replies are in its Sent mail), every few minutes for new mail, and once per lead for
+ * Emails: the leasing mailbox (Leasing setup) and each active agent's own mailbox are searched for mail
+ * from or to each lead's address, both ways (the team's replies are in their Sent mail), every few minutes for new mail, and once per lead for
  * everything earlier. Zillow's own emails are the inbox reader's (lib/leasing-inbox.ts) and are left to
  * it. Each email is kept once (leasing_events.gmail_id) with its whole text, so it opens on the lead page.
  *
@@ -95,21 +95,35 @@ function wholeOf(c: ReturnType<typeof gmailContent>) {
   return { from: c.from.slice(0, 300), to: c.to.slice(0, 600), subject: c.subject.slice(0, 300), text: text.slice(0, 40_000) };
 }
 
-/** One email onto its lead, once. Returns true when it was new. */
-async function saveEmail(db: SupabaseClient, mailbox: string, id: string, leads: Lead[], ownDomain: string, history: boolean): Promise<'email' | 'none'> {
-  const c = gmailContent(await gmailGet(mailbox, id));
+/**
+ * Each email is kept once however many mailboxes hold it (the agent's Sent and the leasing inbox in Cc):
+ * by its Message-ID (`ext_id` 'msg:<id>'), else by the mailbox and Gmail id. The leasing inbox's own
+ * Gmail ids are kept as they are, so the Zillow reader's and this one's never meet twice.
+ */
+const keyOf = (mailbox: string, leasing: string, id: string) => (mailbox === leasing ? id : `${mailbox}:${id}`);
+
+/** One email onto its lead, once. */
+async function saveEmail(db: SupabaseClient, mb: { mailbox: string; leasing: string }, id: string, leads: Lead[], ownDomain: string, history: boolean): Promise<'email' | 'none'> {
+  const c = gmailContent(await gmailGet(mb.mailbox, id));
   if (ZILLOW.test(c.from)) return 'none';
   const hit = leadForEmail(leads, { from: c.from, to: c.to, at: c.at.toISOString() }, ownDomain);
   if (!hit) return 'none';
+  const ext = c.messageId ? `msg:${c.messageId.replace(/[<>\s]/g, '').slice(0, 300)}` : null;
+  if (ext) {
+    const { data: had } = await db.from('leasing_events').select('id').eq('ext_id', ext).limit(1);
+    if (had?.length) return 'none';
+  }
   const whole = wholeOf(c);
   const at = c.at.toISOString();
   const ours = hit.direction === 'out';
-  const ins = await db.from('leasing_events').upsert({
-    lead_id: hit.lead.id, at, kind: 'email', source: 'inbox', gmail_id: id, body: ownWords(whole.text) || null, email: whole,
-    detail: { title: ours ? 'Emailed them' : 'They emailed', direction: ours ? 'out' : 'in', subject: whole.subject },
-  }, { onConflict: 'gmail_id', ignoreDuplicates: true }).select('id');
-  if (!ins.data?.length) return 'none';
-  await touch(db, hit.lead, at, ours, { history, source: 'inbox', ext: `gm:${id}` });
+  const ins = await db.from('leasing_events').insert({
+    lead_id: hit.lead.id, at, kind: 'email', source: 'inbox', gmail_id: keyOf(mb.mailbox, mb.leasing, id), ext_id: ext,
+    body: ownWords(whole.text) || null, email: whole,
+    detail: { title: ours ? 'Emailed them' : 'They emailed', direction: ours ? 'out' : 'in', subject: whole.subject,
+      ...(mb.mailbox !== mb.leasing ? { mailbox: mb.mailbox.split('@')[0] } : {}) },
+  }).select('id');
+  if (ins.error || !ins.data?.length) return 'none';   // kept already, by an overlapping run
+  await touch(db, hit.lead, at, ours, { history, source: 'inbox', ext: `gm:${keyOf(mb.mailbox, mb.leasing, id)}` });
   return 'email';
 }
 
@@ -124,55 +138,87 @@ async function mailWith(mailbox: string, addrs: string[], extra: string, max: nu
   return [...ids];
 }
 
+/** The emails of one mailbox found by a search, each saved once; returns how many were new. */
+async function saveFound(db: SupabaseClient, mb: { mailbox: string; leasing: string }, ids: string[], leads: Lead[], ownDomain: string, history: boolean) {
+  const keys = ids.map((id) => keyOf(mb.mailbox, mb.leasing, id));
+  const { data: known } = await db.from('leasing_events').select('gmail_id').in('gmail_id', keys.length ? keys : ['-']);
+  const seen = new Set((known ?? []).map((k) => k.gmail_id));
+  let n = 0;
+  for (const id of [...ids].reverse()) {       // oldest first, so a reply comes after what it answers
+    if (seen.has(keyOf(mb.mailbox, mb.leasing, id))) continue;
+    if ((await saveEmail(db, mb, id, leads, ownDomain, history)) === 'email') n++;
+  }
+  return n;
+}
+
 /**
- * New emails with leads since the last read; then voicemails; then a few leads' earlier emails.
- * Every few minutes, with the phone read (/api/cron/leasing-sync).
+ * The mailboxes read: the leasing inbox and each active agent's own mailbox on the same domain (owner,
+ * Dec 7 2026: "I thought all emails back and forth to the prospect will come in"; agents also write to
+ * renters from their own address). Only emails with a lead's address are kept.
  */
-export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<ContactResult> {
+async function mailboxesOf(db: SupabaseClient, leasing: string): Promise<string[]> {
+  const domain = leasing.split('@')[1]?.toLowerCase();
+  const { data } = await db.from('leasing_agents').select('email, active');
+  const agents = (data ?? []).filter((a: any) => a.active && a.email && String(a.email).toLowerCase().endsWith(`@${domain}`)).map((a: any) => String(a.email).toLowerCase().trim());
+  return [...new Set([leasing.toLowerCase(), ...agents])];
+}
+
+/**
+ * New emails with leads since the last read, in every mailbox read; then voicemails; then a few leads'
+ * earlier emails (or, from "Read everything now", as many as time allows). Every five minutes, with the
+ * phone read (/api/cron/leasing-sync). A mailbox Google refuses is skipped and named; the others go on.
+ */
+export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: { limit: number; until: number } }): Promise<ContactResult> {
   const now = o.now ?? new Date();
   const { data: s } = await db.from('leasing_settings').select('mailbox, voicemail_mailbox, email_read_until').eq('id', 1).maybeSingle();
-  const mailbox = (s?.mailbox ?? '').trim();
-  if (!mailbox) return { ok: false, error: 'No leasing inbox is set. Add its address in Leasing setup.', setup: true };
+  const leasing = (s?.mailbox ?? '').trim().toLowerCase();
+  if (!leasing) return { ok: false, error: 'No leasing inbox is set. Add its address in Leasing setup.', setup: true };
   if (!googleConfigured()) return { ok: false, error: 'Google Workspace is not connected yet: GOOGLE_SERVICE_ACCOUNT_JSON is not set in Vercel.', setup: true };
   const finish = await running(db, 'email', o.trigger);
-  const counts = { emails: 0, voicemails: 0, history: { leads: 0, emails: 0 } };
+  const counts = { emails: 0, voicemails: 0, mailboxes: 0, history: { leads: 0, emails: 0 } };
+  const refused: string[] = [];
   try {
-    const ownDomain = mailbox.split('@')[1]?.toLowerCase() ?? '';
+    const ownDomain = leasing.split('@')[1] ?? '';
     const leads = await allLeads(db);
     const withEmail = leads.filter((l) => l.email);
     const since = s?.email_read_until ? Date.parse(s.email_read_until) - OVERLAP_MS : +now - FIRST_READ_MS;
     const after = `after:${Math.floor(since / 1000)}`;
+    const boxes = await mailboxesOf(db, leasing);
+    const usable: string[] = [];
 
     // New mail with any lead still open, or closed within the last four months.
     const recent = withEmail.filter((l) => (l.stage !== 'moved' && l.stage !== 'lost') || Date.parse(l.last_activity_at) > +now - 120 * 86_400_000);
     const addrs = [...new Set(recent.map((l) => l.email!.toLowerCase()))];
-    const ids = addrs.length ? await mailWith(mailbox, addrs, after, 200) : [];
-    const { data: known } = await db.from('leasing_events').select('gmail_id').in('gmail_id', ids.length ? ids : ['-']);
-    const seen = new Set((known ?? []).map((k) => k.gmail_id));
-    for (const id of [...ids].reverse()) {       // oldest first, so a reply comes after what it answers
-      if (seen.has(id)) continue;
-      if ((await saveEmail(db, mailbox, id, leads, ownDomain, false)) === 'email') counts.emails++;
+    for (const mailbox of boxes) {
+      try {
+        const ids = addrs.length ? await mailWith(mailbox, addrs, after, 200) : [];
+        counts.emails += await saveFound(db, { mailbox, leasing }, ids, leads, ownDomain, false);
+        usable.push(mailbox);
+      } catch (e: any) {
+        if (mailbox === leasing) throw e;
+        refused.push(`${mailbox.split('@')[0]}: ${String(e?.message ?? e).slice(0, 120)}`);
+      }
     }
+    counts.mailboxes = usable.length;
 
-    counts.voicemails = await readVoicemails(db, (s?.voicemail_mailbox || mailbox).trim(), leads, after);
+    counts.voicemails = await readVoicemails(db, (s?.voicemail_mailbox || leasing).trim(), leads, after);
     await db.from('leasing_settings').update({ email_read_until: now.toISOString() }).eq('id', 1);
 
-    // Then the earlier emails of a few leads not looked up yet (all their mail, any age).
-    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).order('received_at').limit(HISTORY_PER_RUN);
+    // Then the earlier emails of leads not looked up yet (all their mail, any age), in every mailbox.
+    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
     for (const d of (due ?? []) as { id: string; email: string | null }[]) {
+      if (o.history && Date.now() > o.history.until) break;
       if (d.email) {
-        const old = await mailWith(mailbox, [d.email.toLowerCase()], '', 100);
-        const { data: had } = await db.from('leasing_events').select('gmail_id').in('gmail_id', old.length ? old : ['-']);
-        const done = new Set((had ?? []).map((k) => k.gmail_id));
-        for (const id of [...old].reverse()) {
-          if (done.has(id)) continue;
-          if ((await saveEmail(db, mailbox, id, leads, ownDomain, true)) === 'email') counts.history.emails++;
+        for (const mailbox of usable) {
+          const old = await mailWith(mailbox, [d.email.toLowerCase()], '', 100);
+          counts.history.emails += await saveFound(db, { mailbox, leasing }, old, leads, ownDomain, true);
         }
       }
       await db.from('leasing_leads').update({ history_emails_at: now.toISOString() }).eq('id', d.id);
       counts.history.leads++;
     }
-    await finish('done', counts, null);
+    const note = refused.length ? `Not read: ${refused.join('; ')}` : null;
+    await finish('done', counts, note);
     return { ok: true, counts };
   } catch (e: any) {
     const msg = e instanceof GoogleError ? e.message : `The email read stopped: ${String(e?.message ?? e).slice(0, 300)}`;
@@ -239,34 +285,57 @@ export async function saveText(db: SupabaseClient, sms: Sms, o: { history?: bool
   return 'text';
 }
 
+/** When a conversation last had a message, if Telebroad says; null when it doesn't. */
+function lastOf(conv: any): number | null {
+  for (const k of ['lastMessageTime', 'last_message_time', 'lastMessageAt', 'last_message_at', 'updated', 'updatedAt', 'updated_at', 'date', 'time', 'startTime']) {
+    const v = conv?.[k] ?? conv?.lastMessage?.[k] ?? conv?.last_message?.[k];
+    if (v == null || v === '') continue;
+    const n = typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(String(v));
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
 /**
- * The texts from before the webhook, once: every SMS conversation on the account with a lead's number,
- * read message by message. Leads whose texts were read are stamped, so a run reads only new leads'.
- * A key that can't read messages says so on Leasing setup, and nothing is stamped.
+ * Texts from Telebroad's SMS conversations, every five minutes beside the webhook (owner, Dec 7 2026: "I
+ * think texts should be updated every 5 minutes too"), so a text the webhook missed (Telebroad doesn't
+ * retry) still arrives. Each conversation with a lead's number is read when it had a message since the
+ * last read (ten minutes' overlap), or when Telebroad gives no time, while its lead is open; and every
+ * conversation of a lead whose texts were never read is read whole, once (`history_texts_at`). Each text
+ * is kept once (`tbsms:<id>`). A key that can't read messages says so on Leasing setup.
  */
 export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<ContactResult> {
   if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
   const now = o.now ?? new Date();
-  const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).not('phone', 'is', null).limit(500);
-  if (!due?.length) return { ok: true, counts: { leads: 0, texts: 0 } };
+  const { data: lastRun } = await db.from('leasing_job_runs').select('started_at').eq('job', 'texts').eq('status', 'done').order('started_at', { ascending: false }).limit(1);
+  const since = lastRun?.[0] ? Date.parse(lastRun[0].started_at) - OVERLAP_MS : 0;
   const finish = await running(db, 'texts', o.trigger);
-  const counts = { conversations: 0, leads: due.length, texts: 0 };
+  const counts = { conversations: 0, leads: 0, texts: 0 };
   try {
-    const leads = await allLeads(db);
-    const wanted = new Set(due.map((d: any) => d.phone));
+    const leads = (await allLeads(db)).filter((l) => l.phone);
+    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).not('phone', 'is', null).limit(2000);
+    const fresh = new Set((due ?? []).map((d: any) => d.phone));
+    const open = new Set(leads.filter((l) => l.stage !== 'moved' && l.stage !== 'lost').map((l) => l.phone));
+    const all = new Set(leads.map((l) => l.phone));
     for (const conv of await smsConversations()) {
-      const other = normPhone(conv?.number ?? conv?.contact ?? conv?.id ?? conv?.remoteNumber ?? conv?.to ?? conv?.from);
+      const other = normPhone(conv?.number ?? conv?.contact ?? conv?.remoteNumber ?? conv?.to ?? conv?.from ?? conv?.id);
       const line = normPhone(conv?.line ?? conv?.lid ?? conv?.sms_line ?? conv?.localNumber);
-      if (!other || !line || !wanted.has(other)) continue;
+      if (!other || !line || !all.has(other)) continue;
+      const last = lastOf(conv);
+      const wanted = fresh.has(other) || (last != null ? last >= since : open.has(other));
+      if (!wanted) continue;
       counts.conversations++;
       for (const m of await smsConversation(line, other)) {
         // A conversation's message may leave out the numbers it is between: they are the conversation's.
-        const sms = smsOf({ fromNumber: /^(in|received)/i.test(String(m?.direction ?? m?.dir)) ? other : line,
-          toNumber: /^(in|received)/i.test(String(m?.direction ?? m?.dir)) ? line : other, ...m });
-        if (sms && (await saveText(db, sms, { history: true, leads })) === 'text') counts.texts++;
+        const incoming = /^(in|received)/i.test(String(m?.direction ?? m?.dir));
+        const sms = smsOf({ fromNumber: incoming ? other : line, toNumber: incoming ? line : other, ...m });
+        if (sms && (await saveText(db, sms, { history: Date.parse(sms.at) < +now - 86_400_000, leads })) === 'text') counts.texts++;
       }
     }
-    await db.from('leasing_leads').update({ history_texts_at: now.toISOString() }).in('id', due.map((d: any) => d.id));
+    if (due?.length) {
+      await db.from('leasing_leads').update({ history_texts_at: now.toISOString() }).in('id', due.map((d: any) => d.id));
+      counts.leads = due.length;
+    }
     await finish('done', counts, null);
     return { ok: true, counts };
   } catch (e: any) {
@@ -276,11 +345,13 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
   }
 }
 
-/** Texts' history is tried at most hourly while leads wait for it, so a refused key isn't asked every five minutes. */
+/**
+ * Texts are read every five minutes. After a refusal (a key without messages:read), only hourly, so a
+ * refused key isn't asked every five minutes; once a read works, every five minutes again.
+ */
 export async function textsDue(db: SupabaseClient, now = new Date()): Promise<boolean> {
-  const { count } = await db.from('leasing_leads').select('id', { count: 'exact', head: true }).is('history_texts_at', null).not('phone', 'is', null);
-  if (!count) return false;
-  const { data } = await db.from('leasing_job_runs').select('started_at').eq('job', 'texts').order('started_at', { ascending: false }).limit(1);
-  return !data?.[0] || +now - Date.parse(data[0].started_at) > 55 * 60_000;
+  const { data } = await db.from('leasing_job_runs').select('started_at, status').eq('job', 'texts').order('started_at', { ascending: false }).limit(1);
+  const last = data?.[0];
+  if (!last) return true;
+  return +now - Date.parse(last.started_at) > (last.status === 'failed' ? 55 : 4) * 60_000;
 }
-

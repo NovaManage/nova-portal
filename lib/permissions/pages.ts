@@ -426,7 +426,7 @@ export const PAGES: Page[] = [
   /* Calendar (owner, Dec 7 2026: "I don't see the Calendar page"): the week's showings by agent and day,
      read from what the lead pages book; booking and moving a showing stay on the lead. */
   { key: 'leasing.calendar', module: 'leasing', label: 'Showings calendar',
-    what: 'The week’s showings by agent and day, or one agent’s month, their free times, what came of each, and the ones still waiting for their result.',
+    what: 'The week’s showings by agent and day, or the month for every agent or one, their free times, what came of each, and the ones still waiting for their result.',
     paths: ['/leasing/calendar'],
     parts: [
       part('leasing.calendar.showings', 'Showings', 'Each showing: when, with whom, which unit, and whether they came.',
@@ -453,7 +453,7 @@ export const PAGES: Page[] = [
       part('leasing.settings.agents', 'Agents', 'Leasing agents and the properties each covers.', { tables: ['leasing_agents', 'leasing_agent_properties'] }),
       part('leasing.settings.inbox', 'Inbox reads', 'Each read of the inbox and the emails it couldn’t read, and of Telebroad’s calls and Rent Manager’s prospects.',
         { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs'] }),
-      act('leasing.read_inbox', 'Read the inbox now', 'Reads the leasing inbox for Zillow emails now, and archives the ones it reads when archiving is on.', 'edit'),
+      act('leasing.read_inbox', 'Read everything now', 'Reads now what the portal reads every few minutes: Zillow’s emails (archived when archiving is on), the leasing calendar’s showings, calls, emails and texts with leads and their earlier ones, and Rent Manager’s outcomes.', 'edit'),
     ] },
 
   /* --------------------------------------------------------- Administration */

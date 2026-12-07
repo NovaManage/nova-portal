@@ -2,14 +2,15 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { outcomesDue, readCalls, readOutcomes } from '@/lib/leasing-sync';
 import { readEmails, readTextHistory, textsDue } from '@/lib/leasing-contacts';
+import { readCalendar } from '@/lib/leasing-calendar-import';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 280;
 
 /**
  * Leasing: every five minutes by pg_cron (public.trigger_leasing_sync), Telebroad's new calls and the
- * leasing mailbox's emails and voicemails with leads (and a few leads' earlier ones); hourly while leads
- * wait for it, their earlier texts; every two hours in the office's day, Rent Manager's prospects
+ * leasing and agents' mailboxes' emails and voicemails with leads (and a few leads' earlier ones), the
+ * showings put on the leasing calendar by hand (lib/leasing-calendar-import.ts), and Telebroad's texts; every two hours in the office's day, Rent Manager's prospects
  * (lib/leasing-sync.ts, lib/leasing-contacts.ts). Guarded by CRON_SECRET.
  * A service not connected yet answers 200 and says so, so the schedule is harmless before go-live.
  */
@@ -22,9 +23,10 @@ export async function GET(req: NextRequest) {
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const phone = await readCalls(db, { trigger: 'schedule' });
   const email = await readEmails(db, { trigger: 'schedule' });
+  const calendar = await readCalendar(db, { trigger: 'schedule' });
   const texts = (await textsDue(db)) ? await readTextHistory(db, { trigger: 'schedule' }) : null;
   const outcomes = (await outcomesDue(db)) ? await readOutcomes(db, { trigger: 'schedule' }) : null;
   const bad = (r: any) => r && r.ok === false && !r.setup;
   // A refused texts read is shown on Leasing setup; it doesn't fail the run the calls and emails made.
-  return NextResponse.json({ phone, email, texts, outcomes }, { status: bad(phone) || bad(email) || bad(outcomes) ? 500 : 200 });
+  return NextResponse.json({ phone, email, calendar, texts, outcomes }, { status: bad(phone) || bad(email) || bad(calendar) || bad(outcomes) ? 500 : 200 });
 }

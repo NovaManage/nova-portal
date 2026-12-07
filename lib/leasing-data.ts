@@ -294,7 +294,7 @@ export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
   return [...by.values()];
 }
 
-export type JobRun = { id: string; job: 'phone' | 'outcomes' | 'email' | 'texts'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
+export type JobRun = { id: string; job: 'phone' | 'outcomes' | 'email' | 'texts' | 'calendar'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
 export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]> {
   const { data } = await sb.from('leasing_job_runs').select('id, job, trigger, status, started_at, finished_at, counts, error').order('started_at', { ascending: false }).limit(n);
   return (data ?? []) as JobRun[];

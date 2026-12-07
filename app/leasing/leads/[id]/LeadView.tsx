@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { LeadEvent, LeadRm, LeadRow, Showing, UnitChoice } from '@/lib/leasing-data';
 import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing/Showings';
 import {
-  EVENT_LABEL, fmtPhone, fmtWait, LOGGABLE, minutesBetween, SOURCE_LABEL, STAGES, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
+  EVENT_LABEL, fmtPhone, fmtWait, LOGGABLE, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
@@ -20,8 +20,10 @@ import {
 
 /**
  * One lead, on the detail template: what they asked and the timeline on the left; on the right what
- * needs attention, the stage, the agent and the details. Logging a call, text, email or visit moves
- * a new lead to Contacted and stamps its first answer. Lost asks for a reason from setup's list.
+ * needs attention, the agent and the details. The stage is never picked by hand (owner, Dec 7 2026: "if it
+ * takes you through the whole process than there shouldn't be an option to change the status"): logging a
+ * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
+ * list) and Bring it back are asked for, on What's next.
  */
 export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink }: {
   telebroadLink: string | null;
@@ -48,7 +50,6 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
   const log = () => run(() => logContact(lead.id, kind, body)).then((r) => { if (r?.ok) setBody(''); });
-  const move = (s: Stage) => (s === 'lost' ? setLosing(true) : run(() => setStage(lead.id, s)));
   const covering = lead.property_id ? agents.filter((a) => a.property_ids.includes(lead.property_id!)) : [];
   const others = agents.filter((a) => !covering.includes(a));
   const about = lead.about ? Object.entries(lead.about) : [];
@@ -100,7 +101,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                   {e.tb_id && <TelebroadLine e={e} template={telebroadLink} phone={lead.phone} />}
                   {e.email && <EmailToggle id={e.id} />}
                 </>,
-                who: e.source === 'inbox' ? 'From the leasing inbox' : e.source === 'telebroad' ? `From Telebroad${e.detail?.agent ? `, ${e.detail.agent}` : ''}`
+                who: e.source === 'inbox' ? (e.detail?.mailbox ? `From ${e.detail.mailbox}’s mailbox` : 'From the leasing inbox') : e.source === 'calendar' ? 'From the leasing calendar' : e.source === 'telebroad' ? `From Telebroad${e.detail?.agent ? `, ${e.detail.agent}` : ''}`
                   : e.source === 'rm' ? 'From Rent Manager' : e.source === 'sheet' ? 'From the old inquiries sheet' : e.by_name ?? undefined,
               }))} />}
             </CardBody>
@@ -136,17 +137,6 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
               ]} />
             </CardBody>
           </Card>}
-
-          <Card aria-label="Stage">
-            <CardHead title="Stage" level={3} sub={lead.lost_reason ? `Lost: ${lead.lost_reason}` : undefined} />
-            <CardBody>
-              <Field label="Move it to" htmlFor="lead-stage">
-                <select id="lead-stage" className="n-select" value={lead.stage} disabled={!canEdit || busy} onChange={(e) => move(e.target.value as Stage)}>
-                  {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-              </Field>
-            </CardBody>
-          </Card>
 
           <Card aria-label="Agent">
             <CardHead title="Agent" level={3} />
@@ -274,6 +264,9 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
   const past = booked.find((s) => Date.parse(s.starts_at) <= +now + 30 * 60_000);
   const tel = lead.phone ? `+1${lead.phone}` : null;
   const open = lead.stage !== 'lost' && lead.stage !== 'moved';
+  // Brought back, a lost lead returns to where it was when it was marked lost.
+  const lostAt = events.find((e) => e.kind === 'stage' && e.detail?.to === 'lost');
+  const before = lostAt?.detail?.from && lostAt.detail.from !== 'lost' ? String(lostAt.detail.from) : 'contacted';
   return (
     <Card aria-label="What’s next">
       <CardHead title="What’s next" sub={lead.stage === 'lost' ? `Lost: ${lead.lost_reason ?? 'no reason given'}` : undefined} />
@@ -281,6 +274,9 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
         <div className="n-stack loose">
           <Journey label="The lead’s road" day={days + 1} dayLabel="Day" headline={step.title}
             sub={`Came in ${fmtDate(nyDay(lead.received_at))}. ${step.key === 'lost' || step.key === 'done' ? '' : 'The step in hand is marked below.'}`.trim()} steps={steps} />
+          {canEdit && lead.stage === 'lost' && <div className="n-row">
+            <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, before))}>Bring it back</Button>
+          </div>}
           {canEdit && open && <div className="n-row">
             {(step.key === 'answer' || step.key === 'reply') && <>
               {tel && <LinkButton href={`tel:${tel}`} variant="primary" size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}

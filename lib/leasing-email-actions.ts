@@ -30,7 +30,9 @@ export async function wholeEmail(eventId: string): Promise<WholeEmail> {
   if (!ev?.gmail_id) return { ok: false, error: 'This entry has no email behind it.' };
   if (!settings?.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected, so the email can’t be opened from here.' };
   try {
-    const c = gmailContent(await gmailGet(settings.mailbox, ev.gmail_id));
+    // An email read from an agent's mailbox is kept as '<mailbox>:<id>' (lib/leasing-contacts.ts).
+    const [box, gid] = ev.gmail_id.includes(':') ? [ev.gmail_id.slice(0, ev.gmail_id.lastIndexOf(':')), ev.gmail_id.slice(ev.gmail_id.lastIndexOf(':') + 1)] : [settings.mailbox, ev.gmail_id];
+    const c = gmailContent(await gmailGet(box, gid));
     const text = (c.text?.trim() ? c.text : c.html ? htmlToLines(c.html).join('\n') : '').replace(/\n{3,}/g, '\n\n').trim();
     return { ok: true, from: c.from, to: c.to, subject: c.subject, text: text.slice(0, 40_000) || 'The email has no text.' };
   } catch (e: any) {

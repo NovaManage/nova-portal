@@ -87,15 +87,36 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
     );
   };
 
+  /** A day of the month for every agent: each showing with its agent, or with "only free times" each agent's free times. */
+  const first = (n: string) => n.split(' ')[0];
+  const everyone = (d: string) => {
+    const list = shown.filter((s) => dayOf(s.starts_at) === d).sort((x, y) => x.starts_at.localeCompare(y.starts_at));
+    return (
+      <DayStack>
+        <span className={d.slice(0, 7) === month ? 'n-strong' : 'n-sub'}>{Number(d.slice(8))}{d === today ? ' · today' : ''}</span>
+        {free ? (d < today ? <span className="n-sub">Past</span>
+          : agents.filter((a) => a.hours[weekdayOf(d)]).map((a) => {
+            const r = freeOn(a, d);
+            return <span key={a.id}>{first(a.name)}: {r.length ? r.map((x) => `${fmtTime(x.start)}–${fmtTime(x.end)}`).join(', ') : 'booked'}</span>;
+          }))
+          : list.map((s) => (
+            <Link key={s.id} href={`/leasing/leads/${s.lead_id}`} className="n-link" title={[s.unit_name, s.property_name, s.agent_name, SHOWING_LABEL[s.status]].filter(Boolean).join(' · ')}>
+              <span className="n-strong">{fmtTime(s.starts_at)}</span> {s.lead_name ?? 'A renter'}{s.agent_name ? <span className="n-sub">{'\u00a0· '}{first(s.agent_name)}</span> : null}
+              {s.status !== 'booked' && <> <Badge tone={SHOWING_TONE[s.status]}>{SHOWING_LABEL[s.status]}</Badge></>}
+            </Link>))}
+      </DayStack>
+    );
+  };
+
   let grid: { days: { key: string; label: string; today?: boolean }[]; rows: DayGridRow[] };
-  if (view === 'month' && agent) {
+  if (view === 'month') {
     const weeks = Array.from({ length: days.length / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7));
     grid = {
       days: WEEK_COLS.map((c, i) => ({ key: String(i), label: c })),
       rows: weeks.map((wk) => ({
         key: wk[0], label: `Week of ${new Date(`${wk[0]}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`,
-        cell: (i: string) => cell(agent, wk[Number(i)], true),
-        tone: (i: string) => (wk[Number(i)] === today ? 'in' : mine(agent.id, wk[Number(i)]).some((s) => s.status === 'no_show') ? 'warn' : undefined),
+        cell: (i: string) => (agent ? cell(agent, wk[Number(i)], true) : everyone(wk[Number(i)])),
+        tone: (i: string) => (wk[Number(i)] === today ? 'in' : shown.some((s) => (!agent || s.agent_id === agent.id) && dayOf(s.starts_at) === wk[Number(i)] && s.status === 'no_show') ? 'warn' : undefined),
       })),
     };
   } else {
@@ -115,7 +136,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
   return (
     <Page template="list">
       <PageHead title="Showings calendar"
-        lede={view === 'month' ? `${agent ? `${agent.name}’s` : 'An agent’s'} month, New York time. Open a showing to see its lead, where it is moved or marked.`
+        lede={view === 'month' ? `${agent ? `${agent.name}’s month` : 'The month for every agent'}, New York time. Open a showing to see its lead, where it is moved or marked.`
           : `The week of ${range}, New York time. Open a showing to see its lead, where it is moved or marked.`}
         short={range}
         actions={<>
@@ -149,10 +170,10 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
         <CardHead title={view === 'month' ? (agent ? `${agent.name}, ${range}` : range) : agent ? `${agent.name}, by day` : 'By agent and day'}
           sub={agent ? `Works ${hoursSummary(agent.hours)}.` : free ? 'Each agent’s free times: their hours less their showings and the calendar’s busy times.' : undefined} />
         <Toolbar>
-          <Seg<'week' | 'month'> label="Show" value={view} items={[{ key: 'week', label: 'Week' }, { key: 'month', label: 'Month, one agent' }]}
+          <Seg<'week' | 'month'> label="Show" value={view} items={[{ key: 'week', label: 'Week' }, { key: 'month', label: 'Month' }]}
             onChange={(v) => router.push(href({ view: v, at: v === 'month' ? `month=${(days.includes(today) ? today : days[0]).slice(0, 7)}` : `week=${days.includes(today) ? today : days[0]}` }))} />
           <select className="n-select" aria-label="Agent" value={agentId ?? ''} onChange={(e) => router.push(href({ agent: e.target.value || null }))}>
-            {view === 'week' && <option value="">Every agent</option>}
+            <option value="">Every agent</option>
             {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <Seg<'all' | 'free'> label="What to see" value={free ? 'free' : 'all'} items={[{ key: 'all', label: 'Showings' }, { key: 'free', label: 'Only free times' }]}
@@ -165,7 +186,6 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
             Set their hours on Leasing setup, under Agents and their hours, to see their free times.</Alert>}
         </div></CardBody>}
         {!agents.length ? <CardBody><Empty title="No agents yet">Add the leasing agents on Leasing setup; their showings show here.</Empty></CardBody>
-          : view === 'month' && !agent ? <CardBody><Empty title="Choose an agent">The month shows one agent’s showings and free times.</Empty></CardBody>
           : <DayGrid caption={`Showings, ${range}`} rows={grid.rows} days={grid.days} />}
         {!free && agent && view === 'week' && <CardBody><p className="n-sub">{days.map((d) => `${dayHead(d)}: ${hoursLabel(agent.hours[weekdayOf(d)])}`).join(' · ')}</p></CardBody>}
       </Card>

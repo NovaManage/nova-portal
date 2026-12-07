@@ -133,7 +133,7 @@ async function seed() {
       if (t > now - 4 * 60_000) continue;
       const id = sid(T.lead, ++n);
       const manual = r.chance(1 / 7);
-      const source = manual ? r.weighted([['phone', 5], ['walk_in', 2], ['text', 3], ['email', 2], ['referral', 1], ['other_site', 1]] as const) : 'zillow';
+      const source = manual ? r.weighted([['phone', 5], ['walk_in', 2], ['text', 3], ['email', 2], ['referral', 1], ['other_site', 1], ['calendar', 2]] as const) : 'zillow';
       const listing = manual ? null : r.pick(listings);
       const propertyId = listing ? listing.property_id : r.chance(0.7) ? byName.get(r.pick(homes).name)! : null;
       const name = r.chance(0.92) ? personName(r) : null;
@@ -271,6 +271,8 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
         ends_at: new Date(start + len * 60_000).toISOString(), status, note: r.chance(0.2) ? r.pick(['Bring the key to the side door.', 'They are coming with a co-signer.', 'Ask about the parking spot.']) : null,
         google_event_id: r.chance(0.95) ? `seed${sh}` : null, calendar_error: null, created_at: new Date(first).toISOString(), updated_at: new Date(first).toISOString() });
       if (showings.at(-1).google_event_id === null) showings.at(-1).calendar_error = 'The leasing calendar could not be reached; book it there by hand.';
+      // A share were put on the leasing calendar by hand and read from it (lib/leasing-calendar-import.ts).
+      else if (l.source === 'calendar' || r.chance(0.2)) showings.at(-1).note = r.chance(0.3) ? 'Also asked to see 2-B4. From the leasing calendar.' : 'From the leasing calendar.';
     }
     // Calls: on most leads with a phone number, the agent calling out, and some calling in.
     if (l.phone && first && r.chance(0.8)) {
@@ -295,7 +297,11 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
       const k = r.int(0, MAILS_OUT.length - 1);
       const out = Math.min(now - 10 * 60_000, first + r.int(5, 90) * 60_000);
       const mailOut = { from: `Leasing <${at('leasing', 'example.com')}>`, to: `${l.name ?? 'Renter'} <${l.email}>`, subject: 'The apartment you asked about', text: `Hi,\n\n${MAILS_OUT[k]}\n\nThe leasing office` };
-      event(l.id, out, 'email', 'inbox', { title: 'Emailed them', direction: 'out', subject: mailOut.subject }, null, { body: MAILS_OUT[k], gmail_id: `seedm${++mn}`, email: mailOut });
+      // Some are written from the agent's own mailbox, which is read too.
+      const own = l.agent_id && r.chance(0.35) ? agents.find((a) => a.id === l.agent_id) : null;
+      if (own) mailOut.from = `${own.name} <${own.email}>`;
+      event(l.id, out, 'email', 'inbox', { title: 'Emailed them', direction: 'out', subject: mailOut.subject, ...(own ? { mailbox: own.email.split('@')[0] } : {}) }, null,
+        { body: MAILS_OUT[k], gmail_id: own ? `${own.email}:seedm${++mn}` : `seedm${++mn}`, email: mailOut });
       if (r.chance(0.6)) {
         const back = Math.min(now - 5 * 60_000, out + r.int(30, 600) * 60_000);
         const mailIn = { from: `${l.name ?? 'Renter'} <${l.email}>`, to: at('leasing', 'example.com'), subject: 'Re: The apartment you asked about',
@@ -348,6 +354,14 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
   }
   jobs.push({ id: sid(T.job, jobs.length + 1), job: 'texts', trigger: 'schedule', status: 'done', started_at: new Date(now - 13 * 86_400_000).toISOString(),
     finished_at: new Date(now - 13 * 86_400_000 + 40_000).toISOString(), counts: { conversations: 61, leads: 412, texts: 188 }, error: null });
+  for (let i = 0; i < 12; i++) {
+    const sc = now - i * 86_400_000 - 60_000;
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'texts', trigger: 'schedule', status: 'done', started_at: new Date(sc - 30_000).toISOString(),
+      finished_at: new Date(sc - 25_000).toISOString(), counts: { conversations: r.int(0, 6), leads: 0, texts: r.int(0, 9) }, error: null });
+    jobs.push({ id: sid(T.job, jobs.length + 1), job: 'calendar', trigger: i === 11 ? 'person' : 'schedule', status: 'done', started_at: new Date(sc).toISOString(),
+      finished_at: new Date(sc + 3_000).toISOString(), counts: i === 11 ? { events: 214, showings: 96, leads: 31, agents: 2, units: 88, moved: 0, cancelled: 0 }
+        : { events: r.int(0, 6), showings: r.int(0, 3), leads: r.int(0, 1), agents: 0, units: r.int(0, 3), moved: r.int(0, 1), cancelled: r.int(0, 1) }, error: null });
+  }
   return {
     leasing_showings: await insertAll(db, 'leasing_showings', showings),
     leasing_calls: await insertAll(db, 'leasing_calls', calls),

@@ -150,7 +150,7 @@ async function leasingQueues(): Promise<string[]> {
   return list.filter((q) => /leasing/i.test(String(q?.name ?? ''))).map((q) => String(q.id)).filter(Boolean);
 }
 
-export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<SyncResult> {
+export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: HistoryPace }): Promise<SyncResult> {
   if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const finish = await running(db, 'phone', o.trigger);
@@ -185,7 +185,7 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
     }
     await db.from('leasing_settings').update({ phone_read_until: until.toISOString() }).eq('id', 1);
     // Then the earlier calls of a few leads not looked up yet.
-    counts.history = await readCallHistory(db, now);
+    counts.history = await readCallHistory(db, now, o.history);
     await finish('done', counts, queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.');
     return { ok: true, counts };
   } catch (e: any) {
@@ -243,20 +243,23 @@ export async function saveCall(db: SupabaseClient, c: Call, lead: CallLead | nul
 
 /** How many leads' call history is looked up a run: each is one Telebroad search. */
 const HISTORY_PER_RUN = 15;
+/** "Read everything now" on Leasing setup looks up as many leads as it can before `until` (epoch ms). */
+export type HistoryPace = { limit: number; until: number };
 
 /**
  * Every call with a lead's phone from a day before it came in until now, once per lead (owner, Dec 7
  * 2026: "Check all older leads for phone calls"). A few leads a run, oldest first, so the leads that came
  * in before the reader ran fill in over the first hour, and every new lead gets its earlier calls too.
  */
-export async function readCallHistory(db: SupabaseClient, now = new Date()): Promise<{ leads: number; calls: number }> {
+export async function readCallHistory(db: SupabaseClient, now = new Date(), pace?: HistoryPace): Promise<{ leads: number; calls: number }> {
   const counts = { leads: 0, calls: 0 };
   if (!telebroadConfigured()) return counts;
   const { data } = await db.from('leasing_leads').select('id, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
-    .is('history_calls_at', null).not('phone', 'is', null).order('received_at').limit(HISTORY_PER_RUN);
+    .is('history_calls_at', null).not('phone', 'is', null).order('received_at').limit(pace?.limit ?? HISTORY_PER_RUN);
   const leads = (data ?? []) as any[];
   const all = (await allLeads(db)).filter((l) => l.phone);
   for (const l of leads) {
+    if (pace && Date.now() > pace.until) break;
     const start = new Date(Date.parse(l.received_at) - 86_400_000).toISOString();
     const rows = await callsBetween(start, now.toISOString(), { search: l.phone });
     for (const c of rows.map(callOf).filter((x): x is Call => !!x && x.outside_number === l.phone)) {

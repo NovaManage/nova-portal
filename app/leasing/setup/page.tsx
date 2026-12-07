@@ -8,6 +8,8 @@ import { archiveEnabled } from '@/lib/leasing-inbox';
 import SetupView from './SetupView';
 
 export const dynamic = 'force-dynamic';
+// "Read everything now" runs every reader and the leads' history in one press (lib/leasing-actions.ts).
+export const maxDuration = 300;
 
 /** The leasing inbox, the answer targets, lost reasons, Zillow listings and agents, and the inbox reads. */
 export default async function LeasingSetup() {

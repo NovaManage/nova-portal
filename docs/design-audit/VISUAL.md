@@ -559,3 +559,15 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Showings calendar, month `/leasing/calendar?view=month` | good (g g g g g g g g) | The month view on its own address, checked like the week. |
 | Units `/leasing/units` | good (g g g g g g g g) | An Offered select (all, offered only, not offered only) in the toolbar, kept between visits; the "Held back" figure opens the not-offered list. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Rebuilt in sections like Payroll and Insurance setup: a section list on the left (Leads coming in, Working the leads, Units, Reads and history) beside the inbox, Zillow listings (10 at a time, with Show more, which closes the long-table note), phone, texts and voicemail (each reader's state, the voicemail mailbox and the Telebroad link), targets, agents and their hours (a column, and an hour range per weekday in the agent's drawer), showings, lost reasons, kinds of parking, what the portal read (8 at a time) and the old sheet. |
+
+## Leasing: the calendar's showings, every agent's month, setup behind Change (Dec 7, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (now with leads and showings from the leasing calendar, emails from agents' own mailboxes and calendar reads). Nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Showings calendar, month `/leasing/calendar?view=month` | good (g g g g g g g g) | The month now opens for every agent: each day lists its showings with the renter and the agent's first name (kept on one line with the name before it), or with "Only free times" each working agent's free ranges; the agent select still narrows it to one. "Month, one agent" is now "Month". |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | The agent select offers "Every agent" in both views. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Every section with fields is read-only until its Change; then Cancel and Save, one section at a time (the save bar is gone). Zillow listings show the property as text (Not tied yet as a badge) until Change, then the selects, and Done. "Read everything now" replaces "Read the inbox now". The reads table adds the calendar's. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The Stage card is gone: the stage moves by itself (contacts, showings, Rent Manager); Mark lost and, on a lost lead, Bring it back sit on What's next. An email from an agent's mailbox says whose. |
+| Units `/leasing/units` | good (g g g g g g g g) | Offered only by default; "Offered or not" shows every unit. |

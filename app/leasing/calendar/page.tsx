@@ -27,7 +27,7 @@ export default async function LeasingCalendar({ searchParams }: { searchParams: 
   const today = todayNY();
   const view: 'week' | 'month' = q.view === 'month' ? 'month' : 'week';
   const agents = (await loadAgents(sb)).filter((a) => a.active);
-  const agent = agents.find((a) => a.id === q.agent)?.id ?? (view === 'month' ? agents[0]?.id ?? null : null);
+  const agent = agents.find((a) => a.id === q.agent)?.id ?? null;
 
   // The days shown: a week from its Monday, or a month's weeks from the Monday on or before its 1st.
   const month = /^\d{4}-\d{2}$/.test(q.month ?? '') ? q.month! : today.slice(0, 7);

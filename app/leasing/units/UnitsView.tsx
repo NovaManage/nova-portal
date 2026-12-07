@@ -65,7 +65,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
   const [group, setGroup] = useSticky('leasing.units.group', '');
   const [beds, setBeds] = useSticky('leasing.units.beds', '');
   const [kind, setKind] = useSticky('leasing.units.kind', '');
-  const [offered, setOffered] = useSticky('leasing.units.offered', '');
+  const [offered, setOffered] = useSticky('leasing.units.offered.v2', 'yes')  // offered only unless asked (owner, Dec 7 2026);
   const [q, setQ] = useSticky('leasing.units.q', '');
   const [open, setOpen] = useState<UnitView | null>(null);
   const [offering, setOffering] = useState<string | null>(null);
@@ -82,7 +82,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
     beds: (u) => beds === '' || String(u.bedrooms) === beds,
     kind: (u) => !kind || u.kind === kind,
     // Offered or held back by the team (owner, Dec 7 2026: "show only Offered or not offered").
-    offered: (u) => !offered || (offered === 'yes') === u.offer,
+    offered: (u) => offered === 'all' || (offered === 'yes') === u.offer,
     status: byStatus, words: byWords,
   };
   const except = (skip: string) => units.filter((u) => Object.entries(filters).every(([k, f]) => k === skip || f(u)));
@@ -150,7 +150,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
       <option value="">{all}</option>
       {opts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
     </select> : null);
-  const filtered = !!(property || portfolio || group || beds !== '' || kind || offered || words);
+  const filtered = !!(property || portfolio || group || beds !== '' || kind || offered !== 'yes' || words);
 
   return (
     <Page template="list">
@@ -184,11 +184,11 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           {select('Kind of unit', kind, setKind, 'Every kind', kindChoices.map((k) => [k.key, k.label]))}
           {select('Bedrooms', beds, setBeds, 'Any bedrooms', bedChoices.map((b) => [String(b), b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`]))}
           <select className="n-select" aria-label="Offered" value={offered} onChange={(e) => setOffered(e.target.value)}>
-            <option value="">Offered or not</option>
+            <option value="all">Offered or not</option>
             <option value="yes">Offered only</option>
             <option value="no">Not offered only</option>
           </select>
-          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setOffered(''); setQ(''); }}>Clear filters</Button>}
+          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setOffered('yes'); setQ(''); }}>Clear filters</Button>}
           <Pills<Show> label="Status" value={show} onChange={setShow} items={pills} />
         </Toolbar>
         <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} onRowClick={(u) => setOpen(u)}

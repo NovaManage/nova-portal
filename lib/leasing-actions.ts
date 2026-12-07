@@ -21,6 +21,9 @@ import {
   stampFirstContact, SOURCE_IS_CONTACT, type EventKind, type NewLeadInput, type Stage,
 } from '@/lib/leasing-core';
 import { readLeasingInbox } from '@/lib/leasing-inbox';
+import { readCalls, readOutcomes } from '@/lib/leasing-sync';
+import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
+import { readCalendar } from '@/lib/leasing-calendar-import';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
@@ -355,4 +358,41 @@ export async function readInboxNow(): Promise<Result> {
   if (c.unreadable) bits.push(`${c.unreadable} couldn’t be read`);
   if (r.archiving) bits.push(`${c.archived} archived`);
   return { ok: true, message: `Read ${c.read} email${c.read === 1 ? '' : 's'}: ${bits.join(' · ')}.${r.archiving ? '' : ' Archiving is off, so they stay in the inbox.'}` };
+}
+
+/**
+ * Every reader at once, for the leads already in the portal (owner, Dec 7 2026: "Can it be done to the ones
+ * already in the portal now? I wanna see if it works"): Zillow's inbox, the leasing calendar's showings,
+ * calls, emails and texts, with as many leads' earlier calls and emails looked up as about four minutes
+ * allow (the five-minute reads do the rest), and Rent Manager's outcomes. Needs the action "Read everything now" (leasing.read_inbox).
+ */
+export async function readEverythingNow(): Promise<Result> {
+  const me = await who([['leasing.settings', 'edit'], ['leasing.read_inbox', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const db = supabaseAdmin();
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
+  const t0 = Date.now();
+  const said: string[] = [];
+  const failed: string[] = [];
+  const note = (what: string, r: { ok: boolean; error?: string } | null, words: () => string) => {
+    if (!r) return;
+    if (r.ok) said.push(words()); else failed.push(`${what}: ${(r as any).error}`);
+  };
+  const inbox = await readLeasingInbox(db, { trigger: 'person', by: me.id });
+  note('Zillow inbox', inbox as any, () => `${(inbox as any).counts?.leads ?? 0} new Zillow leads`);
+  const cal = await readCalendar(db, { trigger: 'person' });
+  note('Calendar', cal, () => `${(cal as any).counts.showings} showings from the calendar (${(cal as any).counts.leads} new leads, ${(cal as any).counts.agents} new agents)`);
+  const calls = await readCalls(db, { trigger: 'person', history: { limit: 500, until: t0 + 100_000 } });
+  note('Calls', calls as any, () => `${(calls as any).counts.onLeads ?? 0} new calls and ${(calls as any).counts.history?.calls ?? 0} earlier calls on ${(calls as any).counts.history?.leads ?? 0} leads`);
+  const mail = await readEmails(db, { trigger: 'person', history: { limit: 500, until: t0 + 200_000 } });
+  note('Emails', mail, () => `${(mail as any).counts.emails + (mail as any).counts.history.emails} emails on ${(mail as any).counts.history.leads} leads looked up, ${(mail as any).counts.voicemails} voicemails`);
+  const texts = Date.now() < t0 + 240_000 ? await readTextHistory(db, { trigger: 'person' }) : null;
+  note('Texts', texts, () => `${(texts as any).counts.texts} texts`);
+  const out = Date.now() < t0 + 250_000 ? await readOutcomes(db, { trigger: 'person' }) : null;
+  note('Rent Manager', out as any, () => 'Rent Manager outcomes read');
+  touch();
+  const { count } = await db.from('leasing_leads').select('id', { count: 'exact', head: true }).or('history_calls_at.is.null,history_emails_at.is.null');
+  const left = count ? ` ${count} leads still to look up; the five-minute reads finish them, or press again.` : ' Every lead has been looked up.';
+  if (!said.length && failed.length) return { ok: false, error: failed.join(' · ') };
+  return { ok: true, message: `${said.join(' · ')}.${failed.length ? ` Not read: ${failed.join(' · ')}.` : ''}${left}` };
 }
