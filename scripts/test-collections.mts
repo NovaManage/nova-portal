@@ -20,6 +20,7 @@ import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
 import { courtStep, applyCourtStep, fileMotion } from '@/lib/collections-court';
 import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
+import { identityOf, fmtSsn, fmtDob, identityStep, tenantContact } from '@/lib/collections-identity';
 import { partsOf, joinParts, PART_PAGES, servedFileOn, caseMatchesSearch } from '@/lib/collections-batch-parts';
 
 let n = 0;
@@ -1230,6 +1231,47 @@ t('a close-out invoice the close took off is left for a person to post again', (
   ]);
   assert.equal(p.byHand.length, 1);
   assert.match(p.byHand[0], /close-out invoice/);
+});
+
+t('the SSN and date of birth for the attorney: the tenant\'s own contact, written as the attorney writes them', () => {
+  const contacts = [
+    { ParentID: 7, ParentType: 'Tenant', IsPrimary: false, FirstName: 'Other', LastName: 'Occupant', FederalTaxID: '111223333', DateOfBirth: '1990-01-02T00:00:00' },
+    { ParentID: 7, ParentType: 'Tenant', IsPrimary: true, FirstName: 'Alma', LastName: 'Reyes', FederalTaxID: '123456789', DateOfBirth: '1985-04-12T00:00:00' },
+    { ParentID: 7, ParentType: 'Prospect', IsPrimary: true, FirstName: 'Not', LastName: 'Them', FederalTaxID: '999887777' },
+    { ParentID: 8, ParentType: 'Tenant', IsPrimary: true, FirstName: 'Next', LastName: 'Door', FederalTaxID: '555443333' },
+  ];
+  assert.deepEqual(identityOf(contacts, 7), { name: 'Alma Reyes', ssn: '123-45-6789', dob: '04/12/1985' });
+  // No primary: the first of the tenant's own, the same pick as "SSN on file".
+  assert.equal(tenantContact(contacts.filter((x) => !x.IsPrimary), 7)?.FirstName, 'Other');
+  assert.deepEqual(identityOf(contacts, 99), { name: null, ssn: null, dob: null });
+  assert.equal(fmtSsn('123-45-6789'), '123-45-6789');
+  assert.equal(fmtSsn(' 6789 '), '6789', 'not nine digits: kept as typed');
+  assert.equal(fmtSsn(''), null);
+  assert.equal(fmtSsn(null), null);
+  assert.equal(fmtDob('0001-01-01T00:00:00'), null, "Rent Manager's empty date is no date");
+  assert.equal(fmtDob(null), null);
+});
+
+t('the step card offers the SSN and date of birth from the return date until the judgment', () => {
+  const at = (court: any, more: any = {}) => identityStep({ sent_attorney_on: '2026-10-01', closed_on: null, court, ...more });
+  assert.equal(at({}), false, 'before the summons is filed');
+  assert.equal(at({ filed_on: '2026-10-10' }), true, 'the return date step');
+  assert.equal(at({ filed_on: '2026-10-10', return_on: '2026-10-20', appeared: 'no' }), true);
+  assert.equal(at({ filed_on: '2026-10-10', judgment_on: '2026-11-20' }), false, 'after the judgment');
+  assert.equal(at({ filed_on: '2026-10-10' }, { closed_on: '2026-11-01' }), false, 'a closed case');
+  assert.equal(identityStep({ sent_attorney_on: null, court: { filed_on: '2026-10-10' } }), false);
+});
+
+t('the SSN and date of birth are read only with Tenant identity, and nothing is kept or logged', () => {
+  const src = readFileSync('lib/collections-identity-actions.ts', 'utf8');
+  assert.match(src, /refusalAll\(sb, \[\['collections\.cases', 'view'\], \['collections\.cases\.identity', 'view'\]\]/);
+  assert.match(src, /from\('collections_cases_seen'\)/, 'the case is read with the person\'s own session');
+  assert.doesNotMatch(src, /console\.|\.insert\(|\.update\(|\.upsert\(|event\(|supabaseAdmin/, 'nothing written or logged');
+  assert.doesNotMatch(src, /catch \(e/, 'an error\'s text is never passed on');
+  const view = readFileSync('app/collections/cases/[id]/CaseView.tsx', 'utf8');
+  assert.equal((view.match(/<TenantIdentity /g) ?? []).length, 2);
+  assert.match(view, /!c\.__hidden\?\.identity && identityStep\(c\) && <TenantIdentity/);
+  assert.match(view, /c\.__hidden\?\.identity \? \[\] : \[\s*\{ label: 'SSN and date of birth', value: <TenantIdentity/);
 });
 
 console.log(`\n${n} collections checks passed`);

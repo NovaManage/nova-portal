@@ -9,6 +9,8 @@ import { useRmRead, lastRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
 import LetterPreview from '@/components/collections/LetterPreview';
 import CourtFlow, { useCourtTools } from '@/components/collections/CourtFlow';
+import TenantIdentity from '@/components/collections/TenantIdentity';
+import { identityStep } from '@/lib/collections-identity';
 import { StipTracker, StipHistory } from '@/components/collections/Stipulation';
 import { CaseEmailButton, CaseJourney, LedgerDrawer } from '@/components/collections/CaseExtras';
 import type { Bench } from '@/lib/collections-journey';
@@ -216,6 +218,9 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
                     <div className="n-stack loose">
                       {st === 'stipulation' && <StipTracker c={c} today={today} canEdit={canEdit} />}
                       <CourtFlow c={c} canEdit={canEdit} />
+                      {/* From the return date to the judgment the attorney asks for the tenant's SSN and date of
+                          birth (owner, Dec 7 2026): offered here, only with Tenant identity. */}
+                      {!c.__hidden?.identity && identityStep(c) && <TenantIdentity caseId={c.id} onFile={{ ssn: c.auto?.ssn, dob: c.auto?.dob }} />}
                       {tools.ui}
                     </div>
                   </CardBody>
@@ -435,9 +440,10 @@ function CaseTabs({ c, s, st, today, act, ov, busy, run, canEdit, events, calls,
             <DL items={[
               { label: 'Eviction stage', value: c.auto?.rm_stage ?? 'None' },
               // Tenant identity (SSN, date of birth): only for people who file (owner, Nov 2026).
+              /* Tenant identity (SSN, date of birth): only for people who file (owner, Nov 2026). Whether they are on
+                 file, and the numbers themselves on Show, read fresh and never kept (owner, Dec 7 2026). */
               ...(c.__hidden?.identity ? [] : [
-                { label: 'SSN on file', value: c.auto?.ssn === undefined ? 'Not read' : c.auto.ssn ? 'Yes' : <Badge tone="stop">Empty</Badge> },
-                { label: 'Date of birth', value: c.auto?.dob === undefined ? 'Not read' : c.auto.dob ? 'Yes' : <Badge tone="stop">Empty</Badge> },
+                { label: 'SSN and date of birth', value: <TenantIdentity caseId={c.id} onFile={{ ssn: c.auto?.ssn, dob: c.auto?.dob }} compact /> },
               ]),
               { label: 'Recurring charge', value: recurringText(c.auto) },
               { label: 'Late fees', value: c.auto?.late_off === undefined ? 'Not read' : c.auto.late_off ? 'Off' : 'On' },
