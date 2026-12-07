@@ -10,7 +10,7 @@ import {
 } from '@/components/ui';
 
 type Choice = { id: string; name: string };
-type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[] };
+type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[] };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -23,15 +23,17 @@ export default function SetupView({ settings, listings, agents, properties, runs
 }) {
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
-    follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons };
+    follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
+  const [parking, setParking] = useState('');
   const [agent, setAgent] = useState<Partial<Agent> | null>(null);
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const set = <K extends keyof V>(k: K, x: V[K]) => setV({ ...v, [k]: x });
   const save = () => run(() => saveLeasingSettings({ ...v, first_contact_minutes: Number(v.first_contact_minutes), follow_up_days: Number(v.follow_up_days) }))
     .then((r) => { if (r?.ok) setInitial(v); });
+  const addParking = () => { const r = parking.trim(); if (r && !v.parking_types.includes(r)) set('parking_types', [...v.parking_types, r]); setParking(''); };
   const addReason = () => { const r = reason.trim(); if (r && !v.lost_reasons.includes(r)) set('lost_reasons', [...v.lost_reasons, r]); setReason(''); };
   const propName = new Map(properties.map((p) => [p.id, p.name]));
   const untied = listings.filter((l) => !l.property_id).length;
@@ -126,6 +128,26 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 <input className="n-input" aria-label="A new reason" placeholder="Another reason" value={reason} maxLength={80}
                   onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addReason(); } }} />
                 <Button onClick={addReason} disabled={!reason.trim()}>Add the reason</Button>
+              </div>}
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card className="n-span">
+          <CardHead title="Kinds of parking" sub="Chosen on a unit in Units when parking comes with it, so renters can be told what they get." />
+          <CardBody>
+            <div className="n-stack">
+              <div className="n-chips">
+                {v.parking_types.map((r) => (
+                  <Chip key={r} removeLabel={`Take “${r}” off the list`}
+                    onRemove={can.general ? () => set('parking_types', v.parking_types.filter((x) => x !== r)) : undefined}>{r}</Chip>
+                ))}
+                {!v.parking_types.length && <span className="n-sub">None yet: units can still say parking is included.</span>}
+              </div>
+              {can.general && <div className="n-inline-form">
+                <input className="n-input" aria-label="A new kind of parking" placeholder="Another kind of parking" value={parking} maxLength={60}
+                  onChange={(e) => setParking(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addParking(); } }} />
+                <Button onClick={addParking} disabled={!parking.trim()}>Add the kind</Button>
               </div>}
             </div>
           </CardBody>

@@ -162,6 +162,7 @@ export const NAV: Record<string, NavGroup[]> = {
     { group: 'Work', items: [
       { href: '/leasing',       label: 'Today', ico: '◎', exact: true },
       { href: '/leasing/leads', label: 'Leads', ico: '☰' },
+      { href: '/leasing/units', label: 'Units', ico: '▦' },
     ] },
     { group: 'Reference', items: [
       { href: '/leasing/setup', label: 'Setup', ico: '⚙' },
@@ -211,5 +212,6 @@ export const TITLES: Record<string, string> = {
   '/compliance/setup': 'Compliance setup',
   '/leasing': 'Leasing today',
   '/leasing/leads': 'Leads',
+  '/leasing/units': 'Units',
   '/leasing/setup': 'Leasing setup',
 };
