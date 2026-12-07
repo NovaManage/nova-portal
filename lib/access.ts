@@ -73,6 +73,7 @@ const RULES: Array<[string, string[]]> = [
   ...CATALOG_PAGES.flatMap((pg) => pg.paths.map((path) => [path, [pg.key]] as [string, string[]])),
   ['/collections', ['module:collections']],
   ['/compliance', ['module:compliance']],
+  ['/leasing', ['module:leasing']],
   ['/payroll', ['module:payroll']],
   /* Payroll setup is one page holding Setup's sections and Employees' (owner, Nov 23 2026): either
      opens it, and each section is shown only to someone who may see it. */
@@ -133,6 +134,7 @@ export const MODULE_PAGES: Record<string, string[]> = {
   collections: ['/collections', '/collections/cases', '/collections/review', '/collections/performance', '/collections/letters',
     '/collections/court', '/collections/payments', '/collections/setup'],
   compliance: ['/compliance', '/compliance/move-outs', '/compliance/make-ready', '/compliance/technicians', '/compliance/setup'],
+  leasing: ['/leasing', '/leasing/leads', '/leasing/setup'],
   admin: ['/users', '/users/permissions', '/users/roles', '/users/properties', '/changelog'],
 };
 

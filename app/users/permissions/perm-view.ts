@@ -22,7 +22,7 @@ export type Audit = { id: number; at: string; actor: string | null; what: string
   before: string | null; after: string | null };
 export type ScopeRow = { profile_id: string; kind: ScopeItem['kind']; ref: string };
 
-export const MODULES: ModuleKey[] = ['insurance', 'payroll', 'collections', 'compliance', 'admin'];
+export const MODULES: ModuleKey[] = ['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'admin'];
 export { MODULE_LABEL };
 /* The jobs on the Jobs tab come from the one list the server action also checks against. */
 export { JOBS, JOB_LABEL } from '@/lib/permissions/jobs';

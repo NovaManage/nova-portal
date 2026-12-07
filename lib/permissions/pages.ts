@@ -391,6 +391,39 @@ export const PAGES: Page[] = [
       part('compliance.settings.reads', 'Data reads', 'Each daily read and what it found.', { tables: ['compliance_runs'] }),
     ] },
 
+  /* --------------------------------------------------------------- Leasing */
+  /* Leasing (owner, Dec 4 2026): Zillow's emails read into leads, and leads added by hand (a call, a
+     text, a walk-in), worked from New to Moved in or Lost. The tables are made in
+     scripts/sql/2026-12-23-leasing.sql. */
+  { key: 'leasing.today', module: 'leasing', label: 'Leasing today',
+    what: 'New leads waiting for a first answer, renters who wrote again, and leads to follow up.',
+    paths: ['/leasing$'],
+    parts: [
+      part('leasing.today.queue', 'Leads needing someone', 'New, waiting and follow-up leads, and how fast they were answered.',
+        { reads: ['leasing_leads', 'leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_inbox_runs', 'leasing_inbox_skipped'] }),
+    ] },
+  { key: 'leasing.leads', module: 'leasing', label: 'Leads',
+    what: 'Every lead, its details and timeline, and adding a lead by hand.',
+    paths: ['/leasing/leads'],
+    parts: [
+      part('leasing.leads.leads', 'Leads', 'Each lead, its stage, agent and timeline.',
+        { tables: ['leasing_leads', 'leasing_events'], reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped'],
+          alsoWrites: ['leasing_inbox_skipped'] }),
+    ] },
+  { key: 'leasing.settings', module: 'leasing', label: 'Leasing setup', limitedCap: 'view',
+    what: 'The leasing inbox, Zillow listings and their properties, agents, targets and lost reasons.',
+    paths: ['/leasing/setup'],
+    routes: ['/api/cron/leasing-inbox'],
+    parts: [
+      part('leasing.settings.general', 'Inbox and targets', 'The inbox read, its label, the answer target and the lost reasons.',
+        { tables: ['leasing_settings'] }),
+      part('leasing.settings.listings', 'Listings', 'Each Zillow listing and the property it is for.', { tables: ['leasing_listings'] }),
+      part('leasing.settings.agents', 'Agents', 'Leasing agents and the properties each covers.', { tables: ['leasing_agents', 'leasing_agent_properties'] }),
+      part('leasing.settings.inbox', 'Inbox reads', 'Each read of the inbox and the emails it couldn’t read.',
+        { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped'] }),
+      act('leasing.read_inbox', 'Read the inbox now', 'Reads the leasing inbox for Zillow emails now, and archives the ones it reads when archiving is on.', 'edit'),
+    ] },
+
   /* --------------------------------------------------------- Administration */
   { key: 'admin.people', module: 'admin', label: 'People',
     what: 'Who has an account, their details and invitations.',
@@ -424,6 +457,7 @@ export const PAGES: Page[] = [
       part('admin.changelog.payroll', 'Payroll changes', 'Every change to Payroll records. Values need Pay and rates.', { reads: ['change_log'] }),
       part('admin.changelog.collections', 'Collections changes', 'Changes to cases, review decisions and Collections setup. Balances and tenant identity need their own parts.', { reads: ['change_log'] }),
       part('admin.changelog.compliance', 'Compliance changes', 'Changes to make-ready plans, crews, move-out reasons and Compliance setup.', { reads: ['change_log'] }),
+      part('admin.changelog.leasing', 'Leasing changes', 'Changes to leads and Leasing setup.', { reads: ['change_log'] }),
       part('admin.changelog.admin', 'Administration changes', 'Changes to people, invitations and sign-in times.', { reads: ['change_log'] }),
     ] },
 ];
@@ -437,7 +471,7 @@ export const PAGES: Page[] = [
  * under its page's Fine-tune. Adding an action with a `group` puts it under its switch.
  */
 export type SwitchGroup = { key: string; module: ModuleKey; group: 'rm' | 'email'; label: string; what: string; actions: string[] };
-export const SWITCHES: SwitchGroup[] = (['insurance', 'payroll', 'collections', 'compliance', 'admin'] as ModuleKey[]).flatMap((m) =>
+export const SWITCHES: SwitchGroup[] = (['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'admin'] as ModuleKey[]).flatMap((m) =>
   ([['rm', 'Can write to Rent Manager', 'Posts, issues and changes records in Rent Manager from'],
     ['email', 'Can send emails', 'Sends emails from'],
   ] as const).map(([g, label, what]) => ({
@@ -516,4 +550,5 @@ export const REFERENCE: Record<string, 'any' | ModuleKey> = {
   payroll_data_stamp: 'payroll',
   collections_settings: 'collections', collections_pm_contacts: 'collections',
   compliance_settings: 'compliance',
+  leasing_settings: 'leasing', leasing_listings: 'leasing', leasing_agents: 'leasing', leasing_agent_properties: 'leasing',
 };

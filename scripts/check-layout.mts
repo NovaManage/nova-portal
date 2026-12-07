@@ -110,6 +110,7 @@ export const SIGNED_IN_PAGES: { path: string; working: boolean }[] = [
   ['/collections/review', 1], ['/collections/review/preview', 1], ['/collections/letters', 1], ['/collections/court', 1],
   ['{first:/collections/court:^/collections/court/[^/]+$}', 1], ['/collections/payments', 1], ['/collections/setup', 0],
   ['/compliance', 1], ['/compliance/move-outs', 1], ['/compliance/make-ready', 1], ['/compliance/technicians', 1], ['/compliance/setup', 0],
+  ['/leasing', 1], ['/leasing/leads', 1], ['{first:/leasing/leads:^/leasing/leads/[^/]+$}', 1], ['/leasing/setup', 0],
   ['/users', 1], ['/users/permissions', 1], ['/users/properties', 1], ['/account', 0], ['/not-a-page', 0],
 ].map(([path, w]) => ({ path: path as string, working: w === 1 }));
 

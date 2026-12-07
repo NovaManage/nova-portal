@@ -157,6 +157,16 @@ export const NAV: Record<string, NavGroup[]> = {
       { href: '/compliance/setup', label: 'Setup', ico: '⚙' },
     ] },
   ],
+
+  leasing: [
+    { group: 'Work', items: [
+      { href: '/leasing',       label: 'Today', ico: '◎', exact: true },
+      { href: '/leasing/leads', label: 'Leads', ico: '☰' },
+    ] },
+    { group: 'Reference', items: [
+      { href: '/leasing/setup', label: 'Setup', ico: '⚙' },
+    ] },
+  ],
 };
 
 /** Page titles for the top bar, per module. Longest match wins. */
@@ -199,4 +209,7 @@ export const TITLES: Record<string, string> = {
   '/compliance/make-ready': 'Make-ready board',
   '/compliance/technicians': 'Technician work orders',
   '/compliance/setup': 'Compliance setup',
+  '/leasing': 'Leasing today',
+  '/leasing/leads': 'Leads',
+  '/leasing/setup': 'Leasing setup',
 };
