@@ -394,7 +394,7 @@ export const PAGES: Page[] = [
   /* --------------------------------------------------------------- Leasing */
   /* Leasing (owner, Dec 4 2026): Zillow's emails read into leads, and leads added by hand (a call, a
      text, a walk-in), worked from New to Moved in or Lost. The tables are made in
-     scripts/sql/2026-12-23-leasing.sql. */
+     scripts/sql/2026-12-25-leasing.sql; units in 2026-12-26-leasing-units.sql. */
   { key: 'leasing.today', module: 'leasing', label: 'Leasing today',
     what: 'New leads waiting for a first answer, renters who wrote again, and leads to follow up.',
     paths: ['/leasing$'],
@@ -409,6 +409,17 @@ export const PAGES: Page[] = [
       part('leasing.leads.leads', 'Leads', 'Each lead, its stage, agent and timeline.',
         { tables: ['leasing_leads', 'leasing_events'], reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped'],
           alsoWrites: ['leasing_inbox_skipped'] }),
+    ] },
+  /* Units (owner, Dec 7 2026): every property's units read from Rent Manager (GET only), each placed in its
+     part by address, with the facts the team keeps that Rent Manager doesn't hold. */
+  { key: 'leasing.units', module: 'leasing', label: 'Units',
+    what: 'Every unit from Rent Manager: what is vacant or on notice, its type, size and asking rent, and what the team knows about it.',
+    paths: ['/leasing/units'],
+    routes: ['/api/cron/leasing-units'],
+    parts: [
+      part('leasing.units.units', 'Units', 'Each unit’s status, type and rent from Rent Manager, and its floor, elevator, step-free access and whether to offer it.',
+        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
+      act('leasing.read_units', 'Read units now', 'Reads every property’s units from Rent Manager now (it never writes there).', 'edit'),
     ] },
   { key: 'leasing.settings', module: 'leasing', label: 'Leasing setup', limitedCap: 'view',
     what: 'The leasing inbox, Zillow listings and their properties, agents, targets and lost reasons.',
