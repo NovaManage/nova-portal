@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { carriedHours, carriedWindow, payWithSays } from '../lib/fingercheck-carried.ts';
 import { filterRecord } from '../lib/fingercheck-filter.ts';
+import { withPaidEmployees } from '../lib/fingercheck-inputs.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -148,6 +149,16 @@ check('naming this payroll, but already paid on an earlier check: it stays out',
   const hours = [hour(1, '2026-10-30', { PayWithPayroll: '11/24/2026' }), hour(2, '2026-10-30', { PayWithPayroll: '11/24/2026' })];
   const r = carriedHours({ hours, lines: [line(1, '2026-10-30')], period, upcoming });
   assert.deepEqual(r.rows.map((x) => x.EmployeeID), [2]);
+});
+
+check('someone inactive in Fingercheck but paid this period is added to the employees from their hours (Dec 7 2026)', () => {
+  const data: any = { employees: [{ EmployeeID: 1, EmployeeNumber: '0001', LastFirst: 'Active, Ann' }],
+    paid_hours: [hour(1, '2026-11-24'), { ...hour(2, '2026-11-24'), EmployeeNumber: '3729', LastFirst: 'Gone, Gil', cc1Code: 'NM',
+      PayType: 'Hourly', EETaxType: 'W2' }, hour(2, '2026-11-25')] };
+  const out = withPaidEmployees(data);
+  assert.equal(out.employees.length, 2);
+  assert.deepEqual([out.employees[1].EmployeeNumber, out.employees[1].CostCenter1, out.employees[1].fromHours], ['3729', 'NM', true]);
+  assert.equal(withPaidEmployees({ employees: data.employees, paid_hours: [hour(1, '2026-11-24')] }).employees.length, 1);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

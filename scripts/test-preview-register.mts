@@ -424,6 +424,13 @@ check('audit: hours on the time cards the register does not pay are found, and t
   assert.match(a.steps[3].says[1], /^2 h on the time cards is not on the register/);
   assert.match(a.fix, /Find the 2 h in Fingercheck/);
 });
+check('audit: amounts typed in as Regular 1 with no hours are found, not read as a rate problem (Dec 7 2026)', () => {
+  const a = gapAudit({ name: 'Jo Doe', register: 3600, punches: 800, difference: 2800, registerHours: 40, punchHours: 40,
+    lines: [L('2026-11-24', 40)], byType: [{ name: 'Regular 1', register: 360000, punches: 80000, registerHours: 40, punchHours: 40 }] }, P);
+  assert.equal(a.cause, 'typed_in');
+  assert.match(a.steps[2].says.join(' '), /Regular 1: \$2,800\.00 more on the register with no more hours/);
+  assert.match(a.fix, /\$2,800\.00 typed in at Payroll Entry/);
+});
 check('audit: pay typed in at Payroll Entry, and a gap that matches', () => {
   const t = gapAudit({ name: 'Jo Doe', register: 1100, punches: 800, difference: 300, registerHours: 40, punchHours: 40,
     lines: [L('2026-11-24', 40)], byType: [{ name: 'Regular 1', register: 80000, punches: 80000, registerHours: 40, punchHours: 40 },
