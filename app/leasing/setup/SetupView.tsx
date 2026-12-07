@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { Agent, InboxRun, LeasingSettings, Listing } from '@/lib/leasing-data';
+import type { Agent, InboxRun, JobRun, LeasingSettings, Listing } from '@/lib/leasing-data';
 import { fmtPhone } from '@/lib/leasing-core';
 import { readInboxNow, saveAgent, saveLeasingSettings, tieListing } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
@@ -10,20 +10,22 @@ import {
 } from '@/components/ui';
 
 type Choice = { id: string; name: string };
-type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[] };
+type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
+  calendar: string; showing_minutes: number };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
  * reasons a lead is lost, each Zillow listing's property, the agents and what they cover, and the
  * inbox reads. Each card is changed only by someone with Edit on its part.
  */
-export default function SetupView({ settings, listings, agents, properties, runs, can, google, archiving }: {
-  settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[];
+export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving }: {
+  settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
   can: { general: boolean; listings: boolean; agents: boolean; read: boolean }; google: boolean; archiving: boolean;
 }) {
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
-    follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types };
+    follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
+    calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
@@ -67,6 +69,17 @@ export default function SetupView({ settings, listings, agents, properties, runs
       ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}`
       : 'Nothing yet') },
   ];
+  const jobCols: Column<JobRun>[] = [
+    { key: 'started_at', label: 'When', kind: 'date', render: (r) => fmtDateTime(r.started_at) },
+    { key: 'job', label: 'What', render: (r) => (r.job === 'phone' ? 'Calls from Telebroad' : 'Outcomes from Rent Manager') },
+    { key: 'status', label: 'Result', render: (r) => <>
+      <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
+      {r.error && <div className="n-sub">{r.error}</div>}</> },
+    { key: 'counts', label: 'What it found', sortValue: (r) => r.counts?.calls ?? r.counts?.prospects ?? 0, render: (r) => (!r.counts ? 'Nothing yet'
+      : r.job === 'phone' ? [plural(r.counts.calls ?? 0, 'call'), `${r.counts.onLeads ?? 0} on leads`, `${r.counts.newNumbers ?? 0} on the leasing line from new numbers`].join(' · ')
+        : [plural(r.counts.prospects ?? 0, 'prospect'), `${r.counts.matched ?? 0} matched to leads`,
+          `${(r.counts.applied ?? 0) + (r.counts.approved ?? 0) + (r.counts.moved ?? 0)} moved forward`].join(' · ')) },
+  ];
 
   return (
     <Page template="form">
@@ -109,6 +122,22 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 <span className="n-with-unit"><input id="s-follow" className="n-input" type="number" inputMode="numeric" min={1} max={30}
                   value={String(v.follow_up_days)} disabled={!can.general}
                   onChange={(e) => set('follow_up_days', e.target.value === '' ? '' : Number(e.target.value))} /><span>days</span></span>
+              </Field>
+            </div>
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHead title="Showings" sub="Booked on the leasing Google Calendar, with the agent invited so it is on their own calendar." />
+          <CardBody>
+            <div className="n-stack loose">
+              <Field label="Leasing calendar" htmlFor="s-calendar" optional hint="The calendar the agents’ calendars are synced into. Left empty, the inbox address’s own calendar.">
+                <input id="s-calendar" className="n-input" type="email" value={v.calendar} placeholder={v.mailbox || undefined} disabled={!can.general} onChange={(e) => set('calendar', e.target.value)} />
+              </Field>
+              <Field label="A showing usually takes" htmlFor="s-showing">
+                <select id="s-showing" className="n-select" value={String(v.showing_minutes)} disabled={!can.general} onChange={(e) => set('showing_minutes', Number(e.target.value))}>
+                  {[15, 20, 30, 45, 60, 90].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : '1½ hours'}</option>)}
+                </select>
               </Field>
             </div>
           </CardBody>
@@ -172,6 +201,12 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <CardHead title="Inbox reads" sub="Every five minutes, and each time someone reads it now." />
           <DataTable columns={runCols} rows={runs} rowKey={(r) => r.id} defaultSort={{ key: 'started_at', dir: 'desc' }} stickyKey="leasing.setup.runs"
             empty={settings.mailbox ? 'Not read yet.' : 'Not read yet: add the inbox address above first.'} />
+        </Card>
+
+        <Card className="n-span">
+          <CardHead title="Phone and Rent Manager reads" sub="Calls are read from Telebroad every five minutes; Rent Manager’s prospects every two hours from 6 AM to 8 PM." />
+          <DataTable columns={jobCols} rows={jobs} rowKey={(r) => r.id} defaultSort={{ key: 'started_at', dir: 'desc' }} stickyKey="leasing.setup.jobs"
+            empty="Not read yet." />
         </Card>
 
         {!can.general && <div className="n-span"><Alert tone="info">You can see this setup but not change it. Ask an admin.</Alert></div>}

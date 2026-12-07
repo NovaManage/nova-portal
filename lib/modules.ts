@@ -164,6 +164,9 @@ export const NAV: Record<string, NavGroup[]> = {
       { href: '/leasing/leads', label: 'Leads', ico: '☰' },
       { href: '/leasing/units', label: 'Units', ico: '▦' },
     ] },
+    { group: 'Results', items: [
+      { href: '/leasing/reports', label: 'Reports', ico: '◫' },
+    ] },
     { group: 'Reference', items: [
       { href: '/leasing/setup', label: 'Setup', ico: '⚙' },
     ] },
@@ -213,5 +216,6 @@ export const TITLES: Record<string, string> = {
   '/leasing': 'Leasing today',
   '/leasing/leads': 'Leads',
   '/leasing/units': 'Units',
+  '/leasing/reports': 'Leasing reports',
   '/leasing/setup': 'Leasing setup',
 };

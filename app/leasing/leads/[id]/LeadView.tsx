@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import type { LeadEvent, LeadRow } from '@/lib/leasing-data';
+import type { LeadEvent, LeadRm, LeadRow, Showing, UnitChoice } from '@/lib/leasing-data';
+import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing/Showings';
 import {
   EVENT_LABEL, fmtPhone, fmtWait, LOGGABLE, minutesBetween, SOURCE_LABEL, STAGES, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
@@ -10,7 +11,7 @@ import { useAct } from '@/components/leasing/useAct';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Page, PageHead, Seg, Timeline,
-  fmtDateTime, plural,
+  fmtDate, fmtDateTime, plural,
 } from '@/components/ui';
 
 /**
@@ -18,9 +19,12 @@ import {
  * needs attention, the stage, the agent and the details. Logging a call, text, email or visit moves
  * a new lead to Contacted and stamps its first answer. Lost asks for a reason from setup's list.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes }: {
   lead: LeadRow; events: LeadEvent[]; canEdit: boolean; agents: AgentChoice[]; properties: Choice[]; lostReasons: string[]; targetMin: number;
+  showings: Showing[]; rm: LeadRm | null; units: UnitChoice[]; showingMinutes: number;
 }) {
+  const [booking, setBooking] = useState<Showing | 'new' | null>(null);
+  const upcoming = showings.filter((s) => s.status === 'booked');
   const { run, busy } = useAct();
   const [kind, setKind] = useState<EventKind>('call');
   const [body, setBody] = useState('');
@@ -85,7 +89,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                     : e.kind === 'assigned' ? `Agent: ${e.body ?? 'nobody'}` : e.detail?.title ?? EVENT_LABEL[e.kind as EventKind] ?? e.kind}</div>
                   {e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.body}</div>}
                 </>,
-                who: e.source === 'inbox' ? 'From the leasing inbox' : e.by_name ?? undefined,
+                who: e.source === 'inbox' ? 'From the leasing inbox' : e.source === 'telebroad' ? `From Telebroad${e.detail?.agent ? `, ${e.detail.agent}` : ''}`
+                  : e.source === 'rm' ? 'From Rent Manager' : e.source === 'sheet' ? 'From the old inquiries sheet' : e.by_name ?? undefined,
               }))} />}
             </CardBody>
           </Card>
@@ -93,6 +98,33 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         side={<>
           <Attention items={attention} />
           {lead.waiting_since && canEdit && <Button block busy={busy} onClick={() => run(() => markAnswered(lead.id))}>Mark answered in Zillow</Button>}
+
+          <Card aria-label="Showings">
+            <CardHead title="Showings" level={3} sub={upcoming.length ? undefined : showings.length ? 'None booked now.' : 'None yet.'}
+              actions={canEdit && lead.stage !== 'moved' ? <Button size="sm" onClick={() => setBooking('new')}>Book a showing</Button> : null} />
+            {showings.length > 0 && <CardBody>
+              <ul className="n-list">{showings.map((s) => (
+                <li key={s.id}>
+                  <ShowingLine s={s} />
+                  <div className="n-row">
+                    {canEdit && s.status === 'booked' && <Button size="sm" variant="ghost" onClick={() => setBooking(s)}>Move</Button>}
+                    <ShowingActions s={s} canEdit={canEdit} />
+                  </div>
+                </li>))}
+              </ul>
+            </CardBody>}
+          </Card>
+
+          {rm && <Card aria-label="In Rent Manager">
+            <CardHead title="In Rent Manager" level={3} sub={`A prospect there, found by ${rm.matched_by === 'email' ? 'email' : 'phone'}.`} />
+            <CardBody>
+              <DL items={[
+                { label: 'Stage there', value: rm.rm_status === 'Customer' ? 'A tenant now' : rm.rm_stage ?? 'Guest card' },
+                { label: 'Applied', value: rm.applied_on ? fmtDate(rm.applied_on) : 'Not yet' },
+                { label: 'Checked', value: fmtDateTime(rm.seen_at) },
+              ]} />
+            </CardBody>
+          </Card>}
 
           <Card aria-label="Stage">
             <CardHead title="Stage" level={3} sub={lead.lost_reason ? `Lost: ${lead.lost_reason}` : undefined} />
@@ -147,6 +179,9 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
           </Card>
           {!canEdit && <Alert tone="info">You can see this lead but not change it.</Alert>}
         </>} />
+
+      {booking && <ShowingDrawer leadId={lead.id} showing={booking === 'new' ? null : booking} agents={agents} units={units}
+        propertyId={lead.property_id} defaultAgent={lead.agent_id} minutes={showingMinutes} onClose={() => setBooking(null)} />}
 
       {losing && <Dialog title="Why was this lead lost?" onClose={() => setLosing(false)}
         footer={<>

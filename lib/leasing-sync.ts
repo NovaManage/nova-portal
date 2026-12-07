@@ -1,0 +1,224 @@
+/**
+ * Leasing: reading Rent Manager's prospects (outcomes) and Telebroad's calls into leads (owner,
+ * Dec 7 2026). Server only, with the service-role client: the cron route checks CRON_SECRET.
+ *
+ * Both only read: Rent Manager with GET, Telebroad's call records. What they find goes on the lead's
+ * timeline once (leasing_events.ext_id), and moves the lead forward, never back:
+ *   - a prospect that applied, was approved or became a tenant moves the lead to Applied, Approved or
+ *     Moved in (lib/leasing-sync-core.ts outcomeOf);
+ *   - a call with a lead's phone is on its timeline; a conversation is a contact (a new lead becomes
+ *     Contacted, its first contact stamped); a missed call from a lead shows it waiting.
+ * Calls through a leasing queue from a number that is no lead wait on Today.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { withRm, rmConfigured } from '@/lib/rm-client';
+import { tb, telebroadConfigured } from '@/lib/telebroad';
+import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
+import {
+  advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
+} from '@/lib/leasing-sync-core';
+
+type Job = 'phone' | 'outcomes';
+export type SyncResult = { ok: true; counts: Record<string, any> } | { ok: false; error: string; setup?: boolean };
+
+async function running(db: SupabaseClient, job: Job, trigger: 'schedule' | 'person') {
+  const { data } = await db.from('leasing_job_runs').insert({ job, trigger, status: 'running' }).select('id').single();
+  return async (status: 'done' | 'failed', counts: any, error: string | null) => {
+    if (data) await db.from('leasing_job_runs').update({ status, counts, error, finished_at: new Date().toISOString() }).eq('id', data.id);
+  };
+}
+
+/** Every lead, paged, with what matching needs. */
+async function allLeads(db: SupabaseClient) {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, property_id, first_contact_at, waiting_since, last_activity_at, lost_reason')
+      .order('received_at').range(from, from + 999);
+    if (error) throw new Error(`The leads could not be read: ${error.message}`);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+/** Each portal property's Rent Manager location: its own, or the one of the property it is part of. */
+async function locationsOf(db: SupabaseClient): Promise<Map<string, number>> {
+  const { data } = await db.from('properties').select('id, parent_property_id, rm_location_id');
+  const byId = new Map((data ?? []).map((p: any) => [p.id, p]));
+  const out = new Map<string, number>();
+  for (const p of data ?? []) {
+    let q: any = p;
+    for (let i = 0; q && i < 10; i++, q = q.parent_property_id ? byId.get(q.parent_property_id) : null) {
+      if (q.rm_location_id) { out.set(p.id, Number(q.rm_location_id)); break; }
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ outcomes */
+
+/** How far back prospects are read: leads older than this are settled. */
+const OUTCOME_DAYS = 180;
+
+export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<SyncResult> {
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).', setup: true };
+  const now = o.now ?? new Date();
+  const finish = await running(db, 'outcomes', o.trigger);
+  const counts = { prospects: 0, matched: 0, applied: 0, approved: 0, moved: 0, problems: [] as string[] };
+  try {
+    const since = new Date(+now - OUTCOME_DAYS * 86_400_000).toISOString();
+    const [leads, locOf, { data: props }] = await Promise.all([allLeads(db), locationsOf(db),
+      db.from('properties').select('rm_location_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+    const recent = leads.filter((l) => l.received_at >= since && (l.email || l.phone));
+    const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
+    const prospects: Prospect[] = [];
+    const sinceDay = since.slice(0, 10);
+    await withRm(async (rm) => {
+      for (const loc of locations) {
+        try {
+          const stages = new Map<number, string>();
+          for (const s of await rm.getAll('ProspectStages', loc, {})) stages.set(Number(s.ProspectStageID), String(s.Name ?? '').trim());
+          const rows = await rm.getAll('Prospects', loc, {
+            fields: 'ProspectID,PropertyID,ProspectStatus,CurrentProspectStageID,ApplicationDate,CreateDate,Contacts',
+            embeds: 'Contacts.PhoneNumbers', filters: `CreateDate,gt,${sinceDay}`,
+          });
+          prospects.push(...rows.map((p: any) => prospectOf(p, loc, stages)));
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc}: prospects could not be read (${String(e?.message ?? e).slice(0, 140)}).`);
+        }
+      }
+    }, { patient: o.trigger === 'schedule' });
+    counts.prospects = prospects.length;
+
+    const mleads: MatchLead[] = recent.map((l) => ({ id: l.id, email: l.email, phone: l.phone, received_at: l.received_at,
+      location_id: l.property_id ? locOf.get(l.property_id) ?? null : null }));
+    const matches = matchProspects(mleads, prospects);
+    const byId = new Map(leads.map((l) => [l.id, l]));
+    const seenAt = now.toISOString();
+    for (const m of matches) {
+      const l = byId.get(m.lead_id);
+      const p = m.prospect;
+      counts.matched++;
+      await db.from('leasing_lead_rm').upsert({ id: l.id, rm_location_id: p.location_id, rm_prospect_id: p.prospect_id, matched_by: m.by,
+        rm_stage: p.stage, rm_status: p.status, applied_on: p.applied, created_on: p.created, seen_at: seenAt }, { onConflict: 'id' });
+      const out = outcomeOf(p);
+      const next = advance(l.stage as Stage, out.stage);
+      if (!next) continue;
+      // Written once per lead and stage, however often this runs.
+      const ext = `rm:${p.location_id}:${p.prospect_id}:${next}`;
+      const at = next === 'applied' && p.applied ? `${p.applied}T12:00:00Z` : seenAt;
+      const ev = await db.from('leasing_events').insert({ lead_id: l.id, at, kind: 'stage', source: 'rm', ext_id: ext,
+        body: out.denied ? 'Rent Manager shows the application denied.' : null,
+        detail: { from: l.stage, to: next, rm_stage: p.stage, rm_status: p.status, title: `Rent Manager: ${STAGE_LABEL[next]}` } });
+      if (ev.error) { if (!/duplicate/i.test(ev.error.message)) counts.problems.push(ev.error.message); continue; }
+      const patch: Record<string, unknown> = { stage: next, last_activity_at: seenAt > l.last_activity_at ? seenAt : l.last_activity_at, updated_at: seenAt, updated_by: null };
+      if (l.stage === 'lost') patch.lost_reason = null;
+      if (next === 'moved') patch.waiting_since = null;
+      await db.from('leasing_leads').update(patch).eq('id', l.id);
+      counts[next as 'applied' | 'approved' | 'moved']++;
+    }
+    await finish('done', counts, counts.problems.length ? counts.problems.join(' ') : null);
+    return { ok: true, counts };
+  } catch (e: any) {
+    const msg = String(e?.message ?? e).slice(0, 400);
+    await finish('failed', counts, msg);
+    return { ok: false, error: msg };
+  }
+}
+
+/* ------------------------------------------------------------------ calls */
+
+/** Calls are read up to two minutes ago (Telebroad writes a record when the call ends), with ten minutes of overlap. */
+const LAG_MS = 2 * 60_000, OVERLAP_MS = 10 * 60_000, FIRST_READ_MS = 2 * 86_400_000;
+
+async function callsBetween(start: string, end: string, filters: Record<string, unknown> = {}): Promise<TbCallRow[]> {
+  const out: TbCallRow[] = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const r = await tb<any>('query_calls', { start, end, filters: { directions: ['incoming', 'outgoing'], ...filters },
+      limit: 100, offset, timeZone: 'America/New_York', sort: 'time', sortDirection: 'asc' });
+    const rows = (r?.calls ?? []) as TbCallRow[];
+    out.push(...rows);
+    if (rows.length < 100 || out.length >= Number(r?.total ?? 0)) break;
+  }
+  return out;
+}
+
+/** The account's leasing queues, found by name: Telebroad routes the leasing line through them. */
+async function leasingQueues(): Promise<string[]> {
+  const r = await tb<any>('find_entities', { type: 'queue', query: 'leasing' }).catch(() => null);
+  const list: any[] = r?.entities ?? r?.results ?? r?.queues ?? (Array.isArray(r) ? r : []);
+  return list.filter((q) => /leasing/i.test(String(q?.name ?? ''))).map((q) => String(q.id)).filter(Boolean);
+}
+
+export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<SyncResult> {
+  if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
+  const now = o.now ?? new Date();
+  const finish = await running(db, 'phone', o.trigger);
+  const counts = { calls: 0, onLeads: 0, contacts: 0, leasingLine: 0, newNumbers: 0 };
+  try {
+    const { data: s } = await db.from('leasing_settings').select('phone_read_until').eq('id', 1).maybeSingle();
+    const until = new Date(+now - LAG_MS);
+    const from = new Date(s?.phone_read_until ? Date.parse(s.phone_read_until) - OVERLAP_MS : +until - FIRST_READ_MS);
+    const queues = await leasingQueues();
+    const [all, viaQueue] = await Promise.all([
+      callsBetween(from.toISOString(), until.toISOString()),
+      queues.length ? callsBetween(from.toISOString(), until.toISOString(), { queues }) : Promise.resolve([] as TbCallRow[]),
+    ]);
+    const queued = new Set(viaQueue.map((c) => String(c.id)));
+    const calls = all.map(callOf).filter((c): c is Call => !!c);
+    counts.calls = calls.length;
+    const { data: known } = await db.from('leasing_calls').select('tb_call_id').in('tb_call_id', calls.map((c) => c.tb_call_id).slice(0, 1000));
+    const already = new Set((known ?? []).map((k) => k.tb_call_id));
+    const leads = (await allLeads(db)).filter((l) => l.phone);
+
+    for (const c of calls) {
+      if (already.has(c.tb_call_id)) continue;
+      const lead = leadForCall(leads, c);
+      const onQueue = queued.has(c.tb_call_id);
+      if (!lead && !(onQueue && c.direction === 'incoming')) continue;
+      const row = { ...c, leasing_queue: onQueue, lead_id: lead?.id ?? null };
+      const ins = await db.from('leasing_calls').insert(row);
+      if (ins.error) continue;   // read already by an overlapping run
+      if (onQueue) counts.leasingLine++;
+      if (!lead) { counts.newNumbers++; continue; }
+      counts.onLeads++;
+      await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'call', source: 'telebroad', ext_id: `tb:${c.tb_call_id}`,
+        detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: onQueue } });
+      const patch: Record<string, unknown> = {};
+      if (c.at > lead.last_activity_at) patch.last_activity_at = c.at;
+      const open = lead.stage !== 'moved' && lead.stage !== 'lost';
+      if (spoke(c)) {
+        counts.contacts++;
+        if (lead.waiting_since && lead.waiting_since <= c.at) patch.waiting_since = null;
+        if (lead.stage === 'new') {
+          patch.stage = 'contacted';
+          if (!lead.first_contact_at) patch.first_contact_at = c.at;
+          await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'stage', source: 'telebroad', ext_id: `tb:${c.tb_call_id}:stage`,
+            detail: { from: 'new', to: 'contacted' } });
+        }
+      } else if (c.direction === 'incoming' && open && !lead.waiting_since && lead.stage !== 'new') {
+        // A lead who called and wasn't answered is waiting for a call back, like one who wrote again.
+        patch.waiting_since = c.at;
+      }
+      if (Object.keys(patch).length) {
+        await db.from('leasing_leads').update(patch).eq('id', lead.id);
+        Object.assign(lead, patch);
+      }
+    }
+    await db.from('leasing_settings').update({ phone_read_until: until.toISOString() }).eq('id', 1);
+    await finish('done', counts, queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.');
+    return { ok: true, counts };
+  } catch (e: any) {
+    const msg = String(e?.message ?? e).slice(0, 400);
+    await finish('failed', counts, msg);
+    return { ok: false, error: msg };
+  }
+}
+
+/** When the outcomes were last read: every two hours in the office's day (6 AM to 8 PM New York). */
+export async function outcomesDue(db: SupabaseClient, now = new Date()): Promise<boolean> {
+  const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(now));
+  if (hour < 6 || hour >= 20) return false;
+  const { data } = await db.from('leasing_job_runs').select('started_at').eq('job', 'outcomes').order('started_at', { ascending: false }).limit(1);
+  return !data?.[0] || +now - Date.parse(data[0].started_at) > 115 * 60_000;
+}

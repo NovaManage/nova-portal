@@ -233,6 +233,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
+  calendar?: string; showing_minutes?: number;
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -247,10 +248,16 @@ export async function saveLeasingSettings(x: {
   if (!Number.isFinite(days) || days < 1 || days > 30) return { ok: false, error: 'Follow up after 1 to 30 days.' };
   const reasons = [...new Set((x.lost_reasons ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 30);
   if (!reasons.length) return { ok: false, error: 'Keep at least one reason a lead is lost.' };
+  const calTyped = String(x.calendar ?? '').trim();
+  const calendar = calTyped ? normEmail(calTyped) : null;
+  if (calTyped && !calendar) return { ok: false, error: 'The leasing calendar’s address doesn’t look right.' };
+  const showing = x.showing_minutes === undefined ? null : Math.round(Number(x.showing_minutes));
+  if (showing !== null && (!Number.isFinite(showing) || showing < 15 || showing > 240)) return { ok: false, error: 'A showing takes 15 minutes to 4 hours.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
     ...(x.parking_types ? { parking_types: parking } : {}),
+    ...(x.calendar !== undefined ? { calendar } : {}), ...(showing !== null ? { showing_minutes: showing } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };

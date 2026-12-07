@@ -1,0 +1,73 @@
+import { notFound } from 'next/navigation';
+import { supabaseServer } from '@/lib/supabase/server';
+import { refusal } from '@/lib/permissions/server';
+import { loadLeads, loadLeasingSettings } from '@/lib/leasing-data';
+import { breakdown, FUNNEL, insights, monthOf, reached, summarize, type RCall, type RShowing, type RUnit } from '@/lib/leasing-reports-core';
+import { SOURCE_LABEL } from '@/lib/leasing-core';
+import ReportsView from './ReportsView';
+
+export const dynamic = 'force-dynamic';
+
+const RANGES = { '90': 90, '365': 365, all: 3650 } as const;
+type Range = keyof typeof RANGES;
+
+/** Every row of a table since a time, paged past the API's 1,000. */
+async function all(sb: any, table: string, cols: string, since: string, col: string, extra?: (q: any) => any): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    let q = sb.from(table).select(cols).gte(col, since).order(col).range(from, from + 999);
+    if (extra) q = extra(q);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+/**
+ * Leasing reports: how leads turn into move-ins over a period, by month, source, property and agent;
+ * how fast they are answered; why they are lost; and what stands out (lib/leasing-reports-core.ts).
+ * Everything is read through the person's own session, so their property limit holds.
+ */
+export default async function LeasingReports({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
+  const sb = await supabaseServer();
+  if (await refusal(sb, 'leasing.reports', 'view')) notFound();
+  const sp = await searchParams;
+  const range: Range = sp.range && sp.range in RANGES ? (sp.range as Range) : '365';
+  const now = new Date();
+  const since = new Date(+now - RANGES[range] * 86_400_000).toISOString();
+  const [settings, leads, moves, showings, calls, { data: units }] = await Promise.all([
+    loadLeasingSettings(sb), loadLeads(sb, since),
+    all(sb, 'leasing_events', 'lead_id, detail', since, 'at', (q) => q.eq('kind', 'stage')),
+    all(sb, 'leasing_showings', 'lead_id, status, starts_at, agent_id', since, 'starts_at'),
+    all(sb, 'leasing_calls', 'at, direction, status, talk_sec, leasing_queue, lead_id', since, 'at'),
+    sb.from('leasing_units').select('property_id, status, kind, property:properties(name), facts:leasing_unit_facts(offer)').is('gone_at', null).limit(20000),
+  ]);
+  const target = settings.first_contact_minutes;
+  const far = reached(leads as any, moves.map((m) => ({ lead_id: m.lead_id, to: m.detail?.to })).filter((m) => m.to), showings as RShowing[]);
+  const runits: RUnit[] = ((units ?? []) as any[]).filter((u) => (u.kind ?? 'residential') === 'residential').map((u) => {
+    const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
+    return { property_id: u.property_id, property_name: u.property?.name ?? 'A property', available: u.status === 'vacant' || u.status === 'notice', offered: !f || f.offer !== false };
+  });
+  const total = summarize('all', 'All leads', leads as any, far, target);
+  const funnel = FUNNEL.map((s) => ({ stage: s, n: (leads as any[]).filter((l) => FUNNEL.indexOf(far.get(l.id) ?? 'new') >= FUNNEL.indexOf(s)).length }));
+  const lost = new Map<string, number>();
+  for (const l of leads) if (l.stage === 'lost' && l.lost_reason) lost.set(l.lost_reason, (lost.get(l.lost_reason) ?? 0) + 1);
+  const done = (showings as RShowing[]).filter((s) => s.status === 'showed' || s.status === 'no_show');
+  const lineCalls = (calls as RCall[]).filter((c) => c.leasing_queue && c.direction === 'incoming');
+
+  return (
+    <ReportsView range={range} target={target}
+      total={total} funnel={funnel}
+      byMonth={breakdown(leads as any, far, target, (l) => [monthOf(l.received_at), monthOf(l.received_at)]).sort((a, b) => (a.key < b.key ? 1 : -1))}
+      bySource={breakdown(leads as any, far, target, (l) => [l.source, SOURCE_LABEL[l.source]])}
+      byProperty={breakdown(leads as any, far, target, (l: any) => [l.property_id ?? 'none', l.property_name ?? l.listing_name ?? 'No property yet'])}
+      byAgent={breakdown(leads as any, far, target, (l) => [l.agent_id ?? 'none', l.agent_name ?? 'No agent'])}
+      lost={[...lost.entries()].sort((a, b) => b[1] - a[1]).map(([reason, n]) => ({ reason, n }))}
+      showings={{ booked: showings.length, showed: done.filter((s) => s.status === 'showed').length, noShow: done.filter((s) => s.status === 'no_show').length }}
+      calls={{ all: calls.length, onLeads: (calls as RCall[]).filter((c) => c.lead_id).length, line: lineCalls.length,
+        lineMissed: lineCalls.filter((c) => !(c.status === 'answered' && c.talk_sec >= 10)).length }}
+      insights={insights({ leads: leads as any, far, targetMin: target, showings: showings as RShowing[], calls: calls as RCall[], units: runits, now })} />
+  );
+}

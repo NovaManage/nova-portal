@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import PropertyLimitNote from '@/components/PropertyLimitNote';
 import { holds, isLimited, myPermissions, refusal } from '@/lib/permissions/server';
-import { loadAgents, loadInboxRuns, loadLeasingSettings, loadListings, loadPropertyChoices } from '@/lib/leasing-data';
+import { loadAgents, loadInboxRuns, loadJobRuns, loadLeasingSettings, loadListings, loadPropertyChoices } from '@/lib/leasing-data';
 import { googleConfigured } from '@/lib/google-workspace';
 import { archiveEnabled } from '@/lib/leasing-inbox';
 import SetupView from './SetupView';
@@ -15,11 +15,11 @@ export default async function LeasingSetup() {
   if (await refusal(sb, 'leasing.settings', 'view')) notFound();
   // Every property's listings and agents: not for someone limited to certain properties (permissions part 4).
   if (await isLimited()) return <PropertyLimitNote what="Leasing setup" />;
-  const [p, settings, listings, agents, properties, runs] = await Promise.all([
-    myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12),
+  const [p, settings, listings, agents, properties, runs, jobs] = await Promise.all([
+    myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12), loadJobRuns(sb, 12),
   ]);
   return (
-    <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs}
+    <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs}
       can={{
         general: holds(p, 'leasing.settings.general', 'edit'), listings: holds(p, 'leasing.settings.listings', 'edit'),
         agents: holds(p, 'leasing.settings.agents', 'edit'),

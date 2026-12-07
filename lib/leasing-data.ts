@@ -3,27 +3,28 @@
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { DEFAULT_LOST_REASONS, type Stage, type Source } from '@/lib/leasing-core';
+import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
 export type LeasingSettings = {
   mailbox: string | null; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
-  parking_types: string[];
+  parking_types: string[]; showing_minutes: number; calendar: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
-  parking_types: DEFAULT_PARKING_TYPES,
+  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
     parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
+    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null,
   };
 }
 
@@ -188,4 +189,61 @@ export async function loadUnitReads(sb: SupabaseClient, n: number): Promise<Unit
   const { data } = await sb.from('leasing_unit_reads').select('id, trigger, status, started_at, finished_at, counts, error')
     .order('started_at', { ascending: false }).limit(n);
   return (data ?? []) as UnitRead[];
+}
+
+/* ------------------------------------------------------------------ showings, calls, Rent Manager */
+
+export type Showing = { id: string; lead_id: string; lead_name: string | null; agent_id: string | null; agent_name: string | null;
+  unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
+  status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null };
+const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
+const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
+  agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
+  property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
+  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error });
+
+export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
+  const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });
+  return (data ?? []).map(showingOf);
+}
+/** Showings between two instants (a day on Today), earliest first. */
+export async function loadShowingsBetween(sb: SupabaseClient, from: string, to: string): Promise<Showing[]> {
+  const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).gte('starts_at', from).lt('starts_at', to).order('starts_at');
+  return (data ?? []).map(showingOf);
+}
+
+export type LeadRm = { rm_location_id: number; rm_prospect_id: number; matched_by: string; rm_stage: string | null; rm_status: string | null;
+  applied_on: string | null; seen_at: string };
+export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<LeadRm | null> {
+  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, matched_by, rm_stage, rm_status, applied_on, seen_at').eq('id', leadId).maybeSingle();
+  return (data as LeadRm) ?? null;
+}
+
+export type UnitChoice = { id: string; name: string; property_id: string; property_name: string; shape: string; status: string };
+/** Units a showing can be for: vacant or on notice, offered, apartments, at the properties the person sees. */
+export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]> {
+  const { data } = await sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, property:properties(name), facts:leasing_unit_facts(offer)')
+    .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').limit(2000);
+  return ((data ?? []) as any[]).filter((u) => { const f = Array.isArray(u.facts) ? u.facts[0] : u.facts; return !f || f.offer !== false; })
+    .map((u) => ({ id: u.id, name: u.name, property_id: u.property_id, property_name: u.property?.name ?? 'A property', status: u.status,
+      shape: u.kind && u.kind !== 'residential' ? 'Not an apartment' : u.bedrooms === null ? '' : `${Number(u.bedrooms) === 0 ? 'Studio' : `${Number(u.bedrooms)} bd`}, ${Number(u.bathrooms ?? 1)} ba` }));
+}
+
+export type LineCall = { id: string; at: string; outside_number: string; status: string; talk_sec: number; agent_name: string | null; calls: number };
+/** Calls to the leasing line from numbers that are no lead, not set aside: one row per number, its latest call. */
+export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
+  const { data } = await sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name')
+    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).limit(500);
+  const by = new Map<string, LineCall>();
+  for (const c of (data ?? []) as any[]) {
+    const had = by.get(c.outside_number);
+    if (had) had.calls++; else by.set(c.outside_number, { ...c, calls: 1 });
+  }
+  return [...by.values()];
+}
+
+export type JobRun = { id: string; job: 'phone' | 'outcomes'; trigger: string; status: string; started_at: string; finished_at: string | null; counts: any; error: string | null };
+export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]> {
+  const { data } = await sb.from('leasing_job_runs').select('id, job, trigger, status, started_at, finished_at, counts, error').order('started_at', { ascending: false }).limit(n);
+  return (data ?? []) as JobRun[];
 }
