@@ -67,7 +67,7 @@ export const TEMPLATES: Template[] = [
         'collections.refresh', 'collections.review_rm', 'collections.review_read', 'collections.setup_test_case',
         'collections.setup_test_email',
         ...COMPLIANCE_REFRESH, 'compliance.change_tasks',
-        'leasing.read_inbox',
+        'leasing.read_inbox', 'leasing.read_units',
       ]),
     },
   },

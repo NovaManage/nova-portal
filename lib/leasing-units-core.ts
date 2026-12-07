@@ -1,0 +1,299 @@
+/**
+ * Leasing: available units, the rules (docs/leasing-plan.md phase 5). Pure functions, no I/O, so
+ * scripts/test-leasing-units.mts checks each one.
+ *
+ * Rent Manager is the source of every unit: its type, size, address, asking rent and who is in it.
+ * The portal adds only what Rent Manager doesn't hold (floor, elevator, step-free, offer it or hold it
+ * back; leasing_unit_facts). Locations are separate databases: a unit is its location and UnitID
+ * together, never carried across.
+ */
+
+export type UnitStatus = 'vacant' | 'reserved' | 'notice' | 'occupied' | 'off';
+export type UnitKind = 'residential' | 'commercial' | 'parking' | 'storage';
+export const UNIT_KINDS: { key: UnitKind; label: string }[] = [
+  { key: 'residential', label: 'Apartment' },
+  { key: 'commercial', label: 'Store or office' },
+  { key: 'parking', label: 'Garage or parking' },
+  { key: 'storage', label: 'Storage' },
+];
+export const kindLabel = (k: UnitKind) => UNIT_KINDS.find((x) => x.key === k)?.label ?? k;
+export const UNIT_STATUSES: { key: UnitStatus; label: string }[] = [
+  { key: 'vacant', label: 'Vacant' },
+  { key: 'notice', label: 'On notice' },
+  { key: 'reserved', label: 'Held for an applicant' },
+  { key: 'occupied', label: 'Occupied' },
+  { key: 'off', label: 'Off the market' },
+];
+export const statusLabel = (s: UnitStatus) => UNIT_STATUSES.find((x) => x.key === s)?.label ?? s;
+/** What leasing can offer now or soon. */
+export const isAvailable = (s: UnitStatus) => s === 'vacant' || s === 'notice';
+
+const day = (v: any): string | null => {
+  if (!v || typeof v !== 'string') return null;
+  const d = v.slice(0, 10);
+  // Rent Manager writes "0001-01-01" for no date.
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && d > '1900-01-01' ? d : null;
+};
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** A notice with no move-out date is believed for this long; after that it is an old note, not a notice. */
+export const NOTICE_WITHOUT_DATE_DAYS = 90;
+
+/**
+ * A unit's status from Rent Manager's CurrentOccupancyStatus, on the business day `today`
+ * (America/New_York, YYYY-MM-DD):
+ *   - empty: nobody and nothing on it, so vacant;
+ *   - CurrentProspectReservation: a prospect holds it (the screening service put them in);
+ *   - CurrentUnitStatus: a unit status in Rent Manager (an office, a model, down): off the market;
+ *   - CurrentOccupant with a notice: on notice while the move-out date is today or later, or, with no
+ *     move-out date, for NOTICE_WITHOUT_DATE_DAYS after the notice. Older notices are left on tenants
+ *     who stayed (seen on live data: notices from 2023 on current tenants), so they are not believed.
+ */
+export function unitStatus(occ: any, today: string): { status: UnitStatus; since: string | null; moveOut: string | null; notice: string | null } {
+  const type = occ && typeof occ === 'object' ? String(occ.OccupancyType ?? '') : '';
+  const start = day(occ?.StartDate);
+  if (!type) return { status: 'vacant', since: null, moveOut: null, notice: null };
+  if (type === 'CurrentProspectReservation') return { status: 'reserved', since: start, moveOut: null, notice: null };
+  if (type === 'CurrentUnitStatus') return { status: 'off', since: start, moveOut: null, notice: null };
+  const notice = day(occ.NoticeDate);
+  const moveOut = day(occ.ExpectedMoveOutDate);
+  if (notice) {
+    if (moveOut ? moveOut >= today : addDays(notice, NOTICE_WITHOUT_DATE_DAYS) >= today) {
+      return { status: 'notice', since: notice, moveOut, notice };
+    }
+  }
+  return { status: 'occupied', since: start, moveOut: null, notice: null };
+}
+
+/** The asking rent on `today`, in cents: the market rent whose dates cover today (no end date = still
+    current); if none covers it, the latest that started. Null when Rent Manager has none. */
+export function currentRentCents(rents: any[] | null | undefined, today: string): number | null {
+  const rows = (Array.isArray(rents) ? rents : [])
+    .map((r) => ({ from: day(r?.FromDate) ?? '0000-00-00', to: day(r?.ToDate), amount: Number(r?.Amount) }))
+    .filter((r) => Number.isFinite(r.amount));
+  if (!rows.length) return null;
+  const covering = rows.filter((r) => r.from <= today && (!r.to || r.to >= today));
+  const pick = (covering.length ? covering : rows.filter((r) => r.from <= today))
+    .sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0))[0];
+  return pick ? Math.round(pick.amount * 100) : null;
+}
+
+/** The days a vacant unit has been empty: from the last move-out to today. */
+export function daysEmpty(lastMoveOut: string | null, today: string): number | null {
+  if (!lastMoveOut) return null;
+  const n = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${lastMoveOut}T12:00:00Z`)) / 86_400_000);
+  return n >= 0 ? n : null;
+}
+
+/* ------------------------------------------------------------------ which part a unit is in */
+
+/** A street, compared without case, punctuation or the long and short forms of street words. */
+export function normStreet(s: string | null | undefined): string {
+  return String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/\bboulevard\b/g, 'blvd')
+    .replace(/\bplace\b/g, 'pl').replace(/\bcourt\b/g, 'ct').replace(/\bdrive\b/g, 'dr').replace(/\blane\b/g, 'ln')
+    .split(/\s+/).filter(Boolean).join(' ');
+}
+
+export type PortalProperty = { id: string; parent_property_id: string | null; rm_location_id: number | null; rm_property_id: number | null };
+export type PortalBuilding = { id: string; property_id: string; name: string };
+export type Placement = { property_id: string; building_id: string | null; how: 'address' | 'unit name' | 'property' };
+
+/**
+ * The portal property (the Rent Manager property itself, or a part under it) and building a unit
+ * belongs to. Parts are made in the portal, each with its buildings named by street ("7 Woodland
+ * Street"); Rent Manager has one property and gives each unit an address ("7 Woodland Street Unit
+ * 101"). So:
+ *   1. the building of the property or any part under it whose street begins the unit's address
+ *      (the longest, so "140 Main St" never takes "14 Main St"'s units);
+ *   2. else, the one building whose street number begins the unit's name ("140-6"), when exactly one
+ *      does (a typo in the address: live data has "Hawthrone");
+ *   3. else the Rent Manager property itself, with no building.
+ * Null when no portal property is tied to the unit's Rent Manager property.
+ */
+export function placeUnit(unit: { location_id: number; rm_property_id: number; name: string; street: string | null },
+  props: PortalProperty[], buildings: PortalBuilding[]): Placement | null {
+  const top = props.find((p) => p.rm_location_id === unit.location_id && p.rm_property_id === unit.rm_property_id && !p.parent_property_id);
+  if (!top) return null;
+  const family = new Set([top.id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const p of props) if (p.parent_property_id && family.has(p.parent_property_id) && !family.has(p.id)) { family.add(p.id); grew = true; }
+  }
+  const mine = buildings.filter((b) => family.has(b.property_id) && /^\d/.test(b.name.trim()));
+  const street = normStreet(unit.street);
+  if (street) {
+    const hit = mine.map((b) => ({ b, n: normStreet(b.name) }))
+      .filter(({ n }) => n && (street === n || street.startsWith(`${n} `)))
+      .sort((a, b) => b.n.length - a.n.length)[0];
+    if (hit) return { property_id: hit.b.property_id, building_id: hit.b.id, how: 'address' };
+  }
+  const num = /^(\d+)\s*-/.exec(unit.name.trim())?.[1];
+  if (num) {
+    const hits = mine.filter((b) => normStreet(b.name).split(' ')[0] === num);
+    if (hits.length === 1) return { property_id: hits[0].property_id, building_id: hits[0].id, how: 'unit name' };
+  }
+  return { property_id: top.id, building_id: null, how: 'property' };
+}
+
+/** Between short facts: a non-breaking space before the dot, so a wrapped line never starts with "·" (check:layout). */
+export const SEP = '\u00a0· ';
+
+/* ------------------------------------------------------------------ what kind of unit, and its size */
+
+export type UnitType = { kind: UnitKind; bedrooms: number | null; bathrooms: number | null; den: boolean; heat: boolean | null };
+
+const NUM = String.raw`(\d+(?:\.\d+)?)`;
+/** Rent Manager's words for a unit that is not an apartment. Checked in the type's name, its comment and the unit's own name. */
+const NOT_HOMES: [UnitKind, RegExp][] = [
+  ['commercial', /\b(stores?|retail|commercial|office|ofce|shop|restaurant|laundromat)\b/],
+  ['parking', /\b(garages?|parking|carport)\b/],
+  ['storage', /\b(storage|locker)\b/],
+];
+
+/** Lower case, with the ways a half is written ("1 and a half", "1½") as .5. */
+function plainType(s: string | null | undefined): string {
+  return String(s ?? '').toLowerCase().replace(/½/g, '.5')
+    .replace(/\b(\d+)\s*(?:and|&)\s*(?:a\s+)?half\b/g, '$1.5').replace(/\bone\s+and\s+(?:a\s+)?half\b/g, '1.5')
+    .replace(/\b(\d+)\s*-\s*(?:1\/2|half)\b/g, '$1.5');
+}
+
+/**
+ * What a type's name or comment says about beds and baths. Each location names its types its own way:
+ *   "2/1", "3/1.5", "1/1 CF"            beds/baths
+ *   "2Bd/1BR", "1Bed/ 1 bath", "3bd/2br"  BR is the bath when Bd is the bedroom (one location's habit)
+ *   "1br w den"                        BR alone is the bedroom
+ *   "1 Bedroom 1 Bath", "2 Bdrm"       spelled out
+ *   "Studio", "Efficiency"             no bedroom
+ *   "1 and a half Bath"                1.5 baths
+ * A text that says nothing ("Apartment", "TBD", a street name) gives nulls.
+ */
+export function parseTypeText(text: string | null | undefined): { beds: number | null; baths: number | null; studio: boolean; den: boolean } {
+  const t = plainType(text);
+  const out = { beds: null as number | null, baths: null as number | null, studio: /\b(studio|efficiency|eff)\b/.test(t), den: /\bden\b/.test(t) };
+  if (!t.trim()) return out;
+  const slash = new RegExp(String.raw`^\s*${NUM}\s*/\s*${NUM}\b`).exec(t);
+  if (slash) { out.beds = Number(slash[1]); out.baths = Number(slash[2]); }
+  const bd = new RegExp(String.raw`${NUM}\s*(?:bd|bds|bdr|bdrm|bdrms|bed|beds|bedroom|bedrooms)\b`).exec(t);
+  const ba = new RegExp(String.raw`${NUM}\s*(?:ba|bth|bath|baths|bathroom|bathrooms)\b`).exec(t);
+  const br = new RegExp(String.raw`${NUM}\s*brs?\b`).exec(t);
+  if (bd) out.beds = Number(bd[1]);
+  if (ba) out.baths = Number(ba[1]);
+  if (br) {
+    // "2Bd/1BR": with a Bd already, BR is the bathroom; "1br w den": alone, it is the bedroom.
+    if (bd && out.baths === null) out.baths = Number(br[1]);
+    else if (!bd && out.beds === null) out.beds = Number(br[1]);
+  }
+  if (out.studio && out.beds === null) out.beds = 0;
+  return out;
+}
+
+/**
+ * A unit's kind, bedrooms and bathrooms, from everything Rent Manager says about it, most specific
+ * first:
+ *   1. the words of its type's name, then the type's comment (one location keeps the size only in the
+ *      comment: a type named "SV07" with "2Bd 1Br");
+ *   2. the unit's own Bedrooms and Bathrooms;
+ *   3. the type's own Bedrooms and Bathrooms (often 0 and 0, or wrong: a "1/1" type set to 2 beds).
+ * Rules on top (owner, Dec 7 2026):
+ *   - a store, office, garage or storage unit is not an apartment: no bedrooms, and it is never offered
+ *     to renters as one;
+ *   - every apartment has a bathroom, a studio too: 0 baths is read as 1;
+ *   - a studio has no bedroom, whatever a field says; "Studio" with "1Bed/1bath" is a 1 bedroom (the
+ *     name's numbers win over the word);
+ *   - 0 beds and 0 baths in a field, with no word for it, is a blank field, not a studio;
+ *   - half a bedroom ("1.5Bd") is a bedroom and a den.
+ */
+export function readUnitType(type: { name?: string | null; comment?: string | null; beds?: any; baths?: any } | null,
+  unit: { name?: string | null; beds?: any; baths?: any }): UnitType {
+  const n = (v: any) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const typeName = String(type?.name ?? ''), comment = String(type?.comment ?? '');
+  const words = plainType(`${typeName} ${comment}`);
+  const unitName = plainType(unit.name);
+  const a = parseTypeText(typeName), b = parseTypeText(comment);
+  // The type's name and the unit's name say what it is; the comment only when it gives no size (a
+  // comment like "2 bed with a garage" is still an apartment).
+  const sized = a.beds !== null || b.beds !== null || a.studio || b.studio;
+  const kind = (NOT_HOMES.find(([, re]) => re.test(plainType(typeName)) || re.test(unitName) || (!sized && re.test(plainType(comment))))?.[0]) ?? 'residential';
+  const heat = /\bheat(?:\s+and\s+hot\s+water)?\s+(?:is\s+)?incl/.test(words) || /\bheat\s+included\b/.test(words) ? true
+    : /\bcold\s+flat\b|\bcf\b|\bno\s+heat\b|\btenant\s+pays\s+heat\b/.test(words) ? false : null;
+  const den = a.den || b.den;
+  if (kind !== 'residential') {
+    const baths = a.baths ?? b.baths ?? n(unit.baths) ?? n(type?.baths);
+    return { kind, bedrooms: null, bathrooms: baths && baths > 0 ? baths : null, den: false, heat };
+  }
+  // A pair of fields both 0 is a field nobody filled in, unless a word says studio.
+  const field = (beds: number | null, baths: number | null) => (beds === 0 && (baths ?? 0) === 0 ? { beds: null, baths: null } : { beds, baths });
+  const u = field(n(unit.beds), n(unit.baths)), t = field(n(type?.beds), n(type?.baths));
+  let beds = a.beds ?? b.beds ?? u.beds ?? t.beds;
+  let baths = a.baths ?? b.baths ?? u.baths ?? t.baths;
+  let halfRoom = false;
+  if (beds !== null && !Number.isInteger(beds)) { beds = Math.floor(beds); halfRoom = true; }
+  if (beds === null && (a.studio || b.studio)) beds = 0;
+  if (baths === null || baths <= 0) baths = 1;
+  return { kind, bedrooms: beds, bathrooms: baths, den: den || halfRoom, heat };
+}
+
+/* ------------------------------------------------------------------ a unit status (off the market, or being made ready) */
+
+/** One of a location's unit status types ("Make Ready", "Down", "Unrentable"), with Rent Manager's own flags. */
+export type StatusType = { id: number; name: string; description: string | null; isVacant: boolean };
+
+/**
+ * A unit Rent Manager has put in a unit status: a status type Rent Manager marks as vacant (Make Ready, a
+ * turn) is a vacant unit being made ready, still offered; any other (Down, Unrentable, Inactive,
+ * Construction, Storage, Remodel) is off the market, with its name as the reason.
+ */
+export function readUnitStatus(occ: any, statuses: any[] | null | undefined, types: Map<number, StatusType>):
+  { ready: boolean; reason: string | null; note: string | null; until: string | null } | null {
+  if (!occ || occ.OccupancyType !== 'CurrentUnitStatus') return null;
+  const own = (Array.isArray(statuses) ? statuses : []).find((s) => Number(s?.UnitStatusID) === Number(occ.UnitStatusID));
+  const type = own ? types.get(Number(own.UnitStatusTypeID)) : undefined;
+  const reason = type ? (type.description && type.description.length <= 40 && type.description !== type.name ? type.description : type.name) : null;
+  return { ready: !!type?.isVacant, reason, note: own?.Comment ? String(own.Comment).trim().slice(0, 200) || null : null, until: day(own?.ToDate) };
+}
+
+/** "2 bd · 1 ba · 775 sq ft", from what Rent Manager has. */
+export function unitShape(u: { bedrooms: number | null; bathrooms: number | null; sqft: number | null; den?: boolean | null; kind?: UnitKind | null }): string {
+  const parts: string[] = [];
+  if (u.kind && u.kind !== 'residential') parts.push(kindLabel(u.kind));
+  else if (u.bedrooms !== null && u.bedrooms !== undefined) parts.push(u.bedrooms === 0 ? 'Studio' : `${u.bedrooms} bd${u.den ? ' + den' : ''}`);
+  if (u.bathrooms !== null && u.bathrooms !== undefined) parts.push(`${u.bathrooms} ba`);
+  if (u.sqft) parts.push(`${u.sqft.toLocaleString('en-US')} sq ft`);
+  return parts.join(SEP);
+}
+
+/** A Rent Manager unit, read with the embeds lib/leasing-units.ts asks for, as a row of leasing_units. */
+export function unitRow(u: any, location_id: number, today: string, types: Map<number, StatusType> = new Map()) {
+  let st = unitStatus(u.CurrentOccupancyStatus, today);
+  const us = readUnitStatus(u.CurrentOccupancyStatus, u.UnitStatuses, types);
+  // A unit being made ready is vacant: it can be shown and offered.
+  if (us?.ready) st = { ...st, status: 'vacant' };
+  const addr = u.PrimaryAddress && typeof u.PrimaryAddress === 'object' ? u.PrimaryAddress : null;
+  const num = (v: any) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const t = readUnitType(u.UnitType ? { name: u.UnitType.Name, comment: u.UnitType.Comment, beds: u.UnitType.Bedrooms, baths: u.UnitType.Bathrooms } : null,
+    { name: u.Name, beds: u.Bedrooms, baths: u.Bathrooms });
+  return {
+    rm_location_id: location_id,
+    rm_unit_id: Number(u.UnitID),
+    rm_property_id: Number(u.PropertyID),
+    name: String(u.Name ?? u.UnitID).trim(),
+    street: addr?.Street ? String(addr.Street).trim() : null,
+    unit_type: u.UnitType?.Name ? String(u.UnitType.Name).trim() : null,
+    unit_type_note: u.UnitType?.Comment ? String(u.UnitType.Comment).trim() || null : null,
+    kind: t.kind,
+    bedrooms: t.bedrooms,
+    bathrooms: t.bathrooms,
+    den: t.den,
+    heat_included: t.heat,
+    sqft: num(u.SquareFootage) || null,
+    rent_cents: currentRentCents(u.MarketRent, today),
+    status: st.status,
+    status_since: st.since,
+    notice_date: st.notice,
+    move_out_date: st.moveOut,
+    rm_status: us?.reason ?? null,
+    rm_status_note: us?.note ?? null,
+    rm_status_until: us?.until ?? null,
+  };
+}
