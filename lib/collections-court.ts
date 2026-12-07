@@ -18,6 +18,12 @@ import { addDays, executionRunsOut, followUp, fmtDay, judgmentGoodUntil, todayNY
 
 const yes = (v: any) => String(v ?? '').trim().toLowerCase() === 'yes';
 const no = (v: any) => String(v ?? '').trim().toLowerCase() === 'no';
+/** The tenant filed an appearance on this case, now or in an earlier round (an appearance is filed once, after the summons). */
+const everAppeared = (ct: Record<string, any>) => yes(ct.appeared) || (ct.rounds ?? []).some((r: any) => yes(r?.appeared));
+/** An objection to the affidavit of non-compliance, after a broken stipulation. */
+export const OBJECTION_NC = 'Objection to the non-compliance';
+/** What the tenant can file after a judgment; it goes to a hearing. */
+export const MOTION_KINDS = ['Motion to open', 'Objection to execution', OBJECTION_NC, 'Motion for a stay', 'Motion to reargue', 'Other motion'];
 
 export type CourtChoice = {
   v: string; label: string; help?: string;
@@ -144,16 +150,21 @@ export function courtStep(c: { sent_attorney_on?: string | null; court?: Record<
     }
     const afterNc = yes(ct.stipulation) && ct.noncompliance_on;
     return { key: 'execution', title: 'The execution',
-      help: (afterNc ? 'After the non-compliance is granted, the attorney applies for the execution. Sometimes the court gives a new stipulation instead.'
+      help: (afterNc ? 'After the non-compliance is granted, the attorney applies for the execution. If the tenant objects, the court sets a date, where a new stipulation can be agreed.'
         : 'The stay of execution runs five days after judgment (Sundays and holidays not counted); then the attorney applies for the execution.') + by,
       motion: true,
       choices: [
         { v: 'filed', label: 'The attorney filed for the execution', date: 'Date filed' },
         { v: 'obtained', label: 'Execution obtained', date: 'Date obtained' },
-        ...(afterNc ? [{ v: 'new_stip', label: 'A new stipulation instead', help: 'The court gave the tenant a new payment plan. The earlier stipulation is kept on the case.', date: 'Date of the stipulation', stip: true }] : []),
+        /* A new stipulation never comes straight at the execution (owner, Dec 7 2026): only at a court date,
+           after the tenant objects (to the non-compliance or the execution) or files a motion. So the
+           objection is offered here, recorded as a motion, and its hearing offers "A stipulation instead". */
+        { v: 'objection', label: 'The tenant filed an objection — court date set',
+          help: 'The case waits for the court date. There a new stipulation can be agreed, or the court rules on the objection.', date: 'Court date' },
         PAID_WAIT,
-        /* A tenant can still appear after a judgment; the court then sets a date (owner, Nov 2026). */
-        { v: 'appearance', label: 'The tenant filed an appearance — court date set', help: 'The case goes back to court on that date. What was recorded so far is kept on the case.', date: 'Court date' },
+        /* A tenant who defaulted can still appear after the judgment; the court then sets a date (owner, Nov 2026).
+           An appearance comes once, after the summons: a tenant who already appeared is never asked again (owner, Dec 7 2026). */
+        ...(everAppeared(ct) ? [] : [{ v: 'appearance', label: 'The tenant filed an appearance — court date set', help: 'The case goes back to court on that date. What was recorded so far is kept on the case.', date: 'Court date' }]),
         paidInFull(ct),
       ] };
   }
@@ -261,11 +272,9 @@ export function applyCourtStep(ct0: Record<string, any>, step: CourtStep, choice
         ct.appeared = 'yes'; ct.court_on = date;
         return { court: ct, say: `The tenant filed an appearance — court date ${d}` };
       }
-      if (choice === 'new_stip') {
-        // A new stipulation at the non-compliance: the earlier round is kept; the case is in a stipulation again.
-        round(`Non-compliance filed ${fmtDay(ct0.noncompliance_on)}; new stipulation`);
-        delete ct.noncompliance_on; delete ct.execution_filed_on; ct.stipulation = 'yes'; ct.judgment_on = date;
-        return { court: ct, say: `New stipulation ${d} (after the non-compliance)` };
+      if (choice === 'objection') {
+        // The objection waits for its court date like any motion; a new stipulation is agreed there, if at all.
+        return fileMotion(ct0, date, yes(ct0.stipulation) && ct0.noncompliance_on ? OBJECTION_NC : 'Objection to execution');
       }
       ct.execution_on = date; return { court: ct, say: `Execution obtained ${d}` };
     case 'judgment_kept':

@@ -6,7 +6,7 @@ import { useReason } from '@/components/collections/useReason';
 import { caseAction } from '@/lib/collections-actions';
 import { StipForm, draftOf, draftReady, stipFromDraft, type StipDraft } from '@/components/collections/Stipulation';
 import { followUp, todayNY, closeReason } from '@/lib/collections';
-import { courtStep, applyCourtStep, fileMotion, closeLabel, type CourtChoice } from '@/lib/collections-court';
+import { courtStep, applyCourtStep, fileMotion, closeLabel, MOTION_KINDS, type CourtChoice } from '@/lib/collections-court';
 import { Alert, Badge, Button, Confirm, Field, fmtDate } from '@/components/ui';
 
 /** A Connecticut docket number, e.g. HFH-CV26-6040026-S. */
@@ -77,7 +77,7 @@ export function useCourtTools(c: any, onDone?: () => void) {
         <div className="n-grid c2">
           <Field label="Motion" htmlFor={`${id}-mk`}>
             <select id={`${id}-mk`} className="n-select" value={motion.kind} onChange={(e) => setMotion({ ...motion, kind: e.target.value })}>
-              {['Motion to open', 'Objection to execution', 'Motion for a stay', 'Motion to reargue', 'Other motion'].map((x) => <option key={x}>{x}</option>)}
+              {MOTION_KINDS.map((x) => <option key={x}>{x}</option>)}
             </select></Field>
           <Field label="Hearing date" optional htmlFor={`${id}-mo`}>
             <input id={`${id}-mo`} className="n-input" type="date" value={motion.on} onChange={(e) => setMotion({ ...motion, on: e.target.value })} /></Field>
