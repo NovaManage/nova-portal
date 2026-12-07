@@ -72,8 +72,12 @@ export function payWithSays(v: unknown, target: { start: string; end: string;
   const up = target.upcoming;
   if (up && ((up.ID != null && s === clean(up.ID)) || (up.Code != null && s === clean(up.Code)))) return 'this';
   const d = isoOf(s);
-  // The period itself, or the ten days after it the pull looks for its checks in.
-  if (d && d >= target.start && d <= addDays(target.end, 10)) return 'this';
+  /* A check date names this payroll only when it is after the period: this payroll's checks are
+     written in the ten days after it ends. A date inside the period is the PREVIOUS payroll's check:
+     its checks go out a few days into the next period (Nov 25 2026 for the period ending Nov 21).
+     Read as this run's, every adjustment that payroll had already paid came back into the next one
+     (owner, Dec 7 2026: three contractors' 10/31–11/07 punches, all paid on the Nov 25 checks). */
+  if (d && d > target.end && d <= addDays(target.end, 10)) return 'this';
   return 'other';
 }
 
@@ -164,7 +168,8 @@ export function carriedHours(input: {
         : onCard.get(`${r.EmployeeID}|${day(r.DateWorked)}|${clean(r.JobPunch)}`)
           ?? onCard.get(`${r.EmployeeID}|${day(r.DateWorked)}|*`);
       const says = payWithSays(v, { ...input.period, upcoming: input.upcoming });
-      if (says === 'this') return r;
+      /* Even when it names this payroll, hours an earlier check already paid are not paid again. */
+      if (says === 'this') return left === undefined ? r : left;
       if (says === 'yes') return left ?? null;
       return null;
     }).filter(Boolean);

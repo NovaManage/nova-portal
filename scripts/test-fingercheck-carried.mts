@@ -40,7 +40,10 @@ check('what a value says: this payroll by id, code or a date in its window; a pl
   assert.equal(payWithSays('11/24/2026', t), 'this');
   assert.equal(payWithSays('2026-11-24T00:00:00', t), 'this');
   assert.equal(payWithSays(true, t), 'yes');
-  assert.equal(payWithSays('11/10/2026', t), 'this');      // a date in the period
+  // A date in the period is the previous payroll's check (Dec 7 2026): not this one.
+  assert.equal(payWithSays('11/10/2026', t), 'other');
+  assert.equal(payWithSays('2026-11-21T00:00:00', t), 'other');
+  assert.equal(payWithSays('2026-11-22T00:00:00', t), 'this');   // the day after the period
   assert.equal(payWithSays('11/10/2026'.replace('11/10', '10/27'), t), 'other');   // the payroll before
   assert.equal(payWithSays('12/08/2026', t), 'other');     // a later one
   assert.equal(payWithSays(null, t), 'other');
@@ -129,6 +132,22 @@ check('an hour Fingercheck is told not to send to payroll never comes in', () =>
 check('a check\'s rounding of a hundredth is paid, not left over', () => {
   const r = carriedHours({ hours: [hour(1, '2026-10-30', { Hours: 4.005 })], lines: [line(1, '2026-10-30', { Hours: 4 })], period, upcoming });
   assert.equal(r.rows.length, 0);
+});
+
+/* Dec 7 2026, as live had it: the period Nov 22 – Dec 5, punches of 10/31 – 11/07 with "Pay with payroll check date"
+   11/25/2026 — the previous payroll's checks, which had paid them. */
+check('a "Pay with payroll" date that is the previous payroll\'s check brings nothing back', () => {
+  const p2 = { start: '2026-11-22', end: '2026-12-05' };
+  const hours = [hour(1, '2026-10-31', { Hours: 10, PayWithPayrollCheckDate: '2026-11-25T00:00:00' }),
+    hour(1, '2026-11-07', { Hours: 10, EarningCode: 'RG2', PayWithPayrollCheckDate: '2026-11-25T00:00:00' })];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-31', { Hours: 10 }), line(1, '2026-11-07', { Code: 'RG2', Hours: 10 })], period: p2, upcoming: null });
+  assert.equal(r.meta.field, 'PayWithPayrollCheckDate');
+  assert.equal(r.rows.length, 0);
+});
+check('naming this payroll, but already paid on an earlier check: it stays out', () => {
+  const hours = [hour(1, '2026-10-30', { PayWithPayroll: '11/24/2026' }), hour(2, '2026-10-30', { PayWithPayroll: '11/24/2026' })];
+  const r = carriedHours({ hours, lines: [line(1, '2026-10-30')], period, upcoming });
+  assert.deepEqual(r.rows.map((x) => x.EmployeeID), [2]);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

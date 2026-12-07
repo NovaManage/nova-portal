@@ -172,7 +172,8 @@ export async function pullFingercheckForRun(sb: any, runId: string, opts: {
       const field = payWithField(hours, cards);
       /* The earlier checks' lines: for the three-month check, and for a "Pay with payroll" that says
          only yes. Every check written from the window's first day to this period's end. */
-      const needLines = !field || [...hours, ...cards].some((r) => payWithSays(r[field], { start, end, upcoming: hit }) === 'yes');
+      /* Read whenever any earlier hour is to come in, so one an earlier check already paid stays out. */
+      const needLines = !field || [...hours, ...cards].some((r) => payWithSays(r[field], { start, end, upcoming: hit }) !== 'other');
       let lines: any[] | null = null;
       if (needLines) {
         const cr = await fingercheckGet('checks', 'v1/Reports/GetAllPayrollChecksForDateRange', { startDate: w.from, endDate: end });
