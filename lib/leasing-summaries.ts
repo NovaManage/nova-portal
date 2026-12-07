@@ -4,8 +4,8 @@
  * Server only, with the service-role client: the cron route checks CRON_SECRET, "Read everything now" its
  * person's rights.
  *
- *  - A call read from Telebroad takes Telebroad's own AI summary of it (its transcript's summary and key
- *    points). Telebroad makes one a few minutes to hours after the call, and only for calls it transcribes,
+ *  - A call read from Telebroad takes Telebroad's own AI summary of it (its transcript's `shortSummary`
+ *    and key points; never the transcript's opening words, which were kept as one before Dec 7 2026). Telebroad makes one a few minutes to hours after the call, and only for calls it transcribes,
  *    so a call is asked again later (15 minutes, 1, 4, 12 and 24 hours after) before it is left without one.
  *  - An email kept on a lead (both ways) takes a one-sentence summary written by Claude through lib/ai.ts
  *    (the monthly cap and the ledger apply), from the email cleaned of its quoted replies and signature.
@@ -18,7 +18,7 @@ import { cleanEmail } from '@/lib/leasing-contacts-core';
 
 /** How long after a call each look for its summary is, in minutes; after the last, it has none. */
 const CALL_LOOKS = [15, 60, 240, 720, 1440];
-const CALLS_PER_RUN = 25;
+const CALLS_PER_RUN = 60;
 const EMAILS_PER_RUN = 60;
 const EMAIL_BATCH = 12;
 
@@ -45,9 +45,9 @@ export async function summarizeCalls(db: SupabaseClient, o: { now?: Date; until?
     looked++;
     try {
       const t = await transcriptOf(id);
-      if (t?.summary) {
+      if (t?.summary || t?.bullets?.length) {
         found++;
-        await db.from('leasing_events').update({ detail: { ...d, tr_done: 'yes', summary: t.summary.slice(0, 1200),
+        await db.from('leasing_events').update({ detail: { ...d, tr_done: 'yes', summary: t.summary ? t.summary.slice(0, 1200) : undefined,
           bullets: (t.bullets ?? []).slice(0, 8).map((b) => String(b).slice(0, 300)), purpose: t.purpose ?? undefined, sentiment: t.sentiment ?? undefined } }).eq('id', e.id);
       } else {
         // Asked once for each look still to come, then left: most calls are never transcribed.

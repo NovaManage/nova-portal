@@ -42,6 +42,10 @@ type Lead = { id: string; email: string | null; phone: string | null; stage: str
   waiting_since: string | null; last_activity_at: string };
 
 async function running(db: SupabaseClient, job: 'email' | 'texts', trigger: 'schedule' | 'person') {
+  // A run the server stopped at its time limit never says so: after ten minutes it is marked as stopped,
+  // so Setup doesn't show it running for ever (texts, Dec 7 2026).
+  await db.from('leasing_job_runs').update({ status: 'failed', error: 'It ran out of time and stopped; the next read carries on.', finished_at: new Date().toISOString() })
+    .eq('job', job).eq('status', 'running').lt('started_at', new Date(Date.now() - 10 * 60_000).toISOString());
   const { data } = await db.from('leasing_job_runs').insert({ job, trigger, status: 'running' }).select('id').single();
   return async (status: 'done' | 'failed', counts: any, error: string | null) => {
     if (data) await db.from('leasing_job_runs').update({ status, counts, error, finished_at: new Date().toISOString() }).eq('id', data.id);
@@ -169,7 +173,7 @@ async function mailboxesOf(db: SupabaseClient, leasing: string): Promise<string[
  * earlier emails (or, from "Read everything now", as many as time allows). Every five minutes, with the
  * phone read (/api/cron/leasing-sync). A mailbox Google refuses is skipped and named; the others go on.
  */
-export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: { limit: number; until: number } }): Promise<ContactResult> {
+export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: { limit: number; until: number }; until?: number }): Promise<ContactResult> {
   const now = o.now ?? new Date();
   const { data: s } = await db.from('leasing_settings').select('mailbox, voicemail_mailbox, email_read_until').eq('id', 1).maybeSingle();
   const leasing = (s?.mailbox ?? '').trim().toLowerCase();
@@ -208,7 +212,7 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
     // Then the earlier emails of leads not looked up yet (all their mail, any age), in every mailbox.
     const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
     for (const d of (due ?? []) as { id: string; email: string | null }[]) {
-      if (o.history && Date.now() > o.history.until) break;
+      if (Date.now() > (o.history?.until ?? o.until ?? Infinity)) break;
       if (d.email) {
         for (const mailbox of usable) {
           const old = await mailWith(mailbox, [d.email.toLowerCase()], '', 100);
@@ -219,7 +223,7 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
       counts.history.leads++;
     }
     // Claude's one-sentence summaries of the emails kept (lib/leasing-summaries.ts).
-    const sum = await summarizeEmails(db, { until: o.history?.until });
+    const sum = await summarizeEmails(db, { until: o.history?.until ?? o.until });
     (counts as any).summaries = sum.done;
     const notes = [refused.length ? `Not read: ${refused.join('; ')}` : null, sum.error ?? null].filter(Boolean);
     await finish('done', counts, notes.length ? notes.join(' ') : null);
@@ -308,7 +312,7 @@ function lastOf(conv: any): number | null {
  * conversation of a lead whose texts were never read is read whole, once (`history_texts_at`). Each text
  * is kept once (`tbsms:<id>`). A key that can't read messages says so on Leasing setup.
  */
-export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<ContactResult> {
+export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; until?: number }): Promise<ContactResult> {
   if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const { data: lastRun } = await db.from('leasing_job_runs').select('started_at').eq('job', 'texts').eq('status', 'done').order('started_at', { ascending: false }).limit(1);
@@ -322,7 +326,13 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
     const fresh = new Set((due ?? []).map((d: any) => d.phone));
     const open = new Set(leads.filter((l) => l.stage !== 'moved' && l.stage !== 'lost').map((l) => l.phone));
     const all = new Set(leads.map((l) => l.phone));
+    /* The numbers whose conversations were read whole this run. A run stops before the server's time limit
+       (Dec 7 2026: the first full read of 260 leads' texts ran out of time every run, so none was ever marked
+       read and each run began again); the leads read so far are marked, and the next run carries on. */
+    const readWhole = new Set<string>();
+    let stopped = false;
     for (const conv of await smsConversations()) {
+      if (o.until && Date.now() > o.until) { stopped = true; break; }
       const other = normPhone(conv?.number ?? conv?.contact ?? conv?.remoteNumber ?? conv?.to ?? conv?.from ?? conv?.id);
       const line = normPhone(conv?.line ?? conv?.lid ?? conv?.sms_line ?? conv?.localNumber);
       if (!other || !line || !all.has(other)) continue;
@@ -339,6 +349,7 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
         kept++;
         if ((await saveText(db, sms, { history: Date.parse(sms.at) < +now - 86_400_000, leads })) === 'text') counts.texts++;
       }
+      if (fresh.has(other)) readWhole.add(other);
       /* What Telebroad's answer looked like, by its field names only (never what was written), when its
          messages weren't understood: so a change in its shape shows on Setup and can be fixed. */
       if (!shape && (!msgs.length || kept < msgs.length)) {
@@ -347,10 +358,13 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
           direction: msgs[0] ? String(msgs[0].direction ?? msgs[0].dir ?? msgs[0].type ?? '').slice(0, 20) : null };
       }
     }
-    if (due?.length) {
-      await db.from('leasing_leads').update({ history_texts_at: now.toISOString() }).in('id', due.map((d: any) => d.id));
-      counts.leads = due.length;
+    // A lead with no conversation at all is read once every conversation was looked through.
+    const done = (due ?? []).filter((d: any) => readWhole.has(d.phone) || !stopped);
+    for (let i = 0; i < done.length; i += 200) {
+      await db.from('leasing_leads').update({ history_texts_at: now.toISOString() }).in('id', done.slice(i, i + 200).map((d: any) => d.id));
     }
+    counts.leads = done.length;
+    if (stopped) (counts as any).left = (due?.length ?? 0) - done.length;
     if (shape) (counts as any).shape = shape;
     await finish('done', counts, shape && !counts.texts && counts.conversations ? 'Telebroad’s conversations were found but their texts weren’t understood; their fields are kept with this read.' : null);
     return { ok: true, counts };

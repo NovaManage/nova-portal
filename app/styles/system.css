@@ -2048,6 +2048,76 @@ button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-sh
 /* Days stay one width: a long name in a cell (an exception's) wraps under itself, never cut short. */
 .n-daygrid td { max-width: 8.5rem; white-space: normal; }
 .n-daygrid-cell { max-width: 100%; text-align: center; }
+
+/* ---------------------------------------------------------------- Calendar (TimeGrid, MonthGrid)
+   A week as a desk calendar reads it (Leasing's showings, owner Dec 7 2026): the days side by side, the
+   hours down the side, each event a block as long as it lasts and as wide as its share of the day. One
+   minute is --cal-min tall; the page passes each block's minute offset (--top) and length (--len), its
+   column (--col) of --cols when events overlap. All-day events sit in a strip above. Tones are the
+   category colours (an agent each); `quiet` is an event that isn't ours (the shared calendar's), `free`
+   an open time. The month is a square per day. Both scroll sideways inside their own box on a phone. */
+.n-cal-wrap { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.n-cal { --cal-min: 1.2px; display: grid; grid-template-columns: var(--cal-cols, 3.75rem repeat(var(--days), minmax(7.5rem, 1fr)));
+  font-size: var(--text-xs); font-variant-numeric: tabular-nums; min-width: min-content; }
+.n-cal-corner, .n-cal-dayhead { position: sticky; top: 0; z-index: 2; background: var(--paper-2); border-bottom: 1px solid var(--line); }
+.n-cal-dayhead { padding: var(--space-3) var(--space-2); text-align: center; font-weight: 600; font-size: var(--text-sm);
+  color: var(--ink-700); border-left: 1px solid var(--line-soft); }
+.n-cal-dayhead.today { color: var(--ink-900); box-shadow: inset 0 -3px 0 var(--gold-500); }
+.n-cal-axis-label { padding: var(--space-2); color: var(--ink-500); text-align: end; border-bottom: 1px solid var(--line); }
+.n-cal-allday { display: flex; flex-direction: column; gap: 2px; padding: var(--space-1); border-left: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line); min-width: 0; }
+.n-cal-allday.today, .n-cal-day.today { background: var(--gold-wash); }
+.n-cal-axis { position: relative; height: calc(var(--span) * var(--cal-min)); }
+.n-cal-axis span { position: absolute; right: var(--space-2); top: calc(var(--top) * var(--cal-min)); transform: translateY(-50%);
+  color: var(--ink-500); white-space: nowrap; }
+.n-cal-axis span:first-child { transform: none; }
+.n-cal-day { position: relative; height: calc(var(--span) * var(--cal-min)); border-left: 1px solid var(--line-soft); min-width: 0;
+  background-image: linear-gradient(to bottom, var(--line-soft) 1px, transparent 1px);
+  background-size: 100% calc(60 * var(--cal-min)); }
+.n-cal-day.muted { background-color: var(--paper-2); }
+.n-cal-event { position: absolute; top: calc(var(--top) * var(--cal-min) + 1px); min-height: calc(var(--len) * var(--cal-min) - 2px);
+  left: calc(var(--col) * (100% - 4px) / var(--cols) + 2px); width: calc((100% - 4px) / var(--cols) - 2px);
+  display: flex; flex-direction: column; gap: 1px; padding: 2px var(--space-2); overflow-wrap: break-word;
+  border-radius: var(--radius-sm); border-left: 3px solid currentColor; text-decoration: none; line-height: 1.25; }
+/* Never cut short (a name is the point of the block): a block with more words than its time holds grows
+   downward, and comes forward when pointed at or focused. */
+.n-cal-event:hover, .n-cal-event:focus-visible { z-index: 2; }
+.n-cal-event-title { font-weight: 600; color: var(--ink-900); }
+.n-cal-event-sub { color: var(--ink-700); white-space: pre-line; }
+a.n-cal-event:hover, a.n-cal-chip:hover { filter: brightness(.96); box-shadow: var(--shadow-1); }
+a.n-cal-event:focus-visible, a.n-cal-chip:focus-visible { outline: 2px solid var(--ink-900); outline-offset: 1px; z-index: 1; }
+.n-cal-now { position: absolute; left: 0; right: 0; top: calc(var(--top) * var(--cal-min)); border-top: 2px solid var(--stop-700); z-index: 1; pointer-events: none; }
+.n-cal-chip { display: block; padding: 1px var(--space-2); border-radius: var(--radius-sm); border-left: 3px solid currentColor;
+  overflow-wrap: break-word; text-decoration: none; color: inherit; }
+.n-cal-event.info, .n-cal-chip.info { background: var(--info-100); color: var(--info-700); }
+.n-cal-event.plum, .n-cal-chip.plum { background: var(--cat-plum-100); color: var(--cat-plum); }
+.n-cal-event.teal, .n-cal-chip.teal { background: var(--cat-teal-100); color: var(--cat-teal); }
+.n-cal-event.rose, .n-cal-chip.rose { background: var(--cat-rose-100); color: var(--cat-rose); }
+.n-cal-event.slate, .n-cal-chip.slate { background: var(--cat-slate-100); color: var(--cat-slate); }
+.n-cal-event.gold, .n-cal-chip.gold { background: var(--gold-wash); color: var(--gold-800); }
+.n-cal-event.quiet, .n-cal-chip.quiet { background: var(--paper-2); color: var(--ink-500); border-left-color: var(--line); }
+.n-cal-event.quiet .n-cal-event-title { color: var(--ink-700); font-weight: 500; }
+.n-cal-event.free, .n-cal-chip.free { background: var(--ok-100); color: var(--ok-700); border-left-style: dashed; }
+.n-cal-event.warn, .n-cal-chip.warn { background: var(--warn-100); color: var(--warn-800); }
+.n-cal-event.stop, .n-cal-chip.stop { background: var(--stop-100); color: var(--stop-700); }
+.n-cal-event.struck .n-cal-event-title, .n-cal-chip.struck { text-decoration: line-through; }
+.n-month { display: grid; grid-template-columns: repeat(7, minmax(7.5rem, 1fr)); font-size: var(--text-xs); min-width: min-content; }
+.n-month-head { padding: var(--space-2); text-align: center; font-weight: 600; font-size: var(--text-sm); color: var(--ink-700);
+  background: var(--paper-2); border-bottom: 1px solid var(--line); }
+.n-month-day { display: flex; flex-direction: column; gap: 2px; min-height: 7.5rem; padding: var(--space-1) var(--space-1) var(--space-2);
+  border-left: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); min-width: 0; }
+.n-month-day:nth-child(7n + 1) { border-left: 0; }
+.n-month-day.muted { background: var(--paper-2); }
+.n-month-day.muted .n-month-date { color: var(--ink-500); font-weight: 500; }
+.n-month-day.today { background: var(--gold-wash); }
+.n-month-date { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.75rem; padding: 0 var(--space-1);
+  font-size: var(--text-sm); font-weight: 600; color: var(--ink-700); border-radius: var(--radius-full); }
+.n-month-day.today .n-month-date { background: var(--ink-900); color: var(--surface); }
+.n-month-datelink { align-self: flex-start; text-decoration: none; border-radius: var(--radius-full); }
+.n-month-datelink:hover .n-month-date { background: var(--paper-2); }
+.n-month-more { padding: 1px var(--space-2); color: var(--ink-500); font-weight: 600; text-decoration: none; }
+a.n-month-more:hover { color: var(--ink-900); text-decoration: underline; }
 /* On a phone the labels give the days room: narrower, and allowed to wrap. */
 @media (max-width: 760px) {
   .n-daygrid th[scope='row'] { min-width: 5rem; max-width: 6rem; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); }

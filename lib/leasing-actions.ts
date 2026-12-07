@@ -427,7 +427,7 @@ export async function readEverythingNow(): Promise<Result> {
   note('Calls', calls as any, () => `${(calls as any).counts.onLeads ?? 0} new calls and ${(calls as any).counts.history?.calls ?? 0} earlier calls on ${(calls as any).counts.history?.leads ?? 0} leads`);
   const mail = await readEmails(db, { trigger: 'person', history: { limit: 500, until: t0 + 200_000 } });
   note('Emails', mail, () => `${(mail as any).counts.emails + (mail as any).counts.history.emails} emails on ${(mail as any).counts.history.leads} leads looked up, ${(mail as any).counts.voicemails} voicemails`);
-  const texts = Date.now() < t0 + 240_000 ? await readTextHistory(db, { trigger: 'person' }) : null;
+  const texts = Date.now() < t0 + 240_000 ? await readTextHistory(db, { trigger: 'person', until: t0 + 245_000 }) : null;
   note('Texts', texts, () => `${(texts as any).counts.texts} texts`);
   const out = Date.now() < t0 + 250_000 ? await readOutcomes(db, { trigger: 'person' }) : null;
   note('Rent Manager', out as any, () => 'Rent Manager outcomes read');

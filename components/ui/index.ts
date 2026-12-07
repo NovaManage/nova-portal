@@ -29,6 +29,7 @@ export { default as MultiSelect } from './MultiSelect';
 export { default as Menu, type MenuItem } from './Menu';
 export { default as DatePicker } from './DatePicker';
 export { DayGrid, DayCell, DayStack, type DayGridDay, type DayGridRow } from './DayGrid';
+export { TimeGrid, MonthGrid, type TimeGridEvent, type AllDayEvent, type CalDay, type CalTone, type MonthItem } from './TimeGrid';
 export { Sections, PageSection, type SectionGroup } from './Sections';
 export { default as PressFeedback } from './PressFeedback';
 // AUDIT ADDITIONS: signed-out

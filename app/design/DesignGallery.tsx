@@ -11,7 +11,7 @@ import {
   StepFoot, StepList, Tabs, Timeline, Toolbar, Icon, Levels, SettingRow, fmtDate, fmtTime, fmtPct, type Column,
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback,
-  Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack,
+  Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid,
 } from '@/components/ui';
 import PasswordField from '@/components/PasswordField';
 
@@ -496,6 +496,25 @@ export default function DesignGallery() {
             { key: 'g2', group: 'Accumulated hours' },
             { key: 'hours', label: 'Total hours', cell: (d) => (d === 'fri' ? <DayStack><span>7.98</span><span className="n-sub">Sick 2.00</span></DayStack> : d === 'thu' ? '7.90' : null) },
           ]} />
+      </Section>
+
+      <Section title="Calendar: a week by the hour, a month by the day" id="s-calendar">
+        <p className="n-sub n-m0">A week as a desk calendar reads it (<code>TimeGrid</code>): the days side by side, the hours down the side, each event a block as long as it lasts, events at the same time sharing the day. A category colour for each person, grey for events that aren’t ours, green dashed for free time, all-day events in a strip above. The month (<code>MonthGrid</code>) is a square per day, its first few events and how many more.</p>
+        <TimeGrid caption="An invented week of showings" from={9 * 60} to={14 * 60}
+          days={[{ key: 'a', label: 'Mon, Nov 16', today: true }, { key: 'b', label: 'Tue, Nov 17' }, { key: 'c', label: 'Wed, Nov 18' }]}
+          now={{ day: 'a', minute: 11 * 60 + 20 }}
+          allDay={[{ id: 'off', day: 'c', title: 'Office closed at noon', label: 'Office closed at noon, all day', tone: 'quiet' }]}
+          events={[
+            { id: '1', day: 'a', start: 10 * 60, end: 10 * 60 + 45, title: 'Pat Renter', sub: '10:00 AM\nSam', label: 'Pat Renter with Sam at 10:00 AM', tone: 'info', href: '#s-calendar' },
+            { id: '2', day: 'a', start: 10 * 60 + 30, end: 11 * 60, title: 'Lee Tenant', sub: '10:30 AM\nAna', label: 'Lee Tenant with Ana at 10:30 AM', tone: 'plum', href: '#s-calendar' },
+            { id: '3', day: 'b', start: 12 * 60, end: 13 * 60, title: 'Team meeting', sub: '12:00 PM\nEveryone', label: 'Team meeting at noon', tone: 'quiet' },
+            { id: '4', day: 'b', start: 9 * 60 + 30, end: 11 * 60 + 30, title: 'Sam free', sub: '9:30 AM to 11:30 AM', label: 'Sam is free', tone: 'free' },
+            { id: '5', day: 'c', start: 9 * 60 + 15, end: 9 * 60 + 45, title: 'Kim Mover', sub: '9:15 AM\nDidn’t come', label: 'Kim Mover did not come', tone: 'warn', struck: true },
+          ]} />
+        <MonthGrid caption="An invented month" max={2}
+          days={Array.from({ length: 7 }, (_, i) => ({ key: String(i), label: 28 + i > 30 ? i - 2 : 28 + i, muted: i < 3, today: i === 4 }))}
+          itemsFor={(d) => (d === '4' ? [{ id: 'x', title: '10:00 AM Pat Renter', label: 'Pat Renter', tone: 'info' }, { id: 'y', title: '11:00 AM Lee Tenant', label: 'Lee Tenant', tone: 'plum' }, { id: 'z', title: '1:00 PM Kim Mover', label: 'Kim Mover', tone: 'teal' }]
+            : d === '5' ? [{ id: 'w', title: 'Team meeting', label: 'Team meeting', tone: 'quiet' }] : [])} />
       </Section>
 
       <Section title="Drawer and confirmation" id="s-dialogs">

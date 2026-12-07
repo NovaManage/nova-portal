@@ -3,7 +3,7 @@
  * what to do next on a lead (owner, Dec 7 2026). Pure functions, no I/O, so
  * scripts/test-leasing-contacts.mts checks each one.
  */
-import { normEmail, normPhone, type Stage } from '@/lib/leasing-core';
+import { fmtWait, minutesBetween, normEmail, normPhone, type Stage } from '@/lib/leasing-core';
 import { nyToIso } from '@/lib/leasing-sync-core';
 
 /* ------------------------------------------------------------------ emails */
@@ -78,6 +78,46 @@ export function emailGist(text: string | null | undefined, max = 160): string {
   const cut = t.slice(0, max);
   const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('? '), cut.lastIndexOf('! '));
   return end > max * 0.5 ? cut.slice(0, end + 1) : `${cut.replace(/\s+\S*$/, '')}…`;
+}
+
+/** A block of an email as the lead page shows it: a paragraph, a heading, or a list of points. */
+export type EmailBlock = { kind: 'p'; text: string } | { kind: 'h'; text: string } | { kind: 'list'; items: string[] };
+
+/**
+ * An email, cleaned (cleanEmail) and laid out to read (owner, Dec 7 2026: "only shown a reformatted
+ * version of the actual email ... without unnecessary stuff in it"). Mail sent as HTML arrives as text
+ * with its bold kept as *stars*, each list point split from its "-" or "•", and lines broken at about 76
+ * characters: here a line in stars alone is a heading, the points are gathered into a list, a paragraph's
+ * broken lines are joined again, and short lines (an address, a price list) stay one to a line.
+ */
+export function formatEmail(text: string | null | undefined): EmailBlock[] {
+  const lines = cleanEmail(text).split('\n').map((l) => l.trim());
+  const stars = (t: string) => t.replace(/\*([^*\n]+)\*/g, '$1').replace(/\*{2,}/g, '').replace(/\s+/g, ' ').trim();
+  const out: EmailBlock[] = [];
+  let para: string[] = [];
+  let list: string[] | null = null;
+  let bullet = false;   // a "-" or "•" alone on its line: the next line is its point
+  const endPara = () => {
+    if (!para.length) return;
+    // A line broken where the sender's mail wrapped it (long, not ending a sentence) runs on into the next.
+    let t = '';
+    para.forEach((l, i) => { t += i === 0 ? l : (para[i - 1].length >= 60 && !/[.!?:]$/.test(para[i - 1]) ? ' ' : '\n') + l; });
+    out.push({ kind: 'p', text: t });
+    para = [];
+  };
+  const endList = () => { if (list?.length) out.push({ kind: 'list', items: list }); list = null; };
+  for (const raw of lines) {
+    if (!raw) { if (!bullet) { endPara(); } continue; }
+    if (/^[-•*–]$/.test(raw)) { endPara(); bullet = true; list ??= []; continue; }
+    const point = raw.match(/^(?:[-•–]|\*(?!\S[^*]*\*$)|\d+[.)])\s+(.+)$/);
+    if (bullet || point) { endPara(); (list ??= []).push(stars(point ? point[1] : raw)); bullet = false; continue; }
+    endList();
+    if (/^\*[^*]+\*$/.test(raw) || /^\*\*[^*]+\*\*$/.test(raw)) { endPara(); const h = stars(raw); if (h) out.push({ kind: 'h', text: h }); continue; }
+    const t = stars(raw);
+    if (t) para.push(t);
+  }
+  endPara(); endList();
+  return out;
 }
 
 export type EmailLead = { id: string; email: string | null; received_at: string };
@@ -301,6 +341,65 @@ export function nextStep(l: { stage: Stage; waiting_since: string | null; phone:
   if (l.stage === 'showed') return { key: 'apply', title: 'Get the application in', line: 'Send them the application. Rent Manager moves the lead to Applied when it comes in.' };
   return { key: 'wait_rm', title: l.stage === 'applied' ? 'Waiting on the application' : 'Waiting for the move-in',
     line: 'Rent Manager moves the lead forward on its own: approved, then moved in.' };
+}
+
+/* ------------------------------------------------------------------ what's outstanding on each lead */
+
+export type TodoKey = 'answer' | 'reply' | 'result' | 'book' | 'follow' | 'apply' | 'upcoming' | 'wait' ;
+/** What is to be done on a lead, in a few words; `due` when it is outstanding now, `late` when it is overdue. */
+export type Todo = { key: TodoKey; label: string; due: boolean; late: boolean };
+/** The kinds of outstanding work, in the order Today lists them; each opens Leads filtered to it (?todo=). */
+export const TODO_KINDS: { key: TodoKey; title: string; line: string }[] = [
+  { key: 'answer', title: 'New leads to answer', line: 'Not contacted yet: call, text or answer in Zillow.' },
+  { key: 'reply', title: 'Wrote or called again', line: 'A new message or a missed call on a lead being worked.' },
+  { key: 'result', title: 'Showings gone past', line: 'Still marked booked: mark whether the renter came.' },
+  { key: 'book', title: 'Showings to book', line: 'Marked as booked, but no showing is on the calendar.' },
+  { key: 'follow', title: 'To follow up', line: 'Contacted, no showing booked, and quiet for a while.' },
+  { key: 'apply', title: 'Came, no application yet', line: 'They saw the unit: send the application.' },
+];
+
+/**
+ * What is outstanding on one lead (owner, Dec 7 2026: "The Leads page should show each lead if it is
+ * outstanding to do something and tell user what needs to be done"; past showings "should be flagged on
+ * the Leads page as overdue and on the Today page"). The first that applies:
+ *   a booked showing gone past: mark whether they came (overdue);
+ *   new: answer them (late past the answer target);
+ *   wrote or called again: answer that;
+ *   marked booked with no showing booked: book it;
+ *   a showing still to come: nothing due, it says when;
+ *   contacted and quiet for `followDays`: follow up (else: book a showing, not due yet);
+ *   showed and quiet for `followDays`: get the application in (else: send it, not due yet);
+ *   applied or approved: waiting on Rent Manager. Moved in and lost: null.
+ */
+export function leadTodo(l: { stage: Stage; received_at: string; waiting_since: string | null; last_activity_at: string },
+  showings: { status: string; starts_at: string; ends_at?: string | null }[], now: Date, o: { targetMin: number; followDays: number }): Todo | null {
+  if (l.stage === 'moved' || l.stage === 'lost') return null;
+  const booked = showings.filter((s) => s.status === 'booked').sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const past = booked.filter((s) => Date.parse(s.ends_at ?? s.starts_at) <= +now);
+  const next = booked.find((s) => Date.parse(s.ends_at ?? s.starts_at) > +now);
+  const when = (iso: string) => `${dayWords(nyDay(iso))}, ${new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}`;
+  const quiet = minutesBetween(l.last_activity_at, now) >= o.followDays * 1440;
+  if (past.length) {
+    const last = past[past.length - 1];
+    return { key: 'result', label: `Did they come? Showing ${dayWords(nyDay(last.starts_at))}`, due: true, late: true };
+  }
+  if (l.stage === 'new') {
+    const m = minutesBetween(l.received_at, now);
+    return { key: 'answer', label: `Answer them\u00a0· waiting ${fmtWait(m)}`, due: true, late: m > o.targetMin };
+  }
+  if (l.waiting_since) {
+    const m = minutesBetween(l.waiting_since, now);
+    return { key: 'reply', label: `Answer their message\u00a0· waiting ${fmtWait(m)}`, due: true, late: m > o.targetMin };
+  }
+  if (next) return { key: 'upcoming', label: `Showing ${when(next.starts_at)}`, due: false, late: false };
+  if (l.stage === 'booked') return { key: 'book', label: 'Book the showing\u00a0· none on the calendar', due: true, late: false };
+  if (l.stage === 'contacted') return quiet
+    ? { key: 'follow', label: `Follow up\u00a0· quiet ${fmtWait(minutesBetween(l.last_activity_at, now))}`, due: true, late: false }
+    : { key: 'follow', label: 'Book a showing', due: false, late: false };
+  if (l.stage === 'showed') return quiet
+    ? { key: 'apply', label: `Get the application\u00a0· quiet ${fmtWait(minutesBetween(l.last_activity_at, now))}`, due: true, late: false }
+    : { key: 'apply', label: 'Send the application', due: false, late: false };
+  return { key: 'wait', label: l.stage === 'applied' ? 'Applied\u00a0· Rent Manager next' : 'Approved\u00a0· move-in next', due: false, late: false };
 }
 
 /** The lead's journey, for the steps shown on the lead page: each stage done, now, or to come. */

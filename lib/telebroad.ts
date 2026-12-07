@@ -129,15 +129,16 @@ export async function transcriptOf(id: string): Promise<TbTranscript | null> {
     const segs = val(o, 'segments', 'chunks', 'utterances');
     return Array.isArray(segs) ? segs.map((g: any) => `${g.speaker ?? g.channel ?? ''}: ${g.text ?? ''}`.trim()).join('\n') : '';
   };
-  const summaries = legs.map((l) => val(l, 'summary', 'aiSummary')).filter(Boolean) as string[];
+  // Telebroad's own AI summary is `shortSummary` (Dec 7 2026); the others are kept for older answers.
+  const summaries = legs.map((l) => val(l, 'shortSummary', 'summary', 'aiSummary')).filter((v) => typeof v === 'string') as string[];
   const bullets = legs.flatMap((l) => (val(l, 'bulletPoints', 'bullets', 'keyPoints') ?? []) as string[]);
   const first = (k: string[]) => legs.map((l) => val(l, ...k)).find((v) => v != null) ?? null;
   const scores: Record<string, number> = {};
   for (const k of ['customerSatisfaction', 'agentPerformance', 'score']) { const v = first([k]); if (typeof v === 'number') scores[k] = v; }
   const full = legs.map(text).filter(Boolean).join('\n\n');
-  // No AI summary but words were said: the opening of the transcript stands in for it.
-  const summary = summaries.length ? summaries.join(' · ') : full ? full.replace(/\s+/g, ' ').slice(0, 600) : null;
-  if (!summary && !bullets.length) return null;
+  // Only Telebroad's own summary is a summary: the opening of a transcript read as one (Dec 7 2026), so none stands in.
+  const summary = summaries.length ? summaries.join(' ') : null;
+  if (!summary && !bullets.length && !full) return null;
   return { summary, bullets, purpose: first(['purpose', 'callPurpose']), sentiment: first(['sentiment', 'callSentiment']),
     scores, actionRequired: first(['actionRequired']), text: full ? full.slice(0, 20000) : null };
 }

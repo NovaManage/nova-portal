@@ -151,7 +151,7 @@ async function leasingQueues(): Promise<string[]> {
   return list.filter((q) => /leasing/i.test(String(q?.name ?? ''))).map((q) => String(q.id)).filter(Boolean);
 }
 
-export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: HistoryPace }): Promise<SyncResult> {
+export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; history?: HistoryPace; until?: number }): Promise<SyncResult> {
   if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected (TELEBROAD_API_KEY in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const finish = await running(db, 'phone', o.trigger);
@@ -186,9 +186,9 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
     }
     await db.from('leasing_settings').update({ phone_read_until: until.toISOString() }).eq('id', 1);
     // Then the earlier calls of a few leads not looked up yet.
-    counts.history = await readCallHistory(db, now, o.history);
+    counts.history = await readCallHistory(db, now, o.history ?? (o.until ? { limit: HISTORY_PER_RUN, until: o.until - 25_000 } : undefined));
     // Telebroad's AI summaries of the calls on leads, once it has made them (lib/leasing-summaries.ts).
-    const sum = await summarizeCalls(db, { now, until: o.history?.until });
+    const sum = await summarizeCalls(db, { now, until: o.history?.until ?? o.until });
     counts.summaries = sum.found;
     const notes = [queues.length ? null : 'No Telebroad queue named for leasing was found; calls are matched to leads by phone only.', sum.error ?? null].filter(Boolean);
     await finish('done', counts, notes.length ? notes.join(' ') : null);
