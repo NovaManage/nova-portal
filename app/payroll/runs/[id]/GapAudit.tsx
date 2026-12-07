@@ -11,6 +11,10 @@ import { Alert, Button, DataTable, Drawer, Field, Mark, fmtMoney } from '@/compo
 import { gapAudit, type AuditStep } from '@/lib/payroll-gap-audit';
 
 const MARK = { ok: 'done', look: 'attention', info: 'todo' } as const;
+/* The progress line takes a word or two per step, so on a phone it stays a line, not a screen; the full
+   title is the step's own heading. */
+const SHORT: Record<AuditStep['key'], string> = { flag: 'The flag', earlier: 'Earlier punches', register_only: 'Register-only pay',
+  days: 'This period', fix: 'The fix' };
 
 export default function GapAudit({ w, period, canAct = false, busy = false, onAccept, onPull, onClose }: {
   w: any; period: { start: string; end: string };
@@ -31,7 +35,7 @@ export default function GapAudit({ w, period, canAct = false, busy = false, onAc
 
   return (
     <Drawer title={`${w.name}: why the register differs`} context={`Guided audit · step ${at + 1} of ${audit.steps.length}`}
-      steps={audit.steps.map((s) => s.title)} at={at} onClose={onClose}
+      steps={audit.steps.map((s) => SHORT[s.key])} at={at} onClose={onClose}
       note="Nothing changes until you press a button on the last step."
       footer={<>
         {at > 0 && <Button onClick={() => setAt(at - 1)}>&larr; Back</Button>}
