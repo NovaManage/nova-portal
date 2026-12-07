@@ -57,6 +57,11 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
   if (!calendar) return { ok: false, error: 'No leasing calendar is set. Add the inbox address in Leasing setup.', setup: true };
   if (!googleConfigured()) return { ok: false, error: 'Google Workspace is not connected yet: GOOGLE_SERVICE_ACCOUNT_JSON is not set in Vercel.', setup: true };
 
+  // One read at a time: two at once (the schedule and "Read everything now", Dec 7 2026) each made a lead
+  // for the same new phone. A read still running from the last four minutes is left to finish.
+  const { data: busy } = await db.from('leasing_job_runs').select('id').eq('job', 'calendar').eq('status', 'running')
+    .gte('started_at', new Date(+now - 4 * 60_000).toISOString()).limit(1);
+  if (busy?.length) return { ok: true, counts: { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0, waiting: 1 } };
   const { data: run } = await db.from('leasing_job_runs').insert({ job: 'calendar', trigger: o.trigger, status: 'running' }).select('id').single();
   const counts = { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0 };
   const finish = async (status: 'done' | 'failed', error: string | null) => {
@@ -128,6 +133,12 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
         for (const code of sh.title.units) { const u = unitFor(code, units, pid); if (u) return u; }
         return null;
       };
+      // A lead another read made for this phone since this one started is found, not made again.
+      if (!lead && phone) {
+        const { data: fresh } = await db.from('leasing_leads').select('id, name, phone, stage, property_id, agent_id, received_at, first_contact_at, last_activity_at')
+          .eq('phone', phone).order('received_at', { ascending: false }).limit(1);
+        if (fresh?.[0]) { lead = fresh[0] as LeadRow; leads.push(lead); }
+      }
       let unit = firstUnit(lead?.property_id ?? null);
       if (!lead) {
         const came = ev.created && ev.created < sh.start ? new Date(ev.created).toISOString() : sh.start;
