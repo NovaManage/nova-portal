@@ -1,25 +1,37 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { UnitRead, UnitView } from '@/lib/leasing-data';
-import { SEP, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
-import { readUnitsNow, saveUnitFacts } from '@/lib/leasing-unit-actions';
+import type { PropertyGroup, UnitRead, UnitView } from '@/lib/leasing-data';
+import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
+import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
 import { useAct } from '@/components/leasing/useAct';
 import {
   Alert, Badge, Button, Card, DataTable, Drawer, Field, Figures, Page, PageHead, Pills, Toolbar, fmtDate, fmtDateTime, fmtMoney, plural,
-  useSticky, type Column, type Tone,
+  Switch, useSticky, type Column, type Tone,
 } from '@/components/ui';
 
 type Show = 'available' | 'reserved' | 'occupied' | 'off' | 'all';
 const TONE: Record<UnitStatus, Tone> = { vacant: 'warn', notice: 'info', reserved: 'teal', occupied: 'neutral', off: 'slate' };
 
-/** What a unit is like beyond Rent Manager: "2nd floor · elevator · step-free", in words. */
+/** The floors a unit can be on (owner, Dec 7 2026: up to 15). */
+const FLOORS = [-1, 0, ...Array.from({ length: 15 }, (_, i) => i + 1)];
+const floorLabel = (f: number) => (f === 0 ? 'Ground floor' : f < 0 ? 'Basement' : `Floor ${f}`);
+
+/** What a unit is like beyond Rent Manager: "Floor 2 · Elevator · Step-free · Parking: Driveway", in words. */
 function access(u: UnitView): string {
   const bits: string[] = [];
-  if (u.floor !== null) bits.push(u.floor === 0 ? 'Ground floor' : u.floor < 0 ? 'Lower level' : `Floor ${u.floor}`);
+  if (u.floor !== null) bits.push(floorLabel(u.floor));
   if (u.elevator !== null) bits.push(u.elevator ? 'Elevator' : 'No elevator');
   if (u.step_free) bits.push('Step-free');
+  if (u.parking_included !== null) bits.push(u.parking_included ? `Parking${u.parking_type ? `: ${u.parking_type}` : ' included'}` : 'No parking');
   return bits.join(SEP);
+}
+
+/** Why a unit is off the market, or that it is being made ready, from its Rent Manager unit status. */
+function rmStatus(u: UnitView): string {
+  if (!u.rm_status) return u.status === 'off' ? 'A unit status in Rent Manager' : '';
+  const until = u.rm_status_until ? ` until ${fmtDate(u.rm_status_until)}` : '';
+  return u.status === 'vacant' ? `Being made ready (${u.rm_status})${until}` : `${u.rm_status}${until}`;
 }
 
 /** When a unit can be offered: now (vacant) or from its move-out (on notice). */
@@ -30,58 +42,114 @@ function when(u: UnitView, today: string): string {
   }
   if (u.status === 'notice') return u.move_out_date ? `Moves out ${fmtDate(u.move_out_date)}` : `Notice given ${fmtDate(u.notice_date)}, no move-out date`;
   if (u.status === 'reserved') return u.status_since ? `Held since ${fmtDate(u.status_since)}` : 'Held';
+  if (u.status === 'off') return [rmStatus(u), u.status_since && `since ${fmtDate(u.status_since)}`].filter(Boolean).join(' ');
   return '';
 }
+
 
 /*
  * Units, on the list template: every unit Rent Manager lists at the person's properties, the vacant and
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, lastRead, today, rm, can }: {
-  units: UnitView[]; lastRead: UnitRead | null; today: string; rm: boolean; can: { edit: boolean; read: boolean };
+export default function UnitsView({ units, groups, parkingTypes, lastRead, today, rm, can }: {
+  units: UnitView[]; groups: PropertyGroup[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
+  can: { edit: boolean; read: boolean };
 }) {
   const { run, busy } = useAct();
   const [show, setShow] = useSticky<Show>('leasing.units.show', 'available');
   const [property, setProperty] = useSticky('leasing.units.property', '');
+  const [portfolio, setPortfolio] = useSticky('leasing.units.portfolio', '');
+  const [group, setGroup] = useSticky('leasing.units.group', '');
   const [beds, setBeds] = useSticky('leasing.units.beds', '');
+  const [kind, setKind] = useSticky('leasing.units.kind', '');
   const [q, setQ] = useSticky('leasing.units.q', '');
   const [open, setOpen] = useState<UnitView | null>(null);
+  const [offering, setOffering] = useState<string | null>(null);
 
-  const properties = useMemo(() => [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()]
-    .sort((a, b) => a[1].localeCompare(b[1])), [units]);
-  const bedChoices = useMemo(() => [...new Set(units.map((u) => u.bedrooms).filter((b): b is number => b !== null))].sort((a, b) => a - b), [units]);
-  const inScope = units.filter((u) => (!property || u.property_id === property) && (beds === '' || String(u.bedrooms) === beds));
   const words = q.trim().toLowerCase();
-  const rows = inScope
-    .filter((u) => (show === 'all' ? true : show === 'available' ? isAvailable(u.status) : u.status === show))
-    .filter((u) => !words || [u.name, u.street, u.property_name, u.building_name, u.unit_type, u.note].some((x) => x?.toLowerCase().includes(words)));
+  const byStatus = (u: UnitView) => (show === 'all' ? true : show === 'available' ? isAvailable(u.status) : u.status === show);
+  const byWords = (u: UnitView) => !words || [u.name, u.street, u.property_name, u.building_name, u.unit_type, u.note, u.rm_status]
+    .some((x) => x?.toLowerCase().includes(words));
+  // Each filter, so each one's choices can be drawn from the list narrowed by all the others.
+  const filters: Record<string, (u: UnitView) => boolean> = {
+    property: (u) => !property || u.property_id === property,
+    portfolio: (u) => !portfolio || u.group_ids.includes(portfolio),
+    group: (u) => !group || u.group_ids.includes(group),
+    beds: (u) => beds === '' || String(u.bedrooms) === beds,
+    kind: (u) => !kind || u.kind === kind,
+    status: byStatus, words: byWords,
+  };
+  const except = (skip: string) => units.filter((u) => Object.entries(filters).every(([k, f]) => k === skip || f(u)));
+
+  const propChoices = useMemo(() => [...new Map(except('property').map((u) => [u.property_id, u.property_name])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1])), [units, portfolio, group, beds, kind, show, words]);
+  const groupChoices = (wanted: 'portfolio' | 'other', skip: string) => {
+    const ids = new Set(except(skip).flatMap((u) => u.group_ids));
+    return groups.filter((g) => ids.has(g.id) && ((g.kind === 'portfolio') === (wanted === 'portfolio')));
+  };
+  const portfolioChoices = useMemo(() => groupChoices('portfolio', 'portfolio'), [units, groups, property, group, beds, kind, show, words]);
+  const otherGroupChoices = useMemo(() => groupChoices('other', 'group'), [units, groups, property, portfolio, beds, kind, show, words]);
+  const bedChoices = useMemo(() => [...new Set(except('beds').map((u) => u.bedrooms).filter((b): b is number => b !== null))].sort((a, b) => a - b),
+    [units, property, portfolio, group, kind, show, words]);
+  const kindChoices = useMemo(() => UNIT_KINDS.filter((k) => except('kind').some((u) => u.kind === k.key)), [units, property, portfolio, group, beds, show, words]);
+
+  // The figures and status counts follow every filter but the status.
+  const inScope = except('status');
+  const rows = units.filter((u) => Object.values(filters).every((f) => f(u)));
   const n = (s: UnitStatus) => inScope.filter((u) => u.status === s).length;
   const vacant = inScope.filter((u) => u.status === 'vacant');
   const empties = vacant.map((u) => daysEmpty(u.last_move_out, today)).filter((d): d is number => d !== null).sort((a, b) => a - b);
   const median = empties.length ? empties[Math.floor(empties.length / 2)] : null;
   const held = inScope.filter((u) => isAvailable(u.status) && !u.offer).length;
+  const pills = ([
+    { key: 'available', label: 'Vacant or on notice', count: n('vacant') + n('notice') },
+    { key: 'reserved', label: 'Held for an applicant', count: n('reserved') },
+    { key: 'occupied', label: 'Occupied', count: n('occupied') },
+    { key: 'off', label: 'Off the market', count: n('off') },
+    { key: 'all', label: 'All', count: inScope.length },
+  ] as { key: Show; label: string; count: number }[]).filter((p) => p.count > 0 || p.key === show || p.key === 'all');
+
+  const toggleOffer = (u: UnitView, on: boolean) => {
+    setOffering(u.id);
+    run(() => setUnitOffer(u.id, on)).finally(() => setOffering(null));
+  };
 
   const cols: Column<UnitView>[] = [
     { key: 'name', label: 'Unit', render: (u) => <>
       <div className="n-strong">{u.name}</div><div className="n-sub">{u.street ?? 'No address in Rent Manager'}</div></> },
     { key: 'property_name', label: 'Property', render: (u) => <>
       <div>{u.property_name}</div>{u.building_name && <div className="n-sub">{u.building_name}</div>}</> },
-    { key: 'bedrooms', label: 'Type', sortValue: (u) => (u.bedrooms ?? -1) * 10 + (u.bathrooms ?? 0), render: (u) => <>
-      <div>{unitShape({ ...u, sqft: null }) || 'Not in Rent Manager'}</div>
-      {(u.sqft || u.unit_type) && <div className="n-sub">{[u.sqft && `${u.sqft.toLocaleString('en-US')} sq ft`, u.unit_type].filter(Boolean).join(SEP)}</div>}</> },
+    { key: 'bedrooms', label: 'Type', sortValue: (u) => (u.kind === 'residential' ? (u.bedrooms ?? -1) * 10 + (u.bathrooms ?? 0) : 1000),
+      render: (u) => <>
+        <div>{unitShape({ ...u, sqft: null }) || 'Size not in Rent Manager'}</div>
+        {(u.sqft || u.unit_type) && <div className="n-sub">{[u.sqft && `${u.sqft.toLocaleString('en-US')} sq ft`, u.unit_type && `Rent Manager: ${u.unit_type}`].filter(Boolean).join(SEP)}</div>}</> },
     { key: 'rent_cents', label: 'Asking rent', kind: 'money', sortValue: (u) => u.rent_cents ?? -1,
       render: (u) => (u.rent_cents === null ? <span className="n-sub">Not set</span> : fmtMoney(u.rent_cents / 100)) },
     { key: 'status', label: 'Status', sortValue: (u) => ['vacant', 'notice', 'reserved', 'occupied', 'off'].indexOf(u.status), render: (u) => <>
-      <Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>{!u.offer && isAvailable(u.status) && <> <Badge tone="outline">Held back</Badge></>}
-      {when(u, today) && <div className="n-sub">{when(u, today)}</div>}</> },
+      <Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>
+      {when(u, today) && <div className="n-sub">{when(u, today)}</div>}
+      {u.status === 'vacant' && u.rm_status && <div className="n-sub">{rmStatus(u)}</div>}</> },
+    { key: 'offer', label: 'Offered', sortValue: (u) => (u.offer ? 0 : 1), render: (u) => (
+      // Its own click: switching it doesn't open the unit.
+      <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        <Switch on={u.offer} label={`Offer ${u.name} to renters`} disabled={!can.edit || offering === u.id || busy}
+          onChange={(on) => toggleOffer(u, on)} />
+      </span>) },
     { key: 'floor', label: 'Floor and access', sortValue: (u) => u.floor ?? 99, render: (u) => access(u) || <span className="n-sub">Not noted yet</span> },
   ];
+
+  const select = (label: string, value: string, set: (v: string) => void, all: string, opts: [string, string][]) => (
+    opts.length || value ? <select className="n-select" aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">{all}</option>
+      {opts.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+    </select> : null);
+  const filtered = !!(property || portfolio || group || beds !== '' || kind || words);
 
   return (
     <Page template="list">
       <PageHead title={plural(rows.length, 'unit')}
-        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; floor, elevator and step-free access are the team’s notes.`}
+        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; switch one off to hold it back. Floor, access and parking are the team’s notes.`}
         short="Units from Rent Manager."
         actions={can.read ? <Button variant="primary" busy={busy} onClick={() => run(() => readUnitsNow())}>Read units now</Button> : null} />
       {!rm && <Alert tone="warn" title="Rent Manager isn’t connected">The units are read from Rent Manager; until its settings are in Vercel, this list doesn’t change.</Alert>}
@@ -93,46 +161,52 @@ export default function UnitsView({ units, lastRead, today, rm, can }: {
         { label: 'Held for an applicant', value: String(n('reserved')), onClick: () => setShow('reserved'), pressed: show === 'reserved' },
         { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered' },
       ]} />
+      {show === 'off' && <Alert tone="info" title="Off the market: a unit status in Rent Manager">
+        The office has put these units in a unit status in Rent Manager (Down, Unrentable, Inactive, Construction, Remodel and the like), so
+        they can’t be rented. To bring one back, end its unit status in Rent Manager (the unit’s Status tab); it returns here as vacant on the
+        next read. A unit in Make Ready or a turn counts as vacant, being made ready. To keep a vacant unit from being offered without
+        changing Rent Manager, switch off Offered instead.
+      </Alert>}
       <Card>
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a unit" placeholder="Unit, street, property or note"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="n-select" aria-label="Property" value={property} onChange={(e) => setProperty(e.target.value)}>
-            <option value="">Every property</option>
-            {properties.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-          <select className="n-select" aria-label="Bedrooms" value={beds} onChange={(e) => setBeds(e.target.value)}>
-            <option value="">Any bedrooms</option>
-            {bedChoices.map((b) => <option key={b} value={String(b)}>{b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`}</option>)}
-          </select>
-          <Pills<Show> label="Status" value={show} onChange={setShow} items={[
-            { key: 'available', label: 'Vacant or on notice', count: n('vacant') + n('notice') },
-            { key: 'reserved', label: 'Held for an applicant', count: n('reserved') },
-            { key: 'occupied', label: 'Occupied', count: n('occupied') },
-            { key: 'off', label: 'Off the market', count: n('off') },
-            { key: 'all', label: 'All', count: inScope.length },
-          ]} />
+          {select('Portfolio', portfolio, setPortfolio, 'Every portfolio', portfolioChoices.map((g) => [g.id, g.name]))}
+          {select('Group', group, setGroup, 'Every group', otherGroupChoices.map((g) => [g.id, g.name]))}
+          {select('Property', property, setProperty, 'Every property', propChoices)}
+          {select('Kind of unit', kind, setKind, 'Every kind', kindChoices.map((k) => [k.key, k.label]))}
+          {select('Bedrooms', beds, setBeds, 'Any bedrooms', bedChoices.map((b) => [String(b), b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`]))}
+          {filtered && <Button size="sm" onClick={() => { setProperty(''); setPortfolio(''); setGroup(''); setBeds(''); setKind(''); setQ(''); }}>Clear filters</Button>}
+          <Pills<Show> label="Status" value={show} onChange={setShow} items={pills} />
         </Toolbar>
         <DataTable columns={cols} rows={rows} rowKey={(u) => u.id} onRowClick={(u) => setOpen(u)}
           defaultSort={{ key: 'status', dir: 'asc' }} stickyKey="leasing.units" pageSize={50}
           attention={(u) => u.status === 'vacant' && u.offer}
-          empty={units.length ? 'No unit matches. Clear the search or choose another status, property or size.'
+          empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
-      {open && <UnitDrawer unit={open} today={today} canEdit={can.edit} onClose={() => setOpen(null)} />}
+      {open && <UnitDrawer unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
 
-type F = { floor: string; elevator: '' | 'yes' | 'no'; step_free: boolean; offer: boolean; note: string };
+type YesNo = '' | 'yes' | 'no';
+type F = { floor: string; elevator: YesNo; step_free: boolean; offer: boolean; note: string; parking: YesNo; parking_type: string };
+const yn = (v: boolean | null): YesNo => (v === null ? '' : v ? 'yes' : 'no');
+const fromYn = (v: YesNo) => (v === '' ? null : v === 'yes');
 
-function UnitDrawer({ unit: u, today, canEdit, onClose }: { unit: UnitView; today: string; canEdit: boolean; onClose: () => void }) {
+function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose }: {
+  unit: UnitView; today: string; canEdit: boolean; parkingTypes: string[]; onClose: () => void;
+}) {
   const { run, busy } = useAct();
-  const [f, setF] = useState<F>({ floor: u.floor === null ? '' : String(u.floor), elevator: u.elevator === null ? '' : u.elevator ? 'yes' : 'no',
-    step_free: !!u.step_free, offer: u.offer, note: u.note ?? '' });
+  const [f, setF] = useState<F>({ floor: u.floor === null ? '' : String(u.floor), elevator: yn(u.elevator),
+    step_free: !!u.step_free, offer: u.offer, note: u.note ?? '', parking: yn(u.parking_included), parking_type: u.parking_type ?? '' });
   const [error, setError] = useState<string | null>(null);
-  const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: f.elevator === '' ? null : f.elevator === 'yes',
-    step_free: f.step_free, offer: f.offer, note: f.note }), { quiet: true }).then((r) => { if (r?.ok) onClose(); else if (r) setError((r as any).error); });
+  // A kind taken off the list on setup still shows on a unit that has it.
+  const kinds = u.parking_type && !parkingTypes.includes(u.parking_type) ? [...parkingTypes, u.parking_type] : parkingTypes;
+  const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: fromYn(f.elevator),
+    step_free: f.step_free, offer: f.offer, note: f.note, parking_included: fromYn(f.parking), parking_type: f.parking === 'yes' ? f.parking_type || null : null }),
+  { quiet: true }).then((r) => { if (r?.ok) onClose(); else if (r) setError((r as any).error); });
   return (
     <Drawer title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
       footer={canEdit ? <><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the unit</Button></>
@@ -143,16 +217,21 @@ function UnitDrawer({ unit: u, today, canEdit, onClose }: { unit: UnitView; toda
         <dl className="n-dl">
           <div><dt>Status</dt><dd><Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>{when(u, today) && <> {when(u, today)}</>}</dd></div>
           <div><dt>Address</dt><dd>{u.street ?? 'No address in Rent Manager'}</dd></div>
-          <div><dt>Type</dt><dd>{[unitShape(u), u.unit_type].filter(Boolean).join(SEP) || 'Not in Rent Manager'}</dd></div>
+          <div><dt>Type</dt><dd>{unitShape(u) || 'Size not in Rent Manager'}{u.heat_included !== null && <>{SEP}{u.heat_included ? 'Heat included' : 'Heat not included'}</>}</dd></div>
+          {u.unit_type && <><div><dt>Rent Manager’s type</dt><dd>{u.unit_type}</dd></div></>}
+          {u.rm_status && <><div><dt>Unit status in Rent Manager</dt><dd>{rmStatus(u)}{u.rm_status_note && <div className="n-sub">{u.rm_status_note}</div>}</dd></div></>}
           {u.unit_type_note && <><div><dt>Rent Manager’s note</dt><dd>{u.unit_type_note}</dd></div></>}
           <div><dt>Asking rent</dt><dd>{u.rent_cents === null ? 'Not set in Rent Manager' : fmtMoney(u.rent_cents / 100)}</dd></div>
           {u.placed_by === 'property' && <><div><dt>Building</dt><dd>No building’s street matched this unit’s address, so it is listed under the property.</dd></div></>}
         </dl>
         {canEdit ? <>
           <div className="n-form-grid">
-            <Field label="Floor" htmlFor="u-floor" optional hint="0 is the ground floor.">
-              <input id="u-floor" className="n-input" type="number" inputMode="numeric" min={-2} max={60} value={f.floor}
-                onChange={(e) => setF({ ...f, floor: e.target.value })} />
+            <Field label="Floor" htmlFor="u-floor" optional>
+              <select id="u-floor" className="n-select" value={f.floor} onChange={(e) => setF({ ...f, floor: e.target.value })}>
+                <option value="">Not noted</option>
+                {FLOORS.map((x) => <option key={x} value={String(x)}>{floorLabel(x)}</option>)}
+                {f.floor !== '' && !FLOORS.includes(Number(f.floor)) && <option value={f.floor}>{floorLabel(Number(f.floor))}</option>}
+              </select>
             </Field>
             <Field label="Elevator" htmlFor="u-elev" optional>
               <select id="u-elev" className="n-select" value={f.elevator} onChange={(e) => setF({ ...f, elevator: e.target.value as F['elevator'] })}>
@@ -160,9 +239,22 @@ function UnitDrawer({ unit: u, today, canEdit, onClose }: { unit: UnitView; toda
               </select>
             </Field>
           </div>
+          <div className="n-form-grid">
+            <Field label="Parking" htmlFor="u-park" optional>
+              <select id="u-park" className="n-select" value={f.parking} onChange={(e) => setF({ ...f, parking: e.target.value as YesNo })}>
+                <option value="">Not noted</option><option value="yes">Included with the unit</option><option value="no">Not included</option>
+              </select>
+            </Field>
+            {f.parking === 'yes' && <Field label="Kind of parking" htmlFor="u-park-kind" optional hint="The list is kept on Leasing setup.">
+              <select id="u-park-kind" className="n-select" value={f.parking_type} onChange={(e) => setF({ ...f, parking_type: e.target.value })}>
+                <option value="">Not said</option>
+                {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </Field>}
+          </div>
           <label className="n-check"><input type="checkbox" checked={f.step_free} onChange={(e) => setF({ ...f, step_free: e.target.checked })} /> Step-free from the street to the door</label>
           <label className="n-check"><input type="checkbox" checked={f.offer} onChange={(e) => setF({ ...f, offer: e.target.checked })} /> Offer this unit to renters</label>
-          <Field label="Note for the team" htmlFor="u-note" optional hint="What renters ask about: parking, laundry, a view, a recent renovation.">
+          <Field label="Note for the team" htmlFor="u-note" optional hint="What renters ask about: laundry, a view, a recent renovation.">
             <textarea id="u-note" className="n-input" rows={3} maxLength={500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
           </Field>
         </> : <dl className="n-dl">

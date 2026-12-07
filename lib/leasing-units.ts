@@ -16,14 +16,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
-import { placeUnit, unitRow, type PortalBuilding, type PortalProperty } from '@/lib/leasing-units-core';
+import { placeUnit, unitRow, type PortalBuilding, type PortalProperty, type StatusType } from '@/lib/leasing-units-core';
 
 export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
   unplaced: number; byName: number; problems: string[] };
 export type UnitReadResult = { ok: true; counts: UnitCounts } | { ok: false; error: string; setup?: boolean };
 
-const FIELDS = 'UnitID,PropertyID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus';
-const EMBEDS = 'UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus';
+const FIELDS = 'UnitID,PropertyID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
+const EMBEDS = 'UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
 
 const chunks = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 
@@ -63,7 +63,17 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
           counts.problems.push(`Location ${loc} could not be read (${String(e?.message ?? e).slice(0, 160)}); its units were left as they were.`);
           continue;
         }
-        const rows = raw.map((u) => unitRow(u, loc, today));
+        // The location's own unit status types (Make Ready, Down, Unrentable...): their IDs mean nothing elsewhere.
+        const types = new Map<number, StatusType>();
+        try {
+          for (const t of await rm.getAll('UnitStatusTypes', loc, {})) {
+            types.set(Number(t.UnitStatusTypeID), { id: Number(t.UnitStatusTypeID), name: String(t.Name ?? '').trim(),
+              description: t.Description ? String(t.Description).trim() : null, isVacant: t.IsVacant === true });
+          }
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc}: unit status types could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
+        }
+        const rows = raw.map((u) => unitRow(u, loc, today, types));
 
         // The last move-out of each vacant unit, from its own location's leases.
         const vacantIds = rows.filter((r) => r.status === 'vacant').map((r) => r.rm_unit_id);

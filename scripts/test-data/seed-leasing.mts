@@ -26,7 +26,7 @@
  */
 import { LIVED_IN, client, insertAll, personName, removeChangeLog, removeWhere, removing, report, rng, sid, bySid } from './_seed-lib.mts';
 import { DEFAULT_LOST_REASONS } from '@/lib/leasing-core';
-import { placeUnit } from '@/lib/leasing-units-core';
+import { placeUnit, readUnitType } from '@/lib/leasing-units-core';
 
 const db = client();
 const r = rng(5150);
@@ -220,9 +220,22 @@ async function seedUnits() {
     for (let grew = true; grew;) { grew = false; for (const p of portal) if (p.parent_property_id && ids.has(p.parent_property_id) && !ids.has(p.id)) { ids.add(p.id); grew = true; } }
     return ids;
   };
-  const TYPES = [{ t: '1/1', beds: 1, baths: 1, sqft: [600, 780], rent: [1150, 1450] }, { t: '2/1', beds: 2, baths: 1, sqft: [820, 1000], rent: [1400, 1750] },
-    { t: '2/1.5', beds: 2, baths: 1.5, sqft: [950, 1150], rent: [1550, 1900] }, { t: '3/1.5', beds: 3, baths: 1.5, sqft: [1100, 1350], rent: [1750, 2200] },
-    { t: 'Studio', beds: 0, baths: 1, sqft: [380, 520], rent: [950, 1150] }];
+  // Type names in the styles Rent Manager's locations use, with the fields as often blank or wrong as on
+  // live data; the reader's rules (readUnitType) turn each into a kind and a size.
+  const TYPES = [
+    { t: '1/1', c: '1 Bedroom 1 Bath', beds: 1, baths: 1, sqft: [600, 780], rent: [1150, 1450] },
+    { t: '1Bed/ 1 bath', c: null, beds: 0, baths: 0, sqft: [600, 780], rent: [1150, 1450] },
+    { t: '2/1', c: '2 Bedrooms 1 Bathroom Heat and hot water included', beds: 2, baths: 1, sqft: [820, 1000], rent: [1400, 1750] },
+    { t: '2Bd/1BR', c: null, beds: 0, baths: 0, sqft: [820, 1000], rent: [1400, 1750] },
+    { t: '2/1.5', c: null, beds: 2, baths: 1.5, sqft: [950, 1150], rent: [1550, 1900] },
+    { t: '3/1.5', c: '3 Bedrooms 1 and a half Bath', beds: 3, baths: 0, sqft: [1100, 1350], rent: [1750, 2200] },
+    { t: '1br w den', c: '1 bedroom 1 bathroom with den', beds: 0, baths: 0, sqft: [700, 850], rent: [1300, 1550] },
+    { t: 'Studio', c: 'Studio', beds: 0, baths: 0, sqft: [380, 520], rent: [950, 1150] },
+    { t: '1/1 CF', c: '1 Bedroom 1 Bathroom Cold Flat', beds: 1, baths: 1, sqft: [600, 760], rent: [1050, 1300] },
+    { t: 'Store', c: 'Store', beds: 0, baths: 0, sqft: [700, 1800], rent: [1500, 3200] },
+    { t: 'Garage', c: null, beds: 0, baths: 0, sqft: [0, 0], rent: [100, 175] },
+  ];
+  const OFF = ['Down', 'Unrentable/Undeveloped', 'Construction', 'Maintenance or Storage', 'Inactive'];
   const units: any[] = [];
   const facts: any[] = [];
   let n = 0;
@@ -241,14 +254,20 @@ async function seedUnits() {
       const street = `${streetName} Unit ${label}`;
       const place = placeUnit({ location_id: top.rm_location_id, rm_property_id: top.rm_property_id, name, street }, portal, buildings);
       if (!place) continue;
-      const ty = r.weighted([[TYPES[0], 5], [TYPES[1], 6], [TYPES[2], 2], [TYPES[3], 2], [TYPES[4], 1]] as const);
-      const status = r.weighted([['occupied', 180], ['vacant', 10], ['notice', 5], ['reserved', 2], ['off', 1]] as const);
+      const ty = r.weighted([[TYPES[0], 3], [TYPES[1], 2], [TYPES[2], 4], [TYPES[3], 2], [TYPES[4], 2], [TYPES[5], 2], [TYPES[6], 1], [TYPES[7], 1],
+        [TYPES[8], 1], [TYPES[9], floor === 1 ? 1 : 0], [TYPES[10], floor === 1 ? 0.5 : 0]] as any) as (typeof TYPES)[number];
+      const shape = readUnitType({ name: ty.t, comment: ty.c, beds: ty.beds, baths: ty.baths }, { name, beds: ty.beds, baths: ty.baths });
+      const status = r.weighted([['occupied', 180], ['vacant', 10], ['notice', 5], ['reserved', 2], ['off', 1.5]] as const);
+      // One vacant unit in five is in Make Ready; every off-market one has its Rent Manager reason.
+      const rmStatus = status === 'off' ? r.pick(OFF) : status === 'vacant' && r.chance(0.2) ? 'Make Ready' : null;
       const id = sid(T.unit, ++n);
       units.push({
         id, rm_location_id: top.rm_location_id, rm_unit_id: 50000 + n, rm_property_id: top.rm_property_id, property_id: place.property_id,
-        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t,
-        unit_type_note: r.chance(0.4) ? r.pick(['Heat and hot water included', 'Tenant pays electric and gas', 'Renovated kitchen']) : null,
-        bedrooms: ty.beds, bathrooms: ty.baths, sqft: r.chance(0.85) ? Math.round(r.int(ty.sqft[0], ty.sqft[1]) / 5) * 5 : null,
+        building_id: place.building_id, placed_by: place.how, name, street, unit_type: ty.t, unit_type_note: ty.c,
+        kind: shape.kind, bedrooms: shape.bedrooms, bathrooms: shape.bathrooms, den: shape.den, heat_included: shape.heat,
+        sqft: ty.sqft[1] && r.chance(0.85) ? Math.round(r.int(ty.sqft[0], ty.sqft[1]) / 5) * 5 : null,
+        rm_status: rmStatus, rm_status_note: rmStatus && r.chance(0.4) ? r.pick(['Water damage from the unit above', 'Kitchen being redone', 'Used as the site office']) : null,
+        rm_status_until: rmStatus === 'Make Ready' ? dayOff(r.int(2, 14)) : null,
         // One in forty has no asking rent set in Rent Manager.
         rent_cents: r.chance(0.025) ? null : Math.round(r.int(ty.rent[0], ty.rent[1]) / 5) * 500,
         status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900)) : status === 'notice' ? dayOff(-r.int(5, 40))
@@ -259,9 +278,11 @@ async function seedUnits() {
         seen_at: new Date().toISOString(), gone_at: null,
       });
       if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
+        const parking = r.chance(0.7) ? r.chance(0.6) : null;
         facts.push({ id, floor, elevator: total > 30 ? r.chance(0.6) : false, step_free: floor === 1 && r.chance(0.5),
-          offer: !r.chance(0.08), note: r.chance(0.5) ? r.pick(['Off-street parking for one car.', 'Laundry in the basement.', 'New floors and paint this fall.',
-            'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null });
+          offer: !r.chance(0.08), note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
+            'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null,
+          parking_included: parking, parking_type: parking ? r.pick(['Off-street lot', 'Driveway', 'Garage', 'Carport', null]) : null });
       }
     }
   }

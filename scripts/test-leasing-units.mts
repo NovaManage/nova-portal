@@ -3,7 +3,7 @@
  * rent, and which part and building it belongs to. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable } from '../lib/leasing-units-core.ts';
+import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, type StatusType } from '../lib/leasing-units-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -114,6 +114,94 @@ check('a Rent Manager unit becomes a row: dollars to cents, an empty status is v
 check('the unit’s shape reads plainly; a studio says so', () => {
   assert.equal(unitShape({ bedrooms: 2, bathrooms: 1.5, sqft: 1050 }), '2 bd\u00a0· 1.5 ba\u00a0· 1,050 sq ft');
   assert.equal(unitShape({ bedrooms: 0, bathrooms: 1, sqft: null }), 'Studio\u00a0· 1 ba');
+});
+
+/* ---- unit types: each location names them its own way (owner, Dec 7 2026) */
+const T = (name: string | null, comment: string | null = null, beds: any = 0, baths: any = 0) => ({ name, comment, beds, baths });
+const U = (beds: any = null, baths: any = null, name = '1') => ({ name, beds, baths });
+const shape = (t: ReturnType<typeof readUnitType>) => [t.kind, t.bedrooms, t.bathrooms, t.den];
+
+check('beds/baths written with a slash: "2/1", "3/1.5", "1/1 CF"', () => {
+  assert.deepEqual(shape(readUnitType(T('2/1'), U())), ['residential', 2, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('3/1.5'), U())), ['residential', 3, 1.5, false]);
+  assert.deepEqual(shape(readUnitType(T('1/1 CF', 'Cold Flat'), U())), ['residential', 1, 1, false]);
+});
+check('"Bd" with "BR" means bedroom and bathroom; "BR" alone is the bedroom', () => {
+  assert.deepEqual(parseTypeText('2Bd/1BR'), { beds: 2, baths: 1, studio: false, den: false });
+  assert.deepEqual(parseTypeText('3bd/2br'), { beds: 3, baths: 2, studio: false, den: false });
+  assert.deepEqual(parseTypeText('1br w den'), { beds: 1, baths: null, studio: false, den: true });
+  assert.deepEqual(shape(readUnitType(T('2br w den', '2 bedroom 1 bathroom with den'), U())), ['residential', 2, 1, true]);
+});
+check('spelled out, with a half bath in words', () => {
+  assert.deepEqual(parseTypeText('1Bed/ 1 bath'), { beds: 1, baths: 1, studio: false, den: false });
+  assert.deepEqual(parseTypeText('3 Bedroom 1 and a half Bath'), { beds: 3, baths: 1.5, studio: false, den: false });
+});
+check('a type named only by a code keeps its size in the comment', () => {
+  assert.deepEqual(shape(readUnitType(T('XQ07', '2Bd 1Br'), U())), ['residential', 2, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('XQ09', 'Studio'), U())), ['residential', 0, 1, false]);
+});
+check('the type name’s numbers beat a wrong field: a "1/1" type set to 2 beds is a 1 bedroom', () => {
+  assert.deepEqual(shape(readUnitType(T('1/1', '1 Bedroom 1 Bath', 2, 1), U(2, 1))), ['residential', 1, 1, false]);
+});
+check('"Studio" next to "1Bed/1bath" is a 1 bedroom, not a studio with no bath', () => {
+  assert.deepEqual(shape(readUnitType(T('1Bed/ 1 bath', 'Studio', 0, 0), U(0, 0))), ['residential', 1, 1, false]);
+});
+check('a type that says nothing ("Apartment", "TBD", a street) takes the unit’s own fields', () => {
+  assert.deepEqual(shape(readUnitType(T('Apartment'), U(3, 1))), ['residential', 3, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('TBD'), U(2, 1))), ['residential', 2, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('12 Orchard'), U(1, 1))), ['residential', 1, 1, false]);
+});
+check('every apartment has a bathroom, a studio too', () => {
+  assert.deepEqual(shape(readUnitType(T('Studio'), U(0, 0))), ['residential', 0, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('2Bd/BR'), U())), ['residential', 2, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('Apartment'), U(2, 0))), ['residential', 2, 1, false]);
+});
+check('0 beds and 0 baths with no word for it is a blank field, not a studio', () => {
+  assert.deepEqual(shape(readUnitType(T('Apartment'), U(0, 0))), ['residential', null, 1, false]);
+});
+check('half a bedroom is a bedroom and a den', () => {
+  assert.deepEqual(shape(readUnitType(T('1.5Bd/1BR'), U())), ['residential', 1, 1, true]);
+});
+check('stores, offices, garages and storage are not apartments: no bedrooms', () => {
+  assert.equal(readUnitType(T('Store'), U()).kind, 'commercial');
+  assert.equal(readUnitType(T('Commercial'), U()).kind, 'commercial');
+  assert.equal(readUnitType(T('Office'), U()).kind, 'commercial');
+  assert.equal(readUnitType(T('Garage'), U()).kind, 'parking');
+  assert.equal(readUnitType(T('Apartment'), U(1, 1, 'OFCE')).kind, 'commercial');
+  assert.deepEqual(shape(readUnitType(T('Store'), U(0, 1))), ['commercial', null, 1, false]);
+  assert.deepEqual(shape(readUnitType(T('Store'), U(0, 0))), ['commercial', null, null, false]);
+});
+check('a comment that mentions a garage on a sized apartment is still an apartment', () => {
+  assert.equal(readUnitType(T('2/1', '2 bed with a garage'), U()).kind, 'residential');
+});
+check('heat: included when the type says so, not in a cold flat, else unknown', () => {
+  assert.equal(readUnitType(T('1/1', 'Heat and hot water included'), U()).heat, true);
+  assert.equal(readUnitType(T('2/1 CF', 'Cold Flat'), U()).heat, false);
+  assert.equal(readUnitType(T('2/1'), U()).heat, null);
+});
+check('the shape of a store says so, with no bedrooms', () => {
+  assert.equal(unitShape({ kind: 'commercial', bedrooms: null, bathrooms: 1, sqft: 900 }), 'Store or office · 1 ba · 900 sq ft');
+  assert.equal(unitShape({ bedrooms: 2, bathrooms: 1, sqft: null, den: true }), '2 bd + den · 1 ba');
+});
+
+/* ---- unit statuses: being made ready is vacant; the rest are off the market, with the reason */
+const TYPES = new Map<number, StatusType>([
+  [2, { id: 2, name: 'Make Ready', description: 'Make Ready', isVacant: true }],
+  [3, { id: 3, name: 'Down', description: 'Down', isVacant: false }],
+  [7, { id: 7, name: 'Unrentable', description: 'Unrentable/Undeveloped', isVacant: false }],
+]);
+const OCC = (id: number) => ({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: id, StartDate: '2026-11-01T00:00:00' });
+check('a unit status Rent Manager marks vacant (Make Ready) is a vacant unit being made ready', () => {
+  const r = unitRow({ UnitID: 1, PropertyID: 18, Name: '1', CurrentOccupancyStatus: OCC(40), UnitStatuses: [{ UnitStatusID: 40, UnitStatusTypeID: 2, ToDate: '2026-12-15T00:00:00' }] }, 12, TODAY, TYPES);
+  assert.deepEqual([r.status, r.rm_status, r.rm_status_until], ['vacant', 'Make Ready', '2026-12-15']);
+});
+check('any other unit status is off the market, with its reason and the office’s comment', () => {
+  const r = unitRow({ UnitID: 1, PropertyID: 18, Name: '1', CurrentOccupancyStatus: OCC(41), UnitStatuses: [{ UnitStatusID: 41, UnitStatusTypeID: 7, Comment: 'Building sold' }] }, 12, TODAY, TYPES);
+  assert.deepEqual([r.status, r.rm_status, r.rm_status_note], ['off', 'Unrentable/Undeveloped', 'Building sold']);
+});
+check('a status type the location doesn’t list leaves it off the market with no reason', () => {
+  assert.deepEqual(readUnitStatus(OCC(9), [{ UnitStatusID: 9, UnitStatusTypeID: 99 }], TYPES), { ready: false, reason: null, note: null, until: null });
+  assert.equal(readUnitStatus({ OccupancyType: 'CurrentOccupant' }, [], TYPES), null);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

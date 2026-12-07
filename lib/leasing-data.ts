@@ -4,22 +4,26 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_LOST_REASONS, type Stage, type Source } from '@/lib/leasing-core';
-import type { UnitStatus } from '@/lib/leasing-units-core';
+import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
 export type LeasingSettings = {
   mailbox: string | null; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[];
+  parking_types: string[];
 };
+export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
+  parking_types: DEFAULT_PARKING_TYPES,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
+    parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
   };
 }
 
@@ -127,31 +131,55 @@ export async function loadUnreadable(sb: SupabaseClient): Promise<Skipped[]> {
 export type UnitView = {
   id: string; name: string; street: string | null; property_id: string; property_name: string; building_name: string | null;
   unit_type: string | null; unit_type_note: string | null; bedrooms: number | null; bathrooms: number | null; sqft: number | null;
+  kind: UnitKind; den: boolean; heat_included: boolean | null;
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
-  last_move_out: string | null; placed_by: string;
+  last_move_out: string | null; placed_by: string; rm_status: string | null; rm_status_note: string | null; rm_status_until: string | null;
   floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
+  parking_included: boolean | null; parking_type: string | null;
+  /** The property groups (portfolios and others) its property, or the property it is part of, belongs to. */
+  group_ids: string[];
 };
 
-/** Every unit Rent Manager still lists, at the properties the person can see, with the team's facts. */
-export async function loadUnits(sb: SupabaseClient): Promise<UnitView[]> {
+export type PropertyGroup = { id: string; name: string; kind: string };
+
+/** Every unit Rent Manager still lists, at the properties the person can see, with the team's facts and its groups. */
+export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[] }> {
   const out: UnitView[] = [];
   const num = (v: any) => (v === null || v === undefined ? null : Number(v));
+  const [{ data: groups }, { data: members }, { data: props }] = await Promise.all([
+    sb.from('property_groups').select('id, name, kind').order('name'),
+    sb.from('property_group_members').select('group_id, property_id'),
+    sb.from('properties').select('id, parent_property_id'),
+  ]);
+  // A part is in its parent's groups: a portfolio lists the Rent Manager property, the units sit in its parts.
+  const parent = new Map((props ?? []).map((p: any) => [p.id, p.parent_property_id as string | null]));
+  const direct = new Map<string, string[]>();
+  for (const m of members ?? []) direct.set(m.property_id, [...(direct.get(m.property_id) ?? []), m.group_id]);
+  const groupsOf = (id: string) => {
+    const ids = new Set<string>();
+    for (let p: string | null | undefined = id, i = 0; p && i < 10; p = parent.get(p), i++) for (const g of direct.get(p) ?? []) ids.add(g);
+    return [...ids];
+  };
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
       const f = Array.isArray(r.facts) ? r.facts[0] : r.facts;
       out.push({ id: r.id, name: r.name, street: r.street, property_id: r.property_id, property_name: r.property?.name ?? 'A property',
         building_name: r.building?.name ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
-        bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), rent_cents: num(r.rent_cents), status: r.status,
+        bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), kind: r.kind ?? 'residential', den: !!r.den, heat_included: r.heat_included,
+        rent_cents: num(r.rent_cents), status: r.status,
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
-        floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null });
+        rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
+        floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,
+        parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, group_ids: groupsOf(r.property_id) });
     }
     if (!data || data.length < 1000) break;
   }
-  return out;
+  const used = new Set(out.flatMap((u) => u.group_ids));
+  return { units: out, groups: ((groups ?? []) as PropertyGroup[]).filter((g) => used.has(g.id)) };
 }
 
 export type UnitRead = { id: string; trigger: 'schedule' | 'person'; status: 'running' | 'done' | 'failed'; started_at: string;
