@@ -14,6 +14,7 @@ import { fingercheckGet } from '@/lib/fingercheck';
 import { classifyChecks, pullSummary } from '@/lib/fingercheck-classify';
 import { logEvent } from '@/lib/payroll-notify';
 import { carriedHours, carriedWindow, payWithField, payWithSays, type CarriedMeta } from '@/lib/fingercheck-carried';
+import { withPaidEmployees } from '@/lib/fingercheck-inputs';
 
 export type SnapshotData = Record<string, any[]>;
 
@@ -199,6 +200,13 @@ export async function pullFingercheckForRun(sb: any, runId: string, opts: {
      run's latest truth: the figures fell to nothing, an empty time-card list read as
      every fix having taken, and processed checks that failed to load turned an ACTUAL
      run back into an estimate. So it is logged and refused, and the last good pull stands. */
+  /* Someone inactive in Fingercheck but paid this period is still one of the run's people. */
+  {
+    const before = (data.employees ?? []).length;
+    data.employees = withPaidEmployees(data).employees ?? [];
+    counts.employees_from_hours = data.employees.length - before;
+  }
+
   const REQUIRED = ['paid_hours', 'raw_punches', 'employees', 'rates', 'checks', 'check_details'];
   const missing = errors.filter((e) => REQUIRED.includes(e.split(':')[0]));
   if (missing.length) {

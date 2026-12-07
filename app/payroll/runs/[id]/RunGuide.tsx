@@ -896,7 +896,14 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
 
     case 'figures':
       body = <>
-        {T({ title: step.todo.some((t: any) => !t.tie) ? 'Worth a look' : false, max: 4 })}
+        {/* What holds the figures (red) apart from what is only worth knowing (owner, Dec 7 2026: "It is
+            showing me others that does not require me to do anything"): the second list is folded and never red. */}
+        {T({ items: step.todo.filter((t: any) => t.tie), title: 'Needs you', max: 6 })}
+        {step.todo.some((t: any) => !t.tie) && (
+          <Disclosure summary={`For your information (${step.todo.filter((t: any) => !t.tie).length}): nothing to do`}>
+            {T({ items: step.todo.filter((t: any) => !t.tie), title: false })}
+          </Disclosure>
+        )}
         {/* Each contractor the register does not match, with the guided audit right here: no trip to
             Step 5's working to know where to start (owner, Dec 7 2026). */}
         <WhoToCheck guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} />

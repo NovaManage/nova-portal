@@ -98,10 +98,15 @@ export function gapAudit(w: AuditInput, period: { start: string; end: string }):
   const expected = (types ?? []).filter((t) => EXPECTED.has(t.name) && t.register > t.punches);
   const expectedPay = r2(expected.reduce((t, x) => t + (x.register - x.punches), 0) / 100);
   const typedIn = (types ?? []).filter((t) => !EXPECTED.has(t.name) && t.register > 0 && t.punches === 0);
-  const typedPay = r2(typedIn.reduce((t, x) => t + x.register, 0) / 100);
+  /* Money on a pay type the punches have, with no hours behind it: an amount typed in at Payroll Entry as, say,
+     Regular 1 with no hours (Dec 7 2026: four $700.00 Regular 1 lines at 0 hours on one contractor's register). */
+  const flat = (types ?? []).filter((t) => !EXPECTED.has(t.name) && t.punches > 0 && t.register - t.punches > 100
+    && Math.abs(t.registerHours - t.punchHours) < 0.02);
+  const flatPay = r2(flat.reduce((t, x) => t + x.register - x.punches, 0) / 100);
+  const typedPay = r2(typedIn.reduce((t, x) => t + x.register, 0) / 100) + flatPay;
   steps.push({
     key: 'register_only', title: 'Pay on the register that is not on any punch',
-    tone: !types ? 'info' : typedIn.length ? 'look' : expected.length ? 'ok' : 'ok',
+    tone: !types ? 'info' : typedIn.length || flat.length ? 'look' : 'ok',
     says: !types
       ? ['This register file has no pay types (the .xls Check Register), so the portal cannot split the register’s pay by type. Load the Payroll Preview Register (PDF) to see it.']
       : [
@@ -112,8 +117,13 @@ export function gapAudit(w: AuditInput, period: { start: string; end: string }):
           typedIn.length
             ? `Also on the register and on no punch: ${typedIn.map((t) => `${t.name} ${usd(t.register / 100)}`).join(', ')}. That was typed in at Payroll Entry.`
             : '',
+          flat.length
+            ? `${flat.map((t) => `${t.name}: ${usd((t.register - t.punches) / 100)} more on the register with no more hours`).join('; ')}. `
+              + 'That is an amount typed in at Payroll Entry with no hours, not a punch.'
+            : '',
         ].filter(Boolean),
-    check: typedIn.length ? `In Fingercheck › Payroll Entry, find ${typedIn.map((t) => t.name).join(', ')} on ${first}’s check and confirm Nova means to pay it.` : null,
+    check: typedIn.length || flat.length ? `In Fingercheck › Payroll Entry, find ${[...typedIn, ...flat].map((t) => t.name).join(', ')} `
+      + `amounts with no hours on ${first}’s check and confirm Nova means to pay them.` : null,
     rows: (types ?? []).filter((t) => Math.abs(t.register - t.punches) > 1).map((t) => ({
       label: t.name, hours: r2(t.registerHours - t.punchHours) || null, amount: r2((t.register - t.punches) / 100),
       note: EXPECTED.has(t.name) ? 'Expected' : t.punches === 0 ? 'Register only' : t.register === 0 ? 'Punches only' : 'Differs' })),
@@ -163,10 +173,10 @@ export function gapAudit(w: AuditInput, period: { start: string; end: string }):
   } else if (!less && Math.abs(r2(expectedPay - gap)) <= NEAR) {
     cause = 'register_only';
     fix = 'Holiday pay and on-call explain the whole gap: nothing to fix.';
-  } else if (!less && typedIn.length) {
+  } else if (!less && (typedIn.length || flat.length)) {
     cause = 'typed_in';
-    fix = `Confirm the ${usd(typedPay)} typed in at Payroll Entry is right. If it is pay Nova gives and does not bill (a bonus, a reimbursement), accept it with that reason. `
-      + 'If an owner should pay it, it needs a punch with a job code instead.';
+    fix = `Confirm the ${usd(typedPay)} typed in at Payroll Entry is right. If it is a mistake, take it off at Payroll Entry and load the register again. `
+      + 'If it is pay Nova gives and does not bill (a bonus, a reimbursement), accept it with that reason. If an owner should pay it, it needs a punch with a job code instead.';
   } else if (less && short > 0) {
     cause = 'held';
     fix = `Find the ${hrs(short)} in Fingercheck › Payroll Entry. If it was taken off or held for a later payroll on purpose, accept the gap with that reason; `
