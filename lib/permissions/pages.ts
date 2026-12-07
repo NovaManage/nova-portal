@@ -284,7 +284,7 @@ export const PAGES: Page[] = [
         { columns: ['collections_cases.balance_at_ntq', 'collections_cases.owed_now', 'collections_cases.rent'] }),
       part('collections.cases.filings', 'Letters and filings', 'NTQ and reinstatement letters, court documents, stipulations, the attorney file.',
         { tables: ['collections_court_docs'] }),
-      part('collections.cases.identity', 'Tenant identity (SSN, date of birth)', 'Whether Rent Manager has the tenant’s SSN and date of birth, and the numbers themselves on a legal case, read fresh to copy to the attorney.',
+      part('collections.cases.identity', 'Tenant identity (SSN, date of birth)', 'Whether Rent Manager has the tenant’s SSN and date of birth, which the attorney needs to file.',
         { defaultOff: true }),
       part('collections.cases.calls', 'Notes and calls', 'Typed notes and phone calls with the tenant.', { tables: ['collections_calls'] }),
       act('collections.write_rm', 'Write to Rent Manager', 'Issues NTQs, starts evictions, posts letters and charges, closes cases.', 'edit', { group: 'rm' }),
