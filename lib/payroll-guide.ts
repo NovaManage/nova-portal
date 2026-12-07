@@ -647,8 +647,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       { pay: ['contractor'], text: !r?.used ? 'Kept for comparison: the checks are in'
           : contractorOff.length ? `Contractors not matching their punches (each one’s working is below): ${contractorOff.map((d: any) => `${d.name} (register ${money(d.register)}, punches ${money(d.punches)})`).join('; ')}`
           : `Contractors match their punch pay (${(r?.contractorDiffs ?? []).length} checked, within $0.05)` },
-      ...(r?.used && contractorRegOnCall.length ? [{ pay: ['contractor'], text: `On-call on the register’s own lines, not on any punch: ${contractorRegOnCall.map((d: any) =>
-          `${d.name} ${money((d.onCallOnRegister ?? 0) / 100)}`).join('; ')}. On-call is never on the contractor back bill.` }] : []),
+      ...(r?.used && contractorRegOnCall.length ? [{ pay: ['contractor'], text: `On-call or holiday pay on the register’s own lines, not on any punch: ${contractorRegOnCall.map((d: any) =>
+          `${d.name} ${money(((d.onCallOnRegister ?? 0) + (d.holidayOnRegister ?? 0)) / 100)}`).join('; ')}. Neither is ever on the contractor back bill.` }] : []),
       ...(r?.used && contractorAccepted.length ? [{ pay: ['contractor'], text: `Accepted as it is, not billed: ${contractorAccepted.map((d: any) =>
           `${d.name} ${money(d.difference)} (“${d.accept?.reason ?? ''}”)`).join('; ')}`,
           typed: contractorAccepted.map((d: any) => d.accept?.reason ?? null) }] : []),
@@ -679,12 +679,16 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         difference: d.difference, registerHours: d.registerHours, punchHours: d.punchHours, lines: d.lines ?? [], explain: d.explain ?? [],
         onCall: d.onCall ? { cents: d.onCall.cents, at: d.onCall.at, by: d.onCall.by ? (nameOf(d.onCall.by) ?? 'someone') : null } : null,
         explained: Boolean(d.explained), fromRegister: Boolean(d.onCallExplains),
+        /* What the register's own lines pay that no punch has: for the badge and the guided audit (lib/payroll-gap-audit). */
+        holiday: d.holidayOnRegister ?? 0, onCallReg: d.onCallOnRegister ?? 0, byType: d.byType ?? null,
         /* With the register PDF's lines the gap is named by pay type: nothing for the office to mark. */
         hasLines: Array.isArray(d.byType),
         accept: d.accept ? { cents: d.accept.cents, at: d.accept.at, reason: d.accept.reason,
           by: d.accept.by ? (nameOf(d.accept.by) ?? 'someone') : null } : null,
         accepted: Boolean(d.accepted) })),
       canMark: !processedAlready && !closed,
+      /* The pay period, so the guided audit can tell this period's punches from earlier ones. */
+      period: { start: per.starts_on, end: per.ends_on },
       /* A fix made in the sign-off after this register was loaded: the register is from before it. */
       fixedSince },
   });
@@ -1085,12 +1089,17 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         text: /register gross against punch pay|^On-call marked at the register/.test(c.label)
           /* The working for each person is on the register step: the link goes there, not to the
              Bills tab, which lists the check but cannot say what the gap is (owner, Nov 23 2026). */
-          ? `${c.label}: out by ${gap(c)}${c.note ? ` (${c.note})` : ''}. Open each person’s working on Step ${stepN('register')} to see what the gap is.`
+          ? `${c.label}: out by ${gap(c)}${c.note ? ` (${c.note})` : ''}. ${!/register gross against punch pay/.test(c.label)
+            ? `Open each person’s working on Step ${stepN('register')} to see what the gap is.`
+            : s.key === 'figures' ? 'Walk through each person under “Who to check” below.'
+            : `Walk through each person under “Who to check” on Step ${stepN('figures')}.`}`
           : `${c.label}: out by ${gap(c)}${c.note ? ` (${c.note})` : ''}. Find the gap before the figures go further.`,
         // The note's parts that say a field go with it (redactGuide says them without it).
         ...(Array.isArray(c.swap) ? { swap: c.swap } : {}),
         /* A contractor's gap, or their on-call against the checks, is followed on the register step, not the Bills tab. */
-        href: /register gross against punch pay|^On-call marked at the register/.test(c.label) ? `${base}?step=register#working` : `${base}?details=bills&step=${s.key}#checks` })), ...s.todo];
+        href: /register gross against punch pay|^On-call marked at the register/.test(c.label)
+          ? (!/register gross against punch pay/.test(c.label) ? `${base}?step=register#working`
+            : s.key === 'figures' ? undefined : `${base}?step=figures`) : `${base}?details=bills&step=${s.key}#checks` })), ...s.todo];
     }
   }
 

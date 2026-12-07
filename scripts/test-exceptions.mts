@@ -475,6 +475,14 @@ check('always bill as PM: CT Office hours and pay count as PM in the PM total; c
   assert.equal(after.controls.department!.gross, before.controls.department!.gross);
 });
 
+check('holiday hours need no request and are not flagged; PTO without one still is (Dec 7 2026)', () => {
+  const ph = (code: string) => ({ TimeClockPaidHourID: Math.random(), EmployeeID: GUARD.EmployeeID, LastFirst: GUARD.LastFirst,
+    EarningCode: code, Hours: 8, DateWorked: '2026-11-26T00:00:00', cc1Code: 'SP', cc2Code: 'Sec' });
+  const flags = rule('time_off_request').run({ data: { paid_hours: [ph('HO'), ph('PTO')], absences: [], employees: [GUARD] }, period_end: '2026-12-05' });
+  assert.equal(flags.length, 1);
+  assert.match(flags[0].detail, /Paid time off/);
+});
+
 check('the rule set: schedule rule gone, fixed-hours rule in; every rule says what to fix', () => {
   const keys = RULES.map((r) => r.key);
   assert.ok(!keys.includes('off_schedule'));

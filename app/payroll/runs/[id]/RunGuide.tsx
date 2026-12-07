@@ -17,6 +17,7 @@
  */
 
 import PanelLoading from './PanelLoading';
+import GapAudit from './GapAudit';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -876,6 +877,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
           <div id="working" className="n-stack tight">
             {/* One person opens by itself; several stay folded under their one-line totals. */}
             {(d.working ?? []).map((w: any) => <ContractorWorking key={w.number} w={w} open={(d.working ?? []).length === 1}
+              period={d.period} onPull={canEdit && can.pull && !demo ? () => act(() => A(demo).pullFromFingercheck(guide.runId)) : undefined}
               /* Marking is the real run's: a test run has no register of its own to mark. */
               canMark={canEdit && !demo && Boolean(d.canMark)} busy={busy}
               onMark={(mark) => act(() => markRegisterOnCall(guide.runId, w.number, mark))}
@@ -893,7 +895,12 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       break;
 
     case 'figures':
-      body = T({ title: step.todo.some((t: any) => !t.tie) ? 'Worth a look' : false, max: 4 });
+      body = <>
+        {T({ title: step.todo.some((t: any) => !t.tie) ? 'Worth a look' : false, max: 4 })}
+        {/* Each contractor the register does not match, with the guided audit right here: no trip to
+            Step 5's working to know where to start (owner, Dec 7 2026). */}
+        <WhoToCheck guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} />
+      </>;
       if (canEdit && step.status !== 'done' && step.gate.ok) {
         action = <Button variant="primary" busy={busy} onClick={() => act(() => A(demo).confirmFigures(guide.runId))}>These figures are right</Button>;
       } else {
@@ -1498,15 +1505,56 @@ function PaidDialog({ bill, busy, onClose, onSave }: { bill: any; busy: boolean;
 }
 
 /**
+ * On Review the back-charges: the contractors whose register pay does not match their punches, one
+ * line each, and a guided audit for each (GapAudit). Read from the register step's own working, which
+ * is cleared for anyone without contractor pay, so nothing shows here that the register step hides.
+ */
+function WhoToCheck({ guide, act, busy, canEdit, can, demo }: any) {
+  const reg = (guide.steps as any[]).find((x) => x.key === 'register');
+  const rd = reg?.data ?? {};
+  const open = ((rd.working ?? []) as any[]).filter((w) => !w.explained && Math.abs(Number(w.difference ?? 0)) > 0.05);
+  const [who, setWho] = useState<string | null>(null);
+  if (!open.length || !rd.period) return null;
+  const w = open.find((x) => x.number === who) ?? null;
+  const canMark = canEdit && !demo && Boolean(rd.canMark);
+  return (
+    <div className="n-stack tight">
+      <h3 className="n-h3">Who to check</h3>
+      <p className="n-sub n-m0">The register pays {open.length === 1 ? 'this contractor' : `these ${open.length} contractors`} differently from their punches. Start with the first; each audit takes you through it a step at a time.</p>
+      <ul className="n-marks">
+        {open.map((x) => {
+          const diff = Number(x.difference ?? 0);
+          return (
+            <li key={x.number}>
+              <Mark state="attention" />
+              <span>{x.name}: the register pays {fmtMoney(Math.abs(diff))} {diff < 0 ? 'less' : 'more'} than the punches</span>
+              <span><Button size="sm" onClick={() => setWho(x.number)}>Walk me through it</Button></span>
+            </li>
+          );
+        })}
+      </ul>
+      {w && (
+        <GapAudit w={w} period={rd.period} canAct={canMark} busy={busy}
+          onPull={canEdit && can.pull && !demo ? () => act(() => A(demo).pullFromFingercheck(guide.runId)) : undefined}
+          onAccept={(reason) => act(() => acceptRegisterGap(guide.runId, w.number, true, reason))}
+          onClose={() => setWho(null)} />
+      )}
+    </div>
+  );
+}
+
+/**
  * One contractor the Preview register does not match, worked out like a spreadsheet: every punch
  * as hours × rate = pay, the total, the register's figure, the gap, and what the gap looks like and
  * where to look (lib/preview-register explainGap). Before this the step only said the two totals.
  */
-function ContractorWorking({ w, open = false, canMark = false, busy = false, onMark, onAccept }: {
+function ContractorWorking({ w, open = false, canMark = false, busy = false, onMark, onAccept, period, onPull }: {
   w: any; open?: boolean; canMark?: boolean; busy?: boolean; onMark?: (mark: boolean) => Promise<any>;
   onAccept?: (accept: boolean, reason?: string) => Promise<any>;
+  period?: { start: string; end: string } | null; onPull?: () => Promise<any>;
 }) {
   const diff = Number(w.difference ?? 0);
+  const [auditing, setAuditing] = useState(false);
   const [asking, setAsking] = useState<null | 'mark' | 'unmark' | 'accept' | 'unaccept'>(null);
   const [reason, setReason] = useState('');
   /* Pay Nova gives and does not bill, or pay held back: accepted as it is, with a reason (owner, Nov 24 2026). */
@@ -1514,11 +1562,18 @@ function ContractorWorking({ w, open = false, canMark = false, busy = false, onM
   const marked = w.onCall ? fmtMoney(w.onCall.cents / 100) : null;
   return (
     <Disclosure open={open} summary={<>{`${w.name}: the register pays ${fmtMoney(w.register)}, the punches come to ${fmtMoney(w.punches)} (${diff > 0 ? '' : '−'}${fmtMoney(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'})`}
-      {w.fromRegister ? <> <Badge tone="ok">On-call on the register</Badge></>
+      {w.fromRegister ? <> <Badge tone="ok">{w.holiday && !w.onCallReg ? 'Holiday pay' : w.holiday ? 'On-call and holiday' : 'On-call'} on the register</Badge></>
         : w.accepted ? <> <Badge tone="ok">Accepted</Badge></>
         : w.explained ? <> <Badge tone="ok">Marked on-call</Badge></> : w.onCall ? <> <Badge tone="warn">Marked {marked}, gap changed</Badge></>
         : w.accept ? <> <Badge tone="warn">Accepted, gap changed</Badge></> : null}</>}>
       <div className="n-stack tight">
+        {period && Math.abs(diff) > 0.05 && (
+          <div><Button size="sm" variant={w.explained ? undefined : 'primary'} onClick={() => setAuditing(true)}>Walk me through it</Button></div>
+        )}
+        {auditing && period && (
+          <GapAudit w={w} period={period} canAct={canMark} busy={busy} onPull={onPull}
+            onAccept={onAccept ? (reason) => onAccept(true, reason) : undefined} onClose={() => setAuditing(false)} />
+        )}
         {(w.explain ?? []).map((t: string, i: number) => <p key={i} className="n-m0">{t}</p>)}
         {/* What the office said the gap is, until Fingercheck's expense requests can be read (owner, Nov 23 2026).
             With the register PDF's own lines there is nothing to say: they show the on-call (owner, Nov 24 2026). */}

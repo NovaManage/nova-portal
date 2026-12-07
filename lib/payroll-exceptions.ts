@@ -672,8 +672,10 @@ export const RULES: Rule[] = [
   {
     key: 'time_off_request',
     title: 'Time off without an approved request',
-    why: 'PTO, sick or holiday hours with no approved request that day — and approved requests '
-      + 'with no hours behind them.',
+    /* Holiday is not asked for: it is standard pay on the company's holidays, so it has no request to
+       match and is not flagged (owner, Dec 7 2026). */
+    why: 'PTO or sick hours with no approved request that day — and approved requests '
+      + 'with no hours behind them. Holiday pay is standard and needs no request.',
     fix: 'Enter and approve the request, or take the hours off the time card.',
     run: (s) => {
       const { nameOf } = lookups(s);
@@ -685,13 +687,14 @@ export const RULES: Rule[] = [
       const out: Flag[] = [];
       for (const p of paid(s)) {
         const code = clean(p.EarningCode);
-        if (!TIME_OFF.has(code)) continue;
+        if (!TIME_OFF.has(code) || code === 'HO') continue;
         const k = reqKey(p.EmployeeID, day(p.DateWorked), code);
         hoursKeys.add(k);
         if (!requests.has(k)) out.push({ key: `ph:${p.TimeClockPaidHourID}`, who: personName(p.LastFirst), emp: String(p.EmployeeID),
           date: day(p.DateWorked), detail: `${earning(code)} ${hrs(num(p.Hours))} with no approved request` });
       }
       for (const a of approved) {
+        if (clean(a.Code) === 'HO') continue;
         const k = reqKey(a.EmployeeID, day(a.Date), clean(a.Code));
         if (!hoursKeys.has(k)) out.push({ key: `abs:${k}`, who: nameOf(a.EmployeeID, a.LastFirst), emp: String(a.EmployeeID),
           date: day(a.Date), detail: `Approved ${earning(a.Code)} request with no hours paid` });

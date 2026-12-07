@@ -236,7 +236,9 @@ export type ContractorDiff = { name: string; number: string; register: number; p
       and the on-call the register pays them (expense requests, never on a punch). */
   byType?: { name: string; register: number; punches: number; registerHours: number; punchHours: number }[];
   onCallOnRegister?: number;
-  /** True when the register's own lines account for the whole gap as on-call, to five cents. */
+  /** Holiday pay on the register's own lines, in cents: standard pay typed in at Payroll Entry, never on a punch. */
+  holidayOnRegister?: number;
+  /** True when the register's own lines account for the whole gap as on-call and holiday pay, to five cents. */
   onCallExplains?: boolean };
 
 /* Punch earning codes in the register's own words (lib/register-lines lineName). */
@@ -258,20 +260,31 @@ export function compareByType(regLines: { name: string; hours: number; amount: n
   }
   const byType = [...m.values()].map((x) => ({ ...x, registerHours: r2(x.registerHours), punchHours: r2(x.punchHours) }));
   const onCall = byType.filter((x) => x.name === 'On-call').reduce((t, x) => t + x.register, 0);
+  /* Holiday pay is standard pay (owner, Dec 7 2026: "Holiday pay should be standard not back charged and
+     shouldn't be flagged"). It is typed in at Payroll Entry, so it is never on a punch, and it is never on
+     the contractor back bill: like on-call, a gap that is exactly it is accounted for. */
+  const holiday = byType.filter((x) => x.name === 'Holiday').reduce((t, x) => t + x.register - x.punches, 0);
+  const expected = onCall + Math.max(0, holiday);
   const gap = Math.round(difference * 100);
-  return { byType, onCall, explains: onCall > 0 && Math.abs(gap - onCall) <= 5 };
+  return { byType, onCall, holiday: Math.max(0, holiday), explains: expected > 0 && Math.abs(gap - expected) <= 5 };
 }
 
 /** The gap in words from the register's own lines: each pay type that is not the same on both. */
 export function explainByType(name: string, byType: NonNullable<ContractorDiff['byType']>, explains: boolean): string[] {
   const off = byType.filter((x) => Math.abs(x.register - x.punches) > 1);
   const usd = (c: number) => money2(c / 100);
-  const out = off.map((x) => x.name === 'On-call'
+  const out = off.map((x) => x.name === 'Holiday' && !x.punches
+    ? `Holiday: ${usd(x.register)} on the register${x.registerHours ? ` (${hrs(x.registerHours)})` : ''}: standard holiday pay, typed in at Payroll Entry. Expected, and never on the contractor back bill.`
+    : x.name === 'On-call'
     ? `On-call: ${usd(x.register)} on the register${x.registerHours ? ` (${hrs(x.registerHours)})` : ''}, from ${name}’s expense requests — never on a punch.`
     : !x.punches ? `${x.name}: ${usd(x.register)} on the register${x.registerHours ? ` (${hrs(x.registerHours)})` : ''}, not on any punch: typed in at Payroll Entry.`
     : !x.register ? `${x.name}: ${usd(x.punches)} on the punches (${hrs(x.punchHours)}), not on the register: taken off at Payroll Entry, or held for a later payroll.`
     : `${x.name}: ${usd(x.register)} on the register (${hrs(x.registerHours)}), ${usd(x.punches)} on the punches (${hrs(x.punchHours)}).`);
-  if (explains) out.push('The whole gap is the on-call on the register’s own lines, so it does not hold the run. On-call is never on the contractor back bill.');
+  if (explains) {
+    const what = [byType.some((x) => x.name === 'On-call' && x.register) ? 'on-call' : '',
+      byType.some((x) => x.name === 'Holiday' && x.register > x.punches) ? 'holiday pay' : ''].filter(Boolean).join(' and ');
+    out.push(`The whole gap is the ${what} on the register’s own lines, so it does not hold the run. ${what[0].toUpperCase()}${what.slice(1)} is never on the contractor back bill.`);
+  }
   return out;
 }
 
@@ -363,7 +376,7 @@ export function contractorDifferences(register: RegisterRow[], data: Record<stri
       explain: typed && Math.abs(difference) > 0.05 ? explainByType(firstLast(name), typed.byType, typed.explains)
         : explainGap({ name: firstLast(name), difference, registerHours: r.hours, punchHours, rate: lastRate,
           ten99: clean(e.EETaxType).toUpperCase().startsWith('NEC') }),
-      ...(typed ? { byType: typed.byType, onCallOnRegister: typed.onCall, onCallExplains: typed.explains } : {}) });
+      ...(typed ? { byType: typed.byType, onCallOnRegister: typed.onCall, holidayOnRegister: typed.holiday, onCallExplains: typed.explains } : {}) });
   }
   return out;
 }
