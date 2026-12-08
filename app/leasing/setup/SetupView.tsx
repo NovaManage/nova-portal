@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Agent, InboxRun, JobRun, LeasingSettings, Listing } from '@/lib/leasing-data';
 import { fmtPhone } from '@/lib/leasing-core';
-import { WEEKDAYS, hoursSummary, type Hours, type Weekday } from '@/lib/leasing-contacts-core';
+import { WEEKDAYS, hoursSummary, type Hours, type Range, type Weekday } from '@/lib/leasing-contacts-core';
 import { readEverythingNow, removeAgent, saveAgent, saveLeasingSettings, setAgentActive, tieListing } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import SheetImport from '@/components/leasing/SheetImport';
@@ -14,7 +14,7 @@ import {
 
 type Choice = { id: string; name: string };
 
-const JOB_LABEL: Record<JobRun['job'], string> = { phone: 'Calls from Telebroad', email: 'Emails and voicemails', texts: 'Texts from Telebroad', outcomes: 'Outcomes from Rent Manager', calendar: 'Showings on the leasing calendar' };
+const JOB_LABEL: Record<JobRun['job'], string> = { phone: 'Calls from Telebroad', email: 'Emails and voicemails', texts: 'Texts from Telebroad', outcomes: 'Outcomes from Rent Manager', calendar: 'Showings on the leasing and agents’ calendars' };
 /** What a read found, in words. */
 function jobFound(r: JobRun): string {
   const c = r.counts;
@@ -23,11 +23,12 @@ function jobFound(r: JobRun): string {
   if (r.job === 'phone') return `${plural(c.calls ?? 0, 'call')}, ${c.onLeads ?? 0} on leads, ${c.newNumbers ?? 0} from new numbers on the leasing line${h(c.history, 'calls')}`;
   if (r.job === 'email') return `${plural(c.emails ?? 0, 'email')} and ${plural(c.voicemails ?? 0, 'voicemail')} on leads${h(c.history, 'emails')}`;
   if (r.job === 'texts') return `${plural(c.texts ?? 0, 'text')} from ${plural(c.conversations ?? 0, 'conversation')}${c.leads ? `; earlier texts of ${plural(c.leads, 'lead')} looked up` : ''}`;
-  if (r.job === 'calendar') return `${plural(c.events ?? 0, 'event')} read: ${plural(c.showings ?? 0, 'showing')} brought in (${c.units ?? 0} with their unit), ${plural(c.leads ?? 0, 'new lead')}, ${plural(c.agents ?? 0, 'new agent')}${c.moved ? `, ${c.moved} moved` : ''}${c.cancelled ? `, ${c.cancelled} cancelled` : ''}`;
+  if (r.job === 'calendar') return `${plural(c.events ?? 0, 'event')} read${c.agentCalendars ? `, with ${plural(c.agentCalendars, 'agent’s own calendar', 'agents’ own calendars')}` : ''}${c.unreadCalendars ? ` (${c.unreadCalendars} couldn’t be read)` : ''}: ${plural(c.showings ?? 0, 'showing')} brought in (${c.units ?? 0} with their unit), ${plural(c.leads ?? 0, 'new lead')}, ${plural(c.agents ?? 0, 'new agent')}${c.moved ? `, ${c.moved} moved` : ''}${c.cancelled ? `, ${c.cancelled} cancelled` : ''}`;
   return `${plural(c.prospects ?? 0, 'prospect')}, ${c.matched ?? 0} matched to leads, ${(c.applied ?? 0) + (c.approved ?? 0) + (c.moved ?? 0)} moved forward`;
 }
 type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
-  calendar: string; showing_minutes: number; telebroad_link: string; telebroad_text_link: string; voicemail_mailbox: string };
+  calendar: string; showing_minutes: number; telebroad_link: string; telebroad_text_link: string; voicemail_mailbox: string;
+  text_line: string; hidden_property_ids: string[] };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -42,7 +43,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
     calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '', telebroad_text_link: settings.telebroad_text_link ?? '',
-    voicemail_mailbox: settings.voicemail_mailbox ?? '' };
+    voicemail_mailbox: settings.voicemail_mailbox ?? '', text_line: settings.text_line ? fmtPhone(settings.text_line) : '', hidden_property_ids: settings.hidden_property_ids };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
@@ -185,7 +186,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
         <PageSection id="phone" title="Phone, texts and voicemail"
           sub="Calls and texts are read from Telebroad every five minutes, and texts also arrive as they are sent; voicemails come from Telebroad’s emails.">
           <Card>
-            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link || initial.telebroad_text_link ? 'Edit' : 'Add')} />
+            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link || initial.telebroad_text_link || initial.text_line ? 'Edit' : 'Add')} />
             <CardBody>
               <div className="n-stack loose">
                 <DL items={[
@@ -197,7 +198,12 @@ export default function SetupView({ settings, listings, agents, properties, runs
                   { label: 'Voicemail emails arrive at', value: shown(v.voicemail_mailbox, v.mailbox ? `The leasing inbox (${v.mailbox})` : 'The leasing inbox') },
                   { label: 'Open a call in Telebroad', value: v.telebroad_link ? v.telebroad_link : shown('', 'Not set: calls show their Telebroad id') },
                   { label: 'Open a text conversation in Telebroad', value: v.telebroad_text_link ? v.telebroad_text_link : shown('', 'Not set: texts show their Telebroad id') },
+                  { label: 'Texts from the portal go from', value: shown(v.text_line, 'Not set: a lead who never texted can’t be texted from the portal') },
                 ]} /> : <div className="n-form-grid">
+                  <Field label="Texts from the portal go from" htmlFor="s-line" optional
+                    hint="The Telebroad text line a lead is texted from on their page, when they never texted on one. Otherwise their own line.">
+                    <input id="s-line" className="n-input" type="tel" value={v.text_line} onChange={(e) => set('text_line', e.target.value)} />
+                  </Field>
                   <Field label="Voicemail emails arrive at" htmlFor="s-vm" optional
                     hint="Telebroad emails each voicemail, with its transcript, to the mailbox’s owner. Left empty, the leasing inbox.">
                     <input id="s-vm" className="n-input" type="email" value={v.voicemail_mailbox} placeholder={v.mailbox || undefined}
@@ -272,6 +278,24 @@ export default function SetupView({ settings, listings, agents, properties, runs
               </div>}
             </CardBody>
           </Card>
+          <Card>
+            <CardHead title="Properties not shown" level={3} actions={editActions('hidden', v.hidden_property_ids.length ? 'Edit' : 'Add')}
+              sub="Never offered for a showing: the office, or a property not rented through leasing." />
+            <CardBody>
+              {locked('hidden') ? (v.hidden_property_ids.length
+                ? <p>{v.hidden_property_ids.map((id) => propName.get(id) ?? 'A property no longer in the portal').join(', ')}</p>
+                : <p className="n-sub">None: every property can be shown.</p>)
+                : <fieldset className="n-fieldset">
+                  <legend>Leave these out of showings</legend>
+                  <div className="n-checks">
+                    {properties.map((p) => (
+                      <label key={p.id} className="n-check"><input type="checkbox" checked={v.hidden_property_ids.includes(p.id)}
+                        onChange={() => set('hidden_property_ids', v.hidden_property_ids.includes(p.id) ? v.hidden_property_ids.filter((x) => x !== p.id) : [...v.hidden_property_ids, p.id])} /> {p.name}</label>
+                    ))}
+                  </div>
+                </fieldset>}
+            </CardBody>
+          </Card>
         </PageSection>
 
         <PageSection id="lost" title="Why a lead is lost" sub="Chosen from this list when a lead is marked lost, so the reasons can be counted.">
@@ -344,9 +368,10 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
   const { run, busy } = useAct();
   const [a, setA] = useState({ name: agent.name ?? '', email: agent.email ?? '', phone: agent.phone ? fmtPhone(agent.phone) : '', active: agent.active !== false,
     property_ids: agent.property_ids ?? [], hours: (agent.hours ?? {}) as Hours });
-  const setDay = (k: Weekday, v: [string, string] | null) => {
+  // A day holds one or more times (say 10 to 12 and 2 to 5); none is a day off.
+  const setDay = (k: Weekday, v: Range[] | null) => {
     const hours = { ...a.hours };
-    if (v) hours[k] = v; else delete hours[k];
+    if (v && v.length) hours[k] = v; else delete hours[k];
     setA({ ...a, hours });
   };
   const [error, setError] = useState<string | null>(null);
@@ -378,14 +403,20 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
           <div className="n-stack">
             {WEEKDAYS.map((d) => {
               const h = a.hours[d.key];
+              const put = (i: number, r: Range) => setDay(d.key, h!.map((x, j) => (j === i ? r : x)));
               return (
-                <div key={d.key} className="n-inline-form">
+                <div key={d.key} className="n-stack tight">
                   <label className="n-check"><input type="checkbox" checked={!!h}
-                    onChange={(e) => setDay(d.key, e.target.checked ? (a.hours.mon ?? ['10:00', '17:00']) : null)} /> {d.label}</label>
+                    onChange={(e) => setDay(d.key, e.target.checked ? (a.hours.mon ?? [['10:00', '17:00']]) : null)} /> {d.label}</label>
                   {h ? <>
-                    <input className="n-input" type="time" step={900} aria-label={`${d.label} from`} value={h[0]} onChange={(e) => setDay(d.key, [e.target.value, h[1]])} />
-                    <span className="n-sub">to</span>
-                    <input className="n-input" type="time" step={900} aria-label={`${d.label} until`} value={h[1]} onChange={(e) => setDay(d.key, [h[0], e.target.value])} />
+                    {h.map((r, i) => (
+                      <div key={i} className="n-inline-form">
+                        <input className="n-input" type="time" step={900} aria-label={`${d.label} from${h.length > 1 ? `, time ${i + 1}` : ''}`} value={r[0]} onChange={(e) => put(i, [e.target.value, r[1]])} />
+                        <span className="n-sub">to</span>
+                        <input className="n-input" type="time" step={900} aria-label={`${d.label} until${h.length > 1 ? `, time ${i + 1}` : ''}`} value={r[1]} onChange={(e) => put(i, [r[0], e.target.value])} />
+                        {h.length > 1 && <Button size="sm" variant="ghost" onClick={() => setDay(d.key, h.filter((_, j) => j !== i))}>Remove</Button>}
+                      </div>))}
+                    <div><Button size="sm" variant="ghost" onClick={() => setDay(d.key, [...h, [h[h.length - 1][1], h[h.length - 1][1] < '18:00' ? '18:00' : '20:00']])}>Add another time on {d.label}</Button></div>
                   </> : <span className="n-sub">Off</span>}
                 </div>);
             })}

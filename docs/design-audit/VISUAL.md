@@ -649,6 +649,17 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call's key points read across the whole event, not squeezed into the date's width (the timeline's row layout no longer reaches a list inside an event), and sit folded under "The call point by point" beneath Telebroad's summary. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Each call to the leasing line shows Telebroad's summary; its points are folded under "The call point by point". |
 
+## Leasing: contact from the portal, agents' several times a day, properties not shown (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone at 160% text, on the test project.
+
+| Page | Score | Notes |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Call, Text them and Email them sit under the lead's road whatever the step; Text and Email open a dialog that sends through Telebroad or the leasing inbox, saying where the answer comes back. Without a phone or email a quiet line says what to add. The timeline writes only a visit or a note. On a phone the buttons wrap to two lines. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's day holds several times, each with Remove when there is more than one and "Add another time on Monday" under them. Showings has "Properties not shown", a list of checkboxes behind Add/Edit; Telebroad has the line texts go from. |
+| Units `/leasing/units` | good (g g g g g g g g) | Units at properties left out of showings aren't listed; the lede says how many properties are left out. |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Showings booked on the agents' own calendars appear with the others; an agent's hours with a break show the whole span of the day. |
+
 ## Payroll: posting to Rent Manager says what stops it, and greys out while it runs (Dec 8, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9, with a posting job added to it for the look (first running, then stopped) and taken off afterwards.
@@ -656,3 +667,13 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |
+
+## Leasing: from approval to the keys, and first-month offers (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the seed's leads at Lease sent and Lease signed and the seed's two offers.
+
+| Page | Score | Notes |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The road runs Approved, Lease sent, Lease signed, Payments received, Moved in. Each new step has its own button beside Mark lost ("Sent another way", "Signed outside Rent Manager: find it there", "Paid by an agency: read its letter") and a line saying what is still to collect. "In Rent Manager" adds the lease, the deposit and the first month paid against what is due. A first-month offer shows in Details and in the text and email dialogs. On a phone the buttons wrap. |
+| Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |

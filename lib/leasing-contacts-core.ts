@@ -234,7 +234,14 @@ export const WEEKDAYS = [
   { key: 'fri', label: 'Friday' }, { key: 'sat', label: 'Saturday' }, { key: 'sun', label: 'Sunday' },
 ] as const;
 export type Weekday = (typeof WEEKDAYS)[number]['key'];
-export type Hours = Partial<Record<Weekday, [string, string]>>;
+/** A time range on a day, "HH:MM" to "HH:MM", New York time. */
+export type Range = [string, string];
+/**
+ * An agent's working hours: for each day they work, one or more ranges, in order and not overlapping
+ * (owner, Dec 8 2026: "give the option to have a few time slots not only a single from and to time",
+ * e.g. 10 to 12 and 2 to 5). Hours kept before then, one [from, to] a day, read as one range.
+ */
+export type Hours = Partial<Record<Weekday, Range[]>>;
 
 /** The New York day an instant falls on, as YYYY-MM-DD. */
 export const nyDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
@@ -243,13 +250,26 @@ const dayWords = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('e
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
-/** An agent's hours as stored, kept only where each day is a real start before a real end. */
+/**
+ * An agent's hours as stored, kept only where each range is a real start before a real end. A day's
+ * ranges come back in order; one that overlaps or touches the one before is joined to it.
+ */
 export function cleanHours(x: unknown): Hours {
   const out: Hours = {};
   if (!x || typeof x !== 'object') return out;
+  const ok = (v: unknown): v is Range => Array.isArray(v) && v.length === 2 && HHMM.test(String(v[0])) && HHMM.test(String(v[1])) && mins(v[0]) < mins(v[1]);
   for (const { key } of WEEKDAYS) {
     const v = (x as any)[key];
-    if (Array.isArray(v) && v.length === 2 && HHMM.test(v[0]) && HHMM.test(v[1]) && mins(v[0]) < mins(v[1])) out[key] = [v[0], v[1]];
+    // The old shape, one ["10:00", "17:00"] a day, is one range.
+    const list: Range[] = ok(v) ? [[v[0], v[1]]] : Array.isArray(v) ? v.filter(ok).map((r: Range) => [r[0], r[1]] as Range) : [];
+    list.sort((a, b) => mins(a[0]) - mins(b[0]));
+    const merged: Range[] = [];
+    for (const r of list) {
+      const last = merged[merged.length - 1];
+      if (last && mins(r[0]) <= mins(last[1])) { if (mins(r[1]) > mins(last[1])) last[1] = r[1]; }
+      else merged.push([r[0], r[1]]);
+    }
+    if (merged.length) out[key] = merged;
   }
   return out;
 }
@@ -260,11 +280,11 @@ export function weekdayOf(day: string): Weekday {
   return (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const)[i];
 }
 
-/** "10am to 5pm" from ["10:00", "17:00"]. */
-export function hoursLabel(h: [string, string] | undefined): string {
-  if (!h) return 'Off';
+/** "10am to 5pm" from [["10:00", "17:00"]]; "10am to 12pm, 2pm to 5pm" for two ranges; "Off" for none. */
+export function hoursLabel(h: Range[] | undefined): string {
+  if (!h?.length) return 'Off';
   const t = (s: string) => { const H = Number(s.slice(0, 2)), M = s.slice(3); const h12 = H % 12 || 12; return `${h12}${M === '00' ? '' : `:${M}`}${H < 12 ? 'am' : 'pm'}`; };
-  return `${t(h[0])} to ${t(h[1])}`;
+  return h.map((r) => `${t(r[0])} to ${t(r[1])}`).join(', ');
 }
 
 /** "Mon to Fri 10am to 5pm; Sat 10am to 2pm" — days with the same hours together, runs of days as a range. */
@@ -273,10 +293,11 @@ export function hoursSummary(h: Hours): string {
   const keys = WEEKDAYS.map((d) => d.key);
   const short = (k: Weekday) => WEEKDAYS.find((d) => d.key === k)!.label.slice(0, 3);
   const seen = new Set<string>();
+  const sig = (k: Weekday) => JSON.stringify(h[k] ?? null);
   for (const k of keys) {
     const v = h[k];
-    if (!v || seen.has(k)) continue;
-    const same = keys.filter((x) => h[x]?.[0] === v[0] && h[x]?.[1] === v[1]);
+    if (!v?.length || seen.has(k)) continue;
+    const same = keys.filter((x) => sig(x) === sig(k));
     same.forEach((x) => seen.add(x));
     // Consecutive days as a range ("Mon to Fri"), the rest one by one.
     const runs: Weekday[][] = [];
@@ -297,17 +318,21 @@ export type Slot = { start: string; end: string };
  * today, that haven't started yet. None on a day off.
  */
 export function freeSlots(hours: Hours, day: string, taken: Slot[], o: { minutes: number; step?: number; now?: Date }): Slot[] {
-  const h = hours[weekdayOf(day)];
-  if (!h) return [];
+  // Cleaned here too, so hours stored in the old one-range shape still give times.
+  const ranges = cleanHours(hours)[weekdayOf(day)];
+  if (!ranges?.length) return [];
   const step = o.step ?? 30;
   const out: Slot[] = [];
   const busy = taken.map((t) => [Date.parse(t.start), Date.parse(t.end)] as const);
-  for (let m = mins(h[0]); m + o.minutes <= mins(h[1]); m += step) {
-    const start = nyToIso(day, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)!;
-    const s = Date.parse(start), e = s + o.minutes * 60_000;
-    if (o.now && s < +o.now) continue;
-    if (busy.some(([bs, be]) => bs < e && be > s)) continue;
-    out.push({ start, end: new Date(e).toISOString() });
+  // Each of the day's ranges on its own: a showing never runs over the gap between two (a lunch break).
+  for (const h of ranges) {
+    for (let m = mins(h[0]); m + o.minutes <= mins(h[1]); m += step) {
+      const start = nyToIso(day, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)!;
+      const s = Date.parse(start), e = s + o.minutes * 60_000;
+      if (o.now && s < +o.now) continue;
+      if (busy.some(([bs, be]) => bs < e && be > s)) continue;
+      out.push({ start, end: new Date(e).toISOString() });
+    }
   }
   return out;
 }
@@ -325,7 +350,7 @@ export function freeRanges(slots: Slot[]): Slot[] {
 
 /* ------------------------------------------------------------------ what's next on a lead */
 
-export type NextKey = 'answer' | 'reply' | 'call_back' | 'book' | 'result' | 'apply' | 'wait_rm' | 'done' | 'lost';
+export type NextKey = 'answer' | 'reply' | 'call_back' | 'book' | 'result' | 'apply' | 'wait_rm' | 'done' | 'lost' | 'lease' | 'sign' | 'pay';
 export type NextStep = { key: NextKey; title: string; line: string };
 
 /**
@@ -340,19 +365,24 @@ export function nextStep(l: { stage: Stage; waiting_since: string | null; phone:
   showings: { status: string; starts_at: string }[], now: Date): NextStep {
   const booked = showings.filter((s) => s.status === 'booked').sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const past = booked.find((s) => Date.parse(s.starts_at) <= +now);
-  const how = [l.phone && 'call or text', l.conversation_url && 'answer in Zillow'].filter(Boolean).join(', or ') || 'email';
+  // Sent from the portal, a text or email is on the timeline by itself; a call comes in from Telebroad (Dec 8 2026).
+  const how = [l.phone && 'call or text them', l.conversation_url && 'answer in Zillow'].filter(Boolean).join(', or ') || 'email them';
   if (l.stage === 'lost') return { key: 'lost', title: 'Lost', line: 'Nothing to do. If they come back, move the stage.' };
   if (l.stage === 'moved') return { key: 'done', title: 'Moved in', line: 'They became a tenant. Nothing more to do here.' };
   if (past) return { key: 'result', title: 'Did they come to the showing?', line: `It was ${nyDay(past.starts_at) === nyDay(now.toISOString()) ? 'today' : `on ${dayWords(nyDay(past.starts_at))}`}. Mark whether they came.` };
-  if (l.stage === 'new') return { key: 'answer', title: 'Answer them', line: `They are waiting for a first answer: ${how}, then log it.` };
-  if (l.waiting_since) return { key: 'reply', title: 'They are waiting on you', line: 'They wrote or called again. Answer, then mark it answered.' };
+  if (l.stage === 'new') return { key: 'answer', title: 'Answer them', line: `They are waiting for a first answer: ${how}. It shows on the timeline by itself.` };
+  if (l.waiting_since) return { key: 'reply', title: 'They are waiting on you', line: 'They wrote or called again. Answer them; an answer in Zillow, mark answered.' };
   if (l.stage === 'contacted') return { key: 'book', title: 'Book a showing', line: 'Pick an agent’s free time and a unit they can see.' };
   if (l.stage === 'booked') return booked.length
     ? { key: 'result', title: 'Showing booked', line: 'After it, mark whether they came.' }
     : { key: 'book', title: 'Book a showing', line: 'The stage says booked but no showing is on the calendar. Book one.' };
   if (l.stage === 'showed') return { key: 'apply', title: 'Get the application in', line: 'Send them the application. Rent Manager moves the lead to Applied when it comes in.' };
-  return { key: 'wait_rm', title: l.stage === 'applied' ? 'Waiting on the application' : 'Waiting for the move-in',
-    line: 'Rent Manager moves the lead forward on its own: approved, then moved in.' };
+  // Approval to the keys (owner, Dec 8 2026): each step read from Rent Manager, or proved by a file there.
+  if (l.stage === 'approved') return { key: 'lease', title: 'Send the lease', line: 'Send it for signing from Rent Manager: the portal sees it there. Sent another way, mark it sent.' };
+  if (l.stage === 'lease_sent') return { key: 'sign', title: 'Get the lease signed', line: 'Signed in Rent Manager, the portal sees it. Signed on paper, put the signed lease in their Rent Manager history, then have the portal find it.' };
+  if (l.stage === 'lease_signed') return { key: 'pay', title: 'Collect the deposit and first month', line: 'Paid in Rent Manager, the portal sees it. Paid by an agency, put its promise-to-pay letter in their Rent Manager history, then have the portal read it.' };
+  if (l.stage === 'paid') return { key: 'wait_rm', title: 'Waiting for the move-in', line: 'Rent Manager moves the lead to Moved in when they become a tenant.' };
+  return { key: 'wait_rm', title: 'Waiting on the application', line: 'Rent Manager moves the lead forward on its own when the application is approved.' };
 }
 
 /* ------------------------------------------------------------------ what's outstanding on each lead */
@@ -411,11 +441,14 @@ export function leadTodo(l: { stage: Stage; received_at: string; waiting_since: 
   if (l.stage === 'showed') return quiet
     ? { key: 'apply', label: `Get the application\u00a0· quiet ${fmtWait(minutesBetween(l.last_activity_at, now))}`, due: true, late: false }
     : { key: 'apply', label: 'Send the application', due: false, late: false };
-  return { key: 'wait', label: l.stage === 'applied' ? 'Applied\u00a0· Rent Manager next' : 'Approved\u00a0· move-in next', due: false, late: false };
+  const WAIT: Partial<Record<Stage, string>> = { applied: 'Applied\u00a0· Rent Manager next', approved: 'Approved\u00a0· send the lease',
+    lease_sent: 'Lease sent\u00a0· waiting for signing', lease_signed: 'Lease signed\u00a0· deposit and first month next', paid: 'Paid\u00a0· move-in next' };
+  return { key: 'wait', label: WAIT[l.stage] ?? 'Waiting on Rent Manager', due: false, late: false };
 }
 
 /** The lead's journey, for the steps shown on the lead page: each stage done, now, or to come. */
 export const JOURNEY: { key: Stage; label: string }[] = [
   { key: 'new', label: 'Came in' }, { key: 'contacted', label: 'Answered' }, { key: 'booked', label: 'Showing booked' },
-  { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' }, { key: 'moved', label: 'Moved in' },
+  { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' },
+  { key: 'lease_sent', label: 'Lease sent' }, { key: 'lease_signed', label: 'Lease signed' }, { key: 'paid', label: 'Payments received' }, { key: 'moved', label: 'Moved in' },
 ];

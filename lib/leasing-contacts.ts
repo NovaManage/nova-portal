@@ -284,6 +284,14 @@ export async function saveText(db: SupabaseClient, sms: Sms, o: { history?: bool
   const lead = leadForCall(leads.map((l) => ({ ...l, stage: l.stage as any })), { outside_number: sms.outside, at: sms.at }) as Lead | null;
   if (!lead) return 'none';
   const ours = sms.direction === 'outgoing';
+  // A text sent from the portal is on the timeline already (sendLeadText); if Telebroad lists it under
+  // another id than its send answer gave, the same words to them within ten minutes are that text.
+  if (ours && sms.text) {
+    const near = (ms: number) => new Date(Date.parse(sms.at) + ms).toISOString();
+    const { data: mine } = await db.from('leasing_events').select('id').eq('lead_id', lead.id).eq('kind', 'text').eq('detail->>portal', 'true')
+      .eq('body', sms.text.trim()).gte('at', near(-10 * 60_000)).lte('at', near(10 * 60_000)).limit(1);
+    if (mine?.length) return 'seen';
+  }
   const ins = await db.from('leasing_events').upsert({
     lead_id: lead.id, at: sms.at, kind: 'text', source: 'telebroad', ext_id: `tbsms:${sms.id}`, body: sms.text || null,
     detail: { title: ours ? 'Texted them' : 'They texted', direction: ours ? 'out' : 'in', line: sms.line, media: sms.media || undefined },

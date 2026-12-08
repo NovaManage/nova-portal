@@ -1,0 +1,165 @@
+/**
+ * Leasing: from approval to the keys (owner, Dec 8 2026). Three steps after Application approved:
+ *
+ *   Lease sent: Rent Manager has sent the prospect a lease to sign (a signing packet), or a person marks it
+ *     sent another way.
+ *   Lease signed: the packet is completed in Rent Manager, or a lease signed another way is in the prospect's
+ *     Rent Manager history, recent, and read as a signed lease. Never on a person's word alone.
+ *   Payments received: the security deposit and the first month's rent are paid in Rent Manager (the first
+ *     month is $99, or the offer's amount, while a first-month offer is on); or an agency's promise-to-pay
+ *     letter is in the prospect's history, read for what it covers: the deposit and the rent, or the deposit
+ *     only with the rent paid in Rent Manager.
+ *
+ * Pure, so scripts/test-leasing-closing.mts pins each rule. Amounts are integer cents.
+ */
+import type { Stage } from '@/lib/leasing-core';
+
+/** A file in the prospect's history is looked at only if it was put there this recently: a lease from years ago is someone else's. */
+export const RECENT_FILE_DAYS = 60;
+
+/* ------------------------------------------------------------------ the lease, from Rent Manager's signing packets */
+
+export type Packet = { id: number; account_id: number; name: string; status: string; created: string | null; completed: string | null };
+
+/** A signing packet as Rent Manager returns it. */
+export function packetOf(p: any): Packet {
+  return { id: Number(p.SignableDocumentPacketID), account_id: Number(p.AccountID), name: String(p.Name ?? ''), status: String(p.Status ?? ''),
+    created: p.CreateDate ? String(p.CreateDate) : null, completed: p.CompletedDate ? String(p.CompletedDate) : null };
+}
+
+/** Statuses of a packet never sent, or taken back. */
+const NOT_SENT = /draft|cancel|void|declin|expir|delet/i;
+
+/**
+ * When the lease went out and when it was signed, from the prospect's packets: a lease (not a renewal or
+ * another form) that was sent, the first one; signed when Rent Manager says completed.
+ */
+export function leaseFromPackets(packets: Packet[]): { sent_at: string | null; signed_at: string | null; packet_id: number | null } {
+  const leases = packets.filter((p) => /lease/i.test(p.name) && !/renewal/i.test(p.name) && !NOT_SENT.test(p.status))
+    .sort((a, b) => String(a.created).localeCompare(String(b.created)));
+  if (!leases.length) return { sent_at: null, signed_at: null, packet_id: null };
+  const signed = leases.find((p) => /complet/i.test(p.status));
+  return { sent_at: leases[0].created, signed_at: signed ? signed.completed ?? signed.created : null, packet_id: (signed ?? leases[0]).id };
+}
+
+/* ------------------------------------------------------------------ the money, from the prospect's charges */
+
+export type Charge = { id: number; type: string; cents: number; paid_cents: number; date: string };
+
+/** A charge as Rent Manager returns it, with its charge type's name from its own location. */
+export function chargeOf(c: any): Charge {
+  return { id: Number(c.ChargeID), type: String(c.ChargeTypeName ?? ''), cents: Math.round(Number(c.Amount ?? 0) * 100),
+    paid_cents: Math.round(Number(c.AmountAllocated ?? 0) * 100), date: String(c.TransactionDate ?? '').slice(0, 10) };
+}
+
+const isDeposit = (c: Charge) => /deposit/i.test(c.type) && !/pet|key|fee/i.test(c.type);
+const isRent = (c: Charge) => /\brent\b/i.test(c.type) && !/deposit|parking|garage|storage|pet|late/i.test(c.type);
+
+export type Payments = {
+  deposit_cents: number; deposit_paid_cents: number;
+  /** The first month's rent as charged, what is expected for it (the offer's amount while one is on), and what is paid. */
+  rent_cents: number; rent_expected_cents: number; rent_paid_cents: number;
+  deposit_ok: boolean; rent_ok: boolean;
+};
+
+/**
+ * Whether the deposit and the first month are paid. Each location names its own charge types, so they are
+ * known by their words ("DP - Security Deposits", "RC - Rent Charge"). Paid means settled in Rent Manager:
+ * a payment, a credit or a concession allocated to the charge. With a first-month offer on, the first month
+ * needs only the offer's amount (owner, Dec 8 2026: "the payments step expects $99 for the first month
+ * instead of full rent; the deposit stays the same").
+ */
+export function paymentsFrom(charges: Charge[], offerCents: number | null): Payments {
+  const deposits = charges.filter(isDeposit);
+  const firstRent = charges.filter(isRent).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)[0];
+  const deposit_cents = deposits.reduce((s, c) => s + c.cents, 0);
+  const deposit_paid_cents = deposits.reduce((s, c) => s + Math.min(c.paid_cents, c.cents), 0);
+  const rent_cents = firstRent?.cents ?? 0;
+  const rent_expected_cents = firstRent ? (offerCents !== null ? Math.min(offerCents, rent_cents) : rent_cents) : 0;
+  const rent_paid_cents = firstRent ? Math.min(firstRent.paid_cents, rent_cents) : 0;
+  return {
+    deposit_cents, deposit_paid_cents, rent_cents, rent_expected_cents, rent_paid_cents,
+    // Nothing charged is nothing paid: zero is a value, and a deposit of $0 charged is not a deposit collected.
+    deposit_ok: deposit_cents > 0 && deposit_paid_cents >= deposit_cents,
+    rent_ok: !!firstRent && rent_paid_cents >= rent_expected_cents && rent_expected_cents > 0,
+  };
+}
+
+/* ------------------------------------------------------------------ how far it got */
+
+const CLOSING: Stage[] = ['approved', 'lease_sent', 'lease_signed', 'paid'];
+
+/**
+ * The step Rent Manager shows a lead at, from approval on: lease sent, then signed, then paid. Each needs
+ * the one before, whether Rent Manager showed it or a person proved it (`current`); payments made before a
+ * lease is signed wait for the signing.
+ */
+export function closingStage(current: Stage, lease: { sent_at: string | null; signed_at: string | null }, pay: Payments | null): Stage | null {
+  const at = CLOSING.indexOf(current);
+  if (at < 0) return null;
+  let reached = at;
+  if (lease.sent_at && reached < 1) reached = 1;
+  if (lease.signed_at && reached < 2) reached = 2;
+  if (pay && pay.deposit_ok && pay.rent_ok && reached >= 2) reached = 3;
+  return reached > at ? CLOSING[reached] : null;
+}
+
+/* ------------------------------------------------------------------ files read from the prospect's history */
+
+/** What a file in the prospect's history was read as (lib/leasing-closing.ts asks the model, with this shape). */
+export type FileReading = {
+  kind: 'lease' | 'agency_letter' | 'other';
+  /** A lease: the renter's signature on it (handwritten or electronic). */
+  signed: boolean;
+  /** A promise-to-pay letter: the agency, and what it promises for this renter. */
+  agency: string | null;
+  covers_deposit: boolean; deposit_cents: number | null;
+  covers_rent: boolean; rent_cents: number | null;
+  summary: string;
+};
+
+/** Whether a file is recent enough to be this lead's: put in the history within RECENT_FILE_DAYS of today. */
+export function recentFile(date: string, today: string): boolean {
+  const d = Date.parse(`${date.slice(0, 10)}T12:00:00Z`), t = Date.parse(`${today}T12:00:00Z`);
+  return Number.isFinite(d) && t - d <= RECENT_FILE_DAYS * 86_400_000 && d <= t + 86_400_000;
+}
+
+const money = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * What an agency's promise-to-pay letter settles (owner, Dec 8 2026): "if it only covers the deposit we
+ * should have the rent collected and if it covers both then we can proceed". A letter that names an amount
+ * must reach what is charged; one that covers something without an amount is taken for the whole of it.
+ */
+export function letterVerdict(r: FileReading, pay: Payments | null): { ok: boolean; line: string } {
+  if (r.kind !== 'agency_letter') return { ok: false, line: 'The file isn’t a promise-to-pay letter from an agency.' };
+  const who = r.agency ? `${r.agency}’s letter` : 'The agency’s letter';
+  const depositDue = pay?.deposit_cents ?? 0, rentDue = pay?.rent_expected_cents ?? 0;
+  const depositOk = r.covers_deposit && (r.deposit_cents === null || depositDue === 0 || r.deposit_cents >= depositDue);
+  const rentOk = r.covers_rent && (r.rent_cents === null || rentDue === 0 || r.rent_cents >= rentDue);
+  if (!r.covers_deposit) return { ok: false, line: `${who} doesn’t cover the security deposit.` };
+  if (!depositOk) return { ok: false, line: `${who} covers ${money(r.deposit_cents!)} of the ${money(depositDue)} deposit.` };
+  if (rentOk) return { ok: true, line: `${who} covers the deposit and the first month’s rent.` };
+  if (pay?.rent_ok) return { ok: true, line: `${who} covers the deposit; the first month’s rent is paid in Rent Manager.` };
+  const partly = r.covers_rent && r.rent_cents !== null ? ` It covers ${money(r.rent_cents)} of the first month.` : '';
+  return { ok: false, line: `${who} covers the deposit only.${partly} Collect the first month’s rent${rentDue ? ` (${money(rentDue)})` : ''} in Rent Manager.` };
+}
+
+/* ------------------------------------------------------------------ a first-month offer */
+
+export type Offer = { id: string; property_id: string; unit_id: string | null; first_month_cents: number; starts_on: string | null; ends_on: string };
+
+/**
+ * The first-month offer on a unit on a day: the unit's own, else its property's (owner, Dec 8 2026: per
+ * property or unit, with an end date). The last day it is on is its end date.
+ */
+export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | null }, day: string): O | null {
+  const on = offers.filter((o) => o.ends_on >= day && (!o.starts_on || o.starts_on <= day));
+  return (unit.id ? on.find((o) => o.unit_id === unit.id) : null)
+    ?? (unit.property_id ? on.find((o) => !o.unit_id && o.property_id === unit.property_id) : null) ?? null;
+}
+
+/** An offer in words: "First month $99 until Jan 31". */
+export function offerWords(o: Pick<Offer, 'first_month_cents' | 'ends_on'>, endsWords: string): string {
+  return `First month ${o.first_month_cents % 100 ? money(o.first_month_cents) : `$${o.first_month_cents / 100}`} until ${endsWords}`;
+}
