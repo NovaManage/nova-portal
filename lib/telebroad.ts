@@ -197,6 +197,32 @@ export async function sendSms(from: string, to: string, message: string): Promis
   return { id: m.id != null ? String(m.id) : null, status: m.status != null ? String(m.status) : null };
 }
 
+/**
+ * Whether the key may send texts, asked without sending one (owner, Dec 8 2026: "Check if the API works now
+ * for sms"): a send with no one to send to. Telebroad checks the key's permission first, so a key without
+ * sms:send is refused (403) and one with it is told there is no one to send to (or sends nothing). Nobody
+ * is ever texted by this. `allowed` is null when the answer says neither.
+ */
+export async function smsSendCheck(from: string): Promise<{ allowed: boolean | null; status: number; said: string }> {
+  const key = process.env.TELEBROAD_API_KEY;
+  if (!key) return { allowed: false, status: 0, said: 'TELEBROAD_API_KEY is not set' };
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20_000);
+  try {
+    const r = await fetch(`${PUBLIC}/sms/messages`, {
+      method: 'POST', signal: ctl.signal, cache: 'no-store',
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [], message: '' }),
+    });
+    const text = await r.text();
+    let j: any = null;
+    try { j = text ? JSON.parse(text) : null; } catch { j = null; }
+    const said = String(j?.message ?? j?.error?.message ?? j?.error ?? j?.detail ?? text ?? '').slice(0, 200);
+    const allowed = r.status === 401 || r.status === 403 ? false : r.status === 400 || r.status === 422 || r.ok ? true : null;
+    return { allowed, status: r.status, said };
+  } finally { clearTimeout(t); }
+}
+
 /** The numbers we can text from (GET /sms/lines), digits as Telebroad wants them in `from`. */
 export async function smsLines(): Promise<{ number: string; name: string }[]> {
   const rows = list(await rest('/sms/lines', 'sms:read')).filter(Boolean);

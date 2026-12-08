@@ -205,7 +205,13 @@ check('short lines stay one to a line; "- " points are a list; bold inside a sen
     assert.deepEqual([t.key, t.due, t.late], ['result', true, true]);
     assert.match(t.label, /Sat, Dec 5/);
   });
-  check('new: answer them, late past the target; wrote again: answer that', () => {
+  check('a showing gone past stops being outstanding once the lead is past it (applied, owner Dec 8 2026)', () => {
+    const past = [{ status: 'booked', starts_at: '2026-12-05T15:00:00Z', ends_at: '2026-12-05T15:30:00Z' }];
+    assert.equal(leadTodo(lead({ stage: 'applied' }), past, at, T)!.key, 'wait');
+    assert.equal(leadTodo(lead({ stage: 'showed' }), past, at, T)!.key, 'apply');
+    assert.equal(leadTodo(lead({ stage: 'booked' }), past, at, T)!.key, 'result');
+  });
+    check('new: answer them, late past the target; wrote again: answer that', () => {
     assert.deepEqual(leadTodo(lead({ stage: 'new', received_at: '2026-12-07T16:50:00Z' }), [], at, T), { key: 'answer', label: 'Answer them\u00a0· waiting 10 min', due: true, late: false });
     assert.equal(leadTodo(lead({ stage: 'new', received_at: '2026-12-07T14:00:00Z' }), [], at, T)!.late, true);
     assert.equal(leadTodo(lead({ waiting_since: '2026-12-07T16:00:00Z' }), [], at, T)!.key, 'reply');

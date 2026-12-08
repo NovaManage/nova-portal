@@ -421,7 +421,11 @@ export function leadTodo(l: { stage: Stage; received_at: string; waiting_since: 
   const next = booked.find((s) => Date.parse(s.ends_at ?? s.starts_at) > +now);
   const when = (iso: string) => `${dayWords(nyDay(iso))}, ${new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })}`;
   const quiet = minutesBetween(l.last_activity_at, now) >= o.followDays * 1440;
-  if (past.length) {
+  // A showing gone by and not marked counts only while the lead is still at it: once they came, applied or
+  // beyond, the step is behind them (owner, Dec 8 2026: "If a prospect went past a stage ... the stage before,
+  // in this case the showing, should stop showing as outstanding").
+  const pastShowing = ['new', 'contacted', 'booked'].includes(l.stage);
+  if (past.length && pastShowing) {
     const last = past[past.length - 1];
     return { key: 'result', label: `Did they come? Showing ${dayWords(nyDay(last.starts_at))}`, due: true, late: true };
   }

@@ -15,10 +15,10 @@ import { summarizeCalls, summarizeLineCalls } from '@/lib/leasing-summaries';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { tb, telebroadConfigured } from '@/lib/telebroad';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
-import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, type Offer } from '@/lib/leasing-closing-core';
+import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, withCovers, type Offer } from '@/lib/leasing-closing-core';
 import { todayNY } from '@/lib/dates';
 import {
-  advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
+  advance, callOf, callTitle, fillFromRm, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
 
 type Job = 'phone' | 'outcomes';
@@ -35,7 +35,7 @@ async function running(db: SupabaseClient, job: Job, trigger: 'schedule' | 'pers
 async function allLeads(db: SupabaseClient) {
   const out: any[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, property_id, first_contact_at, waiting_since, last_activity_at, lost_reason')
+    const { data, error } = await db.from('leasing_leads').select('id, name, email, phone, stage, received_at, property_id, first_contact_at, waiting_since, last_activity_at, lost_reason')
       .order('received_at').range(from, from + 999);
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
     out.push(...(data ?? []));
@@ -77,7 +77,9 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
   try {
     const since = new Date(+now - OUTCOME_DAYS * 86_400_000).toISOString();
     const [leads, locOf, { data: props }] = await Promise.all([allLeads(db), locationsOf(db),
-      db.from('properties').select('rm_location_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+      db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+    // A Rent Manager property (its location and its own ID there) to the portal's property.
+    const portalProp = new Map((props ?? []).filter((p: any) => p.rm_property_id != null).map((p: any) => [`${p.rm_location_id}:${p.rm_property_id}`, p.id as string]));
     const recent = leads.filter((l) => l.received_at >= since && (l.email || l.phone));
     const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
     const prospects: Prospect[] = [];
@@ -113,10 +115,15 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
         rm_stage: p.stage, rm_status: p.status, applied_on: p.applied, created_on: p.created, seen_at: seenAt }, { onConflict: 'id' });
       const out = outcomeOf(p);
       const next = advance(l.stage as Stage, out.stage);
+      // Moved in (owner, Dec 8 2026): the lead is done; what it lacks comes from Rent Manager (fillFromRm).
+      if (next === 'moved' || l.stage === 'moved') {
+        const fill = fillFromRm(l, p, portalProp.get(`${p.location_id}:${p.property_id}`) ?? null, next === 'moved');
+        if (Object.keys(fill).length) { await db.from('leasing_leads').update(fill).eq('id', l.id); Object.assign(l, fill); }
+      }
       if (!next) continue;
       // Written once per lead and stage, however often this runs.
       const ext = `rm:${p.location_id}:${p.prospect_id}:${next}`;
-      const at = next === 'applied' && p.applied ? `${p.applied}T12:00:00Z` : seenAt;
+      const at = next === 'applied' && p.applied ? `${p.applied}T12:00:00Z` : next === 'moved' && p.moved_on ? `${p.moved_on}T12:00:00Z` : seenAt;
       const ev = await db.from('leasing_events').insert({ lead_id: l.id, at, kind: 'stage', source: 'rm', ext_id: ext,
         body: out.denied ? 'Rent Manager shows the application denied.' : null,
         detail: { from: l.stage, to: next, rm_stage: p.stage, rm_status: p.status, title: `Rent Manager: ${STAGE_LABEL[next]}` } });
@@ -153,12 +160,16 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
   if (!items.length) return counts;
   const today = todayNY();
   const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today);
-  const offers = (offerRows ?? []) as Offer[];
+  const { data: props } = await db.from('properties').select('id, parent_property_id');
+  const offers = withCovers((offerRows ?? []) as Offer[], (props ?? []) as any[]);
   // The unit a lead is renting: the one on its latest showing.
   const { data: shows } = await db.from('leasing_showings').select('lead_id, unit_id, starts_at').in('lead_id', items.map((x) => x.lead.id)).not('unit_id', 'is', null)
     .order('starts_at', { ascending: false });
   const unitOf = new Map<string, string>();
   for (const sh of shows ?? []) if (!unitOf.has(sh.lead_id)) unitOf.set(sh.lead_id, sh.unit_id);
+  // The property each of those units is filed under, so an offer on its building or its property finds it.
+  const { data: unitRows } = unitOf.size ? await db.from('leasing_units').select('id, property_id').in('id', [...new Set(unitOf.values())]) : { data: [] as any[] };
+  const unitProp = new Map((unitRows ?? []).map((u: any) => [u.id, u.property_id as string]));
   const byLoc = new Map<number, { lead: any; p: any }[]>();
   for (const x of items) byLoc.set(x.p.location_id, [...(byLoc.get(x.p.location_id) ?? []), x]);
   const seenAt = now.toISOString();
@@ -180,7 +191,8 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
         for (const { lead, p } of list) {
           const pid = Number(p.prospect_id);
           const lease = leaseFromPackets(packets.filter((x) => Number(x.AccountID) === pid).map(packetOf));
-          const offer = offerFor(offers, { id: unitOf.get(lead.id) ?? null, property_id: lead.property_id }, today);
+          const unit = unitOf.get(lead.id) ?? null;
+          const offer = offerFor(offers, { id: unit, property_id: [unit ? unitProp.get(unit) ?? null : null, lead.property_id] }, today);
           const pay = paymentsFrom(charges.filter((c) => Number(c.AccountID) === pid)
             .map((c) => chargeOf({ ...c, ChargeTypeName: types.get(Number(c.ChargeTypeID)) ?? '' })), offer?.first_month_cents ?? null);
           await db.from('leasing_lead_rm').update({ closing: { lease, pay, offer_cents: offer?.first_month_cents ?? null, read_at: seenAt } }).eq('id', lead.id);
@@ -246,7 +258,7 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
     counts.calls = calls.length;
     const { data: known } = await db.from('leasing_calls').select('tb_call_id').in('tb_call_id', calls.map((c) => c.tb_call_id).slice(0, 1000));
     const already = new Set((known ?? []).map((k) => k.tb_call_id));
-    const leads = (await allLeads(db)).filter((l) => l.phone);
+    const leads = (await allLeads(db)).filter((l) => l.phone && l.stage !== 'moved'); // a lead that moved in is done
 
     for (const c of calls) {
       if (already.has(c.tb_call_id)) continue;
@@ -338,9 +350,9 @@ export async function readCallHistory(db: SupabaseClient, now = new Date(), pace
   const counts = { leads: 0, calls: 0 };
   if (!telebroadConfigured()) return counts;
   const { data } = await db.from('leasing_leads').select('id, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
-    .is('history_calls_at', null).not('phone', 'is', null).order('received_at').limit(pace?.limit ?? HISTORY_PER_RUN);
+    .is('history_calls_at', null).neq('stage', 'moved').not('phone', 'is', null).order('received_at').limit(pace?.limit ?? HISTORY_PER_RUN);
   const leads = (data ?? []) as any[];
-  const all = (await allLeads(db)).filter((l) => l.phone);
+  const all = (await allLeads(db)).filter((l) => l.phone && l.stage !== 'moved');
   for (const l of leads) {
     if (pace && Date.now() > pace.until) break;
     const start = new Date(Date.parse(l.received_at) - 86_400_000).toISOString();

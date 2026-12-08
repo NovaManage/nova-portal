@@ -696,6 +696,28 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |
 
+## Leasing: showings side by side, agents' switches, first-month offers up top (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Showings whose words need more than their time (a half-hour showing with a name, a time and an agent) sit side by side with the next one instead of on top of it; a long name counts as the lines it wraps to. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's days and properties are switches (the system's Switch in a setting row), each day's times under its switch. Telebroad says whether texting a lead from the portal works, from the hourly check. |
+| Units `/leasing/units` | good (g g g g g g g g) | "Add a first-month offer" beside Read units now; the offers card sits above the units, saying nothing is posted to Rent Manager. A unit's drawer shows its offer and "Give this unit a first-month offer", which opens the offer drawer on that unit. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Layout unchanged. The first-month offer it shows now comes from the unit of the last showing first (that unit's own offer, then its building's, then the property's), so a unit filed under a building gets the property's offer. Road, buttons and Details read the same at 1440, 2752 and on a phone. |
+
+## Leasing: tiles in their agent's colour, offers folded, several properties and units in one offer (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Every showing is in its agent's colour, a renter who didn't come too (crossed out and saying so); a showing with no agent is slate and says "No agent yet", with a key chip for it. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's drawer lists only the properties Leasing covers; the ones left out in "Properties not shown" aren't offered as switches. |
+| Units `/leasing/units` | good (g g g g g g g g) | First-month offers fold to one line under the figures ("1 on now: …"), the list and the note that nothing is posted to Rent Manager open under it; with none, a padded line and the add button. The offer drawer chooses properties and units from lists with a gold check, several at once; on a phone the folded line wraps. |
+| Design system `/design` | good (g g g g g g g g) | The multi-select shown in a form too: as wide as the field, no "Every …" line. |
+
 ## Payroll: runs by run date; empty tabs open (Dec 8, 2026)
 
 Looked at on the test project at 1440, signed in as the test admin; every tab on the tubs and the unit paints was clicked in turn.
@@ -705,3 +727,12 @@ Looked at on the test project at 1440, signed in as the test admin; every tab on
 | Pay runs `/payroll/runs` | good (g g g g g g g g) | Sorted by the process date, newest first, by default, rather than by the period's start. A sort chosen by hand is still remembered. |
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | An empty tab opens and says there is nothing in it; the page moves to the next tab with work only when the one you are on empties as its last job is decided. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same as the tubs: an empty tab opens and says so. |
+
+## Leasing: every lead on Leads, a moved-in lead is closed (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Leads `/leasing/leads` | good (g g g g g g g g) | Always every lead, newest first (3,409 on the seed); the 30 days / 90 days / A year choice is gone, so the search sits alone on the toolbar and the figures and stage counts are for every lead. A lead past a stage no longer shows that stage's to-do. Shown 50 at a time as before. |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Layout unchanged; a past showing whose lead already showed, applied or moved on is no longer marked late. |

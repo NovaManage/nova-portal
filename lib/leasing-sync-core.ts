@@ -16,6 +16,8 @@ import { normEmail, normPhone, STAGES, type Stage } from '@/lib/leasing-core';
 export type Prospect = {
   location_id: number; prospect_id: number; property_id: number; created: string | null; applied: string | null;
   stage: string | null; status: string | null; emails: string[]; phones: string[];
+  /** The person's name and first email, to fill in what a lead is missing; the move-in day, once a tenant. */
+  name?: string | null; email?: string | null; moved_on?: string | null;
 };
 
 const day = (v: any): string | null => {
@@ -40,6 +42,8 @@ export function prospectOf(p: any, location_id: number, stageNames: Map<number, 
     location_id, prospect_id: Number(p.ProspectID), property_id: Number(p.PropertyID), created: day(p.CreateDate), applied: day(p.ApplicationDate),
     stage: sid > 0 ? stageNames.get(sid) ?? null : null, status: p?.ProspectStatus ? String(p.ProspectStatus) : null,
     emails: [...emails], phones: [...phones],
+    name: String(p?.Name ?? [p?.FirstName, p?.LastName].filter(Boolean).join(' ')).trim() || null,
+    email: [...emails][0] ?? null, moved_on: day(p?.MoveInDate),
   };
 }
 
@@ -75,8 +79,10 @@ export const PROSPECT_BEFORE_LEAD_DAYS = 30;
 
 /**
  * Which prospect each lead became. A prospect counts for a lead when:
- *   - it is at the lead's own location (a lead with no property yet may match any location; IDs are
- *     never compared across locations, only the person's email and phone);
+ *   - it is at any location: a renter who asked about one building often rents in another, kept in another
+ *     location (owner, Dec 8 2026: a lead for a building in one location moved in at Carriage, in another).
+ *     A prospect at the lead's own location comes first; IDs are never compared across locations, only
+ *     the person's email and phone;
  *   - it shares the lead's email, or else its phone;
  *   - it was made no earlier than 30 days before the lead came in.
  * A person with two leads (two listings) is the prospect of the latest lead that came in before the
@@ -89,8 +95,8 @@ export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match
     for (const ph of p.phones) byPhone.set(ph, [...(byPhone.get(ph) ?? []), p]);
   }
   const key = (p: Prospect) => `${p.location_id}:${p.prospect_id}`;
-  const fits = (l: MatchLead, p: Prospect) => (l.location_id === null || l.location_id === p.location_id)
-    && (!p.created || p.created >= addDays(l.received_at.slice(0, 10), -PROSPECT_BEFORE_LEAD_DAYS));
+  const fits = (l: MatchLead, p: Prospect) => !p.created || p.created >= addDays(l.received_at.slice(0, 10), -PROSPECT_BEFORE_LEAD_DAYS);
+  const elsewhere = (l: MatchLead, p: Prospect) => (l.location_id !== null && l.location_id !== p.location_id ? 1 : 0);
   // Every pairing, then each prospect to its best lead and each lead to its best prospect.
   const pairs: { l: MatchLead; p: Prospect; by: 'email' | 'phone' }[] = [];
   for (const l of leads) {
@@ -102,7 +108,7 @@ export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match
   const score = (x: (typeof pairs)[number]) => {
     const made = x.p.created ?? '9999-12-31';
     const before = x.l.received_at.slice(0, 10) <= made;     // the lead came first: the usual order
-    return [x.by === 'email' ? 0 : 1, before ? 0 : 1, before ? -Date.parse(x.l.received_at) : Date.parse(x.l.received_at)];
+    return [x.by === 'email' ? 0 : 1, elsewhere(x.l, x.p), before ? 0 : 1, before ? -Date.parse(x.l.received_at) : Date.parse(x.l.received_at)];
   };
   const cmp = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
   pairs.sort((a, b) => cmp(score(a), score(b)));
@@ -258,4 +264,23 @@ export async function beforeTime<T>(work: Promise<T>, at: number): Promise<{ don
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * What a lead that moved in takes from its Rent Manager prospect (owner, Dec 8 2026: "If a lead moves in the portal
+ * should fill in the missing info from RM"; a calendar lead had only a misspelt first name, no email and no property).
+ * The tenant's name in Rent Manager replaces one that is missing or shorter (a first name only); the email and phone
+ * fill only when missing; the property is the one moved into, when the lead has none or moves in now.
+ */
+export function fillFromRm(
+  lead: { name: string | null; email: string | null; phone: string | null; property_id: string | null },
+  p: Pick<Prospect, 'name' | 'email' | 'phones'>, into: string | null, movingNow: boolean,
+): Record<string, string> {
+  const fill: Record<string, string> = {};
+  const words = (s: string | null) => (s ?? '').trim().split(/\s+/).filter(Boolean).length;
+  if (p.name && p.name !== lead.name && words(lead.name) < words(p.name)) fill.name = p.name;
+  if (!lead.email && p.email) fill.email = p.email;
+  if (!lead.phone && p.phones[0]) fill.phone = p.phones[0];
+  if (into && into !== lead.property_id && (movingNow || !lead.property_id)) fill.property_id = into;
+  return fill;
 }

@@ -114,6 +114,8 @@ export async function saveZillowEmail(db: SupabaseClient, z: ZillowLead, key: st
     ? await db.from('leasing_listings').select('property_id').eq('id', listingId).maybeSingle() : { data: null };
 
   let { data: lead } = await db.from('leasing_leads').select('id, name, email, phone, about, stage, conversation_url, property_id').eq('lead_key', key).maybeSingle();
+  // A lead that moved in is done: nothing more is added to it (owner, Dec 8 2026).
+  if (lead?.stage === 'moved') return 'seen';
   let made = false;
   if (!lead) {
     const agentId = listing?.property_id ? await agentFor(db, listing.property_id) : null;
