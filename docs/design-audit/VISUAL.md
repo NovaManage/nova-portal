@@ -730,4 +730,8 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Pay runs `/payroll/runs` | good (g g g g g g g g) | A list that cannot be read says so instead of "No runs here". |
 | Payroll `/payroll` | good (g g g g g g g g) | A run's background failures are listed in its card. |
 | Approval link `/approve/[token]` | good (g g g g g g g g) | An expired link says it is too old (not "a newer link has replaced this one"); a server without its key says the link is fine and the portal is at fault. |
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | With no reviewer address set, the page says the list can't be sent and links to Payroll setup, not only a tooltip on the greyed-out button; with nothing pulled, the notice links to the pull. Otherwise unchanged. |
+| Approval packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | "Not ready to send" names each check that doesn't match (Find the gap) and how many rows need a decision (See each row), instead of one sentence naming neither. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | When the make-ready board's last read failed, the notice has a title and Open the board. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | AppWork's failed read is said in plain words with what happens next, under a title, not its raw text. |
 
