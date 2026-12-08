@@ -69,7 +69,7 @@ function cannotInclude(j: PaintJob): string | null {
 }
 
 async function include(sb: any, db: any, runId: string, id: string | null, j: PaintJob) {
-  const fail = await write(sb, { ...keys(j), run_id: runId, decision: 'include', unit_type: j.type, coats: j.coats,
+  const fail = await write(sb, { ...keys(j), run_id: runId, decision: 'include', note: null, unit_type: j.type, coats: j.coats,
     decided_by: id, decided_at: new Date().toISOString() });
   if (!fail) await keepUnitMatch(db, j);
   return fail;
@@ -122,7 +122,7 @@ export async function leavePaint(runId: string, itemId: number, how: 'exclude' |
   const { job } = await jobOf(db, runId, itemId);
   if (!job) return { ok: false, error: 'That paint is not in this run’s window, or is already paid.' };
   if (job.status === 'elsewhere_run') return { ok: false, error: `${job.statusText}. Change it there.` };
-  const fail = await write(sb, { ...keys(job), run_id: runId, decision: how, decided_by: id, decided_at: new Date().toISOString() });
+  const fail = await write(sb, { ...keys(job), run_id: runId, decision: how, note: why, decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
   await logEvent(sb, runId, id, 'tubs', how === 'exclude' ? 'paint_left_out' : how === 'decline' ? 'paint_declined' : 'paint_paid_elsewhere',
     `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: unit paint ${job.unitNumber} (task ${itemId}). ${why}`, { typed: [why] });
@@ -159,7 +159,7 @@ export async function reopenPaint(runId: string, itemId: number): Promise<Result
   const { data: j } = await sb.from('appwork_paint_jobs').select('run_id, decision').eq('item_id', itemId).maybeSingle();
   if (!j?.decision) return { ok: true, message: 'It was not decided.' };
   if (j.run_id !== runId && j.decision !== 'paid_elsewhere' && j.decision !== 'decline') return { ok: false, error: 'It was decided in another run: change it there.' };
-  const { data: took, error: e } = await sb.from('appwork_paint_jobs').update({ run_id: runId, decision: null, decided_by: id, decided_at: new Date().toISOString() })
+  const { data: took, error: e } = await sb.from('appwork_paint_jobs').update({ run_id: runId, decision: null, note: null, decided_by: id, decided_at: new Date().toISOString() })
     .eq('item_id', itemId).select('item_id');
   if (e) return { ok: false, error: e.message };
   if (!took?.length) return { ok: false, error: 'It could not be opened again. Refresh the page and try again.' };

@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { holds, myPermissions, refusalAll } from '@/lib/permissions/server';
 import { hideTyped, seesAllPay } from '@/lib/permissions/redact';
 import { loadPaint, paintStep, assignList, type PaintView as View } from '@/lib/appwork-paint';
+import { backTo } from '@/components/payroll/backTo';
 import PaintView from './PaintView';
 
 export const dynamic = 'force-dynamic';
@@ -15,8 +16,11 @@ export const maxDuration = 120;
  * painters finished on the make-ready board is paid in this run or left for the next, and billed to
  * its owner at the pay plus the up-charge.
  */
-export default async function Paint({ params }: { params: Promise<{ id: string }> }) {
+export default async function Paint({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ back?: string }> }) {
   const { id } = await params;
+  /* The way back is always Step 3 of the run, where the paints are summed up beside the tubs: the
+     run's own link hands it over (?back=), and without one it is built here (owner, Dec 8 2026). */
+  const back = { href: backTo((await searchParams).back)?.href ?? `/payroll/runs/${id}?step=tubs`, label: 'Back to Step 3 of the run' };
   const sb = await supabaseServer();
   const refused = await refusalAll(sb, [['payroll.runs', 'view'], ['payroll.runs.tubs', 'view']]);
   if (refused) {
@@ -44,8 +48,8 @@ export default async function Paint({ params }: { params: Promise<{ id: string }
     <Page template="list">
       <PageHead crumbs={[{ label: 'Payroll', href: '/payroll' }, { label: 'Pay runs', href: '/payroll/runs' }, { label: period, href: `/payroll/runs/${id}` }, { label: 'Unit paints' }]}
         title={`Unit paints, ${period}`} lede="Part of Step 3 of the run, beside the tubs: each paint the painters finished on the make-ready board is paid in this run or left for the next, and billed to its owner."
-        back={{ href: `/payroll/runs/${id}/tubs`, label: 'Back to the tubs' }} />
-      <PaintView view={JSON.parse(JSON.stringify(view))} step={step} canEdit={canEdit} canSetup={canSetup} people={people} />
+        back={back} />
+      <PaintView view={JSON.parse(JSON.stringify(view))} step={step} canEdit={canEdit} canSetup={canSetup} people={people} back={back.href} />
     </Page>
   );
 }
@@ -65,6 +69,7 @@ function redactPaint(v: View, perms: any): View & { hidden?: { pay: boolean } } 
       ...j, cost: null, price: { pay: null, bill: j.price.bill },
       description: j.description ? hideTyped(j.description, perms) : null,
       notes: j.notes.map((n) => ({ ...n, text: hideTyped(n.text, perms) ?? '' })),
+      decision: j.decision ? { ...j.decision, note: j.decision.note ? hideTyped(j.decision.note, perms) : null } : null,
       flags: j.flags.map((f) => ({ ...f, text: f.plain ?? f.text })),
     })),
   };
