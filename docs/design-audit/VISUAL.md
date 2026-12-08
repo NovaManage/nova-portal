@@ -717,3 +717,13 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's drawer lists only the properties Leasing covers; the ones left out in "Properties not shown" aren't offered as switches. |
 | Units `/leasing/units` | good (g g g g g g g g) | First-month offers fold to one line under the figures ("1 on now: …"), the list and the note that nothing is posted to Rent Manager open under it; with none, a padded line and the add button. The offer drawer chooses properties and units from lists with a gold check, several at once; on a phone the folded line wraps. |
 | Design system `/design` | good (g g g g g g g g) | The multi-select shown in a form too: as wide as the field, no "Every …" line. |
+
+## Payroll: runs by run date; empty tabs open (Dec 8, 2026)
+
+Looked at on the test project at 1440, signed in as the test admin; every tab on the tubs and the unit paints was clicked in turn.
+
+| Page | Score | Notes |
+|---|---|---|
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | Sorted by the process date, newest first, by default, rather than by the period's start. A sort chosen by hand is still remembered. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | An empty tab opens and says there is nothing in it; the page moves to the next tab with work only when the one you are on empties as its last job is decided. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same as the tubs: an empty tab opens and says so. |
