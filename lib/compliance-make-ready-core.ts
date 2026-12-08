@@ -29,7 +29,12 @@ export type MrItem = {
   scheduled: string | null; completed: string | null; created_at_aw: string | null; created_by: string | null; comments: Comment[];
   /** Who the task is assigned to in AppWork: a technician, a vendor or an office user, by name, kind and id. */
   assignee: string | null; assignee_kind: 'tech' | 'vendor' | 'admin' | null; assignee_id: number | null;
+  /** The task's Cost and description as typed in AppWork: the unit paints are paid from them (lib/appwork-paint). */
+  cost?: number | null; description?: string | null;
+  /** The task's photos, by AppWork's id (never its address, which expires): shown on the unit paints like the tubs'. */
+  photos?: MrPhoto[];
 };
+export type MrPhoto = { uuid: string; type: string; at: string | null; by: string | null };
 export type PlanStatus = 'not_started' | 'in_process' | 'on_hold' | 'done';
 export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = {
   not_started: 'Not started', in_process: 'In process', on_hold: 'On hold', done: 'Done',
@@ -63,6 +68,78 @@ export const stateOf = (i: Pick<MrItem, 'status'> & { completed?: string | null 
 
 const num = (v: any) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const text = (v: any) => (v == null ? null : String(v).trim() || null);
+/** A task's Cost as AppWork gives it, a number or money as text ("$1,100"); anything else is none. */
+export function costOf(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const n = typeof v === 'number' ? v : /^\d+(\.\d{1,2})?$/.test(String(v).replace(/[$,\s]/g, '')) ? Number(String(v).replace(/[$,\s]/g, '')) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+/**
+ * A task's Cost, whatever AppWork calls it. Its field name could not be checked when the unit paints
+ * were built (no AppWork sign-in then), and AppWork sends an inspection's cost in cents
+ * (total_cost_in_cents), so: a dollar field by its usual names, else a field in cents (any name
+ * ending _cents, divided by 100), else any other field whose name says cost.
+ */
+export function costFromTask(it: any): number | null {
+  if (!it || typeof it !== 'object') return null;
+  for (const k of ['cost', 'total_cost', 'cost_amount', 'amount', 'price']) { const c = costOf(it[k]); if (c != null) return c; }
+  const keys = Object.keys(it);
+  for (const k of keys.filter((x) => /cents$/i.test(x) && /cost|amount|price/i.test(x))) {
+    const n = num(it[k]);
+    if (n != null && n > 0) return Math.round(n) / 100;
+  }
+  for (const k of keys.filter((x) => /cost/i.test(x) && !/cents$/i.test(x))) { const c = costOf(it[k]); if (c != null) return c; }
+  return null;
+}
+/* Where AppWork may keep a file: on an event (as a work order's events do) or on the task itself. */
+const FILE_KEYS = ['attachments', 'files', 'photos', 'images', 'pictures'];
+const filesOf = (x: any): any[] => FILE_KEYS.flatMap((k) => (Array.isArray(x?.[k]) ? x[k] : []));
+/**
+ * A task's photos and files, by AppWork's id: those on its events (a comment with a picture, the
+ * completion) and any on the task itself. The address AppWork gives is presigned and expires, so it
+ * is never kept: the portal asks AppWork for a fresh one when the photo is opened.
+ */
+export function photosOfTask(it: any): MrPhoto[] {
+  const out = new Map<string, MrPhoto>();
+  const add = (a: any, at: unknown, by: unknown) => {
+    const uuid = text(a?.uuid ?? a?.id ?? a?.file_uuid);
+    if (!uuid || out.has(uuid)) return;
+    out.set(uuid, { uuid, type: text(a?.content_type ?? a?.type ?? a?.mime_type) ?? '', at: text(at), by: text(by) });
+  };
+  for (const e of Array.isArray(it?.events) ? it.events : []) for (const a of filesOf(e)) add(a, e?.datetime, e?.created_by);
+  for (const a of filesOf(it)) add(a, a?.inserted_at ?? a?.created_at ?? null, null);
+  return [...out.values()].sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')));
+}
+/** A fresh address for one of a task's photos, from the task as AppWork gives it now (the board or its public API). */
+export function photoAddressIn(it: any, uuid: string): { url: string; type: string } | null {
+  const all = [...(Array.isArray(it?.events) ? it.events.flatMap(filesOf) : []), ...filesOf(it)];
+  const a = all.find((x) => String(x?.uuid ?? x?.id ?? x?.file_uuid) === uuid);
+  const url = text(a?.url ?? a?.file_url ?? a?.download_url ?? a?.presigned_url);
+  return a && url ? { url, type: text(a?.content_type ?? a?.type ?? a?.mime_type) ?? '' } : null;
+}
+/**
+ * The names of the fields AppWork sends for a card's tasks, their events and files (names only,
+ * never a value), kept with each read: AppWork documents none of the board's fields, and this is
+ * how the portal can tell what a task's Cost and photos are called.
+ */
+export function boardShape(raws: any[]): { task: string[]; event: string[]; file: string[]; eventNames: string[] } {
+  const task = new Set<string>(), event = new Set<string>(), file = new Set<string>(), names = new Set<string>();
+  for (const c of raws) for (const it of Array.isArray(c?.items) ? c.items : []) {
+    for (const k of Object.keys(it ?? {})) task.add(k);
+    for (const a of filesOf(it)) for (const k of Object.keys(a ?? {})) file.add(k);
+    for (const e of Array.isArray(it?.events) ? it.events : []) {
+      for (const k of Object.keys(e ?? {})) event.add(k);
+      if (e?.event_name) names.add(String(e.event_name));
+      for (const a of filesOf(e)) for (const k of Object.keys(a ?? {})) file.add(k);
+    }
+  }
+  const sort = (x: Set<string>) => [...x].sort();
+  return { task: sort(task), event: sort(event), file: sort(file), eventNames: sort(names) };
+}
+
+/** A task's description, whatever AppWork calls it. */
+export const descriptionOf = (it: any): string | null => (it ? text(it.description ?? it.notes ?? it.note ?? it.details) : null);
 
 /**
  * One card as AppWork's board gives it (GET /api/cards), split into the card and its items.
@@ -93,6 +170,10 @@ export function parseCard(raw: any, boardStatus: string): { card: MrCard; items:
       created_at_aw: text(created?.datetime), created_by: text(created?.created_by),
       assignee: text(it.tech) ?? text(it.vendor) ?? text(it.admin),
       ...assigneeOf(it),
+      /* The Cost and description the painters type (owner, Dec 8 2026: unit paints are paid from
+         them, lib/appwork-paint). Read under the names AppWork's board has used for them; a field
+         the board does not send stays empty, and the paint step says there is no Cost. */
+      cost: costFromTask(it), description: descriptionOf(it), photos: photosOfTask(it),
       comments: events.filter((e) => e?.event_name === 'comment' && text(e.description))
         .map((e) => ({ at: text(e.datetime), by: text(e.created_by), text: String(e.description).trim() })),
     };
@@ -123,6 +204,10 @@ export function fromPublicMakeReady(raw: any, card: Pick<MrCard, 'card_id' | 'aw
       category_id: num(t.category?.id), name: text(t.category?.name) ?? 'Item', status: text(t.status),
       scheduled: nyDay(t.scheduled_date), completed: nyDay(t.completed_date),
       assignee: kind ? text(t.assignee?.name) : null, assignee_kind: kind, assignee_id: kind ? num(t.assignee?.id) : null,
+      /* Only when the public API sends them: an upsert of none would wipe what the board read. */
+      ...(costFromTask(t) != null ? { cost: costFromTask(t) } : {}),
+      ...(descriptionOf(t) ? { description: descriptionOf(t) } : {}),
+      ...(photosOfTask(t).length ? { photos: photosOfTask(t) } : {}),
     };
   });
   return {

@@ -20,7 +20,7 @@ import {
 } from '@/lib/appwork-tub-actions';
 import {
   TextButton, Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Disclosure, DL, Drawer, Empty, Field, Figures, LinkButton,
-  Seg, Tabs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
+  Seg, Tabs, Thumbs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
 } from '@/components/ui';
 
 const money = (n: number | null | undefined) => (n == null ? '—' : fmtMoney(n));
@@ -114,6 +114,12 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
             <LinkButton variant="primary" href={nav.next.href}>Continue to Step {nav.next.n}: {nav.next.title} &rarr;</LinkButton></CardFoot>
         )}
       </Card>
+
+      {/* The unit paints are part of this step (owner, Dec 8 2026), decided on their own page. */}
+      <Alert tone="info" title="The unit paints are part of this step too."
+        action={{ href: `/payroll/runs/${view.runId}/paint`, label: 'Open the unit paints' }}>
+        Paint tasks the painters finished on the make-ready board are paid and billed the same way, on their own page.
+      </Alert>
 
       {/* Said once: the line above (on its own page) or the step's card (under the step) already says
           AppWork is not connected, so the alert says only who can fix it and what it holds up. */}
@@ -362,15 +368,8 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
           ))}
 
           {job.photos.length > 0 ? (
-            <div className="n-thumbs">
-              {job.photos.map((p) => (
-                <button key={p.uuid} type="button" onClick={() => onPhoto(p)} title="Open the photo">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photoSrc(p)} alt={`Order ${job.orderId}, ${p.event} ${nyWhen(p.at)}`} loading="lazy" />
-                  <span>{fmtDateTime(p.at)}&nbsp;· {p.event}</span>
-                </button>
-              ))}
-            </div>
+            <Thumbs onOpen={(i) => onPhoto(job.photos[i])} items={job.photos.map((p) => ({ key: p.uuid, src: photoSrc(p),
+              alt: `Order ${job.orderId}, ${p.event} ${nyWhen(p.at)}`, caption: <>{fmtDateTime(p.at)}&nbsp;· {p.event}</> }))} />
           ) : <Alert tone="warn" title="No photos on this order." />}
           {job.files.length > 0 && (
             <div className="n-row">{job.files.map((f) => <a key={f.uuid} href={`${photoSrc(f)}?download=1`}>{f.type || 'File'}&nbsp;· {nyWhen(f.at)}</a>)}</div>

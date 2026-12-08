@@ -10,7 +10,7 @@ import {
   Empty, Field, Figures, Footnote, Joined, Kpi, LinkButton, Mark, Money, Page, PageHead, Pills, QueueRow, Section, Seg, Skeleton, PillLinks, TabLinks, Crumbs, Dialog, ServerTable, AuthLayout, AuthNote, Standalone,
   StepFoot, StepList, Tabs, Timeline, Toolbar, Icon, Levels, SettingRow, fmtDate, fmtTime, fmtPct, type Column,
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
-  Sections, PageSection, PressFeedback,
+  Sections, PageSection, PressFeedback, Thumbs,
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid,
 } from '@/components/ui';
 import PasswordField from '@/components/PasswordField';
@@ -387,6 +387,10 @@ export default function DesignGallery() {
           <Card><CardBody><Field label="Fix automatically" hint="Saved with the form."><Switch label="Fix automatically" on={sw} onChange={setSw} /></Field>
             <Field label="Can send emails" hint="Sets several at once; some are on."><Switch label="Can send emails" on={false} mixed onChange={() => {}} /></Field></CardBody></Card>
           <Card><CardBody><Disclosure summary="How it runs"><p className="n-sub">Folded until wanted.</p></Disclosure></CardBody></Card>
+          <Card><CardBody><Thumbs onOpen={() => {}} items={['Before', 'During', 'After'].map((c, i) => ({ key: c, src: '/nova-mark.png',
+            alt: `${c} photo`, caption: `Dec ${2 + i}, 2026, 3:0${i} PM\u00a0· ${c}` }))} /></CardBody></Card>
+        </div>
+        <div className="n-grid c3">
           <Kpi label="Charged this month" value={fmtCompact(1220540.4)} sub={<span className="n-tabular">{fmtMoney(1220540.4)}</span>} />
         </div>
         <div className="n-grid c2">
