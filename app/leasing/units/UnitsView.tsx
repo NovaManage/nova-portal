@@ -54,7 +54,9 @@ function when(u: UnitView, today: string): string {
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can }: {
+export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0 }: {
+  /** Properties left out of showings in Leasing setup: their units aren't listed. */
+  hidden?: number;
   units: UnitView[]; groups: PropertyGroup[]; types: UnitTypeView[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
   can: { edit: boolean; read: boolean; types: boolean };
 }) {
@@ -155,7 +157,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
   return (
     <Page template="list">
       <PageHead title={plural(rows.length, 'unit')}
-        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; switch one off to hold it back. Floor, access and parking are the team’s notes.`}
+        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; switch one off to hold it back. Floor, access and parking are the team’s notes.${hidden ? ` ${plural(hidden, 'property is', 'properties are')} left out in Leasing setup.` : ''}`}
         short="Units from Rent Manager."
         actions={can.read ? <Button variant="primary" busy={busy} onClick={() => run(() => readUnitsNow())}>Read units now</Button> : null} />
       {!rm && <Alert tone="warn" title="Rent Manager isn’t connected">The units are read from Rent Manager; until its settings are in Vercel, this list doesn’t change.</Alert>}

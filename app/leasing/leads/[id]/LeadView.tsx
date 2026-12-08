@@ -4,9 +4,9 @@ import { useState } from 'react';
 import type { LeadEvent, LeadRm, LeadRow, Showing, UnitChoice } from '@/lib/leasing-data';
 import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing/Showings';
 import {
-  EVENT_LABEL, fmtPhone, fmtWait, LOGGABLE, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
+  EVENT_LABEL, NOTED, fmtPhone, fmtWait, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
-import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
+import { assignAgent, logContact, markAnswered, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
 import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
@@ -35,7 +35,9 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const [booking, setBooking] = useState<Showing | 'new' | null>(null);
   const upcoming = showings.filter((s) => s.status === 'booked');
   const { run, busy } = useAct();
-  const [kind, setKind] = useState<EventKind>('call');
+  // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
+  const [kind, setKind] = useState<EventKind>('note');
+  const [writing, setWriting] = useState<'text' | 'email' | null>(null);
   const [body, setBody] = useState('');
   const [losing, setLosing] = useState(false);
   const [reason, setReason] = useState('');
@@ -46,7 +48,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const now = new Date();
   const waited = lead.first_contact_at ? minutesBetween(lead.received_at, lead.first_contact_at) : minutesBetween(lead.received_at, now);
   const attention = [
-    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: 'Call, text or answer in Zillow, then log it below.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
+    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: 'Call, text or email them from What’s next, or answer in Zillow.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
     lead.waiting_since && { title: 'They wrote again in Zillow', line: `Since ${fmtDateTime(lead.waiting_since)}. Answer, then mark it answered.`, tone: 'warn' as const },
     !lead.property_id && { title: 'No property yet', line: lead.listing_name ? 'Tie the listing to its property in Leasing setup, or choose one in the details.' : 'Choose the property in the details.', tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
@@ -67,8 +69,9 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
       <Detail
         main={<>
           <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit}
-            onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onLog={(k) => { setKind(k); document.getElementById('log-body')?.focus(); }}
+            onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
+          {writing && <WriteDialog lead={lead} how={writing} onClose={() => setWriting(null)} />}
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
               actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
@@ -86,11 +89,11 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             {canEdit && <CardBody>
               <div className="n-stack">
                 <Seg<EventKind> label="What happened" value={kind} onChange={setKind} disabled={busy}
-                  items={LOGGABLE.map((k) => ({ key: k, label: k === 'visit' ? 'Visit' : EVENT_LABEL[k] }))} />
-                <Field label={kind === 'note' ? 'The note' : 'What was said'} htmlFor="log-body" optional={kind !== 'note'}>
+                  items={NOTED.map((k) => ({ key: k, label: k === 'visit' ? 'Visit' : EVENT_LABEL[k] }))} />
+                <Field label={kind === 'note' ? 'The note' : 'How the visit went'} htmlFor="log-body" optional={kind !== 'note'}>
                   <textarea id="log-body" className="n-textarea" rows={3} value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} />
                 </Field>
-                <div><Button busy={busy} onClick={log}>{kind === 'note' ? 'Add the note' : `Log the ${kind === 'visit' ? 'visit' : EVENT_LABEL[kind].toLowerCase()}`}</Button></div>
+                <div><Button busy={busy} onClick={log}>{kind === 'note' ? 'Add the note' : 'Log the visit'}</Button></div>
               </div>
             </CardBody>}
             <CardBody>
@@ -280,9 +283,9 @@ function EmailToggle({ id }: { id: string }) {
  * to do now (lib/leasing-contacts-core.ts nextStep) and the buttons that do it. Applied, Approved and
  * Moved in come from Rent Manager.
  */
-function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, onLose }: {
+function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onWrite, onLose }: {
   lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean;
-  onBook: () => void; onMove: (s: Showing) => void; onLog: (k: EventKind) => void; onLose: () => void;
+  onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email') => void; onLose: () => void;
 }) {
   const { run, busy } = useAct();
   const now = new Date();
@@ -305,6 +308,7 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
   const past = booked.find((s) => Date.parse(s.starts_at) <= +now + 30 * 60_000);
   const tel = lead.phone ? `+1${lead.phone}` : null;
   const open = lead.stage !== 'lost' && lead.stage !== 'moved';
+  const answering = open && (step.key === 'answer' || step.key === 'reply');
   // Brought back, a lost lead returns to where it was when it was marked lost.
   const lostAt = events.find((e) => e.kind === 'stage' && e.detail?.to === 'lost');
   const before = lostAt?.detail?.from && lostAt.detail.from !== 'lost' ? String(lostAt.detail.from) : 'contacted';
@@ -318,14 +322,19 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
           {canEdit && lead.stage === 'lost' && <div className="n-row">
             <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, before))}>Bring it back</Button>
           </div>}
-          {canEdit && open && <div className="n-row">
-            {(step.key === 'answer' || step.key === 'reply') && <>
-              {tel && <LinkButton href={`tel:${tel}`} variant="primary" size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}
-              {tel && <LinkButton href={`sms:${tel}`} size="sm">Text them</LinkButton>}
+          {/* Always here, whatever the step (owner, Dec 8 2026): a call opens the phone; a text goes through
+              Telebroad and an email from the leasing inbox, and each is on the timeline at once. */}
+          {canEdit && <div className="n-stack tight">
+            <div className="n-row">
+              {tel && <LinkButton href={`tel:${tel}`} variant={answering ? 'primary' : undefined} size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}
+              {tel && <Button size="sm" onClick={() => onWrite('text')}>Text them</Button>}
+              {lead.email && <Button size="sm" onClick={() => onWrite('email')}>Email them</Button>}
               {lead.conversation_url && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
-              <Button size="sm" onClick={() => onLog('call')}>Log what happened</Button>
-              {step.key === 'reply' && lead.waiting_since && <Button size="sm" busy={busy} onClick={() => run(() => markAnswered(lead.id))}>Mark answered</Button>}
-            </>}
+            </div>
+            {(!tel || !lead.email) && <p className="n-sub">{!tel && !lead.email ? 'No phone or email yet: add them in the details to call, text or email.'
+              : !tel ? 'No phone number yet: add one in the details to call or text.' : 'No email address yet: add one in the details to email.'}</p>}
+          </div>}
+          {canEdit && open && <div className="n-row">
             {step.key === 'book' && <Button variant="primary" size="sm" onClick={onBook}>Book a showing</Button>}
             {step.key === 'result' && past && <>
               <Button variant="primary" size="sm" busy={busy} onClick={() => run(() => setShowingStatus(past.id, 'showed'))}>They came</Button>
@@ -333,7 +342,7 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
             </>}
             {step.key === 'result' && !past && booked[0] && <Button size="sm" onClick={() => onMove(booked[0])}>Move the showing</Button>}
             {step.key === 'apply' && <>
-              {tel && <LinkButton href={`sms:${tel}`} variant="primary" size="sm">Text them the application</LinkButton>}
+              {tel && <Button variant="primary" size="sm" onClick={() => onWrite('text')}>Text them the application</Button>}
               <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, 'applied'))}>They applied</Button>
             </>}
             <Button size="sm" variant="ghost" onClick={onLose}>Mark lost</Button>
@@ -341,5 +350,33 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onLog, 
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/** A text through Telebroad or an email from the leasing inbox, written here and sent at once. */
+function WriteDialog({ lead, how, onClose }: { lead: LeadRow; how: 'text' | 'email'; onClose: () => void }) {
+  const { run, busy } = useAct();
+  const [subject, setSubject] = useState(lead.listing_name || lead.property_name ? `About ${lead.listing_name ?? lead.property_name}` : '');
+  const [body, setBody] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    setError(null);
+    const r = await run(() => (how === 'text' ? sendLeadText(lead.id, body) : sendLeadEmail(lead.id, subject, body)));
+    if (r?.ok) onClose(); else if (r && r.ok === false) setError(r.error);
+  };
+  const to = how === 'text' ? fmtPhone(lead.phone) : lead.email;
+  return (
+    <Dialog title={how === 'text' ? `Text ${to}` : `Email ${to}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : 'Send the email'}</Button></>}>
+      <div className="n-stack">
+        {error && <Alert tone="stop" title={error} />}
+        <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
+          : 'Sent from the leasing inbox. Their answer comes back there and onto the timeline.'}</p>
+        {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
+        <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
+          <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />
+        </Field>
+      </div>
+    </Dialog>
   );
 }
