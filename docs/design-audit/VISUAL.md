@@ -659,3 +659,11 @@ Screenshots at 1440, 2752 and an iPhone at 160% text, on the test project.
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's day holds several times, each with Remove when there is more than one and "Add another time on Monday" under them. Showings has "Properties not shown", a list of checkboxes behind Add/Edit; Telebroad has the line texts go from. |
 | Units `/leasing/units` | good (g g g g g g g g) | Units at properties left out of showings aren't listed; the lede says how many properties are left out. |
 | Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Showings booked on the agents' own calendars appear with the others; an agent's hours with a break show the whole span of the day. |
+
+## Payroll: posting to Rent Manager says what stops it, and greys out while it runs (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9, with a posting job added to it for the look (first running, then stopped) and taken off afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |

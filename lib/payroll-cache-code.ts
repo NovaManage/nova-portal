@@ -72,13 +72,15 @@
 //     time-card review shows it (owner, Dec 1 2026).
 // 62: the run history's approval entries are hidden by the role or any first name, so entries saved
 //     before the code stopped naming people stay hidden (Dec 2 2026).
-export const CODE = 62;
+// 63: the painters' pay hidden with contractor pay (#25 changed redaction without raising this), and Step 9
+//     says what stops posting and greys its button out while it posts (Dec 8 2026).
+export const CODE = 63;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = '51e6ac71b494b50668d9e629f98a4ad31ed232b18c34d96e84f5e38c91a632f9';
+export const REDACT_HASH = 'eeda607cfcd57c627a93f90dbf666a345f77b015c272bcd6f434667d8bce4371';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);
