@@ -649,6 +649,16 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call's key points read across the whole event, not squeezed into the date's width (the timeline's row layout no longer reaches a list inside an event), and sit folded under "The call point by point" beneath Telebroad's summary. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Each call to the leasing line shows Telebroad's summary; its points are folded under "The call point by point". |
 
+## Payroll: unit paints laid out as the tubs; the way back (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the open November run with the paint seed. Step 3's paint button, the head's and the foot's Back to Step 3, and the tubs' link to the paints were each followed and land on Step 3 of the run.
+
+| Page | Score | Notes |
+|---|---|---|
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | Each paint to decide is a card as a tub job is: the unit and what it bills to across the top; the task, a Cost that is not the rate as a warning, the photos (or a warning that there are none) and what was written on the left; what it is priced as, paid and billed, its alerts and what to do with it on the right. A decided paint shows the reason it was given (paid outside the portal, left out, declined). The foot opens the tub jobs or goes back to Step 3. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Back to Step 3 keeps the address it was handed. Nothing else changes. |
+| Run guide, Step 3 `/payroll/runs/[id]` | good (g g g g g g g g) | The paints' line also says how many were paid outside the portal already. |
+
 ## Leasing: contact from the portal, agents' several times a day, properties not shown (Dec 8, 2026)
 
 Screenshots at 1440, 2752 and an iPhone at 160% text, on the test project.

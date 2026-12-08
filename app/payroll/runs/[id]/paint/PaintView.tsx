@@ -37,8 +37,8 @@ const pileOf = (j: PaintJob): Pile => j.status === 'open' ? 'decide' : j.status 
 const STATUS_TONE: Record<string, Tone> = { open: 'warn', included: 'ok', excluded: 'neutral', paid: 'ok', elsewhere: 'neutral', elsewhere_run: 'info', declined: 'neutral' };
 const typeWords = (j: PaintJob) => (j.type ? `${UNIT_TYPE_LABEL[j.type]}, ${j.coats === 2 ? 'two coats' : 'one coat'}` : 'Unit type not known');
 
-export default function PaintView({ view, step, canEdit, canSetup, people }: {
-  view: View & { hidden?: { pay: boolean } }; step: Step; canEdit: boolean; canSetup: boolean; people: Person[];
+export default function PaintView({ view, step, canEdit, canSetup, people, back }: {
+  view: View & { hidden?: { pay: boolean } }; step: Step; canEdit: boolean; canSetup: boolean; people: Person[]; back: string;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -56,9 +56,11 @@ export default function PaintView({ view, step, canEdit, canSetup, people }: {
     for (const j of view.jobs) m[pileOf(j)].push(j);
     return m;
   }, [view]);
-  const isReady = (j: PaintJob) => j.status === 'open' && !j.flags.length && !j.blocker;
-  const ready = piles.decide.filter(isReady), toLook = piles.decide.filter((j) => !isReady(j));
-  const [pile, setPile] = useState<Pile>(piles.decide.length || !piles.included.length ? 'decide' : 'included');
+  /* The first pile with something in it: to decide, then this run's, then the rest. */
+  const firstPile: Pile = (['decide', 'included', 'other', 'earlier', 'declined'] as Pile[]).find((k) => piles[k].length) ?? 'decide';
+  const [pile, setPile] = useState<Pile>(firstPile);
+  /* When the pile you are on empties — the last paint decided — move to the next with work in it, as the tubs do. */
+  useEffect(() => { if (!piles[pile].length && piles[firstPile].length) setPile(firstPile); }, [piles, pile, firstPile]);
   const [painters, setPaintersOpen] = useState(false);
   const t = view.totals;
   const lead = step.text.replace(/^(Done|Needs you|Up to date): /, '');
@@ -125,32 +127,34 @@ export default function PaintView({ view, step, canEdit, canSetup, people }: {
               <div className="n-mt-4"><Button size="sm" variant="primary" busy={busy} onClick={() => run(() => includeReadyPaints(view.runId))}>Include the {t.ready} ready</Button></div>
             </Alert>
           )}
+          {/* As the tubs (owner, Dec 8 2026): each paint to decide is a card with its photos, what was
+              written and its alerts; the decided ones are a list, each opening whole. */}
           {pile === 'decide'
-            ? (piles.decide.length ? <>
-                {/* The paints with nothing to look at are a list: a card each was a wall of mostly empty
-                    space (paints have no photos to compare, unlike the tubs). Each still opens in full. */}
-                {ready.length > 0 && <Rows jobs={ready} pile="ready" view={view} pay={pay} canEdit={canEdit} canSetup={canSetup} busy={busy} run={run} />}
-                {toLook.map((j) => <JobCard key={j.itemId} job={j} view={view} pay={pay} canEdit={canEdit} canSetup={canSetup} busy={busy} run={run} />)}
-              </>
+            ? (piles.decide.length
+              ? piles.decide.map((j) => <PaintCard key={j.itemId} job={j} view={view} pay={pay} canEdit={canEdit} canSetup={canSetup} busy={busy} run={run} />)
               : <Card><Empty ok title="Nothing left to decide" /></Card>)
-            : <Rows jobs={piles[pile]} pile={pile} view={view} pay={pay} canEdit={canEdit} canSetup={false} busy={busy} run={run} />}
+            : <Rows jobs={piles[pile]} pile={pile} view={view} pay={pay} canEdit={canEdit} busy={busy} run={run} />}
         </div>
       </>}
 
       {painters && <PaintersDrawer view={view} people={people} busy={busy} onClose={() => setPaintersOpen(false)}
         onSave={(list) => { setPaintersOpen(false); run(() => setPainters(view.runId, list)); }} />}
 
-      <Card><CardFoot><span className="n-sub">Done with the paints?</span>
-        <LinkButton href={`/payroll/runs/${view.runId}?step=tubs`}>Back to Step 3 of the run</LinkButton></CardFoot></Card>
+      {/* The way on: the tubs are the other half of the step, and the step itself is where both are summed up. */}
+      <Card><CardFoot><span className="n-sub">{step.done ? 'Every paint is decided.' : 'Done with the paints?'}</span>
+        <div className="n-row">
+          <LinkButton href={`/payroll/runs/${view.runId}/tubs`}>Open the tub jobs</LinkButton>
+          <LinkButton variant={step.done ? 'primary' : undefined} href={back}>&larr; Back to Step 3 of the run</LinkButton>
+        </div></CardFoot></Card>
     </div>
   );
 }
 
-function Rows({ jobs, pile, view, pay, canEdit, canSetup, busy, run }: {
-  jobs: PaintJob[]; pile: Pile | 'ready'; view: View; pay: (n: number | null | undefined) => React.ReactNode; canEdit: boolean; canSetup: boolean; busy: boolean; run: (fn: Act) => void;
+/** Decided paints: a line each, with the way back. */
+function Rows({ jobs, pile, view, pay, canEdit, busy, run }: {
+  jobs: PaintJob[]; pile: Pile; view: View; pay: (n: number | null | undefined) => React.ReactNode; canEdit: boolean; busy: boolean; run: (fn: Act) => void;
 }) {
-  const isReady = pile === 'ready';
-  const included = pile === 'included' || isReady;
+  const included = pile === 'included';
   const [openId, setOpenId] = useState<number | null>(null);
   const opened = openId == null ? null : jobs.find((j) => j.itemId === openId) ?? null;
   const cols: Column<PaintJob>[] = [
@@ -159,7 +163,7 @@ function Rows({ jobs, pile, view, pay, canEdit, canSetup, busy, run }: {
     { key: 'photos', label: 'Photos', kind: 'num', sortValue: (j) => j.photos.length, render: (j) => j.photos.length || <span className="n-muted">none</span> },
     { key: 'completedDay', label: 'Finished', kind: 'date', render: (j) => day(j.completedDay) },
     { key: 'type', label: included ? 'Paint' : 'Why', sortValue: (j) => (included ? j.type ?? '' : j.statusText), render: (j) => <>
-      {included ? typeWords(j) : <WithHidden text={j.statusText} />}
+      {included ? typeWords(j) : <><WithHidden text={j.statusText} />{j.decision?.note ? <div className="n-sub"><WithHidden text={j.decision.note} /></div> : null}</>}
       {j.decision?.by && <div className="n-sub">{j.decision.by}{j.decision.at ? `, ${fmtDateTime(j.decision.at)}` : ''}</div>}</> },
     ...(included ? [
       { key: 'pay', label: 'Pay', kind: 'money' as const, sortValue: (j: PaintJob) => j.price.pay, render: (j: PaintJob) => pay(j.price.pay),
@@ -169,116 +173,160 @@ function Rows({ jobs, pile, view, pay, canEdit, canSetup, busy, run }: {
     { key: 'undo', label: '', noSort: true, render: (j) => <div className="n-row">
       <TextButton onClick={() => setOpenId(j.itemId)} aria-label={`Details of task ${j.itemId}`}>Details</TextButton>
       {canEdit && ['included', 'excluded', 'elsewhere', 'declined'].includes(j.status)
-        && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, j.itemId))}>Undo</TextButton>}
-      {canEdit && isReady && <Button size="sm" disabled={busy} onClick={(e) => { e.stopPropagation(); run(() => includePaint(view.runId, j.itemId)); }}
-        aria-label={`Pay and bill task ${j.itemId}`}>Pay and bill</Button>}</div> },
+        && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, j.itemId))}>Undo</TextButton>}</div> },
   ];
   return (
     <Card clip>
       {opened && (
         <Drawer wide title={<>{opened.unitNumber} <span className="n-sub">{opened.propertyName}</span></>}
-          context={`Task ${opened.itemId} · ${opened.statusText || 'not decided'}`} onClose={() => setOpenId(null)}>
-          <JobCard job={opened} view={view} pay={pay} canEdit={isReady && canEdit} canSetup={isReady && canSetup} busy={busy} run={run} />
+          context={`Task ${opened.itemId}\u00a0· ${opened.statusText || 'not decided'}`} onClose={() => setOpenId(null)}>
+          <JobCard job={opened} view={view} pay={pay} canEdit={canEdit} canSetup={false} busy={busy} run={run} detail />
         </Drawer>
       )}
-      <DataTable caption={isReady ? 'Ready to include' : 'The decided paints'} columns={cols} rows={jobs} rowKey={(j) => String(j.itemId)} stickyKey={`paint.${pile}`}
+      <DataTable caption="The decided paints" columns={cols} rows={jobs} rowKey={(j) => String(j.itemId)} stickyKey={`paint.${pile}`}
         onRowClick={(j) => setOpenId(j.itemId)} totalsLabel={included ? (rs) => `Total, ${plural(rs.length, 'paint')}` : undefined}
         empty={<Empty title={pile === 'included' ? 'Nothing included in this run yet' : pile === 'other' ? 'Nothing left out' : pile === 'declined' ? 'Nothing declined' : 'Nothing paid before'} />} />
     </Card>
   );
 }
 
-function JobCard({ job, view, pay, canEdit, canSetup, busy, run }: {
+/** A paint to decide, on a card of its own as a tub job is: the unit, and whether it bills to a unit on the list. */
+function PaintCard({ job, view, pay, canEdit, canSetup, busy, run }: {
   job: PaintJob; view: View; pay: (n: number | null | undefined) => React.ReactNode; canEdit: boolean; canSetup: boolean; busy: boolean; run: (fn: Act) => void;
+}) {
+  const [code, setCode] = useState(job.unit.code ?? job.unitNumber);
+  const match = job.unit.confirmed
+    ? <Badge tone="ok">Bills to {job.unit.code}{job.unit.shortName ? `\u00a0· ${job.unit.shortName}` : ''}</Badge>
+    : canSetup && job.awUnitId != null
+      ? <div className="n-row">
+          <label htmlFor={`unit-${job.itemId}`} className="n-sub">AppWork’s unit is not on the list. Which unit is it?</label>
+          <input id={`unit-${job.itemId}`} className="n-input narrow" value={code} onChange={(e) => setCode(e.target.value)} />
+          <Button size="sm" busy={busy} onClick={() => run(() => confirmPaintUnit(view.runId, job.itemId, code))}>This unit</Button>
+        </div>
+      : <Badge tone="warn">{job.unit.code ? `${job.unit.code}? — not matched yet` : 'Unit not matched yet'}</Badge>;
+  return (
+    <Card clip>
+      <CardHead title={<>{job.unitNumber} <span className="n-sub">{job.propertyName}</span></>} actions={match} />
+      <JobCard job={job} view={view} pay={pay} canEdit={canEdit} canSetup={canSetup} busy={busy} run={run} />
+    </Card>
+  );
+}
+
+/**
+ * One paint, laid out as a tub job (owner, Dec 8 2026): on the left the task, a Cost that is not the
+ * rate said first as a warning, the photos (or a warning that there are none) and what was written; on
+ * the right what it is priced as, paid and billed, then its alerts to accept, then what to do with it.
+ */
+function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false }: {
+  job: PaintJob; view: View; pay: (n: number | null | undefined) => React.ReactNode; canEdit: boolean; canSetup: boolean; busy: boolean; run: (fn: Act) => void;
+  /** Opened from a decided pile: shows the decision, and only the way back (Undo) as an action. */
+  detail?: boolean;
 }) {
   const [leave, setLeave] = useState<null | 'exclude' | 'paid_elsewhere' | 'decline'>(null);
   const [typeOpen, setTypeOpen] = useState(false);
   const [photo, setPhoto] = useState<number | null>(null);
   const images = job.photos.filter((p) => p.image), files = job.photos.filter((p) => !p.image);
-  const [code, setCode] = useState(job.unit.code ?? job.unitNumber);
   const open = job.status === 'open';
+  // Open and left-out paints are worked on their cards; anything else decided only goes back with Undo.
+  const workable = !detail && (open || job.status === 'excluded');
+  /* The Cost against the rate is said at the top of the paint, where it is seen first, as the tubs say
+     his note against the rate; the painter is paid the rate whatever the Cost says. */
+  const costWarnings = job.flags.filter((f) => f.key === 'cost_off');
+  const otherFlags = job.flags.filter((f) => !costWarnings.includes(f));
+  const hiddenPay = Boolean((view as any).hidden?.pay);
   const label = open ? (job.flags.length || job.blocker ? 'Look at this first' : 'Ready to include') : job.statusText;
   return (
-    <Card clip>
-      <CardHead title={<>{job.unitNumber} <span className="n-sub">{job.propertyName}</span></>}
-        actions={job.unit.confirmed ? <Badge tone="ok">Bills to {job.unit.code}{job.unit.shortName ? ` · ${job.unit.shortName}` : ''}</Badge>
-          : <Badge tone="warn">Unit not matched yet</Badge>} />
-      <CardBody>
-        <div className="n-detail">
-          <div className="n-detail-main">
-            <div className="n-row">
-              <strong className="n-strong">Task {job.itemId}</strong>
-              <span className="n-sub">{job.painter}, finished {day(job.completedDay)}</span>
-              <Badge tone={open && !job.flags.length && !job.blocker ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
-              {open && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
-            </div>
-            <div className="n-stack tight">
-              {job.description && <div className="n-quote"><span className="n-quote-by">The task’s description</span><span className="n-quote-text"><WithHidden text={job.description} /></span></div>}
-              {job.notes.map((n, i) => <div key={i} className="n-quote"><span className="n-quote-by">{n.by ?? 'AppWork'}{n.when ? ` · ${n.when}` : ''}</span><span className="n-quote-text"><WithHidden text={n.text} /></span></div>)}
-              {!job.description && !job.notes.length && <span className="n-sub">Nothing was written on the task.</span>}
-            </div>
-            {images.length > 0 ? (
-              <Thumbs onOpen={setPhoto} items={images.map((p) => ({ key: p.uuid, src: photoSrc(job.itemId, p),
-                alt: `Task ${job.itemId}${p.at ? `, ${when(p.at)}` : ''}`, caption: `${when(p.at)}${p.by ? `\u00a0· ${p.by}` : ''}` }))} />
-            ) : <span className="n-sub">No photos on this task in AppWork.</span>}
-            {files.length > 0 && (
-              <div className="n-row">{files.map((f) => <a key={f.uuid} href={`${photoSrc(job.itemId, f)}?download=1`}>{f.type || 'File'}{f.at ? `\u00a0· ${when(f.at)}` : ''}</a>)}</div>
-            )}
-            {photo != null && images[photo] && (
-              <Lightbox itemId={job.itemId} photos={images} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />
-            )}
-            {job.flags.length > 0 && job.status !== 'included' && (
-              <ul className="n-marks">
-                {job.flags.map((f) => <li key={f.key}><span className={`n-mark ${f.concern ? 'attention' : 'todo'}`} aria-hidden="true">!</span>
-                  <span>{f.text}
-                    {f.concern && f.accepted && <div className="n-sub">Accepted by {f.accepted.by ?? 'someone'}, {fmtDateTime(f.accepted.at)}
-                      {canEdit && open && <> · <TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key, false))}>Take back</TextButton></>}</div>}
-                    {f.concern && !f.accepted && canEdit && open && <div><TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key))}>Accept: pay anyway</TextButton></div>}
-                  </span><span /></li>)}
-              </ul>
-            )}
+    <CardBody>
+      <div className="n-detail">
+        <div className="n-detail-main">
+          <div className="n-row">
+            <strong className="n-strong">Task {job.itemId}</strong>
+            <span className="n-sub">{job.painter}, finished {day(job.completedDay)}</span>
+            <Badge tone={open && !job.flags.length && !job.blocker ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
+            {open && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
           </div>
-          <div className="n-detail-side">
-            <DL items={[
-              { label: 'Priced as', value: <>{typeWords(job)}<div className="n-sub">{job.typeChosen || job.coatsChosen ? 'set by hand' : 'from the task and its Cost'}</div></> },
-              { label: 'Written on the task', value: job.typesWritten.length ? job.typesWritten.map((x) => UNIT_TYPE_LABEL[x]).join(', ') : <span className="n-muted">no unit type</span> },
-              { label: 'In Rent Manager', value: job.rmTypeText ?? <span className="n-muted">not known</span> },
-              { label: 'The Cost typed', value: (view as any).hidden?.pay ? <Hidden /> : job.cost != null ? money(job.cost) : <span className="n-muted">none</span>, mono: true },
-              { label: 'The painter is paid', value: pay(job.price.pay), mono: true },
-              { label: 'Owner is billed', value: money(job.price.bill), mono: true },
-            ]} />
-            {canEdit && open && (
-              <div className="n-stack tight">
-                <Button variant="primary" block busy={busy} disabled={job.toAccept > 0 || Boolean(job.blocker)} onClick={() => run(() => includePaint(view.runId, job.itemId))}>Pay and bill</Button>
-                {job.blocker ? <span className="n-sub">{job.blocker}</span>
-                  : job.toAccept > 0 ? <span className="n-sub">Accept {job.toAccept === 1 ? 'the alert' : `each of the ${job.toAccept} alerts`}, or set the unit type and coats, to pay it.</span> : null}
-                <div className="n-row">
-                  {job.status !== 'excluded' && <Button size="sm" disabled={busy} onClick={() => setLeave('exclude')}>Leave for the next run</Button>}
-                  <Button size="sm" disabled={busy} onClick={() => setLeave('paid_elsewhere')}>Paid already</Button>
-                  <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Decline</Button>
-                  <Button size="sm" disabled={busy} onClick={() => setTypeOpen(true)}>Change the unit type</Button>
-                </div>
-              </div>
-            )}
-            {canEdit && !open && job.status !== 'paid' && job.status !== 'elsewhere_run' && (
-              <div className="n-row"><TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, job.itemId))}>Undo</TextButton></div>
-            )}
-            {canSetup && open && !job.unit.confirmed && job.awUnitId != null && (
-              <div className="n-stack tight">
-                <Field label="Which unit on the portal’s list is it?" htmlFor={`unit-${job.itemId}`}>
-                  <input id={`unit-${job.itemId}`} className="n-input narrow" value={code} onChange={(e) => setCode(e.target.value)} />
-                </Field>
-                <div><Button size="sm" busy={busy} onClick={() => run(() => confirmPaintUnit(view.runId, job.itemId, code))}>This unit</Button></div>
-              </div>
-            )}
+
+          {open && costWarnings.map((f) => (
+            <Alert key={f.key} tone="warn" title={hiddenPay ? 'The Cost typed is not the rate for this unit type.' : f.text}>
+              The painter is paid the rate. Check the photos and the unit type before paying.
+              {f.concern && (f.accepted
+                ? <div className="n-sub">Accepted by {f.accepted.by ?? 'someone'}, {fmtDateTime(f.accepted.at)}
+                    {canEdit && <> · <TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key, false))}>Take back</TextButton></>}</div>
+                : canEdit && <div><TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key))}>Accept: pay anyway</TextButton></div>)}
+            </Alert>
+          ))}
+
+          {images.length > 0 ? (
+            <Thumbs onOpen={setPhoto} items={images.map((p) => ({ key: p.uuid, src: photoSrc(job.itemId, p),
+              alt: `Task ${job.itemId}${p.at ? `, ${when(p.at)}` : ''}`, caption: `${when(p.at)}${p.by ? `\u00a0· ${p.by}` : ''}` }))} />
+          ) : <Alert tone="warn" title="No photos on this task in AppWork." />}
+          {files.length > 0 && (
+            <div className="n-row">{files.map((f) => <a key={f.uuid} href={`${photoSrc(job.itemId, f)}?download=1`}>{f.type || 'File'}{f.at ? `\u00a0· ${when(f.at)}` : ''}</a>)}</div>
+          )}
+          {photo != null && images[photo] && (
+            <Lightbox itemId={job.itemId} photos={images} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />
+          )}
+
+          <div className="n-stack tight">
+            {job.description && <div className="n-quote"><span className="n-quote-by">The task’s description</span><span className="n-quote-text"><WithHidden text={job.description} /></span></div>}
+            {job.notes.map((n, i) => <div key={i} className="n-quote"><span className="n-quote-by">{n.by ?? 'AppWork'}{n.when ? `\u00a0· ${n.when}` : ''}</span><span className="n-quote-text"><WithHidden text={n.text} /></span></div>)}
+            {!job.description && !job.notes.length && <span className="n-sub">Nothing was written on the task.</span>}
           </div>
         </div>
-      </CardBody>
+
+        <div className="n-detail-side">
+          <DL items={[
+            { label: 'Priced as', value: <>{typeWords(job)}<div className="n-sub">{job.typeChosen || job.coatsChosen ? 'set by hand' : 'from the task and its Cost'}</div></> },
+            { label: 'Written on the task', value: job.typesWritten.length ? job.typesWritten.map((x) => UNIT_TYPE_LABEL[x]).join(', ') : <span className="n-muted">no unit type</span> },
+            { label: 'In Rent Manager', value: job.rmTypeText ?? <span className="n-muted">not known</span> },
+            { label: 'The Cost typed', value: <>{hiddenPay ? <Hidden /> : job.cost != null ? money(job.cost) : <span className="n-muted">none</span>}
+              {!hiddenPay && job.cost != null && job.cost === job.price.pay && <> <Badge tone="ok">The rate</Badge></>}
+              {costWarnings.length > 0 && <> <Badge tone="warn">Not the rate</Badge></>}</>, mono: true },
+            { label: 'The painter is paid', value: pay(job.price.pay), mono: true },
+            { label: 'Owner is billed', value: money(job.price.bill), mono: true },
+            detail && job.decision?.decision && { label: 'Decided', value: <>{job.statusText ? <WithHidden text={job.statusText} /> : null}
+              {job.decision.note && <div className="n-sub"><WithHidden text={job.decision.note} /></div>}
+              {job.decision.by && <div className="n-sub">{job.decision.by}{job.decision.at ? `, ${fmtDateTime(job.decision.at)}` : ''}</div>}</> },
+          ]} />
+
+          {otherFlags.length > 0 && open && (
+            <ul className="n-marks">
+              {otherFlags.map((f) => <li key={f.key}><span className={`n-mark ${f.concern ? 'attention' : 'todo'}`} aria-hidden="true">!</span>
+                <span>{f.text}
+                  {/* A concern is accepted on its own, and who did it is shown, as for the tubs. */}
+                  {f.concern && f.accepted && <div className="n-sub">Accepted by {f.accepted.by ?? 'someone'}, {fmtDateTime(f.accepted.at)}
+                    {canEdit && !detail && <> · <TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key, false))}>Take back</TextButton></>}</div>}
+                  {f.concern && !f.accepted && canEdit && !detail && <div>
+                    <TextButton disabled={busy} onClick={() => run(() => acceptPaintFlag(view.runId, job.itemId, f.key))}>Accept: pay anyway</TextButton></div>}
+                </span><span /></li>)}
+            </ul>
+          )}
+          {job.status === 'excluded' && job.decision?.note && <span className="n-sub">Why: <WithHidden text={job.decision.note} /></span>}
+
+          {canEdit && !workable && ['included', 'excluded', 'elsewhere', 'declined'].includes(job.status) && (
+            <div className="n-row"><TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, job.itemId))}>Undo</TextButton></div>
+          )}
+          {canEdit && workable && (
+            <div className="n-stack tight">
+              <Button variant="primary" block busy={busy} disabled={job.toAccept > 0 || Boolean(job.blocker)} onClick={() => run(() => includePaint(view.runId, job.itemId))}>Pay and bill</Button>
+              {job.blocker ? <span className="n-sub">{job.blocker}</span>
+                : job.toAccept > 0 ? <span className="n-sub">Accept {job.toAccept === 1 ? 'the alert' : `each of the ${job.toAccept} alerts`}, or set the unit type and coats, to pay it.</span> : null}
+              <div className="n-row">
+                {job.status !== 'excluded' && <Button size="sm" disabled={busy} onClick={() => setLeave('exclude')}>Leave for the next run</Button>}
+                <Button size="sm" disabled={busy} onClick={() => setLeave('paid_elsewhere')}>Paid already</Button>
+                <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Decline</Button>
+                <Button size="sm" disabled={busy} onClick={() => setTypeOpen(true)}>Change the unit type</Button>
+                {job.status === 'excluded' && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, job.itemId))}>Undo</TextButton>}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
       {leave && <NoteDrawer how={leave} job={job} busy={busy} onClose={() => setLeave(null)}
         onSave={(note) => { const how = leave; setLeave(null); run(() => leavePaint(view.runId, job.itemId, how, note)); }} />}
       {typeOpen && <TypeDrawer job={job} view={view} pay={pay} busy={busy} onClose={() => setTypeOpen(false)}
         onSave={(type, coats) => { setTypeOpen(false); run(() => setPaintType(view.runId, job.itemId, type, coats)); }} />}
-    </Card>
+    </CardBody>
   );
 }
 
