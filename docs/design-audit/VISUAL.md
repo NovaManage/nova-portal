@@ -667,3 +667,13 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |
+
+## Leasing: from approval to the keys, and first-month offers (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the seed's leads at Lease sent and Lease signed and the seed's two offers.
+
+| Page | Score | Notes |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The road runs Approved, Lease sent, Lease signed, Payments received, Moved in. Each new step has its own button beside Mark lost ("Sent another way", "Signed outside Rent Manager: find it there", "Paid by an agency: read its letter") and a line saying what is still to collect. "In Rent Manager" adds the lease, the deposit and the first month paid against what is due. A first-month offer shows in Details and in the text and email dialogs. On a phone the buttons wrap. |
+| Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |

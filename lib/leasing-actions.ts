@@ -31,6 +31,8 @@ import { sendSms, TelebroadError } from '@/lib/telebroad';
 import { gapi, GMAIL_SCOPE, googleConfigured } from '@/lib/google-workspace';
 import { checkEmail, checkText, mimeMessage } from '@/lib/leasing-mail';
 import { randomUUID } from 'node:crypto';
+import { findFile } from '@/lib/leasing-closing';
+import { letterVerdict } from '@/lib/leasing-closing-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -548,4 +550,105 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   await afterContact(me.sb, me.id, lead, iso);
   touch();
   return { ok: true, message: 'Email sent.' };
+}
+
+/* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */
+
+/** A closing step proved by a person: on the timeline with what proved it, and the lead moved forward only. */
+async function closingStep(sb: any, me: string, lead: { id: string; stage: Stage }, to: Stage, title: string, body: string | null, detail: Record<string, unknown> = {}) {
+  const iso = new Date().toISOString();
+  const ins = await sb.from('leasing_events').insert({ lead_id: lead.id, at: iso, kind: 'stage', source: 'person', by: me, body,
+    detail: { from: lead.stage, to, title, ...detail } });
+  if (ins.error) return { ok: false as const, error: `It wasn’t saved: ${ins.error.message}.` };
+  const up = await sb.from('leasing_leads').update({ stage: to, last_activity_at: iso, updated_at: iso, updated_by: me }).eq('id', lead.id).select('id');
+  if (up.error || !up.data?.length) return { ok: false as const, error: 'The lead wasn’t updated: you may not have Edit on Leads.' };
+  touch();
+  return { ok: true as const, message: `${STAGE_LABEL[to]}.` };
+}
+
+/** The lead's Rent Manager prospect, for the checks that read its files. */
+async function prospectOfLead(sb: any, leadId: string): Promise<{ location: number; prospect: number; closing: any } | null> {
+  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, closing').eq('id', leadId).maybeSingle();
+  return data?.rm_prospect_id ? { location: Number(data.rm_location_id), prospect: Number(data.rm_prospect_id), closing: data.closing ?? null } : null;
+}
+
+/**
+ * The lease went out another way than Rent Manager's signing (owner, Dec 8 2026: "give a manual option too
+ * for a lease sent outside RM"). Only from Approved.
+ */
+export async function markLeaseSent(leadId: string, how: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'approved') return { ok: false, error: 'A lease is marked sent once the application is approved.' };
+  const text = String(how ?? '').trim().slice(0, 500);
+  if (!text) return { ok: false, error: 'Say how the lease was sent (by email, on paper in the office…).' };
+  return closingStep(me.sb, me.id, lead, 'lease_sent', 'Lease sent outside Rent Manager', text);
+}
+
+/**
+ * A lease signed outside Rent Manager is accepted only when a signed lease is found in the prospect's Rent
+ * Manager history, put there in the last 60 days, and read as a signed lease (owner, Dec 8 2026).
+ */
+export async function findSignedLease(leadId: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'lease_sent' && lead.stage !== 'approved') return { ok: false, error: 'A lease is signed after it is sent.' };
+  const p = await prospectOfLead(me.sb, leadId);
+  if (!p) return { ok: false, error: 'The lead isn’t matched to a prospect in Rent Manager yet, so there is nowhere to look for the lease.' };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'The server isn’t set up to read files (SUPABASE_SERVICE_ROLE_KEY).' };
+  try {
+    const found: any = await findFile(admin, { location: p.location, prospectId: p.prospect, leadId, want: 'signed_lease' });
+    if (!found.file) {
+      return { ok: false, error: found.looked
+        ? `No signed lease among the ${plural(found.looked, 'file')} put in their Rent Manager history in the last 60 days${found.read.length ? ` (read: ${found.read.map((r) => `${r.name}, ${r.summary.toLowerCase()}`).join('; ')})` : ''}. Add the signed lease to their history in Rent Manager, then look again.`
+        : 'No file was put in their Rent Manager history in the last 60 days. Add the signed lease there, then look again.' };
+    }
+    return closingStep(me.sb, me.id, lead, 'lease_signed', 'Lease signed outside Rent Manager',
+      `Found in Rent Manager: ${found.file.name} (${found.file.date}). ${found.reading.summary}`, { rm_note_id: found.file.note_id });
+  } catch (e) {
+    return { ok: false, error: `Rent Manager’s files couldn’t be read: ${(e as Error).message}` };
+  }
+}
+
+/**
+ * The deposit (and maybe the first month) paid by an agency: its promise-to-pay letter is found in the
+ * prospect's Rent Manager history and read for what it covers (owner, Dec 8 2026): both, the lead goes on;
+ * the deposit only, the first month must be paid in Rent Manager first.
+ */
+export async function checkAgencyLetter(leadId: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'lease_signed') return { ok: false, error: 'Payments are checked once the lease is signed.' };
+  const p = await prospectOfLead(me.sb, leadId);
+  if (!p) return { ok: false, error: 'The lead isn’t matched to a prospect in Rent Manager yet, so there is nowhere to look for the letter.' };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'The server isn’t set up to read files (SUPABASE_SERVICE_ROLE_KEY).' };
+  try {
+    const found: any = await findFile(admin, { location: p.location, prospectId: p.prospect, leadId, want: 'agency_letter' });
+    if (!found.file) return { ok: false, error: found.looked
+      ? `No promise-to-pay letter among the ${plural(found.looked, 'file')} put in their Rent Manager history in the last 60 days. Add the agency’s letter there, then look again.`
+      : 'No file was put in their Rent Manager history in the last 60 days. Add the agency’s letter there, then look again.' };
+    const verdict = letterVerdict(found.reading, p.closing?.pay ?? null);
+    const body = `${found.file.name} (${found.file.date}): ${verdict.line}`;
+    if (!verdict.ok) {
+      // Kept on the timeline, so the team sees what the letter covers, and the lead stays where it is.
+      await me.sb.from('leasing_events').insert({ lead_id: leadId, at: new Date().toISOString(), kind: 'note', source: 'person', by: me.id, body,
+        detail: { title: 'Agency letter read', rm_note_id: found.file.note_id } });
+      touch();
+      return { ok: false, error: verdict.line };
+    }
+    return closingStep(me.sb, me.id, lead, 'paid', 'Paid: agency letter', body, { rm_note_id: found.file.note_id, agency: found.reading.agency });
+  } catch (e) {
+    return { ok: false, error: `Rent Manager’s files couldn’t be read: ${(e as Error).message}` };
+  }
 }
