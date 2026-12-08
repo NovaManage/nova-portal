@@ -23,6 +23,6 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
     <LeadView lead={lead} events={events} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       agents={agents.filter((a) => a.active || a.id === lead.agent_id).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids, hours: a.hours }))}
       properties={properties} lostReasons={settings.lost_reasons} targetMin={settings.first_contact_minutes}
-      showings={showings} rm={rm} units={units} showingMinutes={settings.showing_minutes} telebroadLink={settings.telebroad_link} />
+      showings={showings} rm={rm} units={units} showingMinutes={settings.showing_minutes} telebroadLink={settings.telebroad_link} telebroadTextLink={settings.telebroad_text_link} />
   );
 }

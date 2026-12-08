@@ -615,3 +615,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Legal cases `/collections/court` | good (g g g g g g g g) | A case past the summons with no docket shows "Add docket" in the Docket column (it asks for the number there, without opening the case); before the summons it still says "Not yet" |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | From the return date on, a case with no docket shows "Add docket" in the head line, where the docket shows once saved; it opens the same dialog as Actions › Add the docket number |
 | A case `/collections/cases/[id]` | good (g g g g g g g g) | The same case screen: a legal case from the return date on with no docket shows "Add docket" in the head line, at 1440, 2752 and on a phone at 160% text; an NTQ case is unchanged |
+
+## Leasing: calls on Today with what was said, a text that reads as one, the calendar's buttons on the calendar (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the leasing seed, with a summary put on one seed call to the leasing line and a text written like an email added to a seed lead for the look; both were taken off afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| Leasing today `/leasing` | good (g g g g g g g g) | Every call to the leasing line from a number that isn't a lead is listed under What is waiting, always, not behind a link: answered or not, Telebroad's summary of what was said with its key points (or that nobody spoke, or that the summary isn't in yet), when, how many calls, and the call in Telebroad. The Setup button is gone from The reads. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A text written like an email shows without its signature, and says under it that it is a text, from which of our lines, and that the signature is left out; it opens the conversation in Telebroad once the link is set on Leasing setup (until then, its Telebroad id). |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Previous week, This week and Next week sit on the calendar's own header beside its dates. Days off of people who aren't agents no longer take every agent's free time. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | The inbox, the targets and the calendar say Edit; a Zillow listing says "Assign a property". Telebroad has a field for where a text conversation opens. |

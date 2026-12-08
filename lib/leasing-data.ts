@@ -13,24 +13,26 @@ export type LeasingSettings = {
   parking_types: string[]; showing_minutes: number; calendar: string | null;
   /** A link with {id} (Telebroad's call id) and {phone}, to open a call or text in Telebroad. */
   telebroad_link: string | null;
+  /** Where a text conversation opens in Telebroad: {phone}, {line}. */
+  telebroad_text_link: string | null;
   /** Where Telebroad emails voicemails (blank: the leasing inbox). */
   voicemail_mailbox: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
-  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, voicemail_mailbox: null,
+  parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, telebroad_text_link: null, voicemail_mailbox: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, voicemail_mailbox').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
     parking_types: Array.isArray(data.parking_types) ? data.parking_types : DEFAULT_PARKING_TYPES,
-    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null,
+    showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null, telebroad_text_link: (data as any).telebroad_text_link ?? null,
     voicemail_mailbox: data.voicemail_mailbox ?? null,
   };
 }
@@ -90,6 +92,8 @@ export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow 
 export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null;
   /** Telebroad's id for a call read from it; whether the whole email can be opened (kept with the entry, or in the inbox). */
   tb_id: string | null; email: boolean;
+  /** Telebroad's id for a text read from it. */
+  sms_id: string | null;
   /** The body in English when it was written in Spanish (lib/leasing-english.ts). */
   english: string | null };
 export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<LeadEvent[]> {
@@ -101,7 +105,8 @@ export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<Le
     for (const p of people ?? []) names.set(p.id, p.full_name || p.email);
   }
   return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null,
-    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)),
+    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null,
+    sms_id: typeof e.ext_id === 'string' && /^tbsms:[^:]+$/.test(e.ext_id) ? e.ext_id.slice(6) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)),
     english: englishOf(e.body, (e as any).english) }));
 }
 
@@ -302,15 +307,29 @@ export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]>
       shape: u.kind && u.kind !== 'residential' ? 'Not an apartment' : u.bedrooms === null ? '' : `${Number(u.bedrooms) === 0 ? 'Studio' : `${Number(u.bedrooms)} bd`}, ${Number(u.bathrooms ?? 1)} ba` }));
 }
 
-export type LineCall = { id: string; at: string; outside_number: string; status: string; talk_sec: number; agent_name: string | null; calls: number };
+export type LineCall = { id: string; at: string; outside_number: string; status: string; talk_sec: number; agent_name: string | null; calls: number;
+  /** Telebroad's id for the latest call, to open it there. */
+  tb_call_id: string | null;
+  /** What was said, Telebroad's AI summary of the latest call that has one; null while there is none yet. */
+  summary: string | null; bullets: string[];
+  /** Whether Telebroad's summary is still being looked for (a call minutes old, say). */
+  pending: boolean };
 /** Calls to the leasing line from numbers that are no lead, not set aside: one row per number, its latest call. */
 export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
-  const { data } = await sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name')
-    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).limit(500);
+  const { data } = await sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name, tb_call_id, transcript')
+    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).limit(2000);
   const by = new Map<string, LineCall>();
   for (const c of (data ?? []) as any[]) {
+    const t = c.transcript ?? {};
     const had = by.get(c.outside_number);
-    if (had) had.calls++; else by.set(c.outside_number, { ...c, calls: 1 });
+    if (had) {
+      had.calls++;
+      // The newest call's summary; an earlier call's when the newest has none.
+      if (!had.summary && t.summary) { had.summary = t.summary; had.bullets = Array.isArray(t.bullets) ? t.bullets : []; }
+    } else {
+      by.set(c.outside_number, { id: c.id, at: c.at, outside_number: c.outside_number, status: c.status, talk_sec: c.talk_sec, agent_name: c.agent_name,
+        calls: 1, tb_call_id: c.tb_call_id ?? null, summary: t.summary ?? null, bullets: Array.isArray(t.bullets) ? t.bullets : [], pending: !t.done });
+    }
   }
   return [...by.values()];
 }

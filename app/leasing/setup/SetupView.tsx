@@ -27,7 +27,7 @@ function jobFound(r: JobRun): string {
   return `${plural(c.prospects ?? 0, 'prospect')}, ${c.matched ?? 0} matched to leads, ${(c.applied ?? 0) + (c.approved ?? 0) + (c.moved ?? 0)} moved forward`;
 }
 type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
-  calendar: string; showing_minutes: number; telebroad_link: string; voicemail_mailbox: string };
+  calendar: string; showing_minutes: number; telebroad_link: string; telebroad_text_link: string; voicemail_mailbox: string };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -41,7 +41,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
-    calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '',
+    calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '', telebroad_text_link: settings.telebroad_text_link ?? '',
     voicemail_mailbox: settings.voicemail_mailbox ?? '' };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
@@ -61,8 +61,9 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
   /**
    * The section's button, or while it is open, Cancel and Save. Its word says what it does (owner, Dec 7
-   * 2026: "Edit, Change, or Add based on what make sense for that field"): Add when nothing is set yet,
-   * Change for one setting swapped for another (an address, a target), Edit for a list worked on.
+   * 2026: "Edit, Change, or Add based on what make sense for that field"; Dec 8 2026: the inbox, the
+   * targets and the calendar say Edit, a listing's "Assign a property"): Add when nothing is set yet,
+   * Edit otherwise.
    */
   const editActions = (id: string, word: 'Add' | 'Change' | 'Edit') => (!can.general ? null : edit === id
     ? <><Button size="sm" onClick={cancel}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
@@ -148,7 +149,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
             (GOOGLE_SERVICE_ACCOUNT_JSON), Zillow’s leads don’t arrive here: add them by hand on Leads.
           </Alert>}
           <Card>
-            <CardHead title="The address and its label" level={3} actions={editActions('inbox', initial.mailbox ? 'Change' : 'Add')} />
+            <CardHead title="The address and its label" level={3} actions={editActions('inbox', 'Edit')} />
             <CardBody>
               {locked('inbox') ? <DL items={[
                 { label: 'Inbox address', value: shown(v.mailbox) },
@@ -174,7 +175,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <Card clip>
             <CardHead title="Each listing’s property" level={3}
               actions={!can.listings ? null : edit === 'listings' ? <Button size="sm" variant="primary" onClick={() => setEdit(null)}>Done</Button>
-                : <Button size="sm" disabled={edit !== null || !listings.length} onClick={() => setEdit('listings')}>{untied ? 'Add properties' : 'Edit'}</Button>} />
+                : <Button size="sm" disabled={edit !== null || !listings.length} onClick={() => setEdit('listings')}>Assign a property</Button>} />
             <DataTable columns={listingCols} rows={listings} rowKey={(l) => l.id} defaultSort={{ key: 'last_seen_at', dir: 'desc' }}
               stickyKey="leasing.setup.listings" attention={(l) => !l.property_id} pageSize={10}
               empty="No listing yet. Each Zillow listing appears here with its first inquiry." />
@@ -184,7 +185,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
         <PageSection id="phone" title="Phone, texts and voicemail"
           sub="Calls and texts are read from Telebroad every five minutes, and texts also arrive as they are sent; voicemails come from Telebroad’s emails.">
           <Card>
-            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link ? 'Edit' : 'Add')} />
+            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link || initial.telebroad_text_link ? 'Edit' : 'Add')} />
             <CardBody>
               <div className="n-stack loose">
                 <DL items={[
@@ -195,6 +196,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 {locked('phone') ? <DL items={[
                   { label: 'Voicemail emails arrive at', value: shown(v.voicemail_mailbox, v.mailbox ? `The leasing inbox (${v.mailbox})` : 'The leasing inbox') },
                   { label: 'Open a call in Telebroad', value: v.telebroad_link ? v.telebroad_link : shown('', 'Not set: calls show their Telebroad id') },
+                  { label: 'Open a text conversation in Telebroad', value: v.telebroad_text_link ? v.telebroad_text_link : shown('', 'Not set: texts show their Telebroad id') },
                 ]} /> : <div className="n-form-grid">
                   <Field label="Voicemail emails arrive at" htmlFor="s-vm" optional
                     hint="Telebroad emails each voicemail, with its transcript, to the mailbox’s owner. Left empty, the leasing inbox.">
@@ -206,6 +208,11 @@ export default function SetupView({ settings, listings, agents, properties, runs
                     <input id="s-tb" className="n-input" type="url" value={v.telebroad_link} placeholder="https://…{id}"
                       onChange={(e) => set('telebroad_link', e.target.value)} />
                   </Field>
+                  <Field label="Open a text conversation in Telebroad" htmlFor="s-tbx" optional
+                    hint="A text conversation’s address in Telebroad, with {phone} where the renter’s number goes and {line} for ours. Each text on a lead’s timeline links to it.">
+                    <input id="s-tbx" className="n-input" type="url" value={v.telebroad_text_link} placeholder="https://…{phone}"
+                      onChange={(e) => set('telebroad_text_link', e.target.value)} />
+                  </Field>
                 </div>}
               </div>
             </CardBody>
@@ -214,7 +221,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="targets" title="Targets" sub="What Leasing today holds each lead to.">
           <Card>
-            <CardHead title="How fast" level={3} actions={editActions('targets', 'Change')} />
+            <CardHead title="How fast" level={3} actions={editActions('targets', 'Edit')} />
             <CardBody>
               {locked('targets') ? <DL items={[
                 { label: 'Answer a new lead within', value: `${v.first_contact_minutes} minutes` },
@@ -248,7 +255,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 
         <PageSection id="showings" title="Showings" sub="Booked on the leasing Google Calendar, with the agent invited so it is on their own calendar.">
           <Card>
-            <CardHead title="The calendar and a showing’s length" level={3} actions={editActions('showings', 'Change')} />
+            <CardHead title="The calendar and a showing’s length" level={3} actions={editActions('showings', 'Edit')} />
             <CardBody>
               {locked('showings') ? <DL items={[
                 { label: 'Leasing calendar', value: shown(v.calendar, v.mailbox ? `The inbox’s own calendar (${v.mailbox})` : 'The inbox’s own calendar') },

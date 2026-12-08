@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanEmail, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -208,6 +208,13 @@ check('short lines stay one to a line; "- " points are a list; bold inside a sen
     assert.equal(leadTodo(lead({ stage: 'lost' }), [], at, T), null);
   });
 }
+
+check('a text written like an email shows without its signature', () => {
+  const sent = 'Thank you for your inquiry.\n\nHow many bedrooms are you looking for?\n\nKind regards,\n\n\n\n--\nphoto\nSam Agent\nLeasing Coordinator\n555.201.0147';
+  assert.deepEqual(textShown(sent), { text: 'Thank you for your inquiry.\n\nHow many bedrooms are you looking for?\n\nKind regards,', signed: true });
+  assert.deepEqual(textShown('See you at 3 -- thanks'), { text: 'See you at 3 -- thanks', signed: false });
+  assert.deepEqual(textShown(null), { text: '', signed: false });
+});
 
 /* Spanish read in English (lib/leasing-english.ts) */
 check('renters’ everyday Spanish goes to the translator; plain English doesn’t', () => {

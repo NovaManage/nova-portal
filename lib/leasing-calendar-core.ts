@@ -16,6 +16,8 @@ export type CalendarEvent = {
   organizer?: { email?: string | null } | null; creator?: { email?: string | null } | null;
   attendees?: { email?: string | null; displayName?: string | null; resource?: boolean | null; responseStatus?: string | null }[] | null;
   created?: string | null; description?: string | null;
+  /** 'transparent' when the event is marked "Show as available" in Google. */
+  transparency?: string | null;
 };
 
 export type ShowingTitle = { name: string | null; units: string[]; phone: string | null };
@@ -101,7 +103,19 @@ export function unitFor(code: string, units: UnitPick[], propertyId: string | nu
  * not brought in. Shown on the calendar page by their title and time, and taken off the free times of
  * the agents they are for. Read live when the page opens; nothing is kept.
  */
-export type OtherEvent = { id: string; title: string; start: string; end: string; allDay: boolean; agentIds: string[] };
+/**
+ * One of the leasing calendar's own events. `agentIds`: the agents it is for (none: everyone). `blocks`:
+ * whether it takes time away from those agents' free times; an event marked "Show as available", or a day
+ * off of someone who isn't a leasing agent, is shown but blocks no one.
+ */
+export type OtherEvent = { id: string; title: string; start: string; end: string; allDay: boolean; agentIds: string[]; blocks: boolean };
+
+/* A day off, a vacation, out of office: whose it is is in its title, never in who was invited (Dec 8 2026:
+   the office invites the whole team, leasing agents included, to everyone's days off, so one staff member's "Out of
+   Office" had every agent off for a week and the calendar showed no free time from Dec 15 to Jan 6). */
+const OFF = /\b(off|vacation|vacay|ooo|pto|sick|holiday|leave)\b|out of (the )?office|day off|personal day/i;
+/** The office closed: every agent is off, whoever was invited. */
+const CLOSED = /\b(closed|closure|holiday|christmas|thanksgiving)\b|new year/i;
 
 const nyMidnight = (day: string) => {
   // New York midnight of a day, as an instant: -05:00 or -04:00, whichever New York keeps that day.
@@ -114,9 +128,11 @@ const nyMidnight = (day: string) => {
 
 /**
  * One event as the calendar page shows it, or null when it isn't one to show: cancelled, a working-place
- * marker or a birthday, or a showing the portal already holds (`known`). Its agents are the teammates
- * invited (by email); with none, an agent whose first name is a word of the title ("Sam off"), when
- * only one agent has that first name. An event for nobody in particular is for every agent.
+ * marker or a birthday, or a showing the portal already holds (`known`). A day off is the agent its title
+ * names ("Sam off", "Sam on vacation"), whoever was invited; someone else's day off blocks no one; a day
+ * the office is closed blocks everyone. Any other event's agents are the teammates invited (by email);
+ * with none, an agent whose first name (or its start) is a word of the title, when only one agent has
+ * that first name; for nobody in particular, every agent. An event marked "Show as available" blocks no one.
  */
 export function otherEventOf(ev: CalendarEvent, calendar: string, agents: { id: string; name: string; email: string | null }[], known: Set<string>): OtherEvent | null {
   if (!ev?.id || ev.status === 'cancelled' || known.has(ev.id)) return null;
@@ -126,14 +142,22 @@ export function otherEventOf(ev: CalendarEvent, calendar: string, agents: { id: 
   const start = ev.start?.dateTime ? new Date(ev.start.dateTime).toISOString() : ev.start?.date ? nyMidnight(ev.start.date) : null;
   const end = ev.end?.dateTime ? new Date(ev.end.dateTime).toISOString() : ev.end?.date ? nyMidnight(ev.end.date) : null;
   if (!start || !end || Number.isNaN(Date.parse(start)) || Date.parse(end) <= Date.parse(start)) return null;
+  const title = String(ev.summary ?? '');
+  // The agents the title names by first name, or by its start ("Sam" for Samantha), each one once.
+  const words = title.toLowerCase().split(/[^a-z']+/).filter(Boolean);
+  const firstOf = (a: { name: string }) => a.name.split(/\s+/)[0].toLowerCase();
+  const byName = agents.filter((a) => words.some((w) => w === firstOf(a) || (w.length >= 3 && firstOf(a).startsWith(w))));
+  const named = byName.length && new Set(byName.map(firstOf)).size === byName.length ? byName.map((a) => a.id) : [];
+  if (OFF.test(title) || CLOSED.test(title)) {
+    // Someone's day off: only an agent it names is off; anyone else's is shown and blocks no one. A day
+    // the office is closed, naming no agent, is every agent's.
+    if (named.length) return { id: ev.id, title: title.trim(), start, end, allDay, agentIds: named, blocks: true };
+    return { id: ev.id, title: title.trim(), start, end, allDay, agentIds: [], blocks: CLOSED.test(title) };
+  }
   const cal = calendar.toLowerCase();
   const invited = new Set((ev.attendees ?? []).filter((a) => a.email && a.email.toLowerCase() !== cal && a.responseStatus !== 'declined').map((a) => a.email!.toLowerCase()));
   let agentIds = agents.filter((a) => a.email && invited.has(a.email.toLowerCase())).map((a) => a.id);
-  if (!agentIds.length) {
-    const words = new Set(String(ev.summary ?? '').toLowerCase().split(/[^a-z']+/).filter(Boolean));
-    const byFirst = agents.filter((a) => words.has(a.name.split(/\s+/)[0].toLowerCase()));
-    const firsts = new Set(byFirst.map((a) => a.name.split(/\s+/)[0].toLowerCase()));
-    if (byFirst.length && firsts.size === byFirst.length) agentIds = byFirst.map((a) => a.id);
-  }
-  return { id: ev.id, title: String(ev.summary ?? '').trim() || 'Busy', start, end, allDay, agentIds };
+  if (!agentIds.length) agentIds = named;
+  const blocks = String(ev.transparency ?? '').toLowerCase() !== 'transparent';
+  return { id: ev.id, title: title.trim() || 'Busy', start, end, allDay, agentIds, blocks };
 }

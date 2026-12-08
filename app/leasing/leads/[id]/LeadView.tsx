@@ -9,7 +9,7 @@ import {
 import { assignAgent, logContact, markAnswered, saveLeadDetails, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
-import { JOURNEY, emailGist, formatEmail, nextStep, nyDay } from '@/lib/leasing-contacts-core';
+import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
@@ -25,8 +25,10 @@ import {
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink }: {
   telebroadLink: string | null;
+  /** Where a text conversation opens in Telebroad (Leasing setup), with {phone} and {line}. */
+  telebroadTextLink: string | null;
   lead: LeadRow; events: LeadEvent[]; canEdit: boolean; agents: AgentChoice[]; properties: Choice[]; lostReasons: string[]; targetMin: number;
   showings: Showing[]; rm: LeadRm | null; units: UnitChoice[]; showingMinutes: number;
 }) {
@@ -99,6 +101,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                     : e.kind === 'assigned' ? `Agent: ${e.body ?? 'nobody'}` : e.detail?.title ?? EVENT_LABEL[e.kind as EventKind] ?? e.kind}</div>
                   {/* An email shows its summary only; the whole of it, cleaned, opens below (owner, Dec 7 2026). */}
                   {e.kind === 'email' && e.email ? <div>{e.detail?.summary ?? emailGist(e.english ?? e.body)}</div>
+                    : e.kind === 'text' && e.body ? <div className="n-prewrap">{textShown(e.english ?? e.body).text}</div>
                     : e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.english ?? e.body}</div>}
                   {/* Spanish reads in English, with what was written beneath (owner, Dec 8 2026; lib/leasing-english.ts). */}
                   {e.english && !(e.kind === 'email' && e.email) && e.kind !== 'assigned' && <div className="n-sub n-prewrap">As written: “{e.body}”</div>}
@@ -109,6 +112,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                   </div>}
                   {e.detail?.transcript && <div className="n-prewrap">“{e.detail.transcript}”</div>}
                   {e.tb_id && <TelebroadLine e={e} template={telebroadLink} phone={lead.phone} />}
+                  {e.kind === 'text' && e.source === 'telebroad' && <TextLine e={e} template={telebroadTextLink} phone={lead.phone} />}
                   {e.email && <EmailToggle id={e.id} />}
                 </>,
                 who: e.source === 'inbox' ? (e.detail?.mailbox ? `From ${e.detail.mailbox}’s mailbox` : 'From the leasing inbox') : e.source === 'calendar' ? 'From the leasing calendar' : e.source === 'telebroad' ? `From Telebroad${e.detail?.agent ? `, ${e.detail.agent}` : ''}`
@@ -217,6 +221,23 @@ function TelebroadLine({ e, template, phone }: { e: LeadEvent; template: string 
   if (!template) return <div className="n-sub">Telebroad call {e.tb_id}{voicemail && !e.detail?.transcript ? '; the voicemail is in Telebroad' : ''}</div>;
   const href = template.replace(/\{id\}/g, encodeURIComponent(e.tb_id!)).replace(/\{phone\}/g, encodeURIComponent(phone ?? ''));
   return <a className="n-link arrow" href={href} target="_blank" rel="noreferrer">{voicemail ? 'Listen in Telebroad' : 'Open in Telebroad'}</a>;
+}
+
+/**
+ * Under a text read from Telebroad: that it is a text, from which of our lines, whether an email signature
+ * was left out, and the conversation in Telebroad (owner, Dec 8 2026: a text written like an email read as
+ * one, and had no way into Telebroad).
+ */
+function TextLine({ e, template, phone }: { e: LeadEvent; template: string | null; phone: string | null }) {
+  const line = e.detail?.line ? fmtPhone(String(e.detail.line)) : null;
+  const signed = textShown(e.english ?? e.body).signed;
+  const what = `A text message${line ? `, ${e.detail?.direction === 'out' ? 'sent from' : 'to'} our line ${line}` : ''}${signed ? '. It was written like an email; its signature is left out here.' : '.'}`;
+  const href = template && phone ? template.replace(/\{phone\}/g, encodeURIComponent(phone)).replace(/\{line\}/g, encodeURIComponent(String(e.detail?.line ?? ''))) : null;
+  return <div className="n-stack tight">
+    <div className="n-sub">{what}</div>
+    {href ? <a className="n-link arrow" href={href} target="_blank" rel="noreferrer">Open the conversation in Telebroad</a>
+      : e.sms_id ? <div className="n-sub">Telebroad text {e.sms_id}</div> : null}
+  </div>;
 }
 
 /** "Show the whole email": read from the leasing inbox when opened, with who sent it and its subject. */
