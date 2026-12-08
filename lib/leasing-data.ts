@@ -292,12 +292,14 @@ export type Showing = { id: string; lead_id: string; lead_name: string | null; a
   unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
   status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null;
   /** Its event on the leasing calendar, so the calendar page shows it once. */
-  google_event_id?: string | null };
-const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
+  google_event_id?: string | null;
+  /** The lead's stage, so a showing it has gone past is no longer waiting to be marked. */
+  lead_stage?: string | null };
+const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, stage, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
 const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
   agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
   property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
-  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null });
+  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null, lead_stage: s.lead?.stage ?? null });
 
 export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
   const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });

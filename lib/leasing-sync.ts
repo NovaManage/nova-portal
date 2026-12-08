@@ -35,7 +35,7 @@ async function running(db: SupabaseClient, job: Job, trigger: 'schedule' | 'pers
 async function allLeads(db: SupabaseClient) {
   const out: any[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, property_id, first_contact_at, waiting_since, last_activity_at, lost_reason')
+    const { data, error } = await db.from('leasing_leads').select('id, name, email, phone, stage, received_at, property_id, first_contact_at, waiting_since, last_activity_at, lost_reason')
       .order('received_at').range(from, from + 999);
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
     out.push(...(data ?? []));
@@ -77,7 +77,9 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
   try {
     const since = new Date(+now - OUTCOME_DAYS * 86_400_000).toISOString();
     const [leads, locOf, { data: props }] = await Promise.all([allLeads(db), locationsOf(db),
-      db.from('properties').select('rm_location_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+      db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+    // A Rent Manager property (its location and its own ID there) to the portal's property.
+    const portalProp = new Map((props ?? []).filter((p: any) => p.rm_property_id != null).map((p: any) => [`${p.rm_location_id}:${p.rm_property_id}`, p.id as string]));
     const recent = leads.filter((l) => l.received_at >= since && (l.email || l.phone));
     const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
     const prospects: Prospect[] = [];
@@ -113,10 +115,22 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
         rm_stage: p.stage, rm_status: p.status, applied_on: p.applied, created_on: p.created, seen_at: seenAt }, { onConflict: 'id' });
       const out = outcomeOf(p);
       const next = advance(l.stage as Stage, out.stage);
+      // Moved in (owner, Dec 8 2026: "If a lead moves in the portal should fill in the missing info from RM and close
+      // that lead"): the name, email and phone it lacks, from Rent Manager; when it moves in now, the property it
+      // moved into, which may be another building than the one asked about.
+      if (next === 'moved' || l.stage === 'moved') {
+        const fill: Record<string, unknown> = {};
+        if (!l.name && p.name) fill.name = p.name;
+        if (!l.email && p.email) fill.email = p.email;
+        if (!l.phone && p.phones[0]) fill.phone = p.phones[0];
+        const into = portalProp.get(`${p.location_id}:${p.property_id}`);
+        if (next === 'moved' && into && into !== l.property_id) fill.property_id = into;
+        if (Object.keys(fill).length) { await db.from('leasing_leads').update(fill).eq('id', l.id); Object.assign(l, fill); }
+      }
       if (!next) continue;
       // Written once per lead and stage, however often this runs.
       const ext = `rm:${p.location_id}:${p.prospect_id}:${next}`;
-      const at = next === 'applied' && p.applied ? `${p.applied}T12:00:00Z` : seenAt;
+      const at = next === 'applied' && p.applied ? `${p.applied}T12:00:00Z` : next === 'moved' && p.moved_on ? `${p.moved_on}T12:00:00Z` : seenAt;
       const ev = await db.from('leasing_events').insert({ lead_id: l.id, at, kind: 'stage', source: 'rm', ext_id: ext,
         body: out.denied ? 'Rent Manager shows the application denied.' : null,
         detail: { from: l.stage, to: next, rm_stage: p.stage, rm_status: p.status, title: `Rent Manager: ${STAGE_LABEL[next]}` } });
@@ -251,7 +265,7 @@ export async function readCalls(db: SupabaseClient, o: { trigger: 'schedule' | '
     counts.calls = calls.length;
     const { data: known } = await db.from('leasing_calls').select('tb_call_id').in('tb_call_id', calls.map((c) => c.tb_call_id).slice(0, 1000));
     const already = new Set((known ?? []).map((k) => k.tb_call_id));
-    const leads = (await allLeads(db)).filter((l) => l.phone);
+    const leads = (await allLeads(db)).filter((l) => l.phone && l.stage !== 'moved'); // a lead that moved in is done
 
     for (const c of calls) {
       if (already.has(c.tb_call_id)) continue;
@@ -343,9 +357,9 @@ export async function readCallHistory(db: SupabaseClient, now = new Date(), pace
   const counts = { leads: 0, calls: 0 };
   if (!telebroadConfigured()) return counts;
   const { data } = await db.from('leasing_leads').select('id, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
-    .is('history_calls_at', null).not('phone', 'is', null).order('received_at').limit(pace?.limit ?? HISTORY_PER_RUN);
+    .is('history_calls_at', null).neq('stage', 'moved').not('phone', 'is', null).order('received_at').limit(pace?.limit ?? HISTORY_PER_RUN);
   const leads = (data ?? []) as any[];
-  const all = (await allLeads(db)).filter((l) => l.phone);
+  const all = (await allLeads(db)).filter((l) => l.phone && l.stage !== 'moved');
   for (const l of leads) {
     if (pace && Date.now() > pace.until) break;
     const start = new Date(Date.parse(l.received_at) - 86_400_000).toISOString();

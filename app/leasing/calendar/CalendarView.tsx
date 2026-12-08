@@ -77,7 +77,8 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
 
   const showingLabel = (s: Showing) => [`${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}`, s.lead_name ?? 'A renter', s.agent_name ? `with ${s.agent_name}` : 'no agent yet',
     s.unit_name ? `${s.unit_name}${s.property_name ? `, ${s.property_name}` : ''}` : s.property_name, SHOWING_LABEL[s.status]].filter(Boolean).join('\u00a0· ');
-  const late = (s: Showing) => s.status === 'booked' && s.ends_at < nowIso;
+  // Not marked yet only while the lead is still at the showing: one who applied since is past it (owner, Dec 8 2026).
+  const late = (s: Showing) => s.status === 'booked' && s.ends_at < nowIso && (!s.lead_stage || ['new', 'contacted', 'booked'].includes(s.lead_stage));
   // In the block: the agent (with every agent shown) and a result still missing; the unit is in its hover and the lead's page.
   const showingSub = (s: Showing) => [!agent ? (s.agent_name ? first(s.agent_name) : 'No agent yet') : null, agent ? s.unit_name : null,
     s.status === 'booked' ? (late(s) ? 'Not marked yet' : null) : SHOWING_LABEL[s.status]].filter(Boolean).join('\n');

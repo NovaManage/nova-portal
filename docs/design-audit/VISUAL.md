@@ -727,3 +727,12 @@ Looked at on the test project at 1440, signed in as the test admin; every tab on
 | Pay runs `/payroll/runs` | good (g g g g g g g g) | Sorted by the process date, newest first, by default, rather than by the period's start. A sort chosen by hand is still remembered. |
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | An empty tab opens and says there is nothing in it; the page moves to the next tab with work only when the one you are on empties as its last job is decided. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same as the tubs: an empty tab opens and says so. |
+
+## Leasing: the period picks the leads, a moved-in lead is closed (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Leads `/leasing/leads` | good (g g g g g g g g) | "Came in within" 30 days, 90 days or a year now changes the figures, the stage counts and the list (188 leads in 30 days, 3,404 in a year on the seed); To do still counts every lead with work waiting. The lede says so. A lead past a stage no longer shows that stage's to-do. Layout unchanged at all three sizes. |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Layout unchanged; a past showing whose lead already showed, applied or moved on is no longer marked late. |

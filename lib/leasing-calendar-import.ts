@@ -164,7 +164,12 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
 
       // The lead: by the title's phone (the latest that came in before the showing), else a new one.
       const phone = normPhone(sh.title.phone);
-      let lead = phone ? [...leads].reverse().find((l) => l.phone === phone && l.received_at <= sh.end) ?? leads.find((l) => l.phone === phone) ?? null : null;
+      // A lead that moved in is done (owner, Dec 8 2026): a showing from before its move-in is left out; a later
+      // one is a new search (a tenant moving within the portfolio) and gets a lead of its own below.
+      const done = phone ? leads.find((l) => l.phone === phone && l.stage === 'moved' && sh.start <= l.last_activity_at) : null;
+      if (done) continue;
+      const open = leads.filter((l) => l.stage !== 'moved');
+      let lead = phone ? [...open].reverse().find((l) => l.phone === phone && l.received_at <= sh.end) ?? open.find((l) => l.phone === phone) ?? null : null;
       const firstUnit = (pid: string | null) => {
         for (const code of sh.title.units) { const u = unitFor(code, units, pid); if (u) return u; }
         return null;
@@ -172,7 +177,7 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       // A lead another read made for this phone since this one started is found, not made again.
       if (!lead && phone) {
         const { data: fresh } = await db.from('leasing_leads').select('id, name, phone, stage, property_id, agent_id, received_at, first_contact_at, last_activity_at')
-          .eq('phone', phone).order('received_at', { ascending: false }).limit(1);
+          .eq('phone', phone).neq('stage', 'moved').order('received_at', { ascending: false }).limit(1);
         if (fresh?.[0]) { lead = fresh[0] as LeadRow; leads.push(lead); }
       }
       let unit = firstUnit(lead?.property_id ?? null);

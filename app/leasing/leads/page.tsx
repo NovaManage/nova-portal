@@ -8,8 +8,8 @@ import LeadsView from './LeadsView';
 export const dynamic = 'force-dynamic';
 
 /**
- * Every lead of the period chosen (90 days unless asked) and every lead still open whenever it came in,
- * each with what is outstanding on it (lib/leasing-contacts-core.ts leadTodo), filtered on the page; and
+ * The leads that came in within the period chosen (30, 90 or 365 days; 90 unless asked), and under To do every
+ * lead with work waiting whenever it came in, so no waiting work is hidden by the period; each with what is outstanding on it (lib/leasing-contacts-core.ts leadTodo), filtered on the page; and
  * adding one by hand. Today's counts open this page filtered to one kind of work (?todo=).
  */
 export default async function LeasingLeads({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -29,7 +29,7 @@ export default async function LeasingLeads({ searchParams }: { searchParams: Pro
   for (const l of leads) todos[l.id] = leadTodo(l, byLead.get(l.id) ?? [], now, { targetMin: settings.first_contact_minutes, followDays: settings.follow_up_days });
   const todo = TODO_KINDS.some((k) => k.key === sp.todo) ? sp.todo as TodoKey : null;
   return (
-    <LeadsView leads={leads} todos={todos} todo={todo} days={days} agents={agents.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids }))}
+    <LeadsView leads={leads} todos={todos} todo={todo} days={days} since={since} agents={agents.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids }))}
       properties={properties} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       startAdding={sp.add === '1'} stage={sp.stage ?? null} />
   );

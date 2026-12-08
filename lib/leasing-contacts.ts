@@ -52,11 +52,13 @@ async function running(db: SupabaseClient, job: 'email' | 'texts', trigger: 'sch
   };
 }
 
+/** The leads mail, voicemails and texts may be added to: every lead but one that moved in, which is done (owner, Dec 8
+ * 2026: "close that lead and not import anything to it anymore"). */
 async function allLeads(db: SupabaseClient): Promise<Lead[]> {
   const out: Lead[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
-      .order('received_at').range(from, from + 999);
+      .neq('stage', 'moved').order('received_at').range(from, from + 999);
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
     out.push(...((data ?? []) as Lead[]));
     if (!data || data.length < 1000) break;
@@ -210,7 +212,7 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
     await db.from('leasing_settings').update({ email_read_until: now.toISOString() }).eq('id', 1);
 
     // Then the earlier emails of leads not looked up yet (all their mail, any age), in every mailbox.
-    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
+    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).neq('stage', 'moved').order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
     for (const d of (due ?? []) as { id: string; email: string | null }[]) {
       if (Date.now() > (o.history?.until ?? o.until ?? Infinity)) break;
       if (d.email) {
@@ -330,7 +332,7 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
   let shape: Record<string, unknown> | null = null;
   try {
     const leads = (await allLeads(db)).filter((l) => l.phone);
-    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).not('phone', 'is', null).limit(2000);
+    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).neq('stage', 'moved').not('phone', 'is', null).limit(2000);
     const fresh = new Set((due ?? []).map((d: any) => d.phone));
     const open = new Set(leads.filter((l) => l.stage !== 'moved' && l.stage !== 'lost').map((l) => l.phone));
     const all = new Set(leads.map((l) => l.phone));
