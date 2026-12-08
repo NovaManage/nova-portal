@@ -350,7 +350,7 @@ export function freeRanges(slots: Slot[]): Slot[] {
 
 /* ------------------------------------------------------------------ what's next on a lead */
 
-export type NextKey = 'answer' | 'reply' | 'call_back' | 'book' | 'result' | 'apply' | 'wait_rm' | 'done' | 'lost';
+export type NextKey = 'answer' | 'reply' | 'call_back' | 'book' | 'result' | 'apply' | 'wait_rm' | 'done' | 'lost' | 'lease' | 'sign' | 'pay';
 export type NextStep = { key: NextKey; title: string; line: string };
 
 /**
@@ -377,8 +377,12 @@ export function nextStep(l: { stage: Stage; waiting_since: string | null; phone:
     ? { key: 'result', title: 'Showing booked', line: 'After it, mark whether they came.' }
     : { key: 'book', title: 'Book a showing', line: 'The stage says booked but no showing is on the calendar. Book one.' };
   if (l.stage === 'showed') return { key: 'apply', title: 'Get the application in', line: 'Send them the application. Rent Manager moves the lead to Applied when it comes in.' };
-  return { key: 'wait_rm', title: l.stage === 'applied' ? 'Waiting on the application' : 'Waiting for the move-in',
-    line: 'Rent Manager moves the lead forward on its own: approved, then moved in.' };
+  // Approval to the keys (owner, Dec 8 2026): each step read from Rent Manager, or proved by a file there.
+  if (l.stage === 'approved') return { key: 'lease', title: 'Send the lease', line: 'Send it for signing from Rent Manager: the portal sees it there. Sent another way, mark it sent.' };
+  if (l.stage === 'lease_sent') return { key: 'sign', title: 'Get the lease signed', line: 'Signed in Rent Manager, the portal sees it. Signed on paper, put the signed lease in their Rent Manager history, then have the portal find it.' };
+  if (l.stage === 'lease_signed') return { key: 'pay', title: 'Collect the deposit and first month', line: 'Paid in Rent Manager, the portal sees it. Paid by an agency, put its promise-to-pay letter in their Rent Manager history, then have the portal read it.' };
+  if (l.stage === 'paid') return { key: 'wait_rm', title: 'Waiting for the move-in', line: 'Rent Manager moves the lead to Moved in when they become a tenant.' };
+  return { key: 'wait_rm', title: 'Waiting on the application', line: 'Rent Manager moves the lead forward on its own when the application is approved.' };
 }
 
 /* ------------------------------------------------------------------ what's outstanding on each lead */
@@ -437,11 +441,14 @@ export function leadTodo(l: { stage: Stage; received_at: string; waiting_since: 
   if (l.stage === 'showed') return quiet
     ? { key: 'apply', label: `Get the application\u00a0· quiet ${fmtWait(minutesBetween(l.last_activity_at, now))}`, due: true, late: false }
     : { key: 'apply', label: 'Send the application', due: false, late: false };
-  return { key: 'wait', label: l.stage === 'applied' ? 'Applied\u00a0· Rent Manager next' : 'Approved\u00a0· move-in next', due: false, late: false };
+  const WAIT: Partial<Record<Stage, string>> = { applied: 'Applied\u00a0· Rent Manager next', approved: 'Approved\u00a0· send the lease',
+    lease_sent: 'Lease sent\u00a0· waiting for signing', lease_signed: 'Lease signed\u00a0· deposit and first month next', paid: 'Paid\u00a0· move-in next' };
+  return { key: 'wait', label: WAIT[l.stage] ?? 'Waiting on Rent Manager', due: false, late: false };
 }
 
 /** The lead's journey, for the steps shown on the lead page: each stage done, now, or to come. */
 export const JOURNEY: { key: Stage; label: string }[] = [
   { key: 'new', label: 'Came in' }, { key: 'contacted', label: 'Answered' }, { key: 'booked', label: 'Showing booked' },
-  { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' }, { key: 'moved', label: 'Moved in' },
+  { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' },
+  { key: 'lease_sent', label: 'Lease sent' }, { key: 'lease_signed', label: 'Lease signed' }, { key: 'paid', label: 'Payments received' }, { key: 'moved', label: 'Moved in' },
 ];

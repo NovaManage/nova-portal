@@ -61,7 +61,7 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
   const med = median(waits);
   const inTarget = waits.filter((m) => m <= settings.first_contact_minutes).length;
   const zillow = recent.filter((l) => l.source === 'zillow').length;
-  const reached = recent.filter((l) => ['booked', 'showed', 'applied', 'approved', 'moved'].includes(l.stage)).length;
+  const reached = recent.filter((l) => ['booked', 'showed', 'applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'].includes(l.stage)).length;
   const last = runs[0] ?? null;
   const kindLine: Partial<Record<TodoKey, string>> = {
     answer: `Not contacted yet. The target is ${fmtWait(settings.first_contact_minutes)}.`,
