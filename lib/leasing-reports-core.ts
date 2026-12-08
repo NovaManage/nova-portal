@@ -17,7 +17,7 @@ export type RCall = { at: string; direction: 'incoming' | 'outgoing'; status: st
 export type RUnit = { property_id: string; property_name: string; available: boolean; offered: boolean };
 
 /** The steps a lead passes, in order. Lost is not a step: a lost lead counts for the steps it reached first. */
-export const FUNNEL: Stage[] = ['new', 'contacted', 'booked', 'showed', 'applied', 'approved', 'moved'];
+export const FUNNEL: Stage[] = ['new', 'contacted', 'booked', 'showed', 'applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'];
 const rank = (s: Stage) => FUNNEL.indexOf(s);
 
 /**

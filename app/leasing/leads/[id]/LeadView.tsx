@@ -6,7 +6,7 @@ import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing
 import {
   EVENT_LABEL, NOTED, fmtPhone, fmtWait, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
-import { assignAgent, logContact, markAnswered, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
+import { assignAgent, checkAgencyLetter, findSignedLease, logContact, markAnswered, markLeaseSent, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
 import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
@@ -15,7 +15,7 @@ import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
   type JourneyStep,
-  fmtDate, fmtDateTime, plural,
+  fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
 
 /**
@@ -25,7 +25,9 @@ import {
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null }: {
+  /** A first-month offer on their unit or property, in words ("First month $99 until Jan 31"). */
+  offer?: string | null;
   telebroadLink: string | null;
   /** Where a text conversation opens in Telebroad (Leasing setup), with {phone} and {line}. */
   telebroadTextLink: string | null;
@@ -68,10 +70,10 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         ]} />
       <Detail
         main={<>
-          <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit}
+          <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit} rm={rm}
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
-          {writing && <WriteDialog lead={lead} how={writing} onClose={() => setWriting(null)} />}
+          {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
               actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
@@ -151,7 +153,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
               <DL items={[
                 { label: 'Stage there', value: rm.rm_status === 'Customer' ? 'A tenant now' : rm.rm_stage ?? 'Guest card' },
                 { label: 'Applied', value: rm.applied_on ? fmtDate(rm.applied_on) : 'Not yet' },
-                { label: 'Checked', value: fmtDateTime(rm.seen_at) },
+                ...(rm.closing ? closingFacts(rm.closing) : []),
+                { label: 'Checked', value: fmtDateTime(rm.closing?.read_at ?? rm.seen_at) },
               ]} />
             </CardBody>
           </Card>}
@@ -178,6 +181,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                 { label: 'Phone', value: lead.phone ? fmtPhone(lead.phone) : 'None given' },
                 { label: 'Email', value: lead.email ?? 'None given' },
                 { label: 'Property', value: lead.property_name ?? 'Not chosen yet' },
+                ...(offer ? [{ label: 'Offer', value: offer }] : []),
                 { label: 'From', value: SOURCE_LABEL[lead.source] },
               ]} /> : <div className="n-stack">
                 <Field label="Name" htmlFor="d-name"><input id="d-name" className="n-input" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
@@ -283,8 +287,8 @@ function EmailToggle({ id }: { id: string }) {
  * to do now (lib/leasing-contacts-core.ts nextStep) and the buttons that do it. Applied, Approved and
  * Moved in come from Rent Manager.
  */
-function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onWrite, onLose }: {
-  lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean;
+function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onWrite, onLose }: {
+  lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean; rm: LeadRm | null;
   onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email') => void; onLose: () => void;
 }) {
   const { run, busy } = useAct();
@@ -302,13 +306,16 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onWrite
       : i <= at ? 'done' : i === at + 1 ? 'now' : 'ahead';
     const when = reached.get(j.key);
     return { key: j.key, label: j.label, state, when: when ? fmtDate(nyDay(when)) : undefined,
-      about: state === 'now' ? step.line : ['applied', 'approved', 'moved'].includes(j.key) && state === 'ahead' ? 'From Rent Manager.' : undefined };
+      about: state === 'now' ? step.line : ['applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'].includes(j.key) && state === 'ahead' ? 'From Rent Manager.' : undefined };
   });
   const booked = showings.filter((s) => s.status === 'booked').sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const past = booked.find((s) => Date.parse(s.starts_at) <= +now + 30 * 60_000);
   const tel = lead.phone ? `+1${lead.phone}` : null;
   const open = lead.stage !== 'lost' && lead.stage !== 'moved';
   const answering = open && (step.key === 'answer' || step.key === 'reply');
+  const [sending, setSending] = useState(false);
+  const [how, setHow] = useState('');
+  const due = step.key === 'pay' && rm?.closing?.pay ? payLine(rm.closing.pay, rm.closing.offer_cents ?? null) : null;
   // Brought back, a lost lead returns to where it was when it was marked lost.
   const lostAt = events.find((e) => e.kind === 'stage' && e.detail?.to === 'lost');
   const before = lostAt?.detail?.from && lostAt.detail.from !== 'lost' ? String(lostAt.detail.from) : 'contacted';
@@ -319,6 +326,7 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onWrite
         <div className="n-stack loose">
           <Journey label="The lead’s road" day={days + 1} dayLabel="Day" headline={step.title}
             sub={`Came in ${fmtDate(nyDay(lead.received_at))}. ${step.key === 'lost' || step.key === 'done' ? '' : 'The step in hand is marked below.'}`.trim()} steps={steps} />
+          {due && <p>{due}</p>}
           {canEdit && lead.stage === 'lost' && <div className="n-row">
             <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, before))}>Bring it back</Button>
           </div>}
@@ -345,16 +353,29 @@ function NextStepCard({ lead, events, showings, canEdit, onBook, onMove, onWrite
               {tel && <Button variant="primary" size="sm" onClick={() => onWrite('text')}>Text them the application</Button>}
               <Button size="sm" busy={busy} onClick={() => run(() => setStage(lead.id, 'applied'))}>They applied</Button>
             </>}
+            {step.key === 'lease' && <Button size="sm" onClick={() => setSending(true)}>Sent another way</Button>}
+            {step.key === 'sign' && <Button size="sm" busy={busy} onClick={() => run(() => findSignedLease(lead.id))}>Signed outside Rent Manager: find it there</Button>}
+            {step.key === 'pay' && <Button size="sm" busy={busy} onClick={() => run(() => checkAgencyLetter(lead.id))}>Paid by an agency: read its letter</Button>}
             <Button size="sm" variant="ghost" onClick={onLose}>Mark lost</Button>
           </div>}
         </div>
       </CardBody>
+      {sending && <Dialog title="Lease sent another way" onClose={() => setSending(false)}
+        footer={<><Button onClick={() => setSending(false)}>Cancel</Button>
+          <Button variant="primary" busy={busy} onClick={() => run(() => markLeaseSent(lead.id, how)).then((r) => { if (r?.ok) setSending(false); })}>Mark it sent</Button></>}>
+        <div className="n-stack">
+          <p>A lease sent for signing from Rent Manager shows here by itself. Sent another way, say how.</p>
+          <Field label="How it was sent" htmlFor="lease-how">
+            <input id="lease-how" className="n-input" value={how} maxLength={500} placeholder="By email, on paper in the office…" onChange={(e) => setHow(e.target.value)} />
+          </Field>
+        </div>
+      </Dialog>}
     </Card>
   );
 }
 
 /** A text through Telebroad or an email from the leasing inbox, written here and sent at once. */
-function WriteDialog({ lead, how, onClose }: { lead: LeadRow; how: 'text' | 'email'; onClose: () => void }) {
+function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email'; offer: string | null; onClose: () => void }) {
   const { run, busy } = useAct();
   const [subject, setSubject] = useState(lead.listing_name || lead.property_name ? `About ${lead.listing_name ?? lead.property_name}` : '');
   const [body, setBody] = useState('');
@@ -372,6 +393,7 @@ function WriteDialog({ lead, how, onClose }: { lead: LeadRow; how: 'text' | 'ema
         {error && <Alert tone="stop" title={error} />}
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox. Their answer comes back there and onto the timeline.'}</p>
+        {offer && <Alert tone="info" title={`${offer} on this unit. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
         <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
           <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />
@@ -379,4 +401,26 @@ function WriteDialog({ lead, how, onClose }: { lead: LeadRow; how: 'text' | 'ema
       </div>
     </Dialog>
   );
+}
+
+const usd = (c: number) => fmtMoney(c / 100);
+
+/** What Rent Manager showed after approval, for the "In Rent Manager" card. */
+function closingFacts(c: NonNullable<LeadRm['closing']>): { label: string; value: string }[] {
+  const out: { label: string; value: string }[] = [];
+  if (c.lease) out.push({ label: 'Lease', value: c.lease.signed_at ? `Signed ${fmtDate(c.lease.signed_at.slice(0, 10))}` : c.lease.sent_at ? `Sent ${fmtDate(c.lease.sent_at.slice(0, 10))}, not signed yet` : 'Not sent from Rent Manager' });
+  if (c.pay) {
+    out.push({ label: 'Security deposit', value: c.pay.deposit_cents ? `${usd(c.pay.deposit_paid_cents)} of ${usd(c.pay.deposit_cents)} paid` : 'Not charged yet' });
+    out.push({ label: 'First month', value: c.pay.rent_cents ? `${usd(c.pay.rent_paid_cents)} of ${usd(c.pay.rent_expected_cents)} paid${c.pay.rent_expected_cents < c.pay.rent_cents ? ' (first-month offer)' : ''}` : 'Not charged yet' });
+  }
+  return out;
+}
+
+/** What is still owed before the keys, in a line. */
+function payLine(p: NonNullable<NonNullable<LeadRm['closing']>['pay']>, offerCents: number | null): string {
+  const owed = [
+    !p.deposit_ok && (p.deposit_cents ? `${usd(p.deposit_cents - p.deposit_paid_cents)} of the deposit` : 'the deposit (not charged in Rent Manager yet)'),
+    !p.rent_ok && (p.rent_cents ? `${usd(Math.max(0, p.rent_expected_cents - p.rent_paid_cents))} of the first month${offerCents !== null && p.rent_expected_cents < p.rent_cents ? ' (the first-month offer)' : ''}` : 'the first month (not charged in Rent Manager yet)'),
+  ].filter(Boolean);
+  return owed.length ? `Still to collect: ${owed.join(' and ')}.` : 'Paid in Rent Manager.';
 }

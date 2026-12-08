@@ -122,3 +122,43 @@ export async function saveUnitType(typeId: string, x: UnitTypeInput): Promise<Re
   if (!read || read.ok === false) return { ok: true, message: `Saved “${name}”. Its units show it after the next read of Rent Manager.` };
   return { ok: true, message: x ? `Saved “${name}”; its units show it now.` : `“${name}” is back to what Rent Manager’s type says; its units show it now.` };
 }
+
+/**
+ * A first-month offer on a property, or on one of its units, until its end date (owner, Dec 8 2026: "the
+ * first month that the prospect moves in we only charge $99", turned on per property or unit, with an end
+ * date). The amount is whole cents, $99 unless said otherwise; the payments step expects it for the first month.
+ */
+export async function saveOffer(x: { property_id: string; unit_id?: string | null; first_month: string; starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
+  const me = await who([['leasing.units.units', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(x.property_id)) return { ok: false, error: 'Choose the property.' };
+  if (x.unit_id && !isId(x.unit_id)) return { ok: false, error: 'Choose the unit from the list.' };
+  const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
+  const cents = Math.round(Number(typed) * 100);
+  if (cents > 1_000_000) return { ok: false, error: 'The first month is at most $10,000.' };
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (!day.test(String(x.ends_on ?? ''))) return { ok: false, error: 'Give the last day of the offer.' };
+  if (x.starts_on && !day.test(x.starts_on)) return { ok: false, error: 'The first day isn’t a date.' };
+  if (x.starts_on && x.starts_on > x.ends_on) return { ok: false, error: 'The offer starts after it ends.' };
+  if (x.unit_id) {
+    const { data: u } = await me.sb.from('leasing_units').select('property_id').eq('id', x.unit_id).maybeSingle();
+    if (!u || u.property_id !== x.property_id) return { ok: false, error: 'That unit isn’t at that property.' };
+  }
+  const ins = await me.sb.from('leasing_offers').insert({ property_id: x.property_id, unit_id: x.unit_id || null, first_month_cents: cents,
+    starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id }).select('id');
+  if (ins.error || !ins.data?.length) return { ok: false, error: `The offer wasn’t saved${ins.error ? `: ${ins.error.message}` : ''}.` };
+  revalidatePath('/leasing', 'layout');
+  return { ok: true, message: 'Offer saved.' };
+}
+
+/** Ends an offer now: taken off, so it no longer shows or counts. A refused delete returns no error, so it is checked. */
+export async function removeOffer(id: string): Promise<Result> {
+  const me = await who([['leasing.units.units', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(id)) return { ok: false, error: 'No such offer.' };
+  const del = await me.sb.from('leasing_offers').delete().eq('id', id).select('id');
+  if (del.error || !del.data?.length) return { ok: false, error: 'The offer wasn’t removed: you may not have Edit on Units.' };
+  revalidatePath('/leasing', 'layout');
+  return { ok: true, message: 'Offer removed.' };
+}

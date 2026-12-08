@@ -675,3 +675,13 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | "What stops posting" on Step 9 lists each failing check by name with its gap and what to do, not "2 tie-out check(s) fail on the run". A tub man's or painter's pay check says what Fingercheck pays against the included jobs and that it has to match to the penny. |
+
+## Leasing: from approval to the keys, and first-month offers (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the seed's leads at Lease sent and Lease signed and the seed's two offers.
+
+| Page | Score | Notes |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The road runs Approved, Lease sent, Lease signed, Payments received, Moved in. Each new step has its own button beside Mark lost ("Sent another way", "Signed outside Rent Manager: find it there", "Paid by an agency: read its letter") and a line saying what is still to collect. "In Rent Manager" adds the lease, the deposit and the first month paid against what is due. A first-month offer shows in Details and in the text and email dialogs. On a phone the buttons wrap. |
+| Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |
