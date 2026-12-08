@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import {
   addressesIn, cleanEmail, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
+import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
+import { hashOf } from '../lib/translate.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -206,6 +208,22 @@ check('short lines stay one to a line; "- " points are a list; bold inside a sen
     assert.equal(leadTodo(lead({ stage: 'lost' }), [], at, T), null);
   });
 }
+
+/* Spanish read in English (lib/leasing-english.ts) */
+check('renters’ everyday Spanish goes to the translator; plain English doesn’t', () => {
+  for (const es of ['Gracias', 'Ok esta bien', 'Hola buenas tardes, quiero ver el apartamento mañana', 'Soy Pat, voy de camino', 'Ya le envie el contrato', 'Tiene disponible un cuarto?'])
+    assert.ok(looksSpanish(es), es);
+  for (const en of ['Is the 2 bedroom on Elm still open?', 'Yes, Saturday works.', 'See you at 3', 'ok', '', null])
+    assert.ok(!looksSpanish(en as any), String(en));
+});
+check('the kept English shows only for the words it was made from, and only when it says something else', () => {
+  const es = 'Ok esta bien';
+  assert.equal(englishOf(es, { of: hashOf(es), text: 'Ok, that’s fine', lang: 'es' }), 'Ok, that’s fine');
+  assert.equal(englishOf('Ok esta bien, gracias', { of: hashOf(es), text: 'Ok, that’s fine', lang: 'es' }), null);   // changed since
+  assert.equal(englishOf(es, { lang: 'en' }), null);                                                              // looked at: English
+  assert.equal(englishOf('Gracias', { of: hashOf('Gracias'), text: 'gracias', lang: 'es' }), null);              // says the same
+  assert.equal(englishOf(es, null), null);
+});
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nAll leasing contact checks passed.');

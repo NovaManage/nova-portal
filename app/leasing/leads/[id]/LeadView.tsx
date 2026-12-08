@@ -72,7 +72,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
               actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
             <CardBody>
               <div className="n-stack">
-                <p className="n-prewrap">{lead.message || 'Nothing written.'}</p>
+                <p className="n-prewrap">{lead.message_english ?? lead.message ?? 'Nothing written.'}</p>
+                {lead.message_english && <p className="n-sub n-prewrap">As written: “{lead.message}”</p>}
                 {about.length > 0 && <DL items={about.map(([k, v]) => ({ label: k, value: String(v) }))} />}
               </div>
             </CardBody>
@@ -97,8 +98,10 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                   <div className="n-strong">{e.kind === 'stage' && e.detail?.to ? `Moved to ${STAGE_LABEL[e.detail.to as Stage] ?? e.detail.to}`
                     : e.kind === 'assigned' ? `Agent: ${e.body ?? 'nobody'}` : e.detail?.title ?? EVENT_LABEL[e.kind as EventKind] ?? e.kind}</div>
                   {/* An email shows its summary only; the whole of it, cleaned, opens below (owner, Dec 7 2026). */}
-                  {e.kind === 'email' && e.email ? <div>{e.detail?.summary ?? emailGist(e.body)}</div>
-                    : e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.body}</div>}
+                  {e.kind === 'email' && e.email ? <div>{e.detail?.summary ?? emailGist(e.english ?? e.body)}</div>
+                    : e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.english ?? e.body}</div>}
+                  {/* Spanish reads in English, with what was written beneath (owner, Dec 8 2026; lib/leasing-english.ts). */}
+                  {e.english && !(e.kind === 'email' && e.email) && e.kind !== 'assigned' && <div className="n-sub n-prewrap">As written: “{e.body}”</div>}
                   {e.kind === 'call' && e.detail?.summary && <div className="n-stack">
                     <div><Badge tone="info">Telebroad AI summary</Badge></div>
                     <div>{e.detail.summary}</div>
@@ -226,6 +229,9 @@ function EmailToggle({ id }: { id: string }) {
     setOpen(true);
     if (!mail || mail.ok === false) { setLoading(true); try { setMail(await wholeEmail(id)); } finally { setLoading(false); } }
   };
+  const laidOut = (text: string) => <div className="n-stack">{formatEmail(text).map((b, i) => b.kind === 'list'
+    ? <ul key={i} className="n-bullets">{b.items.map((x, j) => <li key={j}>{x}</li>)}</ul>
+    : <p key={i} className={b.kind === 'h' ? 'n-strong' : 'n-prewrap'}>{b.text}</p>)}</div>;
   return (
     <div className="n-stack">
       <div><TextButton aria-expanded={open} onClick={toggle}>{open ? 'Hide the whole email' : 'Show the whole email'}</TextButton></div>
@@ -235,9 +241,12 @@ function EmailToggle({ id }: { id: string }) {
           <DL items={[{ label: 'From', value: (mail as any).from }, ...((mail as any).to ? [{ label: 'To', value: (mail as any).to }] : []),
             { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
           {/* Laid out to read: headings, paragraphs and lists, without the signature or the quoted replies. */}
-          <div className="n-stack">{formatEmail((mail as any).text).map((b, i) => b.kind === 'list'
-            ? <ul key={i} className="n-bullets">{b.items.map((x, j) => <li key={j}>{x}</li>)}</ul>
-            : <p key={i} className={b.kind === 'h' ? 'n-strong' : 'n-prewrap'}>{b.text}</p>)}</div>
+          {laidOut((mail as any).english ?? (mail as any).text)}
+          {/* An email in Spanish opens in English, the email as written beneath (owner, Dec 8 2026). */}
+          {(mail as any).english && <>
+            <p className="n-sub">As written</p>
+            {laidOut((mail as any).text)}
+          </>}
         </div> : null)}
     </div>
   );

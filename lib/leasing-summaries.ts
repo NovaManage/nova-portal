@@ -65,6 +65,7 @@ export async function summarizeCalls(db: SupabaseClient, o: { now?: Date; until?
 const EMAIL_SYSTEM = `You summarize emails between a property management company's leasing team and people renting or asking about apartments.
 For each email, write one plain sentence of at most 25 words saying what it is about: what the renter asked, offered or sent, or what the team said, offered or asked for.
 Keep specifics that matter for leasing: the unit or address, dates and times, prices, documents, the next step. No greetings, no names of the team, no opinions.
+Always write in English, whatever language the email is in (many renters write in Spanish).
 If an email says nothing (an empty reply, only a signature), say "No message in it."`;
 const EMAIL_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['emails'],
