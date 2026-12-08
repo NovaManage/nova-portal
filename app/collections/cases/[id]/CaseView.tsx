@@ -8,7 +8,7 @@ import { useReason } from '@/components/collections/useReason';
 import { useRmRead, lastRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
 import LetterPreview from '@/components/collections/LetterPreview';
-import CourtFlow, { useCourtTools } from '@/components/collections/CourtFlow';
+import CourtFlow, { docketDue, useCourtTools } from '@/components/collections/CourtFlow';
 import { StipTracker, StipHistory } from '@/components/collections/Stipulation';
 import { CaseEmailButton, CaseJourney, LedgerDrawer } from '@/components/collections/CaseExtras';
 import type { Bench } from '@/lib/collections-journey';
@@ -22,7 +22,7 @@ import {
 } from '@/lib/collections';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardFoot, CardHead, Confirm, DataTable, Detail, Dialog, Disclosure, DL, DropZone, Empty, Field,
-  Figures, Footnote, LinkButton, Mark, Menu, PageHead, RegList, Tabs, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type RegItem, type Tone,
+  Figures, Footnote, LinkButton, Mark, Menu, PageHead, RegList, Tabs, TextButton, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type RegItem, type Tone,
 } from '@/components/ui';
 
 /** A case in the register beside the record. */
@@ -188,7 +188,9 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
             badge={<>{st === 'closed' ? <Badge>Closed</Badge> : <Badge tone={late ? 'stop' : 'info'}>{legal ? status : stageLabel}</Badge>}{c.is_test && <Badge tone="warn">Test</Badge>}</>}
             lede={<>{c.property_short} {c.unit}{manyLocations && <>&nbsp;· {c.location_name}</>}&nbsp;· PM {c.manager_name ?? 'not set'}&nbsp;· RM #{c.tenant_display_id ?? c.tenant_id}
               {rmLink && <>&nbsp;· <a className="n-nowrap" target="_blank" rel="noreferrer" href={rmLink}>Open in Rent Manager ↗</a></>}
-              {c.docket_no && <>&nbsp;· <span className="n-nowrap">Docket {docket ? <a target="_blank" rel="noreferrer" href={docket} title="Open the case on the court site">{c.docket_no} ↗</a> : c.docket_no}</span></>}</>}
+              {c.docket_no && <>&nbsp;· <span className="n-nowrap">Docket {docket ? <a target="_blank" rel="noreferrer" href={docket} title="Open the case on the court site">{c.docket_no} ↗</a> : c.docket_no}</span></>}
+              {/* From the return date on, the docket is added where it will show (owner, Dec 2026). */}
+              {canEdit && courtNow && docketDue(c) && <>&nbsp;· <TextButton onClick={tools.docket} disabled={tools.busy}>Add docket</TextButton></>}</>}
             actions={<Menu text="Actions" label={`Actions for ${c.name}`} items={menuItems} />}
             value={owedOf(c, c.owed_now ?? c.balance_at_ntq)}
             term={<>owed now{!c.__hidden?.balances && Number(c.auto?.paid_since_ntq ?? 0) > 0 ? `\u00a0· ${fmtMoney(c.auto.paid_since_ntq)} paid since the NTQ` : ''}</>} />
