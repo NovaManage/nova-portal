@@ -13,7 +13,7 @@ import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/l
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
   type JourneyStep,
   fmtDate, fmtDateTime, plural,
 } from '@/components/ui';
@@ -105,10 +105,11 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                     : e.body && e.kind !== 'assigned' && <div className="n-prewrap">{e.english ?? e.body}</div>}
                   {/* Spanish reads in English, with what was written beneath (owner, Dec 8 2026; lib/leasing-english.ts). */}
                   {e.english && !(e.kind === 'email' && e.email) && e.kind !== 'assigned' && <div className="n-sub n-prewrap">As written: “{e.body}”</div>}
-                  {e.kind === 'call' && e.detail?.summary && <div className="n-stack">
+                  {e.kind === 'call' && e.detail?.summary && <div className="n-stack tight">
                     <div><Badge tone="info">Telebroad AI summary</Badge></div>
                     <div>{e.detail.summary}</div>
-                    {Array.isArray(e.detail.bullets) && e.detail.bullets.length > 0 && <ul className="n-bullets">{e.detail.bullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>}
+                    {/* The points repeat the summary at length: folded, so the timeline stays short (owner, Dec 8 2026). */}
+                    {Array.isArray(e.detail.bullets) && e.detail.bullets.length > 0 && <Disclosure summary="The call point by point"><ul className="n-bullets">{e.detail.bullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul></Disclosure>}
                   </div>}
                   {e.detail?.transcript && <div className="n-prewrap">“{e.detail.transcript}”</div>}
                   {e.tb_id && <TelebroadLine e={e} template={telebroadLink} phone={lead.phone} />}
