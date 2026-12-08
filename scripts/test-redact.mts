@@ -489,23 +489,20 @@ check('Rowan\'s tubs: his Fingercheck pay, what he is owed and each tub line\'s 
   assert.deepEqual(o.result.checks, f.result.checks); assert.equal(o.result.tubLines[0].pay, 350);
 });
 
-check('a painter\'s check is their pay, as the tub man\'s is: gone without contractor pay, in every wording', () => {
+check('a painter\'s check is their pay, as the tub man\'s is: gone without contractor pay, in both wordings', () => {
   const f: any = fullFixture();
   f.result.checks = [...f.result.checks,
     { label: 'Pat Lee: Fingercheck pay against the unit paints included', note: 'no unit paints included; Fingercheck pays 3500.00. Include them on the Unit paints page, or mark them paid outside the portal.',
       expected: 0, billed: 3500, difference: 3500, ok: false },
     { label: 'Pat Lee: Fingercheck pay against the unit paints included', note: '2 unit paints included at the rates; Fingercheck pays 700.00, the included ones 1400.00. Type the paints in.',
-      expected: 1400, billed: 700, difference: -700, ok: false },
-    { label: 'Pat Lee: Fingercheck pay against the unit paints included', note: 'no unit paints included; 5 unit paints marked paid outside the portal on this run. The $3500.00 Fingercheck pays beyond that is taken as their pay, and the portal bills no owner for them.',
-      expected: 3500, billed: 3500, difference: 0, ok: true }];
+      expected: 1400, billed: 700, difference: -700, ok: false }];
   const r: any = redactFull(f, P.back_charges);
-  for (const c of r.result.checks.slice(-3)) {
+  for (const c of r.result.checks.slice(-2)) {
     assert.equal(c.expected, null); assert.equal(c.billed, null); assert.equal(c.difference, null);
     assert.ok(!/3500|700|1400/.test(c.note), c.note);
   }
   assert.match(r.result.checks.at(-2).note, /Fingercheck pays a different amount\./);
-  assert.match(r.result.checks.at(-1).note, /What Fingercheck pays beyond that is taken as their pay/);
-  assert.equal(r.result.checks.at(-1).ok, true);
+  assert.match(r.result.checks.at(-1).note, /Fingercheck pays a different amount\./);
   const o: any = redactFull(f, P.office_editor);
   assert.deepEqual(o.result.checks, f.result.checks);
 });

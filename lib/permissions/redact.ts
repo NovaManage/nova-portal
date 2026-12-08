@@ -671,8 +671,7 @@ function redactCheck(c0: any, perms: Perms) {
   if (isTubCheck(c) && !can(perms, 'contractor')) {
     const note = String(c.note ?? '')
       .replace(/;\s*Fingercheck pays -?[\d,]+(?:\.\d+)?(?:, the included ones -?[\d,]+(?:\.\d+)?)?\./, '; Fingercheck pays a different amount.')
-      .replace(/^Fingercheck pays -?[\d,]+(?:\.\d+)? and/, 'Fingercheck pays them and')
-      .replace(/The \$-?[\d,]+(?:\.\d+)? Fingercheck pays beyond/, 'What Fingercheck pays beyond');
+      .replace(/^Fingercheck pays -?[\d,]+(?:\.\d+)? and/, 'Fingercheck pays them and');
     return { ...c, expected: null, billed: null, difference: null, note: maskMoney(note, { bare: true }) };
   }
   if (isTubCheck(c)) return c;
