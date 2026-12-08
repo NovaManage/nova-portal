@@ -20,7 +20,8 @@ const dayOf = (iso: string) => ny(iso).day;
 const dayHead = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const monthWords = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Each agent's colour on the calendar, in the order of the team: the category colours, round again past six. */
-const TONES: CalTone[] = ['info', 'plum', 'teal', 'rose', 'gold', 'slate'];
+// Slate is kept for a showing with no agent yet.
+const TONES: CalTone[] = ['info', 'plum', 'teal', 'rose', 'gold'];
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 type Agent = { id: string; name: string; hours: Hours };
@@ -78,9 +79,11 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
     s.unit_name ? `${s.unit_name}${s.property_name ? `, ${s.property_name}` : ''}` : s.property_name, SHOWING_LABEL[s.status]].filter(Boolean).join('\u00a0· ');
   const late = (s: Showing) => s.status === 'booked' && s.ends_at < nowIso;
   // In the block: the agent (with every agent shown) and a result still missing; the unit is in its hover and the lead's page.
-  const showingSub = (s: Showing) => [!agent && s.agent_name ? first(s.agent_name) : null, agent ? s.unit_name : null,
+  const showingSub = (s: Showing) => [!agent ? (s.agent_name ? first(s.agent_name) : 'No agent yet') : null, agent ? s.unit_name : null,
     s.status === 'booked' ? (late(s) ? 'Not marked yet' : null) : SHOWING_LABEL[s.status]].filter(Boolean).join('\n');
-  const showingTone = (s: Showing): CalTone => (s.status === 'no_show' ? 'warn' : toneOf.get(s.agent_id ?? '') ?? 'slate');
+  // Always the agent's own color, a renter who didn't come too (crossed out and saying so), so a block always
+  // matches its agent in the key above (owner, Dec 8 2026: "the calendar tiles do not match their agent color").
+  const showingTone = (s: Showing): CalTone => toneOf.get(s.agent_id ?? '') ?? 'slate';
   const range = view === 'month' ? monthWords(month) : `${fmtDate(days[0])} to ${fmtDate(days[6])}`;
   const count = (st: Showing['status']) => showings.filter((s) => s.status === st && mine(s.agent_id)).length;
 
@@ -161,6 +164,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
           </>}
           sub={free ? 'Green blocks are free times: each agent’s hours less their showings and their events on the leasing calendar.'
             : <span className="n-row">{people.map((a) => <Badge key={a.id} tone={toneOf.get(a.id) as any}>{a.name}</Badge>)}
+              {shown.some((s) => !toneOf.has(s.agent_id ?? '')) && <Badge tone="slate">No agent yet</Badge>}
               {calendar && <Badge>Grey: the leasing calendar’s other events</Badge>}
               {agent && <span className="n-sub">Works {hoursSummary(agent.hours)}.</span>}</span>} />
         <Toolbar>

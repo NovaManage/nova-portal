@@ -127,12 +127,18 @@ export async function saveUnitType(typeId: string, x: UnitTypeInput): Promise<Re
  * A first-month offer on a property, or on one of its units, until its end date (owner, Dec 8 2026: "the
  * first month that the prospect moves in we only charge $99", turned on per property or unit, with an end
  * date). The amount is whole cents, $99 unless said otherwise; the payments step expects it for the first month.
+ * Saves first-month offers on one or more properties and units at once (owner, Dec 8 2026: "Make the property and
+ * unit dropdown for the special able to select more than one"). A unit chosen gets its own offer; a property with
+ * none of its units chosen gets one offer for every unit there. All are saved together or none.
  */
-export async function saveOffer(x: { property_id: string; unit_id?: string | null; first_month: string; starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
+export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]; first_month: string; starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
   const me = await who([['leasing.units.units', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
-  if (!isId(x.property_id)) return { ok: false, error: 'Choose the property.' };
-  if (x.unit_id && !isId(x.unit_id)) return { ok: false, error: 'Choose the unit from the list.' };
+  const props = [...new Set(Array.isArray(x.property_ids) ? x.property_ids : [])];
+  const unitIds = [...new Set(Array.isArray(x.unit_ids) ? x.unit_ids : [])];
+  if (!props.length || !props.every(isId)) return { ok: false, error: 'Choose at least one property.' };
+  if (!unitIds.every(isId)) return { ok: false, error: 'Choose the units from the list.' };
+  if (props.length > 200 || unitIds.length > 500) return { ok: false, error: 'That is more than one offer can be saved on at once.' };
   const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
   if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
   const cents = Math.round(Number(typed) * 100);
@@ -141,15 +147,20 @@ export async function saveOffer(x: { property_id: string; unit_id?: string | nul
   if (!day.test(String(x.ends_on ?? ''))) return { ok: false, error: 'Give the last day of the offer.' };
   if (x.starts_on && !day.test(x.starts_on)) return { ok: false, error: 'The first day isn’t a date.' };
   if (x.starts_on && x.starts_on > x.ends_on) return { ok: false, error: 'The offer starts after it ends.' };
-  if (x.unit_id) {
-    const { data: u } = await me.sb.from('leasing_units').select('property_id').eq('id', x.unit_id).maybeSingle();
-    if (!u || u.property_id !== x.property_id) return { ok: false, error: 'That unit isn’t at that property.' };
+  let units: { id: string; property_id: string }[] = [];
+  if (unitIds.length) {
+    const { data } = await me.sb.from('leasing_units').select('id, property_id').in('id', unitIds);
+    units = (data ?? []) as any[];
+    if (units.length !== unitIds.length || units.some((u) => !props.includes(u.property_id))) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
   }
-  const ins = await me.sb.from('leasing_offers').insert({ property_id: x.property_id, unit_id: x.unit_id || null, first_month_cents: cents,
-    starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id }).select('id');
-  if (ins.error || !ins.data?.length) return { ok: false, error: `The offer wasn’t saved${ins.error ? `: ${ins.error.message}` : ''}.` };
+  const withUnit = new Set(units.map((u) => u.property_id));
+  const base = { first_month_cents: cents, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
+  const rows = [...units.map((u) => ({ ...base, property_id: u.property_id, unit_id: u.id })),
+    ...props.filter((p) => !withUnit.has(p)).map((p) => ({ ...base, property_id: p, unit_id: null }))];
+  const ins = await me.sb.from('leasing_offers').insert(rows).select('id');
+  if (ins.error || (ins.data?.length ?? 0) !== rows.length) return { ok: false, error: `The offer wasn’t saved${ins.error ? `: ${ins.error.message}` : ''}.` };
   revalidatePath('/leasing', 'layout');
-  return { ok: true, message: 'Offer saved.' };
+  return { ok: true, message: rows.length === 1 ? 'Offer saved.' : `${rows.length} offers saved.` };
 }
 
 /** Ends an offer now: taken off, so it no longer shows or counts. A refused delete returns no error, so it is checked. */

@@ -706,3 +706,14 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's days and properties are switches (the system's Switch in a setting row), each day's times under its switch. Telebroad says whether texting a lead from the portal works, from the hourly check. |
 | Units `/leasing/units` | good (g g g g g g g g) | "Add a first-month offer" beside Read units now; the offers card sits above the units, saying nothing is posted to Rent Manager. A unit's drawer shows its offer and "Give this unit a first-month offer", which opens the offer drawer on that unit. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Layout unchanged. The first-month offer it shows now comes from the unit of the last showing first (that unit's own offer, then its building's, then the property's), so a unit filed under a building gets the property's offer. Road, buttons and Details read the same at 1440, 2752 and on a phone. |
+
+## Leasing: tiles in their agent's colour, offers folded, several properties and units in one offer (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Every showing is in its agent's colour, a renter who didn't come too (crossed out and saying so); a showing with no agent is slate and says "No agent yet", with a key chip for it. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's drawer lists only the properties Leasing covers; the ones left out in "Properties not shown" aren't offered as switches. |
+| Units `/leasing/units` | good (g g g g g g g g) | First-month offers fold to one line under the figures ("1 on now: …"), the list and the note that nothing is posted to Rent Manager open under it; with none, a padded line and the add button. The offer drawer chooses properties and units from lists with a gold check, several at once; on a phone the folded line wraps. |
+| Design system `/design` | good (g g g g g g g g) | The multi-select shown in a form too: as wide as the field, no "Every …" line. |

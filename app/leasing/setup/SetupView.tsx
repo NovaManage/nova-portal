@@ -360,7 +360,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <SheetImport properties={properties} />
         </PageSection>}
       </Sections>
-      {agent && <AgentDrawer agent={agent} properties={properties} onClose={() => setAgent(null)} />}
+      {/* A property left out of Leasing isn't one to cover (owner, Dec 8 2026: "Make sure the excluded properties do not show on the agent edit page"). */}
+      {agent && <AgentDrawer agent={agent} properties={properties.filter((p) => !settings.hidden_property_ids.includes(p.id))} onClose={() => setAgent(null)} />}
     </Page>
   );
 }
