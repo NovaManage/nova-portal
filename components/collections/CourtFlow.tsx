@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAct } from '@/components/collections/useAct';
 import { useReason } from '@/components/collections/useReason';
 import { caseAction } from '@/lib/collections-actions';
@@ -46,17 +46,19 @@ export function useCourtTools(c: any, onDone?: () => void) {
     if (ok) onDone?.();
   };
   const saveDocket = (v: string, note?: string) => run(() => caseAction(c.id, { a: 'docket', value: v }, note || undefined));
-  const docket = async () => {
+  /** Resolves true while a number that looks odd waits on its confirm. */
+  const docket = async (): Promise<boolean> => {
     const had = Boolean(c.docket_no);
     const r = await ask(had ? 'Change the docket number' : 'Add the docket number',
       had ? `The docket ${c.docket_no} is already recorded and sent to Rent Manager. Change it only to correct a mistake.`
         : 'The case number from the court site, like HFH-CV26-6040026-S. It goes to Rent Manager’s eviction too.',
       { date: c.docket_no ?? '', dateLabel: 'Docket number', kind: 'text', cta: had ? 'Change it' : 'Save', optional: !had });
     const v = r?.date?.trim().toUpperCase();
-    if (!v) return;
+    if (!v) return false;
     // A number that doesn't look like Connecticut's asks once more, in a dialog of its own.
-    if (!DOCKET_RE.test(v)) { setOdd({ v, note: r!.note }); return; }
+    if (!DOCKET_RE.test(v)) { setOdd({ v, note: r!.note }); return true; }
     await saveDocket(v, r!.note);
+    return false;
   };
   const saveMotion = async () => {
     if (!motion) return;
@@ -67,7 +69,7 @@ export function useCourtTools(c: any, onDone?: () => void) {
   const ui = <>
     {dialog}
     {odd && <Confirm title="Save this docket number?" confirmLabel={`Save ${odd.v}`} busy={busy}
-      onClose={() => setOdd(null)} onConfirm={async () => { const v = odd; setOdd(null); await saveDocket(v.v, v.note); }}>
+      onClose={() => { setOdd(null); onDone?.(); }} onConfirm={async () => { const v = odd; setOdd(null); await saveDocket(v.v, v.note); onDone?.(); }}>
       <p>“{odd.v}” does not look like a Connecticut docket number (like HFH-CV26-6040026-S). It goes to Rent Manager’s eviction as typed.</p>
     </Confirm>}
     {motion && (
@@ -87,6 +89,29 @@ export function useCourtTools(c: any, onDone?: () => void) {
     )}
   </>;
   return { extend, docket, startMotion: () => setMotion({ kind: 'Motion to open', on: '' }), canMotion: Boolean(step.motion), canExtend: Boolean(fu.date), busy, ui };
+}
+
+/**
+ * The docket number is on the summons, so from the return date on it can be added where it will show
+ * (the case's head, the register's Docket column) instead of only from the Actions menu (owner, Dec 2026).
+ */
+export const docketDue = (c: any) => !c.docket_no && Boolean(c.sent_attorney_on) && !c.closed_on && Boolean(c.court?.filed_on);
+
+/**
+ * Asks for the docket number as soon as it is drawn, then calls onDone (saved or not). The register
+ * draws it outside its table: a dialog inside a table cell would sit in the row and open the case.
+ */
+export function DocketPrompt({ c, onDone }: { c: any; onDone: () => void }) {
+  const tools = useCourtTools(c, onDone);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    // A number that doesn't look like Connecticut's waits on its own confirm, which calls onDone.
+    tools.docket().then((waiting) => { if (!waiting) onDone(); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return tools.ui;
 }
 
 /**

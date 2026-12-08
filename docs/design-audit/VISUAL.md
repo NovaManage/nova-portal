@@ -607,3 +607,10 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A text, note, Zillow message or the lead's own message written in Spanish reads in English, with "As written:" and the original beneath in the quiet style, as the time-card review's notes do. "Show the whole email" opens an email in Spanish in English, the email as written below it. |
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on seed legal cases past the summons with no docket. The "Add docket" dialog was opened and cancelled; nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Legal cases `/collections/court` | good (g g g g g g g g) | A case past the summons with no docket shows "Add docket" in the Docket column (it asks for the number there, without opening the case); before the summons it still says "Not yet" |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | From the return date on, a case with no docket shows "Add docket" in the head line, where the docket shows once saved; it opens the same dialog as Actions › Add the docket number |

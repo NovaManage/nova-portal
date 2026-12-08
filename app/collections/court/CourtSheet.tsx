@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Hidden } from '@/components/Hidden';
 import { useEffect, useState } from 'react';
-import CourtFlow from '@/components/collections/CourtFlow';
+import CourtFlow, { DocketPrompt, docketDue } from '@/components/collections/CourtFlow';
 import { courtStep } from '@/lib/collections-court';
 import { courtCaseLink, rmTenantLink, courtStatus, followUp, daysToFollowUp, sheetSort, daysBetween, stipState } from '@/lib/collections';
 import {
@@ -34,6 +34,7 @@ const statusesOf = (v: F['status']) => (Array.isArray(v) ? v : v ? [v] : []);
 export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus, owedHidden = false }: { rows: any[]; today: string; rmUrl?: string | null; canEdit: boolean; initialStatus?: string | null; owedHidden?: boolean }) {
   const [f, setF] = useSticky<F>('coll.legal.filters', START);
   const [adv, setAdv] = useState<any>(null);
+  const [dock, setDock] = useState<any>(null);
   // A link from Today names a status: it wins over what was kept.
   useEffect(() => {
     if (!initialStatus) return;
@@ -86,7 +87,10 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
   // The docket links to the court site; it is the one way there from the register.
   const docket: Column<any> = { key: 'docket_no', label: 'Docket', render: (r) => r.docket_no
     ? (courtCaseLink(r.docket_no) ? <a className="n-code" href={courtCaseLink(r.docket_no)!} target="_blank" rel="noreferrer" title="Open on the court site">{r.docket_no} ↗</a>
-      : <span className="n-code">{r.docket_no}</span>) : <span className="n-sub">Not yet</span> };
+      : <span className="n-code">{r.docket_no}</span>)
+    // From the return date on, the docket is on the summons: add it here, where it will show (owner, Dec 2026).
+    : canEdit && docketDue(r) ? <TextButton onClick={() => setDock(r)} aria-label={`Add the docket for ${r.name}`}>Add docket</TextButton>
+    : <span className="n-sub">Not yet</span> };
 
   const legalCols: Column<any>[] = [
     tenant, property, docket,
@@ -132,6 +136,7 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
       </Card></div>
       <Footnote>Follow-up dates are the Eviction Status sheet’s own formulas. Stipulations are due on their next payment, checked in Rent Manager the day after; only a payment that was not there is flagged.</Footnote>
 
+      {dock && <DocketPrompt key={dock.id} c={dock} onDone={() => setDock(null)} />}
       {adv && <Drawer context={`${adv.name}\u00a0· ${adv.property_short ?? ''} ${adv.unit ?? ''}`} title={`Advance: ${adv.step}`} onClose={() => setAdv(null)}
         footer={<LinkButton href={`/collections/court/${adv.id}`} variant="ghost">Open the whole case</LinkButton>}>
         <CourtFlow quick c={rows.find((x) => x.id === adv.id) ?? adv} canEdit={canEdit} onDone={() => setAdv(null)} />
