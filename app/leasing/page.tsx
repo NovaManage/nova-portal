@@ -91,12 +91,12 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
               line={nextUp ? `Next: ${fmtTime(nextUp.starts_at)}, ${nextUp.lead_name ?? 'a renter'}${nextUp.agent_name ? ` with ${nextUp.agent_name}` : ''}.` : todays.length ? 'All of today’s are over.' : 'Book one from a lead’s page.'}
               href={todays.length ? '/leasing/calendar' : undefined} go="Open the calendar" />
             <QueueRow state={lineCalls.length ? 'attention' : 'done'} count={lineCalls.length || undefined} title="Calls from numbers that aren’t leads"
-              line={lineCalls.length ? 'Called the leasing line. Make each a lead, or set it aside.' : 'Nothing waiting.'}
-              href={lineCalls.length ? '/leasing?show=calls#calls' : undefined} go="See them" />
+              line={lineCalls.length ? 'Called the leasing line. Each is listed below with what was said.' : 'Nothing waiting.'} />
             {unreadable.length > 0 && <QueueRow state="attention" count={unreadable.length} title="Zillow emails that couldn’t be read"
               line="Add each as a lead by hand, or set it aside." href="/leasing?show=emails#emails" go="See them" />}
           </Card>
-          {sp.show === 'calls' && lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} /></div>}
+          {/* Always shown, every one of them, with what was said and the call in Telebroad (owner, Dec 8 2026). */}
+          {lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} telebroadLink={settings.telebroad_link} /></div>}
           {sp.show === 'emails' && unreadable.length > 0 && <div id="emails"><UnreadableList rows={unreadable} canEdit={canEdit} /></div>}
         </div>
 
@@ -113,8 +113,7 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
             <CardHead title="The reads" level={3}
               sub={<>{!settings.mailbox ? 'The inbox isn’t set up yet.' : last ? `Inbox read ${fmtDateTime(last.started_at)}${last.status === 'failed' ? ' (it failed)' : ''}.` : 'Inbox not read yet.'}{' '}
                 {lastPhone ? `Calls read ${fmtDateTime(lastPhone.started_at)}${lastPhone.status === 'failed' ? ' (it failed)' : ''}.` : 'Calls not read yet.'}{' '}
-                {lastRm ? `Rent Manager read ${fmtDateTime(lastRm.started_at)}${lastRm.status === 'failed' ? ' (it failed)' : ''}.` : 'Rent Manager not read yet.'}</>}
-              actions={<LinkButton href="/leasing/setup" size="sm">Setup</LinkButton>} />
+                {lastRm ? `Rent Manager read ${fmtDateTime(lastRm.started_at)}${lastRm.status === 'failed' ? ' (it failed)' : ''}.` : 'Rent Manager not read yet.'}</>} />
           </Card>
           <Footnote>The first answer counts from the Zillow email’s arrival to the first call, text, email, visit or Zillow answer logged.</Footnote>
         </div>

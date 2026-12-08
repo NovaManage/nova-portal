@@ -81,6 +81,20 @@ check('the calendar’s other events: their agents by invite, else by first name
   assert.deepEqual([off?.allDay, off?.agentIds, off?.start, off?.end], [true, ['a2'], '2026-12-09T05:00:00.000Z', '2026-12-10T05:00:00.000Z']);
   assert.deepEqual(otherEventOf(ev({ id: 'x', summary: 'Office closed', attendees: [] }), CAL, team, new Set())?.agentIds, []);
 });
+check('a day off is the agent its title names, whoever was invited; someone else’s blocks no one (Dec 8 2026)', () => {
+  const all = [{ email: CAL }, { email: 'agent.one@nova.example.com' }, { email: 'robin.two@nova.example.com' }];
+  const day = { start: { date: '2026-12-15' }, end: { date: '2026-12-22' }, transparency: 'transparent' };
+  const other = otherEventOf(ev({ id: 'p1', summary: 'Casey Out of Office', attendees: all, ...day }), CAL, team, new Set());
+  assert.deepEqual([other?.agentIds, other?.blocks], [[], false]);
+  const rob = otherEventOf(ev({ id: 'p2', summary: 'Rob on Vacation', attendees: all, ...day }), CAL, team, new Set());
+  assert.deepEqual([rob?.agentIds, rob?.blocks], [['a2'], true]);   // "Rob" is Robin's start, even shown as available
+  const closed = otherEventOf(ev({ id: 'p3', summary: 'Office closed', attendees: [], ...day }), CAL, team, new Set());
+  assert.deepEqual([closed?.agentIds, closed?.blocks], [[], true]);
+  const fyi = otherEventOf(ev({ id: 'p4', summary: 'Rent reminders go out', attendees: [], transparency: 'transparent' }), CAL, team, new Set());
+  assert.deepEqual([fyi?.agentIds, fyi?.blocks], [[], false]);
+  const meet = otherEventOf(ev({ id: 'p5', summary: 'Weekly check-in', attendees: all }), CAL, team, new Set());
+  assert.deepEqual([meet?.agentIds, meet?.blocks], [['a1', 'a2'], true]);
+});
 check('not shown again: a showing the portal holds, a cancelled event, a working-place marker', () => {
   assert.equal(otherEventOf(ev({}), CAL, team, new Set(['e1'])), null);
   assert.equal(otherEventOf(ev({ status: 'cancelled' }), CAL, team, new Set()), null);

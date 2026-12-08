@@ -249,7 +249,7 @@ export async function leadFromCall(callId: string, x: { name?: string | null; pr
   const { data: call } = await m.sb.from('leasing_calls').select('id, outside_number, at, lead_id').eq('id', callId).maybeSingle();
   if (!call) return { ok: false, error: 'That call wasn’t found.' };
   if (call.lead_id) return { ok: false, error: 'That call is on a lead already.' };
-  const { data: calls } = await m.sb.from('leasing_calls').select('id, tb_call_id, at, direction, status, talk_sec, agent_name, leasing_queue')
+  const { data: calls } = await m.sb.from('leasing_calls').select('id, tb_call_id, at, direction, status, talk_sec, agent_name, leasing_queue, transcript')
     .eq('outside_number', call.outside_number).is('lead_id', null).order('at');
   const list = calls ?? [];
   const first = list[0]?.at ?? call.at;
@@ -265,7 +265,9 @@ export async function leadFromCall(callId: string, x: { name?: string | null; pr
   await m.sb.from('leasing_calls').update({ lead_id: lead.id }).in('id', list.map((c: any) => c.id));
   if (list.length) {
     await m.sb.from('leasing_events').insert(list.map((c: any) => ({ lead_id: lead.id, at: c.at, kind: 'call', source: 'telebroad', ext_id: `tb:${c.tb_call_id}`, by: m.id,
-      detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: c.leasing_queue } })));
+      detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: c.leasing_queue,
+        // Telebroad's summary, when it was found while the call was on Today, comes with it.
+        ...(c.transcript?.done ? { tr_done: c.transcript.done, summary: c.transcript.summary ?? undefined, bullets: c.transcript.bullets ?? undefined } : {}) } })));
   }
   touch();
   return { ok: true, id: lead.id, message: `Made a lead from ${fmtPhone(call.outside_number)}.` };

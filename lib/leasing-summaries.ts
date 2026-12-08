@@ -62,6 +62,45 @@ export async function summarizeCalls(db: SupabaseClient, o: { now?: Date; until?
   return { looked, found };
 }
 
+/**
+ * Telebroad's summaries of the calls to the leasing line from numbers that aren't leads, shown on Today so
+ * the team knows what each caller wanted (owner, Dec 8 2026: "I need more information on each of these
+ * calls the content of the call"). Kept on the call (`leasing_calls.transcript`); a lead made from it takes it.
+ */
+export async function summarizeLineCalls(db: SupabaseClient, o: { now?: Date; until?: number } = {}): Promise<{ looked: number; found: number; error?: string }> {
+  if (!telebroadConfigured()) return { looked: 0, found: 0 };
+  const now = o.now ?? new Date();
+  const { data } = await db.from('leasing_calls').select('id, at, tb_call_id, status, talk_sec, transcript').is('lead_id', null).is('dismissed_at', null)
+    .eq('leasing_queue', true).is('transcript->>done', null).order('at', { ascending: false }).limit(200);
+  let looked = 0, found = 0;
+  for (const c of data ?? []) {
+    if (looked >= CALLS_PER_RUN || (o.until && Date.now() > o.until)) break;
+    const t0 = (c.transcript ?? {}) as Record<string, any>;
+    const age = (+now - Date.parse(c.at)) / 60_000;
+    if (!c.tb_call_id || (Number(c.talk_sec ?? 0) <= 0 && c.status !== 'voicemail')) {
+      await db.from('leasing_calls').update({ transcript: { done: 'none' } }).eq('id', c.id);
+      continue;
+    }
+    const tries = Number(t0.tries ?? 0);
+    if (age < CALL_LOOKS[Math.min(tries, CALL_LOOKS.length - 1)]) continue;
+    looked++;
+    try {
+      const t = await transcriptOf(c.tb_call_id);
+      if (t?.summary || t?.bullets?.length) {
+        found++;
+        await db.from('leasing_calls').update({ transcript: { done: 'yes', summary: t.summary ? t.summary.slice(0, 1200) : null,
+          bullets: (t.bullets ?? []).slice(0, 8).map((b) => String(b).slice(0, 300)) } }).eq('id', c.id);
+      } else {
+        const next = tries + 1;
+        await db.from('leasing_calls').update({ transcript: { tries: next, ...(next >= CALL_LOOKS.length || age > CALL_LOOKS[CALL_LOOKS.length - 1] ? { done: 'none' } : {}) } }).eq('id', c.id);
+      }
+    } catch (err: any) {
+      if (err instanceof TelebroadError && err.kind !== 'other') return { looked, found, error: err.message };
+    }
+  }
+  return { looked, found };
+}
+
 const EMAIL_SYSTEM = `You summarize emails between a property management company's leasing team and people renting or asking about apartments.
 For each email, write one plain sentence of at most 25 words saying what it is about: what the renter asked, offered or sent, or what the team said, offered or asked for.
 Keep specifics that matter for leasing: the unit or address, dates and times, prices, documents, the next step. No greetings, no names of the team, no opinions.

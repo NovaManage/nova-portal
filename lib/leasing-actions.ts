@@ -238,7 +238,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
-  calendar?: string; showing_minutes?: number; telebroad_link?: string; voicemail_mailbox?: string;
+  calendar?: string; showing_minutes?: number; telebroad_link?: string; telebroad_text_link?: string; voicemail_mailbox?: string;
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -262,6 +262,10 @@ export async function saveLeasingSettings(x: {
   if (tbTyped && (!/^https:\/\/[^\s]+$/.test(tbTyped) || !/\{(id|phone)\}/.test(tbTyped) || tbTyped.length > 300)) {
     return { ok: false, error: 'The Telebroad link starts with https:// and has {id} or {phone} where the call’s id or the number goes.' };
   }
+  const txTyped = String(x.telebroad_text_link ?? '').trim();
+  if (txTyped && (!/^https:\/\/[^\s]+$/.test(txTyped) || txTyped.length > 300)) {
+    return { ok: false, error: 'The link for a text conversation starts with https://, with {phone} where the renter’s number goes (and {line} for ours, if Telebroad needs it).' };
+  }
   const vmTyped = String(x.voicemail_mailbox ?? '').trim();
   const voicemail = vmTyped ? normEmail(vmTyped) : null;
   if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
@@ -271,6 +275,7 @@ export async function saveLeasingSettings(x: {
     ...(x.parking_types ? { parking_types: parking } : {}),
     ...(x.calendar !== undefined ? { calendar } : {}), ...(showing !== null ? { showing_minutes: showing } : {}),
     ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
+    ...(x.telebroad_text_link !== undefined ? { telebroad_text_link: txTyped || null } : {}),
     ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');

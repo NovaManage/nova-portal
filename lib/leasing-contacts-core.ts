@@ -67,6 +67,18 @@ export function cleanEmail(text: string | null | undefined, max = 20000): string
 }
 
 /**
+ * A text as the lead's page shows it: without an email signature at its end ("--" and what follows), and
+ * without runs of blank lines. A text the team sent from email, or pasted from one, came with the whole
+ * signature (Dec 8 2026). `signed` says whether a signature was left out.
+ */
+export function textShown(text: string | null | undefined): { text: string; signed: boolean } {
+  const t = String(text ?? '').replace(/\r/g, '');
+  const cut = t.search(/\n[ \t]*--[ \t]*\n/);
+  const body = (cut >= 0 ? t.slice(0, cut) : t).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return body ? { text: body, signed: cut >= 0 } : { text: t.trim(), signed: false };
+}
+
+/**
  * A one-line gist of an email when no AI summary is kept yet: its first sentences, after a greeting
  * ("Hi Sam,"), to about 160 characters.
  */

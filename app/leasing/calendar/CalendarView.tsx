@@ -65,10 +65,10 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
   const nowIso = new Date().toISOString();
   /** The calendar's other events that concern the agent chosen (theirs, and the ones for everyone); all of them for every agent. */
   const events = others.filter((e) => !agent || !e.agentIds.length || e.agentIds.includes(agent.id));
-  const forWhom = (e: OtherEvent) => (e.agentIds.length ? e.agentIds.map((i) => nameOf.get(i) ?? 'an agent').join(', ') : 'Everyone');
+  const forWhom = (e: OtherEvent) => (e.agentIds.length ? e.agentIds.map((i) => nameOf.get(i) ?? 'an agent').join(', ') : e.blocks ? 'Everyone' : 'for information, no agent is busy');
   /** The days an all-day event covers (its end is the midnight after its last day). */
   const allDayOn = (e: OtherEvent, d: string) => dayOf(e.start) <= d && dayOf(new Date(Date.parse(e.end) - 1).toISOString()) >= d;
-  const busyOf = (a: Agent): Slot[] => others.filter((e) => !e.agentIds.length || e.agentIds.includes(a.id)).map((e) => ({ start: e.start, end: e.end }));
+  const busyOf = (a: Agent): Slot[] => others.filter((e) => e.blocks && (!e.agentIds.length || e.agentIds.includes(a.id))).map((e) => ({ start: e.start, end: e.end }));
   /** An agent's free times on a day, as ranges: their hours less their showings and their calendar events. */
   const freeOn = (a: Agent, d: string) => (d < today ? [] : freeRanges(freeSlots(a.hours, d,
     [...busyOf(a), ...showings.filter((s) => s.agent_id === a.id && s.status === 'booked').map((s) => ({ start: s.starts_at, end: s.ends_at }))],
@@ -142,13 +142,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
       <PageHead title="Showings calendar"
         lede={view === 'month' ? `${agent ? `${agent.name}’s month` : 'The month for every agent'}, New York time. Open a showing to see its lead, where it is moved or marked.`
           : `The week of ${range}, New York time. Open a showing to see its lead, where it is moved or marked.`}
-        short={range}
-        actions={<>
-          {/* Buttons, not links: a link's move went back to the top of the page however it was told not to. */}
-          <Button size="sm" onClick={() => go(href({ at: nav.prev }))}>{view === 'month' ? 'Previous month' : 'Previous week'}</Button>
-          {nav.now !== null && <Button size="sm" onClick={() => go(href({ at: '' }))}>{view === 'month' ? 'This month' : 'This week'}</Button>}
-          <Button size="sm" onClick={() => go(href({ at: nav.next }))}>{view === 'month' ? 'Next month' : 'Next week'}</Button>
-        </>} />
+        short={range} />
       <Figures label={range} items={[
         { label: 'Showings', value: String(count('booked') + count('showed') + count('no_show')), sub: count('cancelled') ? `and ${count('cancelled')} cancelled` : 'none cancelled' },
         { label: 'Still booked', value: String(count('booked')) },
@@ -157,7 +151,14 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
       ]} />
       {calendarError && <Alert tone="warn" title="The leasing calendar couldn’t be read, so its other events aren’t shown">{calendarError}</Alert>}
       <Card clip aria-label={view === 'month' ? 'The month' : 'The week'}>
+        {/* Previous and next sit on the calendar itself, beside the dates they change (owner, Dec 8 2026). Buttons,
+            not links: a link's move went back to the top of the page however it was told not to. */}
         <CardHead title={view === 'month' ? (agent ? `${agent.name}, ${range}` : range) : agent ? `${agent.name}, ${range}` : range}
+          actions={<>
+            <Button size="sm" onClick={() => go(href({ at: nav.prev }))}>{view === 'month' ? 'Previous month' : 'Previous week'}</Button>
+            {nav.now !== null && <Button size="sm" onClick={() => go(href({ at: '' }))}>{view === 'month' ? 'This month' : 'This week'}</Button>}
+            <Button size="sm" onClick={() => go(href({ at: nav.next }))}>{view === 'month' ? 'Next month' : 'Next week'}</Button>
+          </>}
           sub={free ? 'Green blocks are free times: each agent’s hours less their showings and their events on the leasing calendar.'
             : <span className="n-row">{people.map((a) => <Badge key={a.id} tone={toneOf.get(a.id) as any}>{a.name}</Badge>)}
               {calendar && <Badge>Grey: the leasing calendar’s other events</Badge>}
