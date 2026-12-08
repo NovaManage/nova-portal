@@ -13,7 +13,10 @@
  *  4. Unit paints not decided, holding Step 3 (#25, #29).
  *  5. A posting job that stopped, one that stopped answering, and a location's first post paused.
  *  6. The work the portal does on its own failing out of sight: a refused Fingercheck pull, an email that
- *     did not go, the ledger check, a punch change Fingercheck did not take.
+ *     did not go, the ledger check, a punch change Fingercheck did not take (four on the Nov 8 – 21 run).
+ *  7. From the live runs' history (read Dec 8 2026): the general ledger's ACH journal without the tax service
+ *     (Oct 25 – Nov 7, looked at eight times), and Step 8 skipped with its checks still failing (Nov 22 – Dec 5),
+ *     after posting was refused seven times on a row needing a decision and the two pay checks.
  *
  * It builds its own run (a fortnight no other run uses) from a copy of the seed's time cards, with invented
  * processed checks so Steps 8 and 9 can be reached, plays each block on it, works the guide out (read only,
@@ -52,7 +55,7 @@ const check = async (name: string, fn: () => Promise<void>) => {
 const must = async (p: PromiseLike<{ error: any }>, what: string) => { const { error } = await p; if (error) throw new Error(`${what}: ${error.message}`); };
 
 async function remove() {
-  for (const t of ['payroll_run_events', 'payroll_rm_jobs', 'payroll_fc_pull_log', 'payroll_punch_edits', 'payroll_run_inputs',
+  for (const t of ['payroll_run_events', 'payroll_rm_jobs', 'payroll_fc_pull_log', 'payroll_punch_edits', 'payroll_run_inputs', 'payroll_gl',
     'payroll_run_cache', 'payroll_run_guide', 'payroll_notifications_sent']) {
     await db.from(t).delete().eq('run_id', RUN);
   }
@@ -285,6 +288,34 @@ try {
       work_date: day, status: 'done', verified: true, requested_by: who?.id, requested_at: new Date().toISOString() }), 'later punch');
     i = ((await guideNow()).background as RunIssue[]).find((x) => x.key === 'bg:punches');
     assert.equal(i, undefined, 'put right by the later change');
+  });
+
+  await check('block 7: the ledger\'s ACH journal without the tax service is said with what is missing', async () => {
+    await must(db.from('payroll_gl').insert({ run_id: RUN, checked_at: new Date().toISOString(), result: { checkDate: PROCESS,
+      tie: { imported: true, ok: false, importedAt: '2026-09-29T10:00:00',
+        checks: [{ number: '1001', name: 'Example, Pat', journalId: 77, ok: true }],
+        ach: { journalId: 78, ok: false, why: 'the tax service (1,867.87) is not on it' }, twice: [], accounts: [] } } }), 'ledger');
+    const gl = step(await guideNow(), 'gl');
+    const i = gl.issues.find((x: RunIssue) => x.key === 'gl:ach');
+    assert.ok(i, keys(gl.issues).join(', '));
+    assert.equal(i.text, 'The ACH journal doesn’t tie');
+    assert.match(i.detail!, /tax service/);
+    await db.from('payroll_gl').delete().eq('run_id', RUN);
+  });
+
+  await check('block 7: Step 8 skipped with its checks still failing: Step 9 still names them', async () => {
+    const { data: gs } = await db.from('payroll_run_guide').select('state').eq('run_id', RUN).maybeSingle();
+    const g0 = await guideNow();
+    const fp = step(g0, 'process').data.fingerprint;
+    await db.from('payroll_run_guide').update({ state: { ...gs!.state, steps: { ...(gs!.state.steps ?? {}),
+      process: { override: { reason: 'Checked by hand against Fingercheck', by: null, at: new Date().toISOString(), fingerprint: fp } } } } }).eq('run_id', RUN);
+    const g = await guideNow();
+    assert.equal(step(g, 'process').status, 'done', 'the skip stands');
+    assert.deepEqual(step(g, 'process').issues, []);
+    const post = step(g, 'post');
+    const failing = (step(g, 'figures').data?.tieFail ?? []).length;
+    if (failing) assert.ok(post.issues.some((i: RunIssue) => i.key === 'ties' || i.key.startsWith('tie:')), 'posting still says the checks');
+    await db.from('payroll_run_guide').update({ state: gs!.state }).eq('run_id', RUN);
   });
 
   await check('block 4: unit paints not decided hold Step 3, with the way to them (the seed\'s open run, read only)', async () => {

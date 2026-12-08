@@ -266,7 +266,19 @@ async function watch(db: any) {
   out.ledgers = ledgers;
 
   /* 2b. Each location's usual bank, from the checks that paid its earlier bills. Weekly; reads only. */
-  if (rmConfigured() && !late()) out.banks = await readBanks(db).catch((e) => String(e?.message ?? e));
+  if (rmConfigured() && !late()) {
+    out.banks = await readBanks(db).catch((e) => ({ error: String(e?.message ?? e) }));
+    /* Which bank a location's bills are usually paid from is a hint on Step 11: a read that failed is said there,
+       quietly, on the runs with bills still to pay, until a read goes through. */
+    const failed = (out.banks as any)?.error ?? null;
+    for (const run of (runs ?? []).filter((r: any) => r.status !== 'closed')) {
+      const { count } = await db.from('payroll_rm_postings').select('id', { count: 'exact', head: true }).eq('run_id', run.id).eq('status', 'posted');
+      if (!count) continue;
+      await jobOutcome(db, run.id, 'banks_read', 'pay', !failed, failed
+        ? `The portal could not read which bank pays each location’s bills in Rent Manager: ${failed}`
+        : 'The banks were read in Rent Manager.');
+    }
+  }
 
   /* 4. The reviewer's fixes, checked: pull again (at most every 2 minutes) while any is unverified. */
   const verified: any[] = [];
@@ -400,8 +412,12 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
           + `${ev ? ` By ${ev.who}, ${new Date(ev.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : ''}`
           + `${next ? `\n\nNext: Step ${next.n}, ${next.title} — ${next.statusText}.` : ''}`
           + (s.key === 'entry' ? `\n\nMyCTSavings:\n${await ctsList(db, run.id)}` : '');
-        await notify(db, 'notify_step_done', `Payroll ${label}: Step ${s.n} done — ${s.title}`, text, `/payroll/runs/${run.id}`,
+        /* A step-done email that could not go is said on the run (it is retried on the next round: its "sent
+           once" record is taken back), until one goes. */
+        const r = await notifyWhy(db, 'notify_step_done', `Payroll ${label}: Step ${s.n} done — ${s.title}`, text, `/payroll/runs/${run.id}`,
           { runId: run.id, event: `step:${s.key}` });
+        if (r.why) await jobOutcome(db, run.id, 'step_notice', null, false, `The office was not emailed that Step ${s.n} is done. ${r.why}`);
+        else if (r.sent) await jobOutcome(db, run.id, 'step_notice', null, true, 'The office was emailed that a step is done.');
         out.push({ run: run.id, step: s.key });
       }
       if (g.steps.every((s: any) => s.status === 'done')) {

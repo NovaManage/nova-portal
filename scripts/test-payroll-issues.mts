@@ -96,6 +96,10 @@ await check('Step 8 says why it is not done in every state, a failing check and 
   assert.deepEqual(processIssues({ ...at, mode: 'actual', checks: [{ label: 'Tubs', ok: false, difference: 40 }],
     diffBills: [{ label: 'Elm Ridge payroll', diff: 11.73 }], tieAcked: true }).map((i) => i.key), ['tie:0']);
   assert.deepEqual(processIssues({ ...at, mode: 'actual', done: true, checks: [{ label: 'x', ok: false }] }), []);
+  // Nov 2026 (live): Step 8 held by on-call marked at the register; its gap is in the working on Step 5.
+  const onCall = processIssues({ ...at, mode: 'actual', checks: [{ label: 'On-call marked at the register, against the processed checks', ok: false, difference: 112.5 }],
+    hrefOf: (c) => (/^On-call/.test(c.label) ? `${base}?step=register#working` : null) });
+  assert.deepEqual(onCall[0].fix, { label: 'Open the working', href: `${base}?step=register#working` });
 });
 
 await check('a database\'s or library\'s own words are said as what happened and what to do; the portal\'s own are kept', () => {

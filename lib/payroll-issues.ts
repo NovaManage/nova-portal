@@ -87,6 +87,8 @@ export function processIssues(x: {
   done: boolean; mode: string; approvalOk: boolean; processedAt: string | null; polling: boolean;
   checks: any[]; diffBills: { label: string; diff: number }[]; tieAcked: boolean; base: string;
   n: { tovi: number }; when: (iso: string) => string; checkTags: (c: any) => Record<string, unknown>;
+  /** Where a check's gap is found, when not on the Bills tab (a contractor's or on-call check: their working). */
+  hrefOf?: (c: any) => string | null;
 }): RunIssue[] {
   if (x.done) return [];
   if (x.mode !== 'actual') {
@@ -103,7 +105,7 @@ export function processIssues(x: {
   const failing = x.checks.filter((c) => c.ok === false);
   const moved = x.diffBills.filter((b) => Math.abs(b.diff) > 0.005);
   return [
-    ...failing.map((c, i) => checkIssue(c, { ...x.checkTags(c), href: `${x.base}?details=bills&step=process#checks` }, i)),
+    ...failing.map((c, i) => checkIssue(c, { ...x.checkTags(c), href: x.hrefOf?.(c) ?? `${x.base}?details=bills&step=process#checks` }, i)),
     ...(moved.length && !x.tieAcked ? [{ key: 'process:diffs', tone: 'stop' as const, bill: true,
       text: `The checks differ from the register on ${plural(moved.length, 'bill')}`,
       detail: `${moved.map((b) => `${b.label} ${b.diff > 0 ? 'up' : 'down'} ${money(b.diff)}`).join('; ')}. `

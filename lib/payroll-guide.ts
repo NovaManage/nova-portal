@@ -1065,7 +1065,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       n: { tovi: stepN('tovi') }, when: (iso) => when(iso), checkTags: (c) => ({ bill: true,
         ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
         ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
-        ...(Array.isArray(c.swap) ? { swap: c.swap } : {}) }) }),
+        ...(Array.isArray(c.swap) ? { swap: c.swap } : {}) }),
+      /* A contractor's register gap, or on-call marked at the register against the checks (Nov 2026: Step 8
+         held on it), is followed in each person's working, not on the Bills tab. */
+      hrefOf: (c) => (/^On-call marked at the register/.test(c.label) ? `${base}?step=register#working`
+        : /register gross against punch pay/.test(c.label) ? `${base}?step=figures#who-to-check` : null) }),
     data: { processedAt: processed?.at ?? null, polling: Boolean(polling), actual: mode === 'actual', tieOut, diffsExist, tieAcked,
       finalVsApproved, finalRows, toviChanges: approverChangesSent ? { at: toviChanges.at, to: toviChanges.to } : null, fingerprint: fp },
   });
@@ -1150,8 +1154,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         ...(postBlockers.some((t) => /tie-out check/.test(t)) ? ((result.checks ?? []) as any[]).filter((c) => c.ok === false).map((c, i) => checkIssue(c, {
           bill: true, ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
           ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
-          ...(Array.isArray(c.swap) ? { swap: c.swap } : {}), href: /register gross against punch pay|^On-call marked at the register/.test(c.label)
-            ? `${base}?step=figures` : `${base}?details=bills&step=post#checks` }, i)) : []),
+          ...(Array.isArray(c.swap) ? { swap: c.swap } : {}), href: /^On-call marked at the register/.test(c.label) ? `${base}?step=register#working`
+            : /register gross against punch pay/.test(c.label) ? `${base}?step=figures#who-to-check` : `${base}?details=bills&step=post#checks` }, i)) : []),
         ...postBlockers.filter((t) => !/still need a decision|tie-out check/.test(t)).map((t, n) => ({ key: `post:gate:${n}`, tone: 'stop' as const, bill: true,
           text: t.replace(/:.*$/s, '').replace(/\.$/, ''), detail: t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : undefined,
           fix: /file says/.test(t) ? { label: 'Open the commission file', href: `${base}?step=figures` } : { label: 'Pull from Fingercheck again', href: `${base}?step=start` } })),
@@ -1602,6 +1606,8 @@ const JOB_FIX: Record<string, (base: string, text: string) => { label: string; h
   auto_close: (b) => ({ label: 'Close the run', href: `${b}?step=close` }),
   reviewer_email: (b, t) => (/no reviewer address/.test(t) ? { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
   payments_read: (b) => ({ label: 'Read Rent Manager now', href: `${b}?step=pay` }),
+  banks_read: (b) => ({ label: 'Open the bills', href: `${b}?step=pay` }),
+  step_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'See the run’s history', href: b }),
   verify_fixes: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
   review_read: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),
   review_notices: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),
@@ -1632,7 +1638,8 @@ async function backgroundIssues(sb: any, runId: string, base: string, lastPull: 
     const st = steps.find((x) => x.key === e.step);
     if (st && st.status === 'skipped') continue;
     const text = String(e.text ?? '');
-    out.push({ key: `bg:${job}`, tone: job === 'approval_notice' ? 'warn' : 'stop',
+    // An email or a hint that did not go is worth a look; it holds nothing up.
+    out.push({ key: `bg:${job}`, tone: ['approval_notice', 'banks_read', 'step_notice'].includes(job) ? 'warn' : 'stop',
       /* "What failed: why." or "What failed. Why." — the first part is the line, the rest what it concerns. */
       text: text.split(/:\s|\.\s/)[0].replace(/\.$/, ''),
       detail: `${text.slice(text.split(/:\s|\.\s/)[0].length).replace(/^[:.]\s*/, '')} ${when(e.at)}.`.replace(/^\s+/, '').replace(/^./, (c) => c.toUpperCase()),
