@@ -24,6 +24,8 @@ export default async function Runs() {
 
   return (
       <RunList runs={(runs.data ?? []).map((r: any) => redactRunRow(r, perms))} types={typesR.data ?? []}
-        periods={periods.data ?? []} />
+        periods={periods.data ?? []}
+        /* A list that could not be read says so, rather than "No runs here" (Dec 2026). */
+        readError={runs.error ? 'The runs could not be read just now. Refresh the page; if it keeps happening, tell whoever looks after the portal.' : null} />
   );
 }

@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
-import { openApproval } from '@/lib/payroll-approval';
+import { Card, CardBody, Empty, Page, PageHead, Standalone } from '@/components/ui';
+import { approvalServerReady, openApproval } from '@/lib/payroll-approval';
 import ApproveView from './ApproveView';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,20 @@ export const metadata = { title: 'Payroll for approval\u00a0· Nova', robots: { 
 
 export default async function Approve({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  /* The server cannot open any link (its service key is not set): that is the portal's fault, not the link's,
+     so it is not said as "this link no longer works" (Dec 2026). */
+  if (!approvalServerReady()) return (
+    <Standalone label="Payroll for approval" reading>
+      <Page template="reading">
+        <PageHead title="This page can’t open right now" />
+        <Card className="n-reading"><CardBody>
+          <Empty title="The link is fine: the portal is not set up to open it at the moment">
+            Try again in a little while. If it still doesn’t open, tell the office: whoever looks after the portal needs to fix its server settings.
+          </Empty>
+        </CardBody></Card>
+      </Page>
+    </Standalone>
+  );
   const opened = await openApproval(token);
   if (!opened) notFound();
   return <ApproveView token={token} approval={opened.approval} view={opened.view} />;

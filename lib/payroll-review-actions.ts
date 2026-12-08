@@ -314,8 +314,14 @@ export async function sendExceptionsForReview(runId: string, origin: string, tes
   try { await sendMail(to, mail.subject, mail.html); }
   catch (e: any) { return { ok: false, error: `Could not send: ${e?.message ?? e}` }; }
 
-  await u.sb.from('payroll_exception_sends').insert({ run_id: runId, sent_by: u.id, to_email: to,
+  /* The email has gone: a record that could not be kept is said, or the page would go on saying "Not sent
+     for review yet" and the list would be sent twice (Dec 2026). */
+  const { error: kept } = await u.sb.from('payroll_exception_sends').insert({ run_id: runId, sent_by: u.id, to_email: to,
     is_test: test, item_count: count, items: mail.items });
+  if (kept) {
+    return { ok: false, error: `The email went to ${to}, but the portal could not record that it was sent, so this page may still say `
+      + 'it was not. Don’t send it again: refresh the page in a minute.' };
+  }
   if (!test) await logEvent(u.sb, runId, u.id, 'review', 'send', `Sent ${count} exception${count === 1 ? '' : 's'} to ${to}`);
   revalidatePath(`/payroll/runs/${runId}/exceptions`);
   return { ok: true, message: `${test ? 'Test sent' : 'Sent'} to ${to}: ${count} item${count === 1 ? '' : 's'} and ${rowsToConfirm} employee${rowsToConfirm === 1 ? '' : 's'} to confirm.` };

@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useState } from 'react';
+import { plainError } from '@/lib/plain-error';
 import Icon from '@/components/ui/Icon';
 
 type Toast = { id: number; text: string; ok: boolean };
@@ -17,7 +18,9 @@ export const useToast = () => useContext(Ctx);
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<Toast[]>([]);
 
-  const push = useCallback((text: string, ok = true) => {
+  const push = useCallback((text0: string, ok = true) => {
+    /* A failure is said in words a person can act on, never the database's own (lib/plain-error). */
+    const text = ok ? text0 : plainError(text0);
     const id = Date.now() + Math.random();
     setItems((x) => [...x, { id, text, ok }]);
     setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), ok ? 3500 : 7000);

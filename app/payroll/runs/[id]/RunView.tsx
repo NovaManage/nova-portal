@@ -1,5 +1,6 @@
 'use client';
 
+import DownloadRefused from './DownloadRefused';
 import { useMemo, useState } from 'react';
 import { isHiddenText, noteSeed } from '@/lib/permissions/redact';
 import Link from 'next/link';
@@ -205,6 +206,7 @@ export default function RunView({ run, period, inputs, adjustments, result, grou
         </Alert>
       )}
 
+      <DownloadRefused />
       {/* Never "Nothing outstanding" in green while the bills and invoices differ (Dec 2026). */}
       {!blocked && (Math.abs(billSum - invSum) < 0.005
         ? <Alert tone="ok" title="Nothing outstanding">Bills {fmtMoney(billSum)}, invoices {fmtMoney(invSum)}: they agree.</Alert>

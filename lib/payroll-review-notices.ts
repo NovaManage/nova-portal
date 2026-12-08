@@ -108,8 +108,10 @@ export async function dailyReviewerEmail(db: any, runId: string, x: any): Promis
   try { await sendMail(to, mail.subject, mail.html); }
   catch (e: any) { return { sent: false, why: `send failed: ${e?.message ?? e}` }; }
 
-  await db.from('payroll_exception_sends').insert({ run_id: runId, sent_by: null, to_email: to,
+  const { error: kept } = await db.from('payroll_exception_sends').insert({ run_id: runId, sent_by: null, to_email: to,
     is_test: false, item_count: mail.count, items: mail.items });
+  // Sent but not recorded: said, so the morning's run does not send it again unnoticed (the pull route records it on the run).
+  if (kept) return { sent: false, why: `send failed: the email went but could not be recorded (${kept.message})` };
   await logEvent(db, runId, null, 'review', 'send',
     `This morning's list to ${to}: ${mail.count} item${mail.count === 1 ? '' : 's'}`
     + `${rowsToConfirm ? ` and ${rowsToConfirm} employee${rowsToConfirm === 1 ? '' : 's'} to confirm` : ''}`);

@@ -203,6 +203,11 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
   /* When every invoice not yet posted is held by the same first reason (Nova South's mapping not
      confirmed: all fourteen of them), it is said once above the table; each row's Rent Manager cell
      keeps only what differs (its state, a reason of its own). */
+  /* A reason every bill not posted shares ("Nova's Rent Manager mapping is not confirmed") is said once over the
+     bills, not under each of them (less noise, owner Dec 8 2026); each bill keeps only what is its own. */
+  const openBills = bills.filter((d: any) => ledger.get(d.key)?.status !== 'posted');
+  const sharedBill: string[] = openBills.length > 1
+    ? (openBills[0].blockers ?? []).filter((b: string) => openBills.every((d: any) => (d.blockers ?? []).includes(b))) : [];
   const heldCharges = charges.filter((d: any) => ledger.get(d.key)?.status !== 'posted' && d.blockers?.[0]);
   const sharedReason: string | null = heldCharges.length > 1 && heldCharges.length === charges.filter((d: any) => ledger.get(d.key)?.status !== 'posted').length
     && heldCharges.every((d: any) => d.blockers[0] === heldCharges[0].blockers[0]) ? heldCharges[0].blockers[0] : null;
@@ -315,6 +320,11 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
       <Card clip>
         <CardHead title="Bills" sub={realInvoices ? 'Commission, one per location, charged back to the owners' : 'Payroll and contractor, one per location'} />
         {bills.length === 0 && <Empty title="This run has no bills" />}
+        {sharedBill.length > 0 && (
+          <CardBody><Alert tone="warn" title={`None of the ${openBills.length} bills can be posted yet.`}>
+            {sharedBill.length === 1 ? sharedBill[0] : <ul className="n-stack tight n-bullets">{sharedBill.map((b) => <li key={b}>{b}</li>)}</ul>}
+          </Alert></CardBody>
+        )}
         {bills.map((d: any) => (
           <CardBody key={d.key}>
             <div className="n-stack tight">
@@ -331,10 +341,10 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
                 {d.vendor ? `\u00a0· ${d.vendor.name}${d.vendor.id != null ? ` #${d.vendor.id}` : ''}` : ''}
                 {`\u00a0· ${d.lines.length} lines\u00a0· dated ${onDay(d.date)}`}
               </span>
-              {d.blockers.length > 0 && (
+              {d.blockers.filter((b: string) => !sharedBill.includes(b)).length > 0 && (
                 <ul className="n-marks">
                   {/* Every one, never "and 3 more" that cannot be opened. */}
-                  {d.blockers.map((b: string) => <li key={b}><Mark state="blocked" /><span>{b}</span><span /></li>)}
+                  {d.blockers.filter((b: string) => !sharedBill.includes(b)).map((b: string) => <li key={b}><Mark state="blocked" /><span>{b}</span><span /></li>)}
                 </ul>
               )}
               {ledger.get(d.key)?.error && <p className="n-error n-m0">{ledger.get(d.key).error}</p>}

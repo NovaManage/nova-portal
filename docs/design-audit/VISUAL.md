@@ -719,3 +719,15 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Compare `/payroll/runs/[id]/compare` | good (g g g g g g g g) | The pull log has a "What went wrong" column; a refused pull reads "Not kept". |
 | Design system `/design` | good (g g g g g g g g) | New section "A problem and its fix" (`Issues`, `Issue`). |
 
+## Payroll: past runs' blocks played back; plain errors; less on the error screens (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on a run of its own that `npm run test:replay -- --keep` builds from a copy of the seed's time cards with invented processed checks (so Steps 8 and 9 show their blocked states), with a stalled post, a refused pull and a failed wire reminder on it; all of it was removed afterwards (`npm run test:replay -- --remove`). Screenshots in `docs/design-audit/shots/payroll-replay/`.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Less on each step: the rows that need a decision are one line ("25 lines on the run still need a decision", each under Show the figures); the failing checks are named in one line on Steps 7 to 9 and listed one by one only on Step 6; Step 2 says who has the items (the reviewer, the office, you to accept), not one line per rule; Close names the steps in its way in one line; a locked step says only what it waits for; a list longer than five shows four and Show all. Step 8 says a failing check and the register differences together. A refused download comes back here as one line with Close. The "run itself is at" line is gone when "On you" says it. |
+| Rent Manager posting `/payroll/runs/[id]/rent-manager` | good (g g g g g g g g) | A reason every bill shares is said once over the bills, not under each. |
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | A list that cannot be read says so instead of "No runs here". |
+| Payroll `/payroll` | good (g g g g g g g g) | A run's background failures are listed in its card. |
+| Approval link `/approve/[token]` | good (g g g g g g g g) | An expired link says it is too old (not "a newer link has replaced this one"); a server without its key says the link is fine and the portal is at fault. |
+

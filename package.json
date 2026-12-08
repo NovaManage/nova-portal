@@ -37,6 +37,7 @@
     "test:access": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-access.mts",
     "test:scope": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-scope-part.mts",
     "test:redact": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-redact.mts",
+    "test:replay": "node --import ./scripts/alias.mjs --experimental-transform-types --no-warnings scripts/test-payroll-replay.mts",
     "test:issues": "node --import ./scripts/alias.mjs --experimental-transform-types --no-warnings scripts/test-payroll-issues.mts",
     "test:menu-place": "node --experimental-strip-types --no-warnings scripts/test-menu-place.mts",
     "test:press": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-press.mts",

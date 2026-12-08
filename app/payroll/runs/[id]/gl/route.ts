@@ -1,3 +1,4 @@
+import { downloadRefused } from '@/lib/download-refused';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { glCsv, periodComment, type GlJournal } from '@/lib/payroll-gl-core';
@@ -19,25 +20,25 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const which = new URL(req.url).searchParams.get('f');
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!user) return downloadRefused(req, id, 401, 'Not signed in', 'gl');
   /* Every one of these files is the checks themselves — each person's gross, net, taxes and
      deductions — and a ledger with them taken out could not be imported. So they are only
      for someone who holds every pay figure, who reads them with their own session. */
   const reader = await payReader(sb);
-  if (reader.refused) return NextResponse.json({ error: reader.refused }, { status: 403 });
+  if (reader.refused) return downloadRefused(req, id, 403, reader.refused, 'gl');
   if (!reader.full) {
-    return NextResponse.json({ error: 'The general ledger shows each person\u2019s pay, which you don\u2019t have access to. '
-      + 'Ask someone who can see individual pay to download it.' }, { status: 403 });
+    return downloadRefused(req, id, 403, 'The general ledger shows each person\u2019s pay, which you don\u2019t have access to. '
+      + 'Ask someone who can see individual pay to download it.', 'gl');
   }
   const { data: row } = await sb.from('payroll_gl')
     .select('check_date, result, fc_file, fc_file_type, fc_file_name, fc_file_base64').eq('run_id', id).maybeSingle();
-  if (!row) return NextResponse.json({ error: 'Step 10 has not looked for the general ledger yet.' }, { status: 404 });
+  if (!row) return downloadRefused(req, id, 404, 'Step 10 has not looked for the general ledger yet.', 'gl');
   const date = String(row.check_date ?? '').slice(0, 10);
   const csv = (body: string, name: string) => new NextResponse(body, { headers: {
     'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${name.replace(/"/g, '')}"` } });
 
   if (which === 'fingercheck') {
-    if (!row.fc_file) return NextResponse.json({ error: 'Fingercheck has not handed over its ledger file for this run.' }, { status: 404 });
+    if (!row.fc_file) return downloadRefused(req, id, 404, 'Fingercheck has not handed over its ledger file for this run.', 'gl');
     const body = row.fc_file_base64 ? Buffer.from(row.fc_file, 'base64') : row.fc_file;
     return new NextResponse(body, { headers: {
       'Content-Type': row.fc_file_type || 'application/octet-stream',
@@ -52,8 +53,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   if (which === 'fix401k') {
     const moves = (r.retirement ?? []) as { account: number; amount: number }[];
-    if (!moves.length) return NextResponse.json({ error: 'This ledger put no 401(k) on wages: there is nothing to correct.' }, { status: 404 });
-    if (r.retirementLiability == null) return NextResponse.json({ error: 'The 401(k) liability account is not known from this ledger.' }, { status: 404 });
+    if (!moves.length) return downloadRefused(req, id, 404, 'This ledger put no 401(k) on wages: there is nothing to correct.', 'gl');
+    if (r.retirementLiability == null) return downloadRefused(req, id, 404, 'The 401(k) liability account is not known from this ledger.', 'gl');
     const [y, m, d] = date.split('-');
     const p = String(r.period ?? '').split(' – ');
     const period = p.length === 2 ? periodComment(p[0], p[1]) : '';
@@ -76,8 +77,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const to = String(url.searchParams.get('to') ?? '').trim();
     const codes = (url.searchParams.get('codes') ?? (r.notInService?.codes ?? []).join(',')).split(',').map((s) => s.trim()).filter(Boolean);
     const from = accounts.get(r.withholding)?.number;
-    if (!/^\d+$/.test(to)) return NextResponse.json({ error: 'Say which account it moves to: ?to=<account number>.' }, { status: 400 });
-    if (!codes.length || !from) return NextResponse.json({ error: 'This ledger shows no tax kept off the tax service to move.' }, { status: 404 });
+    if (!/^\d+$/.test(to)) return downloadRefused(req, id, 400, 'Say which account it moves to: ?to=<account number>.', 'gl');
+    if (!codes.length || !from) return downloadRefused(req, id, 404, 'This ledger shows no tax kept off the tax service to move.', 'gl');
     const { fingercheckGet } = await import('@/lib/fingercheck');
     const year = date.slice(0, 4);
     const byDate = new Map<string, number>();
@@ -86,7 +87,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const last = new Date(Date.UTC(Number(year), m, 0)).toISOString().slice(0, 10);
       const end = last < date ? last : date;
       const res = await fingercheckGet('check_details', 'v1/Reports/GetAllPayrollCheckDetailsForDateRange', { startDate: start, endDate: end });
-      if (!Array.isArray(res.body)) return NextResponse.json({ error: `Fingercheck’s check lines for ${start} – ${end}: HTTP ${res.status ?? 'no response'}` }, { status: 502 });
+      if (!Array.isArray(res.body)) return downloadRefused(req, id, 502, `Fingercheck’s check lines for ${start} – ${end}: HTTP ${res.status ?? 'no response'}`, 'gl');
       for (const x of res.body as any[]) {
         if (x.RecordType !== 'T' || !codes.includes(String(x.Code).trim())) continue;
         const d = String(x.CheckDate ?? '').slice(0, 10);
@@ -110,6 +111,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }
 
   const journals = r.rebuilt?.journals ?? [];
-  if (!journals.length) return NextResponse.json({ error: 'There was no earlier ledger to rebuild this one from.' }, { status: 404 });
+  if (!journals.length) return downloadRefused(req, id, 404, 'There was no earlier ledger to rebuild this one from.', 'gl');
   return csv(glCsv(journals, accounts, layout, r.bank ?? null), `General ledger ${date} (rebuilt by the portal).csv`);
 }

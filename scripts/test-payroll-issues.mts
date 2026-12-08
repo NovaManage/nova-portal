@@ -13,7 +13,8 @@
  * Run with: npm run test:issues
  */
 import assert from 'node:assert/strict';
-import { ACTION, checkIssue, fallbackIssues, problemFix, wellFormed, type RunIssue } from '@/lib/payroll-issues';
+import { ACTION, checkIssue, fallbackIssues, groupChecks, groupSame, onlyWaitsWhenLocked, problemFix, processIssues, wellFormed, type RunIssue } from '@/lib/payroll-issues';
+import { plainError, isTechnical } from '@/lib/plain-error';
 import { postingGate } from '@/lib/rm-post';
 
 let failures = 0;
@@ -74,6 +75,70 @@ await check('a problem with no fix, two lines, or said twice is caught', () => {
   const bad: RunIssue[] = [{ key: 'a', tone: 'stop', text: 'x', fix: null }, { key: 'a', tone: 'warn', text: 'one\ntwo', fix: { label: 'Go', href: '/' } },
     { key: 'w', tone: 'wait', text: 'Waiting', fix: null }];
   assert.deepEqual(wellFormed(bad), ['a: no fix', 'a: one line saying what is wrong', 'a: said twice']);
+});
+
+await check('Step 8 says why it is not done in every state, a failing check and the register differences together', () => {
+  const at = { done: false, approvalOk: true, processedAt: null as string | null, polling: false, checks: [] as any[], diffBills: [] as any[],
+    tieAcked: false, base, n: { tovi: 7 }, when: () => 'Dec 7, 9:40 AM', checkTags: () => ({ bill: true }) };
+  assert.deepEqual(processIssues({ ...at, mode: 'estimate', approvalOk: false }).map((i) => [i.key, i.tone]), [['process:locked', 'wait']]);
+  assert.equal(processIssues({ ...at, mode: 'estimate' })[0].fix!.href, ACTION);
+  assert.equal(processIssues({ ...at, mode: 'estimate', processedAt: 'x', polling: true })[0].tone, 'wait');
+  assert.equal(processIssues({ ...at, mode: 'estimate', processedAt: 'x' })[0].key, 'process:nochecks');
+  // The Dec 2026 run: a tub man's check out by $40.00, and two bills moved from the register, unacknowledged.
+  const both = processIssues({ ...at, mode: 'actual', checks: [{ label: 'Tubs', ok: false, difference: 40 }, { label: 'Contractors', ok: true }],
+    diffBills: [{ label: 'Elm Ridge payroll', diff: 11.73 }, { label: 'Riverside payroll', diff: -11.73 }, { label: 'Same', diff: 0 }] });
+  assert.deepEqual(both.map((i) => i.key), ['tie:0', 'process:diffs']);
+  assert.equal(both[1].text, 'The checks differ from the register on 2 bills');
+  assert.ok(both[1].detail!.startsWith('Elm Ridge payroll up $11.73; Riverside payroll down $11.73.'), both[1].detail);
+  assert.equal(both[1].fix!.href, '#detail');
+  assert.deepEqual(wellFormed(both), []);
+  // Acknowledged, only the check is left; done, nothing.
+  assert.deepEqual(processIssues({ ...at, mode: 'actual', checks: [{ label: 'Tubs', ok: false, difference: 40 }],
+    diffBills: [{ label: 'Elm Ridge payroll', diff: 11.73 }], tieAcked: true }).map((i) => i.key), ['tie:0']);
+  assert.deepEqual(processIssues({ ...at, mode: 'actual', done: true, checks: [{ label: 'x', ok: false }] }), []);
+});
+
+await check('a database\'s or library\'s own words are said as what happened and what to do; the portal\'s own are kept', () => {
+  assert.equal(plainError('duplicate key value violates unique constraint "payroll_runs_period_key"'),
+    'That is already saved: there is a record like it. Refresh the page to see it.');
+  assert.match(plainError('new row violates row-level security policy for table "payroll_reminders"'), /permission/);
+  assert.match(plainError('JWT expired'), /sign-in has expired/);
+  assert.match(plainError('TypeError: fetch failed'), /could not reach the server/);
+  assert.match(plainError('JSON object requested, multiple (or no) rows returned'), /not found/);
+  assert.match(plainError('invalid input syntax for type date: "13/45/2026"'), /right form/);
+  assert.match(plainError('canceling statement due to statement timeout'), /busy/);
+  assert.match(plainError('null value in column "period_id" violates not-null constraint'), /missing/);
+  assert.match(plainError('Cannot read properties of undefined (reading \'id\')'), /went wrong on the server/);
+  assert.equal(plainError('duplicate key value violates unique constraint', 'Saving the reminder').split('. ')[0], 'Saving the reminder did not work');
+  for (const own of ['That period already has a run. Open it instead.', 'Code “RG1” already exists. Edit that row instead.',
+    'Posting to Rent Manager is switched off (RM_ENABLE_POSTING). Nothing was posted.', 'Bills against invoices: out by $23,505.00']) {
+    assert.equal(plainError(own), own); assert.equal(isTechnical(own), false);
+  }
+  assert.equal(plainError(''), 'That did not work. Try again.');
+});
+
+await check('less noise: failing checks in one line naming each, like rows in one line, a locked step says only its wait', () => {
+  const t = (k: string, label: string, gap: string, pay?: string[]): RunIssue => ({ key: k, tone: 'stop', text: `${label}: doesn’t match`,
+    detail: `Out by ${gap}`, fix: { label: 'Find the gap', href: '/x' }, bill: true, ...(pay ? { pay } : {}) });
+  const g = groupChecks([{ key: 'a', tone: 'stop', text: 'First', fix: { label: 'Go', href: '/' } },
+    t('tie:0', 'Bills against invoices', '$11.73'), t('tie:1', 'Tubs', '$40.00', ['contractor'])], '/checks');
+  assert.deepEqual(g.map((i) => i.key), ['a', 'ties']);
+  assert.equal(g[1].text, '2 checks don’t match');
+  assert.equal(g[1].detail, 'Bills against invoices; Tubs. Each has to match to the penny.');
+  assert.deepEqual(g[1].figures, ['Bills against invoices: Out by $11.73', 'Tubs: Out by $40.00']);
+  assert.deepEqual(g[1].pay, ['contractor'], 'the strictest tag of the lines it joins');
+  assert.equal(g[1].plainDetail, g[1].detail, 'the names alone for someone without the pay');
+  assert.equal(groupChecks([t('tie:0', 'Tubs', '$1.00')], '/c')[0].key, 'tie:0', 'one stays as it is');
+  const rows = groupSame([1, 2, 3].map((n) => ({ key: `post:row:${n}`, tone: 'stop', text: 'A line on the run still needs a decision',
+    detail: `Row ${n}`, fix: { label: 'See the row', href: '/r' } } as RunIssue)), 'post:row:', (n) => `${n} lines on the run still need a decision`);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].text, '3 lines on the run still need a decision');
+  assert.equal(rows[0].detail, 'Row 1 — and 2 more.');
+  assert.deepEqual(rows[0].fix, { label: 'See the row', href: '/r' });
+  const locked = onlyWaitsWhenLocked({ status: 'not_started', issues: [t('tie:0', 'Tubs', '$1.00'),
+    { key: 'w', tone: 'wait', text: 'Waits for Step 5', fix: null }] });
+  assert.deepEqual(locked.issues!.map((i) => i.key), ['w']);
+  assert.equal(onlyWaitsWhenLocked({ status: 'needs_you', issues: [t('tie:0', 'Tubs', '$1.00')] }).issues!.length, 1);
 });
 
 /* ---------------------------------------------------------------- the test project, read only */

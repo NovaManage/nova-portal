@@ -25,6 +25,7 @@ import { useRun } from '@/lib/useRun';
 import { usePoll } from '@/lib/usePoll';
 import { useCan } from '@/components/Session';
 import { Hidden, WithHidden } from '@/components/Hidden';
+import DownloadRefused from './DownloadRefused';
 import {
   TextButton, Alert, Badge, Button, Card, CardBody, CardHead, Confirm, DataTable, Disclosure, Drawer, Field, FileDrop, Figures, Fold, Issues, Issue,
   LinkButton, Mark, Money, Page, Seg, PageHead, StepFoot, StepList, Timeline, fmtDate, fmtDateTime, fmtMoney,
@@ -367,6 +368,8 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
         </CardBody></Card>
       )}
 
+      <DownloadRefused />
+
       {/* What the portal could not do on its own (a pull refused, an email that did not go, a post that stopped
           answering), on every step until it comes right. */}
       {!guide.closed && (guide.background ?? []).length > 0 && (
@@ -483,7 +486,8 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
                   </div>
                 </CardBody></Card>
               )}
-              {current && current.key !== step.key && !guide.closed && (
+              {/* Said once: the "On you" line at the top already names the step the run is at. */}
+              {current && current.key !== step.key && !guide.closed && !onMe && (
                 <p className="n-sub n-m0">The run itself is at{' '}
                   <TextButton onClick={() => go(current.key)}>Step {current.n}: {current.title}</TextButton>.</p>
               )}
@@ -1025,7 +1029,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         )}
         {T({ title: false, max: 4, checkable: d.actual })}
         {d.tieOut && !d.diffsExist && <ul className="n-marks"><Row done title="Every bill matches the checks to the cent." /></ul>}
-        {d.tieOut && d.diffsExist && (
+        {/* Until they are acknowledged the differences are a problem above, with the way to them; said once. */}
+        {d.tieOut && d.diffsExist && d.tieAcked && (
           <p className="n-sub n-m0">{d.tieOut.explain.length} difference{d.tieOut.explain.length === 1 ? '' : 's'} between
             the register and the checks, each explained under “The checks against the register”.</p>
         )}

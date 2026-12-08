@@ -27,7 +27,7 @@ import { periodLabel, PAYMENTS_EVERY_H, PHASES, phaseOf, phaseStatus } from '@/l
 import { personName } from '@/lib/payroll-words';
 import { SIGN_OFF_LABEL, type SignOffField } from '@/lib/payroll-signoff';
 import { GUIDE_STEPS, stepTitle } from '@/lib/payroll-steps';
-import { ACTION, DETAIL, checkIssue, fallbackIssues, issuePlural as plural, problemFix, type RunIssue } from '@/lib/payroll-issues';
+import { ACTION, DETAIL, checkIssue, fallbackIssues, groupChecks, groupSame, issuePlural as plural, onlyWaitsWhenLocked, problemFix, processIssues, type RunIssue } from '@/lib/payroll-issues';
 
 const stepN = (key: string) => GUIDE_STEPS.find((s) => s.key === key)!.n;
 import { timed, perfMark } from '@/lib/perf';
@@ -371,17 +371,27 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     issues: !ex?.snap ? [{ key: 'review:none', tone: 'wait' as const, text: 'Nothing pulled from Fingercheck yet',
         detail: 'The time cards come in on the 7:00 AM weekday pull.', fix: null }]
       : [
-        ...cardRules.filter((r) => r.flags.some((f: any) => NOT_DONE.has(f.state))).map((r) => {
-          const c = reviewCounts([r]);
-          const n = c.withReviewer + c.forOffice;
-          const title = String(r.title).replace(/^\d+\.\s*/, '');
-          /* Items only with the reviewer while the list is with them are theirs to do: a wait, not a block on you. */
-          return { key: `rule:${r.key}`, tone: !c.forOffice && !c.toAccept && waitingOnReviewer ? 'wait' as const : 'stop' as const,
-            text: `${title}: ${plural(n, 'time-card item')} still open`,
-            detail: [c.withReviewer ? `${c.withReviewer} with the reviewer` : '', c.forOffice ? `${c.forOffice} for the office` : '',
-              c.toAccept ? `${c.toAccept} “not an error” for you to accept` : ''].filter(Boolean).join(', ') + `. ${r.fix}`,
-            fix: { label: c.toAccept ? 'Accept or reopen' : 'Open these items', href: `${base}/exceptions?rule=${encodeURIComponent(r.key)}` } };
-        }),
+        /* By who has them, not rule by rule (seven lines of the same kind read as seven problems): the
+           rules and their counts are under Show the figures, and the review page opens on each. */
+        ...(() => {
+          const open = cardRules.filter((r) => r.flags.some((f: any) => NOT_DONE.has(f.state)));
+          const per = (k: 'withReviewer' | 'forOffice' | 'toAccept') => open.map((r) => ({ r, n: reviewCounts([r])[k] })).filter((x) => x.n > 0)
+            .map((x) => `${String(x.r.title).replace(/^\d+\.\s*/, '')}: ${x.n}`);
+          const out: RunIssue[] = [];
+          if (forAdmin) out.push({ key: 'review:accept', tone: 'stop', text: `${plural(forAdmin, '“not an error” answer')} from the reviewer for you to accept or reopen`,
+            figures: per('toAccept'), fix: { label: 'Accept or reopen', href: `${base}/exceptions?show=pending` } });
+          if (counts.forOffice) out.push({ key: 'review:office', tone: 'stop', text: `${plural(counts.forOffice, 'time-card item')} for the office to fix`,
+            detail: 'Fix each in Fingercheck, then mark it here; the next pull checks it.', figures: per('forOffice'),
+            fix: { label: 'Open them', href: `${base}/exceptions` } });
+          if (hers) out.push({ key: 'review:reviewer', tone: waitingOnReviewer ? 'wait' : 'stop',
+            text: waitingOnReviewer ? `${plural(hers, 'time-card item')} with the reviewer` : `${plural(hers, 'time-card item')} for the reviewer, not sent yet`,
+            detail: waitingOnReviewer ? `Sent ${when(lastSend.sent_at)}. The reviewer fixes them in Fingercheck and marks each one.`
+              : ex?.reviewEmail ? 'Send the list: the reviewer fixes them in Fingercheck and marks each one.' : 'No reviewer address is set, so the list cannot be sent.',
+            figures: per('withReviewer'),
+            fix: waitingOnReviewer ? { label: 'Open the review', href: `${base}/exceptions` }
+              : ex?.reviewEmail ? { label: 'Send the list', href: ACTION } : { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } });
+          return out;
+        })(),
         ...(rowsLeft ? [{ key: 'review:signoff', tone: 'stop' as const,
           text: `${plural(rowsLeft, 'employee')} not confirmed on the defaults sign-off`,
           detail: `Gas, position, department and properties, confirmed by the reviewer: ${rowsAll.length - rowsLeft} of ${rowsAll.length} done.`,
@@ -1050,27 +1060,12 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     gate: { ok: s7ok, reasons: s7ok ? [] : [mode !== 'actual' ? 'The checks are not in yet' : !tiesToChecks ? 'Does not tie to the checks' : 'Differences from the register not acknowledged'] },
     /* Step 8 stayed not done twice in Dec 2026 with nothing on the page saying why: a check that did not tie,
        and differences from the register waiting to be acknowledged. Each is said by name, with its one action. */
-    issues: s7ok ? [] : mode !== 'actual' ? (
-      !approvalOk && !processed ? [{ key: 'process:locked', tone: 'wait' as const, text: 'Waiting for the approver’s approval',
-          detail: `The payroll is processed once it is approved (Step ${stepN('tovi')}).`, fix: { label: `Go to Step ${stepN('tovi')}`, href: `${base}?step=tovi` } }]
-      : polling ? [{ key: 'process:polling', tone: 'wait' as const, text: 'The portal is looking for the processed checks',
-          detail: `Every 2 minutes since ${when(processed.at)}, for an hour. Nothing to do.`, fix: null }]
-      : processed ? [{ key: 'process:nochecks', tone: 'stop' as const, text: 'No processed checks an hour after it was marked processed',
-          detail: 'Fingercheck still shows the payroll as not processed. Check that Complete Payroll went through, then press “I’ve processed it” again.',
-          fix: { label: 'Open Fingercheck', href: 'https://app.fingercheck.com' } }]
-      : [{ key: 'process:todo', tone: 'stop' as const, text: 'The payroll is not processed in Fingercheck yet',
-          detail: 'Click Complete Payroll in Fingercheck, then press “I’ve processed it” here.', fix: { label: 'I’ve processed it', href: ACTION } }])
-      : [
-        ...((result.checks ?? []) as any[]).filter((c) => c.ok === false).map((c, i) => checkIssue(c, {
-          bill: true, ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
-          ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
-          ...(Array.isArray(c.swap) ? { swap: c.swap } : {}), href: `${base}?details=bills&step=process#checks` }, i)),
-        ...(tiesToChecks && diffsExist && !tieAcked ? [{ key: 'process:diffs', tone: 'stop' as const, bill: true,
-          text: `The checks differ from the register on ${plural(((tieOut?.bills ?? []) as any[]).filter((b) => Math.abs(b.diff) > 0.005).length, 'bill')}`,
-          detail: `${((tieOut?.bills ?? []) as any[]).filter((b) => Math.abs(b.diff) > 0.005).map((b) => `${b.label} ${b.diff > 0 ? 'up' : 'down'} ${money(Math.abs(b.diff))}`).join('; ')}. `
-            + 'Read why, then press “I’ve looked at the differences”.',
-          fix: { label: 'See why they differ', href: DETAIL } }] : []),
-      ],
+    issues: processIssues({ done: s7ok, mode, approvalOk, processedAt: processed?.at ?? null, polling: Boolean(polling),
+      checks: (result.checks ?? []) as any[], diffBills: (tieOut?.bills ?? []) as any[], tieAcked, base,
+      n: { tovi: stepN('tovi') }, when: (iso) => when(iso), checkTags: (c) => ({ bill: true,
+        ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
+        ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
+        ...(Array.isArray(c.swap) ? { swap: c.swap } : {}) }) }),
     data: { processedAt: processed?.at ?? null, polling: Boolean(polling), actual: mode === 'actual', tieOut, diffsExist, tieAcked,
       finalVsApproved, finalRows, toviChanges: approverChangesSent ? { at: toviChanges.at, to: toviChanges.to } : null, fingerprint: fp },
   });
@@ -1161,8 +1156,10 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
           text: t.replace(/:.*$/s, '').replace(/\.$/, ''), detail: t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : undefined,
           fix: /file says/.test(t) ? { label: 'Open the commission file', href: `${base}?step=figures` } : { label: 'Pull from Fingercheck again', href: `${base}?step=start` } })),
         ...(stalled ? [{ key: 'post:stalled', tone: 'stop' as const, text: `Posting stopped answering, ${when(job.heartbeat_at)}`,
-          detail: 'Anything it left half-done shows “Check Rent Manager again” on the documents. Post again to carry on.',
-          fix: { label: 'Post again', href: ACTION } }] : []),
+          /* Post again only when nothing else stops it: otherwise the button it points to is greyed out. */
+          detail: postBlockers.length ? 'Anything it left half-done shows “Check Rent Manager again” on the documents. Put right what is listed here, then post again.'
+            : 'Anything it left half-done shows “Check Rent Manager again” on the documents. Post again to carry on.',
+          fix: postBlockers.length ? { label: 'Review the documents', href: `${base}?step=post&open=documents` } : { label: 'Post again', href: ACTION } }] : []),
         ...(lastStopped && !postBlockers.length ? [{ key: 'post:stopped', tone: 'stop' as const, bill: true,
           text: `The last post stopped, ${when(lastStopped.finished_at)}`, detail: String(lastStopped.message ?? ''),
           fix: /closed for|Reopen the period/i.test(String(lastStopped.message)) ? { label: 'Post again once the period is open', href: ACTION }
@@ -1171,7 +1168,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         ...(paused ? [{ key: 'post:paused', tone: 'stop' as const, text: `Check Bill #${paused[1]} in Rent Manager`,
           detail: 'A location’s first post stops after one bill so you can look at it before the rest go in.', fix: { label: 'I’ve checked it: continue', href: ACTION } }] : []),
         ...docs.filter((d) => isPosted(d) && ledger.get(d.key)?.tie_ok === false).map((d) => ({ key: `post:tie:${d.key}`, tone: 'stop' as const, bill: true,
-          text: `${d.label} doesn’t read back the same from Rent Manager`, detail: String(ledger.get(d.key)?.error ?? 'A line differs from what was posted.'),
+          text: /could not (be )?read/.test(String(ledger.get(d.key)?.read_back?.diffs ?? ''))
+            ? `${d.label} is posted but could not be read back from Rent Manager` : `${d.label} doesn’t read back the same from Rent Manager`,
+          detail: String((ledger.get(d.key)?.read_back?.diffs ?? []).join('; ') || ledger.get(d.key)?.error || 'A line differs from what was posted.'),
           fix: { label: 'Review the document', href: `${base}?step=post&open=documents` } })),
       ],
     data: {
@@ -1528,6 +1527,22 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   for (const s of steps) {
     if (s.status === 'done' || s.status === 'skipped' || closed) { s.issues = []; continue; }
     if (!(s.issues ?? []).length) s.issues = fallbackIssues(s);
+    /* Less noise: the failing checks are listed one by one on Step 6, where they are put right, and named in
+       one line on the steps that hand the figures on; the rows that need a decision are one line with how
+       many; Close names the steps in the way in one line; a locked step says only what it waits for. */
+    if (['tovi', 'process', 'post'].includes(s.key)) s.issues = groupChecks(s.issues!, `${base}?details=bills&step=figures#checks`);
+    if (s.key === 'post') s.issues = groupSame(s.issues!, 'post:row:', (n) => `${n} lines on the run still need a decision`);
+    if (s.key === 'close') {
+      const ins = s.issues!.filter((i) => /^close:/.test(i.key) && !['close:cts', 'close:final'].includes(i.key));
+      if (ins.length > 1) {
+        const first = steps.find((x) => `close:${x.key}` === ins[0].key)!;
+        s.issues = [{ key: 'close:steps', tone: ins.some((i) => i.tone === 'stop') ? 'stop' : 'wait',
+          text: `${ins.length} steps before this one are not done`,
+          detail: ins.map((i) => i.text.replace(/, is not done$/, '')).join('; '),
+          fix: { label: `Go to Step ${first.n}`, href: `${base}?step=${first.key}` } }, ...s.issues!.filter((i) => !ins.includes(i))];
+      }
+    }
+    Object.assign(s, onlyWaitsWhenLocked(s));
   }
 
   /* Where you are: the first step not done (paying the bills does not hold anything up). */
@@ -1586,6 +1601,10 @@ const JOB_FIX: Record<string, (base: string, text: string) => { label: string; h
   approver_changes: (b, t) => (/no address/.test(t) ? { label: 'Set the approver’s address', href: '/payroll/setup#notices' } : { label: 'See what changed', href: `${b}?step=process` }),
   auto_close: (b) => ({ label: 'Close the run', href: `${b}?step=close` }),
   reviewer_email: (b, t) => (/no reviewer address/.test(t) ? { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
+  payments_read: (b) => ({ label: 'Read Rent Manager now', href: `${b}?step=pay` }),
+  verify_fixes: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
+  review_read: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),
+  review_notices: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),
   approval_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'See the answer', href: `${b}?step=tovi` }),
 };
 

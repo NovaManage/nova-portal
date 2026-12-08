@@ -814,12 +814,23 @@ export async function postBatch(db: any, rm: RmClient, runId: string, docs: RmDo
   for (const [g, list] of back) {
     const [loc, kind] = g.split('|');
     let recs: any[] = [];
+    let readErr: string | null = null;
     try {
       recs = await rm.getAll(RESOURCE[kind as DocKind], Number(loc), {
         filters: `ID,in,(${list.map((s) => s.id).join(',')})`, ...embedsOf(kind as DocKind) });
-    } catch { recs = []; }
+    } catch (e: any) { recs = []; readErr = String(e?.message ?? e).slice(0, 160); }
     for (const s of list) {
-      const t = tie(s.d, s.id, recs.find((r: any) => recId(kind as DocKind, r) === s.id));
+      /* A read that failed is not a mismatch (Dec 2026: every document read "Posted, doesn't match" when
+         Rent Manager simply did not answer the read). Each is read on its own once more; one that still
+         cannot be read says so, and stays unchecked (not tied) until "Check Rent Manager again". */
+      let t = tie(s.d, s.id, recs.find((r: any) => recId(kind as DocKind, r) === s.id));
+      if (readErr) {
+        try { t = await readBack(rm, s.d, s.id); }
+        catch (e: any) {
+          t = { tieOk: false, readBack: { ...t.readBack, diffs: [`could not be read back from Rent Manager (${readErr}); `
+            + 'it is posted: press “Check Rent Manager again” on it to tie it'] } } as typeof t;
+        }
+      }
       await db.from('payroll_rm_postings').update({ status: 'posted', tie_ok: t.tieOk, read_back: t.readBack,
         finished_at: new Date().toISOString() }).eq('id', s.ledgerId);
       posted++;

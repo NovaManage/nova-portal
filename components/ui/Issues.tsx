@@ -1,5 +1,8 @@
+'use client';
+
 import React from 'react';
 import { Button, LinkButton, Mark, type MarkState } from './core';
+import { TextButton } from './TextButton';
 
 /**
  * A problem and its fix (owner, Dec 8 2026: "every error and alert shows properly, explains what the
@@ -20,7 +23,7 @@ export type IssueFix = { label: string; href?: string; onClick?: () => void; ext
 
 const MARK: Record<IssueTone, MarkState> = { stop: 'blocked', warn: 'attention', wait: 'locked' };
 
-export function Issues({ label, title, children, foot }: {
+export function Issues({ label, title, children, foot, max = 4 }: {
   /** The list's name for a screen reader when it has no visible title. */
   label?: string;
   /** A short heading over the list ("What stops this step"). */
@@ -28,12 +31,18 @@ export function Issues({ label, title, children, foot }: {
   children: React.ReactNode;
   /** One line under the list: a note that applies to every item (that the step can be skipped). */
   foot?: React.ReactNode;
+  /** How many show before "Show all": a long list is the first few, the rest a click away (less noise). */
+  max?: number;
 }) {
   const id = React.useId();
+  const [all, setAll] = React.useState(false);
+  const items = React.Children.toArray(children).filter(Boolean);
+  const cut = !all && items.length > max + 1;
   return (
     <div className="n-issues-wrap">
       {title && <h3 className="n-h3" id={id}>{title}</h3>}
-      <ul className="n-issues" aria-labelledby={title ? id : undefined} aria-label={title ? undefined : label}>{children}</ul>
+      <ul className="n-issues" aria-labelledby={title ? id : undefined} aria-label={title ? undefined : label}>{cut ? items.slice(0, max) : items}</ul>
+      {cut && <TextButton onClick={() => setAll(true)}>Show all {items.length}</TextButton>}
       {foot && <p className="n-issues-foot">{foot}</p>}
     </div>
   );

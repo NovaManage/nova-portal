@@ -79,6 +79,90 @@ export function checkIssue(c: any, line: any, i: number): RunIssue {
 }
 
 /**
+ * Step 8 ("Process, then the portal confirms"), said as its problems. Pure, so every branch is tested
+ * (scripts/test-payroll-issues). In Dec 2026 the step stayed not done with a failing check and register
+ * differences waiting to be acknowledged at the same time, and the page showed neither: both are said.
+ */
+export function processIssues(x: {
+  done: boolean; mode: string; approvalOk: boolean; processedAt: string | null; polling: boolean;
+  checks: any[]; diffBills: { label: string; diff: number }[]; tieAcked: boolean; base: string;
+  n: { tovi: number }; when: (iso: string) => string; checkTags: (c: any) => Record<string, unknown>;
+}): RunIssue[] {
+  if (x.done) return [];
+  if (x.mode !== 'actual') {
+    if (!x.approvalOk && !x.processedAt) return [{ key: 'process:locked', tone: 'wait', text: 'Waiting for the approver’s approval',
+      detail: `The payroll is processed once it is approved (Step ${x.n.tovi}).`, fix: { label: `Go to Step ${x.n.tovi}`, href: `${x.base}?step=tovi` } }];
+    if (x.polling) return [{ key: 'process:polling', tone: 'wait', text: 'The portal is looking for the processed checks',
+      detail: `Every 2 minutes since ${x.when(x.processedAt!)}, for an hour. Nothing to do.`, fix: null }];
+    if (x.processedAt) return [{ key: 'process:nochecks', tone: 'stop', text: 'No processed checks an hour after it was marked processed',
+      detail: 'Fingercheck still shows the payroll as not processed. Check that Complete Payroll went through, then press “I’ve processed it” again.',
+      fix: { label: 'Open Fingercheck', href: 'https://app.fingercheck.com' } }];
+    return [{ key: 'process:todo', tone: 'stop', text: 'The payroll is not processed in Fingercheck yet',
+      detail: 'Click Complete Payroll in Fingercheck, then press “I’ve processed it” here.', fix: { label: 'I’ve processed it', href: ACTION } }];
+  }
+  const failing = x.checks.filter((c) => c.ok === false);
+  const moved = x.diffBills.filter((b) => Math.abs(b.diff) > 0.005);
+  return [
+    ...failing.map((c, i) => checkIssue(c, { ...x.checkTags(c), href: `${x.base}?details=bills&step=process#checks` }, i)),
+    ...(moved.length && !x.tieAcked ? [{ key: 'process:diffs', tone: 'stop' as const, bill: true,
+      text: `The checks differ from the register on ${plural(moved.length, 'bill')}`,
+      detail: `${moved.map((b) => `${b.label} ${b.diff > 0 ? 'up' : 'down'} ${money(b.diff)}`).join('; ')}. `
+        + 'Read why, then press “I’ve looked at the differences”.',
+      fix: { label: 'See why they differ', href: DETAIL } }] : []),
+  ];
+}
+
+/* ------------------------------------------------------------ less noise (owner, Dec 8 2026: "simplify the
+   pages that show errors to reduce page noise and not to confuse the user") */
+
+/** Tags that say who may read a line's figures, joined: a line built from several says the strictest. */
+function joinTags(xs: RunIssue[]): Partial<RunIssue> {
+  const pay = [...new Set(xs.flatMap((x) => x.pay ?? []))];
+  return { ...(pay.length ? { pay } : {}), ...(xs.every((x) => x.bill) ? { bill: true } : {}),
+    ...(xs.some((x) => x.swap) ? { swap: xs.flatMap((x) => x.swap ?? []) } : {}) };
+}
+
+/**
+ * The failing checks on a step that only hands the figures on (Steps 7 to 9): one line naming each, the way to
+ * the checks, not the same list again on every step. Step 6, where they are put right, keeps one line each.
+ */
+export function groupChecks(issues: RunIssue[], href: string): RunIssue[] {
+  const ties = issues.filter((i) => i.key.startsWith('tie:'));
+  if (ties.length < 2) return issues;
+  const names = ties.map((t) => t.text.replace(/: doesn’t match$/, ''));
+  const one: RunIssue = { key: 'ties', tone: 'stop', text: `${ties.length} checks don’t match`,
+    detail: `${names.join('; ')}. Each has to match to the penny.`,
+    figures: ties.map((t) => `${t.text.replace(/: doesn’t match$/, '')}: ${t.detail ?? ''}`),
+    ...joinTags(ties), fix: { label: 'Find the gaps', href } };
+  if (one.pay) one.plainDetail = one.detail;
+  const at = issues.indexOf(ties[0]);
+  return [...issues.slice(0, at).filter((i) => !ties.includes(i)), one, ...issues.slice(at).filter((i) => !ties.includes(i))];
+}
+
+/** Lines of one kind with the same fix said once, with how many, the first named and the rest under Show the figures. */
+export function groupSame(issues: RunIssue[], prefix: string, text: (n: number) => string): RunIssue[] {
+  const same = issues.filter((i) => i.key.startsWith(prefix));
+  if (same.length < 2) return issues;
+  const fixes = new Set(same.map((i) => i.fix?.href));
+  const one: RunIssue = { key: prefix.replace(/:$/, ''), tone: same.some((i) => i.tone === 'stop') ? 'stop' : same[0].tone,
+    text: text(same.length), detail: `${same[0].detail ?? same[0].text} — and ${same.length - 1} more.`,
+    figures: same.map((i) => i.detail ?? i.text), ...joinTags(same),
+    fix: fixes.size === 1 ? same[0].fix : { label: 'See each one', href: same[0].fix?.href ?? ACTION } };
+  const at = issues.indexOf(same[0]);
+  return [...issues.slice(0, at).filter((i) => !same.includes(i)), one, ...issues.slice(at).filter((i) => !same.includes(i))];
+}
+
+/**
+ * A step locked behind an earlier one says only what it waits for: the problems it would inherit are said on
+ * the step where they are put right.
+ */
+export function onlyWaitsWhenLocked<T extends { status: string; issues?: RunIssue[] }>(s: T): T {
+  if (s.status !== 'not_started') return s;
+  const waits = (s.issues ?? []).filter((i) => i.tone === 'wait');
+  return waits.length ? { ...s, issues: waits } : s;
+}
+
+/**
  * A step not done that has no problem of its own said: each of its gate's reasons as a problem,
  * with the step's one action as the fix. Kept for anything a step does not name itself yet, so no
  * reason is ever left without the way to deal with it.

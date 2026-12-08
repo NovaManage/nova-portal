@@ -219,8 +219,16 @@ async function watch(db: any) {
       if (st.paymentsCheckedAt && Date.now() - Date.parse(st.paymentsCheckedAt) < PAYMENT_EVERY) continue;
       // The same read as "Read Rent Manager now" on the step (lib/payroll-bill-payments).
       const r = await readBillPayments(db, run.id, st);
-      if (r.skipped) { paidChecks.push({ run: run.id, skipped: r.skipped }); break; }
-      if (r.read) paidChecks.push({ run: run.id, read: r.read, newlyPaid: r.newlyPaid });
+      if (r.skipped) {
+        paidChecks.push({ run: run.id, skipped: r.skipped });
+        // Said on Step 11 until a read goes through (it stops the round, so the other runs wait too).
+        await jobOutcome(db, run.id, 'payments_read', 'pay', false, `The portal could not read the bills’ payments in Rent Manager: ${r.skipped}`);
+        break;
+      }
+      if (r.read) {
+        paidChecks.push({ run: run.id, read: r.read, newlyPaid: r.newlyPaid });
+        await jobOutcome(db, run.id, 'payments_read', 'pay', true, 'The bills’ payments were read in Rent Manager.');
+      }
     }
   }
   out.payments = paidChecks;
@@ -272,7 +280,12 @@ async function watch(db: any) {
     if (!fixes || (last && Date.parse(last.pulled_at) > Date.parse(fixes.reviewed_at))) continue;
     if (last && Date.now() - Date.parse(last.pulled_at) < 2 * 60 * 1000) continue;
     const r = await pullFingercheckForRun(db, run.id, { trigger: 'cron' });
-    if (!r.ok) { verified.push({ run: run.id, error: r.error }); continue; }
+    if (!r.ok) {
+      verified.push({ run: run.id, error: r.error });
+      await jobOutcome(db, run.id, 'verify_fixes', 'review', false, `The reviewer’s fixes could not be checked against Fingercheck: ${r.error}`);
+      continue;
+    }
+    await jobOutcome(db, run.id, 'verify_fixes', 'review', true, 'The reviewer’s fixes were checked against Fingercheck.');
     const x = await loadRunExceptions(db, run.id);
     const flags = (x?.rules ?? []).flatMap((q: any) => q.flags);
     const since = (f: any) => f.at && Date.parse(f.at) <= Date.parse(r.pulledAt);

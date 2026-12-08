@@ -7,6 +7,7 @@ import { showRate, day, periodLabel, todayISO,
   type RateKind, type Rate, type RunType, type Period } from '@/lib/payroll';
 import { GUIDE_STEPS, STEP_COUNT } from '@/lib/payroll-steps';
 import { tableReader } from '@/lib/permissions/pay-reader';
+import { holds, myPermissions } from '@/lib/permissions/server';
 import { stripColumns, hideTypedRows } from '@/lib/permissions/redact';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { schedulerLook } from '@/lib/scheduler-calls';
@@ -116,6 +117,11 @@ export default async function PayrollHome() {
     if (Number(counts?.open ?? 0) > 0) {
       issues.push({ tone: 'info', text: `Time-card exceptions: ${openLine(counts)}`, href: `${base}?step=review`, go: 'Open the review' });
     }
+    /* What the portal could not do on its own for the run (a pull refused, an email that did not go), said
+       here too: the scheduler's health line only sees whether its calls were answered, not what failed inside. */
+    for (const b of (g.background ?? []) as any[]) {
+      issues.push({ tone: b.tone === 'stop' ? 'stop' : 'warn', text: <WithHidden text={b.text} />, href: b.fix?.href ?? base, go: b.fix?.label ?? 'Open the run' });
+    }
     for (const x of g.steps.filter((x: any) => x.override)) {
       issues.push({ tone: 'info', text: <>Skipped “{x.title}” — {x.override.by ?? 'someone'}, {fmtDateTime(x.override.at)}: “<WithHidden text={x.override.reason} />”</>,
         href: `${base}?step=${x.key}`, go: 'See the step' });
@@ -124,6 +130,8 @@ export default async function PayrollHome() {
     return { id: g.runId, title: g.title, step, processBy: g.header.processBy, issues, doneN, of: g.steps.length, waitingOn: g.header.waitingOn as string | null };
   })));
   const look = await schedulerLook(sb);
+  // The scheduler's fix is for someone who can change the settings; anyone else is told it is in hand.
+  const mayFixScheduler = holds(await myPermissions(sb), 'payroll.setup', 'edit');
   const health = look ? schedulerHealth(look) : null;
   const issuesOff = nows.reduce((t, n) => t + n.issues.filter((i) => i.tone !== 'info').length, 0) + (health?.bad ? 1 : 0);
 
@@ -185,7 +193,7 @@ export default async function PayrollHome() {
 
       {health?.bad && (
         <Alert tone="warn" title={`${health.label}.`} action={{ href: '/payroll/setup#diagnostics', label: 'The scheduler’s calls' }}>
-          {health.warning} {health.fix}
+          {health.warning} {mayFixScheduler ? health.fix : 'Tell whoever looks after the portal.'}
         </Alert>
       )}
 

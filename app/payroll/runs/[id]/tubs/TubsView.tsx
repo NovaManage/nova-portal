@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { useRouter } from 'next/navigation';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
+import { plainError } from '@/lib/plain-error';
 import type { TubsView as View, TubJob, tubStep } from '@/lib/appwork-tubs';
 import { SCOPE_LABEL, type Scope, type Photo } from '@/lib/appwork-tubs-core';
 import {
@@ -113,7 +114,12 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
               {!step.done && '\u00a0· the morning read runs each weekday at 7'}</span>
             {/* While AppWork is not connected the last read's error says only that, in a server's
                 words: the alert below says it once, plainly. */}
-            {pull?.error && view.configured.appwork && <Alert tone="warn">{pull.error}</Alert>}
+            {/* What AppWork said, in words to act on (lib/plain-error); the jobs read before it still stand. */}
+            {pull?.error && view.configured.appwork && (
+              <Alert tone="warn" title="The last read of AppWork failed">
+                {plainError(pull.error)} The jobs read before it are still here; the next morning read tries again.
+              </Alert>
+            )}
           </div>
         </CardBody>
         {!inStep && step.done && (
