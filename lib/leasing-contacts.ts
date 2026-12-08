@@ -22,7 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { summarizeEmails } from '@/lib/leasing-summaries';
 import { gmailContent, gmailGet, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { htmlToLines } from '@/lib/leasing-zillow';
-import { smsConversation, smsConversations, telebroadConfigured } from '@/lib/telebroad';
+import { smsConversation, smsConversations, smsSendCheck, telebroadConfigured } from '@/lib/telebroad';
 import { normPhone } from '@/lib/leasing-core';
 import { leadForCall, OUT_OF_RUN_TIME, textsBackOff } from '@/lib/leasing-sync-core';
 import { leadForEmail, ownWords, parseVoicemailEmail, smsOf, type Sms } from '@/lib/leasing-contacts-core';
@@ -52,11 +52,13 @@ async function running(db: SupabaseClient, job: 'email' | 'texts', trigger: 'sch
   };
 }
 
+/** The leads mail, voicemails and texts may be added to: every lead but one that moved in, which is done (owner, Dec 8
+ * 2026: "close that lead and not import anything to it anymore"). */
 async function allLeads(db: SupabaseClient): Promise<Lead[]> {
   const out: Lead[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
-      .order('received_at').range(from, from + 999);
+      .neq('stage', 'moved').order('received_at').range(from, from + 999);
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
     out.push(...((data ?? []) as Lead[]));
     if (!data || data.length < 1000) break;
@@ -210,7 +212,7 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
     await db.from('leasing_settings').update({ email_read_until: now.toISOString() }).eq('id', 1);
 
     // Then the earlier emails of leads not looked up yet (all their mail, any age), in every mailbox.
-    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
+    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).neq('stage', 'moved').order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
     for (const d of (due ?? []) as { id: string; email: string | null }[]) {
       if (Date.now() > (o.history?.until ?? o.until ?? Infinity)) break;
       if (d.email) {
@@ -330,7 +332,7 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
   let shape: Record<string, unknown> | null = null;
   try {
     const leads = (await allLeads(db)).filter((l) => l.phone);
-    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).not('phone', 'is', null).limit(2000);
+    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).neq('stage', 'moved').not('phone', 'is', null).limit(2000);
     const fresh = new Set((due ?? []).map((d: any) => d.phone));
     const open = new Set(leads.filter((l) => l.stage !== 'moved' && l.stage !== 'lost').map((l) => l.phone));
     const all = new Set(leads.map((l) => l.phone));
@@ -374,6 +376,12 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
     counts.leads = done.length;
     if (stopped) (counts as any).left = (due?.length ?? 0) - done.length;
     if (shape) (counts as any).shape = shape;
+    /* Once an hour (the run in the first five minutes of it) and on Read everything now: may the key send
+       texts? Kept on the run for Leasing setup; nobody is texted by the check. */
+    if (o.trigger === 'person' || now.getUTCMinutes() < 5) {
+      const { data: st } = await db.from('leasing_settings').select('text_line').eq('id', 1).maybeSingle();
+      if (st?.text_line) (counts as any).send = { ...(await smsSendCheck(String(st.text_line).replace(/\D/g, '')).catch((e) => ({ allowed: null, status: 0, said: String(e?.message ?? e).slice(0, 200) }))), at: now.toISOString() };
+    }
     await finish('done', counts, shape && !counts.texts && counts.conversations ? 'Telebroad’s conversations were found but their texts weren’t understood; their fields are kept with this read.' : null);
     return { ok: true, counts };
   } catch (e: any) {

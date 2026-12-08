@@ -3,7 +3,7 @@
  * invented prospects, calls and leads. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, type Prospect,
+import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, fillFromRm, type Prospect,
   beforeTime, OUT_OF_RUN_TIME, OUTCOMES_LAST_START_MS, stepTimes, SYNC_LIMIT_MS, SYNC_PLAN, SYNC_STOP_MS, textsBackOff, type SyncStep } from '../lib/leasing-sync-core.ts';
 
 let failures = 0;
@@ -65,8 +65,19 @@ check('a lead is its prospect by email, else by phone', () => {
     [P({ prospect_id: 1, emails: ['a@example.com'] }), P({ prospect_id: 2, phones: ['5552010147'] })]);
   assert.deepEqual(m.map((x) => [x.lead_id, x.prospect.prospect_id, x.by]), [['a', 1, 'email'], ['b', 2, 'phone']]);
 });
-check('locations are separate: a prospect at another location is never the lead’s', () => {
-  assert.equal(matchProspects([L('a', { email: 'a@example.com' })], [P({ location_id: 3, emails: ['a@example.com'] })]).length, 0);
+check('a renter who rents at another location is still the lead’s prospect (owner, Dec 8 2026)', () => {
+  const m = matchProspects([L('a', { phone: '5552010147' })], [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'] })]);
+  assert.deepEqual(m.map((x) => [x.lead_id, x.prospect.location_id, x.prospect.prospect_id]), [['a', 3, 9]]);
+});
+check('a prospect at the lead’s own location comes before one at another', () => {
+  const m = matchProspects([L('a', { phone: '5552010147' })],
+    [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'] }), P({ location_id: 12, prospect_id: 4, phones: ['5552010147'] })]);
+  assert.deepEqual(m.map((x) => [x.prospect.location_id, x.prospect.prospect_id]), [[12, 4]]);
+});
+check('a tenant’s name, email and move-in day come with the prospect', () => {
+  const p = prospectOf({ ProspectID: 5, PropertyID: 18, Name: 'Ada Example', ProspectStatus: 'Customer', MoveInDate: '2026-09-11T00:00:00',
+    Contacts: [{ Email: 'Ada@Example.com', PhoneNumbers: [{ StrippedPhoneNumber: '5552010147' }] }] }, 12, STAGES);
+  assert.deepEqual([p.name, p.email, p.moved_on], ['Ada Example', 'ada@example.com', '2026-09-11']);
 });
 check('a lead with no property yet may match any location', () => {
   assert.equal(matchProspects([L('a', { email: 'a@example.com', location_id: null })], [P({ location_id: 3, emails: ['a@example.com'] })]).length, 1);
@@ -169,6 +180,18 @@ later('a step that finishes in time gives its answer; one that fails passes its 
 later('a step whose time has already gone is not waited for at all', async () => {
   assert.deepEqual(await beforeTime(new Promise(() => {}), Date.now() - 5), { done: false });
 });
+
+check('a lead that moved in takes the tenant\'s name, email and property from Rent Manager (owner, Dec 8 2026)', () => {
+  const p = { name: 'Lemon Tester', email: 'lemon@example.com', phones: ['5550100'] };
+  // A calendar lead with a misspelt first name only, no email and no property.
+  assert.deepEqual(fillFromRm({ name: 'Wemon', email: null, phone: '5550100', property_id: null }, p, 'prop-a', false),
+    { name: 'Lemon Tester', email: 'lemon@example.com', property_id: 'prop-a' });
+  // A full name and an email already there stay; the property changes only when it moves in now.
+  assert.deepEqual(fillFromRm({ name: 'Lemon Q Tester', email: 'other@example.com', phone: '5550100', property_id: 'prop-b' }, p, 'prop-a', false), {});
+  assert.deepEqual(fillFromRm({ name: 'Lemon Q Tester', email: 'other@example.com', phone: '5550100', property_id: 'prop-b' }, p, 'prop-a', true), { property_id: 'prop-a' });
+  assert.deepEqual(fillFromRm({ name: null, email: null, phone: null, property_id: null }, { name: null, email: null, phones: [] }, null, true), {});
+});
+
 await Promise.all(waits);
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

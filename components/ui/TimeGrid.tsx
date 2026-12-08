@@ -12,6 +12,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { layDay } from './time-grid-lay';
 
 export type CalTone = 'info' | 'plum' | 'teal' | 'rose' | 'slate' | 'gold' | 'quiet' | 'free' | 'warn' | 'stop';
 export type TimeGridEvent = {
@@ -24,22 +25,13 @@ export type CalDay = { key: string; label: React.ReactNode; today?: boolean; mut
 
 const hourWords = (h: number) => (h === 0 || h === 24 ? '12 AM' : h === 12 ? '12 PM' : h < 12 ? `${h} AM` : `${h - 12} PM`);
 
-/** Side-by-side columns for events that overlap: each gets a column and the count of its overlapping group. */
-function lay(evs: TimeGridEvent[]): Array<TimeGridEvent & { col: number; cols: number }> {
-  const sorted = [...evs].sort((a, b) => a.start - b.start || b.end - a.end);
-  const out: Array<TimeGridEvent & { col: number; cols: number }> = [];
-  let group: Array<TimeGridEvent & { col: number; cols: number }> = [];
-  let groupEnd = -1;
-  const close = () => { const n = Math.max(1, ...group.map((g) => g.col + 1)); for (const g of group) g.cols = n; out.push(...group); group = []; };
-  for (const e of sorted) {
-    if (group.length && e.start >= groupEnd) { close(); groupEnd = -1; }
-    const used = new Set(group.filter((g) => g.end > e.start).map((g) => g.col));
-    let col = 0; while (used.has(col)) col++;
-    group.push({ ...e, col, cols: 1 });
-    groupEnd = Math.max(groupEnd, e.end);
-  }
-  if (group.length) close();
-  return out;
+/** The lines a block shows: its title and each line of its sub, each as wrapped in a narrow column, and half a line spare. */
+function linesOf(e: TimeGridEvent): number {
+  // About 18 characters fit on a line of a block in a day shared by two (a long name, or two renters on one showing, wraps).
+  const wrap = (t: string) => Math.max(1, Math.ceil(t.length / 18));
+  const title = typeof e.title === 'string' ? wrap(e.title) : 1;
+  const sub = typeof e.sub === 'string' ? e.sub.split('\n').filter(Boolean).reduce((n, l) => n + wrap(l), 0) : e.sub ? 1 : 0;
+  return title + sub + 0.5;
 }
 
 export function TimeGrid({ caption, days, events, allDay = [], from = 8 * 60, to = 20 * 60, now }: {
@@ -62,7 +54,7 @@ export function TimeGrid({ caption, days, events, allDay = [], from = 8 * 60, to
   };
   const strip = allDay.length > 0;
   // A day with showings side by side is wider, so each keeps room for a name (about 7rem each).
-  const laid = new Map(days.map((d) => [d.key, lay(events.filter((e) => e.day === d.key))]));
+  const laid = new Map(days.map((d) => [d.key, layDay(events.filter((e) => e.day === d.key).map((e) => ({ ...e, lines: linesOf(e) })))]));
   const tpl = ['3.75rem', ...days.map((d) => `minmax(${Math.max(7.5, 7 * Math.max(1, ...laid.get(d.key)!.map((e) => e.cols)))}rem, ${Math.max(1, ...laid.get(d.key)!.map((e) => e.cols))}fr)`)].join(' ');
   return (
     <div className="n-cal-wrap" role="group" aria-label={caption}>

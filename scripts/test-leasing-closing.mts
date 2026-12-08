@@ -3,7 +3,7 @@
  * Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { chargeOf, closingStage, leaseFromPackets, letterVerdict, offerFor, offerWords, packetOf, paymentsFrom, recentFile, type FileReading } from '../lib/leasing-closing-core.ts';
+import { chargeOf, closingStage, leaseFromPackets, letterVerdict, offerFor, offerWords, withCovers, packetOf, paymentsFrom, recentFile, type FileReading } from '../lib/leasing-closing-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -86,6 +86,14 @@ check('a unit’s own offer first, else its property’s, through its end date',
   assert.equal(offerFor(offers, { id: 'u2', property_id: 'p1' }, '2027-01-05')?.id, 'a');
   assert.equal(offerFor(offers, { id: 'u1', property_id: 'p1' }, '2027-02-01'), null);
   assert.equal(offerFor(offers, { id: 'u9', property_id: 'p9' }, '2026-12-15'), null);
+  // An offer on a property is on its buildings: a unit filed under building b1 of p1 gets it, and so does a lead whose unit is there.
+  const covered = withCovers(offers, [{ id: 'p1', parent_property_id: null }, { id: 'b1', parent_property_id: 'p1' }, { id: 'f1', parent_property_id: 'b1' }]);
+  assert.equal(offerFor(covered, { id: 'u7', property_id: 'b1' }, '2027-01-05')?.id, 'a');
+  assert.equal(offerFor(covered, { id: 'u7', property_id: 'f1' }, '2027-01-05')?.id, 'a');
+  assert.equal(offerFor(covered, { id: null, property_id: [null, 'b1'] }, '2027-01-05')?.id, 'a');
+  // An offer on one building isn't on the property's other buildings.
+  const one = withCovers([{ ...offers[0], id: 'z', property_id: 'b1' }], [{ id: 'b1', parent_property_id: 'p1' }, { id: 'b2', parent_property_id: 'p1' }]);
+  assert.equal(offerFor(one, { id: null, property_id: 'b2' }, '2027-01-05'), null);
   assert.equal(offerWords(offers[0], 'Jan 31'), 'First month $99 until Jan 31');
 });
 

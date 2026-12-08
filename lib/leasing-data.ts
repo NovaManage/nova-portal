@@ -2,6 +2,7 @@
  * Leasing: what the pages read (server only), through the signed-in person's own client, so row
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
+import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 import { englishOf } from '@/lib/leasing-english';
@@ -65,11 +66,13 @@ const shape = (r: any): LeadRow => ({
 });
 
 /** Leads received since a day (ISO), newest first, every one (paged past the API's 1,000 rows). */
-export async function loadLeads(sb: SupabaseClient, since: string): Promise<LeadRow[]> {
+/** Every lead, newest first; with since, those that came in since then. */
+export async function loadLeads(sb: SupabaseClient, since?: string): Promise<LeadRow[]> {
   const out: LeadRow[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('leasing_leads').select(LEAD_COLS).gte('received_at', since)
-      .order('received_at', { ascending: false }).range(from, from + 999);
+    let q = sb.from('leasing_leads').select(LEAD_COLS);
+    if (since) q = q.gte('received_at', since);
+    const { data, error } = await q.order('received_at', { ascending: false }).order('id').range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...(data ?? []).map(shape));
     if (!data || data.length < 1000) break;
@@ -291,12 +294,14 @@ export type Showing = { id: string; lead_id: string; lead_name: string | null; a
   unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
   status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null;
   /** Its event on the leasing calendar, so the calendar page shows it once. */
-  google_event_id?: string | null };
-const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
+  google_event_id?: string | null;
+  /** The lead's stage, so a showing it has gone past is no longer waiting to be marked. */
+  lead_stage?: string | null };
+const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, stage, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
 const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
   agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
   property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
-  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null });
+  note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null, lead_stage: s.lead?.stage ?? null });
 
 export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
   const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });
@@ -372,8 +377,11 @@ export type OfferView = { id: string; property_id: string; property_name: string
   first_month_cents: number; starts_on: string | null; ends_on: string; note: string | null };
 /** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
 export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
-  const { data } = await sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
-    .gte('ends_on', today).order('ends_on');
-  return ((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
-    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note }));
+  const [{ data }, { data: props }] = await Promise.all([
+    sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
+      .gte('ends_on', today).order('ends_on'),
+    sb.from('properties').select('id, parent_property_id'),
+  ]);
+  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
+    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), (props ?? []) as any[]);
 }

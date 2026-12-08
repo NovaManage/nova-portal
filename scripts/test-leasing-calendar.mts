@@ -3,6 +3,7 @@
  * invented renters, numbers and addresses. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
+import { layDay } from '../components/ui/time-grid-lay.ts';
 import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, fromDescription, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
 
 let failures = 0;
@@ -131,6 +132,19 @@ check('an agent’s calendar: never a meeting, a repeating event, the leasing ca
 });
 check('nothing before November 2026 is brought in', () => {
   assert.equal(CALENDAR_FLOOR, '2026-11-01T04:00:00.000Z');
+});
+
+check('showings half an hour apart sit side by side, not on top of each other (owner, Dec 8 2026)', () => {
+  // Three lines of words (name, time, place) need more than half an hour of the grid's height.
+  const day = layDay([{ id: 'a', start: 600, end: 630, lines: 3.5 }, { id: 'b', start: 630, end: 660, lines: 3.5 }, { id: 'c', start: 720, end: 750, lines: 3.5 }]);
+  const by = Object.fromEntries(day.map((e) => [e.id, e]));
+  assert.notEqual(by.a.col, by.b.col);
+  assert.equal(by.a.cols, 2); assert.equal(by.b.cols, 2);
+  // An hour and a half later there is room again: alone, full width.
+  assert.equal(by.c.cols, 1);
+  // A block whose words fit its time still only takes its time.
+  const two = layDay([{ id: 'x', start: 600, end: 690, lines: 3.5 }, { id: 'y', start: 690, end: 720, lines: 1 }]);
+  assert.ok(two.every((e) => e.cols === 1));
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
