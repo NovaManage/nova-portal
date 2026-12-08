@@ -7,7 +7,7 @@
  * right, before it is paid.
  */
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
@@ -59,8 +59,15 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
   /* The first pile with something in it: to decide, then this run's, then the rest. */
   const firstPile: Pile = (['decide', 'included', 'other', 'earlier', 'declined'] as Pile[]).find((k) => piles[k].length) ?? 'decide';
   const [pile, setPile] = useState<Pile>(firstPile);
-  /* When the pile you are on empties — the last paint decided — move to the next with work in it, as the tubs do. */
-  useEffect(() => { if (!piles[pile].length && piles[firstPile].length) setPile(firstPile); }, [piles, pile, firstPile]);
+  /* Only when the pile you were on empties under you (its last paint decided) does the page move on;
+     a tab chosen while empty stays open and says there is nothing in it (owner, Dec 8 2026: an empty
+     tab used to jump straight back, as if it would not load). */
+  const had = useRef({ pile, n: piles[pile].length });
+  useEffect(() => {
+    const was = had.current;
+    if (was.pile === pile && was.n > 0 && !piles[pile].length && piles[firstPile].length) setPile(firstPile);
+    had.current = { pile, n: piles[pile].length };
+  }, [piles, pile, firstPile]);
   const [painters, setPaintersOpen] = useState(false);
   const t = view.totals;
   const lead = step.text.replace(/^(Done|Needs you|Up to date): /, '');

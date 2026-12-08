@@ -9,7 +9,7 @@
  * this run, left out, and paid before.
  */
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
@@ -64,8 +64,15 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
   }, [all]);
   const firstPile: Pile = piles.decide.length ? 'decide' : piles.billed.length ? 'billed' : piles.included.length ? 'included' : 'decide';
   const [pile, setPile] = useState<Pile>(firstPile);
-  /* When the pile you are on empties — the last job decided — move to the next with work in it. */
-  useEffect(() => { if (!piles[pile].length && piles[firstPile].length) setPile(firstPile); }, [piles, pile, firstPile]);
+  /* Only when the pile you were on empties under you (its last job decided) does the page move on;
+     a tab chosen while empty stays open and says there is nothing in it (owner, Dec 8 2026: an empty
+     tab used to jump straight back, as if it would not load). */
+  const had = useRef({ pile, n: piles[pile].length });
+  useEffect(() => {
+    const was = had.current;
+    if (was.pile === pile && was.n > 0 && !piles[pile].length && piles[firstPile].length) setPile(firstPile);
+    had.current = { pile, n: piles[pile].length };
+  }, [piles, pile, firstPile]);
 
   const t = view.totals;
   const PILES: { key: Pile; label: string }[] = [
