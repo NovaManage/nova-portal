@@ -18,7 +18,7 @@ import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
 import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, withCovers, type Offer } from '@/lib/leasing-closing-core';
 import { todayNY } from '@/lib/dates';
 import {
-  advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
+  advance, callOf, callTitle, fillFromRm, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
 
 type Job = 'phone' | 'outcomes';
@@ -115,16 +115,9 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
         rm_stage: p.stage, rm_status: p.status, applied_on: p.applied, created_on: p.created, seen_at: seenAt }, { onConflict: 'id' });
       const out = outcomeOf(p);
       const next = advance(l.stage as Stage, out.stage);
-      // Moved in (owner, Dec 8 2026: "If a lead moves in the portal should fill in the missing info from RM and close
-      // that lead"): the name, email and phone it lacks, from Rent Manager; when it moves in now, the property it
-      // moved into, which may be another building than the one asked about.
+      // Moved in (owner, Dec 8 2026): the lead is done; what it lacks comes from Rent Manager (fillFromRm).
       if (next === 'moved' || l.stage === 'moved') {
-        const fill: Record<string, unknown> = {};
-        if (!l.name && p.name) fill.name = p.name;
-        if (!l.email && p.email) fill.email = p.email;
-        if (!l.phone && p.phones[0]) fill.phone = p.phones[0];
-        const into = portalProp.get(`${p.location_id}:${p.property_id}`);
-        if (next === 'moved' && into && into !== l.property_id) fill.property_id = into;
+        const fill = fillFromRm(l, p, portalProp.get(`${p.location_id}:${p.property_id}`) ?? null, next === 'moved');
         if (Object.keys(fill).length) { await db.from('leasing_leads').update(fill).eq('id', l.id); Object.assign(l, fill); }
       }
       if (!next) continue;

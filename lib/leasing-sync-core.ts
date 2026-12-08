@@ -265,3 +265,22 @@ export async function beforeTime<T>(work: Promise<T>, at: number): Promise<{ don
     clearTimeout(timer);
   }
 }
+
+/**
+ * What a lead that moved in takes from its Rent Manager prospect (owner, Dec 8 2026: "If a lead moves in the portal
+ * should fill in the missing info from RM"; a calendar lead had only a misspelt first name, no email and no property).
+ * The tenant's name in Rent Manager replaces one that is missing or shorter (a first name only); the email and phone
+ * fill only when missing; the property is the one moved into, when the lead has none or moves in now.
+ */
+export function fillFromRm(
+  lead: { name: string | null; email: string | null; phone: string | null; property_id: string | null },
+  p: Pick<Prospect, 'name' | 'email' | 'phones'>, into: string | null, movingNow: boolean,
+): Record<string, string> {
+  const fill: Record<string, string> = {};
+  const words = (s: string | null) => (s ?? '').trim().split(/\s+/).filter(Boolean).length;
+  if (p.name && p.name !== lead.name && words(lead.name) < words(p.name)) fill.name = p.name;
+  if (!lead.email && p.email) fill.email = p.email;
+  if (!lead.phone && p.phones[0]) fill.phone = p.phones[0];
+  if (into && into !== lead.property_id && (movingNow || !lead.property_id)) fill.property_id = into;
+  return fill;
+}

@@ -8,20 +8,20 @@ import { fmtPhone, isOpen, SOURCE_LABEL, STAGES, STAGE_LABEL, STAGE_TONE, type S
 import AddLead, { type Choice, type AgentChoice } from '@/components/leasing/AddLead';
 import { TODO_KINDS, type Todo, type TodoKey } from '@/lib/leasing-contacts-core';
 import {
-  Badge, Button, Card, DataTable, Figures, Page, PageHead, PillLinks, Pills, Toolbar, fmtDateTime, plural, useSticky, type Column,
+  Badge, Button, Card, DataTable, Figures, Page, PageHead, Pills, Toolbar, fmtDateTime, plural, useSticky, type Column,
 } from '@/components/ui';
 
 type Show = 'due' | 'open' | 'all' | Stage;
 
 /**
- * Leads: every lead of the period and every open one, newest first, each with what is outstanding on it
+ * Leads: every lead, newest first, each with what is outstanding on it
  * (owner, Dec 7 2026: "show each lead if it is outstanding to do something and tell user what needs to be
  * done"), narrowed by what is to do, by stage and by a search on name, phone, email, listing or property.
  * Today's counts open it on one kind of work (?todo=). A row opens the lead. "Add a lead" opens the drawer
  * to add one from a call, a text, an email, a walk-in or another site.
  */
-export default function LeadsView({ leads: every, todos, todo, days, since, agents, properties, canEdit, startAdding, stage }: {
-  leads: LeadRow[]; todos: Record<string, Todo | null>; todo: TodoKey | null; days: number; since: string; agents: AgentChoice[]; properties: Choice[];
+export default function LeadsView({ leads, todos, todo, agents, properties, canEdit, startAdding, stage }: {
+  leads: LeadRow[]; todos: Record<string, Todo | null>; todo: TodoKey | null; agents: AgentChoice[]; properties: Choice[];
   canEdit: boolean; startAdding: boolean; stage: string | null;
 }) {
   const router = useRouter();
@@ -34,22 +34,19 @@ export default function LeadsView({ leads: every, todos, todo, days, since, agen
   }, [todo, stage, setShow]);
   const [q, setQ] = useSticky('leasing.leads.q', '');
 
-  // The period chooses the leads by when they came in (owner, Dec 8 2026: "What are the 30, 90, a year filters? I think
-  // it isn't doing anything": every open lead showed whatever the period). To do still counts every lead with work waiting.
-  const leads = useMemo(() => every.filter((l) => l.received_at >= since), [every, since]);
   const isDue = (l: LeadRow) => !!todos[l.id]?.due;
   const counts = useMemo(() => {
     const c: Record<string, number> = { open: 0, all: leads.length, due: 0 };
     for (const l of leads) { c[l.stage] = (c[l.stage] ?? 0) + 1; if (isOpen(l.stage)) c.open++; }
-    for (const l of every) {
+    for (const l of leads) {
       const t = todos[l.id];
       if (t?.due) { c.due++; c[`todo:${t.key}`] = (c[`todo:${t.key}`] ?? 0) + 1; }
     }
     return c;
-  }, [leads, every, todos]);
+  }, [leads, todos]);
   const words = q.trim().toLowerCase();
   const digits = words.replace(/\D/g, '');
-  const rows = (show === 'due' ? every : leads).filter((l) => (show === 'all' ? true : show === 'due' ? isDue(l) && (kind === 'any' || todos[l.id]?.key === kind)
+  const rows = leads.filter((l) => (show === 'all' ? true : show === 'due' ? isDue(l) && (kind === 'any' || todos[l.id]?.key === kind)
     : show === 'open' ? isOpen(l.stage) : l.stage === show))
     .filter((l) => !words || [l.name, l.email, l.listing_name, l.property_name, l.agent_name].some((x) => x?.toLowerCase().includes(words))
       || (digits.length >= 3 && (l.phone ?? '').includes(digits)));
@@ -81,8 +78,8 @@ export default function LeadsView({ leads: every, todos, todo, days, since, agen
   return (
     <Page template="list">
       <PageHead title={plural(rows.length, 'lead')}
-        lede={`Leads that came in within the last ${days} days; To do shows every lead with work waiting, whenever it came in. Zillow’s arrive by themselves; add the ones from a call, a text, an email or a walk-in.`}
-        short={`The last ${days} days.`}
+        lede="Every lead, newest first. Zillow’s arrive by themselves; add the ones from a call, a text, an email or a walk-in."
+        short="Every lead, newest first."
         actions={canEdit ? <Button variant="primary" onClick={() => setAdding(true)}>Add a lead</Button> : null} />
       <Figures items={[
         { label: 'Leads', value: String(leads.length), sub: `${zillow} from Zillow · ${leads.length - zillow} added by hand` },
@@ -92,7 +89,7 @@ export default function LeadsView({ leads: every, todos, todo, days, since, agen
         { label: 'Lost', value: String(lost), onClick: () => setShow('lost'), pressed: show === 'lost' },
       ]} />
       <Card>
-        <Toolbar end={<PillLinks label="Came in within" current={`/leasing/leads?days=${days}`} items={[30, 90, 365].map((d) => ({ href: `/leasing/leads?days=${d}`, label: d === 365 ? 'A year' : `${d} days` }))} />}>
+        <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a lead" placeholder="Name, phone, email, listing or property"
             value={q} onChange={(e) => setQ(e.target.value)} />
           <Pills<Show> label="Stage" value={show} onChange={setShow} items={[

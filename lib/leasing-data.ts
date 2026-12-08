@@ -66,11 +66,13 @@ const shape = (r: any): LeadRow => ({
 });
 
 /** Leads received since a day (ISO), newest first, every one (paged past the API's 1,000 rows). */
-export async function loadLeads(sb: SupabaseClient, since: string): Promise<LeadRow[]> {
+/** Every lead, newest first; with since, those that came in since then. */
+export async function loadLeads(sb: SupabaseClient, since?: string): Promise<LeadRow[]> {
   const out: LeadRow[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('leasing_leads').select(LEAD_COLS).gte('received_at', since)
-      .order('received_at', { ascending: false }).range(from, from + 999);
+    let q = sb.from('leasing_leads').select(LEAD_COLS);
+    if (since) q = q.gte('received_at', since);
+    const { data, error } = await q.order('received_at', { ascending: false }).order('id').range(from, from + 999);
     if (error) throw new Error(error.message);
     out.push(...(data ?? []).map(shape));
     if (!data || data.length < 1000) break;
