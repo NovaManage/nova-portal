@@ -899,7 +899,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
           return <>
             {p && <ul className="n-marks">
               <Row done={!p.waiting} title="The unit paints"
-                line={<>{p.included} in this run{p.waiting ? <>&nbsp;· {p.waiting} to decide</> : null}&nbsp;· {moneyOr(p.bill)} billed to the owners</>}
+                line={<>{p.included} in this run{p.waiting ? <>&nbsp;· {p.waiting} to decide</> : null}&nbsp;· {moneyOr(p.bill)} billed to the owners
+                  {p.outside ? <>&nbsp;· {p.outside} paid outside the portal already</> : null}</>}
                 badge={<Badge tone={p.waiting ? 'warn' : 'ok'}>{p.waiting ? `${p.waiting} to decide` : 'All decided'}</Badge>} />
             </ul>}
             <div className="n-row">

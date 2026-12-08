@@ -24,7 +24,7 @@ import { gmailContent, gmailGet, gmailSearch, googleConfigured, GoogleError } fr
 import { htmlToLines } from '@/lib/leasing-zillow';
 import { smsConversation, smsConversations, telebroadConfigured } from '@/lib/telebroad';
 import { normPhone } from '@/lib/leasing-core';
-import { leadForCall } from '@/lib/leasing-sync-core';
+import { leadForCall, OUT_OF_RUN_TIME, textsBackOff } from '@/lib/leasing-sync-core';
 import { leadForEmail, ownWords, parseVoicemailEmail, smsOf, type Sms } from '@/lib/leasing-contacts-core';
 
 export type ContactResult = { ok: true; counts: Record<string, any> } | { ok: false; error: string; setup?: boolean };
@@ -44,7 +44,7 @@ type Lead = { id: string; email: string | null; phone: string | null; stage: str
 async function running(db: SupabaseClient, job: 'email' | 'texts', trigger: 'schedule' | 'person') {
   // A run the server stopped at its time limit never says so: after ten minutes it is marked as stopped,
   // so Setup doesn't show it running for ever (texts, Dec 7 2026).
-  await db.from('leasing_job_runs').update({ status: 'failed', error: 'It ran out of time and stopped; the next read carries on.', finished_at: new Date().toISOString() })
+  await db.from('leasing_job_runs').update({ status: 'failed', error: OUT_OF_RUN_TIME, finished_at: new Date().toISOString() })
     .eq('job', job).eq('status', 'running').lt('started_at', new Date(Date.now() - 10 * 60_000).toISOString());
   const { data } = await db.from('leasing_job_runs').insert({ job, trigger, status: 'running' }).select('id').single();
   return async (status: 'done' | 'failed', counts: any, error: string | null) => {
@@ -388,8 +388,8 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
  * refused key isn't asked every five minutes; once a read works, every five minutes again.
  */
 export async function textsDue(db: SupabaseClient, now = new Date()): Promise<boolean> {
-  const { data } = await db.from('leasing_job_runs').select('started_at, status').eq('job', 'texts').order('started_at', { ascending: false }).limit(1);
+  const { data } = await db.from('leasing_job_runs').select('started_at, status, error').eq('job', 'texts').order('started_at', { ascending: false }).limit(1);
   const last = data?.[0];
   if (!last) return true;
-  return +now - Date.parse(last.started_at) > (last.status === 'failed' ? 55 : 4) * 60_000;
+  return +now - Date.parse(last.started_at) > (textsBackOff(last) ? 55 : 4) * 60_000;
 }

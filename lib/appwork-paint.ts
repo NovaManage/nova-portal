@@ -77,7 +77,7 @@ export type PaintJob = {
   unit: { code: string | null; confirmed: boolean; byPortal: boolean; shortName: string | null; rmUnit: string | null };
   flags: PaintFlag[]; toAccept: number; blocker: string | null; beforePeriod: boolean;
   status: PaintStatus; statusText: string;
-  decision: { decision: string | null; by: string | null; at: string | null } | null;
+  decision: { decision: string | null; note: string | null; by: string | null; at: string | null } | null;
 };
 
 /**
@@ -204,7 +204,7 @@ export async function loadPaint(db: any, runId: string) {
       notes: comments.filter((x) => x?.text).map((x) => ({ by: x.by ?? null, when: x.at ? nyWhen(x.at) : '', text: String(x.text) })),
       typesWritten, rmTypeText, rmType, type: d.type, typeChosen: Boolean(j?.unit_type), coats: d.coats, coatsChosen: j?.coats != null,
       price: d.price, unit, flags: d.flags, toAccept: 0, blocker: null, beforePeriod, status, statusText,
-      decision: j ? { decision: j.decision, by: nameOf(j.decided_by), at: j.decided_at } : null,
+      decision: j ? { decision: j.decision, note: j.note ?? null, by: nameOf(j.decided_by), at: j.decided_at } : null,
     };
   });
 
@@ -260,9 +260,14 @@ export function paintStep(view: PaintView) {
   if (unbillable.length) reasons.push(`${unbillable.length} included paint${unbillable.length === 1 ? ' has' : 's have'} no matched unit or no rate`);
   if (!readAfter) reasons.push(`paints finished up to ${end} come in on the make-ready board's reads, so a read after ${end} settles it`);
   const done = reasons.length === 0;
+  /* Paints paid outside the portal (the first run's, paid with the payroll and back-charged before the
+     portal paid them) are said, so a run with nothing to pay does not look like one with nothing done. */
+  const outside = view.jobs.filter((j) => j.status === 'elsewhere').length;
+  const outsideText = outside ? `; ${outside} paid outside the portal already` : '';
   const status: 'needs_you' | 'working' | 'done' = done ? 'done' : t.waiting || unbillable.length ? 'needs_you' : 'working';
   const text = done
-    ? (t.included ? `Done: ${t.included} unit paint${t.included === 1 ? '' : 's'} included, ${money(t.pay)} to pay and ${money(t.bill)} to bill` : 'Done: no unit paints to pay this run')
+    ? (t.included ? `Done: ${t.included} unit paint${t.included === 1 ? '' : 's'} included, ${money(t.pay)} to pay and ${money(t.bill)} to bill${outsideText}`
+      : `Done: no unit paints to pay this run${outsideText}`)
     : t.waiting ? `Needs you: ${t.waiting} unit paint${t.waiting === 1 ? '' : 's'} to decide`
     : unbillable.length ? `Needs you: ${unbillable.length} included paint${unbillable.length === 1 ? '' : 's'} cannot be billed yet`
     : `Up to date: nothing to decide. Paints finished up to ${end} come in on the board's reads`;

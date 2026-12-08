@@ -412,7 +412,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     const { loadPaint, paintStep } = await import('@/lib/appwork-paint');
     const { supabaseAdmin } = await import('@/lib/supabase/admin');
     const v = await loadPaint(supabaseAdmin() ?? sb, runId);
-    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length } : null;
+    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length,
+      outside: v.jobs.filter((j) => j.status === 'elsewhere').length } : null;
   })().catch(() => null)) : null;
   const paintReasons = paintNow && !paintNow.step.done
     ? paintNow.step.reasons.map((r) => `unit paints: ${r}`) : [];
@@ -478,7 +479,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       error: tubs.lastPull?.error ?? null, connected: tubs.configured.appwork, endsOn: tubs.period.endsOn,
       tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber),
       // The unit paints, by count and what the owners are billed (no pay: that is on the paints page).
-      paint: paintNow && paintNow.painters ? { included: paintNow.included, waiting: paintNow.waiting, bill: paintNow.bill } : null } : null,
+      paint: paintNow && paintNow.painters ? { included: paintNow.included, waiting: paintNow.waiting, bill: paintNow.bill, outside: paintNow.outside } : null } : null,
   });
 
   /* ---------- 4 · Payroll Entry checklist ---------- */

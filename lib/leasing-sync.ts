@@ -63,7 +63,13 @@ async function locationsOf(db: SupabaseClient): Promise<Map<string, number>> {
 /** How far back prospects are read: leads older than this are settled. */
 const OUTCOME_DAYS = 180;
 
-export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<SyncResult> {
+/**
+ * `until` (a clock time in ms): Rent Manager is read no later than this, and its one login handed back by
+ * then however the read went (the five-minute sync gives it one, so a run Vercel stops can't leave the
+ * login held for payroll to wait on). Locations not read by then are said in the problems; the next read
+ * reads them.
+ */
+export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; until?: number }): Promise<SyncResult> {
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const finish = await running(db, 'outcomes', o.trigger);
@@ -78,6 +84,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
     const sinceDay = since.slice(0, 10);
     await withRm(async (rm) => {
       for (const loc of locations) {
+        if (o.until && Date.now() > o.until) { counts.problems.push(`Location ${loc}: not read in this run's time; the next read reads it.`); continue; }
         try {
           const stages = new Map<number, string>();
           for (const s of await rm.getAll('ProspectStages', loc, {})) stages.set(Number(s.ProspectStageID), String(s.Name ?? '').trim());
@@ -90,7 +97,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
           counts.problems.push(`Location ${loc}: prospects could not be read (${String(e?.message ?? e).slice(0, 140)}).`);
         }
       }
-    }, { patient: o.trigger === 'schedule' });
+    }, { patient: o.trigger === 'schedule', until: o.until });
     counts.prospects = prospects.length;
 
     const mleads: MatchLead[] = recent.map((l) => ({ id: l.id, email: l.email, phone: l.phone, received_at: l.received_at,
@@ -124,7 +131,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
 
     // From approval to the keys (owner, Dec 8 2026): the lease's signing packet, and the deposit and first month.
     const closing = await readClosing(db, matches.map((m) => ({ lead: byId.get(m.lead_id)!, p: m.prospect }))
-      .filter((x) => ['approved', 'lease_sent', 'lease_signed', 'paid'].includes(x.lead.stage)), now, o.trigger, counts.problems);
+      .filter((x) => ['approved', 'lease_sent', 'lease_signed', 'paid'].includes(x.lead.stage)), now, o.trigger, counts.problems, o.until);
     Object.assign(counts, closing);
     await finish('done', counts, counts.problems.length ? counts.problems.join(' ') : null);
     return { ok: true, counts };
@@ -141,7 +148,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
  * account is its ProspectID) and their charges, with each charge type named from its own location's list.
  * What was seen is kept on leasing_lead_rm.closing (the lead page shows it); a lead moves forward only.
  */
-async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], now: Date, trigger: 'schedule' | 'person', problems: string[]) {
+async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], now: Date, trigger: 'schedule' | 'person', problems: string[], until?: number) {
   const counts = { lease_sent: 0, lease_signed: 0, paid: 0 };
   if (!items.length) return counts;
   const today = todayNY();
@@ -155,8 +162,10 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
   const byLoc = new Map<number, { lead: any; p: any }[]>();
   for (const x of items) byLoc.set(x.p.location_id, [...(byLoc.get(x.p.location_id) ?? []), x]);
   const seenAt = now.toISOString();
+  // The outcomes' time to stop holds here too: the login is handed back by it (the five-minute sync's plan).
   await withRm(async (rm) => {
     for (const [loc, list] of byLoc) {
+      if (until && Date.now() > until) { problems.push(`Location ${loc}: leases and payments not read in this run's time; the next read reads them.`); continue; }
       try {
         const ids = [...new Set(list.map((x) => Number(x.p.prospect_id)))];
         const types = new Map<number, string>();
@@ -190,7 +199,7 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
         problems.push(`Location ${loc}: leases and payments could not be read (${String(e?.message ?? e).slice(0, 140)}).`);
       }
     }
-  }, { patient: trigger === 'schedule' });
+  }, { patient: trigger === 'schedule', until });
   return counts;
 }
 
