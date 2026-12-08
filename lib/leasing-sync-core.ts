@@ -198,3 +198,64 @@ export function overlaps<T extends { start: string; end: string }>(list: T[], st
   const s = Date.parse(start), e = Date.parse(end);
   return list.filter((x) => Date.parse(x.start) < e && Date.parse(x.end) > s);
 }
+
+/* ------------------------------------------------------------------ the five-minute run's time */
+
+/**
+ * The five-minute sync (app/api/cron/leasing-sync) has 280 seconds before Vercel stops it, and a run
+ * stopped there records nothing: its reads stay "running" and the response never comes. Each step has a
+ * time to stop its slow part (`soft`, which it is given as `until`) and a time the run stops waiting for
+ * it (`hard`), in milliseconds from the run's start. The run answers by `STOP`, which leaves time to write
+ * down any step that was still going and to send the answer (Dec 7 2026: the texts read ran past 280 s on
+ * every run for an hour, and none of those runs said so).
+ */
+export const SYNC_LIMIT_MS = 280_000;
+export const SYNC_STOP_MS = 262_000;
+export type SyncStep = 'phone' | 'email' | 'calendar' | 'texts' | 'outcomes' | 'english';
+export const SYNC_PLAN: Record<SyncStep, { soft: number; hard: number }> = {
+  phone: { soft: 60_000, hard: 75_000 },
+  email: { soft: 120_000, hard: 135_000 },
+  // The calendar read has no slow part to cut short (a stopped read must not count as done: the next one
+  // reads from the last finished read), so it is only waited for.
+  calendar: { soft: 150_000, hard: 150_000 },
+  texts: { soft: 190_000, hard: 205_000 },
+  // Rent Manager's one login is held only inside `soft`: the client stops there and hands it back, so a
+  // run that ends never leaves payroll's posting waiting for the login's five-minute lease.
+  outcomes: { soft: 235_000, hard: 250_000 },
+  english: { soft: 245_000, hard: 258_000 },
+};
+/** What a read stopped for time says, wherever it was stopped: the run's own stop, or the next read finding it left "running". */
+export const OUT_OF_RUN_TIME = 'It ran out of time and stopped; the next read carries on.';
+
+/**
+ * Whether the texts read waits an hour after its last read: only after a refusal (a key without
+ * messages:read), so a refused key isn't asked every five minutes. A read stopped for time is no refusal:
+ * the next run carries on five minutes later.
+ */
+export function textsBackOff(last: { status: string; error?: string | null } | null | undefined): boolean {
+  return last?.status === 'failed' && last.error !== OUT_OF_RUN_TIME;
+}
+
+/** Outcomes start only this long before their own stop, so a read of every location has time to finish. */
+export const OUTCOMES_LAST_START_MS = 205_000;
+
+/** A step's own times for a run that started at t0: when to stop its slow part, and when the run stops waiting. */
+export function stepTimes(t0: number, step: SyncStep): { until: number; hard: number } {
+  const p = SYNC_PLAN[step];
+  return { until: t0 + p.soft, hard: t0 + Math.min(p.hard, SYNC_STOP_MS) };
+}
+
+/**
+ * Waits for `work` until `at` (a clock time in ms), and no longer: `{ done: false }` when it is still going
+ * then. The work itself goes on unwatched; a step that can leave something held (Rent Manager's login) must
+ * stop by its own `until`, which is always before `at`. A failure of the work is passed on.
+ */
+export async function beforeTime<T>(work: Promise<T>, at: number): Promise<{ done: true; value: T } | { done: false }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<{ done: false }>((res) => { timer = setTimeout(() => res({ done: false }), Math.max(0, at - Date.now())); });
+  try {
+    return await Promise.race([work.then((value) => ({ done: true as const, value })), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

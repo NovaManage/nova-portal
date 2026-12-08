@@ -61,7 +61,13 @@ async function locationsOf(db: SupabaseClient): Promise<Map<string, number>> {
 /** How far back prospects are read: leads older than this are settled. */
 const OUTCOME_DAYS = 180;
 
-export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date }): Promise<SyncResult> {
+/**
+ * `until` (a clock time in ms): Rent Manager is read no later than this, and its one login handed back by
+ * then however the read went (the five-minute sync gives it one, so a run Vercel stops can't leave the
+ * login held for payroll to wait on). Locations not read by then are said in the problems; the next read
+ * reads them.
+ */
+export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; now?: Date; until?: number }): Promise<SyncResult> {
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const finish = await running(db, 'outcomes', o.trigger);
@@ -76,6 +82,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
     const sinceDay = since.slice(0, 10);
     await withRm(async (rm) => {
       for (const loc of locations) {
+        if (o.until && Date.now() > o.until) { counts.problems.push(`Location ${loc}: not read in this run's time; the next read reads it.`); continue; }
         try {
           const stages = new Map<number, string>();
           for (const s of await rm.getAll('ProspectStages', loc, {})) stages.set(Number(s.ProspectStageID), String(s.Name ?? '').trim());
@@ -88,7 +95,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
           counts.problems.push(`Location ${loc}: prospects could not be read (${String(e?.message ?? e).slice(0, 140)}).`);
         }
       }
-    }, { patient: o.trigger === 'schedule' });
+    }, { patient: o.trigger === 'schedule', until: o.until });
     counts.prospects = prospects.length;
 
     const mleads: MatchLead[] = recent.map((l) => ({ id: l.id, email: l.email, phone: l.phone, received_at: l.received_at,

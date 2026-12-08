@@ -99,6 +99,9 @@ const WAIT_MS = 45_000;
 /** After "most sessions": wait this long, try once more, and again — then stop. */
 const SESSION_BACKOFF_MS = [30_000, 60_000, 120_000];
 
+/** Said when an action given a time to stop (`until`) reaches it: its login is handed back as it ends. */
+export const OUT_OF_TIME = 'Rent Manager was not finished in the time this read had; the login was handed back and the next read carries on.';
+
 export const NO_FREE_SESSION = 'Rent Manager has no free session for this user right now; try again in a few '
   + 'minutes. Nothing was half-posted: a post picks up from where it stopped.';
 
@@ -150,8 +153,19 @@ export class RmClient {
   /** A background job may wait out "most sessions"; a page does not. */
   private patient: boolean;
   private backoffMs: number[];
+  /**
+   * When this action must be done (a clock time in ms), or null for no limit. Every wait and every call
+   * is cut to it, so a job that a server stops at its own time limit (the leasing sync, 280 s) hands the
+   * login back first instead of leaving it held for the lease's five minutes.
+   */
+  private until: number | null;
+  /** Aborts every request still going at `until`, its answer's body too, so nothing hangs past it. */
+  private stop = new AbortController();
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(opts: { waitMs?: number; patient?: boolean; backoffMs?: number[] } = {}) {
+  constructor(opts: { waitMs?: number; patient?: boolean; backoffMs?: number[]; until?: number } = {}) {
+    this.until = opts.until ?? null;
+    if (this.until != null) this.stopTimer = setTimeout(() => this.stop.abort(), Math.max(0, this.until - Date.now()));
     this.waitMs = opts.waitMs ?? WAIT_MS;
     this.patient = opts.patient ?? false;
     this.backoffMs = opts.backoffMs ?? SESSION_BACKOFF_MS;
@@ -165,7 +179,7 @@ export class RmClient {
   private async open() {
     if (this.held) return;
     this.store = storeForTests ?? await databaseStore();
-    const until = Date.now() + this.waitMs;
+    const until = Math.min(Date.now() + this.waitMs, this.until ?? Infinity);
     for (;;) {
       const row = await this.store.take(this.holder, LEASE_SECONDS);
       if (row) {
@@ -175,6 +189,7 @@ export class RmClient {
         return;
       }
       if (Date.now() > until) {
+        if (this.until != null && Date.now() > this.until) throw new RmError(OUT_OF_TIME);
         throw new RmError('Rent Manager is busy with another action in the portal. Try again in a minute.');
       }
       await sleep(Math.min(1500, this.waitMs));
@@ -188,17 +203,31 @@ export class RmClient {
 
   /** Hands the login back, keeping its token and location for the next action. */
   async close() {
+    if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
     if (!this.held) return;
     await this.save({ location_id: this.location, last_used_at: new Date().toISOString(),
       holder: null, lease_until: null });
     this.held = false;
   }
 
+  /** A pause that would run past `until` is not taken: the action stops there instead. */
+  private async nap(ms: number) {
+    if (this.until != null && Date.now() + ms > this.until) throw new RmError(OUT_OF_TIME);
+    await sleep(ms);
+  }
+
   private async fetch(url: string, init: RequestInit, timeoutMs = 60_000) {
+    if (this.until != null) {
+      const left = this.until - Date.now();
+      if (left <= 0) throw new RmError(OUT_OF_TIME);
+      timeoutMs = Math.min(timeoutMs, left);
+    }
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeoutMs);
-    try { return await fetch(url, { ...init, signal: ctl.signal, cache: 'no-store' }); }
+    const signal = this.until != null ? AbortSignal.any([ctl.signal, this.stop.signal]) : ctl.signal;
+    try { return await fetch(url, { ...init, signal, cache: 'no-store' }); }
     catch (e: any) {
+      if (this.stop.signal.aborted) throw new RmError(OUT_OF_TIME);
       throw new RmError(e?.name === 'AbortError'
         ? `Rent Manager did not answer within ${timeoutMs / 1000}s.`
         : `Could not reach Rent Manager: ${e?.message ?? e}`);
@@ -222,7 +251,10 @@ export class RmClient {
     let text = '';
     let res: Response | null = null;
     for (const wait of waits) {
-      if (wait) await sleep(wait);
+      if (wait) {
+        if (this.until != null && Date.now() + wait > this.until) break;   // no time to wait it out
+        await sleep(wait);
+      }
       res = await this.fetch(`${this.base}/Authentication/AuthorizeUser`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -276,7 +308,7 @@ export class RmClient {
   private async pace() {
     if (this.remaining !== null && this.remaining <= 25 && this.resetAt) {
       const ms = Math.min(this.resetAt * 1000 - Date.now() + 500, 70_000);
-      if (ms > 0) await sleep(ms);
+      if (ms > 0) await this.nap(ms);
       this.remaining = null;
     }
   }
@@ -351,11 +383,11 @@ export class RmClient {
     for (let i = 0; res.status === 429 && i < 2; i++) {
       this.noteRate(res.headers);
       await res.text().catch(() => {});
-      await sleep(Math.min(Number(res.headers.get('retry-after') ?? 60), 70) * 1000);
+      await this.nap(Math.min(Number(res.headers.get('retry-after') ?? 60), 70) * 1000);
       res = await send();
     }
     this.noteRate(res.headers);
-    const text = await res.text();
+    const text = await res.text().catch((e) => { throw this.stop.signal.aborted ? new RmError(OUT_OF_TIME) : e; });
     const data = text ? parse(text) : null;
 
     if (!res.ok) {
@@ -403,7 +435,7 @@ export class RmClient {
  * handed back however it ends, so the next action finds it free.
  */
 export async function withRm<T>(fn: (rm: RmClient) => Promise<T>,
-  opts: { waitMs?: number; patient?: boolean; backoffMs?: number[] } = {}): Promise<T> {
+  opts: { waitMs?: number; patient?: boolean; backoffMs?: number[]; until?: number } = {}): Promise<T> {
   const rm = new RmClient(opts);
   try { return await fn(rm); }
   finally { await rm.close().catch(() => {}); }
