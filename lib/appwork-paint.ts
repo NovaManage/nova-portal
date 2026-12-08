@@ -12,7 +12,7 @@
  */
 
 import {
-  decidePaint, paintRatesFrom, samePaintUnitFlag, unitTypesIn, unitTypeIn, withPaintAcceptances, paintBlocker, paintComment,
+  decidePaint, paintRatesFrom, samePaintUnitFlag, unitTypesIn, unitTypeIn, rmUnitTypeOf, withPaintAcceptances, paintBlocker, paintComment,
   isPaintCategory, type UnitType, type Coats, type PaintFlag, type PaintRates,
 } from '@/lib/appwork-paint-core';
 import { unitKey, nyWhen } from '@/lib/appwork-tubs-core';
@@ -165,7 +165,7 @@ export async function loadPaint(db: any, runId: string) {
     const written = [i.description, ...comments.map((x) => x?.text)].filter(Boolean).join('\n');
     const typesWritten = unitTypesIn(written);
     const rmTypeText = c?.rm_unit_type ?? null;
-    const rmType = unitTypeIn(rmTypeText);
+    const rmType = rmUnitTypeOf(rmTypeText);
     const unit = unitFor(c);
     const beforePeriod = String(i.completed) < per.starts_on;
     const d = decidePaint({ cost: i.cost == null ? null : Number(i.cost), typesWritten, rmType, rmTypeText,

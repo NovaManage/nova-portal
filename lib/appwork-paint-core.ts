@@ -80,6 +80,20 @@ export function unitTypeIn(text: string | null | undefined): UnitType | null {
 }
 
 /**
+ * Rent Manager's unit type, as Nova's locations write it: bedrooms first, then baths, so "1/1",
+ * "2/1 CF", "3/1.5", "0/1" (a studio), "2Bd/1BR" and "3bd/2br" (BR there is the bath, not a
+ * bedroom: read as words, "2Bd/1BR" would name a 1 bedroom too), "1Bed/ 1 bath"; else the words
+ * ("Studio", "2br w den"). Four bedrooms or more has no paint rate: none.
+ */
+export function rmUnitTypeOf(text: string | null | undefined): UnitType | null {
+  const t = fold(text).trim();
+  if (!t) return null;
+  const m = t.match(/^(\d+)\s*(?:bd|bed|bedrooms?|beds?|br)?\s*\/\s*\d/);
+  if (m) { const n = Number(m[1]); return n === 0 ? 'studio' : n <= 3 ? (`${n}br` as UnitType) : null; }
+  return unitTypeIn(t);
+}
+
+/**
  * The Cost typed on the task, in dollars: "700", "$700", "700.00", "$1,100". AppWork's Cost field
  * is a number, but the board has given money as text before, so both are read. Nothing else is
  * guessed: an empty or unreadable Cost is null.

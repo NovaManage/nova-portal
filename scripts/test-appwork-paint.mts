@@ -7,7 +7,7 @@
  * Run with: npm run test:paint
  */
 import assert from 'node:assert/strict';
-import {
+import { rmUnitTypeOf,
   unitTypesIn, unitTypeIn, costOf, paintPrice, coatsFromCost, decidePaint, paintRatesFrom, withPaintAcceptances, paintBlocker,
   paintComment, paintIncludedText, isPaintCategory, isPaintConcern, samePaintUnitFlag, type PaintRates,
 } from '../lib/appwork-paint-core.ts';
@@ -44,6 +44,15 @@ check('every price in the owner’s table, and the bill is pay plus $150', () =>
   // A missing rate prices nothing rather than a part.
   assert.deepEqual(paintPrice('2br', 2, { ...RATES, secondCoat: null }), { pay: null, bill: null });
   assert.deepEqual(paintPrice('2br', 1, { ...RATES, upcharge: null }), { pay: 900, bill: null });
+});
+
+check('Rent Manager’s unit types as Nova’s locations write them: bedrooms/baths', () => {
+  // Every form on the live board on Dec 8 2026.
+  const cases: Array<[string, string | null]> = [['1Bed/ 1 bath', '1br'], ['1/1', '1br'], ['2/1', '2br'], ['0/1', 'studio'],
+    ['2Bd/BR', '2br'], ['2Bd/1BR', '2br'], ['Studio', 'studio'], ['1/1 CF', '1br'], ['3bd/2br', '3br'], ['3/1.5', '3br'],
+    ['2Bd/2BR', '2br'], ['2/1 CF', '2br'], ['3Bd/1BR', '3br'], ['4/2', null], ['3/1', '3br'], ['Store', null], ['2br w den', '2br'],
+    ['STU', 'studio'], ['1BR', '1br'], ['', null]];
+  for (const [t, want] of cases) assert.equal(rmUnitTypeOf(t), want, t);
 });
 
 check('unit types as people write them, in English and Spanish', () => {
