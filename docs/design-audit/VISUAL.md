@@ -614,3 +614,4 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 |---|---|---|
 | Legal cases `/collections/court` | good (g g g g g g g g) | A case past the summons with no docket shows "Add docket" in the Docket column (it asks for the number there, without opening the case); before the summons it still says "Not yet" |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | From the return date on, a case with no docket shows "Add docket" in the head line, where the docket shows once saved; it opens the same dialog as Actions › Add the docket number |
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | The same case screen: a legal case from the return date on with no docket shows "Add docket" in the head line, at 1440, 2752 and on a phone at 160% text; an NTQ case is unchanged |
