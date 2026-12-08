@@ -74,6 +74,11 @@ check('a prospect at the lead’s own location comes before one at another', () 
     [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'] }), P({ location_id: 12, prospect_id: 4, phones: ['5552010147'] })]);
   assert.deepEqual(m.map((x) => [x.prospect.location_id, x.prospect.prospect_id]), [[12, 4]]);
 });
+check('a prospect that moved in comes before one that only applied at the lead’s own location (owner, Dec 8 2026)', () => {
+  const m = matchProspects([L('a', { phone: '5552010147' })],
+    [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'], status: 'Customer' }), P({ location_id: 12, prospect_id: 4, phones: ['5552010147'], status: 'Prospect' })]);
+  assert.deepEqual(m.map((x) => [x.prospect.location_id, x.prospect.prospect_id]), [[3, 9]]);
+});
 check('a tenant’s name, email and move-in day come with the prospect', () => {
   const p = prospectOf({ ProspectID: 5, PropertyID: 18, Name: 'Ada Example', ProspectStatus: 'Customer', MoveInDate: '2026-09-11T00:00:00',
     Contacts: [{ Email: 'Ada@Example.com', PhoneNumbers: [{ StrippedPhoneNumber: '5552010147' }] }] }, 12, STAGES);
