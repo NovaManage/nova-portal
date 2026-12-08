@@ -316,9 +316,11 @@ export async function loadBookedShowings(sb: SupabaseClient): Promise<Showing[]>
 }
 
 export type LeadRm = { rm_location_id: number; rm_prospect_id: number; matched_by: string; rm_stage: string | null; rm_status: string | null;
-  applied_on: string | null; seen_at: string };
+  applied_on: string | null; seen_at: string;
+  /** What Rent Manager showed from approval on (lib/leasing-sync.ts readClosing): the lease and the deposit and first month. */
+  closing: { lease?: { sent_at: string | null; signed_at: string | null }; pay?: import('@/lib/leasing-closing-core').Payments; offer_cents?: number | null; read_at?: string } | null };
 export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<LeadRm | null> {
-  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, matched_by, rm_stage, rm_status, applied_on, seen_at').eq('id', leadId).maybeSingle();
+  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, matched_by, rm_stage, rm_status, applied_on, seen_at, closing').eq('id', leadId).maybeSingle();
   return (data as LeadRm) ?? null;
 }
 
@@ -364,4 +366,14 @@ export type JobRun = { id: string; job: 'phone' | 'outcomes' | 'email' | 'texts'
 export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]> {
   const { data } = await sb.from('leasing_job_runs').select('id, job, trigger, status, started_at, finished_at, counts, error').order('started_at', { ascending: false }).limit(n);
   return (data ?? []) as JobRun[];
+}
+
+export type OfferView = { id: string; property_id: string; property_name: string; unit_id: string | null; unit_name: string | null;
+  first_month_cents: number; starts_on: string | null; ends_on: string; note: string | null };
+/** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
+export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
+  const { data } = await sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
+    .gte('ends_on', today).order('ends_on');
+  return ((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
+    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note }));
 }

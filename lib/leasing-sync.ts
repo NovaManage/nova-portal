@@ -15,6 +15,8 @@ import { summarizeCalls, summarizeLineCalls } from '@/lib/leasing-summaries';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { tb, telebroadConfigured } from '@/lib/telebroad';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
+import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, type Offer } from '@/lib/leasing-closing-core';
+import { todayNY } from '@/lib/dates';
 import {
   advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
@@ -116,8 +118,14 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
       if (l.stage === 'lost') patch.lost_reason = null;
       if (next === 'moved') patch.waiting_since = null;
       await db.from('leasing_leads').update(patch).eq('id', l.id);
+      l.stage = next;
       counts[next as 'applied' | 'approved' | 'moved']++;
     }
+
+    // From approval to the keys (owner, Dec 8 2026): the lease's signing packet, and the deposit and first month.
+    const closing = await readClosing(db, matches.map((m) => ({ lead: byId.get(m.lead_id)!, p: m.prospect }))
+      .filter((x) => ['approved', 'lease_sent', 'lease_signed', 'paid'].includes(x.lead.stage)), now, o.trigger, counts.problems);
+    Object.assign(counts, closing);
     await finish('done', counts, counts.problems.length ? counts.problems.join(' ') : null);
     return { ok: true, counts };
   } catch (e: any) {
@@ -125,6 +133,65 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
     await finish('failed', counts, msg);
     return { ok: false, error: msg };
   }
+}
+
+/**
+ * Lease sent, lease signed and payments received, for the leads Rent Manager shows approved or past it.
+ * Read per location: the prospects' signing packets (SignableDocumentPackets, by AccountID: a prospect's
+ * account is its ProspectID) and their charges, with each charge type named from its own location's list.
+ * What was seen is kept on leasing_lead_rm.closing (the lead page shows it); a lead moves forward only.
+ */
+async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], now: Date, trigger: 'schedule' | 'person', problems: string[]) {
+  const counts = { lease_sent: 0, lease_signed: 0, paid: 0 };
+  if (!items.length) return counts;
+  const today = todayNY();
+  const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today);
+  const offers = (offerRows ?? []) as Offer[];
+  // The unit a lead is renting: the one on its latest showing.
+  const { data: shows } = await db.from('leasing_showings').select('lead_id, unit_id, starts_at').in('lead_id', items.map((x) => x.lead.id)).not('unit_id', 'is', null)
+    .order('starts_at', { ascending: false });
+  const unitOf = new Map<string, string>();
+  for (const sh of shows ?? []) if (!unitOf.has(sh.lead_id)) unitOf.set(sh.lead_id, sh.unit_id);
+  const byLoc = new Map<number, { lead: any; p: any }[]>();
+  for (const x of items) byLoc.set(x.p.location_id, [...(byLoc.get(x.p.location_id) ?? []), x]);
+  const seenAt = now.toISOString();
+  await withRm(async (rm) => {
+    for (const [loc, list] of byLoc) {
+      try {
+        const ids = [...new Set(list.map((x) => Number(x.p.prospect_id)))];
+        const types = new Map<number, string>();
+        for (const t of await rm.getAll('ChargeTypes', loc, { fields: 'ChargeTypeID,Name' })) types.set(Number(t.ChargeTypeID), String(t.Name ?? ''));
+        const packets: any[] = [], charges: any[] = [];
+        for (let i = 0; i < ids.length; i += 100) {
+          const chunk = ids.slice(i, i + 100).join(',');
+          packets.push(...await rm.getAll('SignableDocumentPackets', loc, { filters: `AccountID,in,(${chunk})` }));
+          charges.push(...await rm.getAll('Charges', loc, { fields: 'ChargeID,AccountID,ChargeTypeID,Amount,AmountAllocated,TransactionDate',
+            filters: `AccountID,in,(${chunk})` }));
+        }
+        for (const { lead, p } of list) {
+          const pid = Number(p.prospect_id);
+          const lease = leaseFromPackets(packets.filter((x) => Number(x.AccountID) === pid).map(packetOf));
+          const offer = offerFor(offers, { id: unitOf.get(lead.id) ?? null, property_id: lead.property_id }, today);
+          const pay = paymentsFrom(charges.filter((c) => Number(c.AccountID) === pid)
+            .map((c) => chargeOf({ ...c, ChargeTypeName: types.get(Number(c.ChargeTypeID)) ?? '' })), offer?.first_month_cents ?? null);
+          await db.from('leasing_lead_rm').update({ closing: { lease, pay, offer_cents: offer?.first_month_cents ?? null, read_at: seenAt } }).eq('id', lead.id);
+          const next = closingStage(lead.stage as Stage, lease, pay);
+          if (!next) continue;
+          const at = next === 'lease_sent' && lease.sent_at ? new Date(`${lease.sent_at}${/Z|[+-]\d\d:?\d\d$/.test(lease.sent_at) ? '' : '-05:00'}`).toISOString()
+            : next === 'lease_signed' && lease.signed_at ? new Date(`${lease.signed_at}${/Z|[+-]\d\d:?\d\d$/.test(lease.signed_at) ? '' : '-05:00'}`).toISOString() : seenAt;
+          const ev = await db.from('leasing_events').insert({ lead_id: lead.id, at: Number.isNaN(Date.parse(at)) ? seenAt : at, kind: 'stage', source: 'rm',
+            ext_id: `rm:${loc}:${pid}:${next}`, detail: { from: lead.stage, to: next, title: `Rent Manager: ${STAGE_LABEL[next]}` } });
+          if (ev.error) { if (!/duplicate/i.test(ev.error.message)) problems.push(ev.error.message); continue; }
+          await db.from('leasing_leads').update({ stage: next, last_activity_at: seenAt > lead.last_activity_at ? seenAt : lead.last_activity_at, updated_at: seenAt, updated_by: null }).eq('id', lead.id);
+          counts[next as 'lease_sent' | 'lease_signed' | 'paid']++;
+          lead.stage = next;
+        }
+      } catch (e: any) {
+        problems.push(`Location ${loc}: leases and payments could not be read (${String(e?.message ?? e).slice(0, 140)}).`);
+      }
+    }
+  }, { patient: trigger === 'schedule' });
+  return counts;
 }
 
 /* ------------------------------------------------------------------ calls */

@@ -31,9 +31,9 @@ import { placeUnit, readTypeAlone, readUnitType } from '@/lib/leasing-units-core
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
-  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types'];
+  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -50,6 +50,7 @@ async function remove() {
   out.leasing_listings = await removeWhere(db, 'leasing_listings', bySid(T.listing));
   out.leasing_inbox_runs = await removeWhere(db, 'leasing_inbox_runs', bySid(T.run));
   out.leasing_inbox_skipped = await removeWhere(db, 'leasing_inbox_skipped', (q) => q.like('gmail_id', 'seed%'));
+  out.leasing_offers = await removeWhere(db, 'leasing_offers', bySid(T.offer));
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
@@ -156,7 +157,8 @@ async function seed() {
         else if (roll < 0.62) stage = ageDays > 20 ? 'lost' : 'booked';
         else if (roll < 0.78) stage = ageDays > 25 ? 'lost' : 'showed';
         else if (roll < 0.88) stage = ageDays > 40 ? 'moved' : 'applied';
-        else if (roll < 0.93) stage = ageDays > 30 ? 'moved' : 'approved';
+        // From approval to the keys: some approved, some with the lease out or signed, some paid and waiting to move in.
+        else if (roll < 0.93) stage = ageDays > 30 ? 'moved' : r.weighted([['approved', 3], ['lease_sent', 2], ['lease_signed', 1], ['paid', 1]] as const);
         else stage = ageDays > 14 ? 'lost' : 'contacted';
       }
       if (stage === 'lost') lost = r.weighted(DEFAULT_LOST_REASONS.map((x, i) => [x, [6, 4, 3, 2, 2, 2, 1][i] ?? 1] as const));
@@ -185,9 +187,14 @@ async function seed() {
         addEvent(id, first, r.weighted([['call', 5], ['text', 3], ['answered', 3], ['email', 1]] as const), r.pick(CALL), null);
         addEvent(id, first, 'stage', null, { from: 'new', to: 'contacted' });
       }
-      const path = ['contacted', 'booked', 'showed', 'applied', 'approved', 'moved'];
+      const path = ['contacted', 'booked', 'showed', 'applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'];
       const reach = path.indexOf(stage);
-      for (let s = 1; s <= reach; s++) addEvent(id, Math.min(now - 60_000, (first ?? t) + s * r.int(1, 4) * 86_400_000), 'stage', null, { from: path[s - 1], to: path[s] });
+      // Each step a day or a few after the one before, never before it (a seed had Lease sent before Approved).
+      let stepAt = first ?? t;
+      for (let s = 1; s <= reach; s++) {
+        stepAt += r.int(1, 3) * 86_400_000;
+        addEvent(id, Math.min(now - (reach - s + 1) * 60_000, stepAt), 'stage', null, { from: path[s - 1], to: path[s] });
+      }
       if (stage === 'lost') addEvent(id, lastAct, 'stage', lost, { from: 'contacted', to: 'lost' });
       if (waiting) addEvent(id, waiting, 'zillow_reply', r.pick(['Any update?', 'Is Saturday still OK?', 'I sent the application, did you get it?']),
         { title: 'New Zillow message' }, 'inbox');
@@ -233,6 +240,24 @@ async function seed() {
  * leads that got that far, calls on the leads' numbers and a few on the leasing line from numbers no
  * lead has, the Rent Manager prospect matched to each lead that applied, and the two jobs' runs.
  */
+/** What the outcomes read keeps after approval: the lease packet and the deposit and first month. */
+function closingOf(stage: string, applied: string) {
+  const steps = ['approved', 'lease_sent', 'lease_signed', 'paid'];
+  const k = steps.indexOf(stage);
+  if (k < 0) return null;
+  const day = (n: number) => new Date(Math.min(Date.now() - 3600_000, Date.parse(applied) + n * 86_400_000)).toISOString();
+  const rent = Math.round(r.int(1100, 2100) / 5) * 500, deposit = rent;
+  // A paid lead paid both; a signed one often the deposit only; before that, nothing yet or nothing charged.
+  const depositPaid = k >= 3 ? deposit : k === 2 && r.chance(0.6) ? deposit : 0;
+  const rentPaid = k >= 3 ? rent : 0;
+  return {
+    lease: { sent_at: k >= 1 ? day(3) : null, signed_at: k >= 2 ? day(5) : null },
+    pay: k >= 1 ? { deposit_cents: deposit, deposit_paid_cents: depositPaid, rent_cents: rent, rent_expected_cents: rent, rent_paid_cents: rentPaid,
+      deposit_ok: depositPaid >= deposit, rent_ok: rentPaid >= rent } : null,
+    offer_cents: null, read_at: new Date(Date.now() - 40 * 60_000).toISOString(),
+  };
+}
+
 async function seedActivity(leads: any[], agents: any[], now: number) {
   const { data: units, error } = await db.from('leasing_units').select('id, property_id, status').gte('id', sid(T.unit, 0)).lte('id', sid(T.unit, 999_999_999_999));
   if (error) throw new Error(error.message);
@@ -264,12 +289,13 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
   let mn = 0, tn = 0;
   const AGENT_EXT = agents.slice(0, 6).map((a: any) => a.name.split(' ')[0]);
   const LINES = ['5550100200', '5550100300'];
-  const RM_STAGE: Record<string, string> = { applied: 'Application Completed', approved: 'Application Approved', moved: 'Lease Completed' };
+  const RM_STAGE: Record<string, string> = { applied: 'Application Completed', approved: 'Application Approved', lease_sent: 'Application Approved',
+    lease_signed: 'Lease Completed', paid: 'Ready for Move In', moved: 'Lease Completed' };
 
   for (const l of leads) {
     const t = Date.parse(l.received_at);
     const first = l.first_contact_at ? Date.parse(l.first_contact_at) : null;
-    const reached = ['booked', 'showed', 'applied', 'approved', 'moved'].includes(l.stage);
+    const reached = ['booked', 'showed', 'applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'].includes(l.stage);
     // Showings: one for each lead that booked; lost ones sometimes had one that they missed or cancelled.
     if (first && (reached || (l.stage === 'lost' && r.chance(0.35)))) {
       let day = first + r.int(1, 4) * 86_400_000;
@@ -335,11 +361,11 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
       }
     }
     // Rent Manager: every lead that applied has a prospect in its location (the seed's made-up 900).
-    if (['applied', 'approved', 'moved'].includes(l.stage)) {
+    if (['applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'].includes(l.stage)) {
       const applied = new Date(Math.min(now, (first ?? t) + r.int(3, 10) * 86_400_000)).toISOString().slice(0, 10);
       rm.push({ id: l.id, rm_location_id: 900, rm_prospect_id: 70000 + rm.length, matched_by: l.email && r.chance(0.7) ? 'email' : 'phone',
         rm_stage: RM_STAGE[l.stage], rm_status: l.stage === 'moved' ? 'Customer' : 'Prospect', applied_on: applied, created_on: applied,
-        seen_at: new Date(now - 40 * 60_000).toISOString() });
+        seen_at: new Date(now - 40 * 60_000).toISOString(), closing: closingOf(l.stage, applied) });
     }
   }
   // The leasing line: calls from numbers no lead has, the last three days; a few already set aside.
@@ -490,9 +516,18 @@ async function seedUnits() {
       team_kind: team ? 'residential' : null, team_bedrooms: team ? 0 : null, team_bathrooms: team ? 1 : null, team_den: team ? false : null,
       team_units_own: false, set_at: team ? new Date(Date.now() - 6 * 86_400_000).toISOString() : null, seen_at: new Date().toISOString() };
   }));
+  // First-month offers: $99 on every unit of one property this month and next, and one unit of another at $499, ended last week
+  // so the list shows an offer that is over.
+  const open = units.filter((u) => u.status === 'vacant' || u.status === 'notice');
+  const firstProp = open[0]?.property_id, other = open.find((u) => u.property_id !== firstProp);
+  const offers = [
+    ...(firstProp ? [{ id: sid(T.offer, 1), property_id: firstProp, unit_id: null, first_month_cents: 9900, starts_on: dayOff(-10), ends_on: dayOff(50), note: 'Winter special' }] : []),
+    ...(other ? [{ id: sid(T.offer, 2), property_id: other.property_id, unit_id: other.id, first_month_cents: 49900, starts_on: null, ends_on: dayOff(-7), note: null }] : []),
+  ];
   return {
     leasing_unit_types: await insertAll(db, 'leasing_unit_types', types),
     leasing_units: await insertAll(db, 'leasing_units', units),
+    leasing_offers: await insertAll(db, 'leasing_offers', offers),
     leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),
   };
