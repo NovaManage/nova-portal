@@ -6,7 +6,7 @@ import { fingercheckGet } from '@/lib/fingercheck';
 import { pullFingercheckForRun } from '@/lib/fingercheck-pull';
 import { morningPull, MORNING_FROM, MORNING_TO } from '@/lib/fingercheck-classify';
 import { loadRunExceptions, actionable } from '@/lib/payroll-exceptions-load';
-import { notify } from '@/lib/payroll-notify';
+import { notify, jobOutcome } from '@/lib/payroll-notify';
 import { periodLabel } from '@/lib/payroll';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +104,13 @@ export async function GET(req: NextRequest) {
         const sent = await dailyReviewerEmail(sb, run.id, x).catch((e: any) => ({ sent: false, why: String(e?.message ?? e) }));
         await reviewNotices(sb, run.id, x).catch(() => undefined);
         pulled[pulled.length - 1].reviewer = sent;
+        /* The reviewer's morning email failing is said on the run's Step 2 until one goes (lib/payroll-guide). */
+        const failed = !sent.sent && /no reviewer address|no mailer|send failed/.test(sent.why);
+        if (sent.sent || failed) {
+          await jobOutcome(sb, run.id, 'reviewer_email', 'review', sent.sent, sent.sent ? 'The reviewer’s morning email went.'
+            : `The reviewer’s morning email did not go: ${sent.why === 'no reviewer address' ? 'no reviewer address is set'
+              : sent.why === 'no mailer' ? 'the portal has no mail server set up' : sent.why.replace(/^send failed: /, 'the email was refused: ')}.`);
+        }
       }
     }
   }

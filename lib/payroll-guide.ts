@@ -27,6 +27,7 @@ import { periodLabel, PAYMENTS_EVERY_H, PHASES, phaseOf, phaseStatus } from '@/l
 import { personName } from '@/lib/payroll-words';
 import { SIGN_OFF_LABEL, type SignOffField } from '@/lib/payroll-signoff';
 import { GUIDE_STEPS, stepTitle } from '@/lib/payroll-steps';
+import { ACTION, DETAIL, checkIssue, fallbackIssues, issuePlural as plural, problemFix, type RunIssue } from '@/lib/payroll-issues';
 
 const stepN = (key: string) => GUIDE_STEPS.find((s) => s.key === key)!.n;
 import { timed, perfMark } from '@/lib/perf';
@@ -59,6 +60,8 @@ export type GuideStep = {
   next: string;
   details: { label: string; href: string }[];
   gate: { ok: boolean; reasons: string[] };
+  /** What holds the step, each with the one thing to do about it (lib/payroll-issues). Empty once done. */
+  issues?: RunIssue[];
   override: { reason: string; by: string | null; at: string } | null;
   changed: string | null;
   /** Step-specific figures for the page to lay out. */
@@ -259,7 +262,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       + 'time cards, rates, people, and the checks once they exist. Nothing is ever written back to Fingercheck.',
     did: [
       { text: `Run opened${run.created_by ? ` by ${nameOf(run.created_by) ?? 'someone'}` : ' by the portal'}`, at: run.created_at },
-      ...(lastPull ? [{ text: lastPull.checks_count
+      ...(lastPull && !lastPull.snapshot_id && (lastPull.errors ?? []).length ? [{ text: `The last pull from Fingercheck, ${weekdayTime(lastPull.pulled_at)}, was not kept: Fingercheck did not answer in full. The run stands on the pull before it.`,
+        more: (lastPull.errors as string[]).join('; ') }]
+      : lastPull ? [{ text: lastPull.checks_count
           ? `Time cards and checks up to date as of ${weekdayTime(lastPull.pulled_at)}: ${lastPull.checks_count} checks are in.`
           : `Time cards up to date as of ${weekdayTime(lastPull.pulled_at)}. The checks will show here after payroll is processed in Fingercheck.`,
         more: `${pullSummary(lastPull, per)}${fc ? ` Time cards: ${fc.counts?.paid_hours ?? 0} hour lines, ${fc.counts?.employees ?? 0} people.` : ''}` }] : []),
@@ -275,6 +280,16 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     details: [{ label: 'Setup checklist', href: '/payroll/setup' }],
     gate: { ok: startMissing.length === 0, reasons: startMissing.map((s) => s.title) },
     cta: startCta(startMissing, base),
+    /* Each setup item missing, and where it is set. Gas is set right here, in the step's details. */
+    issues: startMissing.map((m) => ({ key: `setup:${m.key}`, tone: 'stop' as const,
+      text: m.key === 'rm_mapping' ? 'The Rent Manager mapping is not confirmed for every location'
+        : m.key === 'reviewer' ? 'The time-card reviewer is not set up'
+        : m.key === 'gas' ? 'Someone paid gas has no gas eligibility set'
+        : m.key === 'bill_as' ? 'An “Always bill as” setting no longer matches the person’s position'
+        : `${m.title} is not set up`,
+      detail: m.detail,
+      fix: m.key === 'gas' ? { label: `Set gas eligibility (${m.people?.length ?? 0})`, href: DETAIL }
+        : startCta([m], base) ?? { label: 'Open Payroll setup', href: m.href } })),
     data: { setup, gasPeople: setup.find((s) => s.key === 'gas')?.people ?? [] },
   });
 
@@ -353,6 +368,31 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       : (hers || rowsLeft) && ex?.reviewEmail && !lastSend ? { label: 'Send the list now', href: `${base}?step=review` }
       : forAdmin ? { label: `Accept or reopen “not an error” (${forAdmin})`, href: `${base}/exceptions?show=pending` }
       : { label: 'Open the time-card review', href: `${base}/exceptions` },
+    issues: !ex?.snap ? [{ key: 'review:none', tone: 'wait' as const, text: 'Nothing pulled from Fingercheck yet',
+        detail: 'The time cards come in on the 7:00 AM weekday pull.', fix: null }]
+      : [
+        ...cardRules.filter((r) => r.flags.some((f: any) => NOT_DONE.has(f.state))).map((r) => {
+          const c = reviewCounts([r]);
+          const n = c.withReviewer + c.forOffice;
+          const title = String(r.title).replace(/^\d+\.\s*/, '');
+          /* Items only with the reviewer while the list is with them are theirs to do: a wait, not a block on you. */
+          return { key: `rule:${r.key}`, tone: !c.forOffice && !c.toAccept && waitingOnReviewer ? 'wait' as const : 'stop' as const,
+            text: `${title}: ${plural(n, 'time-card item')} still open`,
+            detail: [c.withReviewer ? `${c.withReviewer} with the reviewer` : '', c.forOffice ? `${c.forOffice} for the office` : '',
+              c.toAccept ? `${c.toAccept} “not an error” for you to accept` : ''].filter(Boolean).join(', ') + `. ${r.fix}`,
+            fix: { label: c.toAccept ? 'Accept or reopen' : 'Open these items', href: `${base}/exceptions?rule=${encodeURIComponent(r.key)}` } };
+        }),
+        ...(rowsLeft ? [{ key: 'review:signoff', tone: 'stop' as const,
+          text: `${plural(rowsLeft, 'employee')} not confirmed on the defaults sign-off`,
+          detail: `Gas, position, department and properties, confirmed by the reviewer: ${rowsAll.length - rowsLeft} of ${rowsAll.length} done.`,
+          fix: { label: 'Open the sign-off', href: `${base}/exceptions?signoff=todo#confirm` } }] : []),
+        ...(checking && !counts.open ? [{ key: 'review:checking', tone: 'wait' as const,
+          text: `The portal is checking ${plural(checking, 'fix', 'fixes')} against Fingercheck`,
+          detail: 'The next pull from Fingercheck settles them. Nothing to do.', fix: null }] : []),
+        ...(nothingLeft && !seenWholePeriod ? [{ key: 'review:period', tone: 'wait' as const,
+          text: `The period runs to ${usDay(per.ends_on)}`,
+          detail: 'Its last days are reviewed on the morning pulls after it. Nothing to do until then.', fix: null }] : []),
+      ],
     data: { counts, rowsLeft, waitingOnReviewer: Boolean(waitingOnReviewer), reviewEmail: ex?.reviewEmail ?? null,
       sentAt: lastSend?.sent_at ?? null, stillOnClock: (ex?.stillOnClock ?? []).length },
   });
@@ -413,6 +453,27 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     gate: { ok: tubsOk, reasons: !regular ? [] : ts ? ts.reasons : ['The tubs could not be read'] },
     cta: tubsOk ? null : ts0?.done && paintReasons.length ? { label: 'Go through the unit paints', href: `${base}/paint` }
       : { label: ts?.status === 'working' ? `See ${tubsOf}` : `Go through ${tubsOf}`, href: `${base}/tubs` },
+    /* The tubs' and the paints' own reasons (lib/appwork-tubs tubStep, lib/appwork-paint paintStep), each with its page. */
+    issues: !regular || tubsOk ? [] : !ts ? [{ key: 'tubs:unread', tone: 'stop' as const, text: 'The tub jobs could not be read',
+        detail: 'Reading AppWork for this run failed. Open the tub jobs to read it again.', fix: { label: 'Open the tub jobs', href: `${base}/tubs` } }]
+      : ts.reasons.map((r0, n) => {
+        const paint = /^unit paints: /.test(r0);
+        const r = r0.replace(/^unit paints: /, '');
+        const where = paint ? { label: 'Open the unit paints', href: `${base}/paint` } : { label: 'Open the tub jobs', href: `${base}/tubs` };
+        if (/^AppWork is not connected/.test(r)) return { key: `tubs:${n}`, tone: 'stop' as const, text: 'AppWork is not connected',
+          detail: 'The tub jobs are read from AppWork. Its connection is set on the server.', fix: where };
+        if (/^The last read of AppWork failed: /.test(r)) return { key: `tubs:${n}`, tone: 'stop' as const, text: 'The last read of AppWork failed',
+          detail: r.replace(/^The last read of AppWork failed: /, ''), fix: { label: 'Read AppWork again', href: `${base}/tubs` } };
+        if (/has not been read/.test(r)) return { key: `tubs:${n}`, tone: 'stop' as const, text: 'AppWork has not been read for this run',
+          detail: 'Read it from the tub jobs page.', fix: where };
+        if (/not decided$/.test(r)) return { key: `tubs:${n}`, tone: 'stop' as const,
+          text: `${r.charAt(0).toUpperCase()}${r.slice(1)}`, detail: paint ? 'Include each in this run, leave it for the next, or mark it paid already.'
+            : 'Include each in this run, leave it for the next, or mark it paid already.', fix: { ...where, label: paint ? 'Decide the unit paints' : 'Decide the tub jobs' } };
+        if (/no matched unit or no rate/.test(r)) return { key: `tubs:${n}`, tone: 'stop' as const,
+          text: `${r.charAt(0).toUpperCase()}${r.slice(1)}`, detail: 'Without a unit or a rate there is nothing to bill. Match the unit or set the rate.', fix: where };
+        return { key: `tubs:${n}`, tone: 'wait' as const, text: `${r.charAt(0).toUpperCase()}${r.slice(1)}`.replace(/, so .*$/, ''),
+          detail: r.includes(', so ') ? `${r.slice(r.indexOf(', so ') + 5).replace(/^./, (c) => c.toUpperCase())}. Nothing to do until then.` : undefined, fix: null };
+      }),
     data: tubs ? { totals: tubs.totals, readAt: ts?.readAt ?? null, readAfter: ts?.readAfter ?? false,
       error: tubs.lastPull?.error ?? null, connected: tubs.configured.appwork, endsOn: tubs.period.endsOn,
       tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber),
@@ -624,6 +685,25 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       !ctsUpload ? 'No MyCTSavings export uploaded for this run' : '',
       adds.length ? `${adds.length} employee${adds.length === 1 ? '' : 's'} to add to MyCTSavings, until they appear in an upload` : '',
       leftCount ? `${leftCount} to do` : ''].filter(Boolean) },
+    issues: entryOk || processedAlready ? [] : !ex?.snap ? [{ key: 'entry:wait', tone: 'wait' as const,
+        text: 'The list is built from the first pull from Fingercheck', detail: 'The time cards come in on the 7:00 AM weekday pull.', fix: null }] : [
+      ...(!tubsOk ? [{ key: 'entry:tubs', tone: 'stop' as const, text: `${TubsOf} are not decided yet`,
+        detail: 'His pay is typed in here, so it waits for Step 3.', fix: { label: `Go to Step ${stepN('tubs')}`, href: `${base}?step=tubs` } }] : []),
+      ...(!ctsUpload ? [{ key: 'entry:cts', tone: 'stop' as const, text: 'No MyCTSavings export uploaded for this run',
+        detail: 'Download the participants export from the MyCTSavings employer portal and drop it here.',
+        fix: { label: 'Upload the export', href: '#cts-upload' } }] : []),
+      ...adds.map((l: any) => ({ key: `entry:add:${l.key}`, tone: 'stop' as const, ...ctsLine(l),
+        text: `${l.who} needs adding to MyCTSavings`, plain: `${l.who} needs adding to MyCTSavings`,
+        detail: String(l.detail ?? ''), ...(l.plain ? { plainDetail: String(l.plain) } : {}),
+        fix: { label: 'Open the MyCTSavings list', href: '#group-ctsavings' } })),
+      ...entryGroups.filter((g) => g.left && g.key !== 'ctsavings').map((g) => ({ key: `entry:${g.key}`, tone: 'stop' as const,
+        text: `${plural(g.left, g.key === 'reminders' ? 'reminder' : 'item')} not ticked ${g.key === 'fingercheck' ? 'in Fingercheck' : g.key === 'portal' ? 'in the portal' : 'on this step'}`,
+        detail: g.key === 'fingercheck' ? 'Do each at Payroll Entry, then tick it here.' : g.key === 'portal' ? 'Settings to make in the portal.' : 'Tick each once it is done.',
+        fix: { label: 'Open the list', href: `#group-${g.key}` }, ...(g.key !== 'portal' ? { skip: 'item' as const } : {}) })),
+      ...(entryGroups.find((g) => g.key === 'ctsavings')?.items.some((i) => i.tick && !i.done) ? [{ key: 'entry:ctsavings', tone: 'stop' as const,
+        text: `${plural(entryGroups.find((g) => g.key === 'ctsavings')!.items.filter((i) => i.tick && !i.done).length, 'change')} to make in MyCTSavings`,
+        detail: 'Make each on the MyCTSavings employer portal, then tick it here.', fix: { label: 'Open the list', href: '#group-ctsavings' }, skip: 'item' as const }] : []),
+    ],
     cta: !entryOk ? (!tubsOk ? { label: `${TubsOf} first (Step 3)`, href: `${base}?step=tubs` }
       : { label: !ctsUpload ? 'Upload the MyCTSavings export' : `Go through Payroll Entry (${leftCount} left)`, href: `${base}?step=entry` }) : null,
     data: { ctsUpload, canUpload: !closed, ctsAdds: adds, ctsInfo: (cross?.lines ?? []).filter((l: any) => l.info),
@@ -692,6 +772,42 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
           + 'correct it at Payroll Entry and load the register again, or change what is included' : '',
         r && (!r.ties.ok || r.unmatchedNumbers.length || contractorOff.length) ? 'The register does not check out' : '',
         fixedSince ? `${fixedSince} sign-off change${fixedSince === 1 ? ' was' : 's were'} made after this register: load a new one` : ''].filter(Boolean) },
+    /* "The register does not check out" said as what does not: its own totals, a number Fingercheck does not know,
+       a contractor whose register pay is not their punches (each with their working), the tub man's pay. */
+    issues: regOk || (processedAlready && !reg) ? []
+      : !reg ? [!periodEnded
+        ? { key: 'register:wait', tone: 'wait' as const, text: `The register comes once the period ends (${usDay(per.ends_on)})`,
+          detail: `Download it at Preview Payroll in Fingercheck once Step ${stepN('entry')} is done.`, fix: null }
+        : { key: 'register:none', tone: 'stop' as const, text: 'No Preview register loaded',
+          detail: 'In Fingercheck, at Payroll Entry, click Next to Preview Payroll and download the Payroll Preview Register (PDF).',
+          fix: { label: 'Load the register', href: '#register-drop' } }]
+      : [
+        ...(fixedSince ? [{ key: 'register:stale', tone: 'stop' as const,
+          text: `This register is from before ${fixedSince === 1 ? 'a sign-off change' : `${fixedSince} sign-off changes`}`,
+          detail: 'It cannot show whether the change took. Preview the payroll again and load the new register.',
+          fix: { label: 'Load a new register', href: '#register-drop' } }] : []),
+        ...(r && !r.ties.ok ? [{ key: 'register:totals', tone: 'stop' as const, text: 'The register’s rows do not add up to its totals row',
+          detail: 'The file may be cut short or edited. Download it again from Preview Payroll.',
+          fix: { label: 'Load the register again', href: '#register-drop' } }] : []),
+        ...(r?.unmatchedNumbers?.length ? [{ key: 'register:unknown', tone: 'stop' as const,
+          text: `${plural(r.unmatchedNumbers.length, 'employee number')} on the register ${r.unmatchedNumbers.length === 1 ? 'is' : 'are'} not in Fingercheck`,
+          detail: `Employee ${r.unmatchedNumbers.join(', ')}. Pull from Fingercheck again, then load the register again.`,
+          fix: { label: 'Load the register again', href: '#register-drop' } }] : []),
+        ...contractorOff.map((d: any) => ({ key: `register:gap:${d.number}`, tone: 'stop' as const, pay: ['contractor'],
+          text: `${d.name}: the register pay is not their punch pay`,
+          plain: `${d.name}: the register pay is not their punch pay`,
+          detail: `Differs by ${money(Math.abs(d.difference))}. Their working shows where.`,
+          plainDetail: 'Their working shows where the gap is.',
+          figures: [`Register ${money(d.register)}`, `Punches ${money(d.punches)}`],
+          fix: { label: 'Open their working', href: `#working-${d.number}` } })),
+        ...(tubsOff ? [{ key: 'register:tubs', tone: 'stop' as const, pay: ['contractor'],
+          text: `${Tech}’s pay on the register is not the tubs included`,
+          plain: `${Tech}’s pay on the register is not the tubs included`,
+          detail: `Differs by ${money(Math.abs(Number(tubCheck.billed) - Number(tubCheck.expected)))}. Correct it at Payroll Entry and load the register again, or change what is included at Step ${stepN('tubs')}.`,
+          plainDetail: `Correct it at Payroll Entry and load the register again, or change what is included at Step ${stepN('tubs')}.`,
+          figures: [`On the register ${money(tubCheck.billed)}`, `Tubs included ${money(tubCheck.expected)}`],
+          fix: { label: 'Load the register again', href: '#register-drop' } }] : []),
+      ],
     data: { canUpload: !processedAlready && !closed, register: reg ? { fileName: reg.file_name, hasFile: Boolean(reg.file_b64) } : null,
       /* Each contractor who does not match, with the working behind both figures and what the gap
          looks like, so the difference can be followed like a formula (owner, Nov 23 2026). */
@@ -780,6 +896,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     details: [{ label: 'How was this worked out? (Working)', href: `${base}?details=working&step=figures` },
       { label: 'Summary', href: `${base}?details=review&step=figures` }, { label: 'Bills & export', href: `${base}?details=bills&step=figures` }],
     gate: { ok: exact, reasons: exact ? [] : ['Exact figures need the register or the checks'] },
+    issues: exact ? [] : [{ key: 'figures:wait', tone: 'wait' as const, text: 'The exact figures need the Preview register',
+      detail: `Load it at Step ${stepN('register')}; until then the figures are an estimate from the time cards.`,
+      fix: { label: `Go to Step ${stepN('register')}`, href: `${base}?step=register` } }],
     data: {
       rows: [
         ...main.contractor.map((x, i) => ({ label: x.label, amount: x.amount, estimate: est?.contractor[i]?.amount ?? null })),
@@ -841,6 +960,26 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     next: 'Complete Payroll in Fingercheck.',
     details: [{ label: 'Approval packet', href: `${base}/packet` }],
     gate: { ok: Boolean(tovi.approved_at && !approvalStale), reasons: tovi.approved_at ? [] : ['Not approved yet'] },
+    /* Why it is not approved, and the one thing to do: send, send again, answer, or wait. */
+    issues: tovi.approved_at && !approvalStale ? [] : !exact ? [{ key: 'tovi:wait', tone: 'wait' as const,
+        text: 'The approver gets the exact figures, not an estimate', detail: `Load the Preview register at Step ${stepN('register')} first.`,
+        fix: { label: `Go to Step ${stepN('register')}`, href: `${base}?step=register` } }]
+      : [
+        ...(!approverEmail ? [{ key: 'tovi:address', tone: 'stop' as const, text: 'The approver’s email address is not set',
+          detail: 'The approval link is emailed to it.', fix: { label: 'Set the address', href: '/payroll/setup#notices' } }] : []),
+        ...(approvalStale ? [{ key: 'tovi:stale', tone: 'stop' as const, text: 'The figures changed after the approver approved them',
+          detail: 'A new pull or register moved them. Send the approver a fresh link.', fix: { label: 'Send a fresh link', href: ACTION } }]
+        : link?.answer === 'question' ? [{ key: 'tovi:question', tone: 'stop' as const, text: 'The approver sent a question back',
+          detail: `“${link.note ?? ''}”. Answer it, then send the link again.`, typed: [link.note],
+          fix: { label: 'Send the link again', href: ACTION } }]
+        : link && !linkLive && !link.answeredAt && tovi.sent_at ? [{ key: 'tovi:dead', tone: 'stop' as const,
+          text: 'The approver’s link stopped working', detail: 'The figures moved after it was sent. Send a fresh one.',
+          fix: { label: 'Send a fresh link', href: ACTION } }]
+        : tovi.sent_at ? [{ key: 'tovi:waiting', tone: 'wait' as const, text: `Waiting on the approver: sent ${when(tovi.sent_at)}`,
+          detail: link?.openedAt ? `He opened it ${when(link.openedAt)}. His answer lands here.` : 'Not opened yet. His answer lands here.', fix: null }]
+        : approverEmail ? [{ key: 'tovi:send', tone: 'stop' as const, text: 'Not sent to the approver yet',
+          detail: 'He approves the payroll before it is processed.', fix: { label: 'Send the approval link', href: ACTION } }] : []),
+      ],
     data: { sentAt: tovi.sent_at ?? null, approvedAt: tovi.approved_at ?? null,
       /* What the Send button needs to say before it is pressed, and why it would refuse. */
       approverEmail, exact,
@@ -908,6 +1047,29 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     details: [{ label: 'Compare estimate, register and checks', href: `${base}/compare` },
       { label: 'Open Fingercheck', href: 'https://app.fingercheck.com' }],
     gate: { ok: s7ok, reasons: s7ok ? [] : [mode !== 'actual' ? 'The checks are not in yet' : !tiesToChecks ? 'Does not tie to the checks' : 'Differences from the register not acknowledged'] },
+    /* Step 8 stayed not done twice in Dec 2026 with nothing on the page saying why: a check that did not tie,
+       and differences from the register waiting to be acknowledged. Each is said by name, with its one action. */
+    issues: s7ok ? [] : mode !== 'actual' ? (
+      !approvalOk && !processed ? [{ key: 'process:locked', tone: 'wait' as const, text: 'Waiting for the approver’s approval',
+          detail: `The payroll is processed once it is approved (Step ${stepN('tovi')}).`, fix: { label: `Go to Step ${stepN('tovi')}`, href: `${base}?step=tovi` } }]
+      : polling ? [{ key: 'process:polling', tone: 'wait' as const, text: 'The portal is looking for the processed checks',
+          detail: `Every 2 minutes since ${when(processed.at)}, for an hour. Nothing to do.`, fix: null }]
+      : processed ? [{ key: 'process:nochecks', tone: 'stop' as const, text: 'No processed checks an hour after it was marked processed',
+          detail: 'Fingercheck still shows the payroll as not processed. Check that Complete Payroll went through, then press “I’ve processed it” again.',
+          fix: { label: 'Open Fingercheck', href: 'https://app.fingercheck.com' } }]
+      : [{ key: 'process:todo', tone: 'stop' as const, text: 'The payroll is not processed in Fingercheck yet',
+          detail: 'Click Complete Payroll in Fingercheck, then press “I’ve processed it” here.', fix: { label: 'I’ve processed it', href: ACTION } }])
+      : [
+        ...((result.checks ?? []) as any[]).filter((c) => c.ok === false).map((c, i) => checkIssue(c, {
+          bill: true, ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
+          ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
+          ...(Array.isArray(c.swap) ? { swap: c.swap } : {}), href: `${base}?details=bills&step=process#checks` }, i)),
+        ...(tiesToChecks && diffsExist && !tieAcked ? [{ key: 'process:diffs', tone: 'stop' as const, bill: true,
+          text: `The checks differ from the register on ${plural(((tieOut?.bills ?? []) as any[]).filter((b) => Math.abs(b.diff) > 0.005).length, 'bill')}`,
+          detail: `${((tieOut?.bills ?? []) as any[]).filter((b) => Math.abs(b.diff) > 0.005).map((b) => `${b.label} ${b.diff > 0 ? 'up' : 'down'} ${money(Math.abs(b.diff))}`).join('; ')}. `
+            + 'Read why, then press “I’ve looked at the differences”.',
+          fix: { label: 'See why they differ', href: DETAIL } }] : []),
+      ],
     data: { processedAt: processed?.at ?? null, polling: Boolean(polling), actual: mode === 'actual', tieOut, diffsExist, tieAcked,
       finalVsApproved, finalRows, toviChanges: approverChangesSent ? { at: toviChanges.at, to: toviChanges.to } : null, fingerprint: fp },
   });
@@ -931,7 +1093,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     return { key: k, locationId: m ? Number(m.location_id) : null, name: m?.location_name ?? k, confirmed: Boolean(m) && !partial,
       partial, firstChecked: Boolean(firstChecked) };
   });
-  const running = job?.status === 'running';
+  /* A job that stopped answering (its heartbeat is over six minutes old; lib/rm-post-actions STALE_MS) is not
+     running: the button comes back, and the next press marks it failed and starts again. It used to keep
+     the page saying "Posting" for good. */
+  const stalled = job?.status === 'running' && Boolean(job.heartbeat_at) && Date.now() - Date.parse(job.heartbeat_at) > 6 * 60 * 1000;
+  const running = job?.status === 'running' && !stalled;
   const paused = !running && job?.message && /First post to .*check Bill #(\d+)/.exec(job.message);
   /* What stops posting, said on the step before anyone clicks (Dec 2026: four clicks in an hour each
      started a job that stopped within two seconds on "1 row(s) on the run still need a decision", and the
@@ -966,15 +1132,49 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         href: `${base}?step=figures` })),
       /* The rows are listed above, and each failing check is listed by name with its gap and what to
          do (the tie: to-dos added further down), so neither is said again as a bare count. */
-      ...postBlockers.filter((t) => !/still need a decision|tie-out check\(s\) fail/.test(t))
+      ...postBlockers.filter((t) => !/still need a decision|tie-out check/.test(t))
         .map((t, n) => ({ key: `block:gate:${n}`, tick: false, blocks: true, text: t, bill: true })),
     ],
     next: 'Put the general ledger into Rent Manager.',
     details: [{ label: 'Review the Rent Manager posting (every line)', href: `${base}/rent-manager` },
       { label: 'Rent Manager mapping', href: '/payroll/setup#rent-manager' }],
     gate: { ok: s8ok, reasons: s8ok ? [] : [allPosted ? 'Some do not tie' : 'Not everything is posted'] },
+    /* Every reason posting would refuse, by name (the posting gate's bare counts — "2 tie-out check(s) fail" —
+       are said here as the checks and rows themselves), the last try's failure until it is put right, and each
+       posted document that does not read back the same. */
+    issues: s8ok ? [] : mode !== 'actual' ? [{ key: 'post:locked', tone: 'wait' as const, text: 'Posting waits for the processed checks',
+        detail: `The bills are posted from the final figures (Step ${stepN('process')}).`, fix: { label: `Go to Step ${stepN('process')}`, href: `${base}?step=process` } }]
+      : [
+        ...locs.filter((l) => !l.confirmed).map((l) => ({ key: `post:map:${l.key}`, tone: 'stop' as const,
+          text: `${l.name}: the Rent Manager mapping is not confirmed`,
+          detail: l.partial ? 'An account this run posts to was added after the mapping was confirmed.' : 'Its bills cannot post until the location, vendor and accounts are confirmed.',
+          fix: { label: 'Confirm the mapping', href: `#rm-map-${l.key}` } })),
+        ...postProblems.map((t, n) => ({ key: `post:row:${n}`, tone: 'stop' as const, text: 'A line on the run still needs a decision',
+          detail: t, fix: problemFix(t, base) })),
+        ...(postBlockers.some((t) => /tie-out check/.test(t)) ? ((result.checks ?? []) as any[]).filter((c) => c.ok === false).map((c, i) => checkIssue(c, {
+          bill: true, ...(isTubCheck(c) ? { pay: ['contractor', 'rateValue'], plain: true } : {}),
+          ...(/register gross against punch pay|^On-call marked at the register/.test(c.label) ? { pay: ['contractor'] } : {}),
+          ...(Array.isArray(c.swap) ? { swap: c.swap } : {}), href: /register gross against punch pay|^On-call marked at the register/.test(c.label)
+            ? `${base}?step=figures` : `${base}?details=bills&step=post#checks` }, i)) : []),
+        ...postBlockers.filter((t) => !/still need a decision|tie-out check/.test(t)).map((t, n) => ({ key: `post:gate:${n}`, tone: 'stop' as const, bill: true,
+          text: t.replace(/:.*$/s, '').replace(/\.$/, ''), detail: t.includes(':') ? t.slice(t.indexOf(':') + 1).trim() : undefined,
+          fix: /file says/.test(t) ? { label: 'Open the commission file', href: `${base}?step=figures` } : { label: 'Pull from Fingercheck again', href: `${base}?step=start` } })),
+        ...(stalled ? [{ key: 'post:stalled', tone: 'stop' as const, text: `Posting stopped answering, ${when(job.heartbeat_at)}`,
+          detail: 'Anything it left half-done shows “Check Rent Manager again” on the documents. Post again to carry on.',
+          fix: { label: 'Post again', href: ACTION } }] : []),
+        ...(lastStopped && !postBlockers.length ? [{ key: 'post:stopped', tone: 'stop' as const, bill: true,
+          text: `The last post stopped, ${when(lastStopped.finished_at)}`, detail: String(lastStopped.message ?? ''),
+          fix: /closed for|Reopen the period/i.test(String(lastStopped.message)) ? { label: 'Post again once the period is open', href: ACTION }
+            : /already has bill|Was it imported/i.test(String(lastStopped.message)) ? { label: 'Review the documents', href: `${base}?step=post&open=documents` }
+            : { label: 'Post again', href: ACTION } }] : []),
+        ...(paused ? [{ key: 'post:paused', tone: 'stop' as const, text: `Check Bill #${paused[1]} in Rent Manager`,
+          detail: 'A location’s first post stops after one bill so you can look at it before the rest go in.', fix: { label: 'I’ve checked it: continue', href: ACTION } }] : []),
+        ...docs.filter((d) => isPosted(d) && ledger.get(d.key)?.tie_ok === false).map((d) => ({ key: `post:tie:${d.key}`, tone: 'stop' as const, bill: true,
+          text: `${d.label} doesn’t read back the same from Rent Manager`, detail: String(ledger.get(d.key)?.error ?? 'A line differs from what was posted.'),
+          fix: { label: 'Review the document', href: `${base}?step=post&open=documents` } })),
+      ],
     data: {
-      job: job ?? null, blocked: postBlockers.length, lastStopped: lastStopped
+      job: job ? { ...job, ...(stalled ? { status: 'stalled' } : {}) } : null, blocked: postBlockers.length, lastStopped: lastStopped
         ? { message: lastStopped.message, at: lastStopped.finished_at } : null, paused: paused ? { billId: paused[1], locationName: /First post to (.*?):/.exec(job.message)?.[1] ?? null } : null,
       locs, overrides: (overrides ?? []).length,
       docs: [...billDocs, ...chargeDocs].map((d) => ({ key: d.key, kind: d.kind, label: d.label, location: d.locationName ?? d.locationKey,
@@ -1043,6 +1243,33 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     details: [],
     gate: { ok: glOk, reasons: glOk ? [] : [mode !== 'actual' ? 'The payroll is not processed yet'
       : !tie?.imported ? 'The general ledger is not in Rent Manager yet' : 'Rent Manager does not tie to the checks'] },
+    issues: glOk ? [] : mode !== 'actual' ? [{ key: 'gl:locked', tone: 'wait' as const, text: 'The general ledger comes once the payroll is processed',
+        detail: `Fingercheck makes it at Step ${stepN('process')}.`, fix: { label: `Go to Step ${stepN('process')}`, href: `${base}?step=process` } }]
+      : !glRow ? [{ key: 'gl:looking', tone: 'wait' as const, text: 'The portal has not looked in Rent Manager yet',
+        detail: 'It looks every half hour once the payroll is processed.', fix: { label: 'Look now', href: ACTION } }]
+      : [
+        ...(!tie?.imported ? [{ key: 'gl:import', tone: 'stop' as const, text: 'The general ledger is not in Rent Manager yet',
+          detail: `Import the file below into Nova South, then press “I’ve imported it”. Last looked ${when(glRow.checked_at)}.`,
+          fix: { label: 'Get the file', href: '#gl-files' } }] : []),
+        ...glBad.map((b: any, n: number) => ({ key: `gl:check:${n}`, tone: 'stop' as const, pay: ['gross', 'net'],
+          text: `Check ${b.number ?? '?'} (${b.name ?? 'unknown'}) ${b.journalId ? 'doesn’t tie in Rent Manager' : 'is not in Rent Manager'}`,
+          plain: `Check ${b.number ?? '?'} (${b.name ?? 'unknown'}) ${b.journalId ? 'doesn’t tie in Rent Manager' : 'is not in Rent Manager'}`,
+          detail: b.why ? String(b.why) : undefined, plainDetail: b.journalId ? 'Its journal differs from the check. Correct the journal in Rent Manager.' : 'Import its journal.',
+          fix: { label: 'See every check', href: DETAIL } })),
+        ...(tie?.imported && tie.ach && !tie.ach.ok ? [{ key: 'gl:ach', tone: 'stop' as const, pay: ['net', 'erTax'],
+          text: tie.ach.journalId ? 'The ACH journal doesn’t tie' : 'The ACH journal is not in Rent Manager',
+          plain: tie.ach.journalId ? 'The ACH journal doesn’t tie' : 'The ACH journal is not in Rent Manager',
+          detail: tie.ach.why ? String(tie.ach.why) : undefined, plainDetail: 'Correct it in Rent Manager, then look again.',
+          fix: { label: 'See every check', href: DETAIL } }] : []),
+        ...((tie?.twice ?? []) as any[]).map((t: any, n: number) => ({ key: `gl:twice:${n}`, tone: 'stop' as const,
+          text: `Check ${t.number} (${t.name}) is imported twice`, detail: 'Delete the extra journal in Rent Manager, then look again.',
+          fix: { label: 'Look again', href: ACTION } })),
+        ...(!glCodeRow?.value ? [{ key: 'gl:code', tone: 'warn' as const, text: 'Fingercheck’s ledger code is not set',
+          detail: 'Without it the portal cannot ask Fingercheck for its own ledger file, so it rebuilds one from the checks.',
+          fix: { label: 'Set the code', href: '#gl-code' } }] : glRow?.fc_error ? [{ key: 'gl:fc', tone: 'warn' as const,
+          text: 'Fingercheck refused its ledger file', detail: `${glRow.fc_error}. The portal’s rebuild below can be imported instead.`,
+          fix: { label: 'Get the rebuilt file', href: '#gl-files' } }] : []),
+      ],
     data: glRow || glDemo ? {
       checkedAt: glRow?.checked_at ?? null, checkDate: glr?.checkDate ?? null, demo: glDemo,
       imported: Boolean(tie?.imported), importedAt: tie?.importedAt ? rmWhen(tie.importedAt) : null, importedBy: glr?.importedByName ?? null,
@@ -1139,6 +1366,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         href: /register gross against punch pay|^On-call marked at the register/.test(c.label)
           ? (!/register gross against punch pay/.test(c.label) ? `${base}?step=register#working`
             : s.key === 'figures' ? undefined : `${base}?step=figures`) : `${base}?details=bills&step=${s.key}#checks` })), ...s.todo];
+      /* The same checks as problems with their fix; Step 9 names them itself, with what else stops posting. */
+      if (s.key !== 'post' && s.status !== 'done') {
+        const lines = s.todo.filter((t: any) => t.tie);
+        s.issues = [...failedChecks.map((c, i) => checkIssue(c, lines[i], i)), ...(s.issues ?? []).filter((x) => !x.key.startsWith('tie:'))];
+      }
     }
   }
 
@@ -1194,6 +1426,18 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     gate: { ok: wireOk || !wireOn, reasons: wireOk || !wireOn ? [] : [!procDay ? 'The payroll is not processed yet' : !wireTick.done ? 'The wire to Fingercheck is not ticked as sent'
       : `${wireLeft} reminder${wireLeft === 1 ? '' : 's'} not ticked`] },
     cta: wireOn && !wireOk && procDay ? { label: 'Tick the wire once it is sent', href: `${base}?step=wire` } : null,
+    issues: wireOk || !wireOn || !regular ? [] : !procDay ? [{ key: 'wire:locked', tone: 'wait' as const,
+        text: 'The wire is sent the day after the payroll is processed', detail: `Processing is Step ${stepN('process')}.`,
+        fix: { label: `Go to Step ${stepN('process')}`, href: `${base}?step=process` } }]
+      : [
+        ...(!wireTick.done ? [{ key: 'wire:send', tone: wireLate ? 'stop' as const : 'warn' as const,
+          text: wireLate ? `The wire to Fingercheck was due ${usDay(wireDue)}` : `Send the wire to Fingercheck by ${usDay(wireDue)}`,
+          detail: `Direct deposits are paid only once it arrives. The notice list is emailed at ${times} until it is ticked.`,
+          fix: { label: 'Tick it once it is sent', href: '#group-wire' } }] : []),
+        ...(remWire.some((i) => !i.done) ? [{ key: 'wire:rem', tone: 'stop' as const,
+          text: `${plural(remWire.filter((i) => !i.done).length, 'reminder')} not ticked`, detail: 'Tick each once it is done.',
+          fix: { label: 'Open the list', href: '#group-wire' }, skip: 'item' as const }] : []),
+      ],
     data: { processedOn: procDay, dueOn: wireDue, late: wireOn && wireLate, off: !wireOn },
   });
 
@@ -1215,6 +1459,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     if (!left) return;
     const words = `${left} reminder${left === 1 ? '' : 's'} to tick`;
     s.gate = { ok: false, reasons: [...s.gate.reasons, words] };
+    s.issues = [...(s.issues ?? []), { key: 'reminders', tone: 'stop', text: `${plural(left, 'reminder')} on this step not ticked`,
+      detail: its.filter((i) => !i.done).map((i) => i.text).slice(0, 3).join('; '), fix: { label: 'Open the reminders', href: '#group-reminders' }, skip: 'item' }];
     if (s.status === 'done' && !s.override) { s.status = 'needs_you'; s.statusText = `Needs you: ${words}`; }
   };
   for (const s of steps) withReminders(s);
@@ -1240,6 +1486,17 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         text: `8. ${ctsSubmit.text} Tick it there once it is in.` }] : [])],
     next: 'The next run picks up from Step 1.',
     details: [],
+    issues: closed ? [] : [
+      ...blocking.map((b) => ({ key: `close:${b.key}`, tone: b.status === 'waiting' || b.status === 'working' ? 'wait' as const : 'stop' as const,
+        text: `Step ${b.n}, ${b.title}, is not done`, detail: b.statusText.replace(/^(Needs you|Not started|Locked until|Waiting on|Portal working):?\s*/, (m) => (/Locked/.test(m) ? 'Waits until ' : m.startsWith('Waiting') ? 'Waiting on ' : ''))
+          .replace(/^./, (c) => c.toUpperCase()),
+        fix: { label: `Go to Step ${b.n}`, href: `${base}?step=${b.key}` } })),
+      ...(!blocking.length && !finalGate.ok && finalGate.reason ? [{ key: 'close:final', tone: 'stop' as const, text: finalGate.reason,
+        fix: { label: 'Pull from Fingercheck again', href: `${base}?step=start` } }] : []),
+      ...(ctsLeft ? [{ key: 'close:cts', tone: 'stop' as const, text: 'This payroll’s MyCTSavings contribution is not submitted',
+        detail: 'Submit it on MyCTSavings with the contribution file, then tick it on Step 8.',
+        fix: { label: `Go to Step ${stepN('process')}`, href: `${base}?step=process` } }] : []),
+    ],
     gate: { ok: !blocking.length && finalGate.ok && !ctsLeft,
       reasons: [...blocking.map((s) => `${s.title} not done`), ...(finalGate.ok ? [] : [finalGate.reason ?? '']),
         ...(ctsLeft ? ['This payroll’s MyCTSavings contribution has not been submitted'] : [])] },
@@ -1264,6 +1521,14 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     for (const s of steps.slice(wireAt)) s.n -= 1;
   }
 
+  /* Every step not done says what holds it and what to do: anything a step did not name itself is said
+     from its gate, with the step's one action (lib/payroll-issues fallbackIssues). A step done or skipped
+     has nothing to say. */
+  for (const s of steps) {
+    if (s.status === 'done' || s.status === 'skipped' || closed) { s.issues = []; continue; }
+    if (!(s.issues ?? []).length) s.issues = fallbackIssues(s);
+  }
+
   /* Where you are: the first step not done (paying the bills does not hold anything up). */
   const current = steps.find((s) => s.key !== 'pay' && s.status !== 'done' && s.status !== 'skipped')
     ?? steps.find((s) => s.status !== 'done' && s.status !== 'skipped') ?? steps[steps.length - 1];
@@ -1278,6 +1543,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       ? (current.key === 'start' && missingCount ? `you, set up ${missingCount} thing${missingCount === 1 ? '' : 's'} (Step 1)`
         : `you, ${(current.cta?.label ?? current.title).replace(/^./, (c) => c.toLowerCase())} (Step ${current.n})`)
       : null;
+  /* What the portal does on its own for this run and failed, said on every step until it comes right
+     (owner, Dec 8 2026: "background work must never be silent"): a pull Fingercheck refused, the watcher's
+     reads and emails (lib/payroll-notify jobOutcome), and punch changes Fingercheck did not take. */
+  const background = closed ? [] : await timed('guide.background', backgroundIssues(sb, runId, base, lastPull, steps)).catch(() => []);
+
   /* Steps 1–3 do not wait on each other: say so when more than one of them needs you. */
   const early = steps.filter((s) => s.n <= 3 && s.status === 'needs_you');
 
@@ -1298,12 +1568,78 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         of: mine.length, done: mine.filter((s) => s.status === 'done' || s.status === 'skipped').length,
         first: mine[0]?.key ?? null, steps: mine.map((s) => s.key) };
     }),
+    background,
     currentKey: current.key, currentPhase: phaseOf(current.key),
     history: (events ?? []).map((e: any) => ({ at: e.at, who: nameOf(e.user_id) ?? (e.user_id ? 'someone' : 'Portal'), text: e.text, step: e.step,
       // What a person typed into the entry, named by the action that wrote it (never leaves redactGuide).
       ...(Array.isArray(e.data?.typed) ? { typed: e.data.typed } : {}) })),
     version: await timed('guide.version', guideVersion(sb, runId)),
   };
+}
+
+/** Each background job's words: what failed, and where it is put right. */
+const JOB_FIX: Record<string, (base: string, text: string) => { label: string; href: string }> = {
+  wire_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'Go to the wire', href: `${b}?step=wire` }),
+  checks_poll: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
+  gl_check: (b) => ({ label: 'Look now', href: `${b}?step=gl` }),
+  approver_changes: (b, t) => (/no address/.test(t) ? { label: 'Set the approver’s address', href: '/payroll/setup#notices' } : { label: 'See what changed', href: `${b}?step=process` }),
+  auto_close: (b) => ({ label: 'Close the run', href: `${b}?step=close` }),
+  reviewer_email: (b, t) => (/no reviewer address/.test(t) ? { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
+  approval_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'See the answer', href: `${b}?step=tovi` }),
+};
+
+async function backgroundIssues(sb: any, runId: string, base: string, lastPull: any, steps: GuideStep[]): Promise<RunIssue[]> {
+  const out: RunIssue[] = [];
+  if (lastPull && !lastPull.snapshot_id && (lastPull.errors ?? []).length) {
+    out.push({ key: 'bg:pull', tone: 'stop', text: `The last pull from Fingercheck was not kept (${when(lastPull.pulled_at)})`,
+      detail: `Fingercheck did not answer in full: ${(lastPull.errors as string[]).slice(0, 3).join('; ')}. The run stands on the pull before it.`,
+      fix: { label: 'Pull again', href: `${base}?step=start` } });
+  }
+  const [{ data: evs }, { data: edits }] = await Promise.all([
+    sb.from('payroll_run_events').select('at, step, kind, text, data').eq('run_id', runId).in('kind', ['job_failed', 'job_ok'])
+      .order('at', { ascending: false }).limit(60),
+    sb.from('payroll_punch_edits').select('employee_number, work_date, punch_id, action, status, verified, error, requested_at')
+      .eq('run_id', runId).order('requested_at', { ascending: false }).limit(200),
+  ]);
+  const seen = new Set<string>();
+  for (const e of (evs ?? []) as any[]) {
+    const job = String(e.data?.job ?? '');
+    if (!job || seen.has(job)) continue;
+    seen.add(job);
+    if (e.kind !== 'job_failed') continue;
+    // The office's email about the approver's answer cannot come right later: it is said for three days.
+    if (job === 'approval_notice' && Date.now() - Date.parse(e.at) > 3 * 86400000) continue;
+    const st = steps.find((x) => x.key === e.step);
+    if (st && st.status === 'skipped') continue;
+    const text = String(e.text ?? '');
+    out.push({ key: `bg:${job}`, tone: job === 'approval_notice' ? 'warn' : 'stop',
+      /* "What failed: why." or "What failed. Why." — the first part is the line, the rest what it concerns. */
+      text: text.split(/:\s|\.\s/)[0].replace(/\.$/, ''),
+      detail: `${text.slice(text.split(/:\s|\.\s/)[0].length).replace(/^[:.]\s*/, '')} ${when(e.at)}.`.replace(/^\s+/, '').replace(/^./, (c) => c.toUpperCase()),
+      fix: (JOB_FIX[job] ?? ((b: string) => ({ label: st ? `Go to Step ${st.n}` : 'Open the run', href: st ? `${b}?step=${st.key}` : b })))(base, text) });
+  }
+  /* A punch change is put right by a later one on the same day's card that Fingercheck took and shows. */
+  const fixed = new Set<string>();
+  const bad: any[] = [];
+  for (const p of (edits ?? []) as any[]) {
+    const k = `${p.employee_number}|${p.work_date}`;
+    if (p.status === 'done' && p.verified !== false) { fixed.add(k); continue; }
+    if (fixed.has(k)) continue;
+    /* Refused: until a later change on that day's card goes through. Taken but not seen on the card yet: for a
+       day only, since Fingercheck usually shows it within minutes and nothing records when it does. */
+    if (['failed', 'refused'].includes(p.status)
+      || (p.status === 'done' && p.verified === false && Date.now() - Date.parse(p.requested_at) < 86400000)) bad.push(p);
+  }
+  if (bad.length) {
+    const words = (p: any) => `employee ${p.employee_number}, ${usDay(p.work_date)}: ${p.status === 'done'
+      ? 'Fingercheck took it but it does not show on the card yet' : String(p.error ?? 'Fingercheck did not take it')}`;
+    out.push({ key: 'bg:punches', tone: 'stop',
+      text: `${plural(bad.length, 'punch change')} from the time card did not reach Fingercheck`,
+      detail: `${words(bad[0])}${bad.length > 1 ? `; and ${bad.length - 1} more` : ''}. Open the card again and make the change, or make it in Fingercheck.`,
+      figures: bad.length > 1 ? bad.slice(0, 12).map(words) : undefined,
+      fix: { label: 'Open the time-card review', href: `${base}/exceptions` } });
+  }
+  return out;
 }
 
 /**

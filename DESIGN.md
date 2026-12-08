@@ -211,6 +211,16 @@ The one table for registers and money. A table of six columns or fewer keeps a r
 A message in the page: what's wrong or right, and the way to deal with it (`action` link on the right). `stop` (blocked, `role=alert`), `warn`, `ok`, `info`. Never a browser `alert()`.
 Inside a card that already holds the work (a step card), use `slim`: one line, the title only, its explanation (`children`) opened by clicking the title, and the one thing to do as a real `Button` in `tools` on the right, never a link.
 
+### A problem and its fix: `<Issues>`, `<Issue>` (owner, Dec 8 2026)
+"Every error and alert shows properly, explains what the issue is, and tells you how to resolve it … a simple error and fix, without long pages of numbers." What stops a piece of work is a list (`n-issues`), one line each (`n-issue`):
+- its **mark** (`stop` blocked, `warn` needs a look, `wait` held with nothing to do yet): the colour lives there only;
+- **what is wrong**, in one plain line ("Bills against invoices: doesn’t match");
+- **the one thing it concerns** under it: which check, person, property or bill, with a figure only when the figure is the point ("Out by $11.73");
+- **one button** on the right (under the words on a phone) that goes to the exact place it is fixed: another page, another step, or the part of this card (the step's own button, a drop box, a list), never "see above";
+- `skip`, where an item can be ticked off with a reason, says so in a quiet line; where a whole step can be skipped, the list's `foot` says it once;
+- any working behind it folds under **Show the figures**. Never a table of calculations in the list.
+Its `title` says what the list is ("What stops this step (3)"). A pay run's steps say every reason they are not done this way (lib/payroll-issues); an `Alert` stays for a message about the page as a whole.
+
 ### A press always shows: `PressFeedback`
 Every press that needs the server shows it at once (owner, Nov 24 2026: "every click, no matter what it is"). `PressFeedback` is mounted once in the root layout and watches the whole document: when a button, link, tab, menu item, switch or box is pressed and a request to the server starts because of it (a server action, a page to open, the refresh after a save), the pressed element is marked `data-pending` (and `aria-busy`) until the last answer is back. A `.n-btn` shows its spinner, keeping its size; anything else dims. The pressed element is the only thing that answers: a bar across the top of the window as well was tried and taken out as a distraction (owner, Nov 24 2026). A link to another page is marked from the click until that page is open. Nothing to add on a page, and nothing to remove: a page's own `busy` still works beside it. Which request belongs to which press is in `lib/press.ts` (`npm run test:press`). Under reduced motion the spinner stands still.
 

@@ -292,8 +292,9 @@ function PunchForm({ runId, emp, card, detail, onClose, onChanged }: {
   const finish = (r: Awaited<ReturnType<typeof savePunch>>) => {
     setBusy(false);
     if (r.ok === false) { setError(r.error); return; }
-    // Fingercheck took it: a normal notice even when it has not shown yet (the message says so).
-    toast(r.message);
+    /* Fingercheck took it. Not seen on the card yet is not a success to show in green: the run page says it
+       too, for a day, until a read shows it (lib/payroll-guide backgroundIssues). */
+    toast(r.message, (r as any).verified !== false);
     onChanged();
   };
   const save = async () => { setBusy(true); setError(null); finish(await savePunch(runId, emp, v, existing?.id ?? null)); };

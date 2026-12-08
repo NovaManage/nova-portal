@@ -76,6 +76,12 @@ const clean = (s: unknown) => String(s ?? '').trim();
 const day = (iso: string) => `${iso.slice(0, 10)}T00:00:00`;
 
 /** Why nothing in this run may be posted yet; empty when it may. */
+/* The failing checks by name, never a bare count (Dec 2026: "2 tie-out check(s) fail" said neither which
+   nor where). Only the labels: a check's gap can be one person's pay, so it is said on the run, where it is
+   hidden from whoever may not see it. */
+const failingChecks = (offBy: any[]) => `${offBy.length === 1 ? 'A tie-out check fails' : 'These tie-out checks fail'} on the run: `
+  + `${offBy.map((c) => String(c.label ?? 'a check')).join('; ')}. The run’s posting step says where each gap is.`;
+
 export function postingGate(full: any): string[] {
   const { run, fc, result } = full;
   const out: string[] = [];
@@ -89,8 +95,9 @@ export function postingGate(full: any): string[] {
         + 'leave out what Fingercheck did not pay (or load the corrected file), so owners are billed only for what was paid.');
     }
     const offBy = (result?.checks ?? []).filter((x: any) => x.ok === false);
-    if (offBy.length) out.push(`${offBy.length} tie-out check(s) fail on the run.`);
-    if (result?.problems?.length) out.push(`${result.problems.length} line(s) on the run still need a decision.`);
+    if (offBy.length) out.push(failingChecks(offBy));
+    if (result?.problems?.length) out.push(`${result.problems.length} line${result.problems.length === 1 ? '' : 's'} on the run still need a decision. `
+      + 'The run’s posting step names each one and where it is settled.');
     return out;
   }
   if (run.run_type !== 'regular') out.push('Only contractors & payroll runs are posted to Rent Manager.');
@@ -105,8 +112,9 @@ export function postingGate(full: any): string[] {
   const gate = mayFinalise(run, mode);
   if (!gate.ok && gate.reason && !out.includes(gate.reason)) out.push(gate.reason);
   const offBy = (result?.checks ?? []).filter((c: any) => c.ok === false);
-  if (offBy.length) out.push(`${offBy.length} tie-out check(s) fail on the run.`);
-  if (result?.problems?.length) out.push(`${result.problems.length} row(s) on the run still need a decision.`);
+  if (offBy.length) out.push(failingChecks(offBy));
+  if (result?.problems?.length) out.push(`${result.problems.length} row${result.problems.length === 1 ? '' : 's'} on the run still need a decision. `
+    + 'Step 9 of the run names each one and where it is settled.');
   return out;
 }
 

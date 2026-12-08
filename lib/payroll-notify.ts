@@ -42,22 +42,62 @@ export const recipientsOf = (v: string | null | undefined) =>
  */
 export async function notify(db: any, key: string, subject: string, text: string, path: string,
   once?: { runId: string; event: string }) {
+  return (await notifyWhy(db, key, subject, text, path, once)).sent;
+}
+
+/**
+ * notify, saying why a notice did not go: `why` is null when it went, was sent already for this run and
+ * event, or this kind of notice is turned off (nothing failed); otherwise the reason in plain words.
+ * The "sent once" record is taken back when the email fails, so the next try sends it (Dec 2026: it was
+ * kept before sending, so one failed send left the notice marked sent and it never went).
+ */
+export async function notifyWhy(db: any, key: string, subject: string, text: string, path: string,
+  once?: { runId: string; event: string }): Promise<{ sent: boolean; why: string | null }> {
+  let claimed: { admin: any } | null = null;
   try {
     const { data } = await db.from('payroll_settings').select('key, value').in('key', ['notify_email', key]);
     const get = (k: string) => (data ?? []).find((x: any) => x.key === k)?.value ?? null;
+    if (get(key) === 'off') return { sent: false, why: null };
     const to = recipientsOf(get('notify_email'));
-    if (!to.length || get(key) === 'off') return false;
+    if (!to.length) return { sent: false, why: 'Nobody is on the notice list (Payroll setup › People and emails).' };
     const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
-    if (!mailerConfigured) return false;
+    if (!mailerConfigured) return { sent: false, why: 'The portal has no mail server set up, so no email can go.' };
     if (once) {
       const { supabaseAdmin } = await import('@/lib/supabase/admin');
       const admin = supabaseAdmin() ?? db;
       const { error } = await admin.from('payroll_notifications_sent')
         .insert({ run_id: once.runId, event_key: once.event, recipients: to.join(', ') });
-      if (error) return false;            // already sent for this run (or not recordable): never twice
+      if (error) return { sent: false, why: null }; // already sent for this run (or not recordable): never twice
+      claimed = { admin };
     }
     const { subject: s, html } = emails.notice(subject, text, `${portalUrl()}${path}`);
     for (const addr of to) await sendMail(addr, s, html);
-    return true;
-  } catch { return false; /* a notice that fails to send never stops the work */ }
+    return { sent: true, why: null };
+  } catch (e: any) {
+    /* A notice that fails to send never stops the work, but it is not counted as sent either. */
+    if (claimed && once) {
+      try { await claimed.admin.from('payroll_notifications_sent').delete().eq('run_id', once.runId).eq('event_key', once.event); } catch { /* best effort */ }
+    }
+    return { sent: false, why: `The email would not send: ${String(e?.message ?? e).slice(0, 200)}` };
+  }
+}
+
+/**
+ * What the portal does on its own for a run (the watcher's reads and emails), recorded on the run when it
+ * fails and when it comes right again, so the page that shows the run can say it until it is resolved
+ * (lib/payroll-guide reads the latest outcome of each job; owner, Dec 8 2026: background failures are never
+ * silent). A failure already said with the same words in the last six hours is not said again, so a job the
+ * watcher tries every two minutes does not fill the history; a success is said only after a failure.
+ */
+export async function jobOutcome(db: any, runId: string, job: string, step: string | null, ok: boolean, text: string) {
+  try {
+    const { data: last } = await db.from('payroll_run_events').select('kind, text, at').eq('run_id', runId)
+      .eq('data->>job', job).order('at', { ascending: false }).limit(1).maybeSingle();
+    if (ok) {
+      if (last?.kind === 'job_failed') await logEvent(db, runId, null, step, 'job_ok', text, { job, ok: true });
+      return;
+    }
+    if (last?.kind === 'job_failed' && last.text === text && Date.now() - Date.parse(last.at) < 6 * 3600 * 1000) return;
+    await logEvent(db, runId, null, step, 'job_failed', text, { job, ok: false });
+  } catch { /* the record never stops the work */ }
 }

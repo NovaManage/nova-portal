@@ -685,3 +685,17 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The road runs Approved, Lease sent, Lease signed, Payments received, Moved in. Each new step has its own button beside Mark lost ("Sent another way", "Signed outside Rent Manager: find it there", "Paid by an agency: read its letter") and a line saying what is still to collect. "In Rent Manager" adds the lease, the deposit and the first month paid against what is due. A first-month offer shows in Details and in the text and email dialogs. On a phone the buttons wrap. |
 | Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |
+
+## Payroll: every problem says what is wrong and how to fix it (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open runs (Steps 2 to 12), their Rent Manager posting page and packet, the Payroll overview and the `/design` gallery. One `job_failed` record was added to the seed's run for the look (the reviewer's email not sent) and taken off afterwards. The seed has no run with processed checks and an approval, so Steps 8 and 9 were seen in their waiting states; their blocked states are the same list and were checked in code and by `test:issues`. Screenshots are in `docs/design-audit/shots/payroll-issues/`.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Each step's "Still open" marks are now "What stops this step": one line per problem, what it concerns under it, and one button to where it is fixed (another step, a setup section, or the part of this card). Waits use a lock and have no button. The step's skip is said once under the list. What the portal could not do on its own (a pull refused, an email that did not go, a post that stopped answering) is listed above the steps. The duplicate notices it replaces are gone (Step 9's blocked alert and list, the last-try alert, Step 5's new-register alert, the wire's late alert, Step 10's not-tying line and imported-twice alert, Step 13's to-do list). On a phone each button sits under its words. |
+| Rent Manager posting `/payroll/runs/[id]/rent-manager` | good (g g g g g g g g) | "Nothing in this run can be posted yet" is the same list, each reason with its fix; failing checks are named, never "2 tie-out check(s)". A post that stopped answering says so with Post again instead of spinning. Rent Manager's own refusal shows on bills and invoices; a bill's blockers all show. |
+| Payroll `/payroll` | good (g g g g g g g g) | When the pay calendar has run out it says so, with Add the next periods, instead of "The next one opens by itself". |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | A checklist that cannot be read says so instead of "0 of 0 ready" in green. |
+| Compare `/payroll/runs/[id]/compare` | good (g g g g g g g g) | The pull log has a "What went wrong" column; a refused pull reads "Not kept". |
+| Design system `/design` | good (g g g g g g g g) | New section "A problem and its fix" (`Issues`, `Issue`). |
+

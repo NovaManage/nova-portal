@@ -14,7 +14,7 @@ import { schedulerHealth } from '@/lib/scheduler-health';
 import { PART_LEDE, runsPart } from '@/lib/payroll-part';
 import RunList from './runs/RunList';
 import {
-  Alert, Badge, Card, CardBody, CardHead, Count, DL, Empty, Figures, Fold, Icon, LinkButton, Mark, Page, PageHead, QueueRow, fmtDateTime,
+  Alert, Badge, Card, CardBody, CardHead, Count, DL, Empty, Figures, Fold, Icon, Issue, Issues, LinkButton, Mark, Page, PageHead, QueueRow, fmtDateTime,
 } from '@/components/ui';
 import { lateRuns } from '@/lib/next-processing';
 import { todayNY } from '@/lib/dates';
@@ -148,6 +148,14 @@ export default async function PayrollHome() {
     if (r) n.issues.unshift({ tone: 'stop', text: `${r.late} day${r.late === 1 ? '' : 's'} past its process date, ${day(r.payroll_periods.process_on)}`, href: `/payroll/runs/${r.id}`, go: 'Open the run' });
   }
   const lateElsewhere = late.filter((r) => !nows.some((n) => n.id === r.id));
+  /* The pay calendar has run out (lib/payroll-next-run says so only to the watcher's log): the last period
+     of a kind has its run and its process day is past, and there is no period after it. Nothing opens by
+     itself then, so "The next one opens by itself" would not be true. */
+  const calendarOut = runTypes.map((rt) => {
+    const mine = periods.filter((p) => p.run_type === rt.key).sort((a, b) => a.ends_on.localeCompare(b.ends_on));
+    const last = mine[mine.length - 1];
+    return last && allRuns.some((r) => r.payroll_periods?.id === last.id) && last.process_on < todayNY() ? { rt, last } : null;
+  }).filter(Boolean) as { rt: RunType; last: Period }[];
   const offCourse = issuesOff + late.length;
 
   // The first row for a kind is the one in force, because the query is already
@@ -222,7 +230,16 @@ export default async function PayrollHome() {
           ))}
         </Card>
       )}
-      {nows.length === 0 && lateElsewhere.length === 0 && <Card><Empty ok title="No run open right now">The next one opens by itself before payroll day.</Empty></Card>}
+      {calendarOut.length > 0 && (
+        <Issues title="The pay calendar has run out">
+          {calendarOut.map(({ rt, last }) => (
+            <Issue key={rt.key} tone="stop" what={`No ${rt.label ?? rt.key} period after ${periodLabel(last)}`}
+              item="No run can open by itself until the next periods are added."
+              fix={{ label: 'Add the next periods', href: '/payroll/setup#calendar' }} />
+          ))}
+        </Issues>
+      )}
+      {nows.length === 0 && lateElsewhere.length === 0 && calendarOut.length === 0 && <Card><Empty ok title="No run open right now">The next one opens by itself before payroll day.</Empty></Card>}
 
       <Fold title="Reference" summary="Periods, the rates a run would use, where the figures come from, how a run works">
         <div className="n-grid c2">

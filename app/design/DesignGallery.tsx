@@ -11,7 +11,7 @@ import {
   StepFoot, StepList, Tabs, Timeline, Toolbar, Icon, Levels, SettingRow, fmtDate, fmtTime, fmtPct, type Column,
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback, Thumbs,
-  Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid,
+  Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
 } from '@/components/ui';
 import PasswordField from '@/components/PasswordField';
 
@@ -41,7 +41,7 @@ const COLOURS: Array<[string, string]> = [
 
 const SECTIONS: Array<[string, string]> = [
   ['s-templates', 'Templates'], ['s-colour', 'Colour'], ['s-type', 'Type'], ['s-buttons', 'Buttons'], ['s-fields', 'Fields'],
-  ['s-badges', 'Badges'], ['s-figures', 'Figures'], ['s-tabs', 'Tabs'], ['s-table', 'Table'], ['s-alerts', 'Messages'],
+  ['s-badges', 'Badges'], ['s-figures', 'Figures'], ['s-tabs', 'Tabs'], ['s-table', 'Table'], ['s-alerts', 'Messages'], ['s-issues', 'Problems and fixes'],
   ['s-queue', 'Queue'], ['s-record', 'Record'], ['s-steps', 'Steps'], ['s-levels', 'Levels'], ['s-charts', 'Charts'],
   ['s-tiles', 'Tiles'], ['s-journey', 'Journey'], ['s-fold', 'File drop'], ['s-menu', 'Menu'], ['s-datepick', 'Date picker'], ['s-worklist', 'Work list'], ['s-daygrid', 'Day grid'], ['s-dialogs', 'Dialogs'],
   ['s-compliance-additions', 'Freshness and bars'], ['s-signed-out', 'Signed-out door'], ['s-shell', 'Shell and frames'],
@@ -222,6 +222,22 @@ export default function DesignGallery() {
           <Card><Empty ok title="Nothing needs you today">Every module is on track.</Empty></Card>
           <Card><CardBody><Skeleton lines={3} /></CardBody></Card>
         </div>
+      </Section>
+
+      <Section title="A problem and its fix" id="s-issues">
+        <p className="n-sub n-m0">What stops a piece of work, one line each: what is wrong, the one thing it concerns, and the one button that goes where it is fixed. Figures only when they are the point; the working folds under Show the figures.</p>
+        <Issues title="What stops this step (3)" foot="Can’t put it right now? Skip this step with a reason (below, on the left).">
+          <Issue tone="stop" what="Bills against invoices: doesn’t match" item="Out by $11.73: ELM is billed but reaches no invoice."
+            fix={{ label: 'Find the gap', href: '#s-issues' }}
+            figures={<ul><li>Bills $48,210.55</li><li>Invoices $48,198.82</li></ul>} />
+          <Issue tone="stop" what="Riverside: the Rent Manager mapping is not confirmed" item="Its bills cannot post until the location, vendor and accounts are confirmed."
+            fix={{ label: 'Confirm the mapping', onClick: () => toast('The mapping would open here.') }} />
+          <Issue tone="warn" what="2 items not ticked in Fingercheck" item="Do each at Payroll Entry, then tick it here."
+            fix={{ label: 'Open the list', href: '#s-issues' }} skip="Each can be ticked off as skipped, with a note saying why." />
+        </Issues>
+        <Issues title="Waiting">
+          <Issue tone="wait" what="The portal is looking for the processed checks" item="Every 2 minutes since 9:40 AM, for an hour. Nothing to do." />
+        </Issues>
       </Section>
 
       <Section title="Queue (Home)" id="s-queue">

@@ -415,14 +415,16 @@ export function DialogSteps({ steps, at, label = 'Steps' }: { steps: string[]; a
   );
 }
 /** The foot of a step: the way out on the left, reassurance in the middle, the real action on the right. */
-export function StepFoot({ left, note = 'Your progress is saved as you go.', reason, action }: {
+export function StepFoot({ left, note = 'Your progress is saved as you go.', reason, action, actionId }: {
   left?: React.ReactNode; note?: React.ReactNode; reason?: React.ReactNode; action: React.ReactNode;
+  /** An id on the action's place, so a problem's fix on the same step can take you to it (`Issue`). */
+  actionId?: string;
 }) {
   return (
     <div className="n-stepfoot">
       <div>{left}</div>
       <div className="n-stepfoot-note">{note}</div>
-      <div>{reason && <span className="n-gate-reason">{reason}</span>}{action}</div>
+      <div id={actionId} tabIndex={actionId ? -1 : undefined}>{reason && <span className="n-gate-reason">{reason}</span>}{action}</div>
     </div>
   );
 }

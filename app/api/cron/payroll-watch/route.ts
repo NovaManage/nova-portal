@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { pullFingercheckForRun } from '@/lib/fingercheck-pull';
 import { classifyChecks } from '@/lib/fingercheck-classify';
 import { computeRunFull } from '@/lib/payroll-run-compute';
-import { logEvent, notify } from '@/lib/payroll-notify';
+import { jobOutcome, logEvent, notify, notifyWhy } from '@/lib/payroll-notify';
 import { openDueRun } from '@/lib/payroll-next-run';
 import { rmConfigured, withRm, RmError } from '@/lib/rm-client';
 import { readBillPayments } from '@/lib/payroll-bill-payments';
@@ -115,6 +115,8 @@ async function watch(db: any) {
     if (mode !== 'actual' && since != null && since < HOUR) {
       const r = await pullFingercheckForRun(db, run.id, { trigger: 'cron' });
       polled.push({ run: run.id, mode: r.ok ? r.mode : r.error });
+      await jobOutcome(db, run.id, 'checks_poll', 'process', r.ok, r.ok ? 'The portal read Fingercheck again.'
+        : `The portal could not read Fingercheck while looking for the checks: ${r.error}`);
       if (r.ok) mode = r.mode;
     }
     if (mode === 'actual' && !st.checksNotified) {
@@ -166,9 +168,11 @@ async function watch(db: any) {
         + `${late ? 'The wire for the direct deposits was due' : 'The wire for the direct deposits is due today'} `
         + `and is not ticked as sent. Send it to Fingercheck, then tick it on Step ${commissionIds.has(run.id) ? 9 : 12} of the run. `
         + 'This reminder goes out each morning and afternoon until it is ticked.';
-      const sent = await notify(db, 'notify_wire', `${commissionIds.has(run.id) ? 'Commission' : 'Payroll'} ${label}: send the wire to Fingercheck`, text,
+      const { sent, why } = await notifyWhy(db, 'notify_wire', `${commissionIds.has(run.id) ? 'Commission' : 'Payroll'} ${label}: send the wire to Fingercheck`, text,
         `/payroll/runs/${run.id}?step=wire`, { runId: run.id, event: due.event });
       wires.push({ run: run.id, event: due.event, sent });
+      /* A reminder that could not go is said on the run's wire step until one goes (lib/payroll-guide). */
+      await jobOutcome(db, run.id, 'wire_notice', 'wire', !why, why ? `The wire reminder could not be emailed. ${why}` : 'The wire reminder was emailed.');
     }
   }
   out.wires = wires;
@@ -239,7 +243,12 @@ async function watch(db: any) {
       if ((gl?.result as any)?.tie?.ok) continue;
       if (gl?.checked_at && Date.now() - Date.parse(gl.checked_at) < HOUR / 2) continue;
       const r = await checkGl(db, run.id, null);
-      if ('error' in r) { ledgers.push({ run: run.id, error: r.error }); continue; }
+      if ('error' in r) {
+        ledgers.push({ run: run.id, error: r.error });
+        await jobOutcome(db, run.id, 'gl_check', 'gl', false, `The portal could not look for the general ledger in Rent Manager: ${r.error}`);
+        continue;
+      }
+      await jobOutcome(db, run.id, 'gl_check', 'gl', true, 'The portal looked for the general ledger in Rent Manager again.');
       ledgers.push({ run: run.id, imported: r.result.tie.imported, ok: r.result.tie.ok });
       if (r.result.tie.ok) {
         await logEvent(db, run.id, null, 'gl', 'check', `The general ledger is in Rent Manager: all ${r.result.tie.checks.length} checks and the ACH tie`);
@@ -396,11 +405,15 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
       const { emailApproverChanges } = await import('@/lib/payroll-final-changes-send');
       const sent = await emailApproverChanges(db, run.id, g).catch((e) => `Could not email the approver: ${String(e?.message ?? e)}`);
       if (sent) out.push({ run: run.id, toviChanges: sent });
+      if (sent && !/^emailed /.test(sent)) await jobOutcome(db, run.id, 'approver_changes', 'process', false,
+        `The approver could not be emailed what changed since he approved: ${sent}.`);
+      else if (sent) await jobOutcome(db, run.id, 'approver_changes', 'process', true, 'The approver was emailed what changed.');
     }
     /* Nothing outstanding through Step 12: the run closes by itself, and says so (lib/payroll-auto-close). */
     const { autoCloseIfDone } = await import('@/lib/payroll-auto-close');
     const closed = await autoCloseIfDone(db, run, g).catch((e) => `Could not close: ${String(e?.message ?? e)}`);
     if (closed) out.push({ run: run.id, autoClose: closed });
+    if (typeof closed === 'string' && /^Could not close/.test(closed)) await jobOutcome(db, run.id, 'auto_close', 'close', false, `${closed}. Close it by hand.`);
   }
   return out;
 }

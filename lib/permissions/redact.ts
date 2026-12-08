@@ -874,8 +874,28 @@ export function redactGuide(guide: any, perms: Perms) {
   const noContractor = !can(perms, 'contractor');
   // The tubs' pay is the pay rates times the jobs, so it goes with either field.
   const noTubPay = noContractor || !can(perms, 'rateValue');
+  /* What holds a step (lib/payroll-issues): a line like the to-dos, with the thing it concerns (`detail`)
+     and the working behind it (`figures`). Someone without the fields a line names is given its plain
+     words and never its figures; for anyone without every pay figure an untagged line is masked as a
+     to-do is, figures included. */
+  const issueLine = (i: any) => {
+    if (!i || typeof i !== 'object') return i;
+    const { plainDetail, figures, ...rest } = quoted(swapped(i));
+    const lacking = Array.isArray(i.pay) && lacks(perms, i.pay);
+    const { plain, ...base } = rest;
+    if (lacking) {
+      return { ...base, text: plain ?? maskPay(rest.text),
+        ...(rest.detail != null ? { detail: plainDetail ?? maskPay(rest.detail) } : {}) };
+    }
+    const bill = Boolean(i.bill || i.total);
+    const figs = Array.isArray(figures) ? figures : undefined;
+    if (!deny || Array.isArray(i.pay)) return { ...base, ...(figs ? { figures: figs } : {}) };
+    return { ...base, text: free(rest.text, bill), ...(rest.detail != null ? { detail: free(rest.detail, bill) } : {}),
+      ...(figs ? { figures: figs.map((f: any) => free(f, bill)) } : {}) };
+  };
   const steps = (guide.steps ?? []).map((s: any) => {
     const out: any = { ...s, did: (s.did ?? []).map(tagged), todo: (s.todo ?? []).map(tagged),
+      ...(Array.isArray(s.issues) ? { issues: s.issues.map(issueLine) } : {}),
       ...(s.groups ? { groups: s.groups.map((g: any) => ({ ...g, items: (g.items ?? []).map(tagged) })) } : {}) };
     /* The gas to-dos at Payroll Entry say why the gas comes off ("1099 employees never get gas",
        "marked not to get gas"): that is the person's gas eligibility. Said neutrally to anyone
@@ -895,6 +915,9 @@ export function redactGuide(guide: any, perms: Perms) {
     if ((s.key === 'tubs' ? noTubPay : noContractor) && (s.key === 'tubs' || s.key === 'register')) {
       if (typeof s.statusText === 'string') out.statusText = s.statusText.replace(/,?\s*-?\$[\d,]+(?:\.\d+)? to pay( and)?/, ',');
       if (s.gate?.reasons) out.gate = { ...s.gate, reasons: s.gate.reasons.map((r: string) => maskMoney(r, { bare: true })) };
+      if (Array.isArray(out.issues)) out.issues = out.issues.map((i: any) => ({ ...i, text: maskMoney(i.text, { bare: true }),
+        ...(i.detail != null ? { detail: maskMoney(i.detail, { bare: true }) } : {}),
+        ...(Array.isArray(i.figures) ? { figures: i.figures.map((f: string) => maskMoney(f, { bare: true })) } : {}) }));
     }
     if (deny) {
       // A step's status is a count or a bill; why it is not done is said without any amount.
@@ -919,6 +942,14 @@ export function redactGuide(guide: any, perms: Perms) {
     }
     if (s.key === 'start') {
       if (Array.isArray(d.setup)) data.setup = redactSetupChecks(d.setup, perms);
+      // A setup problem says the setup check's own detail, as this person may be told it (gas eligibility).
+      if (Array.isArray(out.issues) && Array.isArray(data.setup)) {
+        out.issues = out.issues.map((i: any) => {
+          const k = String(i?.key ?? '');
+          const m = k.startsWith('setup:') ? data.setup.find((x: any) => `setup:${x.key}` === k) : null;
+          return m ? { ...i, detail: m.detail } : i;
+        });
+      }
       if (Array.isArray(d.gasPeople) && !seesGasEligibility(perms)) {
         data.gasPeople = [];
         const gas = redactSetupChecks(d.setup ?? [], perms).find((x: any) => x.key === 'gas');
@@ -1056,7 +1087,10 @@ export function redactGuide(guide: any, perms: Perms) {
       return text === h.text ? h : { ...h, text };
     })
     : guide.history;
-  return { ...guide, steps, ...(guide.history !== undefined ? { history } : {}), hiddenFields: RUN_PAY.filter((f) => !can(perms, f)) };
+  // What the portal failed to do on its own for the run, said with the step problems' rules.
+  const background = Array.isArray(guide.background) ? guide.background.map(issueLine) : guide.background;
+  return { ...guide, steps, ...(guide.history !== undefined ? { history } : {}),
+    ...(background !== undefined ? { background } : {}), hiddenFields: RUN_PAY.filter((f) => !can(perms, f)) };
 }
 
 /**
@@ -1097,7 +1131,7 @@ export function guideWithoutReview(guide: any) {
     if (s.key === 'review') {
       const word = String(s.statusText ?? '').match(/^(Done|Up to date|Needs you|Waiting on the reviewer|Portal working|Not started|Skipped)/)?.[1];
       return { ...s, did: [], todo: [], cta: null, data: {}, groups: undefined,
-        details: [], gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The time-card review is not done'] },
+        details: [], gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The time-card review is not done'] }, issues: [],
         statusText: `${word ?? 'Not done'}: the time-card review is not shared with you` };
     }
     if (!s.groups) return s;
@@ -1127,7 +1161,7 @@ export function guideWithoutTubs(guide: any) {
     const word = String(s.statusText ?? '').match(/^(Done|Up to date|Needs you|Skipped|Not started)/)?.[1];
     return { ...s, did: [], todo: [], cta: null, data: null, groups: undefined, details: [],
       override: s.override ? { ...s.override, reason: NOTE_HIDDEN } : s.override,
-      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The tubs are not decided yet'] },
+      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The tubs are not decided yet'] }, issues: [],
       statusText: `${word ?? 'Not done'}: the tubs are not shared with you` };
   });
   const history = Array.isArray(guide.history) ? guide.history.filter((h: any) => h?.step !== 'tubs') : guide.history;
@@ -1157,7 +1191,7 @@ export function guideWithoutParts(guide: any, perms: Perms) {
     const word = String(s.statusText ?? '').match(/^(Done|Up to date|Needs you|Skipped|Not started)/)?.[1];
     return { ...s, did: [], todo: [], cta: null, data: null, groups: undefined, details: [],
       override: s.override ? { ...s.override, reason: NOTE_HIDDEN } : s.override,
-      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['Not done yet'] },
+      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['Not done yet'] }, issues: [],
       statusText: `${word ?? 'Not done'}: this step is not shared with you` };
   });
   const history = Array.isArray(guide.history) ? guide.history.filter((h: any) => !hidden.has(h?.step)) : guide.history;
@@ -1180,7 +1214,10 @@ function closeTodosFor(steps: any[], key: 'review' | 'tubs') {
     const summary = s.data?.summary;
     const overrides = key === 'tubs' && Array.isArray(summary?.overrides)
       ? summary.overrides.map((o: any) => (o?.step !== cut.title ? o : { ...o, reason: NOTE_HIDDEN })) : summary?.overrides;
-    return { ...s, todo, ...(summary ? { data: { ...s.data, summary: { ...summary, overrides } } } : {}) };
+    // Its problem for that step says the cut-down status too (lib/payroll-issues).
+    const issues = Array.isArray(s.issues) ? s.issues.map((i: any) => (i?.key !== `close:${key}` ? i
+      : { ...i, detail: String(cut.statusText ?? '') })) : s.issues;
+    return { ...s, todo, ...(issues ? { issues } : {}), ...(summary ? { data: { ...s.data, summary: { ...summary, overrides } } } : {}) };
   });
 }
 
