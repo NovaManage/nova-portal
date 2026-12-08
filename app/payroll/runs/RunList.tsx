@@ -67,7 +67,10 @@ export default function RunList({ runs, types, periods, lede }: any) {
           ]} />
         </Toolbar>
         <DataTable caption="Pay runs" columns={columns} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/payroll/runs/${r.id}`}
-          defaultSort={{ key: 'starts', dir: 'desc' }} stickyKey="payroll.runs"
+          /* Newest run date (the process date) first, not the period's start (owner, Dec 8 2026): runs of
+             other types cover other periods, so by period they did not read in the order they were run.
+             A new sticky key, so a sort remembered from the old default does not keep it. */
+          defaultSort={{ key: 'process', dir: 'desc' }} stickyKey="payroll.runs.by-process"
           empty={<Empty title="No runs here">Runs open by themselves before payroll day.</Empty>} />
       </Card>
 

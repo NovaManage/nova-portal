@@ -696,6 +696,16 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |
 
+## Payroll: runs by run date; empty tabs open (Dec 8, 2026)
+
+Looked at on the test project at 1440, signed in as the test admin; every tab on the tubs and the unit paints was clicked in turn.
+
+| Page | Score | Notes |
+|---|---|---|
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | Sorted by the process date, newest first, by default, rather than by the period's start. A sort chosen by hand is still remembered. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | An empty tab opens and says there is nothing in it; the page moves to the next tab with work only when the one you are on empties as its last job is decided. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same as the tubs: an empty tab opens and says so. |
+
 ## Payroll: every problem says what is wrong and how to fix it (Dec 8, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open runs (Steps 2 to 12), their Rent Manager posting page and packet, the Payroll overview and the `/design` gallery. One `job_failed` record was added to the seed's run for the look (the reviewer's email not sent) and taken off afterwards. The seed has no run with processed checks and an approval, so Steps 8 and 9 were seen in their waiting states; their blocked states are the same list and were checked in code and by `test:issues`. Screenshots are in `docs/design-audit/shots/payroll-issues/`.
