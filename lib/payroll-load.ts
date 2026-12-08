@@ -70,6 +70,7 @@ export async function loadReference(onDate: string, client: any) {
     securityWages: glOf('security_wages', '6006'),
     commission: glOf('commission', '5003'),
     tubs: glOf('tubs', '6052'),
+    paint: glOf('paint', '5203'),
   };
 
   const properties: E.PropertyRef[] = (props.data ?? []).map((p: any) => ({
@@ -339,6 +340,21 @@ export function computeRun(
   });
   const t = E.tubBills(tubLines, period, tGroups, gl.tubs);
 
+  /* The unit paints, billed as the tubs are: one bill per location to 5203 and a PAINT charge per
+     line (owner, Dec 8 2026). A paint at a property with no paint bill is stopped, never dropped. */
+  const paGroups = ref.groups.filter((g: any) => g.kind === 'paint')
+    .map((g: any) => ({ key: g.key, location: g.location_key, label: g.label }));
+  const paintLines: E.PaintBillInput[] = ((inputs.paint ?? []) as any[]).map((l) => {
+    const location = l.shortName ? (ref.propertyMap.get(l.shortName)?.payrollLocation ?? null) : null;
+    let problem: string | null = l.problem ?? null;
+    if (!problem && !location) problem = `Paint task ${l.orderId}: ${l.shortName ?? 'its property'} has no payroll location`;
+    else if (!problem && !paGroups.some((g: any) => g.location === location)) {
+      problem = `Paint task ${l.orderId}: ${l.shortName} bills through ${location}, which has no paint bill`;
+    }
+    return { ...l, location, problem };
+  });
+  const pa = E.paintBills(paintLines, period, paGroups, gl.paint);
+
   const departments = new Map<string, E.Department>();
   for (const d of inputs.department ?? []) {
     const gross = Number(d.gross ?? 0);
@@ -451,6 +467,7 @@ export function computeRun(
       + 'Set the period to whole weeks on Payroll setup → Calendar.');
   }
   for (const l of tubLines) if (l.problem) problems.push(l.problem);
+  for (const l of paintLines) if (l.problem) problems.push(l.problem);
 
   const billedProperties = new Set<string>();
   for (const g of pGroups) {
@@ -607,6 +624,11 @@ export function computeRun(
     note: `${tubLines.length} job${tubLines.length === 1 ? '' : 's'} from AppWork, at the back-billing rate`,
     expected: E.r2(tubLines.filter((l) => !l.problem).reduce((s, l) => s + (l.bill ?? 0), 0)),
     billed: dOf(t.bills),
+  }] : []), ...(paintLines.length ? [{
+    label: 'Unit paints',
+    note: `${paintLines.length} paint${paintLines.length === 1 ? '' : 's'} from the make-ready board, at the painter's rate plus the up-charge`,
+    expected: E.r2(paintLines.filter((l) => !l.problem).reduce((s, l) => s + (l.bill ?? 0), 0)),
+    billed: dOf(pa.bills),
   }] : []), {
     label: 'Bills against invoices',
     note: unclaimed.size
@@ -670,13 +692,14 @@ export function computeRun(
 
   return {
     kind: 'regular' as const, lines, trace, rateNotes,
-    bills: [...c.bills, ...p.bills, ...t.bills],
+    bills: [...c.bills, ...p.bills, ...t.bills, ...pa.bills],
     invoices: [
       ...c.invoices.map((i) => ({ ...i, account: accountOf(i.location), kind: 'contractor' })),
       ...payrollInvoices.map((i) => ({ ...i, kind: 'payroll' })),
       ...t.invoices.map((i) => ({ ...i, account: accountOf(i.location), kind: 'tubs' })),
+      ...pa.invoices.map((i) => ({ ...i, account: accountOf(i.location), kind: 'paint' })),
     ],
-    tubLines,
+    tubLines, paintLines,
     problems,
     checks,
   };

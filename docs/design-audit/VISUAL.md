@@ -626,3 +626,13 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A text written like an email shows without its signature, and says under it that it is a text, from which of our lines, and that the signature is left out; it opens the conversation in Telebroad once the link is set on Leasing setup (until then, its Telebroad id). |
 | Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Previous week, This week and Next week sit on the calendar's own header beside its dates. Days off of people who aren't agents no longer take every agent's free time. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | The inbox, the targets and the calendar say Edit; a Zillow listing says "Assign a property". Telebroad has a field for where a text conversation opens. |
+
+## Payroll: unit paints from the make-ready board (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the open November run with the paint seed (`seed-paint.mts`: two invented painters, 26 Paint tasks in every case). "Include the 13 ready" and the unit type drawer were tried; the seed was run again afterwards and the history line removed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | New: where the paints stand and the painters, the figures, each painter's pay For Payroll Entry, then the paints by what is left to do. The ready ones are one list with a total, Pay and bill on each row and Include the ready in one go; only a paint with something to look at is a card, with what was written, Rent Manager's type, the Cost, the pay and the bill side by side. Decided paints are lists that open whole. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Says the unit paints are part of the step and opens them. |
+

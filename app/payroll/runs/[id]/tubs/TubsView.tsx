@@ -115,6 +115,12 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
         )}
       </Card>
 
+      {/* The unit paints are part of this step (owner, Dec 8 2026), decided on their own page. */}
+      <Alert tone="info" title="The unit paints are part of this step too."
+        action={{ href: `/payroll/runs/${view.runId}/paint`, label: 'Open the unit paints' }}>
+        Paint tasks the painters finished on the make-ready board are paid and billed the same way, on their own page.
+      </Alert>
+
       {/* Said once: the line above (on its own page) or the step's card (under the step) already says
           AppWork is not connected, so the alert says only who can fix it and what it holds up. */}
       {!view.configured.appwork && (

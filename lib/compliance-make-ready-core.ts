@@ -29,6 +29,8 @@ export type MrItem = {
   scheduled: string | null; completed: string | null; created_at_aw: string | null; created_by: string | null; comments: Comment[];
   /** Who the task is assigned to in AppWork: a technician, a vendor or an office user, by name, kind and id. */
   assignee: string | null; assignee_kind: 'tech' | 'vendor' | 'admin' | null; assignee_id: number | null;
+  /** The task's Cost and description as typed in AppWork: the unit paints are paid from them (lib/appwork-paint). */
+  cost?: number | null; description?: string | null;
 };
 export type PlanStatus = 'not_started' | 'in_process' | 'on_hold' | 'done';
 export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = {
@@ -63,6 +65,12 @@ export const stateOf = (i: Pick<MrItem, 'status'> & { completed?: string | null 
 
 const num = (v: any) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const text = (v: any) => (v == null ? null : String(v).trim() || null);
+/** A task's Cost as AppWork gives it, a number or money as text ("$1,100"); anything else is none. */
+export function costOf(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const n = typeof v === 'number' ? v : /^\d+(\.\d{1,2})?$/.test(String(v).replace(/[$,\s]/g, '')) ? Number(String(v).replace(/[$,\s]/g, '')) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
 
 /**
  * One card as AppWork's board gives it (GET /api/cards), split into the card and its items.
@@ -93,6 +101,10 @@ export function parseCard(raw: any, boardStatus: string): { card: MrCard; items:
       created_at_aw: text(created?.datetime), created_by: text(created?.created_by),
       assignee: text(it.tech) ?? text(it.vendor) ?? text(it.admin),
       ...assigneeOf(it),
+      /* The Cost and description the painters type (owner, Dec 8 2026: unit paints are paid from
+         them, lib/appwork-paint). Read under the names AppWork's board has used for them; a field
+         the board does not send stays empty, and the paint step says there is no Cost. */
+      cost: costOf(it.cost ?? it.total_cost ?? it.cost_amount), description: text(it.description ?? it.notes),
       comments: events.filter((e) => e?.event_name === 'comment' && text(e.description))
         .map((e) => ({ at: text(e.datetime), by: text(e.created_by), text: String(e.description).trim() })),
     };
@@ -123,6 +135,9 @@ export function fromPublicMakeReady(raw: any, card: Pick<MrCard, 'card_id' | 'aw
       category_id: num(t.category?.id), name: text(t.category?.name) ?? 'Item', status: text(t.status),
       scheduled: nyDay(t.scheduled_date), completed: nyDay(t.completed_date),
       assignee: kind ? text(t.assignee?.name) : null, assignee_kind: kind, assignee_id: kind ? num(t.assignee?.id) : null,
+      /* Only when the public API sends them: an upsert of none would wipe what the board read. */
+      ...(costOf(t.cost ?? t.total_cost ?? t.cost_amount) != null ? { cost: costOf(t.cost ?? t.total_cost ?? t.cost_amount) } : {}),
+      ...(text(t.description ?? t.notes) ? { description: text(t.description ?? t.notes) } : {}),
     };
   });
   return {
