@@ -73,6 +73,26 @@ export function costOf(v: unknown): number | null {
 }
 
 /**
+ * A task's Cost, whatever AppWork calls it. Its field name could not be checked when the unit paints
+ * were built (no AppWork sign-in then), and AppWork sends an inspection's cost in cents
+ * (total_cost_in_cents), so: a dollar field by its usual names, else a field in cents (any name
+ * ending _cents, divided by 100), else any other field whose name says cost.
+ */
+export function costFromTask(it: any): number | null {
+  if (!it || typeof it !== 'object') return null;
+  for (const k of ['cost', 'total_cost', 'cost_amount', 'amount', 'price']) { const c = costOf(it[k]); if (c != null) return c; }
+  const keys = Object.keys(it);
+  for (const k of keys.filter((x) => /cents$/i.test(x) && /cost|amount|price/i.test(x))) {
+    const n = num(it[k]);
+    if (n != null && n > 0) return Math.round(n) / 100;
+  }
+  for (const k of keys.filter((x) => /cost/i.test(x) && !/cents$/i.test(x))) { const c = costOf(it[k]); if (c != null) return c; }
+  return null;
+}
+/** A task's description, whatever AppWork calls it. */
+export const descriptionOf = (it: any): string | null => (it ? text(it.description ?? it.notes ?? it.note ?? it.details) : null);
+
+/**
  * One card as AppWork's board gives it (GET /api/cards), split into the card and its items.
  * The card's columns (card_data) are told apart by what they hold: the move-out inspection has an
  * inspection id, the Renovation Type column holds tags, the Notes column holds text.
@@ -104,7 +124,7 @@ export function parseCard(raw: any, boardStatus: string): { card: MrCard; items:
       /* The Cost and description the painters type (owner, Dec 8 2026: unit paints are paid from
          them, lib/appwork-paint). Read under the names AppWork's board has used for them; a field
          the board does not send stays empty, and the paint step says there is no Cost. */
-      cost: costOf(it.cost ?? it.total_cost ?? it.cost_amount), description: text(it.description ?? it.notes),
+      cost: costFromTask(it), description: descriptionOf(it),
       comments: events.filter((e) => e?.event_name === 'comment' && text(e.description))
         .map((e) => ({ at: text(e.datetime), by: text(e.created_by), text: String(e.description).trim() })),
     };
@@ -136,8 +156,8 @@ export function fromPublicMakeReady(raw: any, card: Pick<MrCard, 'card_id' | 'aw
       scheduled: nyDay(t.scheduled_date), completed: nyDay(t.completed_date),
       assignee: kind ? text(t.assignee?.name) : null, assignee_kind: kind, assignee_id: kind ? num(t.assignee?.id) : null,
       /* Only when the public API sends them: an upsert of none would wipe what the board read. */
-      ...(costOf(t.cost ?? t.total_cost ?? t.cost_amount) != null ? { cost: costOf(t.cost ?? t.total_cost ?? t.cost_amount) } : {}),
-      ...(text(t.description ?? t.notes) ? { description: text(t.description ?? t.notes) } : {}),
+      ...(costFromTask(t) != null ? { cost: costFromTask(t) } : {}),
+      ...(descriptionOf(t) ? { description: descriptionOf(t) } : {}),
     };
   });
   return {

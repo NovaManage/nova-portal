@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, categoryOf, costOf, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -101,6 +101,12 @@ t('a task keeps its Cost and description, as the unit paints are paid from them'
   assert.equal(items[2].cost, null, 'no Cost on the task is none, never 0');
   for (const v of ['', 'n/a', 0, -1, null]) assert.equal(costOf(v), null, String(v));
   assert.equal(costOf('$1,100'), 1100);
+  // AppWork sends an inspection's cost in cents: a task's Cost under any such name is read too.
+  assert.equal(costFromTask({ cost_in_cents: 90000 }), 900);
+  assert.equal(costFromTask({ total_cost_in_cents: 110000 }), 1100);
+  assert.equal(costFromTask({ estimated_cost: '700' }), 700);
+  assert.equal(costFromTask({ cost: null, cost_in_cents: 0 }), null, 'a Cost of none or 0 is none');
+  assert.equal(costFromTask({ name: 'Paint' }), null);
 });
 
 t('an item’s state: open, done, N/A', () => {
