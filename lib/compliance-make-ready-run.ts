@@ -10,7 +10,7 @@ import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
-import { addDays, categoryOf, fromPublicMakeReady, matchCard, nyDay, occupied, parseCard, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type SheetRow } from '@/lib/compliance-make-ready-core';
+import { addDays, boardShape, categoryOf, fromPublicMakeReady, matchCard, nyDay, occupied, parseCard, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type SheetRow } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
 
 type Db = any;
@@ -88,7 +88,8 @@ export async function readBoard(db: Db, b?: Board): Promise<ReadResult> {
     // Sheet units with no card are tied to theirs once the location tells them apart.
     await linkSheetUnits(db).catch(() => {});
     await db.from('compliance_mr_state').update({ read_at: now, read_ok: true, error: null, cards: cards.size, items: items.length,
-      categories: categories.map((c) => ({ id: c.id, name: c.name })), people, checked_at: now }).eq('id', true);
+      categories: categories.map((c) => ({ id: c.id, name: c.name })), people, checked_at: now,
+      item_shape: boardShape(raw.map(([c]) => c)) }).eq('id', true);
     return { ok: true, cards: cards.size, items: items.length, added };
   } catch (e: any) {
     const error = e instanceof BoardError ? e.message : `The board could not be read: ${String(e?.message ?? e).slice(0, 300)}`;

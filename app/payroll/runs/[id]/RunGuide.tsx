@@ -119,7 +119,7 @@ const MAP_PLACE: Record<string, string> = { entry: 'Fingercheck', process: 'Fing
 const WHY: Record<string, string> = {
   start: 'The run needs this period’s time cards and a complete setup before anything can be worked out.',
   review: 'Odd punches fixed in Fingercheck now mean the checks, and the bills, come out right.',
-  tubs: 'Each finished tub job is paid in this run or left for the next, and billed to its owner.',
+  tubs: 'Each finished tub job and unit paint is paid in this run or left for the next, and billed to its owner.',
   entry: 'Pay entered by hand only reaches the checks if it is in Fingercheck before the register.',
   register: 'The Preview register is Fingercheck’s exact figures, before anything is processed.',
   figures: 'These are what each owner will be billed, and they have to match the register.',
@@ -135,7 +135,7 @@ const WHY: Record<string, string> = {
 const DONE_WHEN: Record<string, string> = {
   start: 'Fingercheck has been read for this period and setup has nothing missing.',
   review: 'every exception is answered and checked, and the run sign-off is in.',
-  tubs: 'every finished job is included, left for the next run, or marked paid already.',
+  tubs: 'every finished tub job and unit paint is included, left for the next run, or marked paid already.',
   entry: 'every Payroll Entry item is ticked, the MyCTSavings upload included.',
   register: 'the Preview register is loaded and adds up to its own totals.',
   figures: 'the back-charges match the register and you have confirmed them.',
@@ -843,8 +843,24 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
             badge={<Badge>{t.included} job{t.included === 1 ? '' : 's'}</Badge>} />
         </ul>
         {d.error && <Alert tone="warn">{d.error}</Alert>}
-        <div><LinkButton size="sm" variant={step.status === 'done' ? undefined : 'primary'} href={demo ? `${base}/tubs` : inRun(`${base}/tubs`) ?? `${base}/tubs`}>
-          {step.status === 'done' ? 'Open the tub jobs' : (step.cta?.label ?? 'Open the tub jobs')} &rarr;</LinkButton></div>
+        {(() => {
+          /* The unit paints have their own page and their own button (owner, Dec 8 2026), beside the tubs'. */
+          const p = d.paint, tubsLeft = t.waiting > 0, paintLeft = Boolean(p?.waiting);
+          const href = (x: string) => (demo ? `${base}/${x}` : inRun(`${base}/${x}`) ?? `${base}/${x}`);
+          return <>
+            {p && <ul className="n-marks">
+              <Row done={!p.waiting} title="The unit paints"
+                line={<>{p.included} in this run{p.waiting ? <>&nbsp;· {p.waiting} to decide</> : null}&nbsp;· {moneyOr(p.bill)} billed to the owners</>}
+                badge={<Badge tone={p.waiting ? 'warn' : 'ok'}>{p.waiting ? `${p.waiting} to decide` : 'All decided'}</Badge>} />
+            </ul>}
+            <div className="n-row">
+              <LinkButton size="sm" variant={step.status !== 'done' && (tubsLeft || !paintLeft) ? 'primary' : undefined} href={href('tubs')}>
+                {tubsLeft ? 'Go through the tub jobs' : 'Open the tub jobs'} &rarr;</LinkButton>
+              {p && <LinkButton size="sm" variant={step.status !== 'done' && paintLeft && !tubsLeft ? 'primary' : undefined} href={href('paint')}>
+                {paintLeft ? 'Go through the unit paints' : 'Open the unit paints'} &rarr;</LinkButton>}
+            </div>
+          </>;
+        })()}
       </>;
       action = next;
       break;

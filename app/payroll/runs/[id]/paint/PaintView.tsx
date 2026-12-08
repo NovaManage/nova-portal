@@ -7,17 +7,17 @@
  * right, before it is paid.
  */
 
-import { useCallback, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
-import type { PaintView as View, PaintJob, paintStep } from '@/lib/appwork-paint';
+import type { PaintView as View, PaintJob, PaintPhoto, paintStep } from '@/lib/appwork-paint';
 import { UNIT_TYPE_LABEL, UNIT_TYPES, type UnitType } from '@/lib/appwork-paint-core';
 import {
   includePaint, includeReadyPaints, leavePaint, acceptPaintFlag, reopenPaint, setPaintType, confirmPaintUnit, setPainters,
 } from '@/lib/appwork-paint-actions';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, LinkButton, Seg, Tabs, TextButton,
+  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, LinkButton, Seg, Tabs, TextButton, Thumbs,
   fmtDate, fmtDateTime, fmtMoney, type Column, type Tone,
 } from '@/components/ui';
 
@@ -28,6 +28,9 @@ type Person = { kind: 'tech' | 'vendor' | 'admin'; id: number; name: string; rol
 
 const money = (n: number | null | undefined) => (n == null ? '—' : fmtMoney(n));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/* A task's photo, through the portal (app/api/appwork/mr-photo): AppWork's own address expires. */
+const photoSrc = (itemId: number, p: PaintPhoto) => `/api/appwork/mr-photo/${itemId}/${encodeURIComponent(p.uuid)}`;
+const when = (iso: string | null) => (iso && !Number.isNaN(new Date(iso).getTime()) ? fmtDateTime(iso) : '');
 const day = (iso: string) => (iso ? fmtDate(iso.slice(0, 10)) : '');
 const pileOf = (j: PaintJob): Pile => j.status === 'open' ? 'decide' : j.status === 'included' ? 'included'
   : j.status === 'excluded' || j.status === 'elsewhere_run' ? 'other' : j.status === 'declined' ? 'declined' : 'earlier';
@@ -153,6 +156,7 @@ function Rows({ jobs, pile, view, pay, canEdit, canSetup, busy, run }: {
   const cols: Column<PaintJob>[] = [
     { key: 'unitNumber', label: 'Unit', render: (j) => <><strong className="n-strong">{j.unitNumber}</strong><div className="n-sub">{j.propertyName}</div></> },
     { key: 'painter', label: 'Painter' },
+    { key: 'photos', label: 'Photos', kind: 'num', sortValue: (j) => j.photos.length, render: (j) => j.photos.length || <span className="n-muted">none</span> },
     { key: 'completedDay', label: 'Finished', kind: 'date', render: (j) => day(j.completedDay) },
     { key: 'type', label: included ? 'Paint' : 'Why', sortValue: (j) => (included ? j.type ?? '' : j.statusText), render: (j) => <>
       {included ? typeWords(j) : <WithHidden text={j.statusText} />}
@@ -189,6 +193,8 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run }: {
 }) {
   const [leave, setLeave] = useState<null | 'exclude' | 'paid_elsewhere' | 'decline'>(null);
   const [typeOpen, setTypeOpen] = useState(false);
+  const [photo, setPhoto] = useState<number | null>(null);
+  const images = job.photos.filter((p) => p.image), files = job.photos.filter((p) => !p.image);
   const [code, setCode] = useState(job.unit.code ?? job.unitNumber);
   const open = job.status === 'open';
   const label = open ? (job.flags.length || job.blocker ? 'Look at this first' : 'Ready to include') : job.statusText;
@@ -211,6 +217,16 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run }: {
               {job.notes.map((n, i) => <div key={i} className="n-quote"><span className="n-quote-by">{n.by ?? 'AppWork'}{n.when ? ` · ${n.when}` : ''}</span><span className="n-quote-text"><WithHidden text={n.text} /></span></div>)}
               {!job.description && !job.notes.length && <span className="n-sub">Nothing was written on the task.</span>}
             </div>
+            {images.length > 0 ? (
+              <Thumbs onOpen={setPhoto} items={images.map((p) => ({ key: p.uuid, src: photoSrc(job.itemId, p),
+                alt: `Task ${job.itemId}${p.at ? `, ${when(p.at)}` : ''}`, caption: `${when(p.at)}${p.by ? `\u00a0· ${p.by}` : ''}` }))} />
+            ) : <span className="n-sub">No photos on this task in AppWork.</span>}
+            {files.length > 0 && (
+              <div className="n-row">{files.map((f) => <a key={f.uuid} href={`${photoSrc(job.itemId, f)}?download=1`}>{f.type || 'File'}{f.at ? `\u00a0· ${when(f.at)}` : ''}</a>)}</div>
+            )}
+            {photo != null && images[photo] && (
+              <Lightbox itemId={job.itemId} photos={images} index={photo} onIndex={setPhoto} onClose={() => setPhoto(null)} />
+            )}
             {job.flags.length > 0 && job.status !== 'included' && (
               <ul className="n-marks">
                 {job.flags.map((f) => <li key={f.key}><span className={`n-mark ${f.concern ? 'attention' : 'todo'}`} aria-hidden="true">!</span>
@@ -335,6 +351,30 @@ function PaintersDrawer({ view, people, busy, onClose, onSave }: {
           <input id={`fc-${p.id}`} className="n-input narrow" inputMode="numeric" value={chosen[key(p)]} onChange={(e) => setChosen((c) => ({ ...c, [key(p)]: e.target.value }))} />
         </Field>
       ))}
+    </Drawer>
+  );
+}
+
+function Lightbox({ itemId, photos, index, onIndex, onClose }: {
+  itemId: number; photos: PaintPhoto[]; index: number; onIndex: (i: number) => void; onClose: () => void;
+}) {
+  const p = photos[index];
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') onIndex((index + 1) % photos.length);
+      if (e.key === 'ArrowLeft') onIndex((index - 1 + photos.length) % photos.length);
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [index, photos.length, onIndex]);
+  return (
+    <Drawer wide title={`Photo ${index + 1} of ${photos.length}`} context={`Task ${itemId}${p.at ? `\u00a0· ${when(p.at)}` : ''}${p.by ? `\u00a0· ${p.by}` : ''}`} onClose={onClose}
+      footer={<>
+        <Button onClick={() => onIndex((index - 1 + photos.length) % photos.length)}>&larr; Previous</Button>
+        <Button onClick={() => onIndex((index + 1) % photos.length)}>Next &rarr;</Button>
+      </>}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="n-photo" src={photoSrc(itemId, p)} alt={`Task ${itemId}, photo ${index + 1}`} />
     </Drawer>
   );
 }

@@ -20,6 +20,9 @@ import { periodLabel } from '@/lib/payroll';
 
 export const SETTING_PAINTERS = 'appwork_paint_painters';
 export const SETTING_PAINT_SINCE = 'appwork_paint_since';
+/** A run that takes paints finished after its period, and until which day (owner, Dec 8 2026: the first run
+    of the paints took the ones finished in the days after it, once). JSON: { "<run id>": "YYYY-MM-DD" }. */
+export const SETTING_PAINT_RUN_UNTIL = 'appwork_paint_run_until';
 
 /** A painter: who the task is assigned to in AppWork (kind and id), by name; and their Fingercheck number, for the pay check. */
 export type Painter = { kind: 'tech' | 'vendor' | 'admin'; id: number; name: string; fcNumber: string | null };
@@ -33,12 +36,15 @@ const usd = (iso: string) => `${String(iso).slice(5, 7)}/${String(iso).slice(8, 
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export async function paintSettings(db: any) {
-  const { data } = await db.from('payroll_settings').select('key, value').in('key', [SETTING_PAINTERS, SETTING_PAINT_SINCE]);
+  const { data } = await db.from('payroll_settings').select('key, value').in('key', [SETTING_PAINTERS, SETTING_PAINT_SINCE, SETTING_PAINT_RUN_UNTIL]);
   const get = (k: string) => (data ?? []).find((r: any) => r.key === k)?.value ?? null;
   const list = readJson(get(SETTING_PAINTERS));
   const painters: Painter[] = (Array.isArray(list) ? list : []).filter((p: any) => ['tech', 'vendor', 'admin'].includes(p?.kind) && Number.isFinite(Number(p?.id)))
     .map((p: any) => ({ kind: p.kind, id: Number(p.id), name: String(p.name ?? '').trim(), fcNumber: p.fcNumber ? String(p.fcNumber).trim() : null }));
-  return { painters, since: String(get(SETTING_PAINT_SINCE) ?? '2026-12-01').slice(0, 10) };
+  const extra = readJson(get(SETTING_PAINT_RUN_UNTIL));
+  const runUntil: Record<string, string> = {};
+  if (extra && typeof extra === 'object') for (const [k, v] of Object.entries(extra)) if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) runUntil[k] = String(v);
+  return { painters, since: String(get(SETTING_PAINT_SINCE) ?? '2026-12-01').slice(0, 10), runUntil };
 }
 
 /** AppWork's assign list, as the make-ready board last read it: who can be chosen as a painter. */
@@ -56,8 +62,11 @@ export async function paintRatesOn(db: any, day: string): Promise<PaintRates> {
 
 export type PaintStatus = 'open' | 'included' | 'excluded' | 'paid' | 'elsewhere' | 'elsewhere_run' | 'declined';
 export type PaintNote = { by: string | null; when: string; text: string };
+/** A photo on a paint task, by AppWork's id; `image` false is a file (a PDF), offered as a download. */
+export type PaintPhoto = { uuid: string; type: string; at: string | null; by: string | null; image: boolean };
 export type PaintJob = {
   itemId: number; cardId: number; awPropertyId: number; awUnitId: number | null;
+  photos: PaintPhoto[];
   propertyName: string; unitNumber: string; painter: string; completedDay: string;
   /** What was typed on the task: the Cost, the description and the comments. */
   cost: number | null; description: string | null; notes: PaintNote[];
@@ -95,8 +104,8 @@ export async function loadPaint(db: any, runId: string) {
 
   const paintIds = new Set<number>((Array.isArray(st?.categories) ? st.categories : []).filter((c: any) => isPaintCategory(c?.name)).map((c: any) => Number(c.id)));
   const { data: itemRows } = await db.from('compliance_mr_items')
-    .select('item_id, card_id, aw_property_id, category_id, name, status, completed, comments, assignee, assignee_kind, assignee_id, cost, description')
-    .in('assignee_id', s.painters.map((p) => p.id)).gte('completed', s.since).lte('completed', until);
+    .select('item_id, card_id, aw_property_id, category_id, name, status, completed, comments, assignee, assignee_kind, assignee_id, cost, description, photos')
+    .in('assignee_id', s.painters.map((p) => p.id)).gte('completed', s.since).lte('completed', s.runUntil[runId] > until ? s.runUntil[runId] : until);
   const painterOf = (i: any) => s.painters.find((p) => p.id === Number(i.assignee_id) && p.kind === i.assignee_kind) ?? null;
   /* A paint task, finished (any status but N/A), by a painter: N/A is not done and not paid. */
   const items = (itemRows ?? []).filter((i: any) => painterOf(i) && (paintIds.has(Number(i.category_id)) || isPaintCategory(i.name))
@@ -189,6 +198,9 @@ export async function loadPaint(db: any, runId: string) {
       propertyName: c?.property_name ?? '', unitNumber: c?.unit_number ?? `Card ${i.card_id}`, painter: p.name || i.assignee || 'Painter',
       completedDay: String(i.completed).slice(0, 10),
       cost: i.cost == null ? null : Number(i.cost), description: i.description ?? null,
+      photos: (Array.isArray(i.photos) ? i.photos : []).filter((x: any) => x?.uuid)
+        .map((x: any) => ({ uuid: String(x.uuid), type: String(x.type ?? ''), at: x.at ?? null, by: x.by ?? null,
+          image: !x.type || /^image\//i.test(String(x.type)) })),
       notes: comments.filter((x) => x?.text).map((x) => ({ by: x.by ?? null, when: x.at ? nyWhen(x.at) : '', text: String(x.text) })),
       typesWritten, rmTypeText, rmType, type: d.type, typeChosen: Boolean(j?.unit_type), coats: d.coats, coatsChosen: j?.coats != null,
       price: d.price, unit, flags: d.flags, toAccept: 0, blocker: null, beforePeriod, status, statusText,

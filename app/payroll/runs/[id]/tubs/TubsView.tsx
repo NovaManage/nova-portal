@@ -20,7 +20,7 @@ import {
 } from '@/lib/appwork-tub-actions';
 import {
   TextButton, Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Disclosure, DL, Drawer, Empty, Field, Figures, LinkButton,
-  Seg, Tabs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
+  Seg, Tabs, Thumbs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
 } from '@/components/ui';
 
 const money = (n: number | null | undefined) => (n == null ? '—' : fmtMoney(n));
@@ -368,15 +368,8 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
           ))}
 
           {job.photos.length > 0 ? (
-            <div className="n-thumbs">
-              {job.photos.map((p) => (
-                <button key={p.uuid} type="button" onClick={() => onPhoto(p)} title="Open the photo">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={photoSrc(p)} alt={`Order ${job.orderId}, ${p.event} ${nyWhen(p.at)}`} loading="lazy" />
-                  <span>{fmtDateTime(p.at)}&nbsp;· {p.event}</span>
-                </button>
-              ))}
-            </div>
+            <Thumbs onOpen={(i) => onPhoto(job.photos[i])} items={job.photos.map((p) => ({ key: p.uuid, src: photoSrc(p),
+              alt: `Order ${job.orderId}, ${p.event} ${nyWhen(p.at)}`, caption: <>{fmtDateTime(p.at)}&nbsp;· {p.event}</> }))} />
           ) : <Alert tone="warn" title="No photos on this order." />}
           {job.files.length > 0 && (
             <div className="n-row">{job.files.map((f) => <a key={f.uuid} href={`${photoSrc(f)}?download=1`}>{f.type || 'File'}&nbsp;· {nyWhen(f.at)}</a>)}</div>

@@ -635,6 +635,9 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 |---|---|---|
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | New: where the paints stand and the painters, the figures, each painter's pay For Payroll Entry, then the paints by what is left to do. The ready ones are one list with a total, Pay and bill on each row and Include the ready in one go; only a paint with something to look at is a card, with what was written, Rent Manager's type, the Cost, the pay and the bill side by side. Decided paints are lists that open whole. |
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Says the unit paints are part of the step and opens them. |
+| Run guide, Step 3 `/payroll/runs/[id]` | good (g g g g g g g g) | The step is called Decide the tub jobs and unit paints; a row gives the paints in the run, left to decide and billed to the owners, and the unit paints have their own button beside the tub jobs (the one with work left is the main one). Looked at on the test project with the paint seed at 1440, 2752 and a phone at 160% text. |
+| Unit paints, photos `/payroll/runs/[id]/paint` | good (g g g g g g g g) | Each paint shows its make-ready task's photos as thumbnails (the system's new Thumbs, shared with the tubs) that open full size, with a Photos count on the ready list; photos come through the portal, fetched fresh from AppWork. |
+| Design gallery `/design` | good (g g g g g g g g) | Adds Thumbs, the photo strip used by the tubs and the unit paints. |
 
 
 ## Leasing: a call's points at full width, folded (Dec 8, 2026)

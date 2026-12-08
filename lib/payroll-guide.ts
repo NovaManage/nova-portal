@@ -372,7 +372,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     const { loadPaint, paintStep } = await import('@/lib/appwork-paint');
     const { supabaseAdmin } = await import('@/lib/supabase/admin');
     const v = await loadPaint(supabaseAdmin() ?? sb, runId);
-    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, painters: v.painters.length } : null;
+    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length } : null;
   })().catch(() => null)) : null;
   const paintReasons = paintNow && !paintNow.step.done
     ? paintNow.step.reasons.map((r) => `unit paints: ${r}`) : [];
@@ -389,11 +389,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   const tubsOf = techFirst ? `${techFirst}’s tubs` : 'the tubs', TubsOf = techFirst ? `${techFirst}’s tubs` : 'The tubs';
   const tubsIn = tubs ? tubs.cards.flatMap((c) => c.jobs).filter((j) => j.status === 'included') : [];
   add({
-    key: 'tubs', n: stepN('tubs'), title: 'Decide the tub jobs',
+    key: 'tubs', n: stepN('tubs'), title: 'Decide the tub jobs and unit paints',
     ...(!regular
       ? { status: 'skipped' as StepStatus, statusText: 'Skipped: tubs are paid on the regular payroll' }
       : withOverride('tubs', ts ? ts.status : 'needs_you', ts ? ts.text : 'Needs you: the tubs could not be read', tubsOk)),
-    purpose: `${Tech} refinishes tubs and is paid by the job. Each job he finished in AppWork is looked at — a before and an after photo — and included in this run, left for the next, or marked paid already. What is included is his pay at Payroll Entry and the owners’ tub bills.`,
+    purpose: `${Tech} refinishes tubs and is paid by the job. Each job he finished in AppWork is looked at — a before and an after photo — and included in this run, left for the next, or marked paid already. What is included is his pay at Payroll Entry and the owners’ tub bills. The unit paints are decided the same way on their own page: each Paint task the painters finished on the make-ready board, priced by unit type and coats, paid to the painter and billed to the owner.`,
     why: 'The portal reads his completed AppWork orders every weekday morning: the unit, every photo, his notes in English with '
       + 'his Spanish beneath, and any dollar amount he wrote. It works out the pay and the bill from the approver’s rates for the scope, and '
       + 'flags what needs a person: no amount, two amounts, too few photos, a job finished before this period, a tub already billed '
@@ -415,7 +415,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       : { label: ts?.status === 'working' ? `See ${tubsOf}` : `Go through ${tubsOf}`, href: `${base}/tubs` },
     data: tubs ? { totals: tubs.totals, readAt: ts?.readAt ?? null, readAfter: ts?.readAfter ?? false,
       error: tubs.lastPull?.error ?? null, connected: tubs.configured.appwork, endsOn: tubs.period.endsOn,
-      tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber) } : null,
+      tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber),
+      // The unit paints, by count and what the owners are billed (no pay: that is on the paints page).
+      paint: paintNow && paintNow.painters ? { included: paintNow.included, waiting: paintNow.waiting, bill: paintNow.bill } : null } : null,
   });
 
   /* ---------- 4 · Payroll Entry checklist ---------- */

@@ -188,7 +188,7 @@ export const PAGES: Page[] = [
     ] },
   { key: 'payroll.runs', module: 'payroll', label: 'Pay runs', limitedCap: 'part',
     what: 'Each run: time cards, pay, owner bills, tubs, approval and posting.',
-    paths: ['/payroll/runs'], routes: ['/api/appwork/photo/*/*'],
+    paths: ['/payroll/runs'], routes: ['/api/appwork/photo/*/*', '/api/appwork/mr-photo/*/*'],
     parts: [
       part('payroll.runs.hours', 'Hours and time cards', 'Time cards, hours, Fingercheck pulls and the office’s time-card review.',
         { tables: ['payroll_fc_snapshots', 'payroll_fc_pull_log', 'payroll_exception_reviews', 'payroll_exception_sends', 'payroll_review_rows',
