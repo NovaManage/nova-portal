@@ -627,6 +627,19 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Previous week, This week and Next week sit on the calendar's own header beside its dates. Days off of people who aren't agents no longer take every agent's free time. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | The inbox, the targets and the calendar say Edit; a Zillow listing says "Assign a property". Telebroad has a field for where a text conversation opens. |
 
+## Payroll: unit paints from the make-ready board (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the open November run with the paint seed (`seed-paint.mts`: two invented painters, 26 Paint tasks in every case). "Include the 13 ready" and the unit type drawer were tried; the seed was run again afterwards and the history line removed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | New: where the paints stand and the painters, the figures, each painter's pay For Payroll Entry, then the paints by what is left to do. The ready ones are one list with a total, Pay and bill on each row and Include the ready in one go; only a paint with something to look at is a card, with what was written, Rent Manager's type, the Cost, the pay and the bill side by side. Decided paints are lists that open whole. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Says the unit paints are part of the step and opens them. |
+| Run guide, Step 3 `/payroll/runs/[id]` | good (g g g g g g g g) | The step is called Decide the tub jobs and unit paints; a row gives the paints in the run, left to decide and billed to the owners, and the unit paints have their own button beside the tub jobs (the one with work left is the main one). Looked at on the test project with the paint seed at 1440, 2752 and a phone at 160% text. |
+| Unit paints, photos `/payroll/runs/[id]/paint` | good (g g g g g g g g) | Each paint shows its make-ready task's photos as thumbnails (the system's new Thumbs, shared with the tubs) that open full size, with a Photos count on the ready list; photos come through the portal, fetched fresh from AppWork. |
+| Design gallery `/design` | good (g g g g g g g g) | Adds Thumbs, the photo strip used by the tubs and the unit paints. |
+
+
 ## Leasing: a call's points at full width, folded (Dec 8, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the leasing seed's lead with a summarized call.

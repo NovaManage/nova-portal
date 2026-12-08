@@ -470,6 +470,36 @@ export function tubBills(
   return { bills, invoices };
 }
 
+/* ------------------------------------------------------------ paint bills */
+
+export type PaintBillInput = TubBillInput;
+
+/**
+ * Unit paints (owner, Dec 8 2026), billed as the tubs are: one bill per location from Nova
+ * Realty Management, a line per paint against the unit to 5203 Paint (Make Ready), and a
+ * "PAINT" (Unit Turn Paint) charge in Nova South for each line. The amount is already the
+ * owner's price (the painter's pay plus the up-charge), so nothing is loaded on top.
+ */
+export function paintBills(
+  lines: PaintBillInput[], period: Period, groups: { key: string; location: string; label: string }[], gl: string,
+): { bills: BillLine[]; invoices: InvoiceLine[] } {
+  const bills: BillLine[] = [];
+  const invoices: InvoiceLine[] = [];
+  for (const g of groups) {
+    const mine = lines.filter((l) => l.location === g.location && !l.problem && (l.bill ?? 0) > 0)
+      .sort((a, b) => a.unitCode.localeCompare(b.unitCode) || a.orderId - b.orderId);
+    if (!mine.length) continue;
+    bills.push({ group: g.key, kind: 'H', accountName: 'Nova Realty Management',
+      postDate: period.processOn, billDate: period.processOn, amount: r2(sum(mine.map((l) => l.bill!))), comment: '' });
+    for (const l of mine) {
+      bills.push({ group: g.key, kind: 'D', shortName: l.shortName, gl, unit: l.rmUnit, amount: r2(l.bill!), comment: l.comment });
+      invoices.push({ account: null, date: period.processOn, chargeType: 'PAINT', amount: r2(l.bill!),
+        comment: l.comment, location: g.location });
+    }
+  }
+  return { bills, invoices };
+}
+
 const round4 = (n: number) => {
   const v = Math.round(n * 10000) / 10000;
   return Number.isInteger(v) ? String(v) : String(v);

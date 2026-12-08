@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, categoryOf, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -90,6 +90,23 @@ t('a card is read with its columns and items', () => {
   assert.equal(trash.assignee_id, 232);
   assert.equal(card.occupancy, 'vacant');
   assert.deepEqual(trash.comments, [{ at: '2026-11-18T17:43:52Z', by: 'Avery Ostrom', text: 'Testing this feature' }]);
+});
+
+t('a task keeps its Cost and description, as the unit paints are paid from them', () => {
+  const raw = { ...RAW, items: [{ ...RAW.items[0], cost: '700.00', description: ' 1 bedroom ' }, { ...RAW.items[1], cost: 1100 }, { ...RAW.items[2] }] };
+  const items = parseCard(raw, 'vacant').items;
+  assert.equal(items[0].cost, 700);
+  assert.equal(items[0].description, '1 bedroom');
+  assert.equal(items[1].cost, 1100);
+  assert.equal(items[2].cost, null, 'no Cost on the task is none, never 0');
+  for (const v of ['', 'n/a', 0, -1, null]) assert.equal(costOf(v), null, String(v));
+  assert.equal(costOf('$1,100'), 1100);
+  // AppWork sends an inspection's cost in cents: a task's Cost under any such name is read too.
+  assert.equal(costFromTask({ cost_in_cents: 90000 }), 900);
+  assert.equal(costFromTask({ total_cost_in_cents: 110000 }), 1100);
+  assert.equal(costFromTask({ estimated_cost: '700' }), 700);
+  assert.equal(costFromTask({ cost: null, cost_in_cents: 0 }), null, 'a Cost of none or 0 is none');
+  assert.equal(costFromTask({ name: 'Paint' }), null);
 });
 
 t('an item’s state: open, done, N/A', () => {
@@ -261,6 +278,10 @@ t('a card off the board read is read again from the public API, only for the sam
   assert.deepEqual(p.items[0], { item_id: 501, card_id: 3105, aw_property_id: 77, category_id: 4, name: 'Paint', status: null, scheduled: '2026-11-28',
     completed: '2026-11-29', assignee: 'Gil', assignee_kind: 'tech', assignee_id: 12 });
   assert.equal(itemState(p.items[0].status, p.items[0].completed), 'done');
+  // A Cost and description the public API sends are kept; none sent leaves the board's read alone.
+  const priced = fromPublicMakeReady({ ...raw, tasks: [{ ...raw.tasks[0], cost: 800, description: '1 bedroom' }] }, card)!;
+  assert.equal(priced.items[0].cost, 800);
+  assert.equal(priced.items[0].description, '1 bedroom');
   assert.equal(p.items[1].assignee_kind, null);
   // Marked ready in AppWork: the unit is ready.
   assert.equal(fromPublicMakeReady({ ...raw, status: 'completed', completed_on: '2026-11-30T16:00:00Z' }, card)!.card.completed_on, '2026-11-30');

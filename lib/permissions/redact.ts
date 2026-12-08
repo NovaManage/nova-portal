@@ -711,6 +711,10 @@ export function redactResult(result: any, perms: Perms) {
   if (Array.isArray(result.tubLines) && !can(perms, 'contractor')) {
     out.tubLines = result.tubLines.map((t: any) => ({ ...t, pay: null }));
   }
+  // The painters' pay goes with contractor pay, as the tub man's does.
+  if (Array.isArray(result.paintLines) && !can(perms, 'contractor')) {
+    out.paintLines = result.paintLines.map((t: any) => ({ ...t, pay: null }));
+  }
   if (Array.isArray(result.problems)) {
     /* One sentence carries one person's gas; every other problem is about codes, properties
        and bills, and keeps its figures. */

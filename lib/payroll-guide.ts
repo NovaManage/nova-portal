@@ -364,7 +364,24 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   const { loadTubs, tubStep } = await import('@/lib/appwork-tubs');
   const regular = run.run_type === 'regular';
   const tubs = regular ? await timed('guide.tubs', loadTubs(sb, runId).catch(() => null)) : null;
-  const ts = tubs ? tubStep(tubs) : null;
+  const ts0 = tubs ? tubStep(tubs) : null;
+  /* The unit paints (owner, Dec 8 2026) are decided on their own page beside the tubs and hold this
+     step the same way. Read from the make-ready board's copy with the server's client: the guide's
+     callers have checked the run, and only counts and words without amounts are taken from it. */
+  const paintNow = regular ? await timed('guide.paint', (async () => {
+    const { loadPaint, paintStep } = await import('@/lib/appwork-paint');
+    const { supabaseAdmin } = await import('@/lib/supabase/admin');
+    const v = await loadPaint(supabaseAdmin() ?? sb, runId);
+    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length } : null;
+  })().catch(() => null)) : null;
+  const paintReasons = paintNow && !paintNow.step.done
+    ? paintNow.step.reasons.map((r) => `unit paints: ${r}`) : [];
+  const ts = ts0 && paintReasons.length ? {
+    ...ts0, done: false, reasons: [...ts0.reasons, ...paintReasons],
+    status: ts0.status === 'needs_you' || paintNow!.step.status === 'needs_you' ? 'needs_you' as const : 'working' as const,
+    text: ts0.done ? (paintNow!.waiting ? `Needs you: ${paintNow!.waiting} unit paint${paintNow!.waiting === 1 ? '' : 's'} to decide`
+      : 'Up to date: the unit paints settle on the board’s next read') : ts0.text,
+  } : ts0;
   const tubsOk = !regular || Boolean(ts?.done);
   /* No name is made up when the tubs cannot be read: the words go neutral instead. */
   const techFirst = tubs?.tech.name.split(' ')[0] || null;
@@ -372,11 +389,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   const tubsOf = techFirst ? `${techFirst}’s tubs` : 'the tubs', TubsOf = techFirst ? `${techFirst}’s tubs` : 'The tubs';
   const tubsIn = tubs ? tubs.cards.flatMap((c) => c.jobs).filter((j) => j.status === 'included') : [];
   add({
-    key: 'tubs', n: stepN('tubs'), title: 'Decide the tub jobs',
+    key: 'tubs', n: stepN('tubs'), title: 'Decide the tub jobs and unit paints',
     ...(!regular
       ? { status: 'skipped' as StepStatus, statusText: 'Skipped: tubs are paid on the regular payroll' }
       : withOverride('tubs', ts ? ts.status : 'needs_you', ts ? ts.text : 'Needs you: the tubs could not be read', tubsOk)),
-    purpose: `${Tech} refinishes tubs and is paid by the job. Each job he finished in AppWork is looked at — a before and an after photo — and included in this run, left for the next, or marked paid already. What is included is his pay at Payroll Entry and the owners’ tub bills.`,
+    purpose: `${Tech} refinishes tubs and is paid by the job. Each job he finished in AppWork is looked at — a before and an after photo — and included in this run, left for the next, or marked paid already. What is included is his pay at Payroll Entry and the owners’ tub bills. The unit paints are decided the same way on their own page: each Paint task the painters finished on the make-ready board, priced by unit type and coats, paid to the painter and billed to the owner.`,
     why: 'The portal reads his completed AppWork orders every weekday morning: the unit, every photo, his notes in English with '
       + 'his Spanish beneath, and any dollar amount he wrote. It works out the pay and the bill from the approver’s rates for the scope, and '
       + 'flags what needs a person: no amount, two amounts, too few photos, a job finished before this period, a tub already billed '
@@ -394,10 +411,13 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     next: 'Payroll Entry in Fingercheck: his pay goes in there.',
     details: [],
     gate: { ok: tubsOk, reasons: !regular ? [] : ts ? ts.reasons : ['The tubs could not be read'] },
-    cta: tubsOk ? null : { label: ts?.status === 'working' ? `See ${tubsOf}` : `Go through ${tubsOf}`, href: `${base}/tubs` },
+    cta: tubsOk ? null : ts0?.done && paintReasons.length ? { label: 'Go through the unit paints', href: `${base}/paint` }
+      : { label: ts?.status === 'working' ? `See ${tubsOf}` : `Go through ${tubsOf}`, href: `${base}/tubs` },
     data: tubs ? { totals: tubs.totals, readAt: ts?.readAt ?? null, readAfter: ts?.readAfter ?? false,
       error: tubs.lastPull?.error ?? null, connected: tubs.configured.appwork, endsOn: tubs.period.endsOn,
-      tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber) } : null,
+      tech: tubs.tech.name, units: tubsIn.map((j) => j.unitNumber),
+      // The unit paints, by count and what the owners are billed (no pay: that is on the paints page).
+      paint: paintNow && paintNow.painters ? { included: paintNow.included, waiting: paintNow.waiting, bill: paintNow.bill } : null } : null,
   });
 
   /* ---------- 4 · Payroll Entry checklist ---------- */

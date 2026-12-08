@@ -32,6 +32,7 @@ export { DayGrid, DayCell, DayStack, type DayGridDay, type DayGridRow } from './
 export { TimeGrid, MonthGrid, type TimeGridEvent, type AllDayEvent, type CalDay, type CalTone, type MonthItem } from './TimeGrid';
 export { Sections, PageSection, type SectionGroup } from './Sections';
 export { default as PressFeedback } from './PressFeedback';
+export { default as Thumbs, type Thumb } from './Thumbs';
 // AUDIT ADDITIONS: signed-out
 // END AUDIT ADDITIONS: signed-out
 // AUDIT ADDITIONS: shell

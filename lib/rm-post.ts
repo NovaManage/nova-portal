@@ -152,7 +152,7 @@ export function buildDocuments(full: any, mappingRows: any[], overrideRows: GlOv
 
   const groups = (ref.groups as any[]).filter((g) => (commission
     ? g.run_type === 'commission'
-    : g.run_type === 'regular' && ['payroll', 'contractor', 'tubs'].includes(g.kind)) && !DEAD_LOCATIONS.has(g.location_key));
+    : g.run_type === 'regular' && ['payroll', 'contractor', 'tubs', 'paint'].includes(g.kind)) && !DEAD_LOCATIONS.has(g.location_key));
   for (const g of groups) {
     const mine = (result.bills ?? []).filter((b: any) => b.group === g.key);
     const h = mine.find((b: any) => b.kind === 'H');
@@ -234,7 +234,7 @@ export function buildDocuments(full: any, mappingRows: any[], overrideRows: GlOv
     if (!i.account) blockers.push(`The ${i.kind} invoice has no account number.`);
     docs.push({ key: `charge:${i.kind}:${n}:${cents(i.amount)}`, kind: 'charge',
       locationKey: INVOICE_LOCATION, locationId: inv?.id ?? null, locationName: inv?.name ?? null,
-      label: `${i.kind === 'payroll' ? 'Payroll' : i.kind === 'tubs' ? 'Tub' : 'Contractor'} invoice to ${i.account ?? '?'}`,
+      label: `${i.kind === 'payroll' ? 'Payroll' : i.kind === 'tubs' ? 'Tub' : i.kind === 'paint' ? 'Unit paint' : 'Contractor'} invoice to ${i.account ?? '?'}`,
       amount: Number(i.amount), date: i.date, comment: i.comment ?? '', lines: [],
       charge: { account: i.account ?? null, accountId: null, tenant: null, chargeType: i.chargeType,
         chargeTypeId: null, propertyId: null, unitId: null },

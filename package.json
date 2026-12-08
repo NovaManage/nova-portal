@@ -26,6 +26,7 @@
     "test:approval-paytypes": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-approval-paytypes.mts",
     "test:accrual": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-accrual.mts",
     "test:tubs": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-appwork-tubs.mts",
+    "test:paint": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-appwork-paint.mts",
     "test:gl": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-payroll-gl.mts",
     "test:compliance": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-compliance.mts",
     "test:renewal": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-renewal.mts",

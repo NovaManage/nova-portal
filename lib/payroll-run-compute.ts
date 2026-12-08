@@ -36,6 +36,13 @@ export async function computeRunFull(sb: any, runId: string) {
     const { tubLinesForRun } = await import('@/lib/appwork-tubs');
     const tubs = await timed('full.tubs', tubLinesForRun(sb, runId, ref.rates));
     if (tubs.length) bySource.tubs = tubs;
+    /* The unit paints (owner, Dec 8 2026) come from the make-ready board's Paint tasks, decided on the
+       run like the tubs. The board's tables are Compliance's, so they are read with the server's own
+       client: whoever reaches this has already been checked for the run (computeRunFull's callers). */
+    const { paintLinesForRun } = await import('@/lib/appwork-paint');
+    const { supabaseAdmin } = await import('@/lib/supabase/admin');
+    const paint = await timed('full.paint', paintLinesForRun(supabaseAdmin() ?? sb, runId, ref.rates));
+    if (paint.length) bySource.paint = paint;
   }
   const result: any = timedSync('full.compute', () => computeRun(ref, run.run_type, period, bySource, adjustments ?? []));
   /* An actual run is held to what the checks say was paid; those checks join
@@ -110,9 +117,33 @@ export async function computeRunFull(sb: any, runId: string) {
     }
   }
 
+  /* Each painter's pay in Fingercheck against the paints included here, as the tub man's is: only
+     for a painter whose Fingercheck number is set on the Unit paints page, and once Fingercheck has a
+     figure (the register or the checks). */
+  if (run.run_type === 'regular' && run.status !== 'closed' && fc && fc.mode !== 'estimate') {
+    const paint = (bySource.paint ?? []) as any[];
+    const { data: ps } = await sb.from('payroll_settings').select('value').eq('key', 'appwork_paint_painters').maybeSingle();
+    const painters: any[] = (() => { try { const v = JSON.parse(ps?.value ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })();
+    const num = (x: unknown) => String(x ?? '').trim().replace(/^0+/, '');
+    for (const p of painters.filter((x) => x?.fcNumber)) {
+      const mine = paint.filter((l) => Number(l.painterId) === Number(p.id));
+      const paid = (fc.people ?? []).filter((x: any) => num(x.number) === num(p.fcNumber)).reduce((t: number, x: any) => t + Number(x.gross ?? 0), 0);
+      const owed = mine.reduce((t, l) => t + Number(l.pay ?? 0), 0);
+      if (!mine.length && !paid) continue;
+      const difference = Math.round((paid - owed) * 100) / 100;
+      result.checks = [...(result.checks ?? []), {
+        label: `${p.name || 'A painter'}: Fingercheck pay against the unit paints included`,
+        note: mine.length
+          ? `${mine.length} unit paint${mine.length === 1 ? '' : 's'} included at the paint rates`
+            + (Math.abs(difference) >= 0.005 ? `; Fingercheck pays ${paid.toFixed(2)}. Type the paints in at Payroll Entry as the Unit paints page says, or change what is included.` : '')
+          : `Fingercheck pays ${paid.toFixed(2)} and no unit paints are included: include them on the Unit paints page, or mark them paid outside the portal.`,
+        expected: Math.round(owed * 100) / 100, billed: Math.round(paid * 100) / 100, difference, ok: Math.abs(difference) < 0.005 }];
+    }
+  }
+
   const estimateResult: any = fc?.estimate
     ? computeRun(ref, run.run_type, period,
-        bySource.tubs ? { ...fc.estimate.bySource, tubs: bySource.tubs } : fc.estimate.bySource, adjustments ?? [])
+        { ...fc.estimate.bySource, ...(bySource.tubs ? { tubs: bySource.tubs } : {}), ...(bySource.paint ? { paint: bySource.paint } : {}) }, adjustments ?? [])
     : null;
 
   /* A commission run, once Fingercheck has processed it (lib/payroll-commission-fc, kept on the
