@@ -656,3 +656,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |
+
+## Payroll: jobs paid outside the portal settle the pay check; Step 9 names each failing check (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9. The seed has no run with processed checks, so the blocked list itself was read in code: it is the step's existing to-do lines (the same ones Step 6 shows for a failing check), under the stop notice the earlier entry scored.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | "What stops posting" on Step 9 lists each failing check by name with its gap and what to do, not "2 tie-out check(s) fail on the run". A tub or unit paint marked paid outside the portal on the run settles that person's pay check, and the check says the pay beyond the included jobs is taken as theirs and billed to no owner. |
