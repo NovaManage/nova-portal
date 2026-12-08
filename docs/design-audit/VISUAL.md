@@ -599,3 +599,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Each section's button says what it does: Add when nothing is set yet, Change for a setting swapped for another (the inbox, the targets, the calendar), Edit for a list (Telebroad's settings, the lost reasons, the kinds of parking, an agent), "Add properties" while a Zillow listing has none. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call shows Telebroad's own summary (it had shown the opening of the transcript). "Show the whole email" lays the email out: headings, paragraphs joined where the sender's mail broke them, and lists, without stars, image placeholders or the signature. |
 | Design system `/design` | good (g g g g g g g g) | Calendar: a week by the hour and a month by the day, on invented showings. |
+
+## Leasing: Spanish read in English on a lead (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on a seed lead with a text in Spanish added for the look (its English kept beside it) and removed afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A text, note, Zillow message or the lead's own message written in Spanish reads in English, with "As written:" and the original beneath in the quiet style, as the time-card review's notes do. "Show the whole email" opens an email in Spanish in English, the email as written below it. |

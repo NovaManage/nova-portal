@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
+import { englishOf } from '@/lib/leasing-english';
 import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
@@ -40,6 +41,8 @@ export type LeadRow = {
   stage: Stage; lost_reason: string | null; agent_id: string | null; agent_name: string | null;
   received_at: string; first_contact_at: string | null; last_activity_at: string; waiting_since: string | null;
   message: string | null; about: Record<string, string> | null; conversation_url: string | null;
+  /** The message in English when it was written in Spanish (lib/leasing-english.ts); on the lead's own page only. */
+  message_english?: string | null;
 };
 
 const LEAD_COLS = 'id, name, email, phone, source, source_detail, property_id, listing_id, stage, lost_reason, agent_id, received_at, first_contact_at, last_activity_at, waiting_since, message, about, conversation_url, property:properties(name), listing:leasing_listings(name), agent:leasing_agents(name)';
@@ -50,6 +53,7 @@ const shape = (r: any): LeadRow => ({
   stage: r.stage, lost_reason: r.lost_reason, agent_id: r.agent_id, agent_name: r.agent?.name ?? null,
   received_at: r.received_at, first_contact_at: r.first_contact_at, last_activity_at: r.last_activity_at, waiting_since: r.waiting_since,
   message: r.message, about: r.about, conversation_url: r.conversation_url,
+  ...(r.message_english !== undefined ? { message_english: englishOf(r.message, r.message_english) } : {}),
 });
 
 /** Leads received since a day (ISO), newest first, every one (paged past the API's 1,000 rows). */
@@ -79,15 +83,17 @@ export async function loadOpenLeads(sb: SupabaseClient): Promise<LeadRow[]> {
 }
 
 export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow | null> {
-  const { data } = await sb.from('leasing_leads').select(LEAD_COLS).eq('id', id).maybeSingle();
+  const { data } = await sb.from('leasing_leads').select(`${LEAD_COLS}, message_english`).eq('id', id).maybeSingle();
   return data ? shape(data) : null;
 }
 
 export type LeadEvent = { id: string; at: string; kind: string; body: string | null; detail: any; source: string; by_name: string | null;
   /** Telebroad's id for a call read from it; whether the whole email can be opened (kept with the entry, or in the inbox). */
-  tb_id: string | null; email: boolean };
+  tb_id: string | null; email: boolean;
+  /** The body in English when it was written in Spanish (lib/leasing-english.ts). */
+  english: string | null };
 export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<LeadEvent[]> {
-  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id, has_email:email->>subject').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
+  const { data } = await sb.from('leasing_events').select('id, at, kind, body, detail, source, by, ext_id, gmail_id, english, has_email:email->>subject').eq('lead_id', leadId).order('at', { ascending: false }).limit(500);
   const byIds = [...new Set((data ?? []).map((e) => e.by).filter(Boolean))];
   const names = new Map<string, string>();
   if (byIds.length) {
@@ -95,7 +101,8 @@ export async function loadEvents(sb: SupabaseClient, leadId: string): Promise<Le
     for (const p of people ?? []) names.set(p.id, p.full_name || p.email);
   }
   return (data ?? []).map((e) => ({ id: e.id, at: e.at, kind: e.kind, body: e.body, detail: e.detail, source: e.source, by_name: e.by ? names.get(e.by) ?? null : null,
-    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)) }));
+    tb_id: typeof e.ext_id === 'string' && e.ext_id.startsWith('tb:') ? e.ext_id.slice(3) : null, email: (e as any).has_email != null || (!!e.gmail_id && ['email', 'zillow', 'zillow_reply'].includes(e.kind)),
+    english: englishOf(e.body, (e as any).english) }));
 }
 
 export type Agent = { id: string; name: string; email: string | null; phone: string | null; active: boolean; sort: number; property_ids: string[];
