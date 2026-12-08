@@ -695,3 +695,13 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The road runs Approved, Lease sent, Lease signed, Payments received, Moved in. Each new step has its own button beside Mark lost ("Sent another way", "Signed outside Rent Manager: find it there", "Paid by an agency: read its letter") and a line saying what is still to collect. "In Rent Manager" adds the lease, the deposit and the first month paid against what is due. A first-month offer shows in Details and in the text and email dialogs. On a phone the buttons wrap. |
 | Units `/leasing/units` | good (g g g g g g g g) | A "First-month offers" card under the units: on every unit of a property or one unit, the amount, until when and a note, with Add an offer and Remove. The rent column says the offer under the rent. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Unchanged to look at; leads at the new steps count as having reached Approved. |
+
+## Leasing: showings side by side, agents' switches, first-month offers up top (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin.
+
+| Page | Score | Notes |
+|---|---|---|
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Showings whose words need more than their time (a half-hour showing with a name, a time and an agent) sit side by side with the next one instead of on top of it; a long name counts as the lines it wraps to. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's days and properties are switches (the system's Switch in a setting row), each day's times under its switch. Telebroad says whether texting a lead from the portal works, from the hourly check. |
+| Units `/leasing/units` | good (g g g g g g g g) | "Add a first-month offer" beside Read units now; the offers card sits above the units, saying nothing is posted to Rent Manager. A unit's drawer shows its offer and "Give this unit a first-month offer", which opens the offer drawer on that unit. |

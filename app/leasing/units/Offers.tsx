@@ -11,8 +11,7 @@ import { Alert, Button, Card, CardHead, DataTable, Dialog, Drawer, Field, fmtDat
  * first month that the prospect moves in we only charge $99"): on a property or one unit, until an end date.
  * Shown beside the unit's rent and expected by the lead's Payments received step.
  */
-export default function Offers({ offers, units, canEdit }: { offers: OfferView[]; units: UnitView[]; canEdit: boolean }) {
-  const [adding, setAdding] = useState(false);
+export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]; canEdit: boolean; onAdd: () => void }) {
   const [removing, setRemoving] = useState<OfferView | null>(null);
   const { run, busy } = useAct();
   if (!offers.length && !canEdit) return null;
@@ -26,11 +25,10 @@ export default function Offers({ offers, units, canEdit }: { offers: OfferView[]
   ];
   return (
     <Card clip aria-label="First-month offers">
-      <CardHead title="First-month offers" sub="While one is on, the lead’s Payments received step expects this for the first month; the deposit stays the same."
-        actions={canEdit ? <Button size="sm" onClick={() => setAdding(true)}>Add an offer</Button> : null} />
+      <CardHead title="First-month offers" sub={OFFER_LINE}
+        actions={canEdit ? <Button size="sm" onClick={onAdd}>Add an offer</Button> : null} />
       <DataTable rows={offers} rowKey={(o) => o.id} columns={cols} defaultSort={{ key: 'ends_on', dir: 'asc' }} stickyKey="leasing.offers"
         empty="No offer on now. Add one to charge less for the first month at a property or a unit." />
-      {adding && <OfferDrawer units={units} onClose={() => setAdding(false)} />}
       {removing && <Dialog title="Remove this offer?" onClose={() => setRemoving(null)}
         footer={<><Button onClick={() => setRemoving(null)}>Keep it</Button>
           <Button variant="danger" busy={busy} onClick={() => run(() => removeOffer(removing.id)).then((r) => { if (r?.ok) setRemoving(null); })}>Remove</Button></>}>
@@ -41,10 +39,15 @@ export default function Offers({ offers, units, canEdit }: { offers: OfferView[]
   );
 }
 
-function OfferDrawer({ units, onClose }: { units: UnitView[]; onClose: () => void }) {
+/** What an offer does, said wherever one is set. Nothing goes to Rent Manager (owner, Dec 8 2026: "The portal does not
+ * have to post the charge to RM at all"). */
+export const OFFER_LINE = 'A lower first month for a property or one unit, until a date. It shows on the units and the leads, and the lead’s Payments received step expects it for the first month; the deposit stays the same. Nothing is posted to Rent Manager: charge the first month there as usual.';
+
+/** Add an offer; from a unit's drawer it starts on that unit. */
+export function OfferDrawer({ units, onClose, start }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string } }) {
   const { run, busy } = useAct();
   const properties = [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const [x, setX] = useState({ property_id: '', unit_id: '', first_month: '99', starts_on: '', ends_on: '', note: '' });
+  const [x, setX] = useState({ property_id: start?.property_id ?? '', unit_id: start?.unit_id ?? '', first_month: '99', starts_on: '', ends_on: '', note: '' });
   const [error, setError] = useState<string | null>(null);
   const here = units.filter((u) => u.property_id === x.property_id).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   const save = async () => {
@@ -57,6 +60,7 @@ function OfferDrawer({ units, onClose }: { units: UnitView[]; onClose: () => voi
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the offer</Button></>}>
       <div className="n-stack loose">
         {error && <Alert tone="stop" title={error} />}
+        <p className="n-sub">{OFFER_LINE}</p>
         <Field label="Property" htmlFor="o-prop">
           <select id="o-prop" className="n-select" value={x.property_id} onChange={(e) => setX({ ...x, property_id: e.target.value, unit_id: '' })}>
             <option value="">Choose the property</option>

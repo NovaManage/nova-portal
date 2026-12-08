@@ -24,7 +24,8 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   ]);
   // A first-month offer on the unit they saw last, else on their property (owner, Dec 8 2026).
   const lastUnit = [...showings].filter((s) => s.unit_id).sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0]?.unit_id ?? null;
-  const offer = offerFor(offers, { id: lastUnit, property_id: lead.property_id }, today);
+  const { data: lastUnitRow } = lastUnit ? await sb.from('leasing_units').select('property_id').eq('id', lastUnit).maybeSingle() : { data: null };
+  const offer = offerFor(offers, { id: lastUnit, property_id: [lastUnitRow?.property_id ?? null, lead.property_id] }, today);
   return (
     <LeadView lead={lead} events={events} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       agents={agents.filter((a) => a.active || a.id === lead.agent_id).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids, hours: a.hours }))}

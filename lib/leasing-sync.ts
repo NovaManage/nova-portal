@@ -15,7 +15,7 @@ import { summarizeCalls, summarizeLineCalls } from '@/lib/leasing-summaries';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { tb, telebroadConfigured } from '@/lib/telebroad';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
-import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, type Offer } from '@/lib/leasing-closing-core';
+import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, withCovers, type Offer } from '@/lib/leasing-closing-core';
 import { todayNY } from '@/lib/dates';
 import {
   advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
@@ -153,12 +153,16 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
   if (!items.length) return counts;
   const today = todayNY();
   const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today);
-  const offers = (offerRows ?? []) as Offer[];
+  const { data: props } = await db.from('properties').select('id, parent_property_id');
+  const offers = withCovers((offerRows ?? []) as Offer[], (props ?? []) as any[]);
   // The unit a lead is renting: the one on its latest showing.
   const { data: shows } = await db.from('leasing_showings').select('lead_id, unit_id, starts_at').in('lead_id', items.map((x) => x.lead.id)).not('unit_id', 'is', null)
     .order('starts_at', { ascending: false });
   const unitOf = new Map<string, string>();
   for (const sh of shows ?? []) if (!unitOf.has(sh.lead_id)) unitOf.set(sh.lead_id, sh.unit_id);
+  // The property each of those units is filed under, so an offer on its building or its property finds it.
+  const { data: unitRows } = unitOf.size ? await db.from('leasing_units').select('id, property_id').in('id', [...new Set(unitOf.values())]) : { data: [] as any[] };
+  const unitProp = new Map((unitRows ?? []).map((u: any) => [u.id, u.property_id as string]));
   const byLoc = new Map<number, { lead: any; p: any }[]>();
   for (const x of items) byLoc.set(x.p.location_id, [...(byLoc.get(x.p.location_id) ?? []), x]);
   const seenAt = now.toISOString();
@@ -180,7 +184,8 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
         for (const { lead, p } of list) {
           const pid = Number(p.prospect_id);
           const lease = leaseFromPackets(packets.filter((x) => Number(x.AccountID) === pid).map(packetOf));
-          const offer = offerFor(offers, { id: unitOf.get(lead.id) ?? null, property_id: lead.property_id }, today);
+          const unit = unitOf.get(lead.id) ?? null;
+          const offer = offerFor(offers, { id: unit, property_id: [unit ? unitProp.get(unit) ?? null : null, lead.property_id] }, today);
           const pay = paymentsFrom(charges.filter((c) => Number(c.AccountID) === pid)
             .map((c) => chargeOf({ ...c, ChargeTypeName: types.get(Number(c.ChargeTypeID)) ?? '' })), offer?.first_month_cents ?? null);
           await db.from('leasing_lead_rm').update({ closing: { lease, pay, offer_cents: offer?.first_month_cents ?? null, read_at: seenAt } }).eq('id', lead.id);

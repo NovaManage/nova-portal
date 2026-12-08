@@ -147,16 +147,32 @@ export function letterVerdict(r: FileReading, pay: Payments | null): { ok: boole
 
 /* ------------------------------------------------------------------ a first-month offer */
 
-export type Offer = { id: string; property_id: string; unit_id: string | null; first_month_cents: number; starts_on: string | null; ends_on: string };
+export type Offer = { id: string; property_id: string; unit_id: string | null; first_month_cents: number; starts_on: string | null; ends_on: string;
+  /** The property and every part under it (`withCovers`). */
+  covers?: string[] };
 
 /**
  * The first-month offer on a unit on a day: the unit's own, else its property's (owner, Dec 8 2026: per
  * property or unit, with an end date). The last day it is on is its end date.
  */
-export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | null }, day: string): O | null {
+export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | (string | null)[] | null }, day: string): O | null {
   const on = offers.filter((o) => o.ends_on >= day && (!o.starts_on || o.starts_on <= day));
+  const props = (Array.isArray(unit.property_id) ? unit.property_id : [unit.property_id]).filter(Boolean) as string[];
+  // A property's offer is on its buildings too: a unit is often filed under a building of the property the offer names.
+  const covers = (o: O, pid: string) => o.property_id === pid || !!o.covers?.includes(pid);
   return (unit.id ? on.find((o) => o.unit_id === unit.id) : null)
-    ?? (unit.property_id ? on.find((o) => !o.unit_id && o.property_id === unit.property_id) : null) ?? null;
+    ?? props.map((pid) => on.find((o) => !o.unit_id && covers(o, pid))).find(Boolean) ?? null;
+}
+
+/** Each offer with the properties it covers: its own and every part under it (buildings, and theirs). */
+export function withCovers<O extends Offer>(offers: O[], properties: { id: string; parent_property_id: string | null }[]): O[] {
+  const kids = new Map<string, string[]>();
+  for (const p of properties) if (p.parent_property_id) kids.set(p.parent_property_id, [...(kids.get(p.parent_property_id) ?? []), p.id]);
+  return offers.map((o) => {
+    const all: string[] = [], todo = [o.property_id];
+    while (todo.length) { const id = todo.pop()!; if (all.includes(id)) continue; all.push(id); todo.push(...(kids.get(id) ?? [])); }
+    return { ...o, covers: all };
+  });
 }
 
 /** An offer in words: "First month $99 until Jan 31". */

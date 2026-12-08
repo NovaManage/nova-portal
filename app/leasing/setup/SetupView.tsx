@@ -8,7 +8,7 @@ import { readEverythingNow, removeAgent, saveAgent, saveLeasingSettings, setAgen
 import { useAct } from '@/components/leasing/useAct';
 import SheetImport from '@/components/leasing/SheetImport';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Dialog, DL, Drawer, Field, Footnote, Page, PageHead, PageSection, Sections,
+  Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Dialog, DL, Drawer, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
   fmtDateTime, plural, type Column, type SectionGroup,
 } from '@/components/ui';
 
@@ -193,6 +193,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
                   { label: 'Calls', value: lastJob('phone') ? `Last read ${fmtDateTime(lastJob('phone')!.started_at)}` : 'Not read yet' },
                   { label: 'Texts', value: webhook ? 'Telebroad sends each text to the portal as it happens.' : 'Waiting for Telebroad’s webhook to be set up (an admin sets TELEBROAD_WEBHOOK_SECRET in Vercel and the address in Telebroad).' },
                   { label: 'Texts read', value: lastJob('texts') ? (lastJob('texts')!.status === 'failed' ? `Couldn’t be read: ${lastJob('texts')!.error ?? 'Telebroad refused'}` : `Read ${fmtDateTime(lastJob('texts')!.started_at)}`) : 'Not read yet' },
+                  { label: 'Texting a lead from the portal', value: sendWords(jobs.find((j) => j.job === 'texts' && j.counts?.send)?.counts.send ?? null) },
                 ]} />
                 {locked('phone') ? <DL items={[
                   { label: 'Voicemail emails arrive at', value: shown(v.voicemail_mailbox, v.mailbox ? `The leasing inbox (${v.mailbox})` : 'The leasing inbox') },
@@ -405,10 +406,10 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
               const h = a.hours[d.key];
               const put = (i: number, r: Range) => setDay(d.key, h!.map((x, j) => (j === i ? r : x)));
               return (
-                <div key={d.key} className="n-stack tight">
-                  <label className="n-check"><input type="checkbox" checked={!!h}
-                    onChange={(e) => setDay(d.key, e.target.checked ? (a.hours.mon ?? [['10:00', '17:00']]) : null)} /> {d.label}</label>
-                  {h ? <>
+                <SettingRow key={d.key} title={d.label}
+                  control={<Switch label={`Works on ${d.label}`} on={!!h}
+                    onChange={(on) => setDay(d.key, on ? (a.hours.mon ?? [['10:00', '17:00']]) : null)} />}
+                  more={h ? <div className="n-stack tight">
                     {h.map((r, i) => (
                       <div key={i} className="n-inline-form">
                         <input className="n-input" type="time" step={900} aria-label={`${d.label} from${h.length > 1 ? `, time ${i + 1}` : ''}`} value={r[0]} onChange={(e) => put(i, [e.target.value, r[1]])} />
@@ -417,16 +418,16 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
                         {h.length > 1 && <Button size="sm" variant="ghost" onClick={() => setDay(d.key, h.filter((_, j) => j !== i))}>Remove</Button>}
                       </div>))}
                     <div><Button size="sm" variant="ghost" onClick={() => setDay(d.key, [...h, [h[h.length - 1][1], h[h.length - 1][1] < '18:00' ? '18:00' : '20:00']])}>Add another time on {d.label}</Button></div>
-                  </> : <span className="n-sub">Off</span>}
-                </div>);
+                  </div> : undefined} />);
             })}
           </div>
         </fieldset>
         <fieldset className="n-fieldset">
           <legend>Properties they cover</legend>
-          <div className="n-checks">
+          <div className="n-stack tight">
             {properties.map((p) => (
-              <label key={p.id} className="n-check"><input type="checkbox" checked={a.property_ids.includes(p.id)} onChange={() => toggle(p.id)} /> {p.name}</label>
+              <SettingRow key={p.id} title={p.name}
+                control={<Switch label={`Covers ${p.name}`} on={a.property_ids.includes(p.id)} onChange={() => toggle(p.id)} />} />
             ))}
           </div>
         </fieldset>
@@ -451,4 +452,13 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
       </Dialog>}
     </Drawer>
   );
+}
+
+/** Whether the Telebroad key may send texts, from the hourly check on the texts read (nobody is texted by it). */
+function sendWords(s: { allowed: boolean | null; status: number; said: string; at: string } | null): string {
+  if (!s) return 'Not checked yet: it is checked once an hour, and by Read everything now.';
+  const when = ` Checked ${fmtDateTime(s.at)}.`;
+  if (s.allowed === true) return `Works: Telebroad accepts texts from the leasing line.${when}`;
+  if (s.allowed === false) return `Doesn’t work yet: the Telebroad API key needs the sms:send permission (Telebroad Admin Center › Integrations › API Keys).${when}`;
+  return `Telebroad gave an answer that doesn’t say (HTTP ${s.status}${s.said ? `: ${s.said}` : ''}).${when}`;
 }

@@ -2,6 +2,7 @@
  * Leasing: what the pages read (server only), through the signed-in person's own client, so row
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
+import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 import { englishOf } from '@/lib/leasing-english';
@@ -372,8 +373,11 @@ export type OfferView = { id: string; property_id: string; property_name: string
   first_month_cents: number; starts_on: string | null; ends_on: string; note: string | null };
 /** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
 export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
-  const { data } = await sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
-    .gte('ends_on', today).order('ends_on');
-  return ((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
-    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note }));
+  const [{ data }, { data: props }] = await Promise.all([
+    sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
+      .gte('ends_on', today).order('ends_on'),
+    sb.from('properties').select('id, parent_property_id'),
+  ]);
+  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
+    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), (props ?? []) as any[]);
 }
