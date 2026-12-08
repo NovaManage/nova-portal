@@ -6,7 +6,7 @@
  * Run with: npm run test:rm-session
  */
 import assert from 'node:assert/strict';
-import { withRm, setRmStoreForTests, NO_FREE_SESSION, rmManagementFeeOverride, isManagementFeeWarning } from '../lib/rm-client.ts';
+import { withRm, setRmStoreForTests, NO_FREE_SESSION, OUT_OF_TIME, rmManagementFeeOverride, isManagementFeeWarning } from '../lib/rm-client.ts';
 import { postBatch, type RmDoc } from '../lib/rm-post.ts';
 
 let failures = 0;
@@ -140,6 +140,38 @@ await check('a page does not wait out "most sessions": one try, then the plain m
   const rm = fakeRentManager({ refuse: 99 });
   await assert.rejects(withRm((c) => c.request('GET', 'Bills', { locationId: 3 })), (e: any) => e.message === NO_FREE_SESSION);
   assert.equal(rm.attempts, 1);
+});
+
+await check('a read given a time to stop (the leasing sync) stops there and hands the login back, though Rent Manager never answers', async () => {
+  const { row, store } = memoryStore(); setRmStoreForTests(store);
+  row.token = 'token-1';
+  const was = globalThis.fetch;
+  globalThis.fetch = ((_: string, init: any) => new Promise((_res, rej) => {
+    init?.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  })) as any;
+  const t = Date.now();
+  try {
+    await assert.rejects(withRm((c) => c.request('GET', 'Prospects', { locationId: 3 }), { patient: true, until: t + 150 }),
+      (e: any) => e.message === OUT_OF_TIME);
+  } finally { globalThis.fetch = was; }
+  assert.ok(Date.now() - t < 2000, 'stopped at its time, not after Rent Manager\'s 60 seconds');
+  assert.equal(row.holder, null, 'the login is free for payroll at once');
+});
+await check('"most sessions" with no time left to wait it out: stops at its time, login handed back', async () => {
+  const { row, store } = memoryStore(); setRmStoreForTests(store);
+  const rm = fakeRentManager({ refuse: 99 });
+  await assert.rejects(withRm((c) => c.request('GET', 'Bills', { locationId: 3 }), { patient: true, backoffMs: [30_000, 60_000], until: Date.now() + 1000 }),
+    (e: any) => e.message === NO_FREE_SESSION);
+  assert.equal(rm.attempts, 1);
+  assert.equal(row.holder, null);
+});
+await check('another action holding the login past this one’s time: it stops at its time, not after the usual wait', async () => {
+  const { row, store } = memoryStore(); setRmStoreForTests(store);
+  row.holder = 'payroll-post'; row.lease_until = Date.now() + 300_000;
+  const t = Date.now();
+  await assert.rejects(withRm((c) => c.request('GET', 'Bills', { locationId: 3 }), { until: t + 100 }), (e: any) => e.message === OUT_OF_TIME);
+  assert.ok(Date.now() - t < 2500);
+  assert.equal(row.holder, 'payroll-post', 'the other action keeps it');
 });
 
 await check('the management-fee override goes as Rent Manager\'s own app sends it, only for collections', async () => {

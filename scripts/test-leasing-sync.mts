@@ -3,7 +3,8 @@
  * invented prospects, calls and leads. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, type Prospect } from '../lib/leasing-sync-core.ts';
+import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, type Prospect,
+  beforeTime, OUT_OF_RUN_TIME, OUTCOMES_LAST_START_MS, stepTimes, SYNC_LIMIT_MS, SYNC_PLAN, SYNC_STOP_MS, textsBackOff, type SyncStep } from '../lib/leasing-sync-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -123,6 +124,52 @@ check('a showing that touches another only at its end does not clash; one inside
   assert.equal(overlaps(taken, '2026-12-09T15:30:00Z', '2026-12-09T16:00:00Z').length, 0);
   assert.equal(overlaps(taken, '2026-12-09T15:15:00Z', '2026-12-09T15:45:00Z').length, 1);
 });
+
+/* The five-minute sync's time (Dec 7 2026: the texts read ran past Vercel's 280 s on every run for an hour,
+   and none of those runs recorded that it stopped). */
+const ORDER: SyncStep[] = ['phone', 'email', 'calendar', 'texts', 'outcomes', 'english'];
+check('every step of the sync has a time to stop, in the order they run, and the run answers inside Vercel’s limit', () => {
+  assert.deepEqual(Object.keys(SYNC_PLAN).sort(), [...ORDER].sort());
+  let last = 0;
+  for (const s of ORDER) {
+    const p = SYNC_PLAN[s];
+    assert.ok(p.soft <= p.hard, `${s}: its slow part stops before the run stops waiting for it`);
+    assert.ok(p.hard > last, `${s}: after the step before it`);
+    assert.ok(p.hard <= SYNC_STOP_MS, `${s}: inside the run's stop`);
+    last = p.hard;
+  }
+  // Time left after the stop to write down a stopped read and answer.
+  assert.ok(SYNC_LIMIT_MS - SYNC_STOP_MS >= 15_000);
+  const t = stepTimes(1_000_000, 'texts');
+  assert.deepEqual(t, { until: 1_000_000 + SYNC_PLAN.texts.soft, hard: 1_000_000 + SYNC_PLAN.texts.hard });
+});
+check('Rent Manager’s login is handed back before the run stops waiting for outcomes, and outcomes start with time to read', () => {
+  assert.ok(SYNC_PLAN.outcomes.soft < SYNC_PLAN.outcomes.hard);
+  assert.ok(SYNC_PLAN.outcomes.soft - OUTCOMES_LAST_START_MS >= 30_000);
+});
+check('a texts read stopped for time doesn’t wait an hour; a refused one does', () => {
+  assert.equal(textsBackOff({ status: 'failed', error: OUT_OF_RUN_TIME }), false);
+  assert.equal(textsBackOff({ status: 'failed', error: 'The Telebroad API key was refused for /sms/conversations (it needs the messages:read permission).' }), true);
+  assert.equal(textsBackOff({ status: 'done', error: null }), false);
+  assert.equal(textsBackOff(null), false);
+});
+
+const waits: Promise<void>[] = [];
+const later = (name: string, fn: () => Promise<void>) => waits.push(fn().then(() => console.log('ok  ', name), (e: any) => { failures++; console.log('FAIL', name, '—', e.message); }));
+later('a step still going at its time is no longer waited for', async () => {
+  const t = Date.now();
+  const r = await beforeTime(new Promise(() => {}), t + 50);
+  assert.deepEqual(r, { done: false });
+  assert.ok(Date.now() - t < 1000);
+});
+later('a step that finishes in time gives its answer; one that fails passes its failure on', async () => {
+  assert.deepEqual(await beforeTime(Promise.resolve({ ok: true }), Date.now() + 1000), { done: true, value: { ok: true } });
+  await assert.rejects(beforeTime(Promise.reject(new Error('Telebroad could not be reached')), Date.now() + 1000), /Telebroad/);
+});
+later('a step whose time has already gone is not waited for at all', async () => {
+  assert.deepEqual(await beforeTime(new Promise(() => {}), Date.now() - 5), { done: false });
+});
+await Promise.all(waits);
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');
