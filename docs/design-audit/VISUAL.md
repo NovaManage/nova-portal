@@ -636,3 +636,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | New: where the paints stand and the painters, the figures, each painter's pay For Payroll Entry, then the paints by what is left to do. The ready ones are one list with a total, Pay and bill on each row and Include the ready in one go; only a paint with something to look at is a card, with what was written, Rent Manager's type, the Cost, the pay and the bill side by side. Decided paints are lists that open whole. |
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Says the unit paints are part of the step and opens them. |
 
+
+## Leasing: a call's points at full width, folded (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the leasing seed's lead with a summarized call.
+
+| Page | Score | What changed |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call's key points read across the whole event, not squeezed into the date's width (the timeline's row layout no longer reaches a list inside an event), and sit folded under "The call point by point" beneath Telebroad's summary. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Each call to the leasing line shows Telebroad's summary; its points are folded under "The call point by point". |

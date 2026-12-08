@@ -539,8 +539,9 @@ th.num .n-sort { flex-direction: row-reverse; }
 
 /* ================================================================ TIMELINE */
 .n-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-5); }
-/* The date column fits a date with its time ("Nov 16, 3:37 PM") on one line. */
-.n-timeline li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-sm); }
+/* The date column fits a date with its time ("Nov 16, 3:37 PM") on one line. Only the timeline's own rows:
+   a list inside an event (a call's summary points) was squeezed into the date column. */
+.n-timeline > li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-sm); }
 .n-timeline .n-timeline-when { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); color: var(--ink-500); padding-top: 2px; }
 .n-timeline .n-timeline-who { color: var(--ink-500); font-size: var(--text-xs); }
 
@@ -870,7 +871,7 @@ th.num .n-sort { flex-direction: row-reverse; }
   .n-toolbar .n-search { max-width: none; }
   /* On a phone each filter takes the row: two side by side cut their words at larger text. */
   .n-toolbar .n-select { flex: 1 1 100%; max-width: 100%; }
-  .n-timeline li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } /* on a phone the date sits above its event */
+  .n-timeline > li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } /* on a phone the date sits above its event */
 }
 
 /* A column of key figures beside the work (Home's month). Once the dashboard folds to one

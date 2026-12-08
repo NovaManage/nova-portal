@@ -5,7 +5,7 @@ import { leadFromCall, setCallAside } from '@/lib/leasing-showing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import type { LineCall } from '@/lib/leasing-data';
 import { fmtPhone } from '@/lib/leasing-core';
-import { Button, Card, CardHead, QueueRow, fmtDateTime, plural } from '@/components/ui';
+import { Button, Card, CardHead, Disclosure, QueueRow, fmtDateTime, plural } from '@/components/ui';
 
 /**
  * Calls through the leasing line (a Telebroad leasing queue) from numbers that are no lead yet: a renter
@@ -28,7 +28,8 @@ export default function LineCalls({ rows, canEdit, telebroadLink }: { rows: Line
         const missed = c.status !== 'answered' || c.talk_sec < 10;
         const said = c.summary ? <span className="n-stack tight">
             <span>{c.summary}</span>
-            {c.bullets.length > 0 && <ul className="n-bullets">{c.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>}
+            {/* The points repeat the summary at length: folded, so a list of calls stays short (owner, Dec 8 2026). */}
+            {c.bullets.length > 0 && <Disclosure summary="The call point by point"><ul className="n-bullets">{c.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul></Disclosure>}
           </span>
           : <span className="n-sub">{missed ? 'Nobody spoke on it.' : c.pending ? 'Telebroad’s summary of the call isn’t in yet.' : 'Telebroad has no summary of this call.'}</span>;
         return (
