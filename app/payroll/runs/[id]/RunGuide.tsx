@@ -1039,10 +1039,14 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       const docs = d.docs ?? [];
       const posted = docs.filter((x: any) => x.status === 'posted').length;
       const postRunning = d.job?.status === 'running';
-      const blockedBy = step.todo.filter((t: any) => String(t.key).startsWith('block:'));
+      /* Every reason, by name: a row that needs a decision, a failing check with its gap and what to
+         do, anything else the posting check says (Dec 8 2026: "the portal sucks on showing what failed
+         and how to fix it"). */
+      const blockedBy = step.todo.filter((t: any) => String(t.key).startsWith('block:') || t.tie);
+      const nBlocked = blockedBy.length || d.blocked;
       body = <>
         {d.blocked > 0 && !postRunning && (
-          <Alert tone="stop" title={`Posting is blocked: ${d.blocked === 1 ? 'one thing' : `${d.blocked} things`} to put right first`}>
+          <Alert tone="stop" title={`Posting is blocked: ${nBlocked === 1 ? 'one thing' : `${nBlocked} things`} to put right first`}>
             Nothing goes to Rent Manager until this is fixed. The button comes back once it is.
           </Alert>
         )}

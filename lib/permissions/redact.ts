@@ -663,13 +663,15 @@ function redactCheck(c0: any, perms: Perms) {
   if (/^On-call marked at the register/.test(c.label ?? '') && !can(perms, 'contractor')) {
     return { ...c, note: maskMoney(c.note), expected: null, billed: null, difference: null };
   }
-  /* Rowan's pay in Fingercheck against the tubs included (lib/payroll-run-compute): both
-     sides and the difference are one man's pay, and the note says it without a dollar sign
-     ("Fingercheck pays 812.40"). Whether it ties stays, said without the amount. */
+  /* A person paid by the job against the jobs included (lib/payroll-work-tie): the tub man's and
+     each painter's (the painters' were left to the general rule below, which kept their pay, when
+     the paints came in on Dec 8 2026). Both sides and the difference are one person's pay, and the
+     note says it without a dollar sign ("Fingercheck pays 812.40"). Whether it ties stays, said
+     without the amount. */
   if (isTubCheck(c) && !can(perms, 'contractor')) {
     const note = String(c.note ?? '')
-      .replace(/;\s*Fingercheck pays -?[\d,]+(?:\.\d+)?\./, '; Fingercheck pays him a different amount.')
-      .replace(/^Fingercheck pays -?[\d,]+(?:\.\d+)? and/, 'Fingercheck pays him and');
+      .replace(/;\s*Fingercheck pays -?[\d,]+(?:\.\d+)?(?:, the included ones -?[\d,]+(?:\.\d+)?)?\./, '; Fingercheck pays a different amount.')
+      .replace(/^Fingercheck pays -?[\d,]+(?:\.\d+)? and/, 'Fingercheck pays them and');
     return { ...c, expected: null, billed: null, difference: null, note: maskMoney(note, { bare: true }) };
   }
   if (isTubCheck(c)) return c;
@@ -680,8 +682,8 @@ function redactCheck(c0: any, perms: Perms) {
   const label = maskPayText(c.label, perms, { bill: true });
   return note === c.note && label === c.label ? c : { ...c, note, label };
 }
-/** The check of Rowan's Fingercheck pay against his tubs, by its label. */
-export const isTubCheck = (c: any) => /: Fingercheck pay against the tubs included$/.test(String(c?.label ?? ''));
+/** The check of one person's Fingercheck pay against their jobs (the tubs, or a painter's unit paints), by its label. */
+export const isTubCheck = (c: any) => /: Fingercheck pay against the (?:tubs|unit paints) included$/.test(String(c?.label ?? ''));
 
 /* The note the engine puts on a row nobody typed on that is never billed (payroll-engine commissionReview). */
 const NO_BILL_NOTE = 'Paid by check from 1491; never back-billed';

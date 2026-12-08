@@ -668,6 +668,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 |---|---|---|
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |
 
+## Payroll: Step 9 names each failing check (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9. The seed has no run with processed checks, so the blocked list itself was read in code: it is the step's existing to-do lines (the same ones Step 6 shows for a failing check), under the stop notice the earlier entry scored.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | "What stops posting" on Step 9 lists each failing check by name with its gap and what to do, not "2 tie-out check(s) fail on the run". A tub man's or painter's pay check says what Fingercheck pays against the included jobs and that it has to match to the penny. |
+
 ## Leasing: from approval to the keys, and first-month offers (Dec 8, 2026)
 
 Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the seed's leads at Lease sent and Lease signed and the seed's two offers.
