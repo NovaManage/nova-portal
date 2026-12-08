@@ -105,15 +105,13 @@ export async function computeRunFull(sb: any, runId: string) {
       : 0;
     const owed = tubs.reduce((s, l) => s + Number(l.pay ?? 0), 0);
     if (tubs.length || paid) {
-      const difference = Math.round((paid - owed) * 100) / 100;
-      result.checks = [...(result.checks ?? []), {
+      const { workPayTie } = await import('@/lib/payroll-work-tie');
+      result.checks = [...(result.checks ?? []), workPayTie({
         label: `${tech.name ?? 'The tub man'}: Fingercheck pay against the tubs included`,
-        note: tubs.length
-          ? `${tubs.length} job${tubs.length === 1 ? '' : 's'} included at the pay rate`
-            + (Math.abs(difference) >= 0.005 ? `; Fingercheck pays ${paid.toFixed(2)}. Type the tubs in at Payroll Entry as the Tubs step says, or change what is included.` : '')
-          : `Fingercheck pays ${paid.toFixed(2)} and no tubs are included: include his jobs on the Tubs step, or mark them paid outside the portal.`,
-        expected: Math.round(owed * 100) / 100, billed: Math.round(paid * 100) / 100, difference,
-        ok: Math.abs(difference) < 0.005 }];
+        paid, owed, included: tubs.length, job: { one: 'tub', many: 'tubs' },
+        fix: tubs.length
+          ? 'Type the tubs in at Payroll Entry as the Tubs step says, or change what is included.'
+          : 'Include his jobs on the Tubs step: Fingercheck has to pay exactly what the included tubs pay.' })];
     }
   }
 
@@ -125,19 +123,18 @@ export async function computeRunFull(sb: any, runId: string) {
     const { data: ps } = await sb.from('payroll_settings').select('value').eq('key', 'appwork_paint_painters').maybeSingle();
     const painters: any[] = (() => { try { const v = JSON.parse(ps?.value ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })();
     const num = (x: unknown) => String(x ?? '').trim().replace(/^0+/, '');
+    const { workPayTie } = await import('@/lib/payroll-work-tie');
     for (const p of painters.filter((x) => x?.fcNumber)) {
       const mine = paint.filter((l) => Number(l.painterId) === Number(p.id));
       const paid = (fc.people ?? []).filter((x: any) => num(x.number) === num(p.fcNumber)).reduce((t: number, x: any) => t + Number(x.gross ?? 0), 0);
       const owed = mine.reduce((t, l) => t + Number(l.pay ?? 0), 0);
       if (!mine.length && !paid) continue;
-      const difference = Math.round((paid - owed) * 100) / 100;
-      result.checks = [...(result.checks ?? []), {
+      result.checks = [...(result.checks ?? []), workPayTie({
         label: `${p.name || 'A painter'}: Fingercheck pay against the unit paints included`,
-        note: mine.length
-          ? `${mine.length} unit paint${mine.length === 1 ? '' : 's'} included at the paint rates`
-            + (Math.abs(difference) >= 0.005 ? `; Fingercheck pays ${paid.toFixed(2)}. Type the paints in at Payroll Entry as the Unit paints page says, or change what is included.` : '')
-          : `Fingercheck pays ${paid.toFixed(2)} and no unit paints are included: include them on the Unit paints page, or mark them paid outside the portal.`,
-        expected: Math.round(owed * 100) / 100, billed: Math.round(paid * 100) / 100, difference, ok: Math.abs(difference) < 0.005 }];
+        paid, owed, included: mine.length, job: { one: 'unit paint', many: 'unit paints' },
+        fix: mine.length
+          ? 'Type the paints in at Payroll Entry as the Unit paints page says, or change what is included.'
+          : 'Include them on the Unit paints page: Fingercheck has to pay exactly what the included paints pay.' })];
     }
   }
 

@@ -1039,10 +1039,27 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
     case 'post': {
       const docs = d.docs ?? [];
       const posted = docs.filter((x: any) => x.status === 'posted').length;
+      const postRunning = d.job?.status === 'running';
+      /* Every reason, by name: a row that needs a decision, a failing check with its gap and what to
+         do, anything else the posting check says (Dec 8 2026: "the portal sucks on showing what failed
+         and how to fix it"). */
+      const blockedBy = step.todo.filter((t: any) => String(t.key).startsWith('block:') || t.tie);
+      const nBlocked = blockedBy.length || d.blocked;
       body = <>
-        {d.job?.status === 'running' && (
+        {d.blocked > 0 && !postRunning && (
+          <Alert tone="stop" title={`Posting is blocked: ${nBlocked === 1 ? 'one thing' : `${nBlocked} things`} to put right first`}>
+            Nothing goes to Rent Manager until this is fixed. The button comes back once it is.
+          </Alert>
+        )}
+        {d.blocked > 0 && !postRunning && T({ items: blockedBy, title: 'What stops posting' })}
+        {d.lastStopped && !d.blocked && (
+          <Alert tone="warn" title={`The last try stopped, ${fmtDateTime(d.lastStopped.at)}`}>
+            <WithHidden text={d.lastStopped.message} />
+          </Alert>
+        )}
+        {postRunning && (
           <Alert tone="info" title={`Posting ${d.job.done} of ${d.job.total || '…'}`} role="status">
-            You can leave this page.
+            {d.job.total ? '' : 'Getting the documents ready. '}You can leave this page.
             <div className="n-progress n-mt-4"><span style={{ '--w': `${d.job.total ? Math.round(100 * d.job.done / d.job.total) : 5}%` } as React.CSSProperties} /></div>
           </Alert>
         )}
@@ -1063,7 +1080,12 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         )}
         <div><LinkButton size="sm" href={hrefOf('post', 'documents')}>Review each document, one at a time</LinkButton></div>
       </>;
-      if (canEdit && can.postRm && step.status !== 'done' && d.job?.status !== 'running'
+      if (canEdit && can.postRm && step.status !== 'done' && postRunning && guide.header.modeKey === 'actual') {
+        /* Greyed out while a job runs, with its count, so a second click cannot start another. */
+        action = <Button variant="primary" disabled busy>Posting {d.job.done} of {d.job.total || '…'}</Button>;
+      } else if (canEdit && can.postRm && step.status !== 'done' && d.blocked > 0 && guide.header.modeKey === 'actual') {
+        action = <Button variant="primary" disabled title="Fix what stops posting, listed above, first.">Post all to Rent Manager</Button>;
+      } else if (canEdit && can.postRm && step.status !== 'done'
         && step.gate.ok === false && guide.header.modeKey === 'actual') {
         action = d.paused
           ? <Button variant="primary" busy={busy}

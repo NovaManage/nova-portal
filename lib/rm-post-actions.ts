@@ -235,6 +235,16 @@ export async function startPosting(runId: string, keys: string[] | 'all'): Promi
       message: 'Stopped answering. Anything it left half-done shows "Check Rent Manager again".' }).eq('id', running.id);
   }
 
+  /* What would stop the job is said to the click, before a job is started (Dec 2026: four clicks
+     each started a job that stopped two seconds later on a row needing a decision, and the person
+     only saw "Posting started"). The job checks again when it runs: the run can change between. */
+  const full = await computeRunFull((await payReader(db)).db, runId);
+  if (!full) return { ok: false, error: 'No such run.' };
+  const gate = postingGate(full);
+  if (gate.length) return { ok: false, error: `${gate.join(' ')} Nothing was posted.` };
+  const stale = await approvalMissing(db, runId, full);
+  if (stale) return { ok: false, error: `${stale} Nothing was posted.` };
+
   const { data: job, error } = await db.from('payroll_rm_jobs').insert({ run_id: runId,
     keys: keys === 'all' ? ['all'] : keys, total: keys === 'all' ? 0 : keys.length, started_by: userId })
     .select('id').single();

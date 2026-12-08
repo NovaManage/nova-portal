@@ -8,6 +8,7 @@ import {
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
+import { checkEmail, checkText, headerWord, mimeMessage } from '../lib/leasing-mail.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -105,32 +106,46 @@ check('a text from a conversation: Telebroad’s other names, the conversation�
 
 /* hours and free times */
 check('hours keep only real days with a start before the end', () => {
-  assert.deepEqual(cleanHours({ mon: ['10:00', '17:00'], tue: ['17:00', '10:00'], wed: ['9', '5'], sun: null, xyz: ['10:00', '11:00'] }), { mon: ['10:00', '17:00'] });
+  assert.deepEqual(cleanHours({ mon: [['10:00', '17:00']], tue: [['17:00', '10:00']], wed: [['9', '5']], sun: null, xyz: [['10:00', '11:00']] }), { mon: [['10:00', '17:00']] });
   assert.deepEqual(cleanHours('nonsense'), {});
+});
+check('hours kept the old way, one range a day, read as one range', () => {
+  assert.deepEqual(cleanHours({ mon: ['10:00', '17:00'], tue: ['17:00', '10:00'] }), { mon: [['10:00', '17:00']] });
+});
+check('a day can have several ranges: kept in order, overlapping ones joined, bad ones dropped', () => {
+  assert.deepEqual(cleanHours({ mon: [['14:00', '17:00'], ['10:00', '12:00']] }), { mon: [['10:00', '12:00'], ['14:00', '17:00']] });
+  assert.deepEqual(cleanHours({ tue: [['10:00', '13:00'], ['12:00', '15:00'], ['16:00', '15:00']] }), { tue: [['10:00', '15:00']] });
 });
 check('a weekday from a New York date, and hours in words', () => {
   assert.deepEqual([weekdayOf('2026-12-07'), weekdayOf('2026-12-13')], ['mon', 'sun']);
-  assert.deepEqual([hoursLabel(['10:00', '17:30']), hoursLabel(['09:00', '12:00']), hoursLabel(undefined)], ['10am to 5:30pm', '9am to 12pm', 'Off']);
+  assert.deepEqual([hoursLabel([['10:00', '17:30']]), hoursLabel([['09:00', '12:00'], ['14:00', '17:00']]), hoursLabel(undefined), hoursLabel([])],
+    ['10am to 5:30pm', '9am to 12pm, 2pm to 5pm', 'Off', 'Off']);
 });
 check('hours in a line: the same hours together, a run of days as a range', () => {
-  const nine: [string, string] = ['10:00', '17:00'];
-  assert.equal(hoursSummary({ mon: nine, tue: nine, wed: nine, thu: nine, fri: nine, sat: ['10:00', '14:00'] }), 'Mon to Fri 10am to 5pm; Sat 10am to 2pm');
+  const nine: [string, string][] = [['10:00', '17:00']];
+  assert.equal(hoursSummary({ mon: nine, tue: nine, wed: nine, thu: nine, fri: nine, sat: [['10:00', '14:00']] }), 'Mon to Fri 10am to 5pm; Sat 10am to 2pm');
   assert.equal(hoursSummary({ mon: nine, wed: nine }), 'Mon, Wed 10am to 5pm');
+  assert.equal(hoursSummary({ mon: [['10:00', '12:00'], ['14:00', '17:00']], tue: nine }), 'Mon 10am to 12pm, 2pm to 5pm; Tue 10am to 5pm');
   assert.equal(hoursSummary({}), 'No hours set');
 });
 check('free times: the hours in half hours, long enough, not over a taken time', () => {
-  const hours = { mon: ['10:00', '12:00'] as [string, string] };
+  const hours = { mon: [['10:00', '12:00']] as [string, string][] };
   // 11:00–11:30 New York is taken (16:00–16:30 UTC in December).
   const s = freeSlots(hours, '2026-12-07', [{ start: '2026-12-07T16:00:00Z', end: '2026-12-07T16:30:00Z' }], { minutes: 30 });
   assert.deepEqual(s.map((x) => x.start), ['2026-12-07T15:00:00.000Z', '2026-12-07T15:30:00.000Z', '2026-12-07T16:30:00.000Z']);
 });
+check('free times in two ranges never run over the gap between them', () => {
+  // 10 to 11 and 1 to 2: an hour-long showing fits at 10:00 and 1:00 only, never 10:30 across lunch.
+  const s = freeSlots({ mon: [['10:00', '11:00'], ['13:00', '14:00']] }, '2026-12-07', [], { minutes: 60 });
+  assert.deepEqual(s.map((x) => x.start), ['2026-12-07T15:00:00.000Z', '2026-12-07T18:00:00.000Z']);
+});
 check('no free time on a day off, or before now', () => {
-  assert.deepEqual(freeSlots({ mon: ['10:00', '12:00'] }, '2026-12-08', [], { minutes: 30 }), []);
-  const s = freeSlots({ mon: ['10:00', '12:00'] }, '2026-12-07', [], { minutes: 30, now: new Date('2026-12-07T16:10:00Z') });
+  assert.deepEqual(freeSlots({ mon: [['10:00', '12:00']] }, '2026-12-08', [], { minutes: 30 }), []);
+  const s = freeSlots({ mon: [['10:00', '12:00']] }, '2026-12-07', [], { minutes: 30, now: new Date('2026-12-07T16:10:00Z') });
   assert.deepEqual(s.map((x) => x.start), ['2026-12-07T16:30:00.000Z']);
 });
 check('free times run together into ranges', () => {
-  const s = freeSlots({ mon: ['10:00', '13:00'] }, '2026-12-07', [{ start: '2026-12-07T16:00:00Z', end: '2026-12-07T16:30:00Z' }], { minutes: 30 });
+  const s = freeSlots({ mon: [['10:00', '13:00']] }, '2026-12-07', [{ start: '2026-12-07T16:00:00Z', end: '2026-12-07T16:30:00Z' }], { minutes: 30 });
   assert.deepEqual(freeRanges(s).map((r) => [r.start, r.end]), [['2026-12-07T15:00:00.000Z', '2026-12-07T16:00:00.000Z'], ['2026-12-07T16:30:00.000Z', '2026-12-07T18:00:00.000Z']]);
 });
 check('summer time: 10am in July is 14:00 UTC', () => {
@@ -230,6 +245,31 @@ check('the kept English shows only for the words it was made from, and only when
   assert.equal(englishOf(es, { lang: 'en' }), null);                                                              // looked at: English
   assert.equal(englishOf('Gracias', { of: hashOf('Gracias'), text: 'gracias', lang: 'es' }), null);              // says the same
   assert.equal(englishOf(es, null), null);
+});
+
+/* writing to a lead from the portal (lib/leasing-mail.ts) */
+check('an email is plain RFC 2822 that reads back whole, accents and all', () => {
+  const raw = mimeMessage({ from: 'leasing@example.invalid', to: 'renter@example.invalid', subject: 'Your tour — Tuesday',
+    text: 'Hi,\nSee you at 10.\nGracias, José', messageId: 'abc@example.invalid', date: new Date('2026-12-08T15:00:00Z') });
+  const mail = Buffer.from(raw, 'base64url').toString('utf8');
+  const [head, body] = mail.split('\r\n\r\n');
+  assert.match(head, /^From: leasing@example.invalid\r\nTo: renter@example.invalid\r\n/);
+  assert.match(head, /Subject: =\?UTF-8\?B\?/);
+  assert.match(head, /Message-ID: <abc@example.invalid>/);
+  assert.match(head, /Date: Tue, 08 Dec 2026 15:00:00 \+0000/);
+  assert.equal(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8'), 'Hi,\r\nSee you at 10.\r\nGracias, José');
+});
+check('a plain subject stays as written; a line break can’t start a new header', () => {
+  assert.equal(headerWord('Your tour'), 'Your tour');
+  assert.equal(headerWord('Hi\r\nBcc: x@example.invalid'), 'Hi Bcc: x@example.invalid');
+});
+check('an email needs a subject and words; a text needs words and stays short', () => {
+  assert.deepEqual(checkEmail({ subject: ' Tour ', text: ' Hi ' }), { ok: true, subject: 'Tour', text: 'Hi' });
+  assert.equal(checkEmail({ subject: '', text: 'Hi' }).ok, false);
+  assert.equal(checkEmail({ subject: 'Tour', text: '  ' }).ok, false);
+  assert.deepEqual(checkText(' On my way '), { ok: true, text: 'On my way' });
+  assert.equal(checkText('').ok, false);
+  assert.equal(checkText('x'.repeat(1001)).ok, false);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

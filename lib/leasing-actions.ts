@@ -26,6 +26,13 @@ import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
 import { readCalendar } from '@/lib/leasing-calendar-import';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 import { plural } from '@/components/ui/format';
+import { loadLeasingSettings } from '@/lib/leasing-data';
+import { sendSms, TelebroadError } from '@/lib/telebroad';
+import { gapi, GMAIL_SCOPE, googleConfigured } from '@/lib/google-workspace';
+import { checkEmail, checkText, mimeMessage } from '@/lib/leasing-mail';
+import { randomUUID } from 'node:crypto';
+import { findFile } from '@/lib/leasing-closing';
+import { letterVerdict } from '@/lib/leasing-closing-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -239,6 +246,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
   calendar?: string; showing_minutes?: number; telebroad_link?: string; telebroad_text_link?: string; voicemail_mailbox?: string;
+  text_line?: string; hidden_property_ids?: string[];
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -269,6 +277,11 @@ export async function saveLeasingSettings(x: {
   const vmTyped = String(x.voicemail_mailbox ?? '').trim();
   const voicemail = vmTyped ? normEmail(vmTyped) : null;
   if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
+  const lineTyped = String(x.text_line ?? '').trim();
+  const textLine = lineTyped ? normPhone(lineTyped) : null;
+  if (lineTyped && !textLine) return { ok: false, error: 'The text line needs ten digits.' };
+  const hidden = [...new Set(x.hidden_property_ids ?? [])];
+  if (hidden.some((p) => !isId(p))) return { ok: false, error: 'Choose the properties from the list.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
@@ -277,6 +290,8 @@ export async function saveLeasingSettings(x: {
     ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
     ...(x.telebroad_text_link !== undefined ? { telebroad_text_link: txTyped || null } : {}),
     ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
+    ...(x.text_line !== undefined ? { text_line: textLine } : {}),
+    ...(x.hidden_property_ids !== undefined ? { hidden_property_ids: hidden } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
@@ -316,10 +331,12 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const props = [...new Set(x.property_ids ?? [])];
   if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
   if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
-  // Working hours: each day a start before its end, or left out (a day off).
+  // Working hours: each day one or more times, each a start before its end, or left out (a day off).
   const hours = x.hours === undefined ? undefined : cleanHours(x.hours);
-  if (hours && Object.keys(x.hours ?? {}).filter((k) => (x.hours as any)[k]).length !== Object.keys(hours).length) {
-    return { ok: false, error: 'Each working day needs a start before its end.' };
+  if (hours) {
+    const given = Object.values(x.hours ?? {}).flatMap((d: any) => (Array.isArray(d) && Array.isArray(d[0]) ? d : d ? [d] : []));
+    const bad = given.some((r: any) => !Array.isArray(r) || !/^\d\d:\d\d$/.test(r[0] ?? '') || !/^\d\d:\d\d$/.test(r[1] ?? '') || r[0] >= r[1]);
+    if (bad) return { ok: false, error: 'Each working time needs a start before its end.' };
   }
   const withHours = hours === undefined ? {} : { hours };
 
@@ -441,4 +458,197 @@ export async function readEverythingNow(): Promise<Result> {
   const left = count ? ` ${count} leads still to look up; the five-minute reads finish them, or press again.` : ' Every lead has been looked up.';
   if (!said.length && failed.length) return { ok: false, error: failed.join(' · ') };
   return { ok: true, message: `${said.join(' · ')}.${failed.length ? ` Not read: ${failed.join(' · ')}.` : ''}${left}` };
+}
+
+/* ------------------------------------------------------------------ texting and emailing a lead from the portal */
+
+/**
+ * After a text or email goes out: it answers them, so "wrote again" clears, and a new lead is now contacted
+ * (the same as a contact logged by hand, logContact).
+ */
+async function afterContact(sb: any, me: string, lead: { id: string; stage: Stage; first_contact_at: string | null }, iso: string) {
+  const patch: Record<string, unknown> = { last_activity_at: iso, updated_at: iso, updated_by: me, waiting_since: null };
+  if (lead.stage === 'new') {
+    patch.stage = 'contacted';
+    patch.first_contact_at = stampFirstContact(lead, 'contacted', iso);
+    await sb.from('leasing_events').insert({ lead_id: lead.id, at: iso, kind: 'stage', source: 'person', by: me, detail: { from: 'new', to: 'contacted' } });
+  }
+  await sb.from('leasing_leads').update(patch).eq('id', lead.id);
+}
+
+/**
+ * A text to the lead through Telebroad (owner, Dec 8 2026: "this should text the lead through Telebroad"),
+ * from the line they last texted on, else the leasing text line in Leasing setup. It is on the timeline at
+ * once, under Telebroad's own id, so the text reader keeps it once.
+ */
+export async function sendLeadText(leadId: string, body: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const c = checkText(body);
+  if (c.ok === false) return { ok: false, error: c.error };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const { data: l } = await me.sb.from('leasing_leads').select('phone').eq('id', leadId).maybeSingle();
+  if (!l?.phone) return { ok: false, error: 'The lead has no phone number: add one in the details.' };
+  const { data: last } = await me.sb.from('leasing_events').select('detail').eq('lead_id', leadId).eq('kind', 'text').not('detail->>line', 'is', null)
+    .order('at', { ascending: false }).limit(1);
+  const settings = await loadLeasingSettings(me.sb);
+  const line = normPhone(last?.[0]?.detail?.line) ?? settings.text_line;
+  if (!line) return { ok: false, error: 'No text line is set: choose the leasing text line in Leasing setup.' };
+  let sent: { id: string | null; status: string | null };
+  try {
+    sent = await sendSms(line, l.phone, c.text);
+  } catch (e) {
+    return { ok: false, error: e instanceof TelebroadError ? e.message : `Telebroad didn’t send it: ${(e as Error).message}` };
+  }
+  const iso = new Date().toISOString();
+  // Sent: from here on nothing may say it wasn't, so a failed save is only a missing line until the text reader brings it.
+  await me.sb.from('leasing_events').insert({
+    lead_id: leadId, at: iso, kind: 'text', source: 'telebroad', by: me.id, body: c.text, ext_id: sent.id ? `tbsms:${sent.id}` : null,
+    detail: { title: 'Texted them', direction: 'out', line, portal: true },
+  });
+  await afterContact(me.sb, me.id, lead, iso);
+  touch();
+  return { ok: true, message: sent.status && /fail|reject|error/i.test(sent.status) ? `Sent to Telebroad, which says: ${sent.status}.` : 'Text sent.' };
+}
+
+/**
+ * An email to the lead from the leasing inbox (owner, Dec 8 2026). Their answer comes back to that inbox
+ * and onto the timeline. Kept on the timeline under its Gmail id and Message-ID, so the email reader keeps it once.
+ */
+export async function sendLeadEmail(leadId: string, subject: string, body: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const c = checkEmail({ subject, text: body });
+  if (c.ok === false) return { ok: false, error: c.error };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const { data: l } = await me.sb.from('leasing_leads').select('email').eq('id', leadId).maybeSingle();
+  const to = normEmail(l?.email);
+  if (!to) return { ok: false, error: 'The lead has no email address: add one in the details.' };
+  const settings = await loadLeasingSettings(me.sb);
+  if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
+  const domain = settings.mailbox.split('@')[1];
+  const messageId = `${randomUUID()}@${domain}`;
+  let id: string | null = null;
+  try {
+    // Sent once, never retried: a retry after a slow answer could send it twice.
+    const r = await gapi<{ id: string }>(settings.mailbox, GMAIL_SCOPE, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+      { method: 'POST', body: { raw: mimeMessage({ from: settings.mailbox, to, subject: c.subject, text: c.text, messageId }) } }, 1);
+    id = r?.id ?? null;
+  } catch (e) {
+    return { ok: false, error: `The email wasn’t sent: ${(e as Error).message}` };
+  }
+  const iso = new Date().toISOString();
+  await me.sb.from('leasing_events').insert({
+    lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: id, ext_id: `msg:${messageId}`, body: c.text,
+    email: { from: settings.mailbox, to, subject: c.subject, text: c.text },
+    detail: { title: 'Emailed them', direction: 'out', subject: c.subject, portal: true },
+  });
+  await afterContact(me.sb, me.id, lead, iso);
+  touch();
+  return { ok: true, message: 'Email sent.' };
+}
+
+/* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */
+
+/** A closing step proved by a person: on the timeline with what proved it, and the lead moved forward only. */
+async function closingStep(sb: any, me: string, lead: { id: string; stage: Stage }, to: Stage, title: string, body: string | null, detail: Record<string, unknown> = {}) {
+  const iso = new Date().toISOString();
+  const ins = await sb.from('leasing_events').insert({ lead_id: lead.id, at: iso, kind: 'stage', source: 'person', by: me, body,
+    detail: { from: lead.stage, to, title, ...detail } });
+  if (ins.error) return { ok: false as const, error: `It wasn’t saved: ${ins.error.message}.` };
+  const up = await sb.from('leasing_leads').update({ stage: to, last_activity_at: iso, updated_at: iso, updated_by: me }).eq('id', lead.id).select('id');
+  if (up.error || !up.data?.length) return { ok: false as const, error: 'The lead wasn’t updated: you may not have Edit on Leads.' };
+  touch();
+  return { ok: true as const, message: `${STAGE_LABEL[to]}.` };
+}
+
+/** The lead's Rent Manager prospect, for the checks that read its files. */
+async function prospectOfLead(sb: any, leadId: string): Promise<{ location: number; prospect: number; closing: any } | null> {
+  const { data } = await sb.from('leasing_lead_rm').select('rm_location_id, rm_prospect_id, closing').eq('id', leadId).maybeSingle();
+  return data?.rm_prospect_id ? { location: Number(data.rm_location_id), prospect: Number(data.rm_prospect_id), closing: data.closing ?? null } : null;
+}
+
+/**
+ * The lease went out another way than Rent Manager's signing (owner, Dec 8 2026: "give a manual option too
+ * for a lease sent outside RM"). Only from Approved.
+ */
+export async function markLeaseSent(leadId: string, how: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'approved') return { ok: false, error: 'A lease is marked sent once the application is approved.' };
+  const text = String(how ?? '').trim().slice(0, 500);
+  if (!text) return { ok: false, error: 'Say how the lease was sent (by email, on paper in the office…).' };
+  return closingStep(me.sb, me.id, lead, 'lease_sent', 'Lease sent outside Rent Manager', text);
+}
+
+/**
+ * A lease signed outside Rent Manager is accepted only when a signed lease is found in the prospect's Rent
+ * Manager history, put there in the last 60 days, and read as a signed lease (owner, Dec 8 2026).
+ */
+export async function findSignedLease(leadId: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'lease_sent' && lead.stage !== 'approved') return { ok: false, error: 'A lease is signed after it is sent.' };
+  const p = await prospectOfLead(me.sb, leadId);
+  if (!p) return { ok: false, error: 'The lead isn’t matched to a prospect in Rent Manager yet, so there is nowhere to look for the lease.' };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'The server isn’t set up to read files (SUPABASE_SERVICE_ROLE_KEY).' };
+  try {
+    const found: any = await findFile(admin, { location: p.location, prospectId: p.prospect, leadId, want: 'signed_lease' });
+    if (!found.file) {
+      return { ok: false, error: found.looked
+        ? `No signed lease among the ${plural(found.looked, 'file')} put in their Rent Manager history in the last 60 days${found.read.length ? ` (read: ${found.read.map((r) => `${r.name}, ${r.summary.toLowerCase()}`).join('; ')})` : ''}. Add the signed lease to their history in Rent Manager, then look again.`
+        : 'No file was put in their Rent Manager history in the last 60 days. Add the signed lease there, then look again.' };
+    }
+    return closingStep(me.sb, me.id, lead, 'lease_signed', 'Lease signed outside Rent Manager',
+      `Found in Rent Manager: ${found.file.name} (${found.file.date}). ${found.reading.summary}`, { rm_note_id: found.file.note_id });
+  } catch (e) {
+    return { ok: false, error: `Rent Manager’s files couldn’t be read: ${(e as Error).message}` };
+  }
+}
+
+/**
+ * The deposit (and maybe the first month) paid by an agency: its promise-to-pay letter is found in the
+ * prospect's Rent Manager history and read for what it covers (owner, Dec 8 2026): both, the lead goes on;
+ * the deposit only, the first month must be paid in Rent Manager first.
+ */
+export async function checkAgencyLetter(leadId: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  if (lead.stage !== 'lease_signed') return { ok: false, error: 'Payments are checked once the lease is signed.' };
+  const p = await prospectOfLead(me.sb, leadId);
+  if (!p) return { ok: false, error: 'The lead isn’t matched to a prospect in Rent Manager yet, so there is nowhere to look for the letter.' };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'The server isn’t set up to read files (SUPABASE_SERVICE_ROLE_KEY).' };
+  try {
+    const found: any = await findFile(admin, { location: p.location, prospectId: p.prospect, leadId, want: 'agency_letter' });
+    if (!found.file) return { ok: false, error: found.looked
+      ? `No promise-to-pay letter among the ${plural(found.looked, 'file')} put in their Rent Manager history in the last 60 days. Add the agency’s letter there, then look again.`
+      : 'No file was put in their Rent Manager history in the last 60 days. Add the agency’s letter there, then look again.' };
+    const verdict = letterVerdict(found.reading, p.closing?.pay ?? null);
+    const body = `${found.file.name} (${found.file.date}): ${verdict.line}`;
+    if (!verdict.ok) {
+      // Kept on the timeline, so the team sees what the letter covers, and the lead stays where it is.
+      await me.sb.from('leasing_events').insert({ lead_id: leadId, at: new Date().toISOString(), kind: 'note', source: 'person', by: me.id, body,
+        detail: { title: 'Agency letter read', rm_note_id: found.file.note_id } });
+      touch();
+      return { ok: false, error: verdict.line };
+    }
+    return closingStep(me.sb, me.id, lead, 'paid', 'Paid: agency letter', body, { rm_note_id: found.file.note_id, agency: found.reading.agency });
+  } catch (e) {
+    return { ok: false, error: `Rent Manager’s files couldn’t be read: ${(e as Error).message}` };
+  }
 }

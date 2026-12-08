@@ -18,7 +18,7 @@ import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { NOT_DONE, openLine, reviewCounts, timeCardRules } from '@/lib/payroll-review-counts';
 import { setupChecks } from '@/lib/payroll-setup-checks';
 import { figures } from '@/lib/payroll-packet';
-import { buildDocuments } from '@/lib/rm-post';
+import { buildDocuments, postingGate } from '@/lib/rm-post';
 import { pullSummary, mayFinalise } from '@/lib/fingercheck-classify';
 import { applyBillAs, isOnCallCode } from '@/lib/fingercheck-inputs';
 import { inputsFromRegister } from '@/lib/preview-register';
@@ -934,6 +934,14 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   });
   const running = job?.status === 'running';
   const paused = !running && job?.message && /First post to .*check Bill #(\d+)/.exec(job.message);
+  /* What stops posting, said on the step before anyone clicks (Dec 2026: four clicks in an hour each
+     started a job that stopped within two seconds on "1 row(s) on the run still need a decision", and the
+     page only said so in its history, so it looked as if nothing happened). The same check the posting
+     job makes (postingGate), plus the rows themselves, so the step names what to fix. */
+  const postBlockers = mode === 'actual' && !allPosted ? postingGate(full) : [];
+  const postProblems: string[] = postBlockers.length ? ((result?.problems ?? []) as string[]) : [];
+  /* The last try, when it stopped without posting everything: said on the step, not only in the history. */
+  const lastStopped = !running && !paused && job?.status === 'failed' && job?.finished_at ? job : null;
   const s8ok = allPosted && allTie;
   add({
     key: 'post', n: stepN('post'), title: stepTitle('post'),
@@ -950,14 +958,25 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       ...(job?.finished_at ? [{ text: `Last post: ${job.message}`, at: job.finished_at }] : []),
       { bill: true, text: `${docs.filter(isPosted).length} of ${docs.length} posted · bills ${money(sum(billDocs))} · invoices ${money(sum(chargeDocs))}${Math.abs(sum(billDocs) - sum(chargeDocs)) < 0.005 ? ' — they match' : ''}` },
     ],
-    todo: locs.filter((l) => !l.confirmed).map((l) => ({ key: `map:${l.key}`, tick: false,
-      text: `${l.name}: Rent Manager mapping not confirmed — confirm it here.` })),
+    todo: [
+      ...locs.filter((l) => !l.confirmed).map((l) => ({ key: `map:${l.key}`, tick: false,
+        text: `${l.name}: Rent Manager mapping not confirmed — confirm it here.` })),
+      /* A row's words can name one person's pay (a gas payment), so they are to-dos, which are
+         masked for anyone without every pay figure; the page shows the count to them. */
+      ...postProblems.map((t, n) => ({ key: `block:row:${n}`, tick: false, blocks: true, text: t,
+        href: `${base}?step=figures` })),
+      /* The rows are listed above, and each failing check is listed by name with its gap and what to
+         do (the tie: to-dos added further down), so neither is said again as a bare count. */
+      ...postBlockers.filter((t) => !/still need a decision|tie-out check\(s\) fail/.test(t))
+        .map((t, n) => ({ key: `block:gate:${n}`, tick: false, blocks: true, text: t, bill: true })),
+    ],
     next: 'Put the general ledger into Rent Manager.',
     details: [{ label: 'Review the Rent Manager posting (every line)', href: `${base}/rent-manager` },
       { label: 'Rent Manager mapping', href: '/payroll/setup#rent-manager' }],
     gate: { ok: s8ok, reasons: s8ok ? [] : [allPosted ? 'Some do not tie' : 'Not everything is posted'] },
     data: {
-      job: job ?? null, paused: paused ? { billId: paused[1], locationName: /First post to (.*?):/.exec(job.message)?.[1] ?? null } : null,
+      job: job ?? null, blocked: postBlockers.length, lastStopped: lastStopped
+        ? { message: lastStopped.message, at: lastStopped.finished_at } : null, paused: paused ? { billId: paused[1], locationName: /First post to (.*?):/.exec(job.message)?.[1] ?? null } : null,
       locs, overrides: (overrides ?? []).length,
       docs: [...billDocs, ...chargeDocs].map((d) => ({ key: d.key, kind: d.kind, label: d.label, location: d.locationName ?? d.locationKey,
         vendor: d.vendor?.name ?? null, vendorId: d.vendor?.id ?? null, lines: d.lines.length, amount: d.amount,

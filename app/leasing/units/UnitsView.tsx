@@ -1,7 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
+import type { OfferView, PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
+import Offers from './Offers';
+import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import UnitTypes from './UnitTypes';
 import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
@@ -54,7 +56,10 @@ function when(u: UnitView, today: string): string {
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can }: {
+export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0, offers = [] }: {
+  offers?: OfferView[];
+  /** Properties left out of showings in Leasing setup: their units aren't listed. */
+  hidden?: number;
   units: UnitView[]; groups: PropertyGroup[]; types: UnitTypeView[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
   can: { edit: boolean; read: boolean; types: boolean };
 }) {
@@ -130,7 +135,9 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
         <div>{unitShape({ ...u, sqft: null }) || 'Size not in Rent Manager'}</div>
         {(u.sqft || u.unit_type) && <div className="n-sub">{[u.sqft && `${u.sqft.toLocaleString('en-US')} sq ft`, u.unit_type && `Rent Manager: ${u.unit_type}`].filter(Boolean).join(SEP)}</div>}</> },
     { key: 'rent_cents', label: 'Asking rent', kind: 'money', sortValue: (u) => u.rent_cents ?? -1,
-      render: (u) => (u.rent_cents === null ? <span className="n-sub">Not set</span> : fmtMoney(u.rent_cents / 100)) },
+      render: (u) => { const o = offerFor(offers, u, today); return <>
+        {u.rent_cents === null ? <span className="n-sub">Not set</span> : fmtMoney(u.rent_cents / 100)}
+        {o && <div className="n-sub">{offerWords(o, fmtDate(o.ends_on))}</div>}</>; } },
     { key: 'status', label: 'Status', sortValue: (u) => ['vacant', 'notice', 'reserved', 'occupied', 'off'].indexOf(u.status), render: (u) => <>
       <Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>
       {when(u, today) && <div className="n-sub">{when(u, today)}</div>}
@@ -155,7 +162,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
   return (
     <Page template="list">
       <PageHead title={plural(rows.length, 'unit')}
-        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; switch one off to hold it back. Floor, access and parking are the team’s notes.`}
+        lede={`From Rent Manager${lastRead?.finished_at ? `, read ${fmtDateTime(lastRead.finished_at)}` : ''}. Vacant and on-notice units can be offered; switch one off to hold it back. Floor, access and parking are the team’s notes.${hidden ? ` ${plural(hidden, 'property is', 'properties are')} left out in Leasing setup.` : ''}`}
         short="Units from Rent Manager."
         actions={can.read ? <Button variant="primary" busy={busy} onClick={() => run(() => readUnitsNow())}>Read units now</Button> : null} />
       {!rm && <Alert tone="warn" title="Rent Manager isn’t connected">The units are read from Rent Manager; until its settings are in Vercel, this list doesn’t change.</Alert>}
@@ -197,8 +204,9 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
+      <Offers offers={offers} units={units} canEdit={can.edit} />
       <UnitTypes types={types} canEdit={can.types} />
-      {open && <UnitDrawer unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)} />}
+      {open && <UnitDrawer offer={offerFor(offers, open, today)} unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)} />}
     </Page>
   );
 }
@@ -208,7 +216,8 @@ type F = { floor: string; elevator: YesNo; step_free: boolean; offer: boolean; n
 const yn = (v: boolean | null): YesNo => (v === null ? '' : v ? 'yes' : 'no');
 const fromYn = (v: YesNo) => (v === '' ? null : v === 'yes');
 
-function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose }: {
+function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offer }: {
+  offer: OfferView | null;
   unit: UnitView; today: string; canEdit: boolean; parkingTypes: string[]; onClose: () => void;
 }) {
   const { run, busy } = useAct();
@@ -236,7 +245,7 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose }: {
           {u.unit_type && <><div><dt>Rent Manager’s type</dt><dd>{u.unit_type}</dd></div></>}
           {u.rm_status && <><div><dt>Unit status in Rent Manager</dt><dd>{rmStatus(u)}{u.rm_status_note && <div className="n-sub">{u.rm_status_note}</div>}</dd></div></>}
           {u.unit_type_note && <><div><dt>Rent Manager’s note</dt><dd>{u.unit_type_note}</dd></div></>}
-          <div><dt>Asking rent</dt><dd>{u.rent_cents === null ? 'Not set in Rent Manager' : fmtMoney(u.rent_cents / 100)}</dd></div>
+          <div><dt>Asking rent</dt><dd>{u.rent_cents === null ? 'Not set in Rent Manager' : fmtMoney(u.rent_cents / 100)}{offer && <div className="n-sub">{offerWords(offer, fmtDate(offer.ends_on))}</div>}</dd></div>
           {u.placed_by === 'property' && <><div><dt>Building</dt><dd>No building’s street matched this unit’s address, so it is listed under the property.</dd></div></>}
         </dl>
         {canEdit ? <>

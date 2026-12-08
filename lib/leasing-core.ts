@@ -3,7 +3,7 @@
  * Pure functions only: no database, no clock but the one passed in, so the tests can pin them.
  *
  * A lead is one person asking about one listing. It moves New → Contacted → Showing booked →
- * Showed → Applied → Approved → Moved in, or is Lost with a reason chosen from a list (never free
+ * Showed → Applied → Approved → Lease sent → Lease signed → Payments received → Moved in, or is Lost with a reason chosen from a list (never free
  * text, so the reasons can be counted). The leasing team asked (Dec 4 2026) to add a lead by hand
  * too: a call, a text, an email, a walk-in or another site, not only Zillow.
  */
@@ -15,6 +15,10 @@ export const STAGES = [
   { key: 'showed', label: 'Showed', tone: 'rose' },
   { key: 'applied', label: 'Applied', tone: 'gold' },
   { key: 'approved', label: 'Approved', tone: 'gold' },
+  // The three steps from approval to the keys (owner, Dec 8 2026), read from Rent Manager or proved by a file there.
+  { key: 'lease_sent', label: 'Lease sent', tone: 'gold' },
+  { key: 'lease_signed', label: 'Lease signed', tone: 'gold' },
+  { key: 'paid', label: 'Payments received', tone: 'gold' },
   { key: 'moved', label: 'Moved in', tone: 'ok' },
   { key: 'lost', label: 'Lost', tone: 'neutral' },
 ] as const;
@@ -76,6 +80,8 @@ export const EVENT_KINDS = [
 export type EventKind = (typeof EVENT_KINDS)[number]['key'];
 /** The kinds a person logs by hand from a lead's page; each but a note counts as contact. */
 export const LOGGABLE: EventKind[] = ['call', 'text', 'email', 'visit', 'note'];
+/** What a person writes on the timeline by hand: calls, texts and emails come in by themselves (owner, Dec 8 2026). */
+export const NOTED: EventKind[] = ['visit', 'note'];
 export const CONTACT_KINDS: EventKind[] = ['call', 'text', 'email', 'visit', 'answered'];
 export const EVENT_LABEL: Record<EventKind, string> = Object.fromEntries(EVENT_KINDS.map((s) => [s.key, s.label])) as any;
 
