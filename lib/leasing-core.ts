@@ -76,6 +76,8 @@ export const EVENT_KINDS = [
 export type EventKind = (typeof EVENT_KINDS)[number]['key'];
 /** The kinds a person logs by hand from a lead's page; each but a note counts as contact. */
 export const LOGGABLE: EventKind[] = ['call', 'text', 'email', 'visit', 'note'];
+/** What a person writes on the timeline by hand: calls, texts and emails come in by themselves (owner, Dec 8 2026). */
+export const NOTED: EventKind[] = ['visit', 'note'];
 export const CONTACT_KINDS: EventKind[] = ['call', 'text', 'email', 'visit', 'answered'];
 export const EVENT_LABEL: Record<EventKind, string> = Object.fromEntries(EVENT_KINDS.map((s) => [s.key, s.label])) as any;
 

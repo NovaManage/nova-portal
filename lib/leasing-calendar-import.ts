@@ -17,12 +17,18 @@
  * A showing booked here moves its lead to Showing booked, like booking in the portal. A showing moved on the
  * calendar moves here; one deleted there is cancelled here. Showings booked in the portal are events too:
  * they are recognised by their id and only follow moves and deletions. Nothing is written to Google.
+ *
+ * Each agent's own calendar is read too (owner, Dec 8 2026: "The portal Calendar is missing a lot of
+ * showings from the Google Calendar"): other staff book showings on their own calendars and invite the
+ * agent, so they never reach the leasing calendar. A showing there is agentShowingOf's (a unit, or a phone
+ * with a street or a lead's phone), the agent is the calendar's owner, and an event on both calendars comes
+ * in once, by its id. Nothing that starts before November 2026 is brought in (CALENDAR_FLOOR).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CALENDAR_SCOPE, gapi, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { normPhone } from '@/lib/leasing-core';
 import { advance } from '@/lib/leasing-sync-core';
-import { agentName, agentOf, showingOf, unitFor, type CalendarEvent, type UnitPick } from '@/lib/leasing-calendar-core';
+import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, showingOf, unitFor, type CalendarEvent, type UnitPick } from '@/lib/leasing-calendar-core';
 import type { Stage } from '@/lib/leasing-core';
 
 const CAL = 'https://www.googleapis.com/calendar/v3';
@@ -63,25 +69,49 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
     .gte('started_at', new Date(+now - 4 * 60_000).toISOString()).limit(1);
   if (busy?.length) return { ok: true, counts: { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0, waiting: 1 } };
   const { data: run } = await db.from('leasing_job_runs').insert({ job: 'calendar', trigger: o.trigger, status: 'running' }).select('id').single();
-  const counts = { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0 };
+  const counts: Record<string, number> = { events: 0, showings: 0, leads: 0, agents: 0, moved: 0, cancelled: 0, units: 0 };
   const finish = async (status: 'done' | 'failed', error: string | null) => {
     if (run) await db.from('leasing_job_runs').update({ status, counts, error, finished_at: new Date().toISOString() }).eq('id', run.id);
   };
   try {
-    const { data: last } = await db.from('leasing_job_runs').select('started_at').eq('job', 'calendar').eq('status', 'done')
+    const { data: last } = await db.from('leasing_job_runs').select('started_at, counts').eq('job', 'calendar').eq('status', 'done')
       .order('started_at', { ascending: false }).limit(1);
     const q: Record<string, string> = last?.[0]
       ? { updatedMin: new Date(Date.parse(last[0].started_at) - OVERLAP_MS).toISOString(), timeMin: new Date(+now - 400 * 86_400_000).toISOString() }
       : { timeMin: new Date(+now - BACK_DAYS * 86_400_000).toISOString(), timeMax: new Date(+now + AHEAD_DAYS * 86_400_000).toISOString() };
-    const list = await events(calendar, q);
+    const own = await events(calendar, q);
+    // Removed agents are known too, so they aren't added again; their showings come in with no agent.
+    const { data: agentRows } = await db.from('leasing_agents').select('id, email, removed_at, active, created_at');
+    const agents = new Map((agentRows ?? []).filter((a: any) => a.email).map((a: any) => [String(a.email).toLowerCase(), a.removed_at ? '' : a.id as string]));
+    // Each active agent's own calendar, on the team's domain: from the last read, or all of it for an agent added since.
+    const domain = calendar.split('@')[1];
+    const list: { ev: CalendarEvent; from: string }[] = own.map((ev) => ({ ev, from: calendar }));
+    const seen = new Set(own.map((e) => e.id));
+    counts.agentCalendars = 0; counts.unreadCalendars = 0;
+    for (const a of (agentRows ?? []) as any[]) {
+      const email = String(a.email ?? '').toLowerCase();
+      if (!email || a.removed_at || a.active === false || !email.endsWith(`@${domain}`) || email === calendar) continue;
+      // The first read that reads agents' calendars at all reads each from November on.
+      const fresh = !last?.[0] || (last[0] as any).counts?.agentCalendars === undefined || (a.created_at && a.created_at > last[0].started_at);
+      const aq = fresh ? { timeMin: CALENDAR_FLOOR, timeMax: new Date(+now + AHEAD_DAYS * 86_400_000).toISOString() } : q;
+      try {
+        for (const ev of await events(email, aq)) if (!seen.has(ev.id)) { seen.add(ev.id); list.push({ ev, from: email }); }
+        counts.agentCalendars++;
+      } catch {
+        // One agent's calendar that can't be read (not in Google Workspace, say) doesn't stop the others.
+        counts.unreadCalendars++;
+      }
+    }
     counts.events = list.length;
     if (!list.length) { await finish('done', null); return { ok: true, counts }; }
 
-    const { data: had } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id').in('google_event_id', list.map((e) => e.id));
-    const byEvent = new Map((had ?? []).map((x: any) => [x.google_event_id as string, x]));
-    // Removed agents are known too, so they aren't added again; their showings come in with no agent.
-    const { data: agentRows } = await db.from('leasing_agents').select('id, email, removed_at');
-    const agents = new Map((agentRows ?? []).filter((a: any) => a.email).map((a: any) => [String(a.email).toLowerCase(), a.removed_at ? '' : a.id as string]));
+    const had: any[] = [];
+    const ids = list.map((x) => x.ev.id);
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id').in('google_event_id', ids.slice(i, i + 200));
+      had.push(...(data ?? []));
+    }
+    const byEvent = new Map(had.map((x: any) => [x.google_event_id as string, x]));
     const units: UnitPick[] = [];
     for (let from = 0; ; from += 1000) {
       const { data } = await db.from('leasing_units').select('id, name, property_id, status').is('gone_at', null).range(from, from + 999);
@@ -96,11 +126,16 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       if (!data || data.length < 1000) break;
     }
 
-    for (const ev of list) {
+    const leadPhones = new Set(leads.map((l) => l.phone!).filter(Boolean));
+    for (const { ev, from } of list) {
       const was = byEvent.get(ev.id);
-      const sh = showingOf(ev, calendar);
+      const mine = from === calendar;
+      const sh = mine ? showingOf(ev, calendar) : agentShowingOf(ev, from, calendar, leadPhones);
       if (was) {
         // Known already (booked here, or read before): it only follows the calendar's moves and deletions.
+        // On an agent's calendar, a deletion counts only for an event the leasing calendar didn't make: that one's own read follows it.
+        const organizer = String(ev.organizer?.email ?? '').toLowerCase();
+        if (ev.status === 'cancelled' && !mine && organizer === calendar) continue;
         if (ev.status === 'cancelled') {
           if (was.status === 'booked') { await db.from('leasing_showings').update({ status: 'cancelled', updated_by: null, updated_at: now.toISOString() }).eq('id', was.id); counts.cancelled++; }
         } else if (ev.start?.dateTime && ev.end?.dateTime) {
@@ -113,10 +148,11 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
         continue;
       }
       if (!sh || sh.cancelled) continue;
+      if (sh.start < CALENDAR_FLOOR) continue;
 
-      // The agent: the teammate invited, added when the portal doesn't know them yet.
-      let agentId: string | null = null;
-      const a = agentOf(ev, calendar);
+      // The agent: the teammate invited, added when the portal doesn't know them yet; on an agent's own calendar, that agent.
+      let agentId: string | null = mine ? null : agents.get(from) || null;
+      const a = mine ? agentOf(ev, calendar) : null;
       if (a) {
         const known = agents.get(a.email);
         agentId = known || null;
@@ -152,12 +188,12 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
         leads.push(lead);
         counts.leads++;
         await db.from('leasing_events').insert({ lead_id: lead.id, at: came, kind: 'note', source: 'calendar', ext_id: `cal:${ev.id}:lead`,
-          body: 'Came in through a showing on the leasing calendar.', detail: { title: 'From the leasing calendar' } });
+          body: mine ? 'Came in through a showing on the leasing calendar.' : 'Came in through a showing on the agent’s own calendar.', detail: { title: mine ? 'From the leasing calendar' : 'From the agent’s calendar' } });
         unit = firstUnit(lead.property_id);
       }
 
       const others = sh.title.units.filter((c) => c !== unit?.name.toUpperCase());
-      const note = [others.length ? `Also asked to see ${others.join(', ')}.` : '', 'From the leasing calendar.'].filter(Boolean).join(' ');
+      const note = [others.length ? `Also asked to see ${others.join(', ')}.` : '', mine ? 'From the leasing calendar.' : 'From the agent’s own calendar.'].filter(Boolean).join(' ');
       const { data: show, error } = await db.from('leasing_showings').insert({
         lead_id: lead.id, agent_id: agentId, unit_id: unit?.id ?? null, starts_at: sh.start, ends_at: sh.end, status: 'booked', note,
         google_event_id: ev.id, created_by: null, updated_by: null,
@@ -167,7 +203,7 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       if (unit) counts.units++;
       const at = ev.created && ev.created < sh.start ? new Date(ev.created).toISOString() : sh.start;
       await db.from('leasing_events').insert({ lead_id: lead.id, at, kind: 'showing', source: 'calendar', ext_id: `cal:${ev.id}`,
-        detail: { title: `Showing booked on the calendar for ${new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sh.start))}`, showing_id: show.id } });
+        detail: { title: `Showing booked on ${mine ? 'the' : 'the agent’s'} calendar for ${new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sh.start))}`, showing_id: show.id } });
 
       // The lead moves to Showing booked, as when booked in the portal, and takes the agent if it has none.
       const patch: Record<string, unknown> = {};

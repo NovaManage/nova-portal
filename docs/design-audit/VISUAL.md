@@ -649,6 +649,17 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call's key points read across the whole event, not squeezed into the date's width (the timeline's row layout no longer reaches a list inside an event), and sit folded under "The call point by point" beneath Telebroad's summary. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Each call to the leasing line shows Telebroad's summary; its points are folded under "The call point by point". |
 
+## Leasing: contact from the portal, agents' several times a day, properties not shown (Dec 8, 2026)
+
+Screenshots at 1440, 2752 and an iPhone at 160% text, on the test project.
+
+| Page | Score | Notes |
+|---|---|---|
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Call, Text them and Email them sit under the lead's road whatever the step; Text and Email open a dialog that sends through Telebroad or the leasing inbox, saying where the answer comes back. Without a phone or email a quiet line says what to add. The timeline writes only a visit or a note. On a phone the buttons wrap to two lines. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's day holds several times, each with Remove when there is more than one and "Add another time on Monday" under them. Showings has "Properties not shown", a list of checkboxes behind Add/Edit; Telebroad has the line texts go from. |
+| Units `/leasing/units` | good (g g g g g g g g) | Units at properties left out of showings aren't listed; the lede says how many properties are left out. |
+| Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Showings booked on the agents' own calendars appear with the others; an agent's hours with a break show the whole span of the day. |
+
 ## Payroll: posting to Rent Manager says what stops it, and greys out while it runs (Dec 8, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9, with a posting job added to it for the look (first running, then stopped) and taken off afterwards.

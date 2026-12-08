@@ -26,6 +26,11 @@ import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
 import { readCalendar } from '@/lib/leasing-calendar-import';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
 import { plural } from '@/components/ui/format';
+import { loadLeasingSettings } from '@/lib/leasing-data';
+import { sendSms, TelebroadError } from '@/lib/telebroad';
+import { gapi, GMAIL_SCOPE, googleConfigured } from '@/lib/google-workspace';
+import { checkEmail, checkText, mimeMessage } from '@/lib/leasing-mail';
+import { randomUUID } from 'node:crypto';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -239,6 +244,7 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
   calendar?: string; showing_minutes?: number; telebroad_link?: string; telebroad_text_link?: string; voicemail_mailbox?: string;
+  text_line?: string; hidden_property_ids?: string[];
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -269,6 +275,11 @@ export async function saveLeasingSettings(x: {
   const vmTyped = String(x.voicemail_mailbox ?? '').trim();
   const voicemail = vmTyped ? normEmail(vmTyped) : null;
   if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
+  const lineTyped = String(x.text_line ?? '').trim();
+  const textLine = lineTyped ? normPhone(lineTyped) : null;
+  if (lineTyped && !textLine) return { ok: false, error: 'The text line needs ten digits.' };
+  const hidden = [...new Set(x.hidden_property_ids ?? [])];
+  if (hidden.some((p) => !isId(p))) return { ok: false, error: 'Choose the properties from the list.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
@@ -277,6 +288,8 @@ export async function saveLeasingSettings(x: {
     ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
     ...(x.telebroad_text_link !== undefined ? { telebroad_text_link: txTyped || null } : {}),
     ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
+    ...(x.text_line !== undefined ? { text_line: textLine } : {}),
+    ...(x.hidden_property_ids !== undefined ? { hidden_property_ids: hidden } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
@@ -316,10 +329,12 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const props = [...new Set(x.property_ids ?? [])];
   if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
   if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
-  // Working hours: each day a start before its end, or left out (a day off).
+  // Working hours: each day one or more times, each a start before its end, or left out (a day off).
   const hours = x.hours === undefined ? undefined : cleanHours(x.hours);
-  if (hours && Object.keys(x.hours ?? {}).filter((k) => (x.hours as any)[k]).length !== Object.keys(hours).length) {
-    return { ok: false, error: 'Each working day needs a start before its end.' };
+  if (hours) {
+    const given = Object.values(x.hours ?? {}).flatMap((d: any) => (Array.isArray(d) && Array.isArray(d[0]) ? d : d ? [d] : []));
+    const bad = given.some((r: any) => !Array.isArray(r) || !/^\d\d:\d\d$/.test(r[0] ?? '') || !/^\d\d:\d\d$/.test(r[1] ?? '') || r[0] >= r[1]);
+    if (bad) return { ok: false, error: 'Each working time needs a start before its end.' };
   }
   const withHours = hours === undefined ? {} : { hours };
 
@@ -441,4 +456,96 @@ export async function readEverythingNow(): Promise<Result> {
   const left = count ? ` ${count} leads still to look up; the five-minute reads finish them, or press again.` : ' Every lead has been looked up.';
   if (!said.length && failed.length) return { ok: false, error: failed.join(' · ') };
   return { ok: true, message: `${said.join(' · ')}.${failed.length ? ` Not read: ${failed.join(' · ')}.` : ''}${left}` };
+}
+
+/* ------------------------------------------------------------------ texting and emailing a lead from the portal */
+
+/**
+ * After a text or email goes out: it answers them, so "wrote again" clears, and a new lead is now contacted
+ * (the same as a contact logged by hand, logContact).
+ */
+async function afterContact(sb: any, me: string, lead: { id: string; stage: Stage; first_contact_at: string | null }, iso: string) {
+  const patch: Record<string, unknown> = { last_activity_at: iso, updated_at: iso, updated_by: me, waiting_since: null };
+  if (lead.stage === 'new') {
+    patch.stage = 'contacted';
+    patch.first_contact_at = stampFirstContact(lead, 'contacted', iso);
+    await sb.from('leasing_events').insert({ lead_id: lead.id, at: iso, kind: 'stage', source: 'person', by: me, detail: { from: 'new', to: 'contacted' } });
+  }
+  await sb.from('leasing_leads').update(patch).eq('id', lead.id);
+}
+
+/**
+ * A text to the lead through Telebroad (owner, Dec 8 2026: "this should text the lead through Telebroad"),
+ * from the line they last texted on, else the leasing text line in Leasing setup. It is on the timeline at
+ * once, under Telebroad's own id, so the text reader keeps it once.
+ */
+export async function sendLeadText(leadId: string, body: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const c = checkText(body);
+  if (c.ok === false) return { ok: false, error: c.error };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const { data: l } = await me.sb.from('leasing_leads').select('phone').eq('id', leadId).maybeSingle();
+  if (!l?.phone) return { ok: false, error: 'The lead has no phone number: add one in the details.' };
+  const { data: last } = await me.sb.from('leasing_events').select('detail').eq('lead_id', leadId).eq('kind', 'text').not('detail->>line', 'is', null)
+    .order('at', { ascending: false }).limit(1);
+  const settings = await loadLeasingSettings(me.sb);
+  const line = normPhone(last?.[0]?.detail?.line) ?? settings.text_line;
+  if (!line) return { ok: false, error: 'No text line is set: choose the leasing text line in Leasing setup.' };
+  let sent: { id: string | null; status: string | null };
+  try {
+    sent = await sendSms(line, l.phone, c.text);
+  } catch (e) {
+    return { ok: false, error: e instanceof TelebroadError ? e.message : `Telebroad didn’t send it: ${(e as Error).message}` };
+  }
+  const iso = new Date().toISOString();
+  // Sent: from here on nothing may say it wasn't, so a failed save is only a missing line until the text reader brings it.
+  await me.sb.from('leasing_events').insert({
+    lead_id: leadId, at: iso, kind: 'text', source: 'telebroad', by: me.id, body: c.text, ext_id: sent.id ? `tbsms:${sent.id}` : null,
+    detail: { title: 'Texted them', direction: 'out', line, portal: true },
+  });
+  await afterContact(me.sb, me.id, lead, iso);
+  touch();
+  return { ok: true, message: sent.status && /fail|reject|error/i.test(sent.status) ? `Sent to Telebroad, which says: ${sent.status}.` : 'Text sent.' };
+}
+
+/**
+ * An email to the lead from the leasing inbox (owner, Dec 8 2026). Their answer comes back to that inbox
+ * and onto the timeline. Kept on the timeline under its Gmail id and Message-ID, so the email reader keeps it once.
+ */
+export async function sendLeadEmail(leadId: string, subject: string, body: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const c = checkEmail({ subject, text: body });
+  if (c.ok === false) return { ok: false, error: c.error };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const { data: l } = await me.sb.from('leasing_leads').select('email').eq('id', leadId).maybeSingle();
+  const to = normEmail(l?.email);
+  if (!to) return { ok: false, error: 'The lead has no email address: add one in the details.' };
+  const settings = await loadLeasingSettings(me.sb);
+  if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
+  const domain = settings.mailbox.split('@')[1];
+  const messageId = `${randomUUID()}@${domain}`;
+  let id: string | null = null;
+  try {
+    // Sent once, never retried: a retry after a slow answer could send it twice.
+    const r = await gapi<{ id: string }>(settings.mailbox, GMAIL_SCOPE, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+      { method: 'POST', body: { raw: mimeMessage({ from: settings.mailbox, to, subject: c.subject, text: c.text, messageId }) } }, 1);
+    id = r?.id ?? null;
+  } catch (e) {
+    return { ok: false, error: `The email wasn’t sent: ${(e as Error).message}` };
+  }
+  const iso = new Date().toISOString();
+  await me.sb.from('leasing_events').insert({
+    lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: id, ext_id: `msg:${messageId}`, body: c.text,
+    email: { from: settings.mailbox, to, subject: c.subject, text: c.text },
+    detail: { title: 'Emailed them', direction: 'out', subject: c.subject, portal: true },
+  });
+  await afterContact(me.sb, me.id, lead, iso);
+  touch();
+  return { ok: true, message: 'Email sent.' };
 }

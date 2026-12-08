@@ -43,7 +43,13 @@ export function parseShowingTitle(title: string | null | undefined): ShowingTitl
   const head = (firstUnit >= 0 ? t.slice(0, firstUnit) : t)
     .replace(/\b(transfer|showing|tour|apt|apartment|unit|bedroom|bed|br)\b/gi, ' ')
     .replace(/[^A-Za-z'’ .-]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[-.]+|[-.,]+$/g, '').trim();
-  return { name: head && /[A-Za-z]{2}/.test(head) ? head : null, units, phone };
+  // A title that starts with the unit has the name after it ("7-T10 Pat", Dec 8 2026).
+  const tail = firstUnit >= 0 && !(head && /[A-Za-z]{2}/.test(head))
+    ? t.slice(firstUnit).replace(UNIT, ' ').replace(/\b(transfer|showing|tour|apt|apartment|unit|bedroom|bed|br)\b/gi, ' ')
+      .replace(/[^A-Za-z'’ .-]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[-.,]+|[-.,]+$/g, '').trim()
+    : '';
+  const name = head && /[A-Za-z]{2}/.test(head) ? head : tail && /[A-Za-z]{2}/.test(tail) ? tail : null;
+  return { name, units, phone };
 }
 
 /** The agent on a showing: the one person invited besides the calendar itself, on the team's domain. */
@@ -75,7 +81,69 @@ export function showingOf(ev: CalendarEvent, calendar: string): { title: Showing
   const start = ev.start?.dateTime, end = ev.end?.dateTime;
   if (!start || !end) return null;
   const title = parseShowingTitle(ev.summary);
+  // The phone (and the name, when the title has none) may be in the description (Dec 8 2026).
+  withDescription(title, ev.description);
   if (!title.units.length && !title.phone) return null;
+  const s = new Date(start), e = new Date(end);
+  if (Number.isNaN(+s) || Number.isNaN(+e) || +e <= +s) return null;
+  return { title, start: s.toISOString(), end: e.toISOString(), cancelled: ev.status === 'cancelled' };
+}
+
+/**
+ * Showings before this are not brought in (owner, Dec 8 2026: "Remove all leads from before November 2026.
+ * We are starting fresh"): a calendar read never makes them again.
+ */
+export const CALENDAR_FLOOR = '2026-11-01T04:00:00.000Z';
+
+/** The phone and name in an event's description, for a title that has none ("Woodland street", then "Pat Doe 555-201-0147" below). */
+export function fromDescription(description: string | null | undefined): { phone: string | null; name: string | null } {
+  const text = String(description ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
+  for (const line of text.split(/\n+/)) {
+    const t = parseShowingTitle(line);
+    if (t.phone) return { phone: t.phone, name: t.name };
+  }
+  return { phone: null, name: null };
+}
+
+/**
+ * A title with no phone takes it from the description, and the renter's name too when the title has
+ * none or names a place ("Woodland street"), not a person.
+ */
+function withDescription(title: ShowingTitle, description: string | null | undefined) {
+  if (title.phone) return;
+  const d = fromDescription(description);
+  title.phone = d.phone;
+  if (d.name && (!title.name || SHOWING_WORD.test(title.name))) title.name = d.name;
+}
+
+/* What makes an event on an agent's own calendar a showing, besides a unit in its title: a street, or the
+   words the team uses for one. A phone alone isn't enough there: an agent's calendar holds their own errands. */
+const SHOWING_WORD = /\b(showing|show|tour|viewing|view|walk ?through|apt|apartment|unit|street|st|avenue|ave|road|rd|lane|ln|drive|dr|place|pl|court|ct|blvd|terrace|way)\b/i;
+const NOT_SHOWING = /\b(meeting|conference|call|calls|interview|lunch|training|review|sync|standup|doctor|dentist|birthday)\b/i;
+
+/**
+ * A showing booked on an agent's own calendar, by someone else on the team with the agent invited, or by the
+ * agent (owner, Dec 8 2026: "The portal Calendar is missing a lot of showings from the Google Calendar"; they
+ * were on other staff calendars with the agent invited, not on the leasing calendar). The same rules as
+ * the leasing calendar's own showings, except who made it, plus: the phone and name may be in the description;
+ * a title with no unit needs a phone and a street or showing word, or a phone that is a lead's; never a meeting.
+ * Events the leasing calendar made are its own read's (`calendar`), and come in once by their id.
+ */
+export function agentShowingOf(ev: CalendarEvent, agentEmail: string, calendar: string, leadPhones: Set<string>):
+  { title: ShowingTitle; start: string; end: string; cancelled: boolean } | null {
+  if (ev.recurringEventId) return null;
+  if (ev.eventType && ev.eventType.toLowerCase() !== 'default') return null;
+  const domain = calendar.split('@')[1]?.toLowerCase();
+  const owner = (ev.organizer?.email ?? ev.creator?.email ?? agentEmail).toLowerCase();
+  if (owner === calendar.toLowerCase() || !owner.endsWith(`@${domain}`)) return null;
+  const start = ev.start?.dateTime, end = ev.end?.dateTime;
+  if (!start || !end) return null;
+  const title = parseShowingTitle(ev.summary);
+  if (NOT_SHOWING.test(String(ev.summary ?? ''))) return null;
+  withDescription(title, ev.description);
+  const isShowing = title.units.length > 0
+    || (!!title.phone && (leadPhones.has(title.phone) || SHOWING_WORD.test(String(ev.summary ?? ''))));
+  if (!isShowing) return null;
   const s = new Date(start), e = new Date(end);
   if (Number.isNaN(+s) || Number.isNaN(+e) || +e <= +s) return null;
   return { title, start: s.toISOString(), end: e.toISOString(), cancelled: ev.status === 'cancelled' };
