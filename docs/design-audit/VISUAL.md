@@ -635,3 +635,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 |---|---|---|
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A call's key points read across the whole event, not squeezed into the date's width (the timeline's row layout no longer reaches a list inside an event), and sit folded under "The call point by point" beneath Telebroad's summary. |
 | Leasing today `/leasing` | good (g g g g g g g g) | Each call to the leasing line shows Telebroad's summary; its points are folded under "The call point by point". |
+
+## Payroll: posting to Rent Manager says what stops it, and greys out while it runs (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open run at Step 9, with a posting job added to it for the look (first running, then stopped) and taken off afterwards.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 9 lists what stops posting (a row on the run that still needs a decision, a failing tie-out) in a stop notice above the button, and the button is greyed out until it is put right. While a job runs the button stays greyed out and reads "Posting 5 of 16" beside the progress bar. A try that stopped says why on the step, not only in the run's history. |
