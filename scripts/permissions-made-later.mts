@@ -31,6 +31,7 @@ export const MADE_LATER: Record<string, string> = {
   leasing_showings: '2026-12-28-leasing-outcomes-phone-calendar.sql',
   leasing_job_runs: '2026-12-28-leasing-outcomes-phone-calendar.sql',
   leasing_unit_types: '2026-12-29-leasing-unit-types-links.sql',
+  appwork_paint_jobs: '2027-01-04-payroll-unit-paint.sql',
 };
 
 /**
@@ -83,6 +84,11 @@ export const PAGE_WORDS_CHANGED_LATER: Record<string, { by: string; label: strin
   'collections.performance': { by: 'PR #152', label: 'Collections performance', what: 'The daily collections figures and who they are shared with.' },
 };
 
+/** Parts reworded after the same migrations, as they read on Nov 25: words on screen only, like the pages above. */
+export const PART_WORDS_CHANGED_LATER: Record<string, { by: string; label: string; what: string }> = {
+  'payroll.runs.tubs': { by: 'unit paints, Dec 8 2026', label: 'Tubs', what: 'Tub jobs from AppWork and what is billed for them.' },
+};
+
 /**
  * Parts and actions removed after the same migrations, as they were on Nov 25, with the tables they owned.
  * The migration named here drops them (and their tables) on the database.
@@ -126,7 +132,9 @@ export const fromNov25 = (k: string) => NEW_OF.get(k) ?? k;
 export function pagesAsOfNov25(pages: readonly Page[]): Page[] {
   const out = pages.filter((p) => !(p.key in PAGES_MOVED_LATER) && !(p.key in PAGES_MADE_LATER)).map((p) => {
     const words = PAGE_WORDS_CHANGED_LATER[p.key];
-    const parts = p.parts.map((x) => {
+    const parts = p.parts.map((x0) => {
+      const pw = PART_WORDS_CHANGED_LATER[x0.key];
+      const x = pw ? { ...x0, label: pw.label, what: pw.what } : x0;
       const later = READS_ADDED_LATER[x.key];
       if (!later) return x;
       const reads = (x.reads ?? []).filter((t) => !later.tables.includes(t));
