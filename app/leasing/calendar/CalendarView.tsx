@@ -113,7 +113,7 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
       }
     }
     // The hours shown: 8 AM to 8 PM, widened to the agents' hours and to anything earlier or later.
-    const hours = people.flatMap((a) => Object.values(a.hours).filter(Boolean) as [string, string][]);
+    const hours = people.flatMap((a) => Object.values(a.hours).flatMap((day) => day ?? []));
     const from = Math.max(6 * 60, Math.min(8 * 60, ...hours.map((h) => toMin(h[0])), ...timed.map((t) => t.start)));
     // An hour past the last event: a block with more words than its time holds grows down into it.
     const to = Math.min(24 * 60, Math.max(20 * 60, ...hours.map((h) => toMin(h[1])), ...timed.map((t) => t.end + 60)));

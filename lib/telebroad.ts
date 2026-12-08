@@ -166,3 +166,39 @@ export async function smsConversation(line: string, number: string): Promise<any
   (out as any).keys = r && typeof r === 'object' && !Array.isArray(r) ? Object.keys(r).slice(0, 20) : Array.isArray(r) ? ['(a list)'] : [String(r)];
   return out;
 }
+
+/**
+ * Sends one text from one of our Telebroad lines (owner, Dec 8 2026: "Text them ... should text the lead
+ * through Telebroad"). POST /sms/messages with one recipient, so it is a private SMS and not a group
+ * thread; it needs the API key's sms:send permission, and Telebroad charges for it. Returns Telebroad's
+ * id for the message, the same id the text reader keeps (`tbsms:<id>`), so the text is on the timeline once.
+ */
+export async function sendSms(from: string, to: string, message: string): Promise<{ id: string | null; status: string | null }> {
+  const key = process.env.TELEBROAD_API_KEY;
+  if (!key) throw new TelebroadError('Telebroad is not connected: TELEBROAD_API_KEY is not set in Vercel.', 'key');
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 30_000);
+  // Never retried: a second try after a timeout could send the text twice.
+  const r = await fetch(`${PUBLIC}/sms/messages`, {
+    method: 'POST', signal: ctl.signal, cache: 'no-store',
+    headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to: [to], message }),
+  }).finally(() => clearTimeout(t));
+  const text = await r.text();
+  let j: any = null;
+  try { j = text ? JSON.parse(text) : null; } catch { j = null; }
+  const why = String(j?.message ?? j?.error?.message ?? j?.error ?? j?.detail ?? '').slice(0, 200);
+  if (r.status === 401) throw new TelebroadError('Telebroad refused the API key (expired or revoked).', 'key');
+  if (r.status === 403) throw new TelebroadError(`Telebroad won’t send texts with this API key: it needs the sms:send permission (Telebroad Admin Center › Integrations › API Keys)${why ? `. Telebroad said: ${why}` : ''}.`, 'access');
+  if (!r.ok) throw new TelebroadError(`Telebroad didn’t send the text (HTTP ${r.status}${why ? `: ${why}` : ''}).`);
+  const d = j?.data && !Array.isArray(j.data) ? j.data : j;
+  const m = Array.isArray(d?.messages) ? d.messages[0] : null;
+  if (!m) throw new TelebroadError(`Telebroad sent nothing: the number was skipped${why ? ` (${why})` : ''}.`);
+  return { id: m.id != null ? String(m.id) : null, status: m.status != null ? String(m.status) : null };
+}
+
+/** The numbers we can text from (GET /sms/lines), digits as Telebroad wants them in `from`. */
+export async function smsLines(): Promise<{ number: string; name: string }[]> {
+  const rows = list(await rest('/sms/lines', 'sms:read')).filter(Boolean);
+  return rows.map((x: any) => ({ number: String(x.number ?? '').replace(/\D/g, ''), name: String(x.name ?? '') })).filter((x) => x.number);
+}

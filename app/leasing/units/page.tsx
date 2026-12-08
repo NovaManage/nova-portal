@@ -15,7 +15,7 @@ export default async function LeasingUnits() {
   const [p, { units, groups }, reads, settings, types, limited] = await Promise.all([myPermissions(), loadUnits(sb), loadUnitReads(sb, 1),
     loadLeasingSettings(sb), loadUnitTypes(sb), isLimited(sb)]);
   return (
-    <UnitsView units={units} groups={groups} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
+    <UnitsView hidden={settings.hidden_property_ids.length} units={units} groups={groups} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
       can={{ edit: holds(p, 'leasing.units.units', 'edit'), types: holds(p, 'leasing.units.units', 'edit') && !limited, read: holds(p, 'leasing.units', 'edit') && holds(p, 'leasing.read_units', 'allow') }} />
   );
 }

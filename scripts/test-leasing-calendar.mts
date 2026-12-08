@@ -3,7 +3,7 @@
  * invented renters, numbers and addresses. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { agentName, agentOf, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
+import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, fromDescription, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -99,6 +99,38 @@ check('not shown again: a showing the portal holds, a cancelled event, a working
   assert.equal(otherEventOf(ev({}), CAL, team, new Set(['e1'])), null);
   assert.equal(otherEventOf(ev({ status: 'cancelled' }), CAL, team, new Set()), null);
   assert.equal(otherEventOf(ev({ eventType: 'workingLocation' }), CAL, team, new Set()), null);
+});
+
+/* Showings on the agents' own calendars (Dec 8 2026): booked by another teammate with the agent invited. */
+const AG = 'agent.one@nova.example.com';
+const aev = (x: any) => ev({ organizer: { email: 'office.two@nova.example.com' }, attendees: [{ email: 'office.two@nova.example.com' }, { email: AG }], ...x });
+check('a title that starts with the unit has the name after it', () => {
+  assert.deepEqual(parseShowingTitle('7-T10 Robin'), { name: 'Robin', units: ['7-T10'], phone: null });
+});
+check('the phone and name can be in the description', () => {
+  assert.deepEqual(fromDescription('Renter:<br>Robin Example 555-201-0160<br>wants 2 bd'), { phone: '5552010160', name: 'Robin Example' });
+  assert.deepEqual(fromDescription(null), { phone: null, name: null });
+  const s = showingOf(ev({ summary: '166-304', description: 'Robin Example (555) 201-0161' }), CAL);
+  assert.deepEqual([s?.title.phone, s?.title.name], ['5552010161', 'Robin Example']);
+});
+check('an agent’s calendar: a unit in the title, or a phone with a street or a known lead', () => {
+  const none = new Set<string>();
+  assert.deepEqual(agentShowingOf(aev({ summary: '7-T10 Robin', description: '' }), AG, CAL, none)?.title.units, ['7-T10']);
+  const st = agentShowingOf(aev({ summary: 'Woodland street', description: 'Robin Example 555-201-0162' }), AG, CAL, none);
+  assert.deepEqual([st?.title.phone, st?.title.name], ['5552010162', 'Robin Example']);
+  assert.equal(agentShowingOf(aev({ summary: 'Pick up keys', description: 'Locksmith 555-201-0163' }), AG, CAL, none), null);
+  assert.equal(agentShowingOf(aev({ summary: 'Robin', description: '555-201-0164' }), AG, CAL, new Set(['5552010164']))?.title.phone, '5552010164');
+});
+check('an agent’s calendar: never a meeting, a repeating event, the leasing calendar’s own, or an outsider’s', () => {
+  const none = new Set<string>();
+  assert.equal(agentShowingOf(aev({ summary: 'Conference call 555-201-0165 Main street' }), AG, CAL, none), null);
+  assert.equal(agentShowingOf(aev({ summary: 'Zillow Calls', recurringEventId: 'r' }), AG, CAL, none), null);
+  assert.equal(agentShowingOf(ev({}), AG, CAL, none), null);
+  assert.equal(agentShowingOf(aev({ organizer: { email: 'someone@elsewhere.example.com' } }), AG, CAL, none), null);
+  assert.equal(agentShowingOf(aev({ organizer: { email: AG }, summary: '166-304 Robin' }), AG, CAL, none)?.title.name, 'Robin');
+});
+check('nothing before November 2026 is brought in', () => {
+  assert.equal(CALENDAR_FLOOR, '2026-11-01T04:00:00.000Z');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
