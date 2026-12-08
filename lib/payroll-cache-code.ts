@@ -74,13 +74,15 @@
 //     before the code stopped naming people stay hidden (Dec 2 2026).
 // 63: the painters' pay hidden with contractor pay (#25 changed redaction without raising this), and Step 9
 //     says what stops posting and greys its button out while it posts (Dec 8 2026).
-export const CODE = 63;
+// 64: a person paid by the job ties when their jobs are marked paid outside the portal on the run, the
+//     painters' check is their pay like the tub man's, and Step 9 lists each failing check (Dec 8 2026).
+export const CODE = 64;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = 'eeda607cfcd57c627a93f90dbf666a345f77b015c272bcd6f434667d8bce4371';
+export const REDACT_HASH = '0fec7930b1bf83f872686e900da902b67165d88d5ca07b3e817f15a77290ddba';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);

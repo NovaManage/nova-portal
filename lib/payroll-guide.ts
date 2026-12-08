@@ -964,7 +964,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
          masked for anyone without every pay figure; the page shows the count to them. */
       ...postProblems.map((t, n) => ({ key: `block:row:${n}`, tick: false, blocks: true, text: t,
         href: `${base}?step=figures` })),
-      ...postBlockers.filter((t) => !/still need a decision/.test(t))
+      /* The rows are listed above, and each failing check is listed by name with its gap and what to
+         do (the tie: to-dos added further down), so neither is said again as a bare count. */
+      ...postBlockers.filter((t) => !/still need a decision|tie-out check\(s\) fail/.test(t))
         .map((t, n) => ({ key: `block:gate:${n}`, tick: false, blocks: true, text: t, bill: true })),
     ],
     next: 'Put the general ledger into Rent Manager.',

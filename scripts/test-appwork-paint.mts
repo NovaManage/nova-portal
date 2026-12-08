@@ -12,6 +12,7 @@ import { rmUnitTypeOf,
   paintComment, paintIncludedText, isPaintCategory, isPaintConcern, samePaintUnitFlag, type PaintRates,
 } from '../lib/appwork-paint-core.ts';
 import { paintBills } from '../lib/payroll-engine.ts';
+import { workPayTie } from '../lib/payroll-work-tie.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -207,6 +208,38 @@ check('paint bills: one bill per location to 5203, a PAINT charge per line, noth
   assert.deepEqual(bills[0], { group: 'paint_nova', kind: 'H', accountName: 'Nova Realty Management', postDate: '2026-12-21', billDate: '2026-12-21', amount: 2000, comment: '' });
   assert.deepEqual(bills.slice(1).map((b: any) => [b.unit, b.gl, b.amount]), [['2F', '5203', 1150], ['4D', '5203', 850]]);
   assert.deepEqual(invoices.map((i) => [i.chargeType, i.amount, i.location]), [['PAINT', 1150, 'Nova'], ['PAINT', 850, 'Nova']]);
+});
+
+/* A painter's Fingercheck pay against the paints included (lib/payroll-work-tie). Owner, Dec 8 2026:
+   the painters were paid in the payroll and their owners charged by hand, and the paints were marked
+   paid outside the portal on Step 3 — and the check still failed, holding the posting. */
+const PAINT = { one: 'unit paint', many: 'unit paints' };
+const FIX = 'Include them on the Unit paints page, or mark them paid outside the portal.';
+check('a painter paid with paints marked paid outside the portal on this run ties, and says so', () => {
+  const t = workPayTie({ label: 'A: Fingercheck pay against the unit paints included', paid: 3500, owed: 0, included: 0, settled: 5, job: PAINT, fix: FIX });
+  assert.equal(t.ok, true); assert.equal(t.difference, 0);
+  assert.match(t.note, /5 unit paints marked paid outside the portal on this run/);
+  assert.match(t.note, /\$3500\.00 Fingercheck pays beyond that is taken as their pay/);
+  assert.match(t.note, /bills no owner/);
+});
+check('paid with nothing included and nothing marked paid outside still fails, and says what to do', () => {
+  const t = workPayTie({ label: 'A', paid: 3500, owed: 0, included: 0, settled: 0, job: PAINT, fix: FIX });
+  assert.equal(t.ok, false); assert.equal(t.difference, 3500);
+  assert.equal(t.note, 'no unit paints included; Fingercheck pays 3500.00. ' + FIX);
+});
+check('some included and some paid outside: the pay beyond the included ones is theirs', () => {
+  const t = workPayTie({ label: 'A', paid: 2300, owed: 1400, included: 2, settled: 1, job: PAINT, fix: FIX });
+  assert.equal(t.ok, true); assert.match(t.note, /^2 unit paints included at the rates; 1 unit paint marked paid outside/);
+  assert.match(t.note, /\$900\.00 Fingercheck pays beyond the included ones/);
+});
+check('paid less than the included paints fails even with some marked paid outside', () => {
+  const t = workPayTie({ label: 'A', paid: 700, owed: 1400, included: 2, settled: 3, job: PAINT, fix: FIX });
+  assert.equal(t.ok, false); assert.equal(t.difference, -700);
+  assert.match(t.note, /Fingercheck pays 700\.00, the included ones 1400\.00\./);
+});
+check('paid exactly the included paints ties, to the cent', () => {
+  const t = workPayTie({ label: 'A', paid: 1400.004, owed: 1400, included: 2, settled: 0, job: PAINT, fix: FIX });
+  assert.equal(t.ok, true); assert.equal(t.note, '2 unit paints included at the rates');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
