@@ -64,6 +64,14 @@ recorded) and build them here.
 | D9 | **Appliance types are simple: type + size** (e.g. "Range 30" gas", "Fridge 14 CF"). Brand, model, colour and serial are details of each appliance, not separate types. |
 | D10 | **The portal is the driving factor**: purchases are entered by uploading the document; the portal writes Rent Manager. |
 | D11 | **Upload the sales order / bill / receipt** (PDF or photo); the portal reads vendor, products, quantities, prices, serials, tax, shipping, discounts and fees, and **divides the extras over the items**. |
+| D12 | **No stickers or QR codes**: an appliance is found by **photographing its own serial sticker**. |
+| D13 | An appliance moved after billing: **refund the owner who paid**, bill the new unit's owner. |
+| D14 | **One check per item type, never over $5,000**: the weekly bills are cut that way. |
+| D15 | **Deposits are created by ePay**; the portal doesn't post payments. |
+| D16 | The first weekly runs **wait for the Inventory lead's click** before posting. |
+| D17 | **Paying the vendor stays a person's job** in Rent Manager. |
+| D18 | **Door locks: $45 flat** per lock. |
+| D19 | Field staff log in **by email** (phone number if ever needed); their pages must be **as simple as possible and self-explanatory**: they are not comfortable with technology. |
 
 ---
 
@@ -106,27 +114,34 @@ rounded down, and the leftover cents go one each to the first pieces (so a line 
 prices, like the office's 22 × $15.31 + 8 × $15.32). The pieces' costs add up to the document's total,
 always. Tested on the real shapes above with invented figures.
 
-### 3.2 Appliances: one record each, a tag on each
+### 3.2 Appliances: one record each, found by its own serial number (D12)
 
-- **Tags**: the office prints sheets of QR stickers from Setup › Labels (letter-size sticker sheets, 30 a
-  sheet). Each tag is a short number printed under its QR code, and the QR opens `portal/i/<that number>`.
-  Scanning needs no app: the phone's own camera opens the link (signed-in).
-- **Arrival**: the receiver scans a blank tag on the box. The page asks "Which appliance is this?":
-  they photograph the serial label, the portal reads model and serial from the photo (`ask()`, small
-  model), and finds the expected appliance from open purchases (by serial if the document had it, else
-  by type and size). Tag, serial and model are attached; status **in stock**. If nothing matches, the
-  page says so and the office sees it on Today.
-- **Assign** (office or operations): an appliance in stock can be set aside for a unit (optional).
-- **Install** (field): scan the tag → "Installed in..." → property and unit picked from Rent Manager's list
-  (search "73-C06"); a photo of it installed; was an old one taken out (yes / no). If the unit is not the
-  intended one, the page asks why (emergency, the other unit no longer needs it, other + note), the
-  appliance's plan for the first unit is reopened, and the office is told on Today. **The charge always
-  follows where it was installed.**
-- **Move** (rare, D7): scan → new unit → reason. See billing for a move after billing (Q2).
+No stickers of our own: **the appliance's serial number is its identity** (owner, Dec 9 2026). Every
+appliance carries a rating sticker with its model and serial (inside a fridge on the side wall; on a range
+behind the storage drawer or on the frame by the oven door; also on the box). The phone page shows where to
+look, with a picture, in the person's language.
+
+- **Finding an appliance** ("Find" on the phone): **take a picture of the sticker**. The portal reads the
+  brand, model and serial from the photo (`ask()`, the small model) and opens that appliance. A misread
+  character (0 / O, 1 / I, 5 / S, 8 / B) is forgiven: the serial is compared with the appliances the portal
+  knows, and if exactly one is a near match it opens; if more than one, it shows them to pick from; if none,
+  it offers "Type the last 4 characters" and, failing that, "It's not in the portal" (the office is told).
+- **Arrival**: the receiver takes a picture of each box's sticker. If the vendor's document listed serials
+  (D4), the appliance is already known and is marked **in stock**; if not, the portal matches the box to an
+  appliance still expected from open purchases by type and size, records its serial and model, and marks it
+  in stock. A box that matches nothing is flagged on Today.
+- **Set aside for a unit** (office or operations, optional): the appliance's **intended unit**.
+- **Install** (field): Find → "I installed it" → property and unit from Rent Manager's list (search
+  "73-C06") → a picture of it installed → "Did you take an old one out?" (yes / no). If the unit is not the
+  intended one, one more question: why (emergency, the other unit doesn't need it now, other); the plan for
+  the first unit is reopened and the office is told on Today. **The charge always follows where it was
+  installed.**
+- **Move** (rare, D7): Find → "I moved it" → new unit → why. If the first unit was already billed, the
+  first owner is refunded what they paid (D13) and the new unit's owner is billed.
 - **Damaged / returned to vendor**: office only, with a reason; its cost is Nova's, not billed.
-- **History**: the tag's page (and the appliance's page in the office) shows everything: purchase, document,
-  serial, model, who received it, planned unit, where installed, by whom, photos, what was billed and when,
-  the Rent Manager invoice and bill.
+- **History**: the appliance's page shows everything: purchase and document, serial, model, who received it,
+  planned unit, where installed and by whom, pictures, what was billed and refunded and when, the Rent
+  Manager invoice and bill.
 
 ### 3.3 Flooring, smoke detectors, door locks: counted stock
 
@@ -148,24 +163,30 @@ always. Tested on the real shapes above with invented figures.
   - percent markup on actual cost (flooring 10%), the markup worked out **per piece and rounded to the
     cent**, so Rent Manager's quantity × (unit cost + markup) equals the line exactly;
   - flat amount added to actual cost (appliances + $25);
-  - flat price (door locks, if Q1 says so);
+  - flat price (door locks, $45 each, D18);
   - no markup (smoke detectors).
-- **Rent Manager, per portfolio (customer) and location, each week**:
-  1. **Nova South invoice** to the portfolio's customer account: one line per unit and item, with the Rent
-     Manager inventory item, quantity, unit cost, markup, the unit in the comment ("Flooring (by case)
-     30-307"), the income charge type of the item. Lines of the same piece price are one line.
-  2. **Bill in the property's location** from Nova Realty Management, reference = the invoice number, one
-     detail line per unit and item on the unit, to that location's expense account for the item's
-     category, pay method Check, the location's usual bank; the week's statement (a PDF the portal makes:
-     each line, who, when, photos' links) attached.
-  3. **A person prints the check** in Rent Manager as today (D5).
-  4. **The portal records the deposit**: it reads the location's bills; when ours is paid it finds the
-     check (to Nova Realty Management, in that location, printed, the bills' amount) and posts the payment
-     in Nova South on the customer's account, reference "ECK - <check number>", allocated to that invoice.
-     If the check also pays other bills (payroll's), see Q3.
-- **Review first, then automatic** (Q4): the run is prepared, the office looks at it on Billing and presses
-  **Post** (one click) for the first weeks; Setup's "Post the weekly run by itself" then makes it
-  automatic. Either way the inventory lead gets the run's summary by email.
+- **Rent Manager, each week, per location and item type (D14)**: the week's lines are grouped by the
+  property's location, the portfolio's customer account and the item type (flooring, door locks, smoke
+  detectors, appliances), then cut into **bills of at most $5,000** (the cap is in Setup): whole unit lines
+  are filled in order (property, unit); a single unit line over the cap is split by quantity. For each group:
+  1. **Nova South invoice** to the portfolio's customer account: one line per unit, with the Rent Manager
+     inventory item, quantity, unit cost, markup, the unit in the comment ("Flooring (by case) 30-307"),
+     the item's income charge type. Pieces of one unit at different costs are separate lines.
+  2. **Bill in the property's location** from Nova Realty Management, reference = that invoice number,
+     comment "Inventory · Flooring · week of Dec 7 · 1 of 2", one detail line per unit on the unit, to that
+     location's expense account for the item type, pay method Check, the location's usual bank; the week's
+     statement for that bill (a PDF: each line, who, when) attached.
+  3. **A person prints the check** in Rent Manager as today (D5): one check per bill, so one check per item
+     type, never over $5,000.
+  4. **The deposit is made by ePay** (D15), as today; the portal doesn't post payments. It reads the bills
+     and invoices back and shows each as paid when Rent Manager does.
+- **Refunds** (D13): an appliance moved after it was billed is refunded to the owner who paid. The refund
+  is listed on the next run for the office with every figure filled in (customer, invoice, amount, the
+  location's bill to reverse), and marked done with the Rent Manager reference. It is rare; it becomes
+  automatic once the first one has been done by hand and its documents are known.
+- **Review first, then automatic** (D16): the run is prepared Monday morning and the **Inventory lead**
+  (Permissions › Jobs) is emailed to look at it on Billing and press **Post** (one click). Setup's "Post the
+  weekly run by itself" later makes it automatic. Either way the lead gets the run's summary.
 
 ### 3.5 Writing Rent Manager safely
 
@@ -179,12 +200,14 @@ Same discipline as payroll's posting, its own code (`lib/inventory-rm.ts`), its 
   amount, reference) so a document posted by hand isn't posted twice; every document read back and tied
   line by line.
 - **The first document of each kind in each location pauses** for a person to open it in Rent Manager and
-  say it's right (purchase order + bill, invoice, location bill, payment), as payroll does for its first
+  say it's right (purchase order + bill, invoice, location bill), as payroll does for its first
   bill per location. The payload shapes come from the office's own documents read back on Dec 9; this
   pause is where they're proven live.
 - A closed period is never overridden: said on the run, posted when reopened.
-- The client's write scope gets an `inventory` list: `PurchaseOrders`, `Bills`, `Invoices`, `Payments`,
-  `Payments/{id}/Allocations`, and the bill attachment upload. Nothing else.
+- The client's write scope gets an `inventory` list: new `PurchaseOrders`, new `Bills`, new `Invoices`, and
+  the attachment upload on a bill the portal posted. Nothing else (no payments: ePay makes the deposits).
+- **Paying the vendor** stays a person's job in Rent Manager (D17): the portal enters the PO and bill with
+  the bank or card it was paid from.
 
 ### 3.6 Appliance types and sizes (D9)
 
@@ -203,7 +226,7 @@ reviewer to pick, never guessed.
 
 - **Today** (office) lists what needs someone, each with one fix:
   - uploads waiting for review, and documents that don't add up;
-  - appliances received but not tagged;
+  - boxes that arrived and match no appliance expected;
   - appliances in stock over 14 days, or set aside for a unit over 14 days without install;
   - installed somewhere other than planned this week;
   - entries without the required photo;
@@ -212,14 +235,14 @@ reviewer to pick, never guessed.
   - a paid bill whose check couldn't be matched.
 - **Monthly count** (field, on the phone): count each counted item; scan every appliance in stock.
   The difference from what the portal expects is shown in money and must have a reason before the month's
-  count is closed. Missing appliances are listed by tag and serial.
+  count is closed. Missing appliances are listed by type and serial.
 - **Morning email** to whoever holds the new **Inventory lead** job (Permissions › Jobs), only when there's
   something on Today that wasn't there the day before; and the weekly run's summary.
 - **Who** is always a signed-in person; the office sees each person's entries.
 
 ### 3.8 Spanish (D3)
 
-- Every field page (Field today, Take, Tag pages, Count, My entries) has every word in English and Spanish
+- Every field page (Field today, Take, Find, Count, My entries) has every word in English and Spanish
   (`lib/inventory-words.ts`, one dictionary; a test fails if a key lacks either language). A switch
   **EN / ES** at the top; the choice is saved on the person (`profiles.language`), so it follows them to any
   phone.
@@ -227,14 +250,29 @@ reviewer to pick, never guessed.
   English. A free-text note is kept as written; if it looks Spanish the office sees it translated to
   English under the original (the leasing translation, `lib/translate.ts`, when it's set up).
 
-### 3.9 The old sheets
+### 3.9 Built for the maintenance techs (D19)
+
+- **One screen, one question.** Big pictures of each item, big buttons (at least 56 px), one decision per
+  screen, a step counter ("2 of 4"), a big Back. No menus, no tables, no money, no abbreviations.
+- **The home screen has three buttons**: *I took flooring, locks or detectors* · *Appliance* (take a
+  picture of its sticker) · *What I did* (and *Count* only while a count is open).
+- **Picking the unit**: the units they used recently first, then search by the shorthand they already use
+  ("73-C06", "217 B10"); the answer shows the address in words so they can see it's right.
+- **Pictures** open the camera directly; the photo is made small on the phone before it's sent.
+- **No signal?** The entry is kept on the phone and sent when it's back; the screen says so in plain words.
+- **They stay signed in** on their phone, and the page can be added to the home screen as an icon
+  ("Nova Inventory"), so it opens like an app. The invitation email (or a text) has one link and a
+  two-step "set your password" page.
+- **Done means done**: a full-screen green check, "Saved. Thank you." / "Guardado. Gracias.", and back home.
+
+### 3.10 The old sheets
 
 A one-time import brings the flooring sheet's rows and the appliance / locks / smoke tabs in as **history
 only** (marked "from the old sheet, billed outside the portal"), each row matched to a Rent Manager unit
 where it can be; rows that can't be matched stay as written. Nothing from the import is billed. After
 go-live the form is closed and the sheets are made read-only.
 
-**Go-live day**: count the warehouse (flooring, locks, detectors) in the portal and tag every appliance on
+**Go-live day**: count the warehouse (flooring, locks, detectors) in the portal and photograph the sticker of every appliance on
 the shelf; that count, at the latest cost per item, is the opening stock.
 
 ---
@@ -253,8 +291,7 @@ change-log triggers, views `security_invoker`.
 | `inventory_documents` | uploaded file path, sha256, reading (json), status, vendor, number, date, totals | purchases |
 | `inventory_purchases`, `inventory_purchase_lines` | the saved purchase, its lines, extras' shares, cost per piece (two prices at most), pay source | purchases |
 | `inventory_lots` | counted stock layers for FIFO (from purchase lines, opening count, count gains) | purchases |
-| `inventory_pieces` | one appliance: tag, item, purchase line, serial, model, brand, colour, cost, status, intended unit, current unit | appliances |
-| `inventory_tags` | printed codes, batch, assigned piece | appliances |
+| `inventory_pieces` | one appliance: item, purchase line, serial (unique with the brand), model, brand, colour, cost, status, intended unit, current unit | appliances |
 | `inventory_moves` | **every movement**: kind, item, piece, signed quantity, property / unit, reason, note (+ language), photos, who, when, client id (so an entry sent twice from a phone is kept once) | field |
 | `inventory_move_costs` | which lots a take used and their cost (money; not readable by field staff) | billing |
 | `inventory_counts`, `inventory_count_lines` | monthly counts, differences, reasons | field (lines) / stock (closing) |
@@ -276,7 +313,7 @@ counts (a view without cost), pieces (no cost column; cost is in purchase lines)
 
 Pages and parts: `inventory.today`, `inventory.purchases`, `inventory.stock`, `inventory.appliances`,
 `inventory.activity`, `inventory.billing`, `inventory.setup`, and `inventory.field` (all field pages and
-`/i/[code]`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`.
+`/inventory/field/find`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`.
 New built-in role **Field staff**: Field only (Edit), nothing else. Office editor: Edit on the office pages;
 Read only: View. `Access change:` line in the PR.
 
@@ -290,12 +327,12 @@ Office (English, desk and phone):
 | `/inventory/purchases` | list | purchases, uploads to review; Add |
 | `/inventory/purchases/[id]` | detail | the review screen / the saved purchase, its Rent Manager documents |
 | `/inventory/stock` | list | each item: on hand, value, reorder; counts |
-| `/inventory/appliances` | list | every appliance: tag, type, serial, status, unit; search |
+| `/inventory/appliances` | list | every appliance: type, brand, serial, status, unit; search |
 | `/inventory/appliances/[id]` | detail | an appliance's whole history |
 | `/inventory/activity` | list | every movement; filter by unit, property, person, item, week |
 | `/inventory/billing` | list | weekly runs |
 | `/inventory/billing/[id]` | detail | a run: lines by portfolio, Post, Rent Manager documents, checks and deposits |
-| `/inventory/setup` | form | catalog and billing rules, sizes, Rent Manager mapping, banks, labels, switches |
+| `/inventory/setup` | form | catalog and billing rules, sizes, Rent Manager mapping, banks, $5,000 cap, switches |
 
 Field (phone first, English / Spanish):
 
@@ -305,13 +342,13 @@ Field (phone first, English / Spanish):
 | `/inventory/field/take` | flow | take or bring back counted stock |
 | `/inventory/field/count` | flow | monthly count |
 | `/inventory/field/mine` | list | my entries this month |
-| `/i/[code]` | flow | the tag's page: assign, receive, install, move, history |
+| `/inventory/field/find` | flow | picture of the sticker → the appliance: receive, install, move, history |
 
 New system parts (added to `components/ui` and `/design` first): **PhotoField** (camera on phones, file on
 desk, shrinks the photo to ~1600 px JPEG before upload), **QtyStepper** (big − / +), **UnitPicker** (search
 Rent Manager units by "73-C06" shorthand or address), **LangSwitch** (EN / ES).
 
-Header search finds appliances by tag or serial and purchases by vendor document number.
+Header search finds appliances by serial and purchases by vendor document number.
 
 ### 4.4 Server code (`lib/inventory-*.ts`, each under 800 lines, functions under 50)
 
@@ -325,7 +362,7 @@ Header search finds appliances by tag or serial and purchases by vendor document
 | `inventory-actions.ts` | server actions | every write from the pages, each with its `refusal…` check |
 | `inventory-data.ts` | db | page loaders |
 | `inventory-words.ts` | pure | English / Spanish dictionary |
-| `inventory-labels.ts` | pure + pdf-lib | tag sheets as PDF |
+| `inventory-serial.ts` | pure | serial normalising and near-match (0/O, 1/I, 5/S, 8/B) |
 | `inventory-statement.ts` | pdf-lib | the weekly statement attached to each bill |
 
 Routes: `app/api/inventory/read/route.ts` (reads an upload; 120 s), `app/api/cron/inventory-weekly`,
@@ -360,35 +397,26 @@ email), the photo/document download route (signed URLs, by part).
 2. Money core and its tests.
 3. Catalog, Setup, Rent Manager mapping proposal (read only).
 4. Upload → reading → review → purchase (no Rent Manager yet).
-5. Field: words, Take, tags, receive, install, count, mine.
+5. Field: words, Take, Find by sticker, receive, install, count, mine.
 6. Office lists and histories.
 7. Weekly run (prepare, review), statement PDF.
 8. Rent Manager posting, look-alikes, first-document pause, payments and checks.
 9. Today, emails, Jobs.
-10. Import of the old sheets (history only), labels.
+10. Import of the old sheets (history only).
 11. Seed, screenshots, docs, full verification, PR.
 
 Go-live (after merge, by the owner): confirm the Rent Manager mapping in Setup; invite the field staff;
-print tags; go-live count; turn the module on; first purchase and first run with the first-document pauses.
+go-live count (and a picture of each appliance on the shelf); turn the module on; first purchase and first run with the first-document pauses.
 
 ---
 
-## 5. Questions before the build starts
+## 5. Answers (owner, Dec 9 2026) and what's left
 
-1. **Door locks**: the office bills **$45 a lock flat**; Rent Manager's item says **cost + $45**. Which one?
-2. **An appliance moved after it was billed** (rare): credit the first owner what they paid and bill the new
-   unit's owner cost + $25?
-3. **The check and the deposit**: so the portal can record the deposit by itself, the weekly inventory bills
-   should be paid on **their own check** (only them ticked when paying bills to Nova Realty Management in
-   that location). If a check also pays payroll bills, the portal lists it for the office to record by hand.
-   OK?
-4. **First weeks**: the run waits for one click on Monday before posting, then automatic once you switch it.
-   OK, and who should press it (the Inventory lead)?
-5. **Paying the vendor** (Nova paying the flooring or appliance company) stays as today in Rent Manager:
-   the portal enters the PO and bill with the right account or card, and a person pays it. OK?
-6. **QR labels**: one small library to draw QR codes (`qrcode`, MIT) is needed; the labels print on standard
-   30-per-sheet letter sticker sheets. OK?
-7. **Field staff logins** need an email each (any email they read). Does everyone have one?
+All seven questions are answered (D12-D19 above). Also from the owner: appliances may have been paid
+straight from owners' accounts in past months; the December order in Nova South from the appliance
+supplier (16 appliances, not yet billed to owners) becomes the first appliances in the portal on go-live,
+at their real cost from that bill (subtotal + tax spread).
 
 Not in this build, proposed next: checking AppWork's make-ready board for flooring or appliance work with no
-entry in the portal (it reads another module's data, so it gets its own small change).
+entry in the portal (it reads another module's data, so it gets its own small change); automatic refunds
+after the first one is done by hand.
