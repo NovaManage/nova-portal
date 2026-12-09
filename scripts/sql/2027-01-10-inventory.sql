@@ -817,6 +817,30 @@ end $$;
 revoke all on function public.inventory_close_count(uuid) from public, anon;
 grant execute on function public.inventory_close_count(uuid) to authenticated, service_role;
 
+-- Damaged, or sent back to the vendor (office only, plan 3.2): the appliance leaves the warehouse and its cost
+-- is Nova's, never billed. Done here because movements are otherwise written only from the field's pages.
+create or replace function public.inventory_write_off(p_piece uuid, p_how text, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare pc record;
+begin
+  if not private.can('inventory.appliances.appliances', 'edit') then
+    raise exception 'You can’t write off appliances.' using errcode = '42501';
+  end if;
+  if p_how not in ('damaged', 'returned') then raise exception 'Damaged or returned to the vendor.'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Say what happened.'; end if;
+  select id, item_id, status into pc from inventory_pieces where id = p_piece for update;
+  if pc.id is null then raise exception 'That appliance isn’t here.'; end if;
+  if pc.status not in ('ordered', 'in_stock') then
+    raise exception 'Only an appliance in the warehouse, or still expected, is written off here.';
+  end if;
+  update inventory_pieces set status = p_how where id = p_piece;
+  insert into inventory_moves (client_id, kind, item_id, piece_id, qty, note)
+  values (gen_random_uuid(), case when p_how = 'damaged' then 'damage' else 'vendor_return' end, pc.item_id, pc.id,
+          case when pc.status = 'in_stock' then -1 else 0 end, left(trim(p_reason), 1000));
+end $$;
+revoke all on function public.inventory_write_off(uuid, text, text) from public, anon;
+grant execute on function public.inventory_write_off(uuid, text, text) to authenticated, service_role;
+
 /* ------------------------------------------------------------------ the change log */
 -- What people change: setup, the catalog, purchases, appliances, movements, counts and runs. Lots, move
 -- costs and postings are the server's bookkeeping, kept in their own tables.
