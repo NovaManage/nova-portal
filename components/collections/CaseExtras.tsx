@@ -68,7 +68,7 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
         : m.ok === false ? <Alert tone="stop" title="This email can’t be sent.">{m.error}</Alert> : <>
         <DL items={[
           { label: 'To', value: m.test ? <>{m.me} <span className="n-sub">(a test: in real use it goes to {m.to || 'nobody yet'})</span></> : (m.to || 'No address in Setup') },
-          !m.test && m.me ? { label: 'Copy', value: m.me } : null,
+          !m.test && (m.cc || m.me) ? { label: 'Copy', value: m.cc || m.me } : null,
           m.replyTo ? { label: 'Replies go to', value: m.replyTo } : null,
           { label: 'Attached', value: [...(m.attachments ?? []), ...chosen.map((f) => `${f.name} (from Rent Manager)`)].join('\u00a0· ') || 'Nothing' },
         ]} />

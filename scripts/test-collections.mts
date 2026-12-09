@@ -4,6 +4,7 @@
  * the court follow-ups the Eviction Status sheet worked out.
  */
 import assert from 'node:assert/strict';
+import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
@@ -1269,6 +1270,25 @@ t('the ledger prints dates and amounts as Rent Manager does', () => {
   assert.equal(rmAmount(-40000), '-400.00');
   assert.equal(rmAmount(0), '0.00');
   assert.equal(rmAmount(-66), '-0.66');
+});
+
+t('each email is copied to the people Setup lists for it, never twice and never to whom it already goes', () => {
+  const cc = cleanCc({ attorney: ['ops@example.com', 'OPS@example.com', ' paralegal@example.com '], prequit: 'super@example.com; lead@example.com', bogus: ['x@example.com'] });
+  assert.deepEqual(cc, { attorney: ['ops@example.com', 'paralegal@example.com'], prequit: ['super@example.com', 'lead@example.com'] });
+  // The person sending a case's email is copied first; the attorney is not copied on their own email.
+  assert.equal(ccFor(cc, 'attorney', 'counsel@example.com', ['me@example.com']), 'me@example.com, ops@example.com, paralegal@example.com');
+  assert.equal(ccFor(cc, 'attorney', 'ops@example.com', ['OPS@example.com']), 'paralegal@example.com');
+  // The call list already goes to the supervisor and the lead: nobody new to copy.
+  assert.equal(ccFor(cc, 'prequit', 'super@example.com, lead@example.com'), undefined);
+  assert.equal(ccFor(cc, 'digest', 'lead@example.com'), undefined);
+  assert.equal(ccFor(null, 'review', 'lead@example.com', [null, '']), undefined);
+  // A bad address is refused with words, not dropped; so is a list too long to be meant.
+  assert.throws(() => cleanCc({ attorney: ['not an email'] }), /“not an email” is not an email address/);
+  assert.throws(() => cleanCc({ attorney: ['ops@example'] }), /not an email address/);
+  assert.throws(() => cleanCc({ review: Array.from({ length: CC_MAX + 1 }, (_, i) => `p${i}@example.com`) }), /at most/);
+  assert.deepEqual(cleanCc(null), {});
+  // Setup lists every email the portal sends, attorney and call list first.
+  assert.deepEqual([...CC_KEYS].slice(0, 2), ['attorney', 'prequit']);
 });
 
 console.log(`\n${n} collections checks passed`);

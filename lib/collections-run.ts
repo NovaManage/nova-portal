@@ -31,6 +31,7 @@ import {
   type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind,
 } from '@/lib/collections';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { ccFor } from '@/lib/collections-cc';
 
 type Db = any;
 
@@ -614,11 +615,13 @@ export async function sendPrequit(db: Db, today: string, origin: string, opts: {
   if (!s.supervisor_email) return { sent: 0, reason: 'No supervisor email in Setup.' };
   if (!mailerConfigured) return { sent: 0, reason: 'Email is not configured.' };
   if (opts.dryRun) return { sent: 0, reason: `Would send ${cases.length}` };
-  await sendMail([s.supervisor_email, s.lead_email].filter(Boolean).join(', '),
-    prequitSubject(cases.length), prequitEmail(cases, origin, await portalReaders(db, [s.supervisor_email, s.lead_email].filter(Boolean).join(', '))));
+  const to = [s.supervisor_email, s.lead_email].filter(Boolean).join(', ');
+  // Whoever Setup › People copies on the call list (owner, Dec 9 2026); links only if every one of them may open them.
+  const cc = ccFor(s.email_cc, 'prequit', to);
+  await sendMail(to, prequitSubject(cases.length), prequitEmail(cases, origin, await portalReaders(db, [to, cc].filter(Boolean).join(', '))), [], cc);
   for (const c of cases) {
     await db.from('collections_cases').update({ prequit_sent_on: today }).eq('id', c.id);
-    await event(db, { case_id: c.id, kind: 'prequit', text: `Call list sent to ${s.supervisor_email}` });
+    await event(db, { case_id: c.id, kind: 'prequit', text: `Call list sent to ${s.supervisor_email}${cc ? `, copied to ${cc}` : ''}` });
   }
   return { sent: cases.length };
 }
@@ -751,9 +754,10 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
       out[kind === 'regular' ? 'review' : 'section8'] = r;
       if (r.failed.length) out[kind === 'regular' ? 'reviewError' : 'section8Error'] = `Not read: ${r.failed.join(' · ')}`.slice(0, 600);
       if (s.lead_email && mailerConfigured) {
-        const links = await portalReaders(db, s.lead_email);
+        const cc = ccFor(s.email_cc, 'review', s.lead_email);
+        const links = await portalReaders(db, [s.lead_email, cc].filter(Boolean).join(', '));
         await once(db, `${kind === 'regular' ? 'review' : 'review-s8'}:${month}`, s.lead_email, () => sendMail(s.lead_email!,
-          reviewSubject(r.count, kind), reviewEmail(r, opts.origin, links)));
+          reviewSubject(r.count, kind), reviewEmail(r, opts.origin, links), [], cc));
       }
     } catch (e: any) { out[kind === 'regular' ? 'reviewError' : 'section8Error'] = String(e?.message ?? e); }
   }
@@ -812,9 +816,10 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
     const due = await dueToday(db, today);
     out.due = due.length;
     if (due.length && !opts.dryRun) {
-      const links = await portalReaders(db, s.lead_email);
+      const cc = ccFor(s.email_cc, 'digest', s.lead_email);
+      const links = await portalReaders(db, [s.lead_email, cc].filter(Boolean).join(', '));
       await once(db, `digest:${today}`, s.lead_email, () => sendMail(s.lead_email!,
-        digestSubject(due.length), digestEmail(due, opts.origin, links)));
+        digestSubject(due.length), digestEmail(due, opts.origin, links), [], cc));
     }
   }
   return out;
