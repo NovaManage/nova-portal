@@ -26,6 +26,10 @@ const day = (v: any): string | null => {
 };
 
 /** A Rent Manager prospect, read with its contacts and their phones, with its stage named from its own location's list. */
+/** What the outcomes read asks Rent Manager for: everything prospectOf reads (Dec 9 2026: the name and move-in
+ * day were left out, so a moved-in lead never took the tenant's name and its move-in was dated the day it was read). */
+export const PROSPECT_FIELDS = 'ProspectID,PropertyID,ProspectStatus,CurrentProspectStageID,ApplicationDate,CreateDate,MoveInDate,Name,FirstName,LastName,Contacts';
+
 export function prospectOf(p: any, location_id: number, stageNames: Map<number, string>): Prospect {
   const contacts = Array.isArray(p?.Contacts) ? p.Contacts : [];
   const emails = new Set<string>(), phones = new Set<string>();
@@ -81,8 +85,9 @@ export const PROSPECT_BEFORE_LEAD_DAYS = 30;
  * Which prospect each lead became. A prospect counts for a lead when:
  *   - it is at any location: a renter who asked about one building often rents in another, kept in another
  *     location (owner, Dec 8 2026: a lead for a building in one location moved in at Carriage, in another).
- *     A prospect at the lead's own location comes first; IDs are never compared across locations, only
- *     the person's email and phone;
+ *     A prospect that moved in comes first (owner, Dec 8 2026: two renters applied at the lead's own location
+ *     and moved in at another, and stayed at Applied), then one at the lead's own location; IDs are never
+ *     compared across locations, only the person's email and phone;
  *   - it shares the lead's email, or else its phone;
  *   - it was made no earlier than 30 days before the lead came in.
  * A person with two leads (two listings) is the prospect of the latest lead that came in before the
@@ -108,7 +113,7 @@ export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match
   const score = (x: (typeof pairs)[number]) => {
     const made = x.p.created ?? '9999-12-31';
     const before = x.l.received_at.slice(0, 10) <= made;     // the lead came first: the usual order
-    return [x.by === 'email' ? 0 : 1, elsewhere(x.l, x.p), before ? 0 : 1, before ? -Date.parse(x.l.received_at) : Date.parse(x.l.received_at)];
+    return [x.by === 'email' ? 0 : 1, x.p.status === 'Customer' ? 0 : 1, elsewhere(x.l, x.p), before ? 0 : 1, before ? -Date.parse(x.l.received_at) : Date.parse(x.l.received_at)];
   };
   const cmp = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
   pairs.sort((a, b) => cmp(score(a), score(b)));

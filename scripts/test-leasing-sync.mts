@@ -3,7 +3,7 @@
  * invented prospects, calls and leads. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, fillFromRm, type Prospect,
+import { nyToIso, overlaps, advance, callOf, callTitle, leadForCall, matchProspects, outcomeOf, prospectOf, fillFromRm, PROSPECT_FIELDS, type Prospect,
   beforeTime, OUT_OF_RUN_TIME, OUTCOMES_LAST_START_MS, stepTimes, SYNC_LIMIT_MS, SYNC_PLAN, SYNC_STOP_MS, textsBackOff, type SyncStep } from '../lib/leasing-sync-core.ts';
 
 let failures = 0;
@@ -73,6 +73,16 @@ check('a prospect at the lead’s own location comes before one at another', () 
   const m = matchProspects([L('a', { phone: '5552010147' })],
     [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'] }), P({ location_id: 12, prospect_id: 4, phones: ['5552010147'] })]);
   assert.deepEqual(m.map((x) => [x.prospect.location_id, x.prospect.prospect_id]), [[12, 4]]);
+});
+check('a prospect that moved in comes before one that only applied at the lead’s own location (owner, Dec 8 2026)', () => {
+  const m = matchProspects([L('a', { phone: '5552010147' })],
+    [P({ location_id: 3, prospect_id: 9, phones: ['5552010147'], status: 'Customer' }), P({ location_id: 12, prospect_id: 4, phones: ['5552010147'], status: 'Prospect' })]);
+  assert.deepEqual(m.map((x) => [x.prospect.location_id, x.prospect.prospect_id]), [[3, 9]]);
+});
+check('the outcomes read asks Rent Manager for every field a prospect is read from (Dec 9 2026)', () => {
+  const asked = new Set(PROSPECT_FIELDS.split(','));
+  for (const f of ['ProspectID', 'PropertyID', 'ProspectStatus', 'CurrentProspectStageID', 'ApplicationDate', 'CreateDate', 'MoveInDate', 'Name', 'FirstName', 'LastName', 'Contacts'])
+    assert.ok(asked.has(f), f);
 });
 check('a tenant’s name, email and move-in day come with the prospect', () => {
   const p = prospectOf({ ProspectID: 5, PropertyID: 18, Name: 'Ada Example', ProspectStatus: 'Customer', MoveInDate: '2026-09-11T00:00:00',

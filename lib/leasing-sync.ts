@@ -18,7 +18,7 @@ import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
 import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, withCovers, type Offer } from '@/lib/leasing-closing-core';
 import { todayNY } from '@/lib/dates';
 import {
-  advance, callOf, callTitle, fillFromRm, leadForCall, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
+  advance, callOf, callTitle, fillFromRm, leadForCall, PROSPECT_FIELDS, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
 
 type Job = 'phone' | 'outcomes';
@@ -91,7 +91,7 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
           const stages = new Map<number, string>();
           for (const s of await rm.getAll('ProspectStages', loc, {})) stages.set(Number(s.ProspectStageID), String(s.Name ?? '').trim());
           const rows = await rm.getAll('Prospects', loc, {
-            fields: 'ProspectID,PropertyID,ProspectStatus,CurrentProspectStageID,ApplicationDate,CreateDate,Contacts',
+            fields: PROSPECT_FIELDS,
             embeds: 'Contacts.PhoneNumbers', filters: `CreateDate,gt,${sinceDay}`,
           });
           prospects.push(...rows.map((p: any) => prospectOf(p, loc, stages)));
