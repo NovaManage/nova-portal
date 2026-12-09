@@ -150,6 +150,7 @@ export const NAV: Record<string, NavGroup[]> = {
     { group: 'Track', items: [
       { href: '/compliance',              label: 'Today',       ico: '◎', exact: true },
       { href: '/compliance/move-outs',    label: 'Move-outs',   ico: '⌂', badge: true },
+      { href: '/compliance/violations',   label: 'Violations',  ico: '⚑' },
       { href: '/compliance/make-ready',   label: 'Make-ready',  ico: '✓' },
       { href: '/compliance/technicians',  label: 'Technicians', ico: '⚒' },
     ] },
@@ -211,6 +212,8 @@ export const TITLES: Record<string, string> = {
   '/collections/setup': 'Collections setup',
   '/compliance': 'Compliance today',
   '/compliance/move-outs': 'Move-out inspections',
+  '/compliance/violations': 'Violations and Section 8',
+  '/compliance/violations/letters': 'Letters to check',
   '/compliance/make-ready': 'Make-ready board',
   '/compliance/technicians': 'Technician work orders',
   '/compliance/setup': 'Compliance setup',

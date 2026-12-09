@@ -157,6 +157,26 @@ ${signatureText(signer)}`,
 }
 
 export const emails = {
+  /**
+   * Compliance › Violations and Section 8, each morning when Setup turns it on: the cases late, then those
+   * due soon, then units whose housing payment is stopped. Places and dates only; no tenant names.
+   */
+  violationsMorning: (d: { late: { title: string; place: string; due: string; note: string; href: string }[];
+    soon: { title: string; place: string; due: string; note: string; href: string }[];
+    abated: { title: string; place: string; due: string; note: string; href: string }[]; dayWords: string }, url: string) => {
+    const list = (rows: typeof d.late) => `<ul style="margin:0 0 16px;padding-left:18px">${rows.map((r) =>
+      `<li style="margin:0 0 8px"><a href="${escHtml(r.href)}" style="color:#240c04;font-weight:600">${escHtml(r.place)}</a><br>`
+      + `<span style="color:#7d6f66">${escHtml(r.title)} &middot; ${escHtml(r.due)}${r.note ? ` &middot; ${escHtml(r.note)}` : ''}</span></li>`).join('')}</ul>`;
+    const part = (h: string, rows: typeof d.late) => (rows.length ? `<p style="margin:0 0 6px;font-weight:600">${escHtml(h)} (${rows.length})</p>${list(rows)}` : '');
+    const n = d.late.length;
+    return {
+      subject: n ? `Violations and Section 8: ${n} late${d.soon.length ? `, ${d.soon.length} due soon` : ''}` : `Violations and Section 8: ${d.soon.length} due soon`,
+      html: shell(`Violations and Section 8, ${escHtml(d.dayWords)}`,
+        part('Late', d.late) + part('Due soon', d.soon) + part('Payment stopped (abated)', d.abated),
+        { label: 'Open the cases', href: url },
+        'Sent each morning while Compliance › Setup › Violations and Section 8 has the email on. Change who gets it there.', 'compliance'),
+    };
+  },
   /** The weekly security check's result, to whoever holds the Overseer job (lib/security-check). */
   securityCheck: (said: { ok: boolean; subject: string; heading: string; lines: string[] }, url: string) => ({
     subject: said.subject,

@@ -105,6 +105,7 @@ t('late is an open item of ours past due, or a re-inspection with no result', ()
   assert.equal(timing(c, [item({ due_on: '2026-12-17' })], TODAY, 7).dueSoon, false);
   assert.equal(timing(c, [item({ due_on: '2026-12-09' })], TODAY, 7).late, false, 'due today is not late');
   assert.equal(timing({ ...c, reinspect_on: '2026-12-01' }, [], TODAY, 7).late, true);
+  assert.equal(timing({ ...c, reinspect_on: '2026-12-01' }, [], TODAY, 7).daysLate, 8, 'a result not recorded is late from the re-inspection day');
   assert.equal(timing({ ...c, closed_on: '2026-12-03' }, [item({ due_on: '2026-12-02' })], TODAY, 7).late, false);
 });
 

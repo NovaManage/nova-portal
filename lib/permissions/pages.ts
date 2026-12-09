@@ -383,7 +383,7 @@ export const PAGES: Page[] = [
       part('compliance.violations.cases', 'Cases', 'Each case, its items and dates, its work orders, its letters and timeline; who sends the letters.',
         { tables: ['compliance_vio_cases', 'compliance_vio_items', 'compliance_vio_docs', 'compliance_vio_orders', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_writes'],
           // Rent Manager's units with their street addresses: how a letter's address finds its unit.
-          reads: ['compliance_vio_settings', 'properties', 'buildings', 'leasing_units', 'property_groups', 'property_group_members'] }),
+          reads: ['compliance_vio_settings', 'properties', 'buildings', 'leasing_units', 'property_groups', 'property_group_members', 'profiles'] }),
       act('compliance.create_orders', 'Create work orders in AppWork', 'Makes a case’s work order in AppWork, with the letter attached.', 'edit'),
       act('compliance.read_letters', 'Read letters with AI', 'Reads an uploaded letter with AI to fill in a case (it spends the month’s AI budget).', 'edit'),
     ] },

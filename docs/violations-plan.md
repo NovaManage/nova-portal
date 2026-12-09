@@ -12,7 +12,8 @@ work goes to a technician as an **AppWork work order**, and the office follows i
 the city closes it or the unit passes. The office team and the property managers keep the case
 current. It replaces the "Failures/Abated Section 8 Units" sheet and its Apps Script.
 
-Nothing below is built yet. The questions at the end decide parts of it.
+Built in one go (owner, Dec 9 2026: "build this in one go and not in phases"), with the owner's answers to the
+questions at the end (see **The owner's answers**). The phases below were the first plan and are kept for the record.
 
 ## What we start from
 
@@ -326,6 +327,24 @@ portal (row level security).
 4. **Optional:** the forwarding mailbox.
 
 Each phase is its own pull request, through CI, and shown to the office team before the next.
+
+## The owner's answers (Dec 9 2026)
+
+1. **Scope:** anything that needs maintenance and has to be followed up: housing code, fire marshal,
+   sprinklers, fire extinguishers, elevators, boilers and the like. Rental licenses are tracked apart, in a
+   tracker built later; a rental-license letter is offered as *set aside* when it is read.
+2. **Section 8:** failures only.
+3. **Tenant items:** tracked only. When there is a work order for the unit anyway, they are written into it
+   so the technician checks whether the tenant complied.
+4. **Who follows a case:** chosen per case.
+5. **Work orders:** the portal creates them, one per unit (`APPWORK_ENABLE_ORDERS`); an existing order can
+   be linked instead.
+6. **Fines:** recorded only.
+7. **Abatement money:** shown, from Rent Manager's subsidy.
+8. **Letters:** upload first; a mailbox later.
+9. **The old sheet:** not brought over.
+10. **Morning email:** built, and off until the owner turns it on in Compliance setup. It goes to the
+    addresses set there, with others in copy.
 
 ## Questions for the owner
 

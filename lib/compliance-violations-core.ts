@@ -173,7 +173,9 @@ export function timing(c: CaseLike, items: Item[], today: string, dueSoonDays: n
   if (c.closed_on) return { due, late: false, dueSoon: false, daysLate: 0, lateItems: 0, resultDue: false };
   const lateItems = items.filter((i) => isOpen(i) && isOurs(i) && isDay(i.due_on) && (i.due_on as string) < today).length;
   const resultDue = st === 'result_due' || (isDay(c.reinspect_on) && (c.reinspect_on as string) < today);
-  const daysLate = due && due < today ? daysBetween(due, today) : 0;
+  // A re-inspection whose result is not recorded is late from its day, when no item is late of itself.
+  const daysLate = due && due < today ? daysBetween(due, today)
+    : resultDue && isDay(c.reinspect_on) && (c.reinspect_on as string) < today ? daysBetween(c.reinspect_on as string, today) : 0;
   const late = lateItems > 0 || resultDue;
   const dueSoon = !late && !!due && daysBetween(today, due) <= dueSoonDays;
   return { due, late, dueSoon, daysLate, lateItems, resultDue };
