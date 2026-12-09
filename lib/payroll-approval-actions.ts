@@ -119,26 +119,39 @@ export async function answerApproval(token: string, answer: 'approved' | 'questi
 
   const admin = supabaseAdmin();
   const who = opened.approval.forName || opened.approval.forEmail;
+  /* The office's email about the answer. It used to fail in silence and still tell him "the office has been
+     told" (Dec 2026); now notified_at is set only when it went, and a failure is said on the run's Step 7. */
+  let told = false;
+  let why: string | null = null;
   try {
     const { data } = await admin!.from('payroll_settings').select('key, value').eq('key', 'notify_email').maybeSingle();
     const { recipientsOf } = await import('@/lib/payroll-notify');
     const to = recipientsOf(data?.value ?? null);
     const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
-    if (mailerConfigured && to.length) {
+    if (!to.length) why = 'nobody is on the notice list (Payroll setup › People and emails)';
+    else if (!mailerConfigured) why = 'the portal has no mail server set up';
+    else {
       const { subject, html } = emails.payrollApprovalAnswered({ who, period: opened.view.period,
         approved: answer === 'approved', note: note?.trim() || null,
         url: `${portalUrl()}/payroll/runs/${done.runId}?step=tovi` });
       for (const addr of to) await sendMail(addr, subject, html);
+      told = true;
+      await admin!.from('payroll_approvals').update({ notified_at: new Date().toISOString() })
+        .eq('id', opened.approval.id);
     }
-    await admin!.from('payroll_approvals').update({ notified_at: new Date().toISOString() })
-      .eq('id', opened.approval.id);
-  } catch { /* the office can see it on the run; a failed notice never undoes the answer */ }
+  } catch (e: any) { why = why ?? `the email was refused: ${String(e?.message ?? e).slice(0, 200)}`; }
+  /* the office can see it on the run; a failed notice never undoes the answer */
+  if (!told && why) {
+    const { jobOutcome } = await import('@/lib/payroll-notify');
+    await jobOutcome(admin, done.runId, 'approval_notice', 'tovi', false,
+      `The office was not emailed when the approver answered: ${why}. The answer is recorded on the run.`);
+  }
 
   await logEvent(admin, done.runId, null, 'tovi', 'tovi',
     answer === 'approved' ? `${who} approved the payroll from his link${note?.trim() ? `: “${note.trim()}”` : ''}`
       : `${who} sent a question back from his link: “${note?.trim()}”`, { typed: [note?.trim()].filter(Boolean) });
   revalidatePath(`/payroll/runs/${done.runId}`);
   return { ok: true, message: answer === 'approved'
-    ? 'Approved — thank you. The office has been told.'
-    : 'Sent. The office has your question and nothing is recorded as approved.' };
+    ? `Approved — thank you. ${told ? 'The office has been told.' : 'It is recorded for the office.'}`
+    : `Sent. ${told ? 'The office has your question' : 'Your question is recorded for the office'} and nothing is recorded as approved.` };
 }

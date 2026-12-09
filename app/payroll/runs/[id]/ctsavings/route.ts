@@ -1,3 +1,4 @@
+import { downloadRefused } from '@/lib/download-refused';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { payReader } from '@/lib/permissions/pay-reader';
@@ -15,17 +16,17 @@ export const dynamic = 'force-dynamic';
  * processed checks, in MyCTSavings' own template (lib/ctsavings-contributions). Only once the payroll is
  * processed: before that the amounts do not exist, and a preview's could still change.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!user) return downloadRefused(req, id, 401, 'Not signed in', 'process');
 
   // Each person's contribution is their deduction: for someone who may see deductions.
   const noDeductions = await refusal(sb, F.deductions, 'view');
-  if (noDeductions) return NextResponse.json({ error: noDeductions }, { status: 403 });
+  if (noDeductions) return downloadRefused(req, id, 403, noDeductions, 'process');
   const reader = await payReader(sb);
-  if (reader.refused) return NextResponse.json({ error: reader.refused }, { status: 403 });
+  if (reader.refused) return downloadRefused(req, id, 403, reader.refused, 'process');
   const db = reader.db;
 
   const [{ data: run }, { data: snap }, { data: code }, { data: uploads }, { data: confirmed }] = await Promise.all([
@@ -36,12 +37,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     db.from('payroll_ctsavings_uploads').select('rows').order('uploaded_at', { ascending: false }).limit(1),
     db.from('payroll_ctsavings_matches').select('participant_id, employee_id'),
   ]);
-  if (!run) return NextResponse.json({ error: 'No such run' }, { status: 404 });
+  if (!run) return downloadRefused(req, id, 404, 'No such run', 'process');
   const s: any = snap ?? {};
   const mode = snap ? classifyChecks({ checks: s.checks ?? [], check_details: s.details ?? [] }, s.mode).mode : 'estimate';
   if (mode !== 'actual') {
-    return NextResponse.json({ error: 'The payroll is not processed yet: the contributions come from the processed checks. '
-      + 'Process it in Fingercheck, let the portal find the checks, then download this file.' }, { status: 409 });
+    return downloadRefused(req, id, 409, 'The payroll is not processed yet: the contributions come from the processed checks. '
+      + 'Process it in Fingercheck, let the portal find the checks, then download this file.', 'process');
   }
 
   /* The names MyCTSavings knows them by, where its last export matched them to a Fingercheck employee. */

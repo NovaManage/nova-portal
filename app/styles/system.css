@@ -467,6 +467,33 @@ th.num .n-sort { flex-direction: row-reverse; }
   .n-alert.slim .n-alert-tools { margin-inline-start: 34px; }
 }
 
+/* ============================================================= ISSUES (a problem and its fix) */
+/* Each line: its mark, what is wrong, the one thing it concerns, and the one button that goes to
+   where it is fixed (owner, Dec 8 2026: "a simple error and fix"). The colour stays in the mark;
+   the working behind a line is folded under "Show the figures". */
+.n-issues-wrap { display: flex; flex-direction: column; gap: var(--space-4); }
+.n-issues { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface); }
+.n-issue { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: var(--space-5); align-items: start;
+  padding: var(--space-6) var(--space-7); }
+.n-issue + .n-issue { border-top: 1px solid var(--line-soft); }
+.n-issue > .n-mark { margin-top: 1px; }
+.n-issue-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.n-issue-what { font-weight: 600; color: var(--ink-900); line-height: 1.4; }
+.n-issue-item { color: var(--ink-700); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.n-issue-skip { color: var(--ink-500); font-size: var(--text-xs); }
+.n-issue-fix { align-self: center; display: flex; gap: var(--space-4); }
+.n-issue-figures > summary { cursor: pointer; color: var(--gold-700); font-size: var(--text-xs); font-weight: 600; width: fit-content; }
+.n-issue-figures-body { padding-top: var(--space-3); font-size: var(--text-sm); color: var(--ink-700); }
+.n-issue-figures-body > ul { margin: 0; padding-inline-start: var(--space-8); }
+.n-issues-foot { margin: 0; color: var(--ink-500); font-size: var(--text-xs); }
+/* On a phone the button goes under the words, never beside them in a squeezed column. */
+@media (max-width: 680px) {
+  .n-issue { grid-template-columns: 20px minmax(0, 1fr); }
+  .n-issue > .n-issue-fix { grid-column: 2; }
+  .n-issue > span:last-child:empty { display: none; }
+}
+
 /* ============================================================= EMPTY STATE */
 .n-empty { padding: var(--space-16) var(--space-9); text-align: center; color: var(--ink-500); display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
 .n-empty .n-empty-title { font-size: var(--text-lg); font-weight: 600; color: var(--ink-900); }

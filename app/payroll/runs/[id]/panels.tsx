@@ -11,7 +11,7 @@ import { packetSummary } from '@/lib/payroll-packet';
 import { withRm, rmConfigured, rmPostingEnabled, rmEnvironment } from '@/lib/rm-client';
 import { buildDocuments, postingGate, resolveLive, type GlChoice } from '@/lib/rm-post';
 import { PHASES } from '@/lib/payroll';
-import { Alert, Card, CardBody, CardHead, Empty, Figures, LinkButton, fmtDate, fmtDateTime } from '@/components/ui';
+import { Alert, Card, CardBody, CardHead, Empty, Figures, LinkButton, fmtDate, fmtDateTime, Issues, Issue } from '@/components/ui';
 import ExceptionsView from './exceptions/ExceptionsView';
 import TubsView from './tubs/TubsView';
 import RmPostView from './rent-manager/RmPostView';
@@ -50,7 +50,9 @@ export async function reviewPanel(id: string, opts: { inStep?: boolean } = {}) {
   if (x.snap && !opts.inStep && seesAllPay(reader.perms))
     x.noteTrouble = await addNoteEnglish(sb, id, x, holds(reader.perms, 'payroll.runs.hours', 'edit'));
   const node = !x.snap
-    ? <Alert tone="warn" title="Nothing has been pulled from Fingercheck for this run yet." />
+    ? <Alert tone="warn" title="Nothing has been pulled from Fingercheck for this run yet."
+        action={{ href: `/payroll/runs/${id}?step=start`, label: 'Pull from Fingercheck' }}>
+        The time cards come in on the 7:00 AM weekday pull, or pull them now from Step 1.</Alert>
     : opts.inStep ? <ReviewSummary id={id} x={x} />
     : <ExceptionsView x={JSON.parse(JSON.stringify(stripServerOnly(x)))} inStep={opts.inStep} />;
   return { x, node };
@@ -154,7 +156,20 @@ export async function packetPanel(id: string) {
       {full.fc?.mode === 'estimate' && (
         <Alert tone="warn" title="Estimated figures">From Fingercheck data as of {fmtDateTime(full.fc.pulledAt)}. The packet shows actual figures beside them once the checks exist.</Alert>
       )}
-      {blocked && <Alert tone="stop" title="Not ready to send">The run has a check whose journal doesn’t match, or a row nobody has placed. Resolve it on Step 6 before sending this.</Alert>}
+      {/* Which check and how many rows, each with the way to it (the gaps themselves can be one person's pay,
+          so they are said on the run's steps, where they are hidden from whoever may not see them). */}
+      {blocked && (
+        <Issues title="Not ready to send">
+          {(full.result.checks ?? []).filter((c: any) => c.ok === false).map((c: any) => (
+            <Issue key={c.label} tone="stop" what={`${c.label}: doesn’t match`} item="It has to match to the penny before the approver sees the figures."
+              fix={{ label: 'Find the gap', href: `/payroll/runs/${id}?step=figures` }} />
+          ))}
+          {(full.result.problems ?? []).length > 0 && (
+            <Issue tone="stop" what={`${full.result.problems.length} row${full.result.problems.length === 1 ? '' : 's'} on the run still need${full.result.problems.length === 1 ? 's' : ''} a decision`}
+              item="Step 9 names each one and where it is settled." fix={{ label: 'See each row', href: `/payroll/runs/${id}?step=post` }} />
+          )}
+        </Issues>
+      )}
       <Card clip>
         <CardHead title="Approval packet" sub="The summary the approver sees on his link, and the audit workbook."
           actions={<><a className="n-btn sm" href={`/payroll/runs/${id}/packet/zip`}>Download the packet (.zip)</a>

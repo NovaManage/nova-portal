@@ -1,3 +1,4 @@
+import type { SetupItem } from '@/lib/payroll-setup-checks';
 /**
  * What each section of Payroll setup reads (owner, Nov 23 2026: setup as one long page in sections).
  * These were the loaders of six separate pages; each still checks its own permission first and
@@ -23,7 +24,12 @@ import { fingercheckConfigured } from '@/lib/fingercheck';
 export async function loadReady(sb: any) {
   const reader = await payReader(sb, 'payroll.setup');
   if (reader.refused) return null;
-  return redactSetupChecks(await setupChecks(reader.db).catch(() => []), reader.perms);
+  /* A checklist that could not be read says so, rather than "0 of 0 ready" in green (Dec 2026). */
+  const items: SetupItem[] = await setupChecks(reader.db).catch(() => [{ key: 'unreadable', ok: false,
+    title: 'The checklist could not be read',
+    detail: 'Something went wrong reading the setup. Open this page again; if it stays, tell whoever looks after the portal.',
+    href: '/payroll/setup' }]);
+  return redactSetupChecks(items, reader.perms);
 }
 
 /** The people and emails, and each employee's defaults (Employees). */

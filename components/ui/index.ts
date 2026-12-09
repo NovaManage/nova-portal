@@ -41,6 +41,7 @@ export { default as Thumbs, type Thumb } from './Thumbs';
 export { TextButton, RowButton, RowToggle } from './TextButton';
 // END AUDIT ADDITIONS: insurance
 // AUDIT ADDITIONS: payroll
+export { Issues, Issue, type IssueFix, type IssueTone } from './Issues';
 // END AUDIT ADDITIONS: payroll
 // AUDIT ADDITIONS: collections
 export { default as Chip } from './Chip';

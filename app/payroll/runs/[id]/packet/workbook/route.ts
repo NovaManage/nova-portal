@@ -1,3 +1,4 @@
+import { downloadRefused } from '@/lib/download-refused';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { computeRunFull } from '@/lib/payroll-run-compute';
@@ -10,20 +11,20 @@ import { refusal } from '@/lib/permissions/server';
 export const dynamic = 'force-dynamic';
 
 /** The audit workbook for a run, as .xlsx, built from the run as worked out. */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!user) return downloadRefused(req, id, 401, 'Not signed in', 'tovi');
 
   const reader = await payReader(sb);
-  if (reader.refused) return NextResponse.json({ error: reader.refused }, { status: 403 });
+  if (reader.refused) return downloadRefused(req, id, 403, reader.refused, 'tovi');
   // The bills and invoices are Pay runs › Billing: without it, none of them (security review M5).
   const noBilling = await refusal(sb, 'payroll.runs.billing', 'view');
-  if (noBilling) return NextResponse.json({ error: noBilling }, { status: 403 });
+  if (noBilling) return downloadRefused(req, id, 403, noBilling, 'tovi');
   // Each person's pay in the workbook says Hidden for someone who may not see it.
   const full = redactFull(await computeRunFull(reader.db, id), reader.perms);
-  if (!full) return NextResponse.json({ error: 'No such run' }, { status: 404 });
+  if (!full) return downloadRefused(req, id, 404, 'No such run', 'tovi');
 
   const bytes = writeXlsx(packetWorkbook(full as any));
   const p = full.run.payroll_periods;

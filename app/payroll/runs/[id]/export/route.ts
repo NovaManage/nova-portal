@@ -1,3 +1,4 @@
+import { downloadRefused } from '@/lib/download-refused';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { loadReference, computeRun } from '@/lib/payroll-load';
@@ -48,15 +49,15 @@ export async function GET(
   /* The files are bills and invoices, the same for everyone who may see the run; it is read
      for someone who may not read the pay snapshots themselves (lib/permissions/pay-reader). */
   const reader = await payReader(await supabaseServer());
-  if (reader.refused) return NextResponse.json({ error: reader.refused }, { status: 403 });
+  if (reader.refused) return downloadRefused(req, id, 403, reader.refused, 'figures');
   // The bills and invoices are Pay runs › Billing: without it, none of them (security review M5).
   const noBilling = await refusal(await supabaseServer(), 'payroll.runs.billing', 'view');
-  if (noBilling) return NextResponse.json({ error: noBilling }, { status: 403 });
+  if (noBilling) return downloadRefused(req, id, 403, noBilling, 'figures');
   const sb = reader.db;
 
   const { data: run } = await sb.from('payroll_runs')
     .select('*, payroll_periods(*)').eq('id', id).maybeSingle();
-  if (!run) return NextResponse.json({ error: 'No such run' }, { status: 404 });
+  if (!run) return downloadRefused(req, id, 404, 'No such run', 'figures');
 
   const period = {
     startsOn: run.payroll_periods.starts_on,
@@ -71,7 +72,7 @@ export async function GET(
   /* Rent Manager gets what was paid: on Fingercheck that means processed
      checks. A preview is exact but can still change before Process. */
   const gate = mayFinalise(run, fc?.mode ?? (run.input_source === 'api' ? 'estimate' : null));
-  if (!gate.ok) return NextResponse.json({ error: gate.reason }, { status: 409 });
+  if (!gate.ok) return downloadRefused(req, id, 409, gate.reason, 'figures');
 
   const result: any = computeRun(ref, run.run_type, period, bySource, adjustments ?? []);
   // The same checks the run page shows: an actual run off its checks is held here too.
@@ -80,20 +81,16 @@ export async function GET(
   // A run with a row nobody has resolved would export a bill with a hole in it.
   const offBy = (result as any).checks?.filter((c: any) => c.ok === false) ?? [];
   if (offBy.length) {
-    return NextResponse.json({
-      error: 'The money in the files does not match the money on the bills, so nothing is '
-           + 'exported.',
-      // The files' totals are pay: the figures only for someone who sees all pay (security review M5).
-      problems: offBy.map((c: any) => (reader.full ? `${c.label}: files ${c.expected.toFixed(2)}, `
-        + `bills ${c.billed.toFixed(2)}, out by ${c.difference.toFixed(2)}` : String(c.label))),
-    }, { status: 409 });
+    // The files' totals are pay: the figures only for someone who sees all pay (security review M5). The page
+    // is told only which checks, by name.
+    return downloadRefused(req, id, 409, 'Nothing is exported: the money in the files does not match the money on the bills '
+           + `(${offBy.map((c: any) => String(c.label)).join('; ')}). Find the gap on this step.`, 'figures', { problems: offBy.map((c: any) => (reader.full ? `${c.label}: files ${c.expected.toFixed(2)}, `
+        + `bills ${c.billed.toFixed(2)}, out by ${c.difference.toFixed(2)}` : String(c.label))) });
   }
 
   if (result.problems.length) {
-    return NextResponse.json({
-      error: `${result.problems.length} row(s) still need a decision. Fix them on the run `
-           + 'before exporting.', problems: redactResult(result, reader.perms).problems.slice(0, 20),
-    }, { status: 409 });
+    return downloadRefused(req, id, 409, `${result.problems.length} row(s) still need a decision. Fix them on the run `
+           + 'before exporting.', 'figures', { problems: redactResult(result, reader.perms).problems.slice(0, 20) });
   }
 
   const rows: string[] = [];
@@ -102,7 +99,7 @@ export async function GET(
   if (which.endsWith('invoices')) {
     const kind = which.replace('_invoices', '');
     const mine = result.invoices.filter((i: any) => i.kind === kind);
-    if (!mine.length) return NextResponse.json({ error: 'Nothing to export' }, { status: 404 });
+    if (!mine.length) return downloadRefused(req, id, 404, 'Nothing to export', 'figures');
     const commentFirst = kind === 'commission';
     rows.push(line(commentFirst ? INVOICE_HEADER.commentFirst : INVOICE_HEADER.amountFirst));
     for (const i of mine) {
@@ -113,13 +110,13 @@ export async function GET(
     name = `${kind === 'contractor' ? 'Contractors' : kind === 'payroll' ? 'Payroll' : kind === 'tubs' ? 'Tub' : 'Commission'} Invoices`;
   } else {
     const group = (ref.groups as any[]).find((g) => g.key === which);
-    if (!group) return NextResponse.json({ error: 'No such bill' }, { status: 404 });
+    if (!group) return downloadRefused(req, id, 404, 'No such bill', 'figures');
     // The expense-account overrides, so the file and a posted bill agree. Accounts only.
     const { data: overrides } = await sb.from('payroll_rm_gl_overrides').select('*')
       .eq('run_id', id).eq('doc_key', `bill:${which}`).is('cleared_at', null);
     const mine = withOverriddenAccounts<any>(result.bills.filter((x: any) => x.group === which),
       activeOverrides(overrides ?? [], `bill:${which}`));
-    if (!mine.length) return NextResponse.json({ error: 'Nothing to export' }, { status: 404 });
+    if (!mine.length) return downloadRefused(req, id, 404, 'Nothing to export', 'figures');
 
     for (const h of (group.has_unit ? BILL_HEADER.withUnit : BILL_HEADER.withoutUnit)) {
       rows.push(line(h));

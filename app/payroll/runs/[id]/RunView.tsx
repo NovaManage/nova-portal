@@ -1,5 +1,6 @@
 'use client';
 
+import DownloadRefused from './DownloadRefused';
 import { useMemo, useState } from 'react';
 import { isHiddenText, noteSeed } from '@/lib/permissions/redact';
 import Link from 'next/link';
@@ -205,12 +206,13 @@ export default function RunView({ run, period, inputs, adjustments, result, grou
         </Alert>
       )}
 
-      {!blocked && (
-        <Alert tone="ok" title="Nothing outstanding">
-          Bills {fmtMoney(billSum)}, invoices {fmtMoney(invSum)}
-          {Math.abs(billSum - invSum) < 0.005 ? ': they agree.' : ': they do not agree.'}
-        </Alert>
-      )}
+      <DownloadRefused />
+      {/* Never "Nothing outstanding" in green while the bills and invoices differ (Dec 2026). */}
+      {!blocked && (Math.abs(billSum - invSum) < 0.005
+        ? <Alert tone="ok" title="Nothing outstanding">Bills {fmtMoney(billSum)}, invoices {fmtMoney(invSum)}: they agree.</Alert>
+        : <Alert tone="stop" title={`Bills and invoices don’t match: out by ${fmtMoney(Math.abs(billSum - invSum))}`}
+            action={{ label: 'See the bills', onClick: () => setTab('bills' as any) }}>
+            Bills {fmtMoney(billSum)}, invoices {fmtMoney(invSum)}. Find the gap before anything is sent.</Alert>)}
 
       <Tabs<string> label="The run’s figures" idPrefix="run" value={tab as string} onChange={(k) => setTab(k as any)} items={[
         ...(!api ? [{ key: 'import', label: 'Files', count: inputs.length }] : []),

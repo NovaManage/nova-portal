@@ -14,5 +14,10 @@ export async function resolve(spec, ctx, next) {
     const file = [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), base].find((f) => fs.existsSync(f));
     if (file) return next(pathToFileURL(file).href, ctx);
   }
+  /* Next's own entry points ("next/headers", "next/cache") are files without an exports map for plain Node:
+     a module a test works out (the pay run's guide) can import them without calling them. */
+  if (/^next\/[a-z-]+$/.test(spec)) {
+    try { return await next(spec, ctx); } catch { return next(`${spec}.js`, ctx); }
+  }
   return next(spec, ctx);
 }

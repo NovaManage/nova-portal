@@ -78,13 +78,18 @@
 // 65: a person paid by the job ties to the penny, whatever was marked paid outside the portal; the
 //     painters' check is their pay like the tub man's; Step 9 lists each failing check (Dec 8 2026).
 //     Raised past 64 so no copy a test deployment stored under 64 is ever taken as current.
-export const CODE = 65;
+// 66: every step says what holds it as problems with their fix (lib/payroll-issues), hidden like its to-dos;
+//     the run says what the portal could not do on its own; a stalled post is no longer "posting" (Dec 8 2026).
+// 67: what stops a step says less and plainer: the failing checks in one line on Steps 7 to 9, the rows that
+//     need a decision in one line, the review by who has its items, Close in one line, a locked step only its
+//     wait, and Step 8 says the register differences beside a failing check (Dec 8 2026).
+export const CODE = 67;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = '9c4a78b572ec2a2bed3e35edd05db6332a246845042992f644488f82675c5f38';
+export const REDACT_HASH = '06206ce4c448df02d4af1c8212d95e4d4253456b3ad9367dbcbc0e93f9f86c6c';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);

@@ -1,5 +1,6 @@
 'use client';
 
+import { plainError } from '@/lib/plain-error';
 import { useMemo, useState } from 'react';
 import { useCan } from '@/components/Session';
 import { useRun } from '@/lib/useRun';
@@ -98,7 +99,7 @@ export default function RentManagerView({ status, readAt, rows, mappings, proper
               {docs.map((d: any) => (
                 <div key={d.path}>
                   <strong>{d.path}</strong>{' '}
-                  {d.summary.error ? <span className="n-badge stop">{d.summary.error}</span>
+                  {d.summary.error ? <span className="n-badge stop" title={d.summary.error}>{plainError(d.summary.error)}</span>
                     : <>— {d.summary.matched} found among the newest {d.summary.scanned}</>}
                   {(d.records ?? []).map((h: any, i: number) => (
                     <details key={i} className="n-indent-1">
@@ -145,7 +146,7 @@ export default function RentManagerView({ status, readAt, rows, mappings, proper
                     { key: 'status', label: 'HTTP', kind: 'num', render: (p) => p.status ?? '—' },
                     { key: 'total', label: 'Records', kind: 'num', sortValue: (p) => p.summary.total ?? null, render: (p) => p.summary.total ?? '' },
                     { key: 'fields', label: 'Fields', sortValue: (p) => p.summary.error ?? (p.summary.fields ?? []).join(', '),
-                      render: (p) => <span className="n-muted">{p.summary.error ?? (p.summary.fields ?? []).join(', ')}</span> },
+                      render: (p) => <span className="n-muted" title={p.summary.error ?? undefined}>{p.summary.error ? plainError(p.summary.error) : (p.summary.fields ?? []).join(', ')}</span> },
                   ]} />
               </details>
             </div>

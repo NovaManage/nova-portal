@@ -76,6 +76,12 @@ const clean = (s: unknown) => String(s ?? '').trim();
 const day = (iso: string) => `${iso.slice(0, 10)}T00:00:00`;
 
 /** Why nothing in this run may be posted yet; empty when it may. */
+/* The failing checks by name, never a bare count (Dec 2026: "2 tie-out check(s) fail" said neither which
+   nor where). Only the labels: a check's gap can be one person's pay, so it is said on the run, where it is
+   hidden from whoever may not see it. */
+const failingChecks = (offBy: any[]) => `${offBy.length === 1 ? 'A tie-out check fails' : 'These tie-out checks fail'} on the run: `
+  + `${offBy.map((c) => String(c.label ?? 'a check')).join('; ')}. The run’s posting step says where each gap is.`;
+
 export function postingGate(full: any): string[] {
   const { run, fc, result } = full;
   const out: string[] = [];
@@ -89,8 +95,9 @@ export function postingGate(full: any): string[] {
         + 'leave out what Fingercheck did not pay (or load the corrected file), so owners are billed only for what was paid.');
     }
     const offBy = (result?.checks ?? []).filter((x: any) => x.ok === false);
-    if (offBy.length) out.push(`${offBy.length} tie-out check(s) fail on the run.`);
-    if (result?.problems?.length) out.push(`${result.problems.length} line(s) on the run still need a decision.`);
+    if (offBy.length) out.push(failingChecks(offBy));
+    if (result?.problems?.length) out.push(`${result.problems.length} line${result.problems.length === 1 ? '' : 's'} on the run still need a decision. `
+      + 'The run’s posting step names each one and where it is settled.');
     return out;
   }
   if (run.run_type !== 'regular') out.push('Only contractors & payroll runs are posted to Rent Manager.');
@@ -105,8 +112,9 @@ export function postingGate(full: any): string[] {
   const gate = mayFinalise(run, mode);
   if (!gate.ok && gate.reason && !out.includes(gate.reason)) out.push(gate.reason);
   const offBy = (result?.checks ?? []).filter((c: any) => c.ok === false);
-  if (offBy.length) out.push(`${offBy.length} tie-out check(s) fail on the run.`);
-  if (result?.problems?.length) out.push(`${result.problems.length} row(s) on the run still need a decision.`);
+  if (offBy.length) out.push(failingChecks(offBy));
+  if (result?.problems?.length) out.push(`${result.problems.length} row${result.problems.length === 1 ? '' : 's'} on the run still need a decision. `
+    + 'Step 9 of the run names each one and where it is settled.');
   return out;
 }
 
@@ -806,12 +814,23 @@ export async function postBatch(db: any, rm: RmClient, runId: string, docs: RmDo
   for (const [g, list] of back) {
     const [loc, kind] = g.split('|');
     let recs: any[] = [];
+    let readErr: string | null = null;
     try {
       recs = await rm.getAll(RESOURCE[kind as DocKind], Number(loc), {
         filters: `ID,in,(${list.map((s) => s.id).join(',')})`, ...embedsOf(kind as DocKind) });
-    } catch { recs = []; }
+    } catch (e: any) { recs = []; readErr = String(e?.message ?? e).slice(0, 160); }
     for (const s of list) {
-      const t = tie(s.d, s.id, recs.find((r: any) => recId(kind as DocKind, r) === s.id));
+      /* A read that failed is not a mismatch (Dec 2026: every document read "Posted, doesn't match" when
+         Rent Manager simply did not answer the read). Each is read on its own once more; one that still
+         cannot be read says so, and stays unchecked (not tied) until "Check Rent Manager again". */
+      let t = tie(s.d, s.id, recs.find((r: any) => recId(kind as DocKind, r) === s.id));
+      if (readErr) {
+        try { t = await readBack(rm, s.d, s.id); }
+        catch (e: any) {
+          t = { tieOk: false, readBack: { ...t.readBack, diffs: [`could not be read back from Rent Manager (${readErr}); `
+            + 'it is posted: press “Check Rent Manager again” on it to tie it'] } } as typeof t;
+        }
+      }
       await db.from('payroll_rm_postings').update({ status: 'posted', tie_ok: t.tieOk, read_back: t.readBack,
         finished_at: new Date().toISOString() }).eq('id', s.ledgerId);
       posted++;

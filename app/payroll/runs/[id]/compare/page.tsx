@@ -257,9 +257,12 @@ export default async function Compare({ params, searchParams }: { params: Promis
             { key: 'details_count', label: 'Detail lines', kind: 'num' },
             { key: 'preview_rows', label: 'Preview lines', kind: 'num' },
             { key: 'processed_rows', label: 'Processed lines', kind: 'num' },
+            /* A pull Fingercheck did not answer in full is kept here with why, not as a row of blanks. */
+            { key: 'errors', label: 'What went wrong' },
           ]}
           rows={(log ?? []).map((l: any): ServerRow => ({ id: String(l.id), pulled_at: l.pulled_at, pulled_s: stamp(l.pulled_at),
-            trigger: l.trigger, check_date: l.check_date ?? '', check_s: l.check_date ? fmtDate(l.check_date) : 'None', mode: l.mode, checks_count: l.checks_count,
+            trigger: l.trigger, check_date: l.check_date ?? '', check_s: l.check_date ? fmtDate(l.check_date) : 'None', mode: l.mode ?? (!l.snapshot_id && (l.errors ?? []).length ? 'Not kept' : ''),
+            errors: (l.errors ?? []).join('; '), checks_count: l.checks_count,
             details_count: l.details_count, preview_rows: l.preview_rows, processed_rows: l.processed_rows }))} />
       </Card>
     </Page>

@@ -6,7 +6,7 @@ import { fingercheckGet } from '@/lib/fingercheck';
 import { pullFingercheckForRun } from '@/lib/fingercheck-pull';
 import { morningPull, MORNING_FROM, MORNING_TO } from '@/lib/fingercheck-classify';
 import { loadRunExceptions, actionable } from '@/lib/payroll-exceptions-load';
-import { notify } from '@/lib/payroll-notify';
+import { notify, jobOutcome } from '@/lib/payroll-notify';
 import { periodLabel } from '@/lib/payroll';
 
 export const dynamic = 'force-dynamic';
@@ -88,7 +88,13 @@ export async function GET(req: NextRequest) {
 
     /* The morning's post: the reviewer's list if anything is hers, and the office's notices if anything is theirs. */
     if (r.ok) {
-      const x = await loadRunExceptions(sb, run.id).catch(() => null);
+      const x = await loadRunExceptions(sb, run.id).catch(async (e: any) => {
+        /* Without the review nothing is sent to the reviewer or the office this morning: said on the run. */
+        await jobOutcome(sb, run.id, 'review_read', 'review', false,
+          `The time-card review could not be worked out after this morning’s pull: ${String(e?.message ?? e).slice(0, 160)}`);
+        return null;
+      });
+      if (x) await jobOutcome(sb, run.id, 'review_read', 'review', true, 'The time-card review was worked out again.');
       /* The same count as the overview and Step 2 (lib/payroll-review-counts), with its parts named. */
       const c = x ? reviewCounts(x.rules) : null;
       const hers = x ? actionable(x.rules) : [];
@@ -102,8 +108,16 @@ export async function GET(req: NextRequest) {
       if (x) {
         const { dailyReviewerEmail, reviewNotices } = await import('@/lib/payroll-review-notices');
         const sent = await dailyReviewerEmail(sb, run.id, x).catch((e: any) => ({ sent: false, why: String(e?.message ?? e) }));
-        await reviewNotices(sb, run.id, x).catch(() => undefined);
+        await reviewNotices(sb, run.id, x).catch((e: any) => jobOutcome(sb, run.id, 'review_notices', 'review', false,
+          `The office’s notices about the time-card review did not go: ${String(e?.message ?? e).slice(0, 160)}`));
         pulled[pulled.length - 1].reviewer = sent;
+        /* The reviewer's morning email failing is said on the run's Step 2 until one goes (lib/payroll-guide). */
+        const failed = !sent.sent && /no reviewer address|no mailer|send failed/.test(sent.why);
+        if (sent.sent || failed) {
+          await jobOutcome(sb, run.id, 'reviewer_email', 'review', sent.sent, sent.sent ? 'The reviewer’s morning email went.'
+            : `The reviewer’s morning email did not go: ${sent.why === 'no reviewer address' ? 'no reviewer address is set'
+              : sent.why === 'no mailer' ? 'the portal has no mail server set up' : sent.why.replace(/^send failed: /, 'the email was refused: ')}.`);
+        }
       }
     }
   }

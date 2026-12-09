@@ -46,20 +46,20 @@ export async function deletePunch(runId: string, employeeId: string, punchId: st
 async function change(runId: string, employeeId: string, kind: PunchWrite, input: PunchInput | null, punchId: string | null): Promise<PunchResult> {
   const sb = await supabaseServer();
   const admin = supabaseAdmin();
-  if (!admin) return { ok: false, error: 'The portal is missing its service setting, so punches cannot be changed.' };
+  if (!admin) return { ok: false, error: 'The portal is missing its service setting, so punches cannot be changed here. Make the change in Fingercheck, and tell whoever looks after the portal.' };
   const refused = await editRefusal(sb, admin, runId);
   if (refused) return { ok: false, error: refused };
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return { ok: false, error: 'Not signed in.' };
   if (!fingercheckWritesEnabled()) {
-    return { ok: false, error: 'Changing punches in Fingercheck is switched off on this server.' };
+    return { ok: false, error: 'Changing punches from the portal is switched off. Make the change on the time card in Fingercheck itself.' };
   }
 
   const rp = await runPerson(admin, runId, employeeId);
   if (rp.ok === false) return { ok: false, error: rp.error };
   if (rp.status === 'closed') return { ok: false, error: 'This run is closed, so its punches are not changed from the portal.' };
   const { start, end, employee } = rp;
-  if (!employee.number) return { ok: false, error: 'Fingercheck has no Employee Number for this person, so the punch cannot be sent.' };
+  if (!employee.number) return { ok: false, error: 'Fingercheck has no Employee Number for this person, so the punch cannot be sent. Add it to the person in Fingercheck, or make the change there.' };
   if (input) {
     const problem = punchProblem(input, { start, end });
     if (problem) return { ok: false, error: problem };
@@ -82,7 +82,7 @@ async function change(runId: string, employeeId: string, kind: PunchWrite, input
     work_date: workDate, before: before ? logged(inputFromPunch(before)) : null, after: logged(input),
     status: 'asked', requested_by: user.id,
   }).select('id').single();
-  if (logError || !row) return { ok: false, error: 'The change could not be recorded, so it was not sent.' };
+  if (logError || !row) return { ok: false, error: 'The change could not be recorded, so it was not sent to Fingercheck. Try again in a moment.' };
   const finish = (patch: Record<string, unknown>) =>
     admin.from('payroll_punch_edits').update({ ...patch, finished_at: new Date().toISOString() }).eq('id', row.id);
 
@@ -93,7 +93,9 @@ async function change(runId: string, employeeId: string, kind: PunchWrite, input
   if (!sent.ok) {
     await finish({ status: 'failed', response_status: sent.status, error: sent.text });
     const why = (sent.text || 'no reason given').replace(/[.\s]+$/, '');
-    return { ok: false, error: `Fingercheck did not take the change${sent.status ? ` (it answered ${sent.status})` : ''}: ${why}.` };
+    /* What Fingercheck said, then what to do: nothing changed on the card. */
+    return { ok: false, error: `Fingercheck did not take the change, so nothing changed on the card: ${why.slice(0, 200)}. `
+      + 'Check the time and the job, then try again, or make the change in Fingercheck.' };
   }
 
   // 4. Read back: is the change on Fingercheck's card?

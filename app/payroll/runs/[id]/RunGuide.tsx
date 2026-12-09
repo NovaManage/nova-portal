@@ -25,8 +25,9 @@ import { useRun } from '@/lib/useRun';
 import { usePoll } from '@/lib/usePoll';
 import { useCan } from '@/components/Session';
 import { Hidden, WithHidden } from '@/components/Hidden';
+import DownloadRefused from './DownloadRefused';
 import {
-  TextButton, Alert, Badge, Button, Card, CardBody, CardHead, Confirm, DataTable, Disclosure, Drawer, Field, FileDrop, Figures, Fold,
+  TextButton, Alert, Badge, Button, Card, CardBody, CardHead, Confirm, DataTable, Disclosure, Drawer, Field, FileDrop, Figures, Fold, Issues, Issue,
   LinkButton, Mark, Money, Page, Seg, PageHead, StepFoot, StepList, Timeline, fmtDate, fmtDateTime, fmtMoney,
   type Column, type MarkState, type StepItem,
 } from '@/components/ui';
@@ -367,6 +368,20 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
         </CardBody></Card>
       )}
 
+      <DownloadRefused />
+
+      {/* What the portal could not do on its own (a pull refused, an email that did not go, a post that stopped
+          answering), on every step until it comes right. */}
+      {!guide.closed && (guide.background ?? []).length > 0 && (
+        <Issues title="The portal could not finish something on its own">
+          {(guide.background as any[]).map((i) => (
+            <Issue key={i.key} tone={i.tone} what={<WithHidden text={i.text} />} item={i.detail ? <WithHidden text={i.detail} /> : null}
+              fix={i.fix ? { label: i.fix.label, href: inRun(i.fix.href, sel) ?? i.fix.href } : null}
+              figures={Array.isArray(i.figures) && i.figures.length ? <ul>{i.figures.map((f: string) => <li key={f}><WithHidden text={f} /></li>)}</ul> : undefined} />
+          ))}
+        </Issues>
+      )}
+
       {!guide.closed && (
         <div className="n-row">
           {guide.header.pulledAt && (
@@ -423,10 +438,9 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
                       <p className="n-measure n-m0">{WHY[step.key] ?? step.purpose}</p>
                       <p className="n-sub n-measure n-m0"><strong className="n-strong">Done when</strong> {DONE_WHEN[step.key] ?? 'its check passes.'}</p>
                     </div>
-                    {stillOpen.length > 0 && step.key !== 'pay' && (
-                      <ul className="n-marks" aria-label="Still open on this step">
-                        {stillOpen.map((r) => <li key={r}><Mark state="attention" /><span><WithHidden text={r} /></span><span /></li>)}
-                      </ul>
+                    {stepOpen && step.key !== 'pay' && (
+                      <StepIssues step={step} reasons={stillOpen} inRun={inRun} openDetail={() => setDetail(true)}
+                        canSkip={Boolean(skip && !step.override)} />
                     )}
                     {!stepOpen && (
                       <ul className="n-marks"><li><Mark state="done" /><span><WithHidden text={step.statusText.replace(/^Done:?\s*/, '') || 'Done'} /></span><span /></li></ul>
@@ -472,7 +486,8 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
                   </div>
                 </CardBody></Card>
               )}
-              {current && current.key !== step.key && !guide.closed && (
+              {/* Said once: the "On you" line at the top already names the step the run is at. */}
+              {current && current.key !== step.key && !guide.closed && !onMe && (
                 <p className="n-sub n-m0">The run itself is at{' '}
                   <TextButton onClick={() => go(current.key)}>Step {current.n}: {current.title}</TextButton>.</p>
               )}
@@ -635,6 +650,45 @@ function TodoLine({ t, guide, act, busy, canEdit, checkable, overlay, demo, inRu
   );
 }
 
+/**
+ * What holds the step, each with its one fix (lib/payroll-issues; owner, Dec 8 2026: "a simple error and fix").
+ * A fix on the step itself (`#…`) takes you to it: the step's own button, its details, or the part of the card
+ * it is done in. Where the step can be skipped, the list ends by saying so once.
+ */
+function StepIssues({ step, reasons, inRun, openDetail, canSkip }: { step: any; reasons: string[];
+  inRun: (h: string | null | undefined) => string | null; openDetail: () => void; canSkip: boolean }) {
+  /* A step cut down for this person (a part not shared) says only why, from its gate. */
+  const list: any[] = (step.issues ?? []).length ? step.issues
+    : reasons.map((r, n) => ({ key: `r${n}`, tone: 'stop', text: r, fix: null }));
+  if (!list.length) return null;
+  const go = (href: string) => {
+    if (href === '#detail') { openDetail(); return; }
+    const el = document.getElementById(href.slice(1));
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    (el.querySelector<HTMLElement>('summary, button:not([disabled]), a, input') ?? el).focus({ preventScroll: true });
+  };
+  const fixOf = (f: any) => !f ? null
+    : String(f.href).startsWith('#') ? { label: f.label, onClick: () => go(String(f.href)) }
+    : /^https?:/.test(String(f.href)) ? { label: f.label, href: f.href, external: true }
+    : { label: f.label, href: inRun(f.href) ?? f.href };
+  const blocking = list.filter((i) => i.tone !== 'wait').length;
+  return (
+    <Issues title={blocking ? `What stops this step${blocking > 1 ? ` (${blocking})` : ''}` : 'Waiting'}
+      label="What stops this step"
+      foot={canSkip && blocking ? 'Can’t put it right now? Skip this step with a reason (below, on the left).' : null}>
+      {list.map((i) => (
+        <Issue key={i.key} tone={i.tone} what={<WithHidden text={i.text} />}
+          item={i.detail ? <WithHidden text={i.detail} /> : null} fix={fixOf(i.fix)}
+          skip={i.skip === 'item' ? 'Each can be ticked off as skipped, with a note saying why.' : undefined}
+          figures={Array.isArray(i.figures) && i.figures.length
+            ? <ul>{i.figures.map((f: string) => <li key={f}><WithHidden text={f} /></li>)}</ul> : undefined} />
+      ))}
+    </Issues>
+  );
+}
+
 /** Step 4's to-dos, by where each is done: each group folds, counts, and is done on its own. */
 function Groups({ step, guide, act, busy, canEdit, can, demo, inRun }: any) {
   const [confirming, setConfirming] = useState(false);
@@ -654,7 +708,7 @@ function Groups({ step, guide, act, busy, canEdit, can, demo, inRun }: any) {
   return (
     <div className="n-stack">
       {(step.groups ?? []).map((g: any) => { const left = leftOf(g); return (
-        <Fold flat key={g.key} title={g.title} open={left > 0 ? true : undefined}
+        <div key={g.key} id={`group-${g.key}`} tabIndex={-1}><Fold flat title={g.title} open={left > 0 ? true : undefined}
           summary={left ? <Badge tone="warn">{left} to do</Badge> : <Badge tone="ok">Done</Badge>}>
           {g.hint && <p className="n-sub n-m0">{g.hint}</p>}
           <Todo step={step} items={g.items} title={false} guide={guide} act={act} busy={busy} canEdit={canEdit} demo={demo}
@@ -665,7 +719,7 @@ function Groups({ step, guide, act, busy, canEdit, can, demo, inRun }: any) {
               {canEdit && can.ctsavings && <Button size="sm" onClick={() => setConfirming(true)}>Confirm all {step.data.ctsConfirm.length}…</Button>}
             </div>
           )}
-        </Fold>
+        </Fold></div>
       ); })}
       {confirming && <ConfirmMatches list={step.data.ctsConfirm} busy={busy} onClose={() => setConfirming(false)}
         onSave={async (pairs: any[]) => { const r = await act(() => A(demo).confirmCtsavingsMatches(pairs)); if (r.ok) setConfirming(false); }} />}
@@ -790,8 +844,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       body = <>
         {/* The item the step's main button fixes is said once: the button names it and goes there, so its
             line keeps only what is wrong ("Not confirmed for …"), with no second link to the same place. */}
-        {T({ items: step.todo.filter((t: any) => t.key !== 'gas').map((t: any) => (cta && t === step.todo[0] && t.href === cta.href && /: /.test(String(t.text))
-          ? { ...t, href: undefined, text: String(t.text).slice(String(t.text).indexOf(': ') + 2) } : t)), title: false, max: 4 })}
+        {/* Each setup item missing is a problem above, with where it is set. */}
         {canEdit && can.pull && !demo && (
           <div><Button size="sm" disabled={busy} onClick={() => act(() => A(demo).pullFromFingercheck(guide.runId))}>Pull from Fingercheck now</Button></div>
         )}
@@ -805,7 +858,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       const toSend = Number(d.counts?.withReviewer ?? 0);
       const sendable = canEdit && can.sendReview && toSend > 0 && !d.waitingOnReviewer;
       body = <>
-        {T({ title: false, max: 4 })}
+        {T({ items: step.todo.filter((t: any) => String(t.key).startsWith('rc:')), title: 'Changes the reviewer asked for', max: 4 })}
         {sendable && canEdit && (
           <div><Button size="sm" disabled={busy}
             onClick={() => act(() => A(demo).sendExceptionsForReview(guide.runId, window.location.origin, true))}>Send a test to me</Button></div>
@@ -842,7 +895,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
             line={<>{moneyOr(t.pay)} to type in at Payroll Entry (Step 4)&nbsp;· {moneyOr(t.bill)} billed to the owners</>}
             badge={<Badge>{t.included} job{t.included === 1 ? '' : 's'}</Badge>} />
         </ul>
-        {d.error && <Alert tone="warn">{d.error}</Alert>}
+        {d.error && !(step.issues ?? []).length && <Alert tone="warn" title="The last read of AppWork failed">{d.error}</Alert>}
         {(() => {
           /* The unit paints have their own page and their own button (owner, Dec 8 2026), beside the tubs'. */
           const p = d.paint, tubsLeft = t.waiting > 0, paintLeft = Boolean(p?.waiting);
@@ -883,29 +936,24 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
 
     case 'register':
       body = <>
-        {T({ title: false, max: 4 })}
-        {d.fixedSince > 0 && (
-          <Alert tone="warn" title={`Load a new Preview register: ${d.fixedSince} sign-off change${d.fixedSince === 1 ? ' was' : 's were'} made after this one`}>
-            This register is from before {d.fixedSince === 1 ? 'that change' : 'those changes'}, so it cannot show whether {d.fixedSince === 1 ? 'it' : 'they'} took.
-            Make the change in Fingercheck if it needs one, go to Preview Payroll again, download the Payroll Preview Register (PDF) and drop it here.
-          </Alert>
-        )}
+        {/* No register, or one from before a sign-off change: said above as a problem, with the drop box as its fix. */}
+        {!d.register && T({ title: false, max: 4 })}
         {(d.working ?? []).length > 0 && (
           <div id="working" className="n-stack tight">
             {/* One person opens by itself; several stay folded under their one-line totals. */}
-            {(d.working ?? []).map((w: any) => <ContractorWorking key={w.number} w={w} open={(d.working ?? []).length === 1}
+            {(d.working ?? []).map((w: any) => <div key={w.number} id={`working-${w.number}`} tabIndex={-1}><ContractorWorking w={w} open={(d.working ?? []).length === 1}
               period={d.period} onPull={canEdit && can.pull && !demo ? () => act(() => A(demo).pullFromFingercheck(guide.runId)) : undefined}
               /* Marking is the real run's: a test run has no register of its own to mark. */
               canMark={canEdit && !demo && Boolean(d.canMark)} busy={busy}
               onMark={(mark) => act(() => markRegisterOnCall(guide.runId, w.number, mark))}
-              onAccept={(accept, reason) => act(() => acceptRegisterGap(guide.runId, w.number, accept, reason))} />)}
+              onAccept={(accept, reason) => act(() => acceptRegisterGap(guide.runId, w.number, accept, reason))} /></div>)}
           </div>
         )}
         {canEdit && d.canUpload && (
-          <FileDrop busy={busy} accept=".pdf,.xls,.xlsx,.csv"
+          <div id="register-drop" tabIndex={-1}><FileDrop busy={busy} accept=".pdf,.xls,.xlsx,.csv"
             label={d.register ? 'Load a newer Payroll Preview Register (PDF)' : 'Drop the Payroll Preview Register (PDF) here'}
             hint="The PDF is the whole register: every check, and each person’s pay types for the approver’s approval page. The Check Register (.xls) still reads, without the pay types."
-            onFile={async (b64, name) => { await act(() => A(demo).uploadPreviewRegister(guide.runId, b64, name)); }} />
+            onFile={async (b64, name) => { await act(() => A(demo).uploadPreviewRegister(guide.runId, b64, name)); }} /></div>
         )}
       </>;
       action = next;
@@ -915,7 +963,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       body = <>
         {/* What holds the figures (red) apart from what is only worth knowing (owner, Dec 7 2026: "It is
             showing me others that does not require me to do anything"): the second list is folded and never red. */}
-        {T({ items: step.todo.filter((t: any) => t.tie), title: 'Needs you', max: 6 })}
+        {/* A failing check is a problem above, with where to find the gap; done, it still shows here. */}
+        {step.status === 'done' && T({ items: step.todo.filter((t: any) => t.tie), title: 'Needs you', max: 6 })}
         {step.todo.some((t: any) => !t.tie) && (
           <Disclosure summary={`For your information (${step.todo.filter((t: any) => !t.tie).length}): nothing to do`}>
             {T({ items: step.todo.filter((t: any) => !t.tie), title: false })}
@@ -923,7 +972,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         )}
         {/* Each contractor the register does not match, with the guided audit right here: no trip to
             Step 5's working to know where to start (owner, Dec 7 2026). */}
-        <WhoToCheck guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} />
+        <div id="who-to-check" tabIndex={-1}><WhoToCheck guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} /></div>
       </>;
       if (canEdit && step.status !== 'done' && step.gate.ok) {
         action = <Button variant="primary" busy={busy} onClick={() => act(() => A(demo).confirmFigures(guide.runId))}>These figures are right</Button>;
@@ -935,7 +984,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
 
     case 'tovi':
       body = <>
-        {T({ title: false, max: 4, checkable: true })}
+        {T({ items: step.todo.filter((t: any) => !t.tie), title: false, max: 4, checkable: true })}
         {d.link && (
           <p className="n-sub n-m0">
             Link sent to {d.link.to} {fmtDateTime(d.link.sentAt)}
@@ -980,7 +1029,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         )}
         {T({ title: false, max: 4, checkable: d.actual })}
         {d.tieOut && !d.diffsExist && <ul className="n-marks"><Row done title="Every bill matches the checks to the cent." /></ul>}
-        {d.tieOut && d.diffsExist && (
+        {/* Until they are acknowledged the differences are a problem above, with the way to them; said once. */}
+        {d.tieOut && d.diffsExist && d.tieAcked && (
           <p className="n-sub n-m0">{d.tieOut.explain.length} difference{d.tieOut.explain.length === 1 ? '' : 's'} between
             the register and the checks, each explained under “The checks against the register”.</p>
         )}
@@ -1028,9 +1078,6 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         : !d.processedOn && step.status !== 'done'
         ? <p className="n-sub n-m0">Opens once the payroll is processed (Step 8). The wire is sent the business day after.</p>
         : <>
-          {d.late && step.status !== 'done' && (
-            <Alert tone="warn" title={`The wire was due ${day(d.dueOn)}`}>The notice list is emailed each business morning and afternoon until it is ticked.</Alert>
-          )}
           <Groups step={step} guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} inRun={inRun} />
         </>;
       action = next;
@@ -1043,20 +1090,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       /* Every reason, by name: a row that needs a decision, a failing check with its gap and what to
          do, anything else the posting check says (Dec 8 2026: "the portal sucks on showing what failed
          and how to fix it"). */
-      const blockedBy = step.todo.filter((t: any) => String(t.key).startsWith('block:') || t.tie);
-      const nBlocked = blockedBy.length || d.blocked;
       body = <>
-        {d.blocked > 0 && !postRunning && (
-          <Alert tone="stop" title={`Posting is blocked: ${nBlocked === 1 ? 'one thing' : `${nBlocked} things`} to put right first`}>
-            Nothing goes to Rent Manager until this is fixed. The button comes back once it is.
-          </Alert>
-        )}
-        {d.blocked > 0 && !postRunning && T({ items: blockedBy, title: 'What stops posting' })}
-        {d.lastStopped && !d.blocked && (
-          <Alert tone="warn" title={`The last try stopped, ${fmtDateTime(d.lastStopped.at)}`}>
-            <WithHidden text={d.lastStopped.message} />
-          </Alert>
-        )}
+        {/* What stops posting, and the last try's failure, are the step's problems above, each by name with its fix. */}
         {postRunning && (
           <Alert tone="info" title={`Posting ${d.job.done} of ${d.job.total || '…'}`} role="status">
             {d.job.total ? '' : 'Getting the documents ready. '}You can leave this page.
@@ -1064,8 +1099,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
           </Alert>
         )}
         {(d.locs ?? []).filter((l: any) => !l.confirmed).map((l: any) => (
-          <MappingConfirm key={l.key} runId={guide.runId} portalKey={l.key} name={l.name} partial={l.partial}
-            canEdit={canEdit && can.mapRm} act={act} busy={busy} demo={demo} />
+          <div key={l.key} id={`rm-map-${l.key}`} tabIndex={-1}><MappingConfirm runId={guide.runId} portalKey={l.key} name={l.name} partial={l.partial}
+            canEdit={canEdit && can.mapRm} act={act} busy={busy} demo={demo} /></div>
         ))}
         <ul className="n-marks">
           <Row done={docs.length > 0 && posted === docs.length} title={`${docs.length} document${docs.length === 1 ? '' : 's'} to post`}
@@ -1084,7 +1119,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         /* Greyed out while a job runs, with its count, so a second click cannot start another. */
         action = <Button variant="primary" disabled busy>Posting {d.job.done} of {d.job.total || '…'}</Button>;
       } else if (canEdit && can.postRm && step.status !== 'done' && d.blocked > 0 && guide.header.modeKey === 'actual') {
-        action = <Button variant="primary" disabled title="Fix what stops posting, listed above, first.">Post all to Rent Manager</Button>;
+        action = <Button variant="primary" disabled title="Put right what stops this step, listed above, first.">Post all to Rent Manager</Button>;
+        reason = 'Put right what is listed above first.';
       } else if (canEdit && can.postRm && step.status !== 'done'
         && step.gate.ok === false && guide.header.modeKey === 'actual') {
         action = d.paused
@@ -1125,14 +1161,6 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
                 + (d.fileCheck?.ok ? `\u00a0· everything in Fingercheck’s file (${d.fileCheck.lines} lines) is there` : '')}
             badge={<Badge tone={step.status === 'done' ? 'ok' : d.imported ? 'warn' : 'neutral'}>{step.status === 'done' ? 'Matches' : d.imported ? 'Doesn’t match' : 'Not in'}</Badge>} />
         </ul>
-        {(d.bad ?? []).filter((b: any) => b.journalId).length > 0 && (
-          <p className="n-sub n-m0">Not tying: {(d.bad ?? []).filter((b: any) => b.journalId).slice(0, 4)
-            .map((b: any, n: number) => <span key={n}>{n ? '; ' : ''}check {b.number ?? '?'} {b.name} — <WithHidden text={b.why} /></span>)}.</p>
-        )}
-        {d.ach?.journalId && !d.ach.ok && <p className="n-sub n-m0">The ACH journal: <WithHidden text={d.ach.why} />.</p>}
-        {(d.twice ?? []).length > 0 && (
-          <Alert tone="warn" title="Imported twice">{d.twice.map((t: any) => `check ${t.number} ${t.name}`).join('; ')}. Delete the extra journal in Rent Manager.</Alert>
-        )}
         {(d.retirement ?? []).length > 0 && d.retirementFixed && (
           <ul className="n-marks"><Row done title={<>The {moneyOr(sumOr(d.retirement))} of 401(k) this ledger put on wages is moved to the
             401(k) liability by journal {d.retirementFixed.reference}.</>} /></ul>
@@ -1148,13 +1176,13 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         {/* The files stay downloadable once the step is done: the ledger is wanted again
             for an audit, a reimport, or to compare with Fingercheck's own. */}
         {(d.fcFile || d.rebuilt) && (
-          <div className="n-row">
+          <div className="n-row" id="gl-files" tabIndex={-1}>
             {d.fcFile && <a className="n-btn sm" href={`${base}/gl?f=fingercheck`} title={d.fcFile.name ?? undefined}>Download Fingercheck’s ledger</a>}
             {d.rebuilt && <a className="n-btn sm" href={`${base}/gl?f=rebuilt`}>{d.fcFile ? 'The portal’s rebuild, to compare' : 'Download the ledger (rebuilt)'}</a>}
             {d.fcFile?.name && <span className="n-sub">{d.fcFile.name}</span>}
           </div>
         )}
-        {canEdit && can.glCode && !d.codeSet && !demo && step.status !== 'done' && <GlCode runId={guide.runId} act={act} busy={busy} />}
+        {canEdit && can.glCode && !d.codeSet && !demo && step.status !== 'done' && <div id="gl-code" tabIndex={-1}><GlCode runId={guide.runId} act={act} busy={busy} /></div>}
       </>;
       action = canEdit
         ? <Button variant={step.status === 'done' ? 'secondary' : 'primary'} busy={busy}
@@ -1194,7 +1222,8 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
       break;
 
     case 'close':
-      body = T({ title: false, max: 4 });
+      /* The steps still in the way are the problems above, each with the way to it. */
+      body = null;
       action = canEdit && (demo || can.close) && step.gate.ok
         ? <Button variant="primary" disabled={busy} onClick={() => setAsk({ title: 'Close the run?', label: 'Close the run',
             body: <p className="n-m0">Closing locks the run: everything that was read, changed and done is kept with it, and nothing on it changes after.</p>,
@@ -1217,7 +1246,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
     <>
       {body}
       {remStep && <Groups step={remStep} guide={guide} act={act} busy={busy} canEdit={canEdit} can={can} demo={demo} inRun={inRun} />}
-      <StepFoot left={left} reason={reason} action={action ?? <span />} />
+      <StepFoot left={left} reason={reason} action={action ?? <span />} actionId="run-action" />
       {approve && <ApproveDialog busy={busy} onClose={() => setApprove(false)}
         onSave={async (at, note) => { const r = await act(() => A(demo).approvalReceived(guide.runId, at, note)); if (r.ok) setApprove(false); }} />}
       {paidFor && <PaidDialog bill={paidFor} busy={busy} onClose={() => setPaidFor(null)}
@@ -1235,7 +1264,7 @@ const stepOpenOf = (s: any) => !['done', 'skipped'].includes(s.status);
 function EntryUpload({ step, guide, act, busy, canEdit, demo }: any) {
   const d = step.data ?? {};
   return (
-    <div className="n-stack tight">
+    <div className="n-stack tight" id="cts-upload" tabIndex={-1}>
       <div className="n-row"><h3 className="n-h3">The MyCTSavings export</h3>
         {d.ctsUpload ? <Badge tone="ok">Uploaded</Badge> : <Badge tone="warn">Required</Badge>}</div>
       {d.ctsUpload

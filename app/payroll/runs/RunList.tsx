@@ -13,7 +13,7 @@ import {
 } from '@/components/ui';
 
 /** Pay runs, every one: open and closed, each opening its own workspace. */
-export default function RunList({ runs, types, periods, lede }: any) {
+export default function RunList({ runs, types, periods, lede, readError = null }: any) {
   const { run, busy } = useRun();
   const canEdit = useCan('payroll.runs', 'edit');
   const canTest = useCan('payroll.test_runs', 'allow');
@@ -71,7 +71,8 @@ export default function RunList({ runs, types, periods, lede }: any) {
              other types cover other periods, so by period they did not read in the order they were run.
              A new sticky key, so a sort remembered from the old default does not keep it. */
           defaultSort={{ key: 'process', dir: 'desc' }} stickyKey="payroll.runs.by-process"
-          empty={<Empty title="No runs here">Runs open by themselves before payroll day.</Empty>} />
+          empty={readError ? <Empty title="The runs could not be read">{readError}</Empty>
+            : <Empty title="No runs here">Runs open by themselves before payroll day.</Empty>} />
       </Card>
 
       {opening && (() => {

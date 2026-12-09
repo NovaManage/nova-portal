@@ -7,6 +7,7 @@ import { showRate, day, periodLabel, todayISO,
   type RateKind, type Rate, type RunType, type Period } from '@/lib/payroll';
 import { GUIDE_STEPS, STEP_COUNT } from '@/lib/payroll-steps';
 import { tableReader } from '@/lib/permissions/pay-reader';
+import { holds, myPermissions } from '@/lib/permissions/server';
 import { stripColumns, hideTypedRows } from '@/lib/permissions/redact';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { schedulerLook } from '@/lib/scheduler-calls';
@@ -14,7 +15,7 @@ import { schedulerHealth } from '@/lib/scheduler-health';
 import { PART_LEDE, runsPart } from '@/lib/payroll-part';
 import RunList from './runs/RunList';
 import {
-  Alert, Badge, Card, CardBody, CardHead, Count, DL, Empty, Figures, Fold, Icon, LinkButton, Mark, Page, PageHead, QueueRow, fmtDateTime,
+  Alert, Badge, Card, CardBody, CardHead, Count, DL, Empty, Figures, Fold, Icon, Issue, Issues, LinkButton, Mark, Page, PageHead, QueueRow, fmtDateTime,
 } from '@/components/ui';
 import { lateRuns } from '@/lib/next-processing';
 import { todayNY } from '@/lib/dates';
@@ -116,6 +117,11 @@ export default async function PayrollHome() {
     if (Number(counts?.open ?? 0) > 0) {
       issues.push({ tone: 'info', text: `Time-card exceptions: ${openLine(counts)}`, href: `${base}?step=review`, go: 'Open the review' });
     }
+    /* What the portal could not do on its own for the run (a pull refused, an email that did not go), said
+       here too: the scheduler's health line only sees whether its calls were answered, not what failed inside. */
+    for (const b of (g.background ?? []) as any[]) {
+      issues.push({ tone: b.tone === 'stop' ? 'stop' : 'warn', text: <WithHidden text={b.text} />, href: b.fix?.href ?? base, go: b.fix?.label ?? 'Open the run' });
+    }
     for (const x of g.steps.filter((x: any) => x.override)) {
       issues.push({ tone: 'info', text: <>Skipped “{x.title}” — {x.override.by ?? 'someone'}, {fmtDateTime(x.override.at)}: “<WithHidden text={x.override.reason} />”</>,
         href: `${base}?step=${x.key}`, go: 'See the step' });
@@ -124,6 +130,8 @@ export default async function PayrollHome() {
     return { id: g.runId, title: g.title, step, processBy: g.header.processBy, issues, doneN, of: g.steps.length, waitingOn: g.header.waitingOn as string | null };
   })));
   const look = await schedulerLook(sb);
+  // The scheduler's fix is for someone who can change the settings; anyone else is told it is in hand.
+  const mayFixScheduler = holds(await myPermissions(sb), 'payroll.setup', 'edit');
   const health = look ? schedulerHealth(look) : null;
   const issuesOff = nows.reduce((t, n) => t + n.issues.filter((i) => i.tone !== 'info').length, 0) + (health?.bad ? 1 : 0);
 
@@ -148,6 +156,14 @@ export default async function PayrollHome() {
     if (r) n.issues.unshift({ tone: 'stop', text: `${r.late} day${r.late === 1 ? '' : 's'} past its process date, ${day(r.payroll_periods.process_on)}`, href: `/payroll/runs/${r.id}`, go: 'Open the run' });
   }
   const lateElsewhere = late.filter((r) => !nows.some((n) => n.id === r.id));
+  /* The pay calendar has run out (lib/payroll-next-run says so only to the watcher's log): the last period
+     of a kind has its run and its process day is past, and there is no period after it. Nothing opens by
+     itself then, so "The next one opens by itself" would not be true. */
+  const calendarOut = runTypes.map((rt) => {
+    const mine = periods.filter((p) => p.run_type === rt.key).sort((a, b) => a.ends_on.localeCompare(b.ends_on));
+    const last = mine[mine.length - 1];
+    return last && allRuns.some((r) => r.payroll_periods?.id === last.id) && last.process_on < todayNY() ? { rt, last } : null;
+  }).filter(Boolean) as { rt: RunType; last: Period }[];
   const offCourse = issuesOff + late.length;
 
   // The first row for a kind is the one in force, because the query is already
@@ -177,7 +193,7 @@ export default async function PayrollHome() {
 
       {health?.bad && (
         <Alert tone="warn" title={`${health.label}.`} action={{ href: '/payroll/setup#diagnostics', label: 'The scheduler’s calls' }}>
-          {health.warning} {health.fix}
+          {health.warning} {mayFixScheduler ? health.fix : 'Tell whoever looks after the portal.'}
         </Alert>
       )}
 
@@ -222,7 +238,16 @@ export default async function PayrollHome() {
           ))}
         </Card>
       )}
-      {nows.length === 0 && lateElsewhere.length === 0 && <Card><Empty ok title="No run open right now">The next one opens by itself before payroll day.</Empty></Card>}
+      {calendarOut.length > 0 && (
+        <Issues title="The pay calendar has run out">
+          {calendarOut.map(({ rt, last }) => (
+            <Issue key={rt.key} tone="stop" what={`No ${rt.label ?? rt.key} period after ${periodLabel(last)}`}
+              item="No run can open by itself until the next periods are added."
+              fix={{ label: 'Add the next periods', href: '/payroll/setup#calendar' }} />
+          ))}
+        </Issues>
+      )}
+      {nows.length === 0 && lateElsewhere.length === 0 && calendarOut.length === 0 && <Card><Empty ok title="No run open right now">The next one opens by itself before payroll day.</Empty></Card>}
 
       <Fold title="Reference" summary="Periods, the rates a run would use, where the figures come from, how a run works">
         <div className="n-grid c2">

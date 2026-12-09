@@ -7,7 +7,7 @@ import { useCan } from '@/components/Session';
 import { useRun } from '@/lib/useRun';
 import { useToast } from '@/components/Toast';
 import { rmEnvironmentWord } from '@/components/payroll/rmEnvironment';
-import { TextButton, Alert, Badge, Button, Mark, Card, CardBody, CardHead, Confirm, DataTable, Empty, fmtMoney, fmtTime, type Tone, fmtDate } from '@/components/ui';
+import { TextButton, Alert, Badge, Button, Mark, Card, CardBody, CardHead, Confirm, DataTable, Empty, Issues, Issue, fmtMoney, fmtTime, type Tone, fmtDate } from '@/components/ui';
 import { startPosting, postingStatus, recheckRentManager, setGlOverride, resetGlOverride } from '@/lib/rm-post-actions';
 
 const money = (n: number) => fmtMoney(n);
@@ -144,7 +144,10 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
   const [job, setJob] = useState<any>(firstJob);
   const [rows, setRows] = useState<any[]>(postings);
   useEffect(() => { setRows(postings); }, [postings]);
-  const running = job?.status === 'running';
+  /* A job whose heartbeat is over six minutes old has stopped answering (lib/rm-post-actions STALE_MS): it is
+     not running, so the page stops saying "Posting…" for good, and posting again marks it failed first. */
+  const stalled = job?.status === 'running' && Boolean(job.heartbeat_at) && Date.now() - Date.parse(job.heartbeat_at) > 6 * 60 * 1000;
+  const running = job?.status === 'running' && !stalled;
   const wasRunning = useRef(running);
   // One question at a time while the post runs (lib/usePoll): a slow answer never stacks up more.
   usePoll(async () => {
@@ -200,6 +203,11 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
   /* When every invoice not yet posted is held by the same first reason (Nova South's mapping not
      confirmed: all fourteen of them), it is said once above the table; each row's Rent Manager cell
      keeps only what differs (its state, a reason of its own). */
+  /* A reason every bill not posted shares ("Nova's Rent Manager mapping is not confirmed") is said once over the
+     bills, not under each of them (less noise, owner Dec 8 2026); each bill keeps only what is its own. */
+  const openBills = bills.filter((d: any) => ledger.get(d.key)?.status !== 'posted');
+  const sharedBill: string[] = openBills.length > 1
+    ? (openBills[0].blockers ?? []).filter((b: string) => openBills.every((d: any) => (d.blockers ?? []).includes(b))) : [];
   const heldCharges = charges.filter((d: any) => ledger.get(d.key)?.status !== 'posted' && d.blockers?.[0]);
   const sharedReason: string | null = heldCharges.length > 1 && heldCharges.length === charges.filter((d: any) => ledger.get(d.key)?.status !== 'posted').length
     && heldCharges.every((d: any) => d.blockers[0] === heldCharges[0].blockers[0]) ? heldCharges[0].blockers[0] : null;
@@ -252,9 +260,17 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
           <div className="n-stack">
             {gate.length === 0
               ? <p className="n-m0">This run may be posted: Fingercheck has processed it and it matches.</p>
-              : <Alert tone="warn" title="Nothing in this run can be posted yet.">
-                  <ul className="n-stack tight n-bullets">{gate.map((g: string) => <li key={g}>{g}</li>)}</ul>
-                </Alert>}
+              /* Each reason by name, and the way to where it is put right: the run's posting step names every check and row. */
+              : <Issues title="Nothing in this run can be posted yet">
+                  {gate.map((g: string) => (
+                    <Issue key={g} tone="stop" what={g.replace(/:.*$/s, '').replace(/\.\s.*$/s, '').replace(/\.$/, '')}
+                      item={/:|\.\s/.test(g) ? g.slice(g.replace(/:.*$/s, '').replace(/\.\s.*$/s, '').length).replace(/^[:.]\s*/, '') : undefined}
+                      fix={/ESTIMATE|PREVIEW|estimate|not processed/.test(g)
+                        ? { label: 'Go to processing', href: `/payroll/runs/${runId}?step=process` }
+                        : /file says/.test(g) ? { label: 'Open the run', href: `/payroll/runs/${runId}` }
+                        : { label: 'Open the run’s posting step', href: `/payroll/runs/${runId}?step=post` }} />
+                  ))}
+                </Issues>}
             {!status.posting && (
               <p className="n-sub n-m0">Posting to Rent Manager is turned off. This page still shows exactly what would be
                 posted; an administrator can turn posting on.</p>
@@ -266,9 +282,19 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
                 <div className="n-progress n-mt-4"><span style={{ '--w': `${job.total ? Math.round(100 * job.done / job.total) : 5}%` } as React.CSSProperties} /></div>
               </Alert>
             )}
-            {!running && job?.finished_at && job.message && (
-              <Alert tone={job.status === 'done' ? 'ok' : 'warn'} title={`Last post, ${fmtTime(job.finished_at)}`}>{job.message}</Alert>
+            {stalled && (
+              <Issues title="The last post did not finish">
+                <Issue tone="stop" what={`Posting stopped answering at ${fmtTime(job.heartbeat_at)}`}
+                  item="Anything it left half-done shows “Check Rent Manager again” below. Post again to carry on."
+                  fix={canPost ? { label: 'Post again', onClick: () => begin(left.map((d: any) => d.key)) } : null} />
+              </Issues>
             )}
+            {!running && !stalled && job?.finished_at && job.message && (job.status === 'done'
+              ? <Alert tone="ok" title={`Last post, ${fmtTime(job.finished_at)}`}>{job.message}</Alert>
+              : <Issues title="The last post did not finish">
+                  <Issue tone="stop" what={`It stopped at ${fmtTime(job.finished_at)}`} item={job.message}
+                    fix={canPost && left.length ? { label: 'Post what is left', onClick: () => begin(left.map((d: any) => d.key)) } : null} />
+                </Issues>)}
             {mayPost && left.length > 0 && (
               <div className="n-row">
                 <Button variant="primary" disabled={!canPost}
@@ -294,6 +320,11 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
       <Card clip>
         <CardHead title="Bills" sub={realInvoices ? 'Commission, one per location, charged back to the owners' : 'Payroll and contractor, one per location'} />
         {bills.length === 0 && <Empty title="This run has no bills" />}
+        {sharedBill.length > 0 && (
+          <CardBody><Alert tone="warn" title={`None of the ${openBills.length} bills can be posted yet.`}>
+            {sharedBill.length === 1 ? sharedBill[0] : <ul className="n-stack tight n-bullets">{sharedBill.map((b) => <li key={b}>{b}</li>)}</ul>}
+          </Alert></CardBody>
+        )}
         {bills.map((d: any) => (
           <CardBody key={d.key}>
             <div className="n-stack tight">
@@ -310,13 +341,13 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
                 {d.vendor ? `\u00a0· ${d.vendor.name}${d.vendor.id != null ? ` #${d.vendor.id}` : ''}` : ''}
                 {`\u00a0· ${d.lines.length} lines\u00a0· dated ${onDay(d.date)}`}
               </span>
-              {d.blockers.length > 0 && (
+              {d.blockers.filter((b: string) => !sharedBill.includes(b)).length > 0 && (
                 <ul className="n-marks">
-                  {d.blockers.slice(0, 8).map((b: string) => <li key={b}><Mark state="blocked" /><span>{b}</span><span /></li>)}
-                  {d.blockers.length > 8 && <li><span /><span className="n-sub">and {d.blockers.length - 8} more</span><span /></li>}
+                  {/* Every one, never "and 3 more" that cannot be opened. */}
+                  {d.blockers.filter((b: string) => !sharedBill.includes(b)).map((b: string) => <li key={b}><Mark state="blocked" /><span>{b}</span><span /></li>)}
                 </ul>
               )}
-              {ledger.get(d.key)?.error && <span className="n-sub">{ledger.get(d.key).error}</span>}
+              {ledger.get(d.key)?.error && <p className="n-error n-m0">{ledger.get(d.key).error}</p>}
               {(ledger.get(d.key)?.read_back?.diffs ?? []).length > 0 && <span className="n-sub">{ledger.get(d.key).read_back.diffs.join('; ')}</span>}
               {d.notes?.length > 0 && <span className="n-sub">{d.notes.join(' ')}</span>}
               <BillLines runId={runId} doc={d} choices={glAccounts[d.locationId] ?? []}
@@ -355,6 +386,8 @@ export default function RmPostView({ runId, status, gate, lookupError, docs, pos
             { key: 'comment', label: 'Comment' },
             { key: 'rm', label: 'Rent Manager', noSort: true, render: (d: any) => <div className="n-stack tight">{state(d) ?? <span className="n-sub">Not posted yet</span>}
               {d.blockers[0] && d.blockers[0] !== sharedReason && <span className="n-sub">{d.blockers[0]}</span>}
+              {/* What Rent Manager said when it did not take this invoice: it was kept and never shown. */}
+              {ledger.get(d.key)?.error && <span className="n-error">{ledger.get(d.key).error}</span>}
               {ledger.get(d.key)?.status === 'unknown' && button(d)}</div> },
           ]} />
       </Card>

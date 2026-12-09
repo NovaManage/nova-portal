@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { pullFingercheckForRun } from '@/lib/fingercheck-pull';
 import { classifyChecks } from '@/lib/fingercheck-classify';
 import { computeRunFull } from '@/lib/payroll-run-compute';
-import { logEvent, notify } from '@/lib/payroll-notify';
+import { jobOutcome, logEvent, notify, notifyWhy } from '@/lib/payroll-notify';
 import { openDueRun } from '@/lib/payroll-next-run';
 import { rmConfigured, withRm, RmError } from '@/lib/rm-client';
 import { readBillPayments } from '@/lib/payroll-bill-payments';
@@ -115,6 +115,8 @@ async function watch(db: any) {
     if (mode !== 'actual' && since != null && since < HOUR) {
       const r = await pullFingercheckForRun(db, run.id, { trigger: 'cron' });
       polled.push({ run: run.id, mode: r.ok ? r.mode : r.error });
+      await jobOutcome(db, run.id, 'checks_poll', 'process', r.ok, r.ok ? 'The portal read Fingercheck again.'
+        : `The portal could not read Fingercheck while looking for the checks: ${r.error}`);
       if (r.ok) mode = r.mode;
     }
     if (mode === 'actual' && !st.checksNotified) {
@@ -166,9 +168,11 @@ async function watch(db: any) {
         + `${late ? 'The wire for the direct deposits was due' : 'The wire for the direct deposits is due today'} `
         + `and is not ticked as sent. Send it to Fingercheck, then tick it on Step ${commissionIds.has(run.id) ? 9 : 12} of the run. `
         + 'This reminder goes out each morning and afternoon until it is ticked.';
-      const sent = await notify(db, 'notify_wire', `${commissionIds.has(run.id) ? 'Commission' : 'Payroll'} ${label}: send the wire to Fingercheck`, text,
+      const { sent, why } = await notifyWhy(db, 'notify_wire', `${commissionIds.has(run.id) ? 'Commission' : 'Payroll'} ${label}: send the wire to Fingercheck`, text,
         `/payroll/runs/${run.id}?step=wire`, { runId: run.id, event: due.event });
       wires.push({ run: run.id, event: due.event, sent });
+      /* A reminder that could not go is said on the run's wire step until one goes (lib/payroll-guide). */
+      await jobOutcome(db, run.id, 'wire_notice', 'wire', !why, why ? `The wire reminder could not be emailed. ${why}` : 'The wire reminder was emailed.');
     }
   }
   out.wires = wires;
@@ -215,8 +219,16 @@ async function watch(db: any) {
       if (st.paymentsCheckedAt && Date.now() - Date.parse(st.paymentsCheckedAt) < PAYMENT_EVERY) continue;
       // The same read as "Read Rent Manager now" on the step (lib/payroll-bill-payments).
       const r = await readBillPayments(db, run.id, st);
-      if (r.skipped) { paidChecks.push({ run: run.id, skipped: r.skipped }); break; }
-      if (r.read) paidChecks.push({ run: run.id, read: r.read, newlyPaid: r.newlyPaid });
+      if (r.skipped) {
+        paidChecks.push({ run: run.id, skipped: r.skipped });
+        // Said on Step 11 until a read goes through (it stops the round, so the other runs wait too).
+        await jobOutcome(db, run.id, 'payments_read', 'pay', false, `The portal could not read the bills’ payments in Rent Manager: ${r.skipped}`);
+        break;
+      }
+      if (r.read) {
+        paidChecks.push({ run: run.id, read: r.read, newlyPaid: r.newlyPaid });
+        await jobOutcome(db, run.id, 'payments_read', 'pay', true, 'The bills’ payments were read in Rent Manager.');
+      }
     }
   }
   out.payments = paidChecks;
@@ -239,7 +251,12 @@ async function watch(db: any) {
       if ((gl?.result as any)?.tie?.ok) continue;
       if (gl?.checked_at && Date.now() - Date.parse(gl.checked_at) < HOUR / 2) continue;
       const r = await checkGl(db, run.id, null);
-      if ('error' in r) { ledgers.push({ run: run.id, error: r.error }); continue; }
+      if ('error' in r) {
+        ledgers.push({ run: run.id, error: r.error });
+        await jobOutcome(db, run.id, 'gl_check', 'gl', false, `The portal could not look for the general ledger in Rent Manager: ${r.error}`);
+        continue;
+      }
+      await jobOutcome(db, run.id, 'gl_check', 'gl', true, 'The portal looked for the general ledger in Rent Manager again.');
       ledgers.push({ run: run.id, imported: r.result.tie.imported, ok: r.result.tie.ok });
       if (r.result.tie.ok) {
         await logEvent(db, run.id, null, 'gl', 'check', `The general ledger is in Rent Manager: all ${r.result.tie.checks.length} checks and the ACH tie`);
@@ -249,7 +266,19 @@ async function watch(db: any) {
   out.ledgers = ledgers;
 
   /* 2b. Each location's usual bank, from the checks that paid its earlier bills. Weekly; reads only. */
-  if (rmConfigured() && !late()) out.banks = await readBanks(db).catch((e) => String(e?.message ?? e));
+  if (rmConfigured() && !late()) {
+    out.banks = await readBanks(db).catch((e) => ({ error: String(e?.message ?? e) }));
+    /* Which bank a location's bills are usually paid from is a hint on Step 11: a read that failed is said there,
+       quietly, on the runs with bills still to pay, until a read goes through. */
+    const failed = (out.banks as any)?.error ?? null;
+    for (const run of (runs ?? []).filter((r: any) => r.status !== 'closed')) {
+      const { count } = await db.from('payroll_rm_postings').select('id', { count: 'exact', head: true }).eq('run_id', run.id).eq('status', 'posted');
+      if (!count) continue;
+      await jobOutcome(db, run.id, 'banks_read', 'pay', !failed, failed
+        ? `The portal could not read which bank pays each location’s bills in Rent Manager: ${failed}`
+        : 'The banks were read in Rent Manager.');
+    }
+  }
 
   /* 4. The reviewer's fixes, checked: pull again (at most every 2 minutes) while any is unverified. */
   const verified: any[] = [];
@@ -263,7 +292,12 @@ async function watch(db: any) {
     if (!fixes || (last && Date.parse(last.pulled_at) > Date.parse(fixes.reviewed_at))) continue;
     if (last && Date.now() - Date.parse(last.pulled_at) < 2 * 60 * 1000) continue;
     const r = await pullFingercheckForRun(db, run.id, { trigger: 'cron' });
-    if (!r.ok) { verified.push({ run: run.id, error: r.error }); continue; }
+    if (!r.ok) {
+      verified.push({ run: run.id, error: r.error });
+      await jobOutcome(db, run.id, 'verify_fixes', 'review', false, `The reviewer’s fixes could not be checked against Fingercheck: ${r.error}`);
+      continue;
+    }
+    await jobOutcome(db, run.id, 'verify_fixes', 'review', true, 'The reviewer’s fixes were checked against Fingercheck.');
     const x = await loadRunExceptions(db, run.id);
     const flags = (x?.rules ?? []).flatMap((q: any) => q.flags);
     const since = (f: any) => f.at && Date.parse(f.at) <= Date.parse(r.pulledAt);
@@ -378,8 +412,12 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
           + `${ev ? ` By ${ev.who}, ${new Date(ev.at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : ''}`
           + `${next ? `\n\nNext: Step ${next.n}, ${next.title} — ${next.statusText}.` : ''}`
           + (s.key === 'entry' ? `\n\nMyCTSavings:\n${await ctsList(db, run.id)}` : '');
-        await notify(db, 'notify_step_done', `Payroll ${label}: Step ${s.n} done — ${s.title}`, text, `/payroll/runs/${run.id}`,
+        /* A step-done email that could not go is said on the run (it is retried on the next round: its "sent
+           once" record is taken back), until one goes. */
+        const r = await notifyWhy(db, 'notify_step_done', `Payroll ${label}: Step ${s.n} done — ${s.title}`, text, `/payroll/runs/${run.id}`,
           { runId: run.id, event: `step:${s.key}` });
+        if (r.why) await jobOutcome(db, run.id, 'step_notice', null, false, `The office was not emailed that Step ${s.n} is done. ${r.why}`);
+        else if (r.sent) await jobOutcome(db, run.id, 'step_notice', null, true, 'The office was emailed that a step is done.');
         out.push({ run: run.id, step: s.key });
       }
       if (g.steps.every((s: any) => s.status === 'done')) {
@@ -396,11 +434,15 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
       const { emailApproverChanges } = await import('@/lib/payroll-final-changes-send');
       const sent = await emailApproverChanges(db, run.id, g).catch((e) => `Could not email the approver: ${String(e?.message ?? e)}`);
       if (sent) out.push({ run: run.id, toviChanges: sent });
+      if (sent && !/^emailed /.test(sent)) await jobOutcome(db, run.id, 'approver_changes', 'process', false,
+        `The approver could not be emailed what changed since he approved: ${sent}.`);
+      else if (sent) await jobOutcome(db, run.id, 'approver_changes', 'process', true, 'The approver was emailed what changed.');
     }
     /* Nothing outstanding through Step 12: the run closes by itself, and says so (lib/payroll-auto-close). */
     const { autoCloseIfDone } = await import('@/lib/payroll-auto-close');
     const closed = await autoCloseIfDone(db, run, g).catch((e) => `Could not close: ${String(e?.message ?? e)}`);
     if (closed) out.push({ run: run.id, autoClose: closed });
+    if (typeof closed === 'string' && /^Could not close/.test(closed)) await jobOutcome(db, run.id, 'auto_close', 'close', false, `${closed}. Close it by hand.`);
   }
   return out;
 }

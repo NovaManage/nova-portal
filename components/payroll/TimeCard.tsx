@@ -12,6 +12,7 @@
  * on Fingercheck. Hours only: nothing here carries pay (lib/payroll-timecard).
  */
 
+import { plainError } from '@/lib/plain-error';
 import { useCallback, useEffect, useState } from 'react';
 import { openTimeCard } from '@/lib/payroll-timecard-actions';
 import { savePunch, deletePunch } from '@/lib/payroll-punch-actions';
@@ -292,8 +293,9 @@ function PunchForm({ runId, emp, card, detail, onClose, onChanged }: {
   const finish = (r: Awaited<ReturnType<typeof savePunch>>) => {
     setBusy(false);
     if (r.ok === false) { setError(r.error); return; }
-    // Fingercheck took it: a normal notice even when it has not shown yet (the message says so).
-    toast(r.message);
+    /* Fingercheck took it. Not seen on the card yet is not a success to show in green: the run page says it
+       too, for a day, until a read shows it (lib/payroll-guide backgroundIssues). */
+    toast(r.message, (r as any).verified !== false);
     onChanged();
   };
   const save = async () => { setBusy(true); setError(null); finish(await savePunch(runId, emp, v, existing?.id ?? null)); };
@@ -308,7 +310,7 @@ function PunchForm({ runId, emp, card, detail, onClose, onChanged }: {
         <Button onClick={onClose} disabled={busy}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={Boolean(existing && !existing.id)} onClick={save}>{existing ? 'Save in Fingercheck' : 'Add in Fingercheck'}</Button>
       </>}>
-        {error && <Alert tone="stop" title="Nothing was changed.">{error}</Alert>}
+        {error && <Alert tone="stop" title="Nothing was changed.">{plainError(error)}</Alert>}
         {existing && !existing.id && <Alert tone="warn" title="This punch can’t be changed from here.">The card came from the last pull, which does not carry Fingercheck’s id for the punch. Open the card again when Fingercheck answers.</Alert>}
         <div className="n-form-grid">
           <Field label="Punch date" htmlFor={id('date')}>
@@ -376,7 +378,7 @@ function PunchView({ p, card, onClose, onEdit, onDelete }: {
   return (
     <>
       <Dialog title={`${p.type} punch, ${dayLabel(p.date)}`} onClose={onClose} footer={footer}>
-        {error && <Alert tone="stop" title="Nothing was changed.">{error}</Alert>}
+        {error && <Alert tone="stop" title="Nothing was changed.">{plainError(error)}</Alert>}
         {busy && <p className="n-sub n-m0">Deleting in Fingercheck…</p>}
         <DL items={[
           { label: 'Punch time', value: clock(p.time) },

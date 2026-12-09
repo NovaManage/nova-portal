@@ -12,6 +12,7 @@
  * It is opened from an email, often on a phone, so it is Nova's own standalone page.
  */
 
+import { plainError } from '@/lib/plain-error';
 import { useMemo, useState } from 'react';
 import type { Approval, ApprovalView } from '@/lib/payroll-approval';
 import type { Breakdown, ContractLine, Tie } from '@/lib/payroll-approval-breakdown';
@@ -115,6 +116,10 @@ export default function ApproveView({ token, approval, view }:
                 <Alert tone="warn" title="These figures have changed since this link was sent.">
                   Nothing can be approved from here any more: the office will send a fresh link with the new amounts.
                 </Alert>
+              ) : approval.expired ? (
+                <Alert tone="warn" title="This link is too old to use.">
+                  Nothing can be approved from it any more. Ask the office to send a fresh link.
+                </Alert>
               ) : approval.revokedAt ? (
                 <Alert tone="warn" title="A newer link has replaced this one.">
                   Look for the most recent email from the portal and approve it there.
@@ -130,7 +135,7 @@ export default function ApproveView({ token, approval, view }:
                     hint={asking && !note.trim() ? 'Write what to look at, then press Send the question.' : undefined}>
                     <textarea id="approve-note" className="n-textarea" value={note} onChange={(e) => setNote(e.target.value)} rows={asking ? 4 : 2} />
                   </Field>
-                  {error && <Alert tone="stop">{error}</Alert>}
+                  {error && <Alert tone="stop">{plainError(error)}</Alert>}
                   <div className="n-row">
                     <Button variant="primary" size="lg" disabled={busy !== null} busy={busy === 'approved'} onClick={() => answer('approved')}>
                       {busy === 'approved' ? 'Recording…' : total != null ? `Approve ${money(total)}` : 'Approve this payroll'}

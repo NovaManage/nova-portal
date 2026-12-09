@@ -102,7 +102,12 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
           {canSetup ? 'Choose the painters from AppWork’s assign list: their Paint tasks then show here.' : 'Someone with Edit on Payroll setup chooses them here.'}
         </Alert>
       )}
-      {view.readOk === false && <Alert tone="warn">The make-ready board’s last read from AppWork failed, so paints finished since may not show yet. The board says why.</Alert>}
+      {view.readOk === false && (
+        <Alert tone="warn" title="The make-ready board’s last read from AppWork failed"
+          action={{ href: '/compliance/make-ready', label: 'Open the board' }}>
+          Paints finished since may not show here yet. The board says why and reads again every five minutes.
+        </Alert>
+      )}
 
       {view.painters.length > 0 && <>
         <Figures label="The unit paints in this run" items={[

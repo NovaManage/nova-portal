@@ -29,6 +29,8 @@ export type Approval = {
   fingerprint: string | null; sentAt: string; openedAt: string | null;
   answeredAt: string | null; answer: 'approved' | 'question' | null; note: string | null;
   revokedAt: string | null;
+  /** Past its time rather than replaced: said as such on the page, not as "a newer link". */
+  expired?: boolean;
 };
 
 /** What the approver is shown: the figures, what moved, and how the period was checked. */
@@ -107,6 +109,10 @@ export async function createApproval(sb: any, runId: string, who: string | null,
   return data ? rowOf(data) : null;
 }
 
+/** Whether this server can open approval links at all (its service key is set): a missing key is the
+    portal's fault, said as such on the page, not as a link that no longer works. */
+export const approvalServerReady = () => Boolean(supabaseAdmin());
+
 /** The link, the run behind it, and everything the page shows. Service client only. */
 export async function openApproval(tok: string): Promise<{ approval: Approval; view: ApprovalView } | null> {
   const admin = supabaseAdmin();
@@ -145,7 +151,10 @@ export async function openApproval(tok: string): Promise<{ approval: Approval; v
   /* A link that was withdrawn, or is past its time, says so and shows no figures: a
      forwarded or forgotten email is not a standing window onto who was paid what. */
   const dead = Boolean(approval.revokedAt) || expired(approval.sentAt);
-  if (dead && !approval.revokedAt) approval.revokedAt = new Date(Date.parse(approval.sentAt) + APPROVAL_LINK_DAYS * 86_400_000).toISOString();
+  if (dead && !approval.revokedAt) {
+    approval.revokedAt = new Date(Date.parse(approval.sentAt) + APPROVAL_LINK_DAYS * 86_400_000).toISOString();
+    approval.expired = true;
+  }
 
   const rowAmt = (re: RegExp) => { const r = s.rows.find((x) => re.test(x.label)); return r ? (r.actual ?? r.estimate) : null; };
   const breakdown = approvalBreakdown(dead

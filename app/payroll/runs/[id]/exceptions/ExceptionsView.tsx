@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { WithHidden } from '@/components/Hidden';
 import { useState } from 'react';
 import { useRun } from '@/lib/useRun';
@@ -67,12 +68,17 @@ export default function ExceptionsView({ x, inStep = false }: { x: any; inStep?:
                 onClick={() => setAsking(true)}>Send the list now</Button>
             </>}
           </> : undefined} />
-        {(!inStep || (x.pull?.heldForLater ?? 0) > 0 || (canSend && !closed && stale)) && (
+        {(!inStep || (x.pull?.heldForLater ?? 0) > 0 || (canSend && !closed && stale) || (canSend && !closed && !x.reviewEmail)) && (
           <CardBody>
             <div className="n-stack tight">
               {!inStep && <Freshness at={x.snap.pulled_at} runId={runId} canRefresh={canPull && !closed}
                 waiting={x.pull?.stale ? x.stillOnClock.length : 0} />}
               {canSend && !closed && stale && <span className="n-sub">Sending is held: {stale}</span>}
+              {/* Said on the page, not only in the button's tooltip, which a touch screen never shows. */}
+              {canSend && !closed && !x.reviewEmail && (
+                <span className="n-sub">The list can’t be sent: no reviewer address is set.{' '}
+                  <Link href={`/payroll/setup?back=${backHere}#notices`}>Set it on Payroll setup</Link>.</span>
+              )}
               {(x.pull?.heldForLater ?? 0) > 0 && <span className="n-sub">
                 {x.pull.heldForLater} item{x.pull.heldForLater === 1 ? '' : 's'} from {x.pull.day === todayIso() ? 'today' : 'the day of the pull'} wait
                 until that day is over and pulled.</span>}

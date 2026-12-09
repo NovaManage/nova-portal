@@ -736,3 +736,34 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 |---|---|---|
 | Leads `/leasing/leads` | good (g g g g g g g g) | Always every lead, newest first (3,409 on the seed); the 30 days / 90 days / A year choice is gone, so the search sits alone on the toolbar and the figures and stage counts are for every lead. A lead past a stage no longer shows that stage's to-do. Shown 50 at a time as before. |
 | Showings calendar `/leasing/calendar` | good (g g g g g g g g) | Layout unchanged; a past showing whose lead already showed, applied or moved on is no longer marked late. |
+
+## Payroll: every problem says what is wrong and how to fix it (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on the seed's open runs (Steps 2 to 12), their Rent Manager posting page and packet, the Payroll overview and the `/design` gallery. One `job_failed` record was added to the seed's run for the look (the reviewer's email not sent) and taken off afterwards. The seed has no run with processed checks and an approval, so Steps 8 and 9 were seen in their waiting states; their blocked states are the same list and were checked in code and by `test:issues`. Screenshots are in `docs/design-audit/shots/payroll-issues/`.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Each step's "Still open" marks are now "What stops this step": one line per problem, what it concerns under it, and one button to where it is fixed (another step, a setup section, or the part of this card). Waits use a lock and have no button. The step's skip is said once under the list. What the portal could not do on its own (a pull refused, an email that did not go, a post that stopped answering) is listed above the steps. The duplicate notices it replaces are gone (Step 9's blocked alert and list, the last-try alert, Step 5's new-register alert, the wire's late alert, Step 10's not-tying line and imported-twice alert, Step 13's to-do list). On a phone each button sits under its words. |
+| Rent Manager posting `/payroll/runs/[id]/rent-manager` | good (g g g g g g g g) | "Nothing in this run can be posted yet" is the same list, each reason with its fix; failing checks are named, never "2 tie-out check(s)". A post that stopped answering says so with Post again instead of spinning. Rent Manager's own refusal shows on bills and invoices; a bill's blockers all show. |
+| Payroll `/payroll` | good (g g g g g g g g) | When the pay calendar has run out it says so, with Add the next periods, instead of "The next one opens by itself". |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | A checklist that cannot be read says so instead of "0 of 0 ready" in green. |
+| Compare `/payroll/runs/[id]/compare` | good (g g g g g g g g) | The pull log has a "What went wrong" column; a refused pull reads "Not kept". |
+| Design system `/design` | good (g g g g g g g g) | New section "A problem and its fix" (`Issues`, `Issue`). |
+
+## Payroll: past runs' blocks played back; plain errors; less on the error screens (Dec 8, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, on a run of its own that `npm run test:replay -- --keep` builds from a copy of the seed's time cards with invented processed checks (so Steps 8 and 9 show their blocked states), with a stalled post, a refused pull and a failed wire reminder on it; all of it was removed afterwards (`npm run test:replay -- --remove`). Screenshots in `docs/design-audit/shots/payroll-replay/`.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Less on each step: the rows that need a decision are one line ("25 lines on the run still need a decision", each under Show the figures); the failing checks are named in one line on Steps 7 to 9 and listed one by one only on Step 6; Step 2 says who has the items (the reviewer, the office, you to accept), not one line per rule; Close names the steps in its way in one line; a locked step says only what it waits for; a list longer than five shows four and Show all. Step 8 says a failing check and the register differences together. A refused download comes back here as one line with Close. The "run itself is at" line is gone when "On you" says it. |
+| Rent Manager posting `/payroll/runs/[id]/rent-manager` | good (g g g g g g g g) | A reason every bill shares is said once over the bills, not under each. |
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | A list that cannot be read says so instead of "No runs here". |
+| Payroll `/payroll` | good (g g g g g g g g) | A run's background failures are listed in its card. |
+| Approval link `/approve/[token]` | good (g g g g g g g g) | An expired link says it is too old (not "a newer link has replaced this one"); a server without its key says the link is fine and the portal is at fault. |
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | With no reviewer address set, the page says the list can't be sent and links to Payroll setup, not only a tooltip on the greyed-out button; with nothing pulled, the notice links to the pull. Otherwise unchanged. |
+| Approval packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | "Not ready to send" names each check that doesn't match (Find the gap) and how many rows need a decision (See each row), instead of one sentence naming neither. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | When the make-ready board's last read failed, the notice has a title and Open the board. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | AppWork's failed read is said in plain words with what happens next, under a title, not its raw text. |
+| Rent Manager mapping `/payroll/setup/rent-manager` | good (g g g g g g g g) | Opens Payroll setup at its Rent Manager section, unchanged to look at. A diagnostic lookup that fails now says what happened in plain words, with Rent Manager's own text on hover; the test project has no failing lookup, so only the unchanged state was seen. |
+

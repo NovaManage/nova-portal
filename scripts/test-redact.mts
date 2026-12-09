@@ -36,6 +36,7 @@ import { tubIncludedText, flagsOf } from '@/lib/appwork-tubs-core';
 import { markHistoryText } from '@/lib/payroll-words';
 import { reviewerView } from '@/lib/payroll-exceptions-load';
 import { buildViews } from '@/lib/payroll-insights';
+import { checkIssue } from '@/lib/payroll-issues';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -750,6 +751,44 @@ check('a failed tub check, repeated on Steps 6, 7 and 9, is said without his pay
   const o: any = redactGuide(tieGuide(), P.office_editor);
   assert.equal(o.steps[0].todo[0].text, tieGuide().steps[0].todo[0].text); assert.equal(o.steps[0].data.tieFail[0].gap, '$462.40');
   assert.ok(!JSON.stringify(o).includes('"plain"'));
+});
+
+check('what stops a step (lib/payroll-issues) hides pay as its to-do lines do: plain words, no figures', () => {
+  const t = tieGuide();
+  const checks = [{ label: 'Rowan: Fingercheck pay against the tubs included', ok: false, difference: 462.4, note: 'Fingercheck pays 812.40' },
+    { label: 'Bills against invoices', ok: false, difference: -12, note: 'ELM are billed but reach no invoice' }];
+  const lines = [t.steps[0].todo[0], t.steps[0].todo[2]];
+  const g0: any = { ...t, background: [{ key: 'bg:pull', tone: 'stop', text: 'The last pull was not kept',
+    detail: 'Fingercheck did not answer: gross 812.40 for Jane Doe', fix: { label: 'Pull again', href: '/x' } }],
+    steps: t.steps.map((s: any) => ({ ...s, issues: [
+      ...checks.map((c, i) => checkIssue(c, lines[i], i)),
+      { key: 'register:gap:7', tone: 'stop', pay: ['contractor'], text: 'Jane Doe: the register pay is not their punch pay',
+        plain: 'Jane Doe: the register pay is not their punch pay', detail: 'Differs by $40.00. Their working shows where.',
+        plainDetail: 'Their working shows where the gap is.', figures: ['Register $840.00', 'Punches $800.00'], fix: { label: 'Open', href: '#w' } },
+      { key: 'untagged', tone: 'stop', text: 'Something paid $45.00', detail: 'gross 812.40', figures: ['net 700.10'], fix: { label: 'Go', href: '/y' } },
+      { key: 'tovi:question', tone: 'stop', text: 'The approver sent a question back', detail: '“Why is Jane at $900?”. Answer it.',
+        typed: ['Why is Jane at $900?'], fix: { label: 'Send', href: '#run-action' } },
+    ] })) };
+  const g: any = redactGuide(g0, P.back_charges);
+  for (const s of g.steps) {
+    const [tub, bill, gap, untagged, q] = s.issues;
+    assert.equal(tub.text, 'Rowan: Fingercheck pay against the tubs included: doesn’t match');
+    assert.ok(!/462|812/.test(tub.detail), tub.detail);
+    assert.ok(bill.detail.includes('$12.00'), bill.detail);
+    assert.equal(gap.detail, 'Their working shows where the gap is.'); assert.equal(gap.figures, undefined);
+    assert.ok(!/45|812|700/.test(JSON.stringify(untagged)), JSON.stringify(untagged));
+    assert.ok(!/900/.test(q.detail), q.detail);
+    assert.ok(!JSON.stringify(s.issues).match(/"(plain|plainDetail|typed|swap)"/), 'server-only tags never leave');
+  }
+  assert.ok(!/812/.test(g.background[0].detail), g.background[0].detail);
+  // Someone with every pay figure reads them whole, with the working.
+  const o: any = redactGuide(g0, P.office_editor);
+  assert.ok(o.steps[0].issues[0].detail.includes('$462.40'));
+  assert.deepEqual(o.steps[0].issues[2].figures, ['Register $840.00', 'Punches $800.00']);
+  // A step cut down for someone (the review not shared) says nothing of its own problems.
+  const cut: any = guideWithoutReview({ steps: [{ key: 'review', n: 2, title: 'Review', statusText: 'Needs you: 3 open', gate: { ok: false, reasons: ['3 open'] },
+    issues: [{ key: 'rule:x', tone: 'stop', text: 'Missing punch: 3 open', fix: null }] }] });
+  assert.deepEqual(cut.steps[0].issues, []);
 });
 
 check('the run\'s history: every entry is masked for anyone without all pay; a tub\'s bill stays', () => {
