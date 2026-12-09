@@ -8,6 +8,7 @@ import {
   keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, parseTypeLists, monthsBack, monthEndOf, dayBefore,
   type Charge, type RawLocation, type TypeLists,
 } from '@/lib/collections-dashboard';
+import { describeDashboardRun } from '@/lib/collections-dashboard-notify';
 
 let n = 0;
 const t = (name: string, f: () => void) => { f(); n++; console.log('ok', name); };
@@ -15,6 +16,25 @@ const t = (name: string, f: () => void) => { f(); n++; console.log('ok', name); 
 const SBM: TypeLists = { rentOpen: ['RC', 'U&O', 'CONDO'], rent: ['RC', 'U&O'], other: ['INS', 'LC', 'BD', 'DP'] };
 const ch = (id: number, tenant: number, unit: number, date: string, amount: number, code: string, allocs: Charge['allocs'] = []): Charge =>
   ({ id, tenant, unit, date, amount, code, allocs });
+
+t('the morning email: silent on a clean day, problems every day, other lines once, a failure only on the last try', () => {
+  const clean = describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { problems: [], investigate: [], left_out: [] } });
+  assert.equal(clean.send, false);
+  const before = { problems: ['P1'], investigate: ['old check'], left_out: ['old out'] };
+  const now = { problems: ['P1'], investigate: ['old check', 'new check'], left_out: ['old out'] };
+  const n = describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: now, before });
+  assert.equal(n.send, true);
+  assert.equal(n.subject, 'Collections Performance – 12/8 needs a look');
+  assert.deepEqual(n.groups, [{ title: 'Problems', lines: ['P1'] }, { title: 'To check', lines: ['new check'] }]);
+  // Nothing new and no problems: nothing to send.
+  assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { investigate: ['old check'] }, before }).send, false);
+  // No earlier day kept: every line is new.
+  assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { left_out: ['x'] }, before: null }).groups[0].title, 'Left out');
+  assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: false, error: 'boom', lastTry: false }).send, false);
+  const f = describeDashboardRun({ asOf: '2026-12-08', ok: false, error: 'boom', lastTry: true });
+  assert.equal(f.send, true);
+  assert.deepEqual(f.groups[0].lines, ['boom']);
+});
 
 t('dates', () => {
   assert.equal(monthsBack('2026-11-08', 1), '2026-10-01');

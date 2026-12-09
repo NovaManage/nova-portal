@@ -173,6 +173,20 @@ export const emails = {
     ),
   }),
 
+  /** The morning Collections Performance run, when it needs a look (lib/collections-dashboard-notify). */
+  collectionsDashboard: (n: { subject: string; heading: string; intro: string; groups: { title: string; lines: string[] }[] }, url: string) => ({
+    subject: n.subject,
+    html: shell(
+      escHtml(n.heading),
+      `<p style="margin:0 0 12px">${escHtml(n.intro)}</p>`
+        + n.groups.map((g) => `<p style="margin:12px 0 6px;font-weight:600">${escHtml(g.title)}</p>
+           <ul style="margin:0;padding-left:18px">${g.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`).join(''),
+      { label: 'Open Collections performance', href: url },
+      'Sent by the portal after its morning run, only when something needs a look, to whoever holds the Overseer job (Permissions › Jobs).',
+      'collections',
+    ),
+  }),
+
   invite: (name: string | null, url: string, invitedBy: string | null, payroll = false) => ({
     subject: 'Your access to the Nova Management portal',
     html: shell(
