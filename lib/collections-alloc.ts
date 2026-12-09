@@ -441,3 +441,19 @@ export async function tenantLedger(loc: number, tenantId: number, months = 6) {
     return { since, opening, balance: bal, rows: out };
   });
 }
+
+/**
+ * The tenant's whole ledger as Rent Manager keeps it: every charge, payment and credit
+ * (Tenants/{id}/Transactions, the rows of Rent Manager's own Transactions print), with the
+ * running balance, checked against the balance Rent Manager holds. Read only.
+ */
+export async function tenantTransactions(loc: number, tenantId: number) {
+  const { rmLedger } = await import('@/lib/collections-ledger');
+  return withRm(async (rm) => {
+    const [rows, t] = await Promise.all([
+      rm.getAll(`Tenants/${tenantId}/Transactions`, loc, { fields: 'ID,TransactionType,TransactionDate,CreateDate,Reference,Description,Comment,Amount' }),
+      rm.request('GET', `Tenants/${tenantId}`, { locationId: loc, query: { fields: 'TenantID,Name,Balance', embeds: 'Balance' } }),
+    ]);
+    return rmLedger(rows, ((Array.isArray(t.data) ? t.data[0] : t.data) ?? {}).Balance ?? null);
+  });
+}

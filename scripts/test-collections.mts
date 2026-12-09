@@ -21,6 +21,7 @@ import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
 import { courtStep, applyCourtStep, fileMotion } from '@/lib/collections-court';
 import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { partsOf, joinParts, PART_PAGES, servedFileOn, caseMatchesSearch } from '@/lib/collections-batch-parts';
+import { rmLedger, rmDate, rmAmount } from '@/lib/collections-ledger';
 
 let n = 0;
 const t = (name: string, f: () => void) => { f(); n++; console.log('ok', name); };
@@ -1230,6 +1231,44 @@ t('a close-out invoice the close took off is left for a person to post again', (
   ]);
   assert.equal(p.byHand.length, 1);
   assert.match(p.byHand[0], /close-out invoice/);
+});
+
+t('the ledger has every Rent Manager row, credits too, in Rent Manager’s order, and ties to its balance', () => {
+  const rows = [
+    // A deposit charged and credited on one day, entered together: Rent Manager's own order is kept.
+    { ID: 272, TransactionType: 'Charge', TransactionDate: '2007-12-30T00:00:00', CreateDate: '2018-12-17T14:40:24', Description: 'Security Deposits', Amount: 750 },
+    { ID: 108, TransactionType: 'Credit', TransactionDate: '2007-12-30T00:00:00', CreateDate: '2018-12-17T14:40:24', Description: 'Security Deposits', Comment: 'Security Deposit Credit', Amount: -750 },
+    // A credit entered months later for an earlier date goes in at its date, not when it was keyed in.
+    { ID: 9541, TransactionType: 'Charge', TransactionDate: '2022-06-01T00:00:00', CreateDate: '2022-06-01T01:07:13', Description: 'Rent Charge', Amount: 800 },
+    { ID: 10701, TransactionType: 'Credit', TransactionDate: '2022-06-01T00:00:00', CreateDate: '2022-12-01T13:43:17', Description: 'Rent Credit', Comment: 'Due to fire', Amount: -293.33 },
+    // On one day, the payment keyed in before the fee comes first.
+    { ID: 47746, TransactionType: 'Charge', TransactionDate: '2026-08-26T00:00:00', CreateDate: '2026-08-26T10:50:09', Description: 'Application Fee', Amount: 50 },
+    { ID: 33085, TransactionType: 'Payment', TransactionDate: '2026-08-26T00:00:00', CreateDate: '2026-08-26T10:49:52', Reference: 'EMO - 19-715486047', Description: 'Payment Received', Amount: -50 },
+    // A payment can carry the same ID as a charge: both are kept.
+    { ID: 9541, TransactionType: 'Payment', TransactionDate: '2022-06-06T00:00:00', CreateDate: '2022-06-06T10:33:12', Reference: 'ECK - ', Description: 'Payment Received', Comment: 'Paid By:  A  Payer', Amount: -800 },
+    // The same row read twice counts once.
+    { ID: 10701, TransactionType: 'Credit', TransactionDate: '2022-06-01T00:00:00', CreateDate: '2022-12-01T13:43:17', Description: 'Rent Credit', Comment: 'Due to fire', Amount: -293.33 },
+  ];
+  const l = rmLedger(rows, '-293.33');
+  assert.deepEqual(l.lines.map((x) => x.key), ['Charge:272', 'Credit:108', 'Charge:9541', 'Credit:10701', 'Payment:9541', 'Payment:33085', 'Charge:47746']);
+  assert.deepEqual(l.lines.map((x) => x.balance), [75000, 0, 80000, 50667, -29333, -34333, -29333]);
+  assert.equal(l.balance, -29333);
+  assert.equal(l.ties, true);
+  assert.equal(l.lines[4].comment, 'Paid By: A Payer');
+  assert.equal(l.lines[4].reference, 'ECK -');
+  // Nothing is made to tie: a ledger that doesn't reach Rent Manager's balance says so.
+  assert.equal(rmLedger(rows, 100).ties, false);
+  assert.equal(rmLedger([], null).ties, true);
+  // Integer cents all the way: no float drift over many small amounts.
+  assert.equal(rmLedger(Array.from({ length: 30 }, (_, i) => ({ ID: i, TransactionType: 'Charge', TransactionDate: '2026-01-01', Amount: 0.1 }))).balance, 300);
+});
+
+t('the ledger prints dates and amounts as Rent Manager does', () => {
+  assert.equal(rmDate('2026-12-02'), '12/02/26');
+  assert.equal(rmAmount(283849), '2,838.49');
+  assert.equal(rmAmount(-40000), '-400.00');
+  assert.equal(rmAmount(0), '0.00');
+  assert.equal(rmAmount(-66), '-0.66');
 });
 
 console.log(`\n${n} collections checks passed`);
