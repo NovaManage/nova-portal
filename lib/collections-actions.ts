@@ -11,6 +11,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { SETTING_SECTIONS } from '@/lib/collections-settings-sections';
+import { ccFor, cleanCc } from '@/lib/collections-cc';
 import { rmConfigured, rmPostingEnabled, withRm } from '@/lib/rm-client';
 import { pullReview, previewReview, refreshCases, sendPrequit, event, loadSettings, syncDueCalls } from '@/lib/collections-run';
 import { setCallsClient } from '@/lib/collections-calls';
@@ -927,8 +928,10 @@ export async function saveSettings(fd: FormData): Promise<Result> {
       })(),
       right_to_counsel_path: (() => { const v = String(fd.get('right_to_counsel_path') ?? ''); return v.startsWith('templates/') && !v.includes('..') ? v : null; })(),
       calls_per_run: num('calls_per_run', 0, 500),
+      // Each email's CC list (Setup › People). Left out of the form, it stays as it is.
+      email_cc: (() => { const raw = String(fd.get('email_cc') ?? ''); return raw ? cleanCc(JSON.parse(raw)) : undefined; })(),
     };
-    const mineOnly: Record<string, unknown> = Object.fromEntries(Object.entries(patch).filter(([k]) => writable.has(k)));
+    const mineOnly: Record<string, unknown> = Object.fromEntries(Object.entries(patch).filter(([k, x]) => writable.has(k) && x !== undefined));
     mineOnly.updated_at = new Date().toISOString();
     const { error: e } = await sb.from('collections_settings').update(mineOnly).eq('id', true);
     if (e) throw new Error(e.message);
@@ -1504,7 +1507,7 @@ export async function skipSheetRow(rowId: string): Promise<Result> {
 const portalOrigin = () => process.env.PORTAL_URL ?? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? ''}`;
 
 /** One collections email as it would go out today, to look at. */
-export async function previewCollectionsEmail(key: string): Promise<Result & { to?: string; subject?: string; html?: string; sample?: boolean }> {
+export async function previewCollectionsEmail(key: string): Promise<Result & { to?: string; cc?: string; subject?: string; html?: string; sample?: boolean }> {
   // Looking at an email changes nothing: Collections setup › Testing shows it.
   const { sb, id, error } = await me([['collections.settings.testing', 'view']]);
   if (!id) return { ok: false, error: error! };
@@ -1529,7 +1532,7 @@ export async function sendCollectionsTestEmail(key: string): Promise<Result> {
     const { buildMail } = await import('@/lib/collections-emails');
     const m = await buildMail(sb, key as any, portalOrigin());
     const banner = `<div style="font-family:Arial,sans-serif;background:#fff6e0;border:1px solid #e8d29a;border-radius:8px;padding:10px 12px;margin:0 0 16px;font-size:13px;color:#5a4410">
-      <b>Test.</b> In real use this goes to: ${m.to.replace(/</g, '&lt;')}${m.sample ? ' · filled with sample data' : ''}</div>`;
+      <b>Test.</b> In real use this goes to: ${m.to.replace(/</g, '&lt;')}${m.cc ? `, copied to ${m.cc.replace(/</g, '&lt;')}` : ''}${m.sample ? ' · filled with sample data' : ''}</div>`;
     await sendMail(to, `[Test] ${m.subject}`, banner + m.html);
     return done(`Sent to ${to}.`);
   } catch (e) { return fail(e); }
@@ -1692,7 +1695,7 @@ export async function setTestTenant(locationId: number, tenantId: number, name: 
 
 /** The marshal / attorney / PM email for one case, as it will go out, with its attachments listed. */
 export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorney' | 'pm_reinstatement'):
-  Promise<Result & { to?: string; subject?: string; html?: string; htmlNoLease?: string; attachments?: string[]; test?: boolean; me?: string; rmFiles?: any[]; rmError?: string; ticked?: number[];
+  Promise<Result & { to?: string; cc?: string; subject?: string; html?: string; htmlNoLease?: string; attachments?: string[]; test?: boolean; me?: string; rmFiles?: any[]; rmError?: string; ticked?: number[];
     replyTo?: string; lease?: { status: string; text: string; partial?: string } }> {
   // A case's emails say what the tenant owes: Balances and ledger too (security review H2).
   const { sb, id, error } = await me([...CASES, ['collections.cases.balances', 'view']]);
@@ -1725,7 +1728,9 @@ export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorne
         }
       } catch (e: any) { rmError = plainRmError(String(e?.message ?? e)); }
     }
-    return { ok: true, to: m.to, subject: m.subject, html: m.html, htmlNoLease, attachments: m.attachments, test: Boolean(c.is_test), me: u.user?.email ?? '',
+    // Who it is copied to: the person sending and Setup › People's list for this email (as sendCaseEmail sends it).
+    const cc = ccFor((await loadSettings(sb)).email_cc, key, m.to, [u.user?.email]) ?? '';
+    return { ok: true, to: m.to, cc, subject: m.subject, html: m.html, htmlNoLease, attachments: m.attachments, test: Boolean(c.is_test), me: u.user?.email ?? '',
       rmFiles: rmFiles.slice(0, 60), rmError, ticked, lease, replyTo: replyToFor(key) };
   } catch (e) { return fail(e) as any; }
 }
@@ -1753,10 +1758,12 @@ export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' 
     const to = c.is_test ? mine : m.to;
     const subject = c.is_test ? `[Test] ${m.subject}` : m.subject;
     const html = c.is_test ? `<div style="font-family:Arial,sans-serif;background:#fff6e0;border:1px solid #e8d29a;border-radius:8px;padding:10px 12px;margin:0 0 16px;font-size:13px;color:#5a4410"><b>Test.</b> In real use this goes to: ${(m.to || '(not set)').replace(/</g, '&lt;')}</div>${m.html}` : m.html;
-    await sendMail(to, subject, html, m.files, c.is_test ? undefined : mine || undefined, replyToFor(key));
+    // A copy to the person sending, and to whoever Setup › People copies on this email (owner, Dec 9 2026).
+    const cc = c.is_test ? undefined : ccFor((await loadSettings(sb)).email_cc, key, to, [mine]);
+    await sendMail(to, subject, html, m.files, cc, replyToFor(key));
     const what = { marshal: 'NTQ emailed to the marshal', attorney: 'File emailed to the attorney', pm_reinstatement: 'Reinstatement request emailed to the PM' }[key];
     // The email went: its record on the case must not fail quietly (until Nov 2026 none was ever kept).
-    const { error: logErr } = await event(sb, { case_id: caseId, by: id, kind: 'email', text: `${what} (${to})${m.files.length ? ` with ${m.files.map((f) => f.filename).join(', ')}` : ''}${key === 'attorney' && opts.noLease ? ' — said we have no lease on file' : ''}${c.is_test ? ' — test' : ''}` });
+    const { error: logErr } = await event(sb, { case_id: caseId, by: id, kind: 'email', text: `${what} (${to}${cc ? `; copied to ${cc}` : ''})${m.files.length ? ` with ${m.files.map((f) => f.filename).join(', ')}` : ''}${key === 'attorney' && opts.noLease ? ' — said we have no lease on file' : ''}${c.is_test ? ' — test' : ''}` });
     if (logErr) console.error('collections: the email was sent but not logged on the case', caseId, logErr.message);
     revalidatePath('/collections', 'layout');
     return done(`Sent to ${to}${m.files.length ? ` with ${m.files.length} attachment${m.files.length === 1 ? '' : 's'}` : ''}.`);

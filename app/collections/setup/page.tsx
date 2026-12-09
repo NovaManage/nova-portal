@@ -69,7 +69,8 @@ export default async function SetupPage() {
   const names = [...new Set([...(casePms ?? []), ...(reviewPms ?? []), ...(contacts ?? [])].map((x: any) => x.manager_name).filter(Boolean))].sort() as string[];
   return (
     <Page template="form">
-      <PageHead title="Collections setup" lede="The days, the people and the rules collections runs on, and the tools to test it end to end." />
+      <PageHead crumbs={[{ label: 'Collections', href: '/collections' }, { label: 'Setup' }]} title="Collections setup"
+        lede="The days, the people and the rules collections runs on, and the tools to test it end to end. Pick a section on the left to jump to it." />
       <SetupForm s={s} pms={names} contacts={contacts ?? []} edits={Object.keys(SETTING_SECTIONS).filter((k) => holds(p, k, 'edit'))} rm={rm}
         testing={<SetupTesting testTenant={(s as any).test_tenant ?? null} testCase={test ? { id: test.id, name: test.name, stage: testStage } : null}
           mails={MAILS} canEdit={holds(p, 'collections.settings.testing', 'edit')} myEmail={me.user?.email ?? null} />}

@@ -783,3 +783,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 |---|---|---|
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | A tub from the make-ready board shows beside the work orders, named "Make-ready task N"; two jobs in one unit say "jobs", naming each by where it came from. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | A painter's paint work order shows beside the board's tasks, named "Order N", its photos from the order. Each job has a **Not a unit paint** button (the reason is optional) that takes it off the list into its own tab, Not unit paints, where Undo brings it back. |
+
+## Collections setup on the setup layout, and who is copied on each email (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. A CC address was added, saved, read back and removed again.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections setup `/collections/setup` | good (g g g g g g g g) | On the layout every setup page uses: the sections on the left (How collections runs, People and emails, Letters and connections, Testing and data) and a card per subject, each read as plain words until its Edit (or Add) is pressed, one card at a time, with Cancel and Save on the card. The tabs are gone: Testing and emails and the sheet import are sections at the foot. New card under Who gets what: Copied on each email, a list per email (the attorney's, the PM call list before the quit date, the review, the daily to-do, the marshal's, the PM's), with who it already goes to as the hint |

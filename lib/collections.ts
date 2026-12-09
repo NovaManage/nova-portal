@@ -205,6 +205,8 @@ export type CollectionsSettings = {
   paid_threshold: number;
   /** A tenant's page in Rent Manager, with {tenantId}, {displayId} and {locationId} in it. */
   rm_tenant_url: string | null;
+  /** Who is copied on each email, by email (lib/collections-cc.ts). */
+  email_cc: import('@/lib/collections-cc').EmailCc;
 };
 
 export const DEFAULT_SETTINGS: CollectionsSettings = {
@@ -226,6 +228,7 @@ export const DEFAULT_SETTINGS: CollectionsSettings = {
   excluded_properties: [],
   paid_threshold: 1000,
   rm_tenant_url: null,
+  email_cc: {},
 };
 
 /* ------------------------------------------------------- when it runs */

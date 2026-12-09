@@ -385,7 +385,10 @@ check('a role made from any name gets a key the database takes (security review 
 check('each settings section is enforced in the database with the same columns the screens use (security review M2)', async () => {
   const { SETTING_SECTIONS } = await import('../lib/collections-settings-sections.ts');
   const { COMPLIANCE_SECTIONS } = await import('../lib/compliance-settings-sections.ts');
-  const sql = fs.readFileSync('scripts/sql/2026-11-25-permissions-review-fixes.sql', 'utf8');
+  // The newest migration that defines the guard is the one in force (email_cc joined People on 2027-01-01's).
+  const guardFile = fs.readdirSync('scripts/sql').filter((f) => /^\d{4}-\d{2}-\d{2}-/.test(f)).sort()
+    .filter((f) => fs.readFileSync(`scripts/sql/${f}`, 'utf8').includes('function private.guard_settings_sections()')).pop()!;
+  const sql = fs.readFileSync(`scripts/sql/${guardFile}`, 'utf8');
   const inDb: Record<string, string[]> = {};
   for (const m of sql.matchAll(/\('(?:collections|compliance)_settings', '([a-z_.]+)', '[^']+', array\[([^\]]*)\]\)/g)) {
     inDb[m[1]] = [...m[2].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);

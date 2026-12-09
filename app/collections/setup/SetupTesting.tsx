@@ -113,7 +113,7 @@ export default function SetupTesting({ testTenant, testCase, mails, canEdit, myE
 
   return (
     <>
-      <Card id="testing">
+      <Card>
         <CardHead title="Test collections end to end" sub={`Real cases on the test tenant, through every path, with the real Rent Manager writes. Every email comes only to you${myEmail ? ` (${myEmail})` : ''}, and each test case has its own clock you move forward, so nothing waits days.`} />
         <CardBody>
           <div className="n-stack loose">
@@ -183,7 +183,7 @@ export default function SetupTesting({ testTenant, testCase, mails, canEdit, myE
         footer={<><Button onClick={() => setPreview(null)}>Close</Button>
           <Button variant="primary" disabled={busy || preview.loading || !canEmail} onClick={() => run(() => sendCollectionsTestEmail(preview.key))}>Send me a test</Button></>}>
         {preview.loading ? <Skeleton lines={4} /> : preview.ok === false ? <Alert tone="stop" title="This email could not be built.">{preview.error}</Alert> : <>
-          <DL items={[{ label: 'To', value: preview.to }, { label: 'Subject', value: preview.subject }]} />
+          <DL items={[{ label: 'To', value: preview.to }, { label: 'Copy', value: preview.cc || 'Nobody (Setup › People)' }, { label: 'Subject', value: preview.subject }]} />
           {preview.sample && <p className="n-sub">Filled with sample data: there are no real cases for it yet.</p>}
           <iframe className="n-docframe" title="Email preview" sandbox="" srcDoc={String(preview.html).replace(/cid:novalogo/g, '/nova-logo-reversed.png')} />
         </>}
