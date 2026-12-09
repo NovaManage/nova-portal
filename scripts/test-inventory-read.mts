@@ -81,5 +81,52 @@ check('a vendor line is remembered by its model, else by its wording', () => {
   assert.equal(C.lineKey({ description: 'Vinyl Plank  Oak, 20 sq ft/case' }), 'text:vinyl plank oak 20 sq ft case');
 });
 
+/* ------------------------------------------------------------ a document's lines to the catalog */
+
+const items = [
+  { id: 'f14', category: 'appliances', appliance_kind: 'fridge', size: '14' },
+  { id: 'f18', category: 'appliances', appliance_kind: 'fridge', size: '18' },
+  { id: 'r30e', category: 'appliances', appliance_kind: 'range_electric', size: '30' },
+  { id: 'vinyl', category: 'flooring', appliance_kind: null, size: null },
+];
+check('dollars become cents exactly, from text or numbers', () => {
+  assert.equal(C.toCents('1,234.56'), 123456);
+  assert.equal(C.toCents(12.345), 1235);      // half up, not 1234 from 1234.4999…
+  assert.equal(C.toCents('$33.10'), 3310);
+  assert.equal(C.toCents('-5.005'), -501);
+  assert.equal(C.toCents('(12.50)'), -1250);  // accounting minus
+  assert.equal(C.toCents(0), 0);
+  assert.equal(C.toCents(''), null);
+  assert.equal(C.toCents('abc'), null);
+});
+check('a vendor is known under one key however the document spells it', () => {
+  assert.equal(C.vendorKey('The Home Supply Co. #4412'), C.vendorKey('HOME SUPPLY CO'));
+  assert.notEqual(C.vendorKey('Floor Mart'), C.vendorKey('Floor Depot'));
+});
+check('a line matched before is matched the same way again', () => {
+  const learned = new Map([['id:MRT142AB', { item_id: 'f18', not_stock: false }]]);
+  // the remembered choice wins over the class the wording suggests
+  assert.deepEqual(C.proposeItem({ model: 'MRT14-2AB', description: '14.2 cu ft top freezer refrigerator' }, items, learned),
+    { itemId: 'f18', stock: true, how: 'learned' });
+});
+check('a fee remembered as not inventory stays not inventory', () => {
+  const learned = new Map([['text:haul away', { item_id: null, not_stock: true }]]);
+  assert.deepEqual(C.proposeItem({ description: 'Haul Away' }, items, learned), { itemId: null, stock: false, how: 'learned' });
+});
+check('an appliance is matched by its type and size', () => {
+  assert.deepEqual(C.proposeItem({ description: 'Midea 14.2-cu ft Top-Freezer Refrigerator' }, items, new Map()),
+    { itemId: 'f14', stock: true, how: 'class' });
+});
+check('a fee or service line is proposed as not inventory', () => {
+  for (const d of ['Delivery fee', 'Haul away old appliance', 'Installation labor', 'Extended protection plan']) {
+    assert.deepEqual(C.proposeItem({ description: d }, items, new Map()), { itemId: null, stock: false, how: 'fee' }, d);
+  }
+});
+check('anything else waits for the reviewer to pick', () => {
+  assert.deepEqual(C.proposeItem({ description: 'Vinyl plank, oak' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
+  // a class the catalog has no item for is not guessed into a neighbour
+  assert.deepEqual(C.proposeItem({ description: '24" electric range' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
+});
+
 console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exit(failures ? 1 : 0);

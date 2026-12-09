@@ -57,3 +57,57 @@ export function lineKey(line: { model?: string | null; sku?: string | null; desc
   if (id.length >= 4) return `id:${id}`;
   return `text:${String(line.description ?? '').toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim()}`;
 }
+
+/**
+ * Dollars as a document prints them, to cents, by the digits rather than by floating point: 12.345 is
+ * 1234.4999… as a float, and a tax line read that way would lose a penny the total still has. Half up, away
+ * from zero; "(12.50)" is the accountant's minus. Null when there is no number.
+ */
+export function toCents(v: string | number | null | undefined): number | null {
+  if (v === null || v === undefined) return null;
+  let s = typeof v === 'number' ? (Number.isFinite(v) ? v.toFixed(6) : '') : String(v).trim();
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  s = s.replace(/[$,\s]/g, '');
+  if (s.startsWith('-')) { neg = !neg; s = s.slice(1); }
+  const m = s.match(/^(\d*)(?:\.(\d*))?$/);
+  if (!m || (!m[1] && !m[2])) return null;
+  const dec = (m[2] ?? '').padEnd(3, '0');
+  let cents = Number(m[1] || '0') * 100 + Number(dec.slice(0, 2));
+  if (Number(dec[2]) >= 5) cents += 1;
+  return neg && cents ? -cents : cents;
+}
+
+/** One key per vendor however a document spells it: no "the", no store number, no punctuation or "inc". */
+export function vendorKey(name: string | null | undefined): string {
+  return String(name ?? '').toLowerCase()
+    .replace(/#\s*\d+/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(the|inc|llc|co|corp|company|ltd)\b/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/* Words that mark a charge for a service, not something put on a shelf. */
+const FEE = /\b(deliver(y|ed)?|haul(\s|-)?away|install(ation)?|labou?r|fee|warranty|protection plan|service plan|recycl\w*|disposal|freight|shipping)\b/i;
+
+export type CatalogItem = { id: string; category: string; appliance_kind: string | null; size: string | null };
+export type Learned = Map<string, { item_id: string | null; not_stock: boolean }>;
+export type Proposal = { itemId: string | null; stock: boolean; how: 'learned' | 'class' | 'fee' | 'none' };
+
+/**
+ * What a vendor's line most likely is: what this vendor's same model or wording was matched to before,
+ * else an appliance's type and size, else a fee, else nothing (the reviewer picks). Never a guess at a
+ * neighbouring size: a 24" range the catalog doesn't stock is left to the person.
+ */
+export function proposeItem(line: { model?: string | null; sku?: string | null; description?: string | null },
+  items: CatalogItem[], learned: Learned): Proposal {
+  const seen = learned.get(lineKey(line));
+  if (seen) return seen.not_stock ? { itemId: null, stock: false, how: 'learned' } : { itemId: seen.item_id, stock: true, how: 'learned' };
+  const c = classify(line.description);
+  if (c) {
+    const hit = items.find((i) => i.appliance_kind === c.kind && i.size === c.size);
+    return hit ? { itemId: hit.id, stock: true, how: 'class' } : { itemId: null, stock: true, how: 'none' };
+  }
+  if (FEE.test(String(line.description ?? ''))) return { itemId: null, stock: false, how: 'fee' };
+  return { itemId: null, stock: true, how: 'none' };
+}

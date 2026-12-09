@@ -20,6 +20,8 @@ import { cleanSerial, foldSerial, matchLast, matchSerial } from '@/lib/inventory
 import { isLang, isReason, looksSpanish, type Lang } from '@/lib/inventory-words';
 import { loadSerials, searchUnits, type Unit } from '@/lib/inventory-data';
 import { todayNY } from '@/lib/dates';
+import { costDocument, type ExtraKind } from '@/lib/inventory-money';
+import { lineKey, vendorKey } from '@/lib/inventory-classify';
 
 type Ok<T = {}> = { ok: true } & T;
 type No = { ok: false; error: string; code?: string; n?: number };
@@ -273,6 +275,90 @@ export async function saveCount(x: { countId: string; itemId: string; counted?: 
       : await me.sb.from('inventory_count_lines').insert({ count_id: x.countId, item_id: x.itemId, counted: x.counted });
     if (error) return { ok: false, error: error.message };
   }
+  touch();
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------ purchases */
+
+export type PurchaseInput = {
+  documentId: string | null; vendor: string; docKind: string; docNumber: string | null; docDate: string;
+  totalCents: number; payBankId: number | null; rmVendorId: number | null;
+  extras: { kind: ExtraKind; label: string; cents: number }[];
+  lines: { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
+    stock: boolean; serials: string[]; brand: string | null; intendedUnitId: string | null }[];
+};
+const KINDS = ['sales_order', 'bill', 'invoice', 'receipt', 'estimate'];
+const EXTRA_KINDS: ExtraKind[] = ['tax', 'shipping', 'delivery', 'fee', 'discount', 'other'];
+const isInt = (n: unknown) => Number.isInteger(n);
+
+/**
+ * Save a reviewed document (plan 3.1, step 5). The costs are worked out here with costDocument, the same rule
+ * the tests hold, and the database ties them again line by line; then everything is written in one
+ * transaction by public.inventory_save_purchase, which also remembers how each line was matched.
+ */
+export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: string }>> {
+  const me = await who([['inventory.purchases.purchases', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!x || !String(x.vendor ?? '').trim()) return { ok: false, error: 'Fill in the vendor.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(x.docDate))) return { ok: false, error: 'Fill in the document’s date.' };
+  if (!KINDS.includes(x.docKind)) return { ok: false, error: 'Pick what kind of document it is.' };
+  if (!isInt(x.totalCents)) return { ok: false, error: 'Fill in the document’s total.' };
+  if (!Array.isArray(x.lines) || !x.lines.length) return { ok: false, error: 'The purchase has no lines.' };
+  if (!Array.isArray(x.extras) || x.extras.some((e) => !EXTRA_KINDS.includes(e.kind) || !isInt(e.cents))) return { ok: false, error: 'An extra has no amount.' };
+  for (const [i, l] of x.lines.entries()) {
+    if (!isInt(l.qty) || l.qty <= 0) return { ok: false, error: `Line ${i + 1}: the quantity must be a whole number above zero.` };
+    if (!isInt(l.cents)) return { ok: false, error: `Line ${i + 1}: fill in its amount.` };
+    if (l.stock && !isId(l.itemId)) return { ok: false, error: `Line ${i + 1}: pick the item, or mark it “not inventory”.` };
+    if (l.intendedUnitId && !isId(l.intendedUnitId)) return { ok: false, error: `Line ${i + 1}: pick the unit again.` };
+  }
+  const costed = costDocument({
+    lines: x.lines.map((l, i) => ({ key: String(i), qty: l.qty, cents: l.cents, stock: l.stock })),
+    extras: x.extras.map((e) => ({ kind: e.kind, cents: e.cents })), totalCents: x.totalCents,
+  });
+  if (!costed.ok) return { ok: false, error: costed.problem };
+  const byKey = new Map(costed.lines.map((c) => [c.key, c]));
+  const vk = vendorKey(x.vendor);
+
+  const lines = x.lines.map((l, i) => {
+    const c = byKey.get(String(i));
+    const [hi, lo] = c ? (c.pieces.length === 2 ? c.pieces : [null, c.pieces[0]]) : [null, null];
+    return {
+      sort: i + 1, description: String(l.description ?? '').slice(0, 300) || `Line ${i + 1}`,
+      model: l.model ? String(l.model).slice(0, 60) : null, sku: l.sku ? String(l.sku).slice(0, 60) : null,
+      item_id: l.stock ? l.itemId : null, stock: l.stock, qty: l.qty, cents: l.cents,
+      share_cents: c?.shareCents ?? 0, total_cents: c?.totalCents ?? 0,
+      hi_qty: hi?.qty ?? 0, hi_cents: hi?.cents ?? null, lo_qty: lo?.qty ?? 0, lo_cents: lo?.cents ?? null,
+      serials: (l.serials ?? []).map(cleanSerial).filter(Boolean),
+      brand: l.brand ? String(l.brand).slice(0, 60) : null, intended_unit_id: l.intendedUnitId || null,
+    };
+  });
+  for (const l of lines) {
+    if (l.serials.length > l.qty) return { ok: false, error: `“${l.description}” has more serial numbers than appliances.` };
+  }
+  const learn = x.lines.map((l) => ({ vendor_key: vk, line_key: lineKey(l), item_id: l.stock ? l.itemId : null, not_stock: !l.stock }))
+    .filter((l) => l.line_key !== 'text:');
+
+  const { data, error } = await me.sb.rpc('inventory_save_purchase', { p: {
+    document_id: isId(x.documentId) ? x.documentId : null, vendor_name: String(x.vendor).trim().slice(0, 120),
+    rm_vendor_id: isInt(x.rmVendorId) ? x.rmVendorId : null, doc_kind: x.docKind,
+    doc_number: x.docNumber ? String(x.docNumber).trim().slice(0, 60) : null, doc_date: x.docDate, total_cents: x.totalCents,
+    extras: x.extras.map((e) => ({ kind: e.kind, label: String(e.label ?? '').slice(0, 80), cents: e.cents })),
+    pay_bank_id: isInt(x.payBankId) ? x.payBankId : null, lines, learn,
+  } });
+  if (error) return { ok: false, error: error.message };
+  touch();
+  return { ok: true, id: data as string };
+}
+
+/** A document that isn't a purchase (a quote, a duplicate): set aside, kept for the record. */
+export async function discardDocument(id: string): Promise<Result> {
+  const me = await who([['inventory.purchases.purchases', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(id)) return { ok: false, error: 'That document isn’t here.' };
+  const { data, error } = await me.sb.from('inventory_documents').update({ status: 'discarded' }).eq('id', id).neq('status', 'saved').select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'It was saved already, or it isn’t here.' };
   touch();
   return { ok: true };
 }
