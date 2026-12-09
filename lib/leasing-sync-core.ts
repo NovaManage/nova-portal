@@ -26,6 +26,10 @@ const day = (v: any): string | null => {
 };
 
 /** A Rent Manager prospect, read with its contacts and their phones, with its stage named from its own location's list. */
+/** What the outcomes read asks Rent Manager for: everything prospectOf reads (Dec 9 2026: the name and move-in
+ * day were left out, so a moved-in lead never took the tenant's name and its move-in was dated the day it was read). */
+export const PROSPECT_FIELDS = 'ProspectID,PropertyID,ProspectStatus,CurrentProspectStageID,ApplicationDate,CreateDate,MoveInDate,Name,FirstName,LastName,Contacts';
+
 export function prospectOf(p: any, location_id: number, stageNames: Map<number, string>): Prospect {
   const contacts = Array.isArray(p?.Contacts) ? p.Contacts : [];
   const emails = new Set<string>(), phones = new Set<string>();
