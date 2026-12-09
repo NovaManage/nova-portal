@@ -23,7 +23,8 @@ import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
 
-type Ok<T = {}> = { ok: true } & T;
+// The error fields are named on success too: with strict off, TypeScript can't narrow on `ok` alone.
+type Ok<T = {}> = { ok: true; error?: undefined; code?: undefined; n?: undefined } & T;
 type No = { ok: false; error: string; code?: string; n?: number };
 type Result<T = {}> = Ok<T> | No;
 
@@ -45,9 +46,10 @@ async function who(checks: Array<[string, Need]>, any = false): Promise<{ sb: an
 /** The person's language for the field pages, kept on them so it follows them to any phone. */
 export async function setLanguage(lang: string): Promise<Result> {
   if (!isLang(lang)) return { ok: false, error: 'Choose English or Spanish.' };
-  const sb = await supabaseServer();
-  if (!await signedIn(sb)) return { ok: false, error: 'Not signed in.' };
-  const { error } = await sb.rpc('set_my_language', { lang });
+  // Only the field pages are in two languages; the switch is theirs.
+  const me = await who([['inventory.field', 'view']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const { error } = await me.sb.rpc('set_my_language', { lang });
   if (error) return { ok: false, error: error.message };
   touch();
   return { ok: true };
