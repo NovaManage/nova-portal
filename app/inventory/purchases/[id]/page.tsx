@@ -1,11 +1,12 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { refusal } from '@/lib/permissions/server';
+import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadItems, loadPurchase } from '@/lib/inventory-data';
 import { Page, PageHead, Detail, Card, CardHead, CardBody, DL, Figures, LinkButton, Badge, Footnote } from '@/components/ui';
 import { fmtDate, fmtMoney, plural } from '@/components/ui/format';
 import PurchaseLines from './PurchaseLines';
+import PostPurchase from './PostPurchase';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,12 +26,15 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   const found = await loadPurchase(sb, id);
   if (!found) notFound();
   const { purchase: p, lines } = found;
-  const [items, { data: pieces }, { data: doc }, { data: posts }] = await Promise.all([
+  const [items, { data: pieces }, { data: doc }, { data: posts }, perms] = await Promise.all([
     loadItems(sb, { all: true }),
     sb.from('inventory_pieces').select('id, item_id, serial, status, purchase_line_id').in('purchase_line_id', lines.map((l) => l.id)),
     p.document_id ? sb.from('inventory_documents').select('file_path, file_name').eq('id', p.document_id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('inventory_rm_postings').select('kind, state, rm_ref, error, posted_at').eq('purchase_id', id).order('claimed_at'),
+    myPermissions(),
   ]);
+  const canPost = holds(perms, 'inventory.purchases.purchases', 'edit') && holds(perms, 'inventory.post_rm', 'allow');
+  const allPosted = ['purchase_order', 'vendor_bill'].every((k) => (posts ?? []).some((r: any) => r.kind === k && r.state === 'posted'));
   const name = new Map(items.map((i) => [i.id, i.name]));
   const link = doc ? (await supabaseAdmin()!.storage.from('inventory-files').createSignedUrl(doc.file_path, 900)).data?.signedUrl : null;
   const extrasCents = (p.extras ?? []).reduce((s, e) => s + e.cents, 0) + lines.filter((l) => !l.stock).reduce((s, l) => s + l.cents, 0);
@@ -87,7 +91,8 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
           {(posts?.length ?? 0) > 0 ? <DL items={posts!.map((r: any) => ({
             label: POSTING[r.kind] ?? r.kind,
             value: `${STATE[r.state] ?? r.state}${r.rm_ref ? ` · ${r.rm_ref}` : ''}${r.error ? ` · ${r.error}` : ''}`,
-          }))} /> : <p className="n-muted">Not posted yet. It goes with the next posting, from Billing.</p>}
+          }))} /> : <p className="n-muted">Not posted yet.</p>}
+          {canPost && p.status !== 'void' && !allPosted && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} />}
         </CardBody>
       </Card>
     </>

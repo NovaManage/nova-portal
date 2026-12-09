@@ -199,3 +199,28 @@ export async function saveRmMap(x: { locationId: number; customerId: number | nu
   touch();
   return { ok: true };
 }
+
+/**
+ * A property billed to another customer account than its location's (a portfolio inside a location). The
+ * customer account is in the billing location. Clearing it puts the property back on its location's account.
+ */
+export async function saveCustomer(propertyId: string, customerId: number | null): Promise<Result> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(propertyId)) return { ok: false, error: 'Pick the property.' };
+  if (customerId == null) {
+    const { error } = await me.sb.from('inventory_rm_customers').delete().eq('property_id', propertyId);
+    if (error) return { ok: false, error: error.message };
+    // A delete refused by row level security says nothing: check it took.
+    const { data: still } = await me.sb.from('inventory_rm_customers').select('property_id').eq('property_id', propertyId);
+    if (still?.length) return { ok: false, error: 'It wasn’t cleared.' };
+  } else {
+    if (!Number.isInteger(customerId) || customerId <= 0) return { ok: false, error: 'Type the customer’s Rent Manager number.' };
+    const { data, error } = await me.sb.from('inventory_rm_customers').upsert({ property_id: propertyId, customer_id: customerId, set_at: new Date().toISOString(), set_by: me.id })
+      .select('property_id');
+    if (error) return { ok: false, error: error.message };
+    if (!data?.length) return { ok: false, error: 'It wasn’t saved.' };
+  }
+  touch();
+  return { ok: true };
+}
