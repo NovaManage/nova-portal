@@ -133,7 +133,7 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
         )}
 
         <Tabs label="Paints by what is left to do" idPrefix="paint" value={pile} onChange={setPile}
-          items={([['decide', 'To decide'], ['included', 'In this run'], ['other', 'Left out'], ['declined', 'Declined'], ['earlier', 'Paid before']] as [Pile, string][])
+          items={([['decide', 'To decide'], ['included', 'In this run'], ['other', 'Left out'], ['declined', 'Not unit paints'], ['earlier', 'Paid before']] as [Pile, string][])
             .map(([key, label]) => ({ key, label, count: piles[key].length }))} />
         <div id={`paint-panel-${pile}`} role="tabpanel" aria-labelledby={`paint-${pile}`} className="n-stack">
           {pile === 'decide' && canEdit && t.ready > 0 && (
@@ -200,7 +200,7 @@ function Rows({ jobs, pile, view, pay, canEdit, busy, run }: {
       )}
       <DataTable caption="The decided paints" columns={cols} rows={jobs} rowKey={(j) => String(j.itemId)} stickyKey={`paint.${pile}`}
         onRowClick={(j) => setOpenId(j.itemId)} totalsLabel={included ? (rs) => `Total, ${plural(rs.length, 'paint')}` : undefined}
-        empty={<Empty title={pile === 'included' ? 'Nothing included in this run yet' : pile === 'other' ? 'Nothing left out' : pile === 'declined' ? 'Nothing declined' : 'Nothing paid before'} />} />
+        empty={<Empty title={pile === 'included' ? 'Nothing included in this run yet' : pile === 'other' ? 'Nothing left out' : pile === 'declined' ? 'Nothing marked as not a unit paint' : 'Nothing paid before'} />} />
     </Card>
   );
 }
@@ -329,7 +329,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
               <div className="n-row">
                 {job.status !== 'excluded' && <Button size="sm" disabled={busy} onClick={() => setLeave('exclude')}>Leave for the next run</Button>}
                 <Button size="sm" disabled={busy} onClick={() => setLeave('paid_elsewhere')}>Paid already</Button>
-                <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Decline</Button>
+                <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Not a unit paint</Button>
                 <Button size="sm" disabled={busy} onClick={() => setTypeOpen(true)}>Change the unit type</Button>
                 {job.status === 'excluded' && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, job.itemId))}>Undo</TextButton>}
               </div>
@@ -348,12 +348,12 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
 function NoteDrawer({ how, job, busy, onClose, onSave }: { how: 'exclude' | 'paid_elsewhere' | 'decline'; job: PaintJob; busy: boolean; onClose: () => void; onSave: (note: string) => void }) {
   const [note, setNote] = useState('');
   return (
-    <Drawer title={how === 'exclude' ? `Leave ${job.unitNumber} for the next run` : how === 'decline' ? `Decline ${paintRef(job.itemId)} at ${job.unitNumber}` : `${job.unitNumber} was paid already`}
+    <Drawer title={how === 'exclude' ? `Leave ${job.unitNumber} for the next run` : how === 'decline' ? `${job.unitNumber}: not a unit paint` : `${job.unitNumber} was paid already`}
       context="Unit paints" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={() => onSave(note)}>Save</Button></>}>
-      <p className="n-m0">{how === 'exclude' ? 'It comes back on the next run.' : how === 'decline' ? 'It will not be paid or billed, and will not come back on any run. Undo brings it back.'
+      <p className="n-m0">{how === 'exclude' ? 'It comes back on the next run.' : how === 'decline' ? `${PaintRef(job.itemId)} comes off the list: it is not paid or billed and does not come back on any run. It is kept under Not unit paints, where Undo brings it back.`
         : 'It will not come back on any run. Say how it was paid, so nobody pays it twice.'} The reason is kept in the run’s history.</p>
-      <Field label="Reason" htmlFor="paint-note" hint={how === 'exclude' ? 'e.g. the second coat is not finished' : how === 'decline' ? 'e.g. the same paint as another task' : 'e.g. paid by check of 12/05'}>
+      <Field label="Reason" htmlFor="paint-note" hint={how === 'exclude' ? 'e.g. the second coat is not finished' : how === 'decline' ? 'Optional, e.g. a touch-up, not a unit turn; or the same paint as another job' : 'e.g. paid by check of 12/05'}>
         <textarea id="paint-note" className="n-textarea" value={note} onChange={(e) => setNote(e.target.value)} rows={3} autoFocus />
       </Field>
     </Drawer>

@@ -201,7 +201,7 @@ export async function loadPaint(db: any, runId: string) {
 
     let status: PaintStatus = 'open', statusText = '';
     if (j?.decision === 'paid_elsewhere') { status = 'elsewhere'; statusText = 'Paid outside the portal'; }
-    else if (j?.decision === 'decline') { status = 'declined'; statusText = 'Declined'; }
+    else if (j?.decision === 'decline') { status = 'declined'; statusText = 'Not a unit paint'; }
     else if (j?.decision === 'include' && j.run_id === runId) { status = 'included'; statusText = 'In this run'; }
     else if (j?.decision === 'exclude' && j.run_id === runId) { status = 'excluded'; statusText = 'Left out of this run'; }
     else if (j?.decision === 'include' && j.run_id) {

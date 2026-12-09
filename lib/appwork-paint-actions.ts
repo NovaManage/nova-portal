@@ -114,9 +114,11 @@ export async function leavePaint(runId: string, itemId: number, how: 'exclude' |
   const { sb, db, id, error } = await editor(runId);
   if (error) return { ok: false, error };
   if (!['exclude', 'paid_elsewhere', 'decline'].includes(how)) return { ok: false, error: 'Pick leave out, paid already or decline.' };
-  const why = String(note ?? '').trim();
+  let why = String(note ?? '').trim();
   if (isHiddenText(why)) return { ok: false, error: 'Type the reason yourself: a hidden note cannot be saved as it.' };
   if (why.length > 500) return { ok: false, error: 'That note is too long: keep it under 500 characters.' };
+  /* "Not a unit paint" (owner, Dec 9 2026): the reason is optional; without one the history says just that. */
+  if (!why && how === 'decline') why = 'Not a unit paint.';
   if (!why) return { ok: false, error: how === 'exclude' ? 'Say why it is left for the next run.' : how === 'decline'
     ? 'Say why it is declined — for example, the same paint as another task — so nobody wonders later.' : 'Say how it was paid, so nobody pays it again.' };
   const { job } = await jobOf(db, runId, itemId);
@@ -125,9 +127,9 @@ export async function leavePaint(runId: string, itemId: number, how: 'exclude' |
   const fail = await write(sb, { ...keys(job), run_id: runId, decision: how, note: why, decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
   await logEvent(sb, runId, id, 'tubs', how === 'exclude' ? 'paint_left_out' : how === 'decline' ? 'paint_declined' : 'paint_paid_elsewhere',
-    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: unit paint ${job.unitNumber} (${paintRef(itemId)}). ${why}`, { typed: [why] });
+    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Marked not a unit paint' : 'Marked paid outside the portal'}: unit paint ${job.unitNumber} (${paintRef(itemId)}). ${why}`, { typed: [why] });
   paths(runId);
-  return { ok: true, message: how === 'exclude' ? 'Left for the next run.' : how === 'decline' ? 'Declined: it will not be paid.' : 'Marked as paid outside the portal.' };
+  return { ok: true, message: how === 'exclude' ? 'Left for the next run.' : how === 'decline' ? 'Marked not a unit paint: it is off the list and will not be paid or billed.' : 'Marked as paid outside the portal.' };
 }
 
 /** Accept one concern and say to pay anyway, or take the acceptance back. */
