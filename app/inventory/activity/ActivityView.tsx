@@ -62,7 +62,7 @@ export default function ActivityView({ rows, week, filters, items, properties, p
           <LinkButton href={`/inventory/activity?week=${addDays(week.start, -7)}`}>Week before</LinkButton>
           <LinkButton href={`/inventory/activity?week=${addDays(week.start, 7)}`}>Week after</LinkButton>
         </span>} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
       <Toolbar>
         {select('Property', 'property', properties)}
         {select('Person', 'person', people)}

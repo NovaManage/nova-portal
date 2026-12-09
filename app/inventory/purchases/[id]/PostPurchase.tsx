@@ -12,7 +12,7 @@ export default function PostPurchase({ purchaseId, again }: { purchaseId: string
   const [said, setSaid] = useState<{ tone: 'info' | 'stop'; text: string } | null>(null);
   return (
     <>
-      {said && <Alert tone={said.tone} slim>{said.text}</Alert>}
+      {said && <Alert tone={said.tone} slim title={said.text} />}
       <Button busy={busy} onClick={async () => {
         setBusy(true); setSaid(null);
         const r = await postPurchaseNow(purchaseId);

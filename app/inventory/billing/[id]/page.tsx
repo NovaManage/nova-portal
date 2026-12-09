@@ -20,7 +20,11 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const { run, bills, lines, posts } = found;
   const item = new Map(items.map((i) => [i.id, i.name]));
   const place = new Map(map.map((m) => [m.location_id, m.location_name]));
-  const owner = new Map((customers ?? []).map((c: any) => [c.customer_id, c.properties?.name ?? `Customer ${c.customer_id}`]));
+  // A location's own account is named after the location; a portfolio inside it, after its property.
+  const owner = new Map<number, string>([
+    ...map.filter((m) => m.customer_id != null).map((m) => [m.customer_id!, m.location_name] as [number, string]),
+    ...(customers ?? []).map((c: any) => [c.customer_id, c.properties?.name ?? `Customer ${c.customer_id}`] as [number, string]),
+  ]);
 
   return <RunView canPost={holds(p, 'inventory.billing.runs', 'edit') && holds(p, 'inventory.post_rm', 'allow')}
     run={{ id: run.id, weekStart: run.week_start, weekEnd: run.week_end, status: run.status, postedAt: run.posted_at,

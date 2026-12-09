@@ -66,8 +66,8 @@ export default function RunView({ run, bills, canPost }: {
         lede={`${fmtDate(run.weekStart)} to ${fmtDate(run.weekEnd)}${run.postedAt ? `. Posted ${fmtDateTime(run.postedAt)}.` : '.'}`}
         actions={postable ? <Button variant="primary" busy={busy === 'post'}
           onClick={() => act('post', () => postRunNow(run.id), (r) => r.message)}>Post to Rent Manager</Button> : undefined} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
-      {note && <Alert tone="info" slim>{note}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
+      {note && <Alert tone="info" slim title={note} />}
       <Figures label="The run" items={[
         { label: 'Checks', value: String(checks.length) },
         { label: 'Billed', value: fmtMoney(checks.reduce((s, b) => s + b.total, 0)) },
@@ -87,7 +87,7 @@ export default function RunView({ run, bills, canPost }: {
       {checks.map((b) => (
         <Card key={b.id}>
           <CardHead title={`${b.owner || b.place} · ${b.category}${b.parts > 1 ? ` · check ${b.part} of ${b.parts}` : ''}`}
-            sub={`${b.place} · ${fmtMoney(b.total)} · ${plural(b.lines.length, 'line')}`} />
+            sub={`${b.owner && b.owner !== b.place ? `${b.place} · ` : ''}${fmtMoney(b.total)} · ${plural(b.lines.length, 'line')}`} />
           <CardBody>
             {b.posts.length > 0 ? <ul className="n-list">{b.posts.map(postLine)}</ul> : <p className="n-muted">Not posted yet.</p>}
             <DataTable columns={columns} rows={b.lines} rowKey={(l) => l.id} defaultSort={{ key: 'unit', dir: 'asc' }} caption={`Lines for ${b.owner || b.place}`} />
@@ -98,7 +98,7 @@ export default function RunView({ run, bills, canPost }: {
       {byHand.map((b) => (
         <Card key={b.id}>
           <CardHead title={`${BY_HAND[b.kind]?.title ?? b.kind} · ${b.owner || b.place} · ${b.category}`}
-            sub={`${b.place} · ${fmtMoney(b.total)}`}
+            sub={`${b.owner && b.owner !== b.place ? `${b.place} · ` : ''}${fmtMoney(b.total)}`}
             actions={b.doneAt ? <Badge tone="ok">Done · {b.doneRef}</Badge> : <Badge tone="warn">To do by hand</Badge>} />
           <CardBody>
             {!b.doneAt && <p>{BY_HAND[b.kind]?.line}</p>}

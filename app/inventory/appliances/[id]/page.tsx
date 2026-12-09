@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadItems, loadPeople, loadPiece, loadUnitsById } from '@/lib/inventory-data';
+import { loadItems, loadPeople, loadPiece, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import ApplianceView from './ApplianceView';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export default async function AppliancePage({ params }: { params: Promise<{ id: 
   ]);
   const unitIds = [piece.current_unit_id, piece.intended_unit_id, ...(moves ?? []).flatMap((m: any) => [m.unit_id, m.from_unit_id])].filter(Boolean) as string[];
   const [units, people] = await Promise.all([loadUnitsById(sb, [...new Set(unitIds)]), loadPeople(sb, (moves ?? []).map((m: any) => m.by))]);
-  const unit = (u: string | null) => (u ? units.get(u)?.name ?? '' : '');
+  const unit = (u: string | null) => (u ? unitLabel(units.get(u)) : '');
   const purchase = (line as any)?.inventory_purchases;
 
   return <ApplianceView canEdit={holds(p, 'inventory.appliances.appliances', 'edit')}

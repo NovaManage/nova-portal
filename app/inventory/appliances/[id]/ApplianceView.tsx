@@ -96,7 +96,7 @@ export default function ApplianceView({ piece, purchase, history, canEdit }: {
     <Page template="detail">
       <PageHead crumbs={[{ label: 'Appliances', href: '/inventory/appliances' }]} title={`${piece.kind}${piece.serial ? ` · ${piece.serial}` : ''}`}
         badge={<Badge tone={STATUS[piece.status]?.[1] ?? 'neutral'}>{STATUS[piece.status]?.[0] ?? piece.status}</Badge>} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
       <Detail main={main} side={side} />
       {off && <Confirm title={off === 'damaged' ? 'Mark it damaged?' : 'Mark it returned to the vendor?'} confirmLabel="Write it off" danger
         onClose={() => setOff(null)} onConfirm={async () => { const r = await writeOffAppliance(piece.id, off, why); setOff(null); done(r); }}>

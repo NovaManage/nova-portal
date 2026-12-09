@@ -16,8 +16,9 @@
  */
 import { RmError, rmConfigured, rmPostingEnabled, withRm, type RmClient } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
+import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 
-type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill';
+type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
 export type PostResult = { posted: number; waiting: number; stopped: string[] };
 
@@ -80,6 +81,36 @@ async function write(db: any, rm: RmClient, p: Posting, o: {
     const lost = !(e instanceof RmError) || !e.status || e.status >= 500;
     await settle(db, p, { state: closed ? 'closed_period' : lost && !closed ? 'unknown' : 'failed', error: String(e?.message ?? e).slice(0, 500), payload: o.payload });
     return null;
+  }
+}
+
+/**
+ * A file on a bill already in Rent Manager: the vendor's document on its bill, the week's statement on a
+ * location bill. Its own posting, so a refused upload never touches the bill; it is simply sent again with
+ * the next Post (a second copy of a file is harmless, a bill twice is not). The first in each location waits
+ * to be looked at, as the documents do.
+ */
+async function attach(db: any, rm: RmClient, row: { doc_key: string; location_id: number; billRmId: number; purchase_id?: string; run_id?: string; bill_id?: string },
+  file: () => Promise<{ bytes: Uint8Array; name: string; type: string } | null>): Promise<'posted' | 'waiting' | string> {
+  const { billRmId, ...keys } = row;
+  const c = await claim(db, { ...keys, kind: 'attachment', amount_cents: 0 });
+  if ('stop' in c) return c.stop;
+  if ('done' in c) return c.done.state === 'waiting_check' ? 'waiting' : 'posted';
+  try {
+    const f = await file();
+    if (!f) { await settle(db, c.go, { state: 'failed', error: 'There is no file to attach.' }); return 'There is no file to attach.'; }
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(f.bytes)], { type: f.type }), f.name.replace(/[^\w .,()-]/g, '').slice(0, 90) || 'document.pdf');
+    await rm.request('POST', `Bills/${billRmId}/UploadAttachment`, { locationId: row.location_id, form, scope: 'inventory' });
+    const { data: checked } = await db.from('inventory_rm_postings').select('id').eq('kind', 'attachment').eq('location_id', row.location_id)
+      .not('checked_at', 'is', null).limit(1);
+    await settle(db, c.go, { state: checked?.length ? 'posted' : 'waiting_check', rm_id: billRmId, rm_ref: f.name, payload: { file: f.name, bytes: f.bytes.length },
+      posted_at: new Date().toISOString(), error: null });
+    return checked?.length ? 'posted' : 'waiting';
+  } catch (e: any) {
+    const msg = String(e?.message ?? e).slice(0, 500);
+    await settle(db, c.go, { state: e instanceof RmError && e.closedPeriod ? 'closed_period' : 'failed', error: msg });
+    return `The file wasn’t attached: ${msg}`;
   }
 }
 
@@ -148,7 +179,18 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
           GLAccountID: home.gl[`stock_${l.inventory_items.category}`], Comment: l.inventory_items.name, SortOrder: i + 1 })) };
       const made = await write(db, rm, bill.go, { path: 'Bills', body, payload: body, idField: 'ID',
         find: async () => ((await rm.request('GET', 'Bills', { locationId: billing, query: { filters: `AccountID,eq,${vendor};Comment,ct,${tag}` } })).data ?? [])[0] ?? null });
-      if (made) out.posted++; else out.stopped.push('The vendor bill wasn’t posted: see Purchases.');
+      if (made) out.posted++; else { out.stopped.push('The vendor bill wasn’t posted: see Purchases.'); return out; }
+    }
+    // The vendor's document on its bill, as the office attaches it.
+    const { data: billRow } = await db.from('inventory_rm_postings').select('rm_id').eq('doc_key', `purchase:${purchaseId}:bill`).maybeSingle();
+    if (billRow?.rm_id && p.document_id) {
+      const r = await attach(db, rm, { doc_key: `purchase:${purchaseId}:document`, location_id: billing, billRmId: billRow.rm_id, purchase_id: purchaseId }, async () => {
+        const { data: d } = await db.from('inventory_documents').select('file_path, file_name, mime').eq('id', p.document_id).maybeSingle();
+        if (!d) return null;
+        const { data: blob } = await db.storage.from('inventory-files').download(d.file_path);
+        return blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), name: d.file_name, type: d.mime } : null;
+      });
+      if (r === 'posted') out.posted++; else if (r === 'waiting') out.waiting++; else out.stopped.push(r);
     }
     return out;
   }, { patient: true });
@@ -183,6 +225,22 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
     unitIds.length ? db.from('inventory_units').select('id, rm_unit_id').in('id', unitIds) : Promise.resolve({ data: [] }),
     propIds.length ? db.from('properties').select('id, rm_property_id').in('id', propIds) : Promise.resolve({ data: [] }),
   ]);
+  // Who made each entry and when, for the statements.
+  const moveIds = [...new Set((lines ?? []).flatMap((l: any) => l.move_ids ?? []))];
+  const moves: any[] = [];
+  for (let i = 0; i < moveIds.length; i += 200) {
+    const { data } = await db.from('inventory_moves').select('id, kind, qty, at, by, note').in('id', moveIds.slice(i, i + 200));
+    moves.push(...(data ?? []));
+  }
+  const { data: people } = moves.length ? await db.from('profiles').select('id, full_name').in('id', [...new Set(moves.map((m) => m.by))]) : { data: [] };
+  const personName = new Map((people ?? []).map((x: any) => [x.id, x.full_name ?? 'Someone']));
+  const moveById = new Map(moves.map((m) => [m.id, m]));
+  const WHAT: Record<string, (q: number) => string> = { take: (q) => `Took ${Math.abs(q)}`, return: (q) => `Brought back ${Math.abs(q)}`,
+    install: () => 'Installed', move: () => 'Moved here' };
+  const statementLines = (mine: any[]): StatementLine[] => mine.map((l) => ({ unit: l.unit_label, item: String(itemName.get(l.item_id) ?? ''), qty: l.qty,
+    unitCents: l.unit_cents, markupCents: l.markup_cents,
+    entries: (l.move_ids ?? []).map((id: string) => moveById.get(id)).filter(Boolean).map((m: any) => ({ at: m.at, who: personName.get(m.by) ?? 'Someone',
+      what: (WHAT[m.kind] ?? (() => m.kind))(m.qty), note: m.note })) }));
   const rmUnit = new Map((units ?? []).map((u: any) => [u.id, u.rm_unit_id]));
   const rmProp = new Map((props ?? []).map((p: any) => [p.id, p.rm_property_id]));
   const itemName = new Map((items ?? []).map((i: any) => [i.id, i.name]));
@@ -225,12 +283,22 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
             Amount: dollars(l.qty * (l.unit_cents + l.markup_cents)), GLAccountID: gl, Comment: `${itemName.get(l.item_id) ?? ''} ${l.unit_label} × ${l.qty}`.trim(), SortOrder: i + 1 })) };
         const made = await write(db, rm, lb.go, { path: 'Bills', body, payload: body, idField: 'ID',
           find: async () => ((await rm.request('GET', 'Bills', { locationId: b.location_id, query: { filters: `AccountID,eq,${where.vendor_id};Comment,ct,${tag}` } })).data ?? [])[0] ?? null });
-        if (made) out.posted++; else out.stopped.push(`${label}: the bill in location ${b.location_id} wasn’t posted.`);
+        if (made) out.posted++; else { out.stopped.push(`${label}: the bill in location ${b.location_id} wasn’t posted.`); continue; }
+      }
+      // The week's statement on the location's bill: each unit's line and the entries behind it.
+      const { data: lbRow } = await db.from('inventory_rm_postings').select('rm_id').eq('doc_key', `run:${runId}:bill:${b.id}`).maybeSingle();
+      if (lbRow?.rm_id) {
+        const r = await attach(db, rm, { doc_key: `run:${runId}:statement:${b.id}`, location_id: b.location_id, billRmId: lbRow.rm_id, run_id: runId, bill_id: b.id },
+          async () => ({ bytes: await statementPdf({ title: label, location: where.location_name, invoiceRef: invoice?.ref ?? null, totalCents: b.total_cents,
+            lines: statementLines(mine) }), name: `Inventory statement ${run.week_start} ${CATEGORY[b.category]}${b.parts > 1 ? ` ${b.part} of ${b.parts}` : ''}.pdf`,
+            type: 'application/pdf' }));
+        if (r === 'posted') out.posted++; else if (r === 'waiting') out.waiting++; else out.stopped.push(`${label}: ${r}`);
       }
     }
   }, { patient: true });
 
-  const { data: left } = await db.from('inventory_rm_postings').select('state').eq('run_id', runId);
+  // The run is posted when its invoices and bills are; a statement still to attach is said on its own line.
+  const { data: left } = await db.from('inventory_rm_postings').select('state').eq('run_id', runId).neq('kind', 'attachment');
   const allPosted = (left ?? []).length === (bills ?? []).length * 2 && (left ?? []).every((r: any) => r.state === 'posted');
   await db.from('inventory_runs').update(allPosted ? { status: 'posted', posted_at: new Date().toISOString() } : { status: 'stopped' }).eq('id', runId);
   return out;
@@ -243,6 +311,7 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
 export async function checkPosting(db: any, postingId: string): Promise<{ found: boolean; error?: string }> {
   const { data: p } = await db.from('inventory_rm_postings').select('*').eq('id', postingId).maybeSingle();
   if (!p) return { found: false, error: 'That posting isn’t here.' };
+  if (p.kind === 'attachment') return { found: false, error: 'A file is simply sent again: press Post on its run or purchase.' };
   const path = p.kind === 'purchase_order' ? 'PurchaseOrders' : p.kind === 'invoice' ? 'Invoices' : 'Bills';
   const field = p.kind === 'purchase_order' ? 'Description' : 'Comment';
   const tag = tagOf(p.kind === 'purchase_order' || p.kind === 'vendor_bill' ? p.purchase_id : p.bill_id);

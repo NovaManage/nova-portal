@@ -26,7 +26,7 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
   };
 
   const columns: Column<RunRow>[] = [
-    { key: 'weekStart', label: 'Week', kind: 'date', render: (r) => <Link href={`/inventory/billing/${r.id}`}>{fmtDate(r.weekStart)} to {fmtDate(r.weekEnd)}</Link> },
+    { key: 'weekStart', label: 'Week', kind: 'date', render: (r) => <Link href={`/inventory/billing/${r.id}`}>{fmtDate(r.weekStart, { year: false })} to {fmtDate(r.weekEnd)}</Link> },
     { key: 'status', label: 'Status', render: (r) => <Badge tone={RUN_STATUS[r.status]?.tone ?? 'neutral'}>{RUN_STATUS[r.status]?.label ?? r.status}</Badge> },
     { key: 'bills', label: 'Checks', kind: 'num' },
     { key: 'total', label: 'Billed', kind: 'money', total: 'sum' },
@@ -42,8 +42,8 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
         actions={canPrepare && due ? <Button variant="primary" busy={busy === 'prepare'}
           onClick={() => act('prepare', prepareNow, (r) => { router.push(`/inventory/billing/${r.runId}`); return null; })}>
           Prepare the week of {fmtDate(due.start)} now</Button> : undefined} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
-      {note && <Alert tone="ok" slim>{note}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
+      {note && <Alert tone="ok" slim title={note} />}
 
       {open.length > 0 && (
         <Card>

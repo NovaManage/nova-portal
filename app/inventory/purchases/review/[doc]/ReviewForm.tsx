@@ -83,10 +83,10 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
             !costed.ok && costed.differenceCents !== 0 && { label: 'Difference', value: money(costed.differenceCents), tone: 'stop' },
           ]} />
           {costed.ok
-            ? <Alert tone="ok" slim>It adds up to the penny. Extras of {money(costed.extrasCents)} are spread over the stock lines.</Alert>
-            : <Alert tone="warn" slim>{costed.problem}</Alert>}
-          {unmatched > 0 && <Alert tone="warn" slim>{unmatched === 1 ? 'One line needs' : `${unmatched} lines need`} an item, or “Not inventory”.</Alert>}
-          {error && <Alert tone="stop" slim title="Not saved">{error}</Alert>}
+            ? <Alert tone="ok" slim title={<>It adds up to the penny. Extras of {money(costed.extrasCents)} are spread over the stock lines.</>} />
+            : <Alert tone="warn" slim title={costed.problem} />}
+          {unmatched > 0 && <Alert tone="warn" slim title={<>{unmatched === 1 ? 'One line needs' : `${unmatched} lines need`} an item, or “Not inventory”.</>} />}
+          {error && <Alert tone="stop" title="Not saved">{error}</Alert>}
           {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>Save the purchase</Button>}
         </CardBody>
       </Card>
@@ -109,7 +109,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
       <Card>
         <CardHead title="Vendor and document" />
         <CardBody>
-          <div className="n-form-cols">
+          <div className="n-form-grid">
             <Field label="Vendor" htmlFor="v"><input id="v" className="n-input" value={d.vendor} onChange={(e) => set({ vendor: e.target.value })} /></Field>
             <Field label="Kind" htmlFor="k"><select id="k" className="n-select" value={d.docKind} onChange={(e) => set({ docKind: e.target.value })}>
               {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
@@ -132,8 +132,8 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           <Card key={i}>
             <CardHead title={`Line ${i + 1}`} sub={l.description} actions={HOW[l.how] ? <Badge tone="neutral">{HOW[l.how]}</Badge> : undefined} />
             <CardBody>
-              <div className="n-form-cols">
-                <Field label="What it is" htmlFor={`it${i}`}>
+              <div className="n-form-grid">
+                <Field className="span-2" label="What it is" htmlFor={`it${i}`}>
                   <select id={`it${i}`} className="n-select" value={l.stock ? l.itemId ?? '' : 'not'}
                     onChange={(e) => setLine(i, e.target.value === 'not' ? { stock: false, itemId: null } : { stock: true, itemId: e.target.value || null })}>
                     <option value="">Pick the item…</option>
@@ -148,7 +148,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
                 <Field label="Amount on the document" htmlFor={`a${i}`}>
                   <MoneyInput id={`a${i}`} label="Amount" cents={l.cents} onChange={(v) => setLine(i, { cents: v })} />
                 </Field>
-                {isAppliance && <Field label="Serial numbers (one a line)" htmlFor={`s${i}`} optional
+                {isAppliance && <Field className="span-2" label="Serial numbers (one a line)" htmlFor={`s${i}`} optional
                   hint="From the document; the rest are read from the box sticker when it arrives.">
                   <textarea id={`s${i}`} className="n-textarea" rows={Math.min(4, Math.max(2, l.qty))} value={l.serials.join('\n')}
                     onChange={(e) => setLine(i, { serials: e.target.value.split(/\n/).map((s) => s.trim()).filter(Boolean) })} />
@@ -167,17 +167,16 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           actions={canEdit ? <TextButton onClick={() => set({ extras: [...d.extras, { kind: 'tax', label: '', cents: 0 }] })}>Add an extra</TextButton> : undefined} />
         <CardBody>
           {d.extras.length === 0 && <p className="n-muted">None on this document.</p>}
-          {d.extras.map((e, i) => (
-            <div key={i} className="n-form-cols">
+          <div className="n-stack">{d.extras.map((e, i) => (
+            <div key={i} className="n-form-grid">
               <Field label="Kind" htmlFor={`ek${i}`}><select id={`ek${i}`} className="n-select" value={e.kind}
                 onChange={(ev) => setExtra(i, { kind: ev.target.value as ExtraKind })}>
                 {EXTRA_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
               <Field label="Amount (a discount is negative)" htmlFor={`ea${i}`}>
                 <MoneyInput id={`ea${i}`} label="Amount" cents={e.cents} onChange={(v) => setExtra(i, { cents: v })} /></Field>
-              <Field label="Remove" htmlFor={`er${i}`}>
-                <Button id={`er${i}`} variant="ghost" onClick={() => set({ extras: d.extras.filter((_, j) => j !== i) })}>Remove</Button></Field>
+              <div className="span-2"><TextButton onClick={() => set({ extras: d.extras.filter((_, j) => j !== i) })}>Remove this extra</TextButton></div>
             </div>
-          ))}
+          ))}</div>
         </CardBody>
       </Card>
 

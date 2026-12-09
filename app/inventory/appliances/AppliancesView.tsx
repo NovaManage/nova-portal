@@ -50,7 +50,7 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
     <Page template="list">
       <PageHead title={plural(rows.length, 'appliance')} lede="One record per appliance, found by its own serial number."
         short="Each appliance by its serial." />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
       {flags.length > 0 && (
         <Card>
           <CardHead title={`${plural(flags.length, 'thing')} the field flagged`} sub="Say what was done to clear each one." />

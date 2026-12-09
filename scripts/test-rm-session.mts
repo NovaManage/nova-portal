@@ -192,13 +192,14 @@ await check('the management-fee override goes as Rent Manager\'s own app sends i
   assert.equal(isManagementFeeWarning({ Exception: 'HardCloseException' }), false);
 });
 
-await check('inventory writes only new purchase orders, bills and invoices; never a payment, an edit or a delete', async () => {
+await check('inventory writes only new purchase orders, bills and invoices, and a file on a bill; never a payment, an edit or a delete', async () => {
   const { store } = memoryStore(); setRmStoreForTests(store);
   fakeRentManager();
-  for (const path of ['PurchaseOrders', 'Bills', 'Invoices']) {
+  for (const path of ['PurchaseOrders', 'Bills', 'Invoices', 'Bills/5/UploadAttachment']) {
     await withRm((c) => c.request('POST', path, { locationId: 3, body: [{}], scope: 'inventory' }));
   }
-  for (const [method, path] of [['POST', 'Payments'], ['POST', 'Charges'], ['POST', 'Tenants'], ['DELETE', 'Bills/5'], ['POST', 'Bills/5']] as const) {
+  for (const [method, path] of [['POST', 'Payments'], ['POST', 'Charges'], ['POST', 'Tenants'], ['DELETE', 'Bills/5'], ['POST', 'Bills/5'],
+    ['POST', 'Invoices/5/UploadAttachment'], ['POST', 'HistoryNotes/5/UploadAttachment']] as const) {
     await assert.rejects(withRm((c) => c.request(method, path, { locationId: 3, body: [{}], scope: 'inventory' })), /does not (write|delete)/, `${method} ${path}`);
   }
 });

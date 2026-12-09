@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadItems, loadMoves, loadPeople, loadProperties, loadUnitsById } from '@/lib/inventory-data';
+import { loadItems, loadMoves, loadPeople, loadProperties, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import { weekOf } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
 import ActivityView from './ActivityView';
@@ -35,7 +35,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     people={[...people].map(([pid, n]) => ({ id: pid, name: n }))}
     rows={moves.map((m) => ({
       id: m.id, at: m.at, kind: m.kind, item: name.get(m.item_id) ?? '', qty: m.kind === 'move' ? 1 : Math.abs(m.qty),
-      unit: m.unit_id ? units.get(m.unit_id)?.name ?? '' : m.property_id ? `Common area, ${prop.get(m.property_id) ?? ''}` : '',
+      unit: m.unit_id ? unitLabel(units.get(m.unit_id)) : m.property_id ? `Common area, ${prop.get(m.property_id) ?? ''}` : '',
       by: people.get(m.by) ?? '', reason: m.reason, note: m.note, noteLang: m.note_lang, photos: m.photos ?? [],
       billed: !!m.run_id, voided: m.voided_at ? (m.void_reason ?? 'Voided') : null,
     }))} />;

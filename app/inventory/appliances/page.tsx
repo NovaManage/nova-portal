@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadItems, loadOpenFlags, loadPeople, loadPieces, loadSettings, loadUnitsById } from '@/lib/inventory-data';
+import { loadItems, loadOpenFlags, loadPeople, loadPieces, loadSettings, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import { todayNY } from '@/lib/dates';
 import AppliancesView from './AppliancesView';
 
@@ -27,10 +27,10 @@ export default async function AppliancesPage() {
   return <AppliancesView canEdit={holds(p, 'inventory.appliances.appliances', 'edit')} staleDays={settings.stale_days}
     rows={pieces.map((x) => ({
       id: x.id, kind: name.get(x.item_id) ?? '', serial: x.serial ?? '', model: [x.brand, x.model].filter(Boolean).join(' '), status: x.status,
-      unit: x.current_unit_id ? units.get(x.current_unit_id)?.name ?? '' : x.intended_unit_id ? `Planned: ${units.get(x.intended_unit_id)?.name ?? ''}` : '',
+      unit: x.current_unit_id ? unitLabel(units.get(x.current_unit_id)) : x.intended_unit_id ? `Planned: ${unitLabel(units.get(x.intended_unit_id))}` : '',
       cost: (cost.get(x.id) ?? 0) / 100,
       waiting: x.status === 'in_stock' ? days(x.received_at) : x.status === 'ordered' ? days(x.created_at) : null,
     }))}
     flags={flags.map((f) => ({ id: f.id, kind: f.kind, serial: f.serial, model: [f.brand, f.model].filter(Boolean).join(' '), pieceId: f.piece_id,
-      unit: f.unit_id ? units.get(f.unit_id)?.name ?? '' : '', reason: f.reason, by: people.get(f.by) ?? '', at: f.at, photo: f.photo }))} />;
+      unit: f.unit_id ? unitLabel(units.get(f.unit_id)) : '', reason: f.reason, by: people.get(f.by) ?? '', at: f.at, photo: f.photo }))} />;
 }

@@ -70,6 +70,9 @@ export async function loadOnHand(sb: any): Promise<Map<string, { on_hand: number
 
 /* ------------------------------------------------------------ units */
 
+/** A unit as people name it: its property, then the unit ("103" alone is in many properties). */
+export const unitLabel = (u: Unit | undefined | null) => (u ? (u.property ? `${u.property} · ${u.name}` : u.name) : '');
+
 export async function loadUnitsById(sb: any, ids: string[]): Promise<Map<string, Unit>> {
   const want = [...new Set(ids.filter(Boolean))];
   const out = new Map<string, Unit>();

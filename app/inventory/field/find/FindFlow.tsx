@@ -117,7 +117,7 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
     <Page template="form" label={title}>
       <PageHead title={title} lede={step === 'photo' ? t(lang, 'sticker_where') : undefined}
         actions={<Button variant="ghost" onClick={() => router.push('/inventory/field')}>{t(lang, 'cancel')}</Button>} />
-      {problem && <Alert tone="stop" slim>{problem}</Alert>}
+      {problem && <Alert tone="stop" slim title={problem} />}
 
       {step === 'photo' && <PhotoField label={t(lang, 'sticker_photo')} again={t(lang, 'sticker_photo')} busy={busy}
         line={busy ? t(lang, 'reading') : undefined} onPhoto={sticker} required />}

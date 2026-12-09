@@ -99,6 +99,9 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^PurchaseOrders$/ },
   { method: 'POST', path: /^Bills$/ },
   { method: 'POST', path: /^Invoices$/ },
+  // The vendor's document on its bill, and the week's statement on each location bill: Rent Manager's form
+  // upload, the same route collections uses on a history note. Never on an invoice or anything else.
+  { method: 'POST', path: /^Bills\/\d+\/UploadAttachment$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

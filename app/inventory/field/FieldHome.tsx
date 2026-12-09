@@ -41,8 +41,8 @@ export default function FieldHome({ lang: start, countOpen }: { lang: Lang; coun
     <Page template="form" label={t(lang, 'hello')}>
       <PageHead title={t(lang, 'hello')} actions={
         <Button variant="ghost" onClick={switchLang} busy={busy} aria-label={t(lang, 'language_label')}>{t(lang, 'language')}</Button>} />
-      {waiting > 0 && <Alert tone="info" slim>{t(lang, 'sent_later', { n: waiting })}</Alert>}
-      {refused.map((r, i) => <Alert key={i} tone="stop" slim title={t(lang, 'failed')}>{r}</Alert>)}
+      {waiting > 0 && <Alert tone="info" slim title={<>{t(lang, 'sent_later', { n: waiting })}</>} />}
+      {refused.map((r, i) => <Alert key={i} tone="stop" title={t(lang, 'failed')}>{r}</Alert>)}
       <BigChoices label={t(lang, 'hello')} items={items} onPick={(k) => router.push(`/inventory/field/${k}`)} />
     </Page>
   );

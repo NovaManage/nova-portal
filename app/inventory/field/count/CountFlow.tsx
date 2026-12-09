@@ -59,7 +59,7 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
     <Page template="form" label={title}>
       <PageHead title={title} lede={stage === 'shelf' ? t(lang, 'step_of', { n: at + 1, of: items.length }) : t(lang, 'count_seen', { n: seen })}
         actions={<Button variant="ghost" onClick={() => router.push('/inventory/field')}>{t(lang, 'home')}</Button>} />
-      {problem && <Alert tone="stop" slim>{problem}</Alert>}
+      {problem && <Alert tone="stop" slim title={problem} />}
       {stage === 'shelf' && <>
         <QtyStepper label={title} value={n} min={0} onChange={setN} unit={item.unit === 'case' ? t(lang, 'cases') : t(lang, 'pieces')}
           less={t(lang, 'less')} more={t(lang, 'more')} />

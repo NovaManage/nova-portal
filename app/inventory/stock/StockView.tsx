@@ -42,7 +42,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
       <PageHead title={`${plural(rows.length, 'counted item')} in stock`} lede="On hand is never typed: received, less taken, plus brought back, and the monthly counts."
         short="On hand, its value, and the monthly count."
         actions={canEdit && !count ? <Button variant="primary" busy={busy} onClick={() => run(openCount)}>Open this month’s count</Button> : undefined} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
       <Figures label="Stock" items={[
         { label: 'Value at cost', value: fmtMoney(rows.reduce((s, r) => s + r.value, 0)) },
         { label: 'Low', value: String(low.length), tone: low.length ? 'warn' : undefined },
@@ -57,7 +57,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
             actions={canEdit ? <Button variant="primary" busy={busy} disabled={missing > 0}
               onClick={() => run(() => closeCount(count.id))}>Close the count</Button> : undefined} />
           <CardBody>
-            {missing > 0 && <Alert tone="info" slim>{plural(missing, 'item')} not counted yet.</Alert>}
+            {missing > 0 && <Alert tone="info" slim title={<>{plural(missing, 'item')} not counted yet.</>} />}
             {diffs.length === 0 ? <p className="n-muted">No differences so far.</p> : (
               <ul className="n-list">
                 {diffs.map((l) => (

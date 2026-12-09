@@ -46,7 +46,7 @@ export default function UploadDocument() {
             onChange={(e) => { const f = e.target.files?.[0]; if (f) send(f); e.target.value = ''; }} />
         </label>
       </DropZone>
-      {problem && <Alert tone="stop" slim title="The document wasn’t read">{problem}</Alert>}
+      {problem && <Alert tone="stop" title="The document wasn’t read">{problem}</Alert>}
     </>
   );
 }

@@ -279,7 +279,7 @@ the shelf; that count, at the latest cost per item, is the opening stock.
 
 ## 4. The build, piece by piece
 
-### 4.1 Database (one migration, `scripts/sql/2026-12-10-inventory.sql`, then `check-security.sql`)
+### 4.1 Database (one migration, `scripts/sql/2027-01-10-inventory.sql`, named after the newest migration so it sorts last, then `check-security.sql`)
 
 All money in integer cents; all tables RLS on, `anon` nothing, `authenticated` grants matching policies,
 change-log triggers, views `security_invoker`.
@@ -385,10 +385,13 @@ email), the photo/document download route (signed URLs, by part).
 
 ### 4.6 Test data, screenshots, docs
 
-- `scripts/test-data/seed-inventory.mts`: invented vendors, a year of purchases at live volume (flooring
-  every three weeks, appliances monthly), ~150 appliances in every status, ~1,200 takes, weekly runs posted
-  and one waiting, counts; invented people; all on the test project's location 900 properties.
-- VISUAL.md entries for all 15 pages at 1440, 2752 and a phone at 160% text, in English and Spanish.
+- `scripts/test-data/seed-inventory.mts` (as built): three invented vendors, about 32 purchases over twelve
+  weeks (flooring weekly, hardware every other week, appliances most weeks, three fridges ordered and not
+  arrived), 43 appliances in every status, takes at live weekly volume with a credit week and two voided
+  takes, 12 weekly runs (10 posted, one stopped on a closed period, one prepared) with their postings and
+  statements, four documents to check, five flags, an October count closed and November open; three
+  properties with their own Rent Manager customers and 165 units; all on location 900. `--remove` clears it.
+- VISUAL.md entries for every page at 1440, 2752 and a phone at 160% text.
 - ARCHITECTURE.md (module row, money rules, external writes, scheduling), CLAUDE.md test table.
 
 ### 4.7 Order of work (ECC loop on each step: test red → code → green → review → verify)
@@ -420,3 +423,8 @@ at their real cost from that bill (subtotal + tax spread).
 Not in this build, proposed next: checking AppWork's make-ready board for flooring or appliance work with no
 entry in the portal (it reads another module's data, so it gets its own small change); automatic refunds
 after the first one is done by hand.
+
+Built and not yet proven live: the attachment upload (`Bills/{id}/UploadAttachment`, a form upload like the
+history-note one Collections uses). Rent Manager's bills carry attachments (seen in Nova South), but no file
+has been sent to one from the portal yet; the first location's first attachment waits for someone to open
+it in Rent Manager and confirm it, like the first of each other kind.

@@ -34,7 +34,8 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
     myPermissions(),
   ]);
   const canPost = holds(perms, 'inventory.purchases.purchases', 'edit') && holds(perms, 'inventory.post_rm', 'allow');
-  const allPosted = ['purchase_order', 'vendor_bill'].every((k) => (posts ?? []).some((r: any) => r.kind === k && r.state === 'posted'));
+  // Posted in full: the purchase order, its bill, and the document on the bill when there is one.
+  const allPosted = ['purchase_order', 'vendor_bill', ...(p.document_id ? ['attachment'] : [])].every((k) => (posts ?? []).some((r: any) => r.kind === k && ['posted', 'waiting_check'].includes(r.state)));
   const name = new Map(items.map((i) => [i.id, i.name]));
   const link = doc ? (await supabaseAdmin()!.storage.from('inventory-files').createSignedUrl(doc.file_path, 900)).data?.signedUrl : null;
   const extrasCents = (p.extras ?? []).reduce((s, e) => s + e.cents, 0) + lines.filter((l) => !l.stock).reduce((s, l) => s + l.cents, 0);
@@ -92,7 +93,9 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
             label: POSTING[r.kind] ?? r.kind,
             value: `${STATE[r.state] ?? r.state}${r.rm_ref ? ` · ${r.rm_ref}` : ''}${r.error ? ` · ${r.error}` : ''}`,
           }))} /> : <p className="n-muted">Not posted yet.</p>}
-          {canPost && p.status !== 'void' && !allPosted && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} />}
+          {canPost && p.status !== 'void' && !allPosted && ((posts ?? []).some((r: any) => ['unknown', 'posting'].includes(r.state))
+            ? <p className="n-muted">Look for it in Rent Manager from <a href="/inventory/billing">Billing</a> before it posts again.</p>
+            : <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} />)}
         </CardBody>
       </Card>
     </>

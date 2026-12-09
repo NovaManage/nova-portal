@@ -129,20 +129,35 @@ export default function SetupView({ tab, can, items, settings, locations, proper
             <CardHead title={`${l.name} (location ${l.id})`} sub={home ? 'The billing location: invoices to the properties are made here.' : undefined}
               actions={l.confirmedAt ? <Badge tone="ok">Confirmed</Badge> : <Badge tone="warn">Not confirmed</Badge>} />
             <CardBody>
+              <div className="n-stack">
               <p className="n-muted">Every number here is looked up in {l.name} itself. A number from another location is wrong here.</p>
+              <div className="n-stack tight"><h3 className="n-h3">Accounts</h3>
               <div className="n-grid c3">
                 <NumberBox label="Customer account it’s billed to" value={m.customerId} disabled={!can.rm} onChange={(v) => set(l.id, { customerId: v })}
                   hint="In the billing location." />
                 <NumberBox label="Nova’s vendor" value={m.vendorId} disabled={!can.rm} onChange={(v) => set(l.id, { vendorId: v })} />
                 <NumberBox label="Bank its checks come from" value={m.bankId} disabled={!can.rm} onChange={(v) => set(l.id, { bankId: v })} />
-                {CATS.map((c) => <NumberBox key={c} label={`${CATEGORY_LABEL[c]} expense account`} value={m.gl[c]} disabled={!can.rm}
-                  onChange={(v) => setIn(l.id, 'gl', c, v)} />)}
-                {home && <NumberBox label="Nova’s own property" value={m.gl.nova_property} disabled={!can.rm} onChange={(v) => setIn(l.id, 'gl', 'nova_property', v)}
-                  hint="Purchase bills are entered on it." />}
-                {home && CATS.map((c) => <NumberBox key={`s${c}`} label={`${CATEGORY_LABEL[c]} stock account`} value={m.gl[`stock_${c}`]} disabled={!can.rm}
-                  onChange={(v) => setIn(l.id, 'gl', `stock_${c}`, v)} />)}
-                {home && CATS.map((c) => <NumberBox key={`c${c}`} label={`${CATEGORY_LABEL[c]} income charge type`} value={m.chargeTypes[c]} disabled={!can.rm}
-                  onChange={(v) => setIn(l.id, 'chargeTypes', c, v)} />)}
+              </div></div>
+              <div className="n-stack tight"><h3 className="n-h3">Expense account for each type</h3>
+              <div className="n-grid c4">
+                {CATS.map((c) => <NumberBox key={c} label={CATEGORY_LABEL[c]} value={m.gl[c]} disabled={!can.rm} onChange={(v) => setIn(l.id, 'gl', c, v)} />)}
+              </div></div>
+              {home && <>
+                <div className="n-stack tight"><h3 className="n-h3">Nova’s purchases: stock account for each type</h3>
+                <div className="n-grid c4">
+                  {CATS.map((c) => <NumberBox key={`s${c}`} label={CATEGORY_LABEL[c]} value={m.gl[`stock_${c}`]} disabled={!can.rm}
+                    onChange={(v) => setIn(l.id, 'gl', `stock_${c}`, v)} />)}
+                </div>
+                <div className="n-grid c4">
+                  <NumberBox label="Nova’s own property" value={m.gl.nova_property} disabled={!can.rm} onChange={(v) => setIn(l.id, 'gl', 'nova_property', v)}
+                    hint="Purchase bills are entered on it." />
+                </div></div>
+                <div className="n-stack tight"><h3 className="n-h3">Invoices to the properties: income charge type for each type</h3>
+                <div className="n-grid c4">
+                  {CATS.map((c) => <NumberBox key={`c${c}`} label={CATEGORY_LABEL[c]} value={m.chargeTypes[c]} disabled={!can.rm}
+                    onChange={(v) => setIn(l.id, 'chargeTypes', c, v)} />)}
+                </div></div>
+              </>}
               </div>
               {can.rm && <div className="n-row">
                 <Switch on={m.confirm} label={`I checked these in ${l.name}`} onChange={(v) => setMaps({ ...maps, [l.id]: { ...m, confirm: v } })} />
@@ -193,8 +208,8 @@ export default function SetupView({ tab, can, items, settings, locations, proper
         { href: '/inventory/setup?tab=billing', label: 'Billing switches' },
         { href: '/inventory/setup?tab=rm', label: 'Rent Manager', count: locations.filter((l) => !l.confirmedAt).length || null },
       ]} />
-      {error && <Alert tone="stop" slim>{error}</Alert>}
-      {note && <Alert tone="info" slim>{note}</Alert>}
+      {error && <Alert tone="stop" slim title={error} />}
+      {note && <Alert tone="info" slim title={note} />}
       {tab === 'catalog' ? catalog : tab === 'billing' ? billing : rm}
 
       {editing && (

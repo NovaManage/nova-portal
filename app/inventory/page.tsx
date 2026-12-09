@@ -4,13 +4,14 @@ import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadDocuments, loadItems, loadOnHand, loadOpenFlags, loadRuns, loadSettings, loadOpenCount, CATEGORY_LABEL } from '@/lib/inventory-data';
 import { weekToBill } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
-import { Badge, Band, Card, CardHead, Empty, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, fmtMoney, plural } from '@/components/ui';
+import { Badge, Band, Card, CardHead, Empty, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, fmtMoney, plural } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
 const FLAG: Record<string, string> = { unknown_appliance: 'An appliance the portal doesn’t know', unexpected_box: 'A box nobody ordered',
   other_unit: 'Installed in another unit than planned' };
-const POSTING: Record<string, string> = { unknown: 'Check in Rent Manager', failed: 'Not posted', closed_period: 'Period closed', waiting_check: 'Check the first one' };
+const DOC: Record<string, string> = { purchase_order: 'Purchase order', vendor_bill: 'Vendor bill', invoice: 'Invoice', location_bill: 'Location bill', attachment: 'Attachment' };
+const POSTING: Record<string, string> = { unknown: 'look for it in Rent Manager', failed: 'not posted', closed_period: 'period closed', waiting_check: 'check the first one' };
 const DAY = 86400000;
 
 /**
@@ -60,9 +61,9 @@ export default async function InventoryToday() {
             </>}
             {(posts?.length ?? 0) > 0 && sees('inventory.billing.runs') && <>
               <Band>Rent Manager</Band>
-              {posts!.map((x: any) => <QueueRow key={x.id} state={x.state === 'waiting_check' ? 'attention' : 'blocked'} title={POSTING[x.state] ?? x.state}
+              {posts!.map((x: any) => <QueueRow key={x.id} state={x.state === 'waiting_check' ? 'attention' : 'blocked'} title={`${DOC[x.kind] ?? x.kind}: ${POSTING[x.state] ?? x.state}`}
                 line={x.error ?? (x.state === 'waiting_check' ? 'Open it in Rent Manager; if it’s right, confirm it on Billing.' : 'Settle it on Billing before anything else posts.')}
-                href="/inventory/billing" go="Billing" />)}
+                href={x.run_id ? `/inventory/billing/${x.run_id}` : x.purchase_id ? `/inventory/purchases/${x.purchase_id}` : '/inventory/billing'} go="Open" />)}
             </>}
             {docs.length > 0 && sees('inventory.purchases.purchases') && <>
               <Band>Documents</Band>
@@ -98,7 +99,6 @@ export default async function InventoryToday() {
           {count && <Kpi label="Monthly count" value="Open" sub={<>The count for {fmtDate(count.month)} is open. <a href="/inventory/stock">Close it on Stock</a></>} />}
         </div>
       </div>
-      <Footnote>Billing goes out weekly; the field pages are at /inventory/field on each phone.</Footnote>
     </Page>
   );
 }

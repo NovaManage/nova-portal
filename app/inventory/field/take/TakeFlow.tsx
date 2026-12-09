@@ -72,7 +72,7 @@ export default function TakeFlow({ lang, items, recent, properties }: {
       <PageHead title={title} lede={t(lang, 'step_of', { n: at + 1, of: order.length })}
         actions={<Button variant="ghost" onClick={step === 'way' ? () => router.push('/inventory/field') : back}>
           {step === 'way' ? t(lang, 'cancel') : t(lang, 'back')}</Button>} />
-      {problem && <Alert tone="stop" slim>{problem}</Alert>}
+      {problem && <Alert tone="stop" slim title={problem} />}
 
       {step === 'way' && <BigChoices label={title} value={null}
         items={[{ key: 'take', label: t(lang, 'i_took'), tone: 'main' }, { key: 'return', label: t(lang, 'i_brought') }]}
