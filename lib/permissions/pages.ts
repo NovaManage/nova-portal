@@ -466,7 +466,7 @@ export const PAGES: Page[] = [
     parts: [
       part('inventory.today.queue', 'What needs someone', 'Each item waiting, with the one thing that fixes it.',
         { reads: ['inventory_documents', 'inventory_purchases', 'inventory_lots', 'inventory_pieces', 'inventory_moves', 'inventory_counts',
-          'inventory_runs', 'inventory_rm_postings', 'inventory_on_hand'] }),
+          'inventory_runs', 'inventory_rm_postings', 'inventory_on_hand', 'inventory_flags'] }),
     ] },
   { key: 'inventory.purchases', module: 'inventory', label: 'Purchases',
     what: 'Vendors’ documents uploaded and read, what each piece cost, and their Rent Manager purchase orders and bills.',
@@ -482,7 +482,7 @@ export const PAGES: Page[] = [
     paths: ['/inventory/stock'],
     parts: [
       part('inventory.stock.stock', 'Stock and counts', 'On hand, value, and opening and closing each month’s count.',
-        { tables: ['inventory_counts'], reads: ['inventory_lots', 'inventory_on_hand', 'inventory_purchase_lines', 'inventory_pieces',
+        { tables: ['inventory_counts'], alsoWrites: ['inventory_count_lines'], reads: ['inventory_lots', 'inventory_on_hand', 'inventory_purchase_lines', 'inventory_pieces',
           'inventory_piece_costs', 'inventory_moves', 'inventory_move_costs', 'inventory_count_lines'] }),
     ] },
   { key: 'inventory.appliances', module: 'inventory', label: 'Appliances',
@@ -491,7 +491,8 @@ export const PAGES: Page[] = [
     parts: [
       part('inventory.appliances.appliances', 'Appliances', 'Each appliance, its unit, status and cost.',
         { tables: ['inventory_pieces', 'inventory_piece_costs'], reads: ['inventory_purchases', 'inventory_purchase_lines', 'inventory_moves',
-          'inventory_run_bills', 'inventory_run_lines'] }),
+          'inventory_run_bills', 'inventory_run_lines', 'inventory_flags'],
+          alsoWrites: ['inventory_flags'] }),
     ] },
   { key: 'inventory.activity', module: 'inventory', label: 'Activity',
     what: 'Every take, bring-back, install and move, by unit, property, person and week.',
@@ -529,7 +530,7 @@ export const PAGES: Page[] = [
     routes: ['/api/inventory/sticker'],
     parts: [
       part('inventory.field.entries', 'Field entries', 'Takes, bring-backs, receiving and installing appliances, and counting. No costs.',
-        { tables: ['inventory_moves', 'inventory_count_lines'], reads: ['inventory_pieces', 'inventory_counts'],
+        { tables: ['inventory_moves', 'inventory_count_lines', 'inventory_flags'], reads: ['inventory_pieces', 'inventory_counts'],
           alsoWrites: ['inventory_pieces'] }),
     ] },
 

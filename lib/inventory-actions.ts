@@ -1,0 +1,278 @@
+'use server';
+
+/**
+ * Inventory: what people change from the field pages and the office lists (docs/inventory-plan.md 3.2,
+ * 3.3, 3.7). Written with the person's own session, so row level security and their property limit
+ * decide; each action checks the person's permission first and says what to fix in words. A take or a
+ * bring-back goes through public.inventory_take, which locks the item's stock while it is costed oldest
+ * first. Files go to the private inventory-files bucket through an upload the server signs after its own
+ * check (the bucket has no policy for signed-in people).
+ *
+ * Nothing here writes to Rent Manager: purchases and the weekly run post through lib/inventory-rm.ts.
+ */
+import { revalidatePath } from 'next/cache';
+import { randomUUID } from 'node:crypto';
+import { supabaseServer } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { signedIn } from '@/lib/supabase/who';
+import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
+import { cleanSerial, foldSerial, matchLast, matchSerial } from '@/lib/inventory-serial';
+import { isLang, isReason, looksSpanish, type Lang } from '@/lib/inventory-words';
+import { loadSerials, searchUnits, type Unit } from '@/lib/inventory-data';
+import { todayNY } from '@/lib/dates';
+
+type Ok<T = {}> = { ok: true } & T;
+type No = { ok: false; error: string; code?: string; n?: number };
+type Result<T = {}> = Ok<T> | No;
+
+const FIELD: Array<[string, Need]> = [['inventory.field.entries', 'edit']];
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
+const touch = () => revalidatePath('/inventory', 'layout');
+const BUCKET = 'inventory-files';
+
+async function who(checks: Array<[string, Need]>, any = false): Promise<{ sb: any; id: string } | { error: string }> {
+  const sb = await supabaseServer();
+  const me = await signedIn(sb);
+  if (!me) return { error: 'Not signed in.' };
+  const refused = any ? await refusalAny(sb, checks) : await refusalAll(sb, checks);
+  return refused ? { error: refused } : { sb, id: me.id };
+}
+
+/* ------------------------------------------------------------ language and files */
+
+/** The person's language for the field pages, kept on them so it follows them to any phone. */
+export async function setLanguage(lang: string): Promise<Result> {
+  if (!isLang(lang)) return { ok: false, error: 'Choose English or Spanish.' };
+  const sb = await supabaseServer();
+  if (!await signedIn(sb)) return { ok: false, error: 'Not signed in.' };
+  const { error } = await sb.rpc('set_my_language', { lang });
+  if (error) return { ok: false, error: error.message };
+  touch();
+  return { ok: true };
+}
+
+/**
+ * A one-time upload into the private bucket, signed after the person's own check: a photo from the field,
+ * or a vendor's document from Purchases. The path is the server's, never the browser's.
+ */
+export async function uploadTicket(kind: 'photo' | 'sticker' | 'document', fileName: string): Promise<Result<{ path: string; token: string }>> {
+  const checks: Array<[string, Need]> = kind === 'document' ? [['inventory.purchases.purchases', 'edit']]
+    : [['inventory.field.entries', 'edit'], ['inventory.appliances.appliances', 'edit'], ['inventory.stock.stock', 'edit']];
+  const me = await who(checks, kind !== 'document');
+  if ('error' in me) return { ok: false, error: me.error };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'File storage is not set up on the server.' };
+  const ext = (String(fileName).toLowerCase().match(/\.(pdf|jpe?g|png|heic|webp)$/)?.[1] ?? 'jpg').replace('jpeg', 'jpg');
+  const path = `${kind}s/${todayNY().slice(0, 7)}/${randomUUID()}.${ext}`;
+  const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error || !data) return { ok: false, error: `The upload couldn’t start: ${error?.message ?? 'no answer'}.` };
+  return { ok: true, path, token: data.token };
+}
+
+/** A file's link for 5 minutes, for someone who may see the page it belongs to. */
+export async function fileLink(path: string): Promise<Result<{ url: string }>> {
+  if (typeof path !== 'string' || !/^(photos|stickers|documents|statements)\/[\w/-]+\.(pdf|jpg|png|heic|webp)$/.test(path)) {
+    return { ok: false, error: 'That file isn’t one of Inventory’s.' };
+  }
+  const office: Array<[string, Need]> = [['inventory.activity.moves', 'view'], ['inventory.appliances.appliances', 'view'],
+    ['inventory.purchases.purchases', 'view'], ['inventory.billing.runs', 'view'], ['inventory.today.queue', 'view']];
+  const me = await who(path.startsWith('documents/') || path.startsWith('statements/') ? office.slice(2) : [...office, ['inventory.field.entries', 'view']], true);
+  if ('error' in me) return { ok: false, error: me.error };
+  const { data, error } = await supabaseAdmin()!.storage.from(BUCKET).createSignedUrl(path, 300);
+  if (error || !data) return { ok: false, error: 'The file couldn’t be opened.' };
+  return { ok: true, url: data.signedUrl };
+}
+
+/* ------------------------------------------------------------ units */
+
+export async function findUnits(typed: string): Promise<Result<{ units: Unit[] }>> {
+  const me = await who([['inventory.field.entries', 'view'], ['inventory.appliances.appliances', 'view'], ['inventory.activity.moves', 'view']], true);
+  if ('error' in me) return { ok: false, error: me.error };
+  return { ok: true, units: await searchUnits(me.sb, String(typed ?? '').slice(0, 40)) };
+}
+
+/* ------------------------------------------------------------ counted stock */
+
+export type TakeInput = {
+  clientId: string; kind: 'take' | 'return'; itemId: string; qty: number; unitId?: string | null; propertyId?: string | null;
+  reason: string; note?: string | null; photos?: string[]; lang?: Lang;
+};
+
+/** A take or a bring-back for one unit (or a common area). Sent twice from a phone, it is kept once. */
+export async function recordTake(x: TakeInput): Promise<Result<{ id: string }>> {
+  const me = await who(FIELD);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(x.clientId) || !isId(x.itemId)) return { ok: false, error: 'Pick the item again.' };
+  if (!Number.isInteger(x.qty) || x.qty <= 0 || x.qty > 10000) return { ok: false, error: 'The quantity must be a whole number above zero.' };
+  if (!isId(x.unitId) && !isId(x.propertyId)) return { ok: false, error: 'Pick the unit.' };
+  if (!isReason(x.reason)) return { ok: false, error: 'Pick why.' };
+  const photos = (x.photos ?? []).filter((p) => typeof p === 'string' && /^photos\//.test(p)).slice(0, 4);
+  const { data: item } = await me.sb.from('inventory_items').select('photo_required, tracked').eq('id', x.itemId).maybeSingle();
+  if (!item || item.tracked) return { ok: false, error: 'That item isn’t counted stock.' };
+  if (x.kind === 'take' && item.photo_required && !photos.length) return { ok: false, error: 'A picture is needed for this one.', code: 'photo' };
+  const note = x.note ? String(x.note).trim().slice(0, 1000) : null;
+  const { data, error } = await me.sb.rpc('inventory_take', {
+    p_client_id: x.clientId, p_item: x.itemId, p_qty: x.qty, p_unit: isId(x.unitId) ? x.unitId : null,
+    p_property: isId(x.unitId) ? null : x.propertyId, p_reason: x.reason, p_note: note,
+    p_note_lang: note ? (looksSpanish(note) ? 'es' : x.lang === 'es' ? 'es' : 'en') : null, p_photos: photos, p_kind: x.kind === 'return' ? 'return' : 'take',
+  });
+  if (error) {
+    const n = Number(String(error.message).match(/(\d+)/)?.[1] ?? 0);
+    if (error.hint === 'on_hand') return { ok: false, error: error.message, code: 'on_hand', n };
+    if (error.hint === 'took') return { ok: false, error: error.message, code: 'took', n };
+    return { ok: false, error: error.message };
+  }
+  touch();
+  return { ok: true, id: data as string };
+}
+
+/* ------------------------------------------------------------ appliances */
+
+export type StickerMatch = {
+  kind: 'found' | 'choose' | 'none';
+  pieces: { id: string; item_id: string; serial: string | null; brand: string | null; model: string | null; status: string;
+    intended_unit: string | null; current_unit: string | null }[];
+  expected: { item_id: string; n: number }[];   // appliances still expected, by type and size, for a new box
+};
+
+/** Find an appliance from what its sticker says (or the last characters typed). */
+export async function findAppliance(read: { serial?: string | null; last?: string | null }): Promise<Result<StickerMatch>> {
+  const me = await who([['inventory.field.entries', 'view'], ['inventory.appliances.appliances', 'view']], true);
+  if ('error' in me) return { ok: false, error: me.error };
+  const known = await loadSerials(me.sb);
+  let ids: string[] = [];
+  let kind: StickerMatch['kind'] = 'none';
+  if (read.last) {
+    ids = matchLast(read.last, known);
+    kind = ids.length === 1 ? 'found' : ids.length ? 'choose' : 'none';
+  } else if (read.serial) {
+    const m = matchSerial(read.serial, known);
+    if (m.kind === 'exact' || m.kind === 'near') { ids = [m.id]; kind = 'found'; }
+    else if (m.kind === 'choose') { ids = m.ids; kind = 'choose'; }
+  }
+  const pieces = ids.length ? (await me.sb.from('inventory_pieces')
+    .select('id, item_id, serial, brand, model, status, intended:inventory_units!inventory_pieces_intended_unit_id_fkey(name), current:inventory_units!inventory_pieces_current_unit_id_fkey(name)')
+    .in('id', ids.slice(0, 8))).data ?? [] : [];
+  const { data: open } = await me.sb.from('inventory_pieces').select('item_id').eq('status', 'ordered').is('serial', null);
+  const counts = new Map<string, number>();
+  for (const r of open ?? []) counts.set(r.item_id, (counts.get(r.item_id) ?? 0) + 1);
+  return {
+    ok: true, kind,
+    pieces: pieces.map((p: any) => ({ id: p.id, item_id: p.item_id, serial: p.serial, brand: p.brand, model: p.model, status: p.status,
+      intended_unit: p.intended?.name ?? null, current_unit: p.current?.name ?? null })),
+    expected: [...counts].map(([item_id, n]) => ({ item_id, n })),
+  };
+}
+
+type Sticker = { serial?: string | null; brand?: string | null; model?: string | null; photo?: string | null };
+const stickerPhoto = (p: unknown) => (typeof p === 'string' && /^(stickers|photos)\//.test(p) ? p : null);
+
+/**
+ * A box arrived: the appliance the document listed by serial, or the oldest one still expected of the type
+ * and size the receiver picked, gets the sticker's serial and is in stock. A box nothing expected is flagged.
+ */
+export async function receiveAppliance(x: Sticker & { clientId: string; pieceId?: string | null; itemId?: string | null }): Promise<Result<{ id: string | null; flagged?: boolean }>> {
+  const me = await who(FIELD);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(x.clientId)) return { ok: false, error: 'Try again.' };
+  const serial = cleanSerial(x.serial) || null;
+  let pieceId = isId(x.pieceId) ? x.pieceId : null;
+  if (!pieceId && isId(x.itemId)) {
+    const { data } = await me.sb.from('inventory_pieces').select('id').eq('item_id', x.itemId).eq('status', 'ordered').is('serial', null)
+      .order('created_at').limit(1);
+    pieceId = data?.[0]?.id ?? null;
+  }
+  if (!pieceId) {
+    const { error } = await me.sb.from('inventory_flags').insert({ kind: 'unexpected_box', serial, brand: x.brand ?? null, model: x.model ?? null, photo: stickerPhoto(x.photo) });
+    if (error) return { ok: false, error: error.message };
+    touch();
+    return { ok: true, id: null, flagged: true };
+  }
+  const { data: piece } = await me.sb.from('inventory_pieces').select('id, item_id, status, serial').eq('id', pieceId).maybeSingle();
+  if (!piece) return { ok: false, error: 'That appliance isn’t in the portal.' };
+  if (piece.status !== 'ordered') return { ok: true, id: piece.id };   // already received: nothing to do twice
+  const { error: e1 } = await me.sb.from('inventory_pieces').update({
+    status: 'in_stock', received_at: new Date().toISOString(), serial: piece.serial ?? serial, serial_folded: foldSerial(piece.serial ?? serial) || null,
+    brand: x.brand ? String(x.brand).slice(0, 60) : undefined, model: x.model ? String(x.model).slice(0, 60) : undefined,
+  }).eq('id', piece.id);
+  if (e1) return { ok: false, error: /duplicate|unique/i.test(e1.message) ? 'Another appliance already has this serial. Ask the office.' : e1.message };
+  await me.sb.from('inventory_moves').insert({ client_id: x.clientId, kind: 'receive', item_id: piece.item_id, piece_id: piece.id, qty: 1,
+    photos: stickerPhoto(x.photo) ? [stickerPhoto(x.photo)] : [] });
+  touch();
+  return { ok: true, id: piece.id };
+}
+
+/** An appliance not in the portal at all: the office is told, with the sticker's picture. */
+export async function flagUnknownAppliance(x: Sticker): Promise<Result> {
+  const me = await who(FIELD);
+  if ('error' in me) return { ok: false, error: me.error };
+  const { error } = await me.sb.from('inventory_flags').insert({ kind: 'unknown_appliance', serial: cleanSerial(x.serial) || null,
+    brand: x.brand ?? null, model: x.model ?? null, photo: stickerPhoto(x.photo) });
+  if (error) return { ok: false, error: error.message };
+  touch();
+  return { ok: true };
+}
+
+/**
+ * Installed (or moved) into a unit. The charge always follows where it was installed (plan 3.2): a unit
+ * other than the one it was set aside for asks why, and the office is told on Today.
+ */
+export async function placeAppliance(x: { clientId: string; pieceId: string; unitId: string; how: 'install' | 'move';
+  reason?: string | null; oldOut?: boolean | null; photo?: string | null }): Promise<Result> {
+  const me = await who(FIELD);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(x.clientId) || !isId(x.pieceId) || !isId(x.unitId)) return { ok: false, error: 'Pick the unit again.' };
+  const [{ data: piece }, { data: unit }] = await Promise.all([
+    me.sb.from('inventory_pieces').select('id, item_id, status, intended_unit_id, current_unit_id').eq('id', x.pieceId).maybeSingle(),
+    me.sb.from('inventory_units').select('id, property_id').eq('id', x.unitId).maybeSingle(),
+  ]);
+  if (!piece) return { ok: false, error: 'That appliance isn’t in the portal.' };
+  if (!unit) return { ok: false, error: 'Pick the unit again.' };
+  const { data: dup } = await me.sb.from('inventory_moves').select('id').eq('client_id', x.clientId).maybeSingle();
+  if (dup) return { ok: true };
+  const moving = x.how === 'move' || piece.status === 'installed';
+  if (!moving && !['in_stock', 'ordered'].includes(piece.status)) return { ok: false, error: 'This appliance is marked damaged or returned. Ask the office.' };
+  if (moving && piece.current_unit_id === x.unitId) return { ok: false, error: 'It is already in that unit.' };
+  const elsewhere = !moving && piece.intended_unit_id && piece.intended_unit_id !== x.unitId;
+  if ((moving || elsewhere) && !isReason(x.reason)) return { ok: false, error: 'Pick why.', code: 'reason' };
+  const photo = typeof x.photo === 'string' && /^photos\//.test(x.photo) ? [x.photo] : [];
+  const { error } = await me.sb.from('inventory_moves').insert({
+    client_id: x.clientId, kind: moving ? 'move' : 'install', item_id: piece.item_id, piece_id: piece.id, qty: moving ? 0 : -1,
+    unit_id: x.unitId, from_unit_id: moving ? piece.current_unit_id : null, property_id: unit.property_id,
+    reason: isReason(x.reason) ? x.reason : null, note: x.oldOut ? 'An old one was taken out.' : x.oldOut === false ? 'No old one taken out.' : null,
+    photos: photo,
+  });
+  if (error) return { ok: false, error: error.message };
+  const now = new Date().toISOString();
+  await me.sb.from('inventory_pieces').update({ status: 'installed', current_unit_id: x.unitId, installed_at: moving ? undefined : now,
+    received_at: piece.status === 'ordered' ? now : undefined }).eq('id', piece.id);
+  if (elsewhere || moving) {
+    await me.sb.from('inventory_flags').insert({ kind: 'other_unit', piece_id: piece.id, unit_id: x.unitId, reason: x.reason ?? null, photo: photo[0] ?? null });
+  }
+  touch();
+  return { ok: true };
+}
+
+/* ------------------------------------------------------------ the monthly count */
+
+export async function saveCount(x: { countId: string; itemId: string; counted?: number | null; pieceId?: string | null }): Promise<Result> {
+  const me = await who(FIELD);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(x.countId) || !isId(x.itemId)) return { ok: false, error: 'Try again.' };
+  const { data: count } = await me.sb.from('inventory_counts').select('status').eq('id', x.countId).maybeSingle();
+  if (count?.status !== 'open') return { ok: false, error: 'There is no count open now.' };
+  if (isId(x.pieceId)) {
+    // Seen twice on the shelf is seen once (the unique index refuses the second).
+    const { error } = await me.sb.from('inventory_count_lines').insert({ count_id: x.countId, item_id: x.itemId, piece_id: x.pieceId, counted: 1 });
+    if (error && !/duplicate|unique/i.test(error.message)) return { ok: false, error: error.message };
+  } else {
+    if (!Number.isInteger(x.counted) || (x.counted as number) < 0) return { ok: false, error: 'Type how many, as a whole number.' };
+    const { data: was } = await me.sb.from('inventory_count_lines').select('id').eq('count_id', x.countId).eq('item_id', x.itemId).is('piece_id', null).maybeSingle();
+    const { error } = was
+      ? await me.sb.from('inventory_count_lines').update({ counted: x.counted, by: me.id, at: new Date().toISOString() }).eq('id', was.id)
+      : await me.sb.from('inventory_count_lines').insert({ count_id: x.countId, item_id: x.itemId, counted: x.counted });
+    if (error) return { ok: false, error: error.message };
+  }
+  touch();
+  return { ok: true };
+}

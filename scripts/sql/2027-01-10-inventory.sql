@@ -304,6 +304,26 @@ create table if not exists public.inventory_move_costs (
 create index if not exists inventory_move_costs_move on public.inventory_move_costs (move_id);
 create index if not exists inventory_move_costs_lot on public.inventory_move_costs (lot_id);
 
+-- What the field raises for the office: an appliance not in the portal, a box nobody expected, an install
+-- in another unit than planned. Today lists them until someone in the office deals with each.
+create table if not exists public.inventory_flags (
+  id           uuid primary key default gen_random_uuid(),
+  kind         text not null check (kind in ('unknown_appliance', 'unexpected_box', 'other_unit')),
+  piece_id     uuid references public.inventory_pieces (id) on delete cascade,
+  unit_id      uuid references public.inventory_units (id),
+  serial       text,
+  brand        text,
+  model        text,
+  reason       text,
+  photo        text,
+  by           uuid not null default auth.uid() references public.profiles (id),
+  at           timestamptz not null default now(),
+  resolved_at  timestamptz,
+  resolved_by  uuid references public.profiles (id),
+  resolution   text check (resolution is null or length(resolution) <= 500)
+);
+create index if not exists inventory_flags_open on public.inventory_flags (at) where resolved_at is null;
+
 /* ------------------------------------------------------------------ the monthly count */
 create table if not exists public.inventory_counts (
   id          uuid primary key default gen_random_uuid(),
@@ -429,6 +449,7 @@ alter table public.inventory_runs enable row level security;
 alter table public.inventory_run_bills enable row level security;
 alter table public.inventory_run_lines enable row level security;
 alter table public.inventory_rm_postings enable row level security;
+alter table public.inventory_flags enable row level security;
 
 -- Inventory's reference lists: any Inventory page (the field pages included) reads them.
 do $$
@@ -497,12 +518,26 @@ create policy inventory_moves_scope on public.inventory_moves as restrictive for
   using (property_id is null or (select private.scope_all()) or property_id in (select private.scoped_property_ids()))
   with check (property_id is null or (select private.scope_all()) or property_id in (select private.scoped_property_ids()));
 
+-- Flags: the field raises them and sees its own; Today and Appliances see them all and settle them.
+drop policy if exists inventory_flags_read on public.inventory_flags;
+create policy inventory_flags_read on public.inventory_flags for select to authenticated using (
+  (select private.can_any(array['inventory.today.queue', 'inventory.appliances.appliances'], 'view'))
+  or ((select private.can('inventory.field.entries', 'view')) and by = (select auth.uid())));
+select pg_temp.policies('inventory_flags', null, 'inventory.field.entries', array['insert']);
+drop policy if exists inventory_flags_update on public.inventory_flags;
+create policy inventory_flags_update on public.inventory_flags for update to authenticated
+  using ((select private.can('inventory.appliances.appliances', 'edit'))) with check ((select private.can('inventory.appliances.appliances', 'edit')));
+
 -- Costs of takes: written only by public.inventory_take / inventory_return (the database's own rights).
 select pg_temp.policies('inventory_move_costs', array['inventory.billing.runs', 'inventory.stock.stock', 'inventory.activity.moves'], 'inventory.billing.runs', array[]::text[]);
 
 -- Counts: the field part counts; Stock opens and closes the month.
 select pg_temp.policies('inventory_counts', array['inventory.stock.stock', 'inventory.field.entries', 'inventory.today.queue'], 'inventory.stock.stock');
 select pg_temp.policies('inventory_count_lines', array['inventory.stock.stock', 'inventory.field.entries'], 'inventory.field.entries');
+-- The office gives each difference its reason before closing the month.
+drop policy if exists inventory_count_lines_stock_update on public.inventory_count_lines;
+create policy inventory_count_lines_stock_update on public.inventory_count_lines for update to authenticated
+  using ((select private.can('inventory.stock.stock', 'edit'))) with check ((select private.can('inventory.stock.stock', 'edit')));
 
 -- Billing.
 select pg_temp.policies('inventory_runs', array['inventory.billing.runs', 'inventory.today.queue'], 'inventory.billing.runs', array['update']);
@@ -547,6 +582,7 @@ grant select, insert, update, delete on public.inventory_items, public.inventory
 grant select on public.inventory_units, public.inventory_move_costs, public.inventory_run_lines, public.inventory_on_hand to authenticated;
 -- A movement is a record: added, voided with a reason (public.inventory_void_move), never changed or taken away.
 grant select, insert on public.inventory_moves to authenticated;
+grant select, insert, update on public.inventory_flags to authenticated;
 grant select, update on public.inventory_runs, public.inventory_run_bills, public.inventory_rm_postings to authenticated;
 
 revoke all on public.inventory_settings, public.inventory_items, public.inventory_rm_map, public.inventory_rm_customers,
@@ -554,13 +590,13 @@ revoke all on public.inventory_settings, public.inventory_items, public.inventor
   public.inventory_vendor_lines, public.inventory_lots, public.inventory_pieces, public.inventory_piece_costs,
   public.inventory_moves, public.inventory_move_costs, public.inventory_counts, public.inventory_count_lines,
   public.inventory_runs, public.inventory_run_bills, public.inventory_run_lines, public.inventory_rm_postings,
-  public.inventory_on_hand from anon;
+  public.inventory_on_hand, public.inventory_flags from anon;
 grant select, insert, update, delete on public.inventory_settings, public.inventory_items, public.inventory_rm_map,
   public.inventory_rm_customers, public.inventory_units, public.inventory_documents, public.inventory_purchases,
   public.inventory_purchase_lines, public.inventory_vendor_lines, public.inventory_lots, public.inventory_pieces,
   public.inventory_piece_costs, public.inventory_moves, public.inventory_move_costs, public.inventory_counts,
   public.inventory_count_lines, public.inventory_runs, public.inventory_run_bills, public.inventory_run_lines,
-  public.inventory_rm_postings to service_role;
+  public.inventory_rm_postings, public.inventory_flags to service_role;
 grant select on public.inventory_on_hand to service_role;
 
 /* ------------------------------------------------------------------ taking and bringing back, oldest first */
@@ -693,7 +729,7 @@ declare t text;
 begin
   foreach t in array array['inventory_settings', 'inventory_items', 'inventory_rm_map', 'inventory_rm_customers',
     'inventory_purchases', 'inventory_purchase_lines', 'inventory_pieces', 'inventory_moves', 'inventory_counts',
-    'inventory_count_lines', 'inventory_runs', 'inventory_run_bills'] loop
+    'inventory_count_lines', 'inventory_runs', 'inventory_run_bills', 'inventory_flags'] loop
     execute format('drop trigger if exists %I on public.%I', t || '_log', t);
     execute format('create trigger %I after insert or update or delete on public.%I for each row execute function private.log_changes()', t || '_log', t);
   end loop;

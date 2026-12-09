@@ -52,6 +52,7 @@ export const MADE_LATER: Record<string, string> = {
   inventory_run_bills: '2027-01-10-inventory.sql',
   inventory_run_lines: '2027-01-10-inventory.sql',
   inventory_rm_postings: '2027-01-10-inventory.sql',
+  inventory_flags: '2027-01-10-inventory.sql',
 };
 
 /**
