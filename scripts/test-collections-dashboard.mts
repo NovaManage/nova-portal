@@ -30,6 +30,12 @@ t('the morning email: silent on a clean day, problems every day, other lines onc
   assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { investigate: ['old check'] }, before }).send, false);
   // No earlier day kept: every line is new.
   assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { left_out: ['x'] }, before: null }).groups[0].title, 'Left out');
+  // A left-out tenant whose balance moved is the same tenant: not sent again. A new tenant is.
+  const out1 = { left_out: ['SBM Pat Example (4B): no lease active this month, balance $412.50'] };
+  const out2 = { left_out: ['SBM Pat Example (4B): no lease active this month, balance $437.50', 'SBM Lee Sample (2A): no lease active this month, balance $90.00'] };
+  assert.deepEqual(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: out2, before: out1 }).groups,
+    [{ title: 'Left out', lines: ['SBM Lee Sample (2A): no lease active this month, balance $90.00'] }]);
+  assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { left_out: [out2.left_out[0]] }, before: out1 }).send, false);
   assert.equal(describeDashboardRun({ asOf: '2026-12-08', ok: false, error: 'boom', lastTry: false }).send, false);
   const f = describeDashboardRun({ asOf: '2026-12-08', ok: false, error: 'boom', lastTry: true });
   assert.equal(f.send, true);

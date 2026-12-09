@@ -23,6 +23,9 @@ const clean = (i: Partial<DashIssues> | null | undefined): DashIssues =>
 /** 2026-12-08 as 12/8, for a subject line. */
 const md = (day: string) => { const [, m, d] = day.split('-'); return `${Number(m)}/${Number(d)}`; };
 
+/** Who a line is about: the text before its first ": " (lib/collections-dashboard words every line so). */
+export const lineKey = (line: string) => { const i = line.indexOf(': '); return i < 0 ? line : line.slice(0, i); };
+
 export function describeDashboardRun(r: {
   asOf: string;
   ok: boolean;
@@ -46,7 +49,10 @@ export function describeDashboardRun(r: {
     };
   }
   const now = clean(r.issues), was = clean(r.before ?? NONE);
-  const fresh = (a: string[], b: string[]) => a.filter((l) => !b.includes(l));
+  // A line is "already reported" when the same tenant or property was flagged the day before, not
+  // when the whole line matches: a left-out line ends with the tenant's balance, which moves with
+  // every payment or late fee, and would otherwise be sent again each morning it changed.
+  const fresh = (a: string[], b: string[]) => { const seen = new Set(b.map(lineKey)); return a.filter((l) => !seen.has(lineKey(l))); };
   const groups = [
     { title: 'Problems', lines: now.problems },
     { title: 'To check', lines: fresh(now.investigate, was.investigate) },
