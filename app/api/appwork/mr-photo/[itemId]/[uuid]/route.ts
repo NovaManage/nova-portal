@@ -6,6 +6,7 @@ import { boardCard, boardSession, BoardError } from '@/lib/appwork-board';
 import { awMakeReady, AppworkError } from '@/lib/appwork';
 import { photoAddressIn } from '@/lib/compliance-make-ready-core';
 import { paintSettings } from '@/lib/appwork-paint';
+import { tubSettings } from '@/lib/appwork-tubs';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -64,8 +65,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ itemId: 
   const db = supabaseAdmin();
   if (!db) return new NextResponse('The portal cannot read the board here.', { status: 503 });
   const { data: item } = await db.from('compliance_mr_items').select('item_id, card_id, assignee_kind, assignee_id, photos').eq('item_id', itemId).maybeSingle();
-  const { painters } = await paintSettings(db);
-  const mine = item && painters.some((p) => p.id === Number(item.assignee_id) && p.kind === item.assignee_kind);
+  const [{ painters }, { tech }] = await Promise.all([paintSettings(db), tubSettings(db)]);
+  /* A chosen painter's task (unit paints), or the tub tech's (tubs from the make-ready board, owner, Dec 9 2026). */
+  const mine = item && (painters.some((p) => p.id === Number(item.assignee_id) && p.kind === item.assignee_kind)
+    || (tech.id != null && item.assignee_kind === 'tech' && Number(item.assignee_id) === tech.id));
   const known = mine && (Array.isArray(item.photos) ? item.photos : []).some((p: any) => String(p?.uuid) === uuid);
   if (!known) return new NextResponse('Not found', { status: 404 });
 

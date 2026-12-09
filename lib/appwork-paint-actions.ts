@@ -18,7 +18,7 @@ import { isHiddenText } from '@/lib/permissions/redact';
 import { tableReader } from '@/lib/permissions/pay-reader';
 import { logEvent } from '@/lib/payroll-notify';
 import { loadPaint, assignList, SETTING_PAINTERS, type PaintJob } from '@/lib/appwork-paint';
-import { isPaintConcern, paintIncludedText, UNIT_TYPE_LABEL, UNIT_TYPES, type UnitType } from '@/lib/appwork-paint-core';
+import { isPaintConcern, paintIncludedText, paintRef, UNIT_TYPE_LABEL, UNIT_TYPES, type UnitType } from '@/lib/appwork-paint-core';
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -125,7 +125,7 @@ export async function leavePaint(runId: string, itemId: number, how: 'exclude' |
   const fail = await write(sb, { ...keys(job), run_id: runId, decision: how, note: why, decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
   await logEvent(sb, runId, id, 'tubs', how === 'exclude' ? 'paint_left_out' : how === 'decline' ? 'paint_declined' : 'paint_paid_elsewhere',
-    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: unit paint ${job.unitNumber} (task ${itemId}). ${why}`, { typed: [why] });
+    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: unit paint ${job.unitNumber} (${paintRef(itemId)}). ${why}`, { typed: [why] });
   paths(runId);
   return { ok: true, message: how === 'exclude' ? 'Left for the next run.' : how === 'decline' ? 'Declined: it will not be paid.' : 'Marked as paid outside the portal.' };
 }
@@ -147,7 +147,7 @@ export async function acceptPaintFlag(runId: string, itemId: number, key: string
   const fail = await write(sb, { ...keys(job), accepted_flags: next, ...(row ? {} : { run_id: runId }) });
   if (fail) return { ok: false, error: fail };
   await logEvent(sb, runId, id, 'tubs', accept ? 'paint_flag_accepted' : 'paint_flag_withdrawn',
-    `${accept ? 'Accepted, to pay anyway' : 'Took back the acceptance'}: unit paint ${job.unitNumber} (task ${itemId}). ${flag.plain ?? flag.text}`);
+    `${accept ? 'Accepted, to pay anyway' : 'Took back the acceptance'}: unit paint ${job.unitNumber} (${paintRef(itemId)}). ${flag.plain ?? flag.text}`);
   paths(runId);
   return { ok: true, message: accept ? 'Accepted.' : 'Taken back: it has to be accepted again before paying.' };
 }
@@ -163,7 +163,7 @@ export async function reopenPaint(runId: string, itemId: number): Promise<Result
     .eq('item_id', itemId).select('item_id');
   if (e) return { ok: false, error: e.message };
   if (!took?.length) return { ok: false, error: 'It could not be opened again. Refresh the page and try again.' };
-  await logEvent(sb, runId, id, 'tubs', 'paint_reopened', `Unit paint task ${itemId} is open again`);
+  await logEvent(sb, runId, id, 'tubs', 'paint_reopened', `Unit paint ${paintRef(itemId)} is open again`);
   paths(runId);
   return { ok: true, message: 'Open again.' };
 }
@@ -180,7 +180,7 @@ export async function setPaintType(runId: string, itemId: number, type: UnitType
   if (job.status === 'included' || job.status === 'elsewhere_run') return { ok: false, error: 'It is included in a run: undo that first.' };
   const fail = await write(sb, { ...keys(job), unit_type: type, coats: c, ...(job.decision ? {} : { run_id: runId }), decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
-  await logEvent(sb, runId, id, 'tubs', 'paint_type', `Unit paint task ${itemId}: set to ${UNIT_TYPE_LABEL[type].toLowerCase()}, ${c === 2 ? 'two coats' : 'one coat'}`);
+  await logEvent(sb, runId, id, 'tubs', 'paint_type', `Unit paint ${paintRef(itemId)}: set to ${UNIT_TYPE_LABEL[type].toLowerCase()}, ${c === 2 ? 'two coats' : 'one coat'}`);
   paths(runId);
   return { ok: true, message: 'Saved.' };
 }

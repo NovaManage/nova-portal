@@ -767,3 +767,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | AppWork's failed read is said in plain words with what happens next, under a title, not its raw text. |
 | Rent Manager mapping `/payroll/setup/rent-manager` | good (g g g g g g g g) | Opens Payroll setup at its Rent Manager section, unchanged to look at. A diagnostic lookup that fails now says what happened in plain words, with Rent Manager's own text on hover; the test project has no failing lookup, so only the unchanged state was seen. |
 
+## Tubs and unit paints from both of AppWork's places (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, with a make-ready tub task and a paint work order added for the look and removed after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | A tub from the make-ready board shows beside the work orders, named "Make-ready task N"; two jobs in one unit say "jobs", naming each by where it came from. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | A painter's paint work order shows beside the board's tasks, named "Order N", its photos from the order. |
