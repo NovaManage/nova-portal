@@ -318,10 +318,10 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
               empty="No PM yet: they appear here as Rent Manager names them on cases and reviews."
               columns={[
                 { key: 'n', label: 'Name', render: (r: { n: string }) => <span className="n-strong">{r.n}</span> },
-                { key: 'email', label: 'Email', sortValue: (r: { n: string }) => pmv[r.n]?.email ?? '', render: (r: { n: string }) => (locked('pms') ? shown(pmv[r.n]?.email)
+                { key: 'email', label: 'Email', sortValue: (r: { n: string }) => pmv[r.n]?.email ?? '', render: (r: { n: string }) => (locked('pms') ? (pmv[r.n]?.email || '')
                   : <input className="n-input sm" type="email" value={pmv[r.n]?.email ?? ''} aria-label={`${r.n} email`}
                     onChange={(e) => setPmv({ ...pmv, [r.n]: { ...pmv[r.n], email: e.target.value } })} />) },
-                { key: 'phone', label: 'Phone', sortValue: (r: { n: string }) => pmv[r.n]?.phone ?? '', render: (r: { n: string }) => (locked('pms') ? shown(pmv[r.n]?.phone)
+                { key: 'phone', label: 'Phone', sortValue: (r: { n: string }) => pmv[r.n]?.phone ?? '', render: (r: { n: string }) => (locked('pms') ? (pmv[r.n]?.phone || '')
                   : <input className="n-input sm" type="tel" value={pmv[r.n]?.phone ?? ''} aria-label={`${r.n} phone`}
                     onChange={(e) => setPmv({ ...pmv, [r.n]: { ...pmv[r.n], phone: e.target.value } })} />) },
               ] as Column<{ n: string }>[]} />
