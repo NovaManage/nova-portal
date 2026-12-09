@@ -18,10 +18,12 @@
 import { awProperties, awOrders, awOrder, inBatches, appworkConfigured, AppworkError, tokensSwapped } from '@/lib/appwork';
 import {
   slimOrder, mergeOrder, withAcceptances, type Acceptance, isTechs, finishedSince, sameUnitFlag, parseOrder, photosOf, priceOf, tilesOf, flagsOf, nyDay, nyWhen, ownNotes, aiNotes, isAi, fold,
-  unitKey, commentNamesUnit, SCOPE_LABEL, tubComment, type TubOrder, type Scope, type TubRates, type Photo, type Flag, type Parsed,
+  unitKey, commentNamesUnit, SCOPE_LABEL, tubComment, mrTubOrder, isTubCategory, isMakeReadyJob, type TubOrder, type Scope, type TubRates, type Photo, type Flag, type Parsed,
 } from '@/lib/appwork-tubs-core';
 import { cachedTranslations, translateAll, translateConfigured, type Translation } from '@/lib/translate';
 import { periodLabel } from '@/lib/payroll';
+import { paintSettings } from '@/lib/appwork-paint';
+import { isPaintOrder, orderCost } from '@/lib/appwork-paint-core';
 
 const SETTING_TECH = 'appwork_tub_tech';
 const SETTING_SINCE = 'appwork_tub_since';
@@ -123,14 +125,30 @@ export async function pullTubs(db: any, opts: { by: string | null; rm?: any } = 
         unit_number: o.unitNumber, category: o.category, subcategory: o.subcategory, description: o.description,
         assigned_to: o.assignedTo, assigned_to_id: o.assignedToId,
         created_at_aw: createdOf.get(o.orderId) ?? null,
-        completed_at: o.completedAt, events: o.events, pulled_at: started,
+        completed_at: o.completedAt, events: o.events, pulled_at: started, kind: 'tub',
       }, { onConflict: 'order_id' });
       if (error) throw new Error(`Could not keep order ${o.orderId}: ${error.message}`);
     }
-    await suggestUnits(db, orders);
+
+    /* His finished Tub Reglazing tasks on the make-ready board are tub jobs too (owner, Dec 9 2026),
+       kept beside his orders under minus the task's id. The board's own read keeps them
+       (compliance_mr_items); they are copied from there, never read from AppWork again here. */
+    let boardNote: string | null = null;
+    let fromBoard: TubOrder[] = [];
+    try { fromBoard = await keepBoardTubs(db, tech, s.since, started); }
+    catch (e: any) { boardNote = `The make-ready board's tub tasks could not be read: ${String(e?.message ?? e)}`; }
+
+    /* The painters' finished paint work orders, for the unit paints (owner, Dec 9 2026): read with
+       his, from the same list, and kept the same way (kind 'paint'). */
+    let paintNote: string | null = null;
+    let paints = 0;
+    try { paints = await keepPaintOrders(db, all, started); }
+    catch (e: any) { paintNote = `The painters' work orders could not be kept: ${String(e?.message ?? e)}`; }
+
+    await suggestUnits(db, [...orders, ...fromBoard]);
 
     // Translate the notes now, so opening the step later sends nothing.
-    const texts = orders.flatMap((o) => [o.description, ...o.events.filter((e) => e.text && !isAi(e)).map((e) => e.text)]);
+    const texts = [...orders, ...fromBoard].flatMap((o) => [o.description, ...o.events.filter((e) => e.text && !isAi(e)).map((e) => e.text)]);
     const tr = await translateAll(db, texts);
 
     let historyError: string | null = null;
@@ -140,18 +158,93 @@ export async function pullTubs(db: any, opts: { by: string | null; rm?: any } = 
       ? 'The two AppWork tokens are in each other’s boxes in Vercel. It works this way round; swap them back when convenient.' : null;
     const skippedNote = skipped.length
       ? `${skipped.length} of his order${skipped.length === 1 ? ' was' : 's were'} left out: ${skipped.map((x) => `${x.id} (${x.unit}): ${x.why}`).join('; ')}.` : null;
-    const error = [tr.error, historyError, swappedNote, skippedNote].filter(Boolean).join(' ') || null;
+    const error = [tr.error, historyError, boardNote, paintNote, swappedNote, skippedNote].filter(Boolean).join(' ') || null;
     /* What AppWork listed of his, by status, so a read that misses a job shows where it went. */
     const statuses: Record<string, number> = {};
     for (const o of his) { const k = String(o.status ?? '(none)'); statuses[k] = (statuses[k] ?? 0) + 1; }
-    await putSetting(db, SETTING_PULL, { ok: true, at: started, by: opts.by, orders: orders.length, scanned: all.length,
-      properties: props.length, error, translated: tr.sent, from, his: his.length, statuses, skipped });
-    return { ok: true as const, orders: orders.length, scanned: all.length, properties: props.length, warning: error };
+    await putSetting(db, SETTING_PULL, { ok: true, at: started, by: opts.by, orders: orders.length + fromBoard.length, scanned: all.length,
+      properties: props.length, error, translated: tr.sent, from, his: his.length, statuses, skipped,
+      workOrders: orders.length, makeReady: fromBoard.length, paintOrders: paints });
+    return { ok: true as const, orders: orders.length + fromBoard.length, scanned: all.length, properties: props.length, warning: error };
   } catch (e: any) {
     const error = e instanceof AppworkError ? e.message : `The AppWork pull stopped: ${String(e?.message ?? e)}`;
     await putSetting(db, SETTING_PULL, { at: started, by: opts.by, orders: 0, scanned: 0, properties: 0, error, translated: 0 });
     return { ok: false as const, error };
   }
+}
+
+/**
+ * His finished Tub Reglazing tasks on the make-ready board, from `since` on, kept as tub orders
+ * (order_id = minus the task's id; lib/appwork-tubs-core mrTubOrder). A kept task the board no
+ * longer has finished by him, and nobody decided, is taken away again, so a task reopened or
+ * handed to someone else does not stay a job. `db` must read the board (the server's client).
+ */
+async function keepBoardTubs(db: any, tech: Tech, since: string, started: string): Promise<TubOrder[]> {
+  if (tech.id == null) return [];
+  const { data: st } = await db.from('compliance_mr_state').select('categories').eq('id', true).maybeSingle();
+  const tubIds = new Set<number>((Array.isArray(st?.categories) ? st.categories : [])
+    .filter((c: any) => isTubCategory(c?.name)).map((c: any) => Number(c.id)));
+  const { data: rows, error } = await db.from('compliance_mr_items')
+    .select('item_id, card_id, aw_property_id, category_id, name, status, completed, comments, assignee, assignee_kind, assignee_id, cost, description, photos')
+    .eq('assignee_kind', 'tech').eq('assignee_id', tech.id).gte('completed', since);
+  if (error) throw new Error(error.message);
+  /* A tub task, finished (any status but N/A: N/A is not done and not paid). */
+  const items = (rows ?? []).filter((i: any) => (tubIds.has(Number(i.category_id)) || isTubCategory(i.name))
+    && !/^n\s*\/?\s*a$/i.test(String(i.status ?? '').trim()) && i.completed);
+  const cardIds = [...new Set(items.map((i: any) => Number(i.card_id)))];
+  const { data: cards } = cardIds.length
+    ? await db.from('compliance_mr_cards').select('card_id, aw_property_id, property_name, unit_id, unit_number').in('card_id', cardIds)
+    : { data: [] };
+  const cardOf = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
+  const out = items.map((i: any) => mrTubOrder(i, cardOf.get(Number(i.card_id)) ?? null));
+  for (const o of out) {
+    const { error: e } = await db.from('appwork_tub_orders').upsert({
+      order_id: o.orderId, property_id: o.propertyId, property_name: o.propertyName, unit_id: o.unitId,
+      unit_number: o.unitNumber, category: o.category, subcategory: o.subcategory, description: o.description,
+      assigned_to: o.assignedTo, assigned_to_id: o.assignedToId, created_at_aw: null,
+      completed_at: o.completedAt, events: o.events, pulled_at: started, kind: 'tub',
+    }, { onConflict: 'order_id' });
+    if (e) throw new Error(`Could not keep make-ready task ${-o.orderId}: ${e.message}`);
+  }
+  const keep = new Set(out.map((o) => o.orderId));
+  const [{ data: kept }, { data: decided }] = await Promise.all([
+    db.from('appwork_tub_orders').select('order_id').lt('order_id', 0),
+    db.from('appwork_tub_jobs').select('order_id').lt('order_id', 0),
+  ]);
+  const has = new Set((decided ?? []).map((j: any) => Number(j.order_id)));
+  const gone = (kept ?? []).map((r: any) => Number(r.order_id)).filter((id: number) => !keep.has(id) && !has.has(id));
+  if (gone.length) await db.from('appwork_tub_orders').delete().in('order_id', gone);
+  return out;
+}
+
+/**
+ * The chosen painters' finished paint work orders (lib/appwork-paint-core isPaintOrder), read in
+ * full for their notes, photos and Cost and kept as kind 'paint'. Only painters chosen as AppWork
+ * techs: a work order is assigned to a tech. Returns how many were kept.
+ */
+async function keepPaintOrders(db: any, all: any[], started: string): Promise<number> {
+  const ps = await paintSettings(db);
+  const techs = new Set(ps.painters.filter((p) => p.kind === 'tech').map((p) => p.id));
+  if (!techs.size) return 0;
+  const listed = all.filter((o) => o.assigned_to_id != null && techs.has(Number(o.assigned_to_id))
+    && finishedSince(o, ps.since) && isPaintOrder(o));
+  const details = await inBatches(listed, 4, (o) => awOrder(Number(o.id)));
+  let n = 0;
+  for (let i = 0; i < listed.length; i++) {
+    const full = mergeOrder(listed[i], details[i]);
+    const o = slimOrder(full);
+    /* Kept once the full order still says paint and finished since the start date. */
+    if (!o.completedAt || nyDay(o.completedAt) < ps.since || !isPaintOrder(full)) continue;
+    const { error } = await db.from('appwork_tub_orders').upsert({
+      order_id: o.orderId, property_id: o.propertyId, property_name: o.propertyName, unit_id: o.unitId,
+      unit_number: o.unitNumber, category: o.category, subcategory: o.subcategory, description: o.description,
+      assigned_to: o.assignedTo, assigned_to_id: o.assignedToId, created_at_aw: details[i]?.created_at ?? listed[i]?.created_at ?? null,
+      completed_at: o.completedAt, events: o.events, pulled_at: started, kind: 'paint', cost: orderCost(full),
+    }, { onConflict: 'order_id' });
+    if (error) throw new Error(`Could not keep order ${o.orderId}: ${error.message}`);
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -276,7 +369,7 @@ export async function loadTubs(db: any, runId: string, opts: { translate?: boole
   const startUtc = `${addDays(s.since, -1)}T00:00:00Z`;
   const endUtc = `${addDays(until, 2)}T00:00:00Z`;
   const [{ data: orderRows }, { data: jobRows }, { data: mapRows }] = await Promise.all([
-    db.from('appwork_tub_orders').select('*').gte('completed_at', startUtc).lt('completed_at', endUtc)
+    db.from('appwork_tub_orders').select('*').eq('kind', 'tub').gte('completed_at', startUtc).lt('completed_at', endUtc)
       .order('completed_at'),
     db.from('appwork_tub_jobs').select('*'),
     db.from('appwork_rm_units').select('*'),
@@ -359,7 +452,7 @@ export async function loadTubs(db: any, runId: string, opts: { translate?: boole
     const photos = photosOf(o);
     /* Every tub billed in this unit in the year before the job, other than this job's own. */
     const yearAgo = addDays(completedDay, -365);
-    const priorTubs = s.history.filter((c) => c.date >= yearAgo && !new RegExp(`\\bWO ${o.orderId}\\b`).test(c.comment)
+    const priorTubs = s.history.filter((c) => c.date >= yearAgo && !new RegExp(`\\b${isMakeReadyJob(o.orderId) ? `MR ${-o.orderId}` : `WO ${o.orderId}`}\\b`).test(c.comment)
       && commentNamesUnit(c.comment, o.unitNumber));
     const flags = flagsOf({ parsed, price, images: photos.filter((p) => p.image).length, beforePeriod, priorTubs,
       unitMatched: unit.confirmed, unitText: `${o.unitNumber} at ${o.propertyName}`, completedDay,

@@ -1,0 +1,34 @@
+
+> nova-insurance-tracker@1.0.0 dev
+> next dev
+
+▲ Next.js 16.3.3 (Turbopack)
+- Local:         http://localhost:3000
+- Network:       http://192.0.2.2:3000
+✓ Ready in 301ms
+✓ Running next.config.js took 16ms
+⚠ The "middleware" file convention is deprecated. Please use "proxy" instead.
+
+  To migrate automatically, run:
+  npx @next/codemod@canary middleware-to-proxy .
+
+  Learn more: https://nextjs.org/docs/messages/middleware-to-proxy
+
+ GET /login 200 in 915ms (next.js: 454ms, proxy.ts: 119ms, application-code: 342ms)
+ GET / 200 in 835ms (next.js: 13ms, proxy.ts: 808ms, application-code: 14ms)
+ GET / 200 in 1272ms (next.js: 4ms, proxy.ts: 8ms, application-code: 1261ms)
+ GET /home 200 in 916ms (next.js: 24ms, proxy.ts: 75ms, application-code: 817ms)
+⨯ Error: The destination stream closed early.
+    at ignore-listed frames {
+  digest: '3741672917'
+}
+ GET /home 200 in 1081ms (next.js: 5ms, proxy.ts: 5ms, application-code: 1072ms)
+⨯ Error: The destination stream closed early.
+    at ignore-listed frames {
+  digest: '3741672917'
+}
+ GET /payroll/runs/77777777-0000-4000-8000-000000000002/paint 200 in 2.8s (next.js: 471ms, proxy.ts: 8ms, application-code: 2.3s)
+ POST /payroll/runs/77777777-0000-4000-8000-000000000002/paint 200 in 3.3s (next.js: 44ms, proxy.ts: 9ms, application-code: 3.2s)
+  └─ ƒ leavePaint("77777777-0000-4000-8000-000000000002", 97590001, "decline", "") in 1774ms lib/appwork-paint-actions.ts
+ GET /payroll/runs/77777777-0000-4000-8000-000000000002/paint 200 in 1530ms (next.js: 14ms, proxy.ts: 6ms, application-code: 1511ms)
+[?25h

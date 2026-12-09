@@ -412,6 +412,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
      notes. Payroll Entry types in what was decided there, so this comes before it, and the
      register is held to it after. */
   const { loadTubs, tubStep } = await import('@/lib/appwork-tubs');
+  const { tubRef } = await import('@/lib/appwork-tubs-core');
   const regular = run.run_type === 'regular';
   const tubs = regular ? await timed('guide.tubs', loadTubs(sb, runId).catch(() => null)) : null;
   const ts0 = tubs ? tubStep(tubs) : null;
@@ -456,7 +457,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       ...(tubs && tubs.totals.included ? [{ pay: ['contractor', 'rateValue'],
         text: `Included ${tubs.totals.included}: ${money(tubs.totals.pay)} to pay, ${money(tubs.totals.bill)} to bill`,
         plain: `Included ${tubs.totals.included}: ${money(tubs.totals.bill)} to bill`,
-        more: tubsIn.map((j) => `${j.unitNumber} (order ${j.orderId})`).join(', ') }] : []),
+        more: tubsIn.map((j) => `${j.unitNumber} (${tubRef(j.orderId)})`).join(', ') }] : []),
     ],
     todo: [],
     next: 'Payroll Entry in Fingercheck: his pay goes in there.',

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   slimOrder, parseOrder, amountsIn, scopeIn, countIn, tubComment, photosOf, priceOf, flagsOf, isTechs, commentNamesUnit, ownNotes,
-  aiNotes, nyDay, finishedSince, sameUnitFlag, tubIncludedText, mergeOrder, isConcern, withAcceptances, type TubRates,
+  aiNotes, nyDay, finishedSince, mrTubOrder, tubRef, TubRef, isTubCategory, isMakeReadyJob, sameUnitFlag, tubIncludedText, mergeOrder, isConcern, withAcceptances, type TubRates,
 } from '../lib/appwork-tubs-core.ts';
 import { tubBills } from '../lib/payroll-engine.ts';
 
@@ -262,11 +262,11 @@ check('finished since: the completion date decides, open and cancelled orders do
 check('two work orders in one unit: each says so, naming the other, with nothing typed and no amounts', () => {
   const f = sameUnitFlag([{ orderId: 36963, completedDay: '2026-09-09', status: 'open' }]);
   assert.equal(f.key, 'same_unit');
-  assert.match(f.text, /^Two work orders for this unit: order 36963, finished Sep 9(, 2026)? \(not decided\)\./);
+  assert.match(f.text, /^Two jobs for this unit: order 36963, finished Sep 9(, 2026)? \(not decided\)\./);
   assert.match(f.text, /decline the other/);
   assert.doesNotMatch(f.text, /\$/);
   const g = sameUnitFlag([{ orderId: 1, completedDay: '2026-09-02', status: 'paid' }, { orderId: 2, completedDay: '2026-09-03', status: 'included' }]);
-  assert.match(g.text, /^3 work orders for this unit: order 1, finished Sep 2(, 2026)? \(paid already\); order 2, finished Sep 3(, 2026)? \(in this run\)\./);
+  assert.match(g.text, /^3 jobs for this unit: order 1, finished Sep 2(, 2026)? \(paid already\); order 2, finished Sep 3(, 2026)? \(in this run\)\./);
 });
 
 /* A job the office billed by hand already is paid in the run and never billed again: the line goes
@@ -332,6 +332,30 @@ check('concerns: a tub within the year, another order, an earlier job and missin
   assert.equal(other.toAccept, 1);
   const both = withAcceptances(flags, [{ key: 'photos', by: 'u1', at: 'x' }, { key: 'prior:2026-03-04', by: 'u2', at: 'y' }], () => null);
   assert.equal(both.toAccept, 0);
+});
+
+check('his finished Tub Reglazing task on the make-ready board is a tub job, under minus its id', () => {
+  assert.equal(isTubCategory('Tub Reglazing'), true);
+  assert.equal(isTubCategory('Paint'), false);
+  const o = mrTubOrder({
+    item_id: 6304, aw_property_id: 7, name: 'Tub Reglazing', description: '', completed: '2026-12-05', assignee: ROWAN, assignee_id: 88,
+    cost: 300, comments: [{ at: '2026-12-05T15:00:00Z', by: ROWAN, text: 'Bañera y pared' }],
+    photos: [{ uuid: 'mr1', type: 'image/jpeg', at: '2026-12-05T15:01:00Z', by: ROWAN }, { uuid: 'mr2', type: 'image/jpeg', at: '2026-12-05T15:02:00Z', by: ROWAN }],
+  }, { aw_property_id: 7, property_name: 'Elm Court', unit_id: 404, unit_number: '100-404' });
+  assert.equal(o.orderId, -6304);
+  assert.equal(isMakeReadyJob(o.orderId), true);
+  assert.equal(o.unitNumber, '100-404');
+  assert.equal(o.unitId, 404);
+  // A day without a time reads as that day in New York.
+  assert.equal(nyDay(o.completedAt), '2026-12-05');
+  assert.equal(photosOf(o).filter((p) => p.image).length, 2);
+  // The Cost on the task is read as an amount of his, against the rate.
+  const p = parseOrder(o, () => null);
+  assert.deepEqual(p.amounts, [300]);
+  assert.equal(tubRef(-6304), 'make-ready task 6304');
+  assert.equal(TubRef(64849), 'Order 64849');
+  assert.equal(tubComment({ unitCode: '100-404', scope: 'tub', tile: false, orderId: -6304 }), 'Bathtub Refinishings 100-404 MR 6304');
+  assert.match(sameUnitFlag([{ orderId: -6304, completedDay: '2026-12-05', status: 'open' }]).text, /^Two jobs for this unit: make-ready task 6304, finished Dec 5/);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

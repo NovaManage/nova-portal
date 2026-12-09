@@ -15,7 +15,7 @@ import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
 import { plainError } from '@/lib/plain-error';
 import type { TubsView as View, TubJob, tubStep } from '@/lib/appwork-tubs';
-import { SCOPE_LABEL, type Scope, type Photo } from '@/lib/appwork-tubs-core';
+import { SCOPE_LABEL, isMakeReadyJob, tubRef, TubRef, type Scope, type Photo } from '@/lib/appwork-tubs-core';
 import {
   pullTubsNow, includeTub, includeReadyTubs, leaveOutTub, reopenTub, setTubScope, confirmTubUnit, billedByHandPaid, acceptTubFlag,
 } from '@/lib/appwork-tub-actions';
@@ -31,7 +31,10 @@ const nyWhen = (iso: string) => (!iso ? '' : Number.isNaN(new Date(iso).getTime(
 const usDay = (iso: string) => (iso ? fmtDate(iso.slice(0, 10)) : '');
 /* His pay, or Hidden for someone not given it (the server sent none: lib/permissions/redact redactTubs). */
 const payOf = (view: View, n: number | null | undefined) => ((view as any).hidden?.pay ? <Hidden /> : money(n));
-const photoSrc = (p: Photo) => `/api/appwork/photo/${p.orderId}/${encodeURIComponent(p.uuid)}`;
+/* A job from the make-ready board (a negative number) has its photos on the board's task. */
+const photoSrc = (p: Photo) => (isMakeReadyJob(p.orderId)
+  ? `/api/appwork/mr-photo/${-p.orderId}/${encodeURIComponent(p.uuid)}`
+  : `/api/appwork/photo/${p.orderId}/${encodeURIComponent(p.uuid)}`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 type Act = () => Promise<{ ok: boolean; message?: string; error?: string }>;
@@ -250,7 +253,7 @@ function Rows({ jobs, pile, view, canEdit, busy, run }: {
       { key: 'bill', label: 'Bill', kind: 'money' as const, sortValue: (j: TubJob) => j.billNow, render: (j: TubJob) => money(j.billNow), total: 'sum' as const },
     ] : []),
     { key: 'undo', label: '', noSort: true, render: (j) => <div className="n-row">
-      <TextButton onClick={() => setOpenId(j.orderId)} aria-label={`Details of order ${j.orderId}`}>Details</TextButton>
+      <TextButton onClick={() => setOpenId(j.orderId)} aria-label={`Details of ${tubRef(j.orderId)}`}>Details</TextButton>
       {canEdit && ['included', 'excluded', 'elsewhere', 'declined'].includes(j.status)
         && <TextButton disabled={busy} onClick={() => run(() => reopenTub(view.runId, j.orderId))}>Undo</TextButton>}</div> },
   ];
@@ -258,7 +261,7 @@ function Rows({ jobs, pile, view, canEdit, busy, run }: {
     <Card clip>
       {opened && (
         <Drawer wide title={<>{opened.unitNumber} <span className="n-sub">{opened.propertyName}</span></>}
-          context={`Order ${opened.orderId}\u00a0· ${opened.status === 'open' ? 'not decided' : opened.statusText}`} onClose={() => setOpenId(null)}>
+          context={`${TubRef(opened.orderId)}\u00a0· ${opened.status === 'open' ? 'not decided' : opened.statusText}`} onClose={() => setOpenId(null)}>
           <JobCard job={opened} view={view} canEdit={canEdit} busy={busy} run={run} detail
             onPhoto={(ph) => window.open(photoSrc(ph), '_blank', 'noopener')} />
         </Drawer>
@@ -289,11 +292,11 @@ function UnitGroup({ jobs, all, view, canEdit, busy, run }: {
   return (
     <Card clip>
       <CardHead title={<>{first.unitNumber} <span className="n-sub">{first.propertyName}</span>
-        {many && <> <Badge tone="warn">{orders} work orders</Badge></>}</>}
+        {many && <> <Badge tone="warn">{orders} jobs</Badge></>}</>}
         actions={<UnitMatch job={first} view={view} canEdit={canEdit} busy={busy} run={run} />} />
       {many && (
         <CardBody>
-          <Alert tone="warn" title={`${orders} work orders for this unit: ${[...jobs, ...live].map((j) => j.orderId).join(' and ')}.`}>
+          <Alert tone="warn" title={`${orders} jobs for this unit: ${[...jobs, ...live].map((j) => tubRef(j.orderId)).join(' and ')}.`}>
             Usually only one is the tub job. Compare the photos and notes, include the one that is the work, and decline the other.
           </Alert>
         </CardBody>
@@ -305,7 +308,7 @@ function UnitGroup({ jobs, all, view, canEdit, busy, run }: {
       ))}
       {siblings.length > 0 && (
         <CardFoot><span className="n-sub">
-          Also in this unit: {siblings.map((s) => `order ${s.orderId}, ${usDay(s.completedDay)} (${s.status === 'open' ? 'not decided' : s.statusText.toLowerCase()})`).join('; ')}.
+          Also in this unit: {siblings.map((s) => `${tubRef(s.orderId)}, ${usDay(s.completedDay)} (${s.status === 'open' ? 'not decided' : s.statusText.toLowerCase()})`).join('; ')}.
         </span></CardFoot>
       )}
       {open != null && photos[open] && (
@@ -354,7 +357,7 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
   const byHand = isBilled(job);
   // Open and included jobs are worked on their cards; anything else decided only goes back with Undo.
   const workable = ['open', 'included', 'excluded'].includes(job.status);
-  const sameUnit = of?.others.length ? of.others.join(' / ') : null;
+  const sameUnit = of?.others.length ? of.others.map((n) => tubRef(n)).join(' / ') : null;
   const [leave, setLeave] = useState<null | 'exclude' | 'paid_elsewhere' | 'decline'>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const noteAgrees = job.parsed.amount != null && job.price.pay != null && Math.abs(job.parsed.amount - job.price.pay) < 0.005;
@@ -369,8 +372,8 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
       <div className="n-detail">
         <div className="n-detail-main">
           <div className="n-row">
-            {of && <Badge tone="info">Work order {of.n} of {of.total}</Badge>}
-            <strong className="n-strong">Order {job.orderId}</strong>
+            {of && <Badge tone="info">Job {of.n} of {of.total}</Badge>}
+            <strong className="n-strong">{TubRef(job.orderId)}</strong>
             <span className="n-sub">finished {job.completedWhen}</span>
             <Badge tone={job.status === 'open' && !job.flags.length ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {job.status === 'open' && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
@@ -382,7 +385,7 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
 
           {job.photos.length > 0 ? (
             <Thumbs onOpen={(i) => onPhoto(job.photos[i])} items={job.photos.map((p) => ({ key: p.uuid, src: photoSrc(p),
-              alt: `Order ${job.orderId}, ${p.event} ${nyWhen(p.at)}`, caption: <>{fmtDateTime(p.at)}&nbsp;· {p.event}</> }))} />
+              alt: `${TubRef(job.orderId)}, ${p.event} ${nyWhen(p.at)}`, caption: <>{fmtDateTime(p.at)}&nbsp;· {p.event}</> }))} />
           ) : <Alert tone="warn" title="No photos on this order." />}
           {job.files.length > 0 && (
             <div className="n-row">{job.files.map((f) => <a key={f.uuid} href={`${photoSrc(f)}?download=1`}>{f.type || 'File'}&nbsp;· {nyWhen(f.at)}</a>)}</div>
@@ -457,13 +460,13 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
 
       {leave && (
         <NoteDialog busy={busy}
-          title={leave === 'exclude' ? `Leave ${job.unitNumber} for the next run` : leave === 'decline' ? `Decline order ${job.orderId} at ${job.unitNumber}`
+          title={leave === 'exclude' ? `Leave ${job.unitNumber} for the next run` : leave === 'decline' ? `Decline ${tubRef(job.orderId)} at ${job.unitNumber}`
             : `${job.unitNumber} was paid already`}
           lead={leave === 'exclude' ? 'It comes back on the next run, with this note beside it.'
             : leave === 'decline' ? 'It will not be paid or billed, and will not come back on any run. Say why, so nobody wonders later. Undo brings it back.'
             : 'It will not come back on any run. Say how it was paid, so nobody pays it twice.'}
           hint={leave === 'exclude' ? 'e.g. waiting on the after photo' : leave === 'decline'
-            ? (sameUnit ? `e.g. same tub as order ${sameUnit}` : 'e.g. not a tub job; he fixed the heat') : 'e.g. paid by check of 10/15'}
+            ? (sameUnit ? `e.g. same tub as ${sameUnit}` : 'e.g. not a tub job; he fixed the heat') : 'e.g. paid by check of 10/15'}
           onClose={() => setLeave(null)}
           onSave={(note) => { const how = leave; setLeave(null); run(() => leaveOutTub(view.runId, job.orderId, how, note)); }} />
       )}
@@ -542,7 +545,7 @@ function ScopeDialog({ job, view, busy, onClose, onSave }: {
     ...(tile ? [{ k: 'tile', what: `Tile repair${count > 1 ? ` in ${tiles === count ? (count === 2 ? 'both' : `all ${count}`) : tiles}` : ''}`, pay: tile.pay, bill: tile.bill }] : []),
   ];
   return (
-    <Drawer title={`What was done at ${job.unitNumber}?`} context={`Order ${job.orderId}`} onClose={onClose}
+    <Drawer title={`What was done at ${job.unitNumber}?`} context={TubRef(job.orderId)} onClose={onClose}
       note={base && tiles != null ? <>The technician is paid {pay(base.pay + (tile?.pay ?? 0))}; the owner is billed {money(base.bill + (tile?.bill ?? 0))}.</> : 'Nothing is priced until the work and the tile are said.'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save</Button></>}>
       {said && <div className="n-quote"><span className="n-quote-by">His note</span><span className="n-quote-text">“<WithHidden text={said} />”</span></div>}
@@ -591,13 +594,13 @@ function Lightbox({ photos, index, onIndex, onClose }: {
     return () => document.removeEventListener('keydown', key);
   }, [index, photos.length, onIndex]);
   return (
-    <Drawer wide title={`Photo ${index + 1} of ${photos.length}`} context={`Order ${p.orderId}\u00a0· ${nyWhen(p.at)}\u00a0· ${p.event}`} onClose={onClose}
+    <Drawer wide title={`Photo ${index + 1} of ${photos.length}`} context={`${TubRef(p.orderId)}\u00a0· ${nyWhen(p.at)}\u00a0· ${p.event}`} onClose={onClose}
       footer={<>
         <Button onClick={() => onIndex((index - 1 + photos.length) % photos.length)}>&larr; Previous</Button>
         <Button onClick={() => onIndex((index + 1) % photos.length)}>Next &rarr;</Button>
       </>}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="n-photo" src={photoSrc(p)} alt={`Order ${p.orderId}, ${p.event}`} />
+      <img className="n-photo" src={photoSrc(p)} alt={`${TubRef(p.orderId)}, ${p.event}`} />
     </Drawer>
   );
 }

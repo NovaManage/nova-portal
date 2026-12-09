@@ -774,3 +774,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 |---|---|---|
 | A case `/collections/cases/[id]` | good (g g g g g g g g) | The Ledger drawer shows the tenant's whole Rent Manager ledger as Rent Manager prints it: Date, Reference #, Description, Comment, Amount, Balance, newest first, credits included, with Balance now and the number of transactions; no "Balance brought forward" row. A ledger that doesn't add to Rent Manager's balance says so in a warning. On a phone each line is a card |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | The same Ledger drawer |
+
+## Tubs and unit paints from both of AppWork's places (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, with a make-ready tub task and a paint work order added for the look and removed after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | A tub from the make-ready board shows beside the work orders, named "Make-ready task N"; two jobs in one unit say "jobs", naming each by where it came from. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | A painter's paint work order shows beside the board's tasks, named "Order N", its photos from the order. Each job has a **Not a unit paint** button (the reason is optional) that takes it off the list into its own tab, Not unit paints, where Undo brings it back. |

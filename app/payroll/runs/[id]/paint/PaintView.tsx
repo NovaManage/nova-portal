@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
 import type { PaintView as View, PaintJob, PaintPhoto, paintStep } from '@/lib/appwork-paint';
-import { UNIT_TYPE_LABEL, UNIT_TYPES, type UnitType } from '@/lib/appwork-paint-core';
+import { UNIT_TYPE_LABEL, UNIT_TYPES, isWorkOrderPaint, paintRef, PaintRef, type UnitType } from '@/lib/appwork-paint-core';
 import {
   includePaint, includeReadyPaints, leavePaint, acceptPaintFlag, reopenPaint, setPaintType, confirmPaintUnit, setPainters,
 } from '@/lib/appwork-paint-actions';
@@ -29,7 +29,10 @@ type Person = { kind: 'tech' | 'vendor' | 'admin'; id: number; name: string; rol
 const money = (n: number | null | undefined) => (n == null ? '—' : fmtMoney(n));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /* A task's photo, through the portal (app/api/appwork/mr-photo): AppWork's own address expires. */
-const photoSrc = (itemId: number, p: PaintPhoto) => `/api/appwork/mr-photo/${itemId}/${encodeURIComponent(p.uuid)}`;
+/* A paint from a work order (a negative number) has its photos on the order (app/api/appwork/photo). */
+const photoSrc = (itemId: number, p: PaintPhoto) => (isWorkOrderPaint(itemId)
+  ? `/api/appwork/photo/${-itemId}/${encodeURIComponent(p.uuid)}`
+  : `/api/appwork/mr-photo/${itemId}/${encodeURIComponent(p.uuid)}`);
 const when = (iso: string | null) => (iso && !Number.isNaN(new Date(iso).getTime()) ? fmtDateTime(iso) : '');
 const day = (iso: string) => (iso ? fmtDate(iso.slice(0, 10)) : '');
 const pileOf = (j: PaintJob): Pile => j.status === 'open' ? 'decide' : j.status === 'included' ? 'included'
@@ -130,7 +133,7 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
         )}
 
         <Tabs label="Paints by what is left to do" idPrefix="paint" value={pile} onChange={setPile}
-          items={([['decide', 'To decide'], ['included', 'In this run'], ['other', 'Left out'], ['declined', 'Declined'], ['earlier', 'Paid before']] as [Pile, string][])
+          items={([['decide', 'To decide'], ['included', 'In this run'], ['other', 'Left out'], ['declined', 'Not unit paints'], ['earlier', 'Paid before']] as [Pile, string][])
             .map(([key, label]) => ({ key, label, count: piles[key].length }))} />
         <div id={`paint-panel-${pile}`} role="tabpanel" aria-labelledby={`paint-${pile}`} className="n-stack">
           {pile === 'decide' && canEdit && t.ready > 0 && (
@@ -183,7 +186,7 @@ function Rows({ jobs, pile, view, pay, canEdit, busy, run }: {
       { key: 'bill', label: 'Bill', kind: 'money' as const, sortValue: (j: PaintJob) => j.price.bill, render: (j: PaintJob) => money(j.price.bill), total: 'sum' as const },
     ] : []),
     { key: 'undo', label: '', noSort: true, render: (j) => <div className="n-row">
-      <TextButton onClick={() => setOpenId(j.itemId)} aria-label={`Details of task ${j.itemId}`}>Details</TextButton>
+      <TextButton onClick={() => setOpenId(j.itemId)} aria-label={`Details of ${paintRef(j.itemId)}`}>Details</TextButton>
       {canEdit && ['included', 'excluded', 'elsewhere', 'declined'].includes(j.status)
         && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, j.itemId))}>Undo</TextButton>}</div> },
   ];
@@ -191,13 +194,13 @@ function Rows({ jobs, pile, view, pay, canEdit, busy, run }: {
     <Card clip>
       {opened && (
         <Drawer wide title={<>{opened.unitNumber} <span className="n-sub">{opened.propertyName}</span></>}
-          context={`Task ${opened.itemId}\u00a0· ${opened.statusText || 'not decided'}`} onClose={() => setOpenId(null)}>
+          context={`${PaintRef(opened.itemId)}\u00a0· ${opened.statusText || 'not decided'}`} onClose={() => setOpenId(null)}>
           <JobCard job={opened} view={view} pay={pay} canEdit={canEdit} canSetup={false} busy={busy} run={run} detail />
         </Drawer>
       )}
       <DataTable caption="The decided paints" columns={cols} rows={jobs} rowKey={(j) => String(j.itemId)} stickyKey={`paint.${pile}`}
         onRowClick={(j) => setOpenId(j.itemId)} totalsLabel={included ? (rs) => `Total, ${plural(rs.length, 'paint')}` : undefined}
-        empty={<Empty title={pile === 'included' ? 'Nothing included in this run yet' : pile === 'other' ? 'Nothing left out' : pile === 'declined' ? 'Nothing declined' : 'Nothing paid before'} />} />
+        empty={<Empty title={pile === 'included' ? 'Nothing included in this run yet' : pile === 'other' ? 'Nothing left out' : pile === 'declined' ? 'Nothing marked as not a unit paint' : 'Nothing paid before'} />} />
     </Card>
   );
 }
@@ -252,7 +255,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
       <div className="n-detail">
         <div className="n-detail-main">
           <div className="n-row">
-            <strong className="n-strong">Task {job.itemId}</strong>
+            <strong className="n-strong">{PaintRef(job.itemId)}</strong>
             <span className="n-sub">{job.painter}, finished {day(job.completedDay)}</span>
             <Badge tone={open && !job.flags.length && !job.blocker ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {open && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
@@ -270,7 +273,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
 
           {images.length > 0 ? (
             <Thumbs onOpen={setPhoto} items={images.map((p) => ({ key: p.uuid, src: photoSrc(job.itemId, p),
-              alt: `Task ${job.itemId}${p.at ? `, ${when(p.at)}` : ''}`, caption: `${when(p.at)}${p.by ? `\u00a0· ${p.by}` : ''}` }))} />
+              alt: `${PaintRef(job.itemId)}${p.at ? `, ${when(p.at)}` : ''}`, caption: `${when(p.at)}${p.by ? `\u00a0· ${p.by}` : ''}` }))} />
           ) : <Alert tone="warn" title="No photos on this task in AppWork." />}
           {files.length > 0 && (
             <div className="n-row">{files.map((f) => <a key={f.uuid} href={`${photoSrc(job.itemId, f)}?download=1`}>{f.type || 'File'}{f.at ? `\u00a0· ${when(f.at)}` : ''}</a>)}</div>
@@ -326,7 +329,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
               <div className="n-row">
                 {job.status !== 'excluded' && <Button size="sm" disabled={busy} onClick={() => setLeave('exclude')}>Leave for the next run</Button>}
                 <Button size="sm" disabled={busy} onClick={() => setLeave('paid_elsewhere')}>Paid already</Button>
-                <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Decline</Button>
+                <Button size="sm" disabled={busy} onClick={() => setLeave('decline')}>Not a unit paint</Button>
                 <Button size="sm" disabled={busy} onClick={() => setTypeOpen(true)}>Change the unit type</Button>
                 {job.status === 'excluded' && <TextButton disabled={busy} onClick={() => run(() => reopenPaint(view.runId, job.itemId))}>Undo</TextButton>}
               </div>
@@ -345,12 +348,12 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
 function NoteDrawer({ how, job, busy, onClose, onSave }: { how: 'exclude' | 'paid_elsewhere' | 'decline'; job: PaintJob; busy: boolean; onClose: () => void; onSave: (note: string) => void }) {
   const [note, setNote] = useState('');
   return (
-    <Drawer title={how === 'exclude' ? `Leave ${job.unitNumber} for the next run` : how === 'decline' ? `Decline task ${job.itemId} at ${job.unitNumber}` : `${job.unitNumber} was paid already`}
+    <Drawer title={how === 'exclude' ? `Leave ${job.unitNumber} for the next run` : how === 'decline' ? `${job.unitNumber}: not a unit paint` : `${job.unitNumber} was paid already`}
       context="Unit paints" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={() => onSave(note)}>Save</Button></>}>
-      <p className="n-m0">{how === 'exclude' ? 'It comes back on the next run.' : how === 'decline' ? 'It will not be paid or billed, and will not come back on any run. Undo brings it back.'
+      <p className="n-m0">{how === 'exclude' ? 'It comes back on the next run.' : how === 'decline' ? `${PaintRef(job.itemId)} comes off the list: it is not paid or billed and does not come back on any run. It is kept under Not unit paints, where Undo brings it back.`
         : 'It will not come back on any run. Say how it was paid, so nobody pays it twice.'} The reason is kept in the run’s history.</p>
-      <Field label="Reason" htmlFor="paint-note" hint={how === 'exclude' ? 'e.g. the second coat is not finished' : how === 'decline' ? 'e.g. the same paint as another task' : 'e.g. paid by check of 12/05'}>
+      <Field label="Reason" htmlFor="paint-note" hint={how === 'exclude' ? 'e.g. the second coat is not finished' : how === 'decline' ? 'Optional, e.g. a touch-up, not a unit turn; or the same paint as another job' : 'e.g. paid by check of 12/05'}>
         <textarea id="paint-note" className="n-textarea" value={note} onChange={(e) => setNote(e.target.value)} rows={3} autoFocus />
       </Field>
     </Drawer>
@@ -365,7 +368,7 @@ function TypeDrawer({ job, view, pay, busy, onClose, onSave }: {
   const r = view.rates;
   const p = type && r.pay[type] != null ? r.pay[type]! + (coats === 2 ? r.secondCoat ?? 0 : 0) : null;
   return (
-    <Drawer title={`What was painted at ${job.unitNumber}?`} context={`Task ${job.itemId}`} onClose={onClose}
+    <Drawer title={`What was painted at ${job.unitNumber}?`} context={PaintRef(job.itemId)} onClose={onClose}
       note={type ? <>The painter is paid {(view as any).hidden?.pay ? <Hidden /> : money(p)}; the owner is billed {money(job.price.bill != null && p != null ? p + (r.upcharge ?? 0) : null)}.</> : 'Pick the unit type.'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!type} onClick={() => type && onSave(type, coats)}>Save</Button></>}>
       <p className="n-m0">Rent Manager has the unit as {job.rmTypeText ?? 'unknown'}; the task says {job.typesWritten.length ? job.typesWritten.map((x) => UNIT_TYPE_LABEL[x].toLowerCase()).join(' and ') : 'no unit type'}.</p>
@@ -428,13 +431,13 @@ function Lightbox({ itemId, photos, index, onIndex, onClose }: {
     return () => document.removeEventListener('keydown', key);
   }, [index, photos.length, onIndex]);
   return (
-    <Drawer wide title={`Photo ${index + 1} of ${photos.length}`} context={`Task ${itemId}${p.at ? `\u00a0· ${when(p.at)}` : ''}${p.by ? `\u00a0· ${p.by}` : ''}`} onClose={onClose}
+    <Drawer wide title={`Photo ${index + 1} of ${photos.length}`} context={`${PaintRef(itemId)}${p.at ? `\u00a0· ${when(p.at)}` : ''}${p.by ? `\u00a0· ${p.by}` : ''}`} onClose={onClose}
       footer={<>
         <Button onClick={() => onIndex((index - 1 + photos.length) % photos.length)}>&larr; Previous</Button>
         <Button onClick={() => onIndex((index + 1) % photos.length)}>Next &rarr;</Button>
       </>}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="n-photo" src={photoSrc(itemId, p)} alt={`Task ${itemId}, photo ${index + 1}`} />
+      <img className="n-photo" src={photoSrc(itemId, p)} alt={`${PaintRef(itemId)}, photo ${index + 1}`} />
     </Drawer>
   );
 }

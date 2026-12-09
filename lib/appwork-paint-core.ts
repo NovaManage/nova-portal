@@ -198,8 +198,8 @@ export function decidePaint(x: PaintFlagInput): { type: UnitType | null; coats: 
 
 /** Another paint task in the same unit: usually one painting written up twice. */
 export function samePaintUnitFlag(others: { itemId: number; completedDay: string }[]): PaintFlag {
-  const list = others.map((o) => `task ${o.itemId}, finished ${o.completedDay}`).join('; ');
-  const text = `${others.length + 1} paint tasks for this unit: ${list}. Usually only one is the paint job to pay: pay that one and decline the other.`;
+  const list = others.map((o) => `${paintRef(o.itemId)}, finished ${o.completedDay}`).join('; ');
+  const text = `${others.length + 1} paint jobs for this unit: ${list}. Usually only one is the paint job to pay: pay that one and decline the other.`;
   return { key: 'same_unit', text, plain: text };
 }
 
@@ -224,11 +224,82 @@ export function paintBlocker(j: { type: UnitType | null; price: { pay: number | 
 
 /** One line of the paint bill and its PAINT charge: "Unit Turn Paint 30-C6 2 bedroom, 2 coats MR 81234". */
 export const paintComment = (l: { unitCode: string; type: UnitType; coats: Coats; itemId: number }) =>
-  `Unit Turn Paint ${l.unitCode} ${UNIT_TYPE_LABEL[l.type].toLowerCase()}${l.coats === 2 ? ', 2 coats' : ''} MR ${l.itemId}`;
+  `Unit Turn Paint ${l.unitCode} ${UNIT_TYPE_LABEL[l.type].toLowerCase()}${l.coats === 2 ? ', 2 coats' : ''} ${isWorkOrderPaint(l.itemId) ? `WO ${-l.itemId}` : `MR ${l.itemId}`}`;
 
 /** What the run's history says when a paint is included: what it bills, never what the painter is paid. */
 export const paintIncludedText = (j: { unitNumber: string; type: UnitType; coats: Coats; bill: number }, itemId: number) =>
-  `Included unit paint ${j.unitNumber} (task ${itemId}): ${UNIT_TYPE_LABEL[j.type].toLowerCase()}, ${j.coats === 2 ? 'two coats' : 'one coat'}, bills ${money(j.bill)}`;
+  `Included unit paint ${j.unitNumber} (${paintRef(itemId)}): ${UNIT_TYPE_LABEL[j.type].toLowerCase()}, ${j.coats === 2 ? 'two coats' : 'one coat'}, bills ${money(j.bill)}`;
 
 /** Is this make-ready task a paint? By its category's name: AppWork's "Paint" category. */
 export const isPaintCategory = (name: string | null | undefined) => /\bpaint(ing)?\b/i.test(String(name ?? ''));
+
+/*
+ * Paints from work orders (owner, Dec 9 2026): a painter's finished paint work orders are paint
+ * jobs too, beside the make-ready board's Paint tasks. The tubs' morning read of AppWork keeps them
+ * (appwork_tub_orders, kind 'paint'); here each is laid out as a board task so it is priced, flagged
+ * and decided the same way. It is told apart by a negative number (minus the order's id), which is
+ * how its decision is kept (appwork_paint_jobs.item_id and card_id) and how its photos are fetched.
+ */
+export const isWorkOrderPaint = (itemId: number) => Number(itemId) < 0;
+/** What a paint is called on screen and in the run's history: "task 81234" or "order 64001". */
+export const paintRef = (itemId: number) => (isWorkOrderPaint(itemId) ? `order ${-itemId}` : `task ${itemId}`);
+/** The same, as it starts a sentence or a heading. */
+export const PaintRef = (itemId: number) => (isWorkOrderPaint(itemId) ? `Order ${-itemId}` : `Task ${itemId}`);
+
+/** Is this work order a paint job? Its category, subcategory or description says paint ("General · Paint Needed"). */
+export const isPaintOrder = (o: { category?: unknown; subcategory?: unknown; description?: unknown }) =>
+  [o.category, o.subcategory, o.description].some((x) => /\bpaint(s|ed|ing)?\b|\bpint(ar|ura|ado)\b/i.test(String(x ?? '')));
+
+/** A New York day for a stored time; a bare day is kept as it is. */
+const nyDayOf = (iso: string) => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
+  return d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+};
+
+/**
+ * A kept paint work order (a row of appwork_tub_orders) as a make-ready task and its card: his own
+ * notes are the comments (AppWork's AI summaries and "Assigned to …" lines are not his), the
+ * events' attachments the photos, and the Cost on the order its cost.
+ */
+export function woPaintItem(r: {
+  order_id: number; property_id: number; property_name?: string | null; unit_id?: number | null; unit_number?: string | null;
+  category?: string | null; subcategory?: string | null; description?: string | null; assigned_to?: string | null; assigned_to_id?: number | null;
+  completed_at: string; events?: any[] | null; cost?: number | string | null;
+}, rmUnitType: string | null) {
+  const events = Array.isArray(r.events) ? r.events : [];
+  // AppWork's own AI writes summaries under the name "AppWork AI": not a note of the painter's (as for the tubs).
+  const ai = (e: any) => /appwork\s*ai/i.test(String(e?.by ?? ''));
+  const comments = events.filter((e) => String(e?.text ?? '').trim() && !ai(e) && !/^\s*(assigned to|asignad[oa] a)\b/i.test(String(e.text)))
+    .map((e) => ({ at: e.at ?? null, by: e.by ?? null, text: String(e.text).trim() }));
+  const photos = events.flatMap((e) => (Array.isArray(e?.attachments) ? e.attachments : []).filter((a: any) => a?.uuid)
+    .map((a: any) => ({ uuid: String(a.uuid), type: String(a.type ?? ''), at: e.at ?? null, by: e.by ?? null })));
+  const id = -Number(r.order_id);
+  const cost = r.cost == null || r.cost === '' ? null : Number(r.cost);
+  return {
+    item: {
+      item_id: id, card_id: id, aw_property_id: Number(r.property_id), category_id: null,
+      name: [r.category, r.subcategory].filter(Boolean).join(' · ') || 'Paint', status: 'Completed',
+      completed: nyDayOf(String(r.completed_at)), comments, assignee: r.assigned_to ?? null, assignee_kind: 'tech',
+      assignee_id: r.assigned_to_id != null ? Number(r.assigned_to_id) : null,
+      cost: cost != null && Number.isFinite(cost) ? cost : null, description: r.description ?? null, photos,
+    },
+    card: { card_id: id, aw_property_id: Number(r.property_id), property_name: r.property_name ?? '', unit_id: r.unit_id ?? null,
+      unit_number: r.unit_number ?? '', rm_unit_type: rmUnitType },
+  };
+}
+
+/** The Cost on a work order, in dollars: AppWork keeps it in cents ("cost_in_cents") or as an amount. */
+export function orderCost(o: any): number | null {
+  if (!o || typeof o !== 'object') return null;
+  for (const k of Object.keys(o).filter((x) => /cost/i.test(x) && /cents$/i.test(x))) {
+    const n = Number(o[k]);
+    if (o[k] != null && o[k] !== '' && Number.isFinite(n) && n > 0) return Math.round(n) / 100;
+  }
+  for (const k of ['cost', 'total_cost', 'cost_amount']) {
+    const n = Number(String(o[k] ?? '').replace(/[$,\s]/g, ''));
+    if (o[k] != null && o[k] !== '' && Number.isFinite(n) && n > 0) return Math.round(n * 100) / 100;
+  }
+  return null;
+}

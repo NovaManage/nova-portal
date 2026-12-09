@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { rmUnitTypeOf,
   unitTypesIn, unitTypeIn, costOf, paintPrice, coatsFromCost, decidePaint, paintRatesFrom, withPaintAcceptances, paintBlocker,
-  paintComment, paintIncludedText, isPaintCategory, isPaintConcern, samePaintUnitFlag, type PaintRates,
+  paintComment, paintIncludedText, isPaintCategory, isPaintConcern, samePaintUnitFlag, woPaintItem, isPaintOrder, paintRef, PaintRef, orderCost, type PaintRates,
 } from '../lib/appwork-paint-core.ts';
 import { paintBills } from '../lib/payroll-engine.ts';
 import { workPayTie } from '../lib/payroll-work-tie.ts';
@@ -232,6 +232,44 @@ check('paid exactly the included paints ties, to the cent', () => {
   const t = workPayTie({ label: 'A', paid: 1400.004, owed: 1400, included: 2, job: PAINT, fix: FIX });
   assert.equal(t.ok, true); assert.equal(t.note, '2 unit paints included at the rates');
   assert.equal(workPayTie({ label: 'A', paid: 1400.01, owed: 1400, included: 2, job: PAINT, fix: FIX }).ok, false);
+});
+
+check('a painter\'s work order is a paint job when it says paint, and is laid out as a task under minus its id', () => {
+  assert.equal(isPaintOrder({ category: 'General', subcategory: 'Paint Needed', description: 'Unit turn' }), true);
+  assert.equal(isPaintOrder({ category: 'General', subcategory: 'Other', description: 'pintar la unidad' }), true);
+  assert.equal(isPaintOrder({ category: 'Plumbing', subcategory: 'Leak', description: 'Fixed the kitchen sink' }), false);
+  assert.equal(orderCost({ cost_in_cents: 95000 }), 950);
+  assert.equal(orderCost({ cost: '$700.00' }), 700);
+  assert.equal(orderCost({ cost_in_cents: 0 }), null);
+  const { item, card } = woPaintItem({
+    order_id: 64001, property_id: 7, property_name: 'Elm Court', unit_id: 501, unit_number: '4D', category: 'General', subcategory: 'Paint Needed',
+    description: 'Paint the unit', assigned_to: 'Pat Example', assigned_to_id: 59, completed_at: '2026-12-04T02:30:00Z', cost: 700,
+    events: [
+      { name: 'comment', at: '2026-12-03T20:00:00Z', by: 'Pat Example', text: 'Painted 1 bedroom, one coat', attachments: [{ uuid: 'p1', type: 'image/jpeg' }] },
+      { name: 'comment', at: '2026-12-03T20:01:00Z', by: 'AppWork AI', text: 'Summary: unit painted', attachments: [] },
+      { name: 'status', at: '2026-12-01T12:00:00Z', by: 'Office', text: 'Assigned to Pat Example', attachments: [] },
+    ],
+  }, '1 Bedroom');
+  assert.equal(item.item_id, -64001);
+  assert.equal(item.card_id, -64001);
+  // Finished at 9:30 PM in New York on Dec 3: the day is New York's, not the server's.
+  assert.equal(item.completed, '2026-12-03');
+  assert.equal(item.assignee_kind, 'tech');
+  assert.equal(item.assignee_id, 59);
+  assert.equal(item.cost, 700);
+  assert.deepEqual(item.comments.map((c) => c.text), ['Painted 1 bedroom, one coat']);
+  assert.deepEqual(item.photos.map((p) => p.uuid), ['p1']);
+  assert.equal(card.rm_unit_type, '1 Bedroom');
+  assert.equal(card.unit_number, '4D');
+});
+
+check('a paint is named by where it came from, on screen and on the bill', () => {
+  assert.equal(paintRef(81234), 'task 81234');
+  assert.equal(paintRef(-64001), 'order 64001');
+  assert.equal(PaintRef(-64001), 'Order 64001');
+  assert.equal(paintComment({ unitCode: '4D', type: '1br', coats: 1, itemId: -64001 }), 'Unit Turn Paint 4D 1 bedroom WO 64001');
+  assert.equal(paintIncludedText({ unitNumber: '4D', type: '1br', coats: 1, bill: 850 }, -64001), 'Included unit paint 4D (order 64001): 1 bedroom, one coat, bills $850');
+  assert.match(samePaintUnitFlag([{ itemId: -64001, completedDay: '2026-12-03' }]).text, /^2 paint jobs for this unit: order 64001, finished 2026-12-03\./);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

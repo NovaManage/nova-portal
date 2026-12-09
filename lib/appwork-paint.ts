@@ -13,7 +13,7 @@
 
 import {
   decidePaint, paintRatesFrom, samePaintUnitFlag, unitTypesIn, unitTypeIn, rmUnitTypeOf, withPaintAcceptances, paintBlocker, paintComment,
-  isPaintCategory, type UnitType, type Coats, type PaintFlag, type PaintRates,
+  isPaintCategory, woPaintItem, paintRef, type UnitType, type Coats, type PaintFlag, type PaintRates,
 } from '@/lib/appwork-paint-core';
 import { unitKey, nyWhen } from '@/lib/appwork-tubs-core';
 import { periodLabel } from '@/lib/payroll';
@@ -103,13 +103,31 @@ export async function loadPaint(db: any, runId: string) {
   if (!s.painters.length) return empty;
 
   const paintIds = new Set<number>((Array.isArray(st?.categories) ? st.categories : []).filter((c: any) => isPaintCategory(c?.name)).map((c: any) => Number(c.id)));
+  const last = s.runUntil[runId] > until ? s.runUntil[runId] : until;
   const { data: itemRows } = await db.from('compliance_mr_items')
     .select('item_id, card_id, aw_property_id, category_id, name, status, completed, comments, assignee, assignee_kind, assignee_id, cost, description, photos')
-    .in('assignee_id', s.painters.map((p) => p.id)).gte('completed', s.since).lte('completed', s.runUntil[runId] > until ? s.runUntil[runId] : until);
+    .in('assignee_id', s.painters.map((p) => p.id)).gte('completed', s.since).lte('completed', last);
   const painterOf = (i: any) => s.painters.find((p) => p.id === Number(i.assignee_id) && p.kind === i.assignee_kind) ?? null;
   /* A paint task, finished (any status but N/A), by a painter: N/A is not done and not paid. */
   const items = (itemRows ?? []).filter((i: any) => painterOf(i) && (paintIds.has(Number(i.category_id)) || isPaintCategory(i.name))
     && !/^n\s*\/?\s*a$/i.test(String(i.status ?? '').trim()) && i.completed);
+
+  /* The painters' finished paint work orders too (owner, Dec 9 2026), as the tubs' read of AppWork
+     keeps them (appwork_tub_orders, kind 'paint'), each laid out as a task under minus its order id
+     (lib/appwork-paint-core woPaintItem). The unit type is the board's, from a card for the same unit. */
+  const techIds = s.painters.filter((p) => p.kind === 'tech').map((p) => p.id);
+  const { data: woRows } = techIds.length
+    ? await db.from('appwork_tub_orders').select('order_id, property_id, property_name, unit_id, unit_number, category, subcategory, description, assigned_to, assigned_to_id, completed_at, events, cost')
+      .eq('kind', 'paint').in('assigned_to_id', techIds).gte('completed_at', `${addDays(s.since, -1)}T00:00:00Z`).lt('completed_at', `${addDays(last, 2)}T00:00:00Z`)
+    : { data: [] };
+  const woUnitIds = [...new Set((woRows ?? []).map((r: any) => r.unit_id).filter((x: any) => x != null).map(Number))];
+  const { data: typeRows } = woUnitIds.length
+    ? await db.from('compliance_mr_cards').select('aw_property_id, unit_id, rm_unit_type').in('unit_id', woUnitIds).not('rm_unit_type', 'is', null)
+    : { data: [] };
+  const typeOf = (r: any) => (typeRows ?? []).find((c: any) => Number(c.aw_property_id) === Number(r.property_id) && Number(c.unit_id) === Number(r.unit_id))?.rm_unit_type ?? null;
+  const fromOrders = (woRows ?? []).map((r: any) => woPaintItem(r, typeOf(r)))
+    .filter((x) => painterOf(x.item) && x.item.completed >= s.since && x.item.completed <= last);
+  items.push(...fromOrders.map((x) => x.item));
   if (!items.length) return empty;
 
   const cardIds = [...new Set(items.map((i: any) => Number(i.card_id)))];
@@ -120,6 +138,7 @@ export async function loadPaint(db: any, runId: string) {
     db.from('appwork_rm_units').select('*'),
   ]);
   const cardOf = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
+  for (const x of fromOrders) cardOf.set(x.card.card_id, x.card);
   const jobs = new Map<number, any>((jobRows ?? []).map((j: any) => [Number(j.item_id), j]));
   const maps = new Map<string, any>((mapRows ?? []).map((m: any) => [`${m.aw_property_id}|${m.aw_unit_id}`, m]));
 
@@ -182,7 +201,7 @@ export async function loadPaint(db: any, runId: string) {
 
     let status: PaintStatus = 'open', statusText = '';
     if (j?.decision === 'paid_elsewhere') { status = 'elsewhere'; statusText = 'Paid outside the portal'; }
-    else if (j?.decision === 'decline') { status = 'declined'; statusText = 'Declined'; }
+    else if (j?.decision === 'decline') { status = 'declined'; statusText = 'Not a unit paint'; }
     else if (j?.decision === 'include' && j.run_id === runId) { status = 'included'; statusText = 'In this run'; }
     else if (j?.decision === 'exclude' && j.run_id === runId) { status = 'excluded'; statusText = 'Left out of this run'; }
     else if (j?.decision === 'include' && j.run_id) {
@@ -291,11 +310,16 @@ export async function paintLinesForRun(db: any, runId: string, rates: any[]): Pr
     .eq('run_id', runId).eq('decision', 'include');
   if (!jobs?.length) return [];
   const pr = paintRatesFrom(rates);
-  const [{ data: cards }, { data: items }, { data: maps }] = await Promise.all([
+  const woIds = jobs.filter((j: any) => Number(j.item_id) < 0).map((j: any) => -Number(j.item_id));
+  const [{ data: boardCards }, { data: boardItems }, { data: maps }, { data: wos }] = await Promise.all([
     db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_id, unit_number').in('card_id', jobs.map((j: any) => j.card_id)),
     db.from('compliance_mr_items').select('item_id, assignee, assignee_id').in('item_id', jobs.map((j: any) => j.item_id)),
     db.from('appwork_rm_units').select('*'),
+    woIds.length ? db.from('appwork_tub_orders').select('order_id, property_id, unit_id, unit_number, assigned_to, assigned_to_id').in('order_id', woIds) : { data: [] },
   ]);
+  /* A paint from a work order (a negative id) takes its unit and painter from the kept order. */
+  const cards = [...(boardCards ?? []), ...(wos ?? []).map((o: any) => ({ card_id: -o.order_id, aw_property_id: o.property_id, unit_id: o.unit_id, unit_number: o.unit_number }))];
+  const items = [...(boardItems ?? []), ...(wos ?? []).map((o: any) => ({ item_id: -o.order_id, assignee: o.assigned_to, assignee_id: o.assigned_to_id }))];
   const codes = [...new Set((maps ?? []).map((m: any) => m.unit_code).filter(Boolean))];
   const { data: units } = codes.length ? await db.from('payroll_units').select('code, rm_unit, short_name, is_property').in('code', codes) : { data: [] };
   return jobs.map((j: any) => {
@@ -309,9 +333,9 @@ export async function paintLinesForRun(db: any, runId: string, rates: any[]): Pr
     const pay = base == null || (coats === 2 && pr.secondCoat == null) ? null : base + (coats === 2 ? pr.secondCoat! : 0);
     const bill = pay == null || pr.upcharge == null ? null : pay + pr.upcharge;
     let problem: string | null = null;
-    if (!type) problem = `Paint task ${j.item_id} was included without a unit type`;
-    else if (!u) problem = `Paint task ${j.item_id}: its unit (${c?.unit_number ?? '?'}) is not matched to the portal’s list`;
-    else if (pay == null || bill == null) problem = `Paint task ${j.item_id}: no paint rate for this on this run’s date`;
+    if (!type) problem = `Paint ${paintRef(Number(j.item_id))} was included without a unit type`;
+    else if (!u) problem = `Paint ${paintRef(Number(j.item_id))}: its unit (${c?.unit_number ?? '?'}) is not matched to the portal’s list`;
+    else if (pay == null || bill == null) problem = `Paint ${paintRef(Number(j.item_id))}: no paint rate for this on this run’s date`;
     const unitCode = u?.code ?? c?.unit_number ?? '';
     return { orderId: Number(j.item_id), unitCode, rmUnit: u ? (u.is_property ? null : (u.rm_unit || u.code)) : null,
       shortName: u?.short_name ?? null, location: null, type, coats, painter: it?.assignee ?? '', painterId: Number(it?.assignee_id ?? 0),

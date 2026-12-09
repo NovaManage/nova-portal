@@ -25,7 +25,7 @@ const tubDb = async (sb: any) => (await tableReader(sb, 'appwork_tub_jobs')).db;
    table holds typed notes too, so it is readable with one's own session only with all pay. */
 const loadTubs = async (sb: any, runId: string) =>
   loadTubsWith(await tubDb(sb), runId, { ratesDb: (await payReader(sb, 'payroll.tubs')).db });
-import { SCOPE_LABEL, tubIncludedText, isConcern, TUB_FLAG_PLAIN, type Scope } from '@/lib/appwork-tubs-core';
+import { SCOPE_LABEL, tubIncludedText, tubRef, TubRef, isConcern, TUB_FLAG_PLAIN, type Scope } from '@/lib/appwork-tubs-core';
 
 type Result = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -117,7 +117,7 @@ export async function includeTub(runId: string, orderId: number): Promise<Result
      his pay (lib/appwork-tubs-core tubIncludedText). The Tubs page shows it to whoever may. */
   await logEvent(sb, runId, id, 'tubs', 'tub_included', tubIncludedText(job, orderId, bill));
   paths(runId);
-  return { ok: true, message: bill ? `Order ${orderId} is in this run.` : `Order ${orderId} is in this run, paid only: the owner is not billed again.` };
+  return { ok: true, message: bill ? `${TubRef(orderId)} is in this run.` : `${TubRef(orderId)} is in this run, paid only: the owner is not billed again.` };
 }
 
 /** Include every job with nothing flagged, in one go. */
@@ -170,9 +170,9 @@ export async function leaveOutTub(runId: string, orderId: number, how: 'exclude'
     decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
   await logEvent(sb, runId, id, 'tubs', how === 'exclude' ? 'tub_left_out' : how === 'decline' ? 'tub_declined' : 'tub_paid_elsewhere',
-    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: tub ${job.unitNumber} (order ${orderId}). ${why}`, { typed: [why].filter(Boolean) });
+    `${how === 'exclude' ? 'Left out' : how === 'decline' ? 'Declined' : 'Marked paid outside the portal'}: tub ${job.unitNumber} (${tubRef(orderId)}). ${why}`, { typed: [why].filter(Boolean) });
   paths(runId);
-  return { ok: true, message: how === 'exclude' ? 'Left out of this run.' : how === 'decline' ? `Order ${orderId} declined: it will not be paid.`
+  return { ok: true, message: how === 'exclude' ? 'Left out of this run.' : how === 'decline' ? `${TubRef(orderId)} declined: it will not be paid.`
     : 'Marked as paid outside the portal.' };
 }
 
@@ -199,7 +199,7 @@ export async function billedByHandPaid(runId: string, orderIds: number[], note: 
   if (e) return { ok: false, error: e.message };
   if ((took ?? []).length !== jobs.length) return { ok: false, error: 'Not every job could be marked. Refresh the page to see where each stands, and try again.' };
   await logEvent(sb, runId, id, 'tubs', 'tub_paid_elsewhere',
-    `Marked paid outside the portal, already billed by hand: ${jobs.map((j) => `${j.unitNumber} (order ${j.orderId})`).join(', ')}. ${why}`, { typed: [why].filter(Boolean) });
+    `Marked paid outside the portal, already billed by hand: ${jobs.map((j) => `${j.unitNumber} (${tubRef(j.orderId)})`).join(', ')}. ${why}`, { typed: [why].filter(Boolean) });
   paths(runId);
   return { ok: true, message: `${jobs.length} job${jobs.length === 1 ? '' : 's'} marked as paid outside the portal.` };
 }
@@ -227,7 +227,7 @@ export async function acceptTubFlag(runId: string, orderId: number, key: string,
   if (fail) return { ok: false, error: fail };
   const words = TUB_FLAG_PLAIN[flag.key] ?? flag.plain ?? flag.text;
   await logEvent(sb, runId, id, 'tubs', accept ? 'tub_flag_accepted' : 'tub_flag_withdrawn',
-    `${accept ? 'Accepted, to pay anyway' : 'Took back the acceptance'}: tub ${job.unitNumber} (order ${orderId}). ${words}`);
+    `${accept ? 'Accepted, to pay anyway' : 'Took back the acceptance'}: tub ${job.unitNumber} (${tubRef(orderId)}). ${words}`);
   paths(runId);
   return { ok: true, message: accept ? 'Accepted.' : 'Taken back: it has to be accepted again before paying.' };
 }
@@ -243,7 +243,7 @@ export async function reopenTub(runId: string, orderId: number): Promise<Result>
   const fail = await write(sb, { order_id: orderId, run_id: runId, decision: null, photos_ok: null, bill_owner: true,
     decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
-  await logEvent(sb, runId, id, 'tubs', 'tub_reopened', `Tub order ${orderId} is open again`);
+  await logEvent(sb, runId, id, 'tubs', 'tub_reopened', `Tub ${tubRef(orderId)} is open again`);
   paths(runId);
   return { ok: true, message: 'Open again.' };
 }
@@ -266,7 +266,7 @@ export async function setTubScope(runId: string, orderId: number, scope: Scope, 
   const fail = await write(sb, { order_id: orderId, scope, tile, tub_count: n, tile_count: t,
     ...(j ? {} : { run_id: runId }), decided_by: id, decided_at: new Date().toISOString() });
   if (fail) return { ok: false, error: fail };
-  await logEvent(sb, runId, id, 'tubs', 'tub_scope', `Tub order ${orderId}: scope set to ${n > 1 ? `${n} × ` : ''}${SCOPE_LABEL[scope]}${t ? ` plus tile${n > 1 ? ` in ${t}` : ''}` : ''}`);
+  await logEvent(sb, runId, id, 'tubs', 'tub_scope', `Tub ${tubRef(orderId)}: scope set to ${n > 1 ? `${n} × ` : ''}${SCOPE_LABEL[scope]}${t ? ` plus tile${n > 1 ? ` in ${t}` : ''}` : ''}`);
   paths(runId);
   return { ok: true, message: 'Scope saved.' };
 }

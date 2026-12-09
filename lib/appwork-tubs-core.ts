@@ -65,6 +65,57 @@ export function slimOrder(o: any): TubOrder {
   };
 }
 
+/*
+ * Tubs from the make-ready board (owner, Dec 9 2026): his finished Tub Reglazing tasks are tub jobs
+ * too, beside his work orders. A task is laid out as an order so it is read, flagged, priced and
+ * decided the same way; it is told apart by a negative number (minus the task's id), which is how
+ * its decision is kept (appwork_tub_jobs.order_id) and how its photos are fetched. AppWork's
+ * order and task ids are both positive, so the two never meet.
+ */
+export const isMakeReadyJob = (orderId: number) => Number(orderId) < 0;
+/** What a job is called on screen and in the run's history: "order 64849" or "make-ready task 6304". */
+export const tubRef = (orderId: number) => (isMakeReadyJob(orderId) ? `make-ready task ${-orderId}` : `order ${orderId}`);
+/** The same, as it starts a sentence or a heading. */
+export const TubRef = (orderId: number) => (isMakeReadyJob(orderId) ? `Make-ready task ${-orderId}` : `Order ${orderId}`);
+/** A make-ready task's category is a tub one by its name ("Tub Reglazing"). */
+export const isTubCategory = (name: unknown) => /\btubs?\b|bathtub|reglaz/i.test(String(name ?? ''));
+
+/** A day the board keeps without a time (YYYY-MM-DD), as midday in New York, so it reads as that day. */
+const middayNY = (day: string) => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? `${day}T17:00:00Z` : day);
+
+/**
+ * A finished make-ready task as a tub order: its comments are his notes, its photos the order's,
+ * and the Cost he typed on it a note of his ("Cost on the task: $300"), so it is read against the
+ * rate just as an amount in his notes is.
+ */
+export function mrTubOrder(item: {
+  item_id: number; aw_property_id?: number | null; name?: string | null; description?: string | null; completed: string;
+  assignee?: string | null; assignee_id?: number | null; cost?: number | string | null;
+  comments?: Array<{ at?: string | null; by?: string | null; text?: string | null }> | null;
+  photos?: Array<{ uuid?: string | null; type?: string | null; at?: string | null; by?: string | null }> | null;
+}, card: { aw_property_id?: number | null; property_name?: string | null; unit_id?: number | null; unit_number?: string | null } | null): TubOrder {
+  const by = clean(item.assignee);
+  const done = middayNY(String(item.completed ?? ''));
+  const said: AwEvent[] = (item.comments ?? []).filter((c) => clean(c?.text)).map((c) => ({
+    id: null, name: 'comment', at: String(c.at ?? done), by: clean(c.by), byType: null, text: String(c.text).trim(), language: null, attachments: [],
+  }));
+  const cost = item.cost == null || item.cost === '' ? null : Number(item.cost);
+  if (cost != null && Number.isFinite(cost) && cost > 0) {
+    said.push({ id: null, name: 'comment', at: done, by, byType: null, text: `Cost on the task: $${cost.toFixed(2)}`, language: null, attachments: [] });
+  }
+  const shots: AwEvent[] = (item.photos ?? []).filter((p) => p?.uuid).map((p) => ({
+    id: null, name: 'photo', at: String(p.at ?? done), by: clean(p.by), byType: null, text: '', language: null,
+    attachments: [{ uuid: String(p.uuid), type: String(p.type || 'image/jpeg') }],
+  }));
+  return {
+    orderId: -Number(item.item_id), propertyId: Number(card?.aw_property_id ?? item.aw_property_id ?? 0),
+    propertyName: clean(card?.property_name), unitId: card?.unit_id != null ? Number(card.unit_id) : null, unitNumber: clean(card?.unit_number),
+    category: 'Make-ready board', subcategory: clean(item.name) || 'Tub Reglazing', description: String(item.description ?? '').trim(),
+    assignedTo: by, assignedToId: item.assignee_id != null ? Number(item.assignee_id) : null, completedAt: done,
+    events: [...said, ...shots].sort((a, b) => a.at.localeCompare(b.at)),
+  };
+}
+
 /** Is this order his? By the id once it is known, by the name until then. */
 export function isTechs(o: { assigned_to?: unknown; assigned_to_id?: unknown; assigned_to_type?: unknown },
   tech: { id: number | null; name: string }): boolean {
@@ -222,7 +273,7 @@ export const tubComment = (l: { unitCode: string; scope: Scope; tile: boolean; o
   const t = l.tile ? (l.tiles ?? 1) : 0;
   const tile = !t ? '' : n === 1 ? ' plus tile repair'
     : t >= n ? ` plus tile repair in ${n === 2 ? 'both' : `all ${n}`}` : ` plus tile repair in ${t} bathroom${t === 1 ? '' : 's'}`;
-  return `Bathtub Refinishings ${l.unitCode}${what}${tile} WO ${l.orderId}`;
+  return `Bathtub Refinishings ${l.unitCode}${what}${tile} ${isMakeReadyJob(l.orderId) ? `MR ${-l.orderId}` : `WO ${l.orderId}`}`;
 };
 
 /**
@@ -373,9 +424,9 @@ export function sameUnitFlag(others: { orderId: number; completedDay: string; st
   const where = (o: { status: string }) => (o.status === 'open' ? 'not decided' : o.status === 'included'
     ? 'in this run' : o.status === 'paid' || o.status === 'elsewhere' ? 'paid already' : o.status === 'excluded'
     ? 'left out of this run' : 'in another run');
-  const list = others.map((o) => `order ${o.orderId}, finished ${usDay(o.completedDay)} (${where(o)})`).join('; ');
+  const list = others.map((o) => `${tubRef(o.orderId)}, finished ${usDay(o.completedDay)} (${where(o)})`).join('; ');
   const total = others.length + 1;
-  return { key: 'same_unit', text: `${total === 2 ? 'Two' : total} work orders for this unit: ${list}. `
+  return { key: 'same_unit', text: `${total === 2 ? 'Two' : total} jobs for this unit: ${list}. `
     + 'Usually only one is the tub job: pay that one and decline the other.' };
 }
 
