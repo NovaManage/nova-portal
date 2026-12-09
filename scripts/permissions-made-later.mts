@@ -32,6 +32,14 @@ export const MADE_LATER: Record<string, string> = {
   leasing_job_runs: '2026-12-28-leasing-outcomes-phone-calendar.sql',
   leasing_unit_types: '2026-12-29-leasing-unit-types-links.sql',
   appwork_paint_jobs: '2027-01-04-payroll-unit-paint.sql',
+  compliance_vio_settings: '2027-01-10-compliance-violations.sql',
+  compliance_vio_issuers: '2027-01-10-compliance-violations.sql',
+  compliance_vio_cases: '2027-01-10-compliance-violations.sql',
+  compliance_vio_items: '2027-01-10-compliance-violations.sql',
+  compliance_vio_docs: '2027-01-10-compliance-violations.sql',
+  compliance_vio_orders: '2027-01-10-compliance-violations.sql',
+  compliance_vio_events: '2027-01-10-compliance-violations.sql',
+  compliance_vio_writes: '2027-01-10-compliance-violations.sql',
 };
 
 /**
@@ -44,6 +52,8 @@ export const KEYS_MADE_LATER: Record<string, string> = {
   'admin.changelog.compliance': '2026-11-26-change-log-administration.sql',
   'admin.changelog.admin': '2026-11-26-change-log-administration.sql',
   'admin.changelog.leasing': '2026-12-25-leasing.sql',
+  'compliance.today.violations': '2027-01-10-compliance-violations.sql',
+  'compliance.settings.violations': '2027-01-10-compliance-violations.sql',
 };
 
 /**
@@ -57,6 +67,7 @@ export const PAGES_MADE_LATER: Record<string, string> = {
   'leasing.units': '2026-12-26-leasing-units.sql',
   'leasing.reports': '2026-12-28-leasing-outcomes-phone-calendar.sql',
   'leasing.calendar': '2026-12-30-leasing-calendar.sql',
+  'compliance.violations': '2027-01-10-compliance-violations.sql',
 };
 
 /**
@@ -132,7 +143,9 @@ export const fromNov25 = (k: string) => NEW_OF.get(k) ?? k;
 export function pagesAsOfNov25(pages: readonly Page[]): Page[] {
   const out = pages.filter((p) => !(p.key in PAGES_MOVED_LATER) && !(p.key in PAGES_MADE_LATER)).map((p) => {
     const words = PAGE_WORDS_CHANGED_LATER[p.key];
-    const parts = p.parts.map((x0) => {
+    // A part made later is not in the Nov 25 files at all: its reads (properties, for one) would add
+    // it to the read rules those files prove (compliance.today.violations, Jan 2027).
+    const parts = p.parts.filter((x) => !(x.key in KEYS_MADE_LATER)).map((x0) => {
       const pw = PART_WORDS_CHANGED_LATER[x0.key];
       const x = pw ? { ...x0, label: pw.label, what: pw.what } : x0;
       const later = READS_ADDED_LATER[x.key];

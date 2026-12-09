@@ -1,0 +1,329 @@
+/**
+ * Compliance › Violations and Section 8: the rules in lib/compliance-violations-core.ts. Addresses,
+ * numbers and names are invented; the shapes are the letters' own (docs/violations-plan.md).
+ */
+import assert from 'node:assert/strict';
+import {
+  addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
+  matchUnit, normRef, orderDue, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
+  type Item, type OpenCase, type UnitRow,
+} from '@/lib/compliance-violations-core';
+
+let n = 0;
+const t = (name: string, fn: () => void) => {
+  try { fn(); n++; console.log(`ok   ${name}`); } catch (e) { console.log(`FAIL ${name}`); throw e; }
+};
+const item = (x: Partial<Item>): Item => ({ description: 'Repair', responsible: 'owner', due_on: null, state: 'open', ...x });
+const TODAY = '2026-12-09';
+
+/* ------------------------------------------------------------ dates */
+
+t('the time to comply is read as the letters write it', () => {
+  assert.deepEqual(parseComply('30 DAYS'), { days: 30, hours: null });
+  assert.deepEqual(parseComply('1 DAYS'), { days: 1, hours: null });
+  assert.deepEqual(parseComply('24 HRS'), { days: null, hours: 24 });
+  assert.deepEqual(parseComply('(24Hr Violation)'), { days: null, hours: 24 });
+  assert.deepEqual(parseComply('within 72 hours of receipt'), { days: null, hours: 72 });
+  assert.deepEqual(parseComply('Immediately'), { days: null, hours: 24 });
+  assert.deepEqual(parseComply('21 calendar days'), { days: 21, hours: null });
+  assert.equal(parseComply('see attached'), null);
+  assert.equal(parseComply(''), null);
+});
+
+t('an item’s own time beats the letter’s default; hours round up to days', () => {
+  assert.equal(itemDue({ comply_days: 1 }, '2026-12-01', 21), '2026-12-02');
+  assert.equal(itemDue({ comply_hours: 24 }, '2026-12-01', 21), '2026-12-02');
+  assert.equal(itemDue({ comply_hours: 72 }, '2026-12-01', 21), '2026-12-04');
+  assert.equal(itemDue({ comply_hours: 12 }, '2026-12-01', 21), '2026-12-02', 'less than a day is still the next day');
+  assert.equal(itemDue({}, '2026-12-01', 21), '2026-12-22', 'no time on the item: the default for its kind');
+  assert.equal(itemDue({ comply_days: 0 }, '2026-12-01', 21), '2026-12-01', 'zero is a value, not an absence');
+  assert.equal(itemDue({ due_on: '2027-01-15', comply_days: 5 }, '2026-12-01', 21), '2027-01-15', 'a date on the letter wins');
+  assert.equal(itemDue({ comply_days: 5 }, null, 21), null);
+});
+
+t('the clock starts where the letter says, falling back in order', () => {
+  const c = { received_on: '2026-12-05', letter_date: '2026-12-01', inspection_date: '2026-11-28' };
+  assert.equal(baseDay('receipt', c), '2026-12-05');
+  assert.equal(baseDay('letter', c), '2026-12-01');
+  assert.equal(baseDay('inspection', c), '2026-11-28');
+  assert.equal(baseDay(null, c), '2026-12-05');
+  assert.equal(baseDay('letter', { received_on: '2026-12-05' }), '2026-12-05');
+});
+
+t('dates cross months and years; AppWork gets MM-DD-YYYY', () => {
+  assert.equal(addDays('2026-12-25', 21), '2027-01-15');
+  assert.equal(addDays('2028-02-28', 1), '2028-02-29');
+  assert.equal(awDate('2027-01-05'), '01-05-2027');
+});
+
+/* ------------------------------------------------------------ due, stage, late */
+
+t('Due By is the earliest open item of ours; tenant items and fixed ones don’t count', () => {
+  const items = [
+    item({ due_on: '2026-12-20' }),
+    item({ due_on: '2026-12-10', responsible: 'tenant' }),
+    item({ due_on: '2026-12-08', state: 'fixed' }),
+    item({ due_on: '2026-12-15', responsible: 'both' }),
+  ];
+  assert.equal(caseDue(items), '2026-12-15');
+  assert.equal(caseDue([item({ due_on: '2026-12-08', state: 'not_fixed' })]), '2026-12-08', 'not fixed on re-inspection is still open');
+  assert.equal(caseDue([]), null);
+});
+
+t('a technician gets our open repairs, never paperwork or the tenant’s', () => {
+  assert.equal(forTechnician(item({})), true);
+  assert.equal(forTechnician(item({ paperwork: true })), false);
+  assert.equal(forTechnician(item({ responsible: 'tenant' })), false);
+  assert.equal(forTechnician(item({ state: 'accepted' })), false);
+  assert.equal(forTechnician(item({ state: 'not_fixed' })), true);
+});
+
+t('a case’s stage follows its dates, items and orders', () => {
+  const c = { kind: 'city' as const, received_on: '2026-12-01' };
+  const repair = [item({ due_on: '2026-12-20' })];
+  assert.equal(stageOf(c, repair, [], TODAY), 'needs_order');
+  assert.equal(stageOf(c, repair, [{ order_id: 1, state: 'cancelled' }], TODAY), 'needs_order', 'a cancelled order is no order');
+  assert.equal(stageOf(c, repair, [{ order_id: 1, state: 'open' }], TODAY), 'work_ordered');
+  assert.equal(stageOf(c, repair, [{ order_id: 1, state: 'completed' }], TODAY), 'work_done');
+  assert.equal(stageOf(c, [item({ state: 'not_fixed' })], [{ order_id: 1, state: 'completed' }], TODAY), 'needs_order',
+    'the inspector found it not fixed after the order was done: a new order');
+  assert.equal(stageOf(c, [item({ paperwork: true })], [], TODAY), 'work_done', 'only paperwork: nothing for a technician');
+  assert.equal(stageOf({ ...c, reinspect_requested_on: '2026-12-08' }, repair, [], TODAY), 'reinspect_requested');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-09' }, repair, [], TODAY), 'reinspect_scheduled', 'today is not yet past');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-08' }, repair, [], TODAY), 'result_due');
+  assert.equal(stageOf({ ...c, closed_on: '2026-12-08', reinspect_on: '2026-12-08' }, repair, [], TODAY), 'closed');
+});
+
+t('late is an open item of ours past due, or a re-inspection with no result', () => {
+  const c = { kind: 'city' as const, received_on: '2026-12-01' };
+  const late = timing(c, [item({ due_on: '2026-12-02' }), item({ due_on: '2026-12-30' })], TODAY, 7);
+  assert.equal(late.late, true); assert.equal(late.daysLate, 7); assert.equal(late.lateItems, 1); assert.equal(late.due, '2026-12-02');
+  const tenant = timing(c, [item({ due_on: '2026-12-02', responsible: 'tenant' })], TODAY, 7);
+  assert.equal(tenant.late, false, 'a tenant’s late item is tracked, not ours to be late on');
+  const soon = timing(c, [item({ due_on: '2026-12-16' })], TODAY, 7);
+  assert.equal(soon.late, false); assert.equal(soon.dueSoon, true);
+  assert.equal(timing(c, [item({ due_on: '2026-12-17' })], TODAY, 7).dueSoon, false);
+  assert.equal(timing(c, [item({ due_on: '2026-12-09' })], TODAY, 7).late, false, 'due today is not late');
+  assert.equal(timing({ ...c, reinspect_on: '2026-12-01' }, [], TODAY, 7).late, true);
+  assert.equal(timing({ ...c, closed_on: '2026-12-03' }, [item({ due_on: '2026-12-02' })], TODAY, 7).late, false);
+});
+
+/* ------------------------------------------------------------ money */
+
+t('HAP lost: a whole month is the HAP exactly; part months by their days; integer cents', () => {
+  assert.equal(hapLost(123456, '2026-11-01', '2026-12-01', TODAY), 123456, 'November in full');
+  assert.equal(hapLost(90000, '2026-11-01', '2026-11-16', TODAY), 45000, '15 of 30 days');
+  assert.equal(hapLost(100000, '2026-12-01', null, TODAY), Math.round(100000 * 9 / 31), 'still abated: through today');
+  assert.equal(hapLost(100000, '2026-11-01', '2027-01-01', TODAY), 200000, 'two whole months');
+  assert.equal(hapLost(100001, '2027-02-01', '2027-03-01', '2027-04-01'), 100001, 'February in full');
+  assert.equal(hapLost(100000, '2026-12-10', null, TODAY), 0, 'not yet abated');
+  assert.equal(hapLost(null, '2026-11-01', null, TODAY), 0);
+  assert.equal(hapLost(100000, '2026-11-01', '2026-11-01', TODAY), 0, 'passed the day it started');
+  assert.ok(Number.isInteger(hapLost(77777, '2026-10-07', '2026-12-03', TODAY)));
+});
+
+t('only a fine notice, lien or invoice assesses; a notice’s threat stays words', () => {
+  assert.deepEqual(fineFrom('notice_of_violation', 750000, 'Up to $100 per day, $7,500 in all'),
+    { assessed: false, cents: null, threat: 'Up to $100 per day, $7,500 in all' });
+  assert.deepEqual(fineFrom('fine_notice', 140000, null), { assessed: true, cents: 140000, threat: null });
+  assert.deepEqual(fineFrom('citation_invoice', 9900, ''), { assessed: true, cents: 9900, threat: null });
+  assert.equal(fineFrom('fine_notice', 0, null).assessed, false);
+  assert.equal(fineFrom('fine_notice', null, null).assessed, false);
+});
+
+t('dollars as written become cents', () => {
+  assert.equal(centsOf('$1,400.00'), 140000);
+  assert.equal(centsOf('99'), 9900);
+  assert.equal(centsOf('25.5'), 2550);
+  assert.equal(centsOf(7500), 750000);
+  assert.equal(centsOf('a lot'), null);
+  assert.equal(centsOf('1.234'), null);
+});
+
+/* ------------------------------------------------------------ the unit */
+
+const P = 'prop-park', Q = 'prop-elm';
+const UNITS: UnitRow[] = [
+  { rm_location_id: 900, rm_unit_id: 1, property_id: P, name: '100-1A', street: '100 Park Avenue Unit 1A' },
+  { rm_location_id: 900, rm_unit_id: 2, property_id: P, name: '100-1B', street: '100 Park Avenue Unit 1B' },
+  { rm_location_id: 900, rm_unit_id: 3, property_id: P, name: '100-2', street: '100 Park Avenue Unit 2' },
+  { rm_location_id: 900, rm_unit_id: 4, property_id: P, name: '1000-1', street: '1000 Park Avenue Unit 1' },
+  { rm_location_id: 900, rm_unit_id: 5, property_id: Q, name: '12 Elm', street: '12 Elm Street' },
+  { rm_location_id: 900, rm_unit_id: 6, property_id: Q, name: '41-1', street: '41 West Elm Street Unit 1' },
+  { rm_location_id: 900, rm_unit_id: 7, property_id: Q, name: '41-2', street: '41 West Elm Street Unit 2' },
+  { rm_location_id: 900, rm_unit_id: 8, property_id: Q, name: '43-1', street: '43 West Elm Street Unit 1' },
+];
+
+t('a letter’s address is split into street and unit, the town left off', () => {
+  assert.deepEqual(splitAddress('100 PARK AVE, #1A'), { street: '100 park ave', unit: '1a', numbers: ['100 park ave'] });
+  assert.equal(splitAddress('RE: 100 Park Avenue Apt 1A, Hartford, CT 06106').unit, '1a');
+  assert.equal(splitAddress('100 Park Ave, Hartford, CT 06106').unit, null);
+  assert.equal(splitAddress('100 PARK AVE 2ND FL').unit, '2nd');
+  assert.equal(splitAddress('100 Park Ave', '1B').unit, '1b');
+  assert.deepEqual(splitAddress('41-43 W Elm St').numbers, ['41 w elm st', '43 w elm st']);
+});
+
+t('the unit is found on its street and number; 100 never takes 1000’s units', () => {
+  const a = matchUnit('100 PARK AVE, #1A', null, UNITS);
+  assert.equal(a.how, 'unit'); assert.equal(a.unit?.rm_unit_id, 1);
+  assert.equal(matchUnit('100 Park Avenue Unit 2', null, UNITS).unit?.rm_unit_id, 3);
+  assert.equal(matchUnit('1000 Park Ave', '1', UNITS).unit?.rm_unit_id, 4);
+  assert.equal(matchUnit('41 W. Elm St., Apt. 2', null, UNITS).unit?.rm_unit_id, 7, 'West and W., Street and St.');
+  assert.equal(matchUnit('12 Elm St', null, UNITS).unit?.rm_unit_id, 5, 'a house: its one unit');
+});
+
+t('a whole-building letter finds the building and its property, and picks no unit', () => {
+  const b = matchUnit('100 Park Ave, Hartford, CT', null, UNITS);
+  assert.equal(b.how, 'building'); assert.equal(b.unit, null); assert.equal(b.property_id, P); assert.equal(b.candidates.length, 3);
+  const r = matchUnit('41-43 West Elm Street', null, UNITS);
+  assert.equal(r.how, 'building'); assert.equal(r.candidates.length, 3); assert.equal(r.property_id, Q);
+});
+
+t('a unit that isn’t there offers the building; an unknown street finds nothing', () => {
+  const x = matchUnit('100 Park Ave #9Z', null, UNITS);
+  assert.equal(x.how, 'building'); assert.equal(x.unit, null); assert.equal(x.candidates.length, 3);
+  assert.equal(matchUnit('5 Nowhere Rd', null, UNITS).how, 'none');
+  assert.equal(matchUnit('', null, UNITS).how, 'none');
+  assert.equal(matchUnit('100 PARK AVE 1ST FL', null, UNITS).how, 'building', '1st floor fits 1A and 1B: none chosen');
+});
+
+/* ------------------------------------------------------------ follow-ups */
+
+const base: Omit<OpenCase, 'id'> = { kind: 'city', issuer_id: 'hfd', ref_no: null, rm_unit_id: 1, rm_location_id: 900, property_id: P,
+  address: '100 Park Ave', inspection_date: null, tenant_name: null, closed_on: null, received_on: '2026-11-01' };
+
+t('the case number decides a follow-up, whatever else differs', () => {
+  const cases: OpenCase[] = [
+    { ...base, id: 'a', ref_no: 'HCE-UC-2026-000101' },
+    { ...base, id: 'b', ref_no: 'HCE-NUC-2026-000102' },
+  ];
+  assert.equal(followUpOf({ kind: 'city', ref_no: 'hce uc 2026 000101' }, cases).match?.id, 'a');
+  assert.equal(followUpOf({ kind: 'city', ref_no: 'HCE-NUC-2026-000102', rm_unit_id: 99 }, cases).match?.id, 'b');
+  assert.equal(followUpOf({ kind: 'city', ref_no: 'HCE-UC-2026-000999' }, cases).match, null);
+  assert.equal(followUpOf({ kind: 'city', ref_no: null, rm_unit_id: 1, rm_location_id: 900 }, cases).match, null,
+    'a city letter with no number is never guessed onto a case');
+  assert.equal(normRef(' ab-12/3c4 '), 'AB123C4');
+});
+
+t('a housing authority’s letter goes with its open case on the unit, by the inspection it answers', () => {
+  const s8 = { ...base, kind: 'section8' as const, issuer_id: 'ha1' };
+  const cases: OpenCase[] = [
+    { ...s8, id: 'x', inspection_date: '2026-10-01' },
+    { ...s8, id: 'y', inspection_date: '2026-11-15' },
+    { ...s8, id: 'z', rm_unit_id: 2, inspection_date: '2026-11-15' },
+    { ...s8, id: 'closed', rm_unit_id: 3, closed_on: '2026-11-30' },
+  ];
+  const r = { kind: 'section8' as const, issuer_id: 'ha1', rm_unit_id: 1, rm_location_id: 900 };
+  assert.equal(followUpOf(r, cases).match, null, 'two open cases on the unit: none chosen');
+  assert.equal(followUpOf(r, cases).offer.length, 2);
+  assert.equal(followUpOf({ ...r, original_inspection_date: '2026-11-15' }, cases).match?.id, 'y');
+  assert.equal(followUpOf({ ...r, rm_unit_id: 2 }, cases).match?.id, 'z');
+  assert.equal(followUpOf({ ...r, rm_unit_id: 3 }, cases).match, null, 'a closed case takes no new letter');
+  assert.equal(followUpOf({ ...r, rm_unit_id: 2, rm_location_id: 901 }, cases).match, null, 'another location is another database');
+  assert.equal(followUpOf({ ...r, rm_unit_id: 2, issuer_id: 'ha2' }, cases).match, null, 'another authority');
+});
+
+t('a file uploaded again is its copy', () => {
+  const seen = [{ id: 'd1', sha256: 'aa' }, { id: 'd2', sha256: 'bb' }];
+  assert.equal(isCopy('bb', seen), 'd2');
+  assert.equal(isCopy('bb', seen, 'd2'), null, 'not its own copy');
+  assert.equal(isCopy('cc', seen), null);
+  assert.equal(isCopy(null, seen), null);
+});
+
+t('a rental license and a stray letter are set aside, not made into a case', () => {
+  assert.equal(setAsideType('rental_license'), true);
+  assert.equal(setAsideType('not_a_case'), true);
+  assert.equal(setAsideType('notice_of_violation'), false);
+});
+
+/* ------------------------------------------------------------ the work order */
+
+t('the work order lists our repairs, then the tenant’s items to check, never paperwork', () => {
+  const items = [
+    item({ description: 'Smoke detector missing', location: 'Bedroom 2', due_on: '2026-12-10' }),
+    item({ description: 'Clean the stove', responsible: 'tenant', due_on: '2026-12-31' }),
+    item({ description: 'Send the boiler certificate', paperwork: true }),
+    item({ description: 'Broken window', action: 'Replace pane', due_on: '2026-12-31' }),
+    item({ description: 'Already done', state: 'fixed' }),
+  ];
+  const text = orderText({ kind: 'city', category: 'housing', ref_no: 'HCE-UC-2026-000101', issuer: 'Sample City' }, items);
+  assert.match(text, /^CITY VIOLATION – Housing code – Sample City – case HCE-UC-2026-000101/);
+  assert.match(text, /Due by 2026-12-10\./);
+  assert.match(text, /1\. \[Bedroom 2\] Smoke detector missing \(due 2026-12-10\)/);
+  assert.match(text, /2\. Broken window – Replace pane/);
+  assert.match(text, /TENANT’S ITEMS[^\n]*\n1\. Clean the stove/);
+  assert.doesNotMatch(text, /boiler certificate/);
+  assert.doesNotMatch(text, /Already done/);
+  assert.equal(orderDue(items), '2026-12-10');
+  const s8 = orderText({ kind: 'section8', category: 'annual', issuer: 'Sample Housing Authority' }, [item({ description: 'Outlet cover' })]);
+  assert.match(s8, /^SECTION 8 FAILED INSPECTION – Sample Housing Authority/);
+});
+
+t('a long case is cut so a phone can show it, pointing to the letter', () => {
+  const many = Array.from({ length: 80 }, (_, i) => item({ description: `Deficiency number ${i + 1} with a long description of what to do` }));
+  const text = orderText({ kind: 'city', category: 'housing' }, many);
+  assert.ok(text.length <= 3800);
+  assert.match(text, /more items on the letter attached/);
+});
+
+t('AppWork’s status words are read as a state', () => {
+  assert.equal(orderState('Completed'), 'completed');
+  assert.equal(orderState('closed'), 'completed');
+  assert.equal(orderState('Cancelled'), 'cancelled');
+  assert.equal(orderState('In Progress'), 'open');
+  assert.equal(orderState(null), 'open');
+});
+
+
+/* ------------------------------------------------------------ a letter as read */
+
+t('a reading is cleaned: bad dates dropped, a notice’s fine is a threat, hours stay hours', () => {
+  const d = cleanDocument({ pages: '1-2', doc_type: 'notice_of_violation', kind: 'city', category: 'housing', letter_date: '2026-12-01',
+    inspection_date: '12/01/2026', fine_amount: 7500, fine_threat: 'Up to $100 per day', ref_no: ' HCE-UC-2026-000101 ',
+    items: [
+      { description: 'Smoke detector missing', comply_text: '24 HRS', comply_days: 1, responsible: 'owner', paperwork: false },
+      { description: 'Clean the stove', comply_text: '30 DAYS', responsible: 'tenant' },
+      { description: '   ' },
+      { description: 'Broken window', responsible: 'landlord', due_on: '2026-13-01' },
+    ], unsure: ['the unit number', 7, null] });
+  assert.equal(d.inspection_date, null, 'not a YYYY-MM-DD day');
+  assert.equal(d.fine_cents, null); assert.equal(d.fine_threat, 'Up to $100 per day');
+  assert.equal(d.ref_no, 'HCE-UC-2026-000101');
+  assert.equal(d.items.length, 3, 'an item with no words is dropped');
+  assert.deepEqual([d.items[0].comply_hours, d.items[0].comply_days], [24, null], 'hours beat a day count');
+  assert.equal(d.items[1].comply_days, 30); assert.equal(d.items[1].responsible, 'tenant');
+  assert.equal(d.items[2].responsible, 'owner', 'an unknown answer is the owner’s'); assert.equal(d.items[2].due_on, null);
+  assert.deepEqual(d.unsure, ['the unit number']);
+});
+
+t('a fine notice’s amount is money; a Section 8 letter never carries a fine; unknown types are set aside', () => {
+  assert.equal(cleanDocument({ doc_type: 'fine_notice', kind: 'city', fine_amount: 1400 }).fine_cents, 140000);
+  const s8 = cleanDocument({ doc_type: 's8_fail', fine_amount: 50, abated_from: '2027-01-01', category: 'weird' });
+  assert.equal(s8.kind, 'section8', 'the kind follows the type when missing');
+  assert.equal(s8.fine_cents, null); assert.equal(s8.abated_from, '2027-01-01'); assert.equal(s8.category, 'annual');
+  assert.equal(cleanDocument({ doc_type: 'fine_notice', kind: 'city', abated_from: '2027-01-01' }).abated_from, null);
+  const x = cleanDocument({ doc_type: 'summons' });
+  assert.equal(x.doc_type, 'not_a_case'); assert.equal(x.kind, null);
+});
+
+/* ------------------------------------------------------------ the morning email */
+
+t('the email lists late first (most late on top), then due soon; nothing to say is no email', () => {
+  const c = (id: string, x: Partial<Parameters<typeof digest>[0][number]>) => ({ id, kind: 'city' as const, label: id, address: '', due: null,
+    late: false, dueSoon: false, daysLate: 0, stage: 'work_ordered' as const, follow: null, abated: false, ...x });
+  const d = digest([c('a', { late: true, daysLate: 2 }), c('b', { late: true, daysLate: 9 }), c('c', { dueSoon: true, due: '2026-12-12' }),
+    c('d', { dueSoon: true, due: '2026-12-10' }), c('e', {})])!;
+  assert.deepEqual(d.late.map((x) => x.id), ['b', 'a']);
+  assert.deepEqual(d.soon.map((x) => x.id), ['d', 'c']);
+  assert.equal(digest([c('e', {})]), null);
+});
+
+t('email lists from Setup are checked, lower-cased and kept once', () => {
+  assert.deepEqual(emailList('Office@Example.com; second@example.com,\nOFFICE@example.com'),
+    { ok: ['office@example.com', 'second@example.com'], bad: [] });
+  assert.deepEqual(emailList('not-an-email, someone@example.com').bad, ['not-an-email']);
+  assert.deepEqual(emailList(''), { ok: [], bad: [] });
+});
+
+console.log(`\nall passed (${n})`);
