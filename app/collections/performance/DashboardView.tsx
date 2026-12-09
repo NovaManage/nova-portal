@@ -443,6 +443,8 @@ function Subsidy({ coll, subsidy, month, through, day, issues, part }: { coll: C
         <CardHead title="By housing authority" sub="The agency set on the tenant in Rent Manager." />
         <DataTable cards={false} compact columns={[
           { key: 'agency', label: 'Agency' }, { key: 'tenants', label: 'Tenants', kind: 'num', total: 'sum' },
+          // This month's open Section 8 per agency, as the old dashboard had it (owner, Dec 2026).
+          { key: 'month', label: 'This month', kind: 'money', total: 'sum' },
           { key: 'prior', label: 'Before', kind: 'money', total: 'sum' }, { key: 'total', label: 'Total open', kind: 'money', total: 'sum' },
           { key: 'oldest', label: 'Oldest', render: (a: any) => BUCKETS[a.oldest - 1]?.[1] ?? '' },
         ]} rows={agencies} rowKey={(a: any) => a.agency} stickyKey="coll.perf.agency" defaultSort={{ key: 'total', dir: 'desc' }} totalsLabel={() => 'Total'} caption="By housing authority" />
