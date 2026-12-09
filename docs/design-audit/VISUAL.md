@@ -808,3 +808,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Stock `/inventory/stock` | good (g g g g g g g g) | New. What is on the shelf by item with cost, low marks and the month's count. |
 | Home `/home` | good (g g g g g g g g) | The Inventory module appears with the others for a login that can see it; otherwise unchanged. |
 | Permissions `/users/permissions` | good (g g g g g g g g) | Inventory's parts (Today, Purchases, Stock, Appliances, Activity, Billing, Field pages, Setup, and the Post and Read now permissions) listed with the other modules; otherwise unchanged. |
+
+## Collections setup on the setup layout, and who is copied on each email (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. A CC address was added, saved, read back and removed again.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections setup `/collections/setup` | good (g g g g g g g g) | On the layout every setup page uses: the sections on the left (How collections runs, People and emails, Letters and connections, Testing and data) and a card per subject, each read as plain words until its Edit (or Add) is pressed, one card at a time, with Cancel and Save on the card. The tabs are gone: Testing and emails and the sheet import are sections at the foot. New card under Who gets what: Copied on each email, a list per email (the attorney's, the PM call list before the quit date, the review, the daily to-do, the marshal's, the PM's), with who it already goes to as the hint |

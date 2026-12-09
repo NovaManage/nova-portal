@@ -14,7 +14,7 @@ export default function SetupImport({ counts, rows, canImport }: {
   const { run, busy } = useAct();
   const shown = Object.entries(LABEL).filter(([k]) => counts[k]);
   return (
-    <Card clip id="import">
+    <Card clip>
       <CardHead title="Eviction Status sheet" sub="Every row of the sheet (Nova South, Carriage-Regency, SBM Portfolio and the Stipulation tab) brought into the portal, matched to its tenant in Rent Manager. Nothing is written to Rent Manager."
         actions={<>
           {canImport && (counts.pending ?? 0) > 0 && <Button variant="primary" busy={busy} onClick={() => run(importSheetNow)}>{busy ? 'Importing (a few minutes)…' : 'Import the waiting rows'}</Button>}

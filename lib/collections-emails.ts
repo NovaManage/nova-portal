@@ -11,6 +11,7 @@ import {
   reviewEmail, reviewSubject, digestEmail, digestSubject, prequitEmail, prequitSubject,
 } from '@/lib/collections-run';
 import { todayNY, fmtDay, addDays, monthStart } from '@/lib/collections';
+import { ccFor } from '@/lib/collections-cc';
 
 export type MailKey = 'review' | 'prequit' | 'digest' | 'marshal' | 'attorney' | 'pm_reinstatement';
 
@@ -26,8 +27,14 @@ export const MAILS: { key: MailKey; title: string; when: string; how: 'sent' | '
 const SAMPLE = { name: 'Sample Tenant', property_short: 'NS', unit: '101', manager_name: 'Sample PM', owed_now: 2450, quit_on: addDays(todayNY(), 3) };
 
 /** One email as it would go out today: who it is for, its subject and body (with real cases where there are some). */
-export async function buildMail(db: Db, key: MailKey, origin: string): Promise<{ to: string; subject: string; html: string; sample: boolean }> {
+/** One email as it would go out today, with who it is copied to (Setup › People; case emails also copy the sender). */
+export async function buildMail(db: Db, key: MailKey, origin: string): Promise<{ to: string; cc: string; subject: string; html: string; sample: boolean }> {
   const s = await loadSettings(db);
+  const m = await buildMailOnly(db, s, key, origin);
+  return { ...m, cc: ccFor(s.email_cc, key, m.to) ?? '' };
+}
+
+async function buildMailOnly(db: Db, s: Awaited<ReturnType<typeof loadSettings>>, key: MailKey, origin: string): Promise<{ to: string; subject: string; html: string; sample: boolean }> {
   const today = todayNY();
   switch (key) {
     case 'review': {
