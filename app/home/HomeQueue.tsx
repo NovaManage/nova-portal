@@ -3,8 +3,8 @@
 import { Badge, Card, CardHead, Count, Empty, QueueRow, Pills, useSticky } from '@/components/ui';
 import type { QueueItem } from '@/lib/home-queue';
 
-const LABEL: Record<string, string> = { insurance: 'Insurance', payroll: 'Payroll', collections: 'Collections', compliance: 'Compliance', leasing: 'Leasing' };
-const ORDER = ['insurance', 'payroll', 'collections', 'compliance', 'leasing'];
+const LABEL: Record<string, string> = { insurance: 'Insurance', payroll: 'Payroll', collections: 'Collections', compliance: 'Compliance', leasing: 'Leasing', inventory: 'Inventory' };
+const ORDER = ['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory'];
 
 /** The count in the row's mark, unless the title already starts with it: "45" beside "45 cases have a late
     next step" said the number twice. The mark then carries its state's own shape. */

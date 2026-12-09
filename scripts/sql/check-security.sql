@@ -110,9 +110,15 @@ begin
   if bad is not null then raise exception '8. Tables that ignore property limits: %', bad; end if;
   -- Files follow the limit too: collections-docs by its case (collections_docs_scope),
   -- policy-documents only for people with no limit (policy_docs_scope: a policy's files cover
-  -- every property on it). A new bucket must say how before it is added here.
-  select string_agg(id, ', ') into bad from storage.buckets where id not in ('collections-docs', 'policy-documents');
+  -- every property on it). inventory-files has no policy for signed-in people at all: the server
+  -- signs each upload and download after its own check (2027-01-10-inventory.sql), and the next
+  -- check keeps it so. A new bucket must say how before it is added here.
+  select string_agg(id, ', ') into bad from storage.buckets where id not in ('collections-docs', 'policy-documents', 'inventory-files');
   if bad is not null then raise exception '8. Storage buckets with no property-limit decision: %', bad; end if;
+  if exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+              and (coalesce(qual, '') || coalesce(with_check, '')) like '%inventory-files%') then
+    raise exception '8. The inventory-files bucket has a policy for signed-in people; the server signs its files instead.';
+  end if;
   if not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects'
                   and policyname = 'collections_docs_scope' and permissive = 'RESTRICTIVE') then
     raise exception '8. The collections-docs bucket ignores property limits.';

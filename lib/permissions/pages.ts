@@ -456,6 +456,83 @@ export const PAGES: Page[] = [
       act('leasing.read_inbox', 'Read everything now', 'Reads Zillow’s emails, the leasing calendar, calls, emails, texts and Rent Manager’s outcomes now, not at the next scheduled read.', 'edit'),
     ] },
 
+  /* --------------------------------------------------------- Inventory (owner, Dec 9 2026; docs/inventory-plan.md,
+     scripts/sql/2027-01-10-inventory.sql). Field staff see no money: costs are only in tables the field part
+     can't read. */
+  { key: 'inventory.today', module: 'inventory', label: 'Inventory today',
+    what: 'What needs someone: uploads to review, appliances waiting, low stock, posts that stopped, the week’s run.',
+    paths: ['/inventory$'],
+    routes: ['/api/cron/inventory-watch'],
+    parts: [
+      part('inventory.today.queue', 'What needs someone', 'Each item waiting, with the one thing that fixes it.',
+        { reads: ['inventory_documents', 'inventory_purchases', 'inventory_lots', 'inventory_pieces', 'inventory_moves', 'inventory_counts',
+          'inventory_runs', 'inventory_rm_postings', 'inventory_on_hand'] }),
+    ] },
+  { key: 'inventory.purchases', module: 'inventory', label: 'Purchases',
+    what: 'Vendors’ documents uploaded and read, what each piece cost, and their Rent Manager purchase orders and bills.',
+    paths: ['/inventory/purchases'],
+    routes: ['/api/inventory/read'],
+    parts: [
+      part('inventory.purchases.purchases', 'Purchases', 'Each document, its lines, the extras spread over them, and the stock it added.',
+        { tables: ['inventory_documents', 'inventory_purchases', 'inventory_purchase_lines', 'inventory_vendor_lines', 'inventory_lots'],
+          reads: ['inventory_rm_map', 'inventory_rm_postings', 'inventory_on_hand'] }),
+    ] },
+  { key: 'inventory.stock', module: 'inventory', label: 'Stock',
+    what: 'On hand and its value for each item, reorder points and the monthly counts.',
+    paths: ['/inventory/stock'],
+    parts: [
+      part('inventory.stock.stock', 'Stock and counts', 'On hand, value, and opening and closing each month’s count.',
+        { tables: ['inventory_counts'], reads: ['inventory_lots', 'inventory_on_hand', 'inventory_purchase_lines', 'inventory_pieces',
+          'inventory_piece_costs', 'inventory_moves', 'inventory_move_costs', 'inventory_count_lines'] }),
+    ] },
+  { key: 'inventory.appliances', module: 'inventory', label: 'Appliances',
+    what: 'Every appliance by its serial number: where it is, its history, what it cost and was billed.',
+    paths: ['/inventory/appliances'],
+    parts: [
+      part('inventory.appliances.appliances', 'Appliances', 'Each appliance, its unit, status and cost.',
+        { tables: ['inventory_pieces', 'inventory_piece_costs'], reads: ['inventory_purchases', 'inventory_purchase_lines', 'inventory_moves',
+          'inventory_run_bills', 'inventory_run_lines'] }),
+    ] },
+  { key: 'inventory.activity', module: 'inventory', label: 'Activity',
+    what: 'Every take, bring-back, install and move, by unit, property, person and week.',
+    paths: ['/inventory/activity'],
+    parts: [
+      part('inventory.activity.moves', 'Activity', 'Each movement, who made it and its photo; voiding one before it is billed.',
+        { reads: ['inventory_moves', 'inventory_pieces', 'inventory_move_costs'] }),
+    ] },
+  { key: 'inventory.billing', module: 'inventory', label: 'Billing',
+    what: 'The weekly runs: what each portfolio is billed, the Rent Manager invoices and bills, and whether they are paid.',
+    paths: ['/inventory/billing'],
+    routes: ['/api/cron/inventory-weekly'],
+    parts: [
+      part('inventory.billing.runs', 'Weekly runs', 'Each run’s bills and lines, credits and refunds, and the Rent Manager postings.',
+        { tables: ['inventory_runs', 'inventory_run_bills', 'inventory_run_lines', 'inventory_rm_postings', 'inventory_move_costs'],
+          reads: ['inventory_moves', 'inventory_pieces', 'inventory_piece_costs', 'inventory_lots', 'inventory_purchases', 'inventory_rm_map',
+            'inventory_rm_customers'] }),
+      act('inventory.post_rm', 'Post to Rent Manager', 'Posts purchases and weekly runs to Rent Manager: purchase orders, bills and invoices.', 'edit', { group: 'rm' }),
+    ] },
+  { key: 'inventory.setup', module: 'inventory', label: 'Inventory setup', limitedCap: 'view',
+    what: 'The catalog and its prices, the Rent Manager accounts for each location, the cap per check and the switches.',
+    paths: ['/inventory/setup'],
+    parts: [
+      part('inventory.setup.catalog', 'Catalog and prices', 'Each item, its Spanish name, its Rent Manager item, price rule, photo rule and reorder point.',
+        { tables: ['inventory_items'] }),
+      part('inventory.setup.rm', 'Rent Manager accounts', 'For each location: the customer account, vendor, bank and expense accounts; and the units list.',
+        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units'] }),
+      part('inventory.setup.general', 'Billing switches', 'The cap per check, posting by itself, and when an appliance waits too long.',
+        { tables: ['inventory_settings'] }),
+      act('inventory.read_now', 'Read Rent Manager now', 'Reads the units, vendors and accounts from Rent Manager now (it never writes there).', 'edit'),
+    ] },
+  { key: 'inventory.field', module: 'inventory', label: 'Field (phone)',
+    what: 'The technicians’ phone pages in English or Spanish: take and bring back stock, appliances by their sticker, the count.',
+    paths: ['/inventory/field'],
+    routes: ['/api/inventory/sticker'],
+    parts: [
+      part('inventory.field.entries', 'Field entries', 'Takes, bring-backs, receiving and installing appliances, and counting. No costs.',
+        { tables: ['inventory_moves', 'inventory_count_lines'], reads: ['inventory_pieces', 'inventory_counts'],
+          alsoWrites: ['inventory_pieces'] }),
+    ] },
+
   /* --------------------------------------------------------- Administration */
   { key: 'admin.people', module: 'admin', label: 'People',
     what: 'Who has an account, their details and invitations.',
@@ -490,6 +567,7 @@ export const PAGES: Page[] = [
       part('admin.changelog.collections', 'Collections changes', 'Changes to cases, review decisions and Collections setup. Balances and tenant identity need their own parts.', { reads: ['change_log'] }),
       part('admin.changelog.compliance', 'Compliance changes', 'Changes to make-ready plans, crews, move-out reasons and Compliance setup.', { reads: ['change_log'] }),
       part('admin.changelog.leasing', 'Leasing changes', 'Changes to leads and Leasing setup.', { reads: ['change_log'] }),
+      part('admin.changelog.inventory', 'Inventory changes', 'Changes to Inventory’s catalog, purchases, appliances, entries and runs. Costs need Billing.', { reads: ['change_log'] }),
       part('admin.changelog.admin', 'Administration changes', 'Changes to people, invitations and sign-in times.', { reads: ['change_log'] }),
     ] },
 ];
@@ -503,7 +581,7 @@ export const PAGES: Page[] = [
  * under its page's Fine-tune. Adding an action with a `group` puts it under its switch.
  */
 export type SwitchGroup = { key: string; module: ModuleKey; group: 'rm' | 'email'; label: string; what: string; actions: string[] };
-export const SWITCHES: SwitchGroup[] = (['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'admin'] as ModuleKey[]).flatMap((m) =>
+export const SWITCHES: SwitchGroup[] = (['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory', 'admin'] as ModuleKey[]).flatMap((m) =>
   ([['rm', 'Can write to Rent Manager', 'Posts, issues and changes records in Rent Manager from'],
     ['email', 'Can send emails', 'Sends emails from'],
   ] as const).map(([g, label, what]) => ({
@@ -583,4 +661,6 @@ export const REFERENCE: Record<string, 'any' | ModuleKey> = {
   collections_settings: 'collections', collections_pm_contacts: 'collections',
   compliance_settings: 'compliance',
   leasing_settings: 'leasing', leasing_listings: 'leasing', leasing_agents: 'leasing', leasing_agent_properties: 'leasing',
+  // Inventory's catalog, settings and Rent Manager's units: every Inventory page, the phone pages included.
+  inventory_settings: 'inventory', inventory_items: 'inventory', inventory_units: 'inventory',
 };

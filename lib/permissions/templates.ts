@@ -25,7 +25,7 @@ export type Template = {
   grants: Grants;
 };
 
-const MODULES: ModuleKey[] = ['insurance', 'payroll', 'collections', 'compliance', 'leasing'];
+const MODULES: ModuleKey[] = ['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory'];
 
 const pagesIn = (mods: ModuleKey[], level: 'view' | 'edit', except: string[] = []): Grants =>
   Object.fromEntries(PAGES.filter((p: Page) => mods.includes(p.module) && !except.includes(p.key)).map((p) => [p.key, level]));
@@ -68,6 +68,8 @@ export const TEMPLATES: Template[] = [
         'collections.setup_test_email',
         ...COMPLIANCE_REFRESH, 'compliance.change_tasks',
         'leasing.read_inbox', 'leasing.read_units',
+        // Posting Inventory to Rent Manager is given to the Inventory lead by name (owner, Dec 9 2026).
+        'inventory.read_now',
       ]),
     },
   },
@@ -109,6 +111,11 @@ export const TEMPLATES: Template[] = [
       'collections.payments': 'view', 'collections.performance': 'view', 'collections.settings': 'view',
       ...allow(['collections.send_attorney', 'collections.refresh', 'collections.review_read']),
     },
+  },
+  {
+    key: 'field_staff', label: 'Field staff',
+    description: 'The Inventory phone pages only: taking and bringing back stock, appliances and the count, in English or Spanish. No money.',
+    grants: { 'inventory.field': 'edit' },
   },
 ];
 

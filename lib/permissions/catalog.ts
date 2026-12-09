@@ -22,7 +22,7 @@
 
 export type Level = 'none' | 'view' | 'edit';
 export type ActionLevel = 'none' | 'allow';
-export type ModuleKey = 'insurance' | 'payroll' | 'collections' | 'compliance' | 'leasing' | 'admin';
+export type ModuleKey = 'insurance' | 'payroll' | 'collections' | 'compliance' | 'leasing' | 'inventory' | 'admin';
 
 export type Area = {
   key: string;
@@ -53,7 +53,7 @@ export type Action = {
 
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   insurance: 'Insurance', payroll: 'Payroll', collections: 'Collections',
-  compliance: 'Compliance', leasing: 'Leasing', admin: 'Administration',
+  compliance: 'Compliance', leasing: 'Leasing', inventory: 'Inventory', admin: 'Administration',
 };
 
 /* ------------------------------------------------------------------ areas */
