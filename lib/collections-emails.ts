@@ -81,43 +81,16 @@ export const legalReplyTo = () => process.env.COLLECTIONS_LEGAL_REPLY_TO?.trim()
 export const replyToFor = (key: CaseMailKey) => (key === 'attorney' || key === 'marshal' ? legalReplyTo() : undefined);
 
 /**
- * The tenant's full ledger as a PDF (every charge and payment since the tenant's first, with the
- * running balance) — for the attorney, who files on the whole history (owner, Nov 2026; it was
- * twelve months before).
+ * The tenant's full ledger as a PDF, for the attorney, who files on the whole history (owner, Nov 2026).
+ * Laid out as Rent Manager prints a tenant's Transactions, newest first, with the reference, the
+ * comment and the amount as Rent Manager has them (owner, Dec 2026: "it is nicer, clearer, and
+ * easier to read"). Every row on the account is in it, credits too, and it starts from nothing:
+ * no "opening balance" (the old one stood in for credits it left out).
  */
-export const FULL_LEDGER_MONTHS = 360;
 export async function ledgerPdf(c: any): Promise<Uint8Array> {
-  const { tenantLedger } = await import('@/lib/collections-alloc');
-  const l = await tenantLedger(c.location_id, c.tenant_id, FULL_LEDGER_MONTHS);
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const usd = (n: number | null) => n == null ? '' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const clean = (t: string) => String(t ?? '').replace(/[^\x20-\x7E]/g, ' ');
-  let page = doc.addPage([612, 792]); let y = 740;
-  const head = () => {
-    page.drawText(clean('Tenant ledger - ' + c.name), { x: 40, y, size: 14, font: bold }); y -= 18;
-    const first = l.rows[0]?.date ?? l.since;
-    page.drawText(clean(`${c.property_name ?? c.property_short ?? ''} ${c.unit ?? ''} - Rent Manager #${c.tenant_display_id ?? c.tenant_id} - full ledger since ${fmtDay(first)} - printed ${fmtDay(todayNY())}`),
-      { x: 40, y, size: 9, font, color: rgb(0.35, 0.3, 0.27) }); y -= 22;
-    const cols = ['Date', 'Code', 'Description', 'Charge', 'Payment', 'Balance'];
-    [40, 100, 150, 400, 460, 525].forEach((x, i) => page.drawText(cols[i], { x, y, size: 8.5, font: bold }));
-    y -= 13;
-  };
-  head();
-  page.drawText('Opening balance', { x: 150, y, size: 9, font }); page.drawText(usd(l.opening), { x: 525, y, size: 9, font }); y -= 13;
-  for (const r of l.rows) {
-    if (y < 50) { page = doc.addPage([612, 792]); y = 740; head(); }
-    page.drawText(fmtDay(r.date), { x: 40, y, size: 9, font });
-    page.drawText(clean(r.code).slice(0, 8), { x: 100, y, size: 9, font });
-    page.drawText(clean(r.text).slice(0, 48), { x: 150, y, size: 9, font });
-    page.drawText(usd(r.charge), { x: 400, y, size: 9, font });
-    page.drawText(usd(r.payment), { x: 460, y, size: 9, font });
-    page.drawText(usd(r.balance), { x: 525, y, size: 9, font });
-    y -= 13;
-  }
-  y -= 6; page.drawText('Balance now: ' + usd(l.balance), { x: 40, y, size: 10.5, font: bold });
-  return doc.save();
+  const { tenantTransactions } = await import('@/lib/collections-alloc');
+  const { ledgerPdfOf } = await import('@/lib/collections-ledger-pdf');
+  return ledgerPdfOf(c, await tenantTransactions(c.location_id, c.tenant_id));
 }
 
 async function stored(db: Db, path: string | null | undefined, filename: string): Promise<MailFile | null> {

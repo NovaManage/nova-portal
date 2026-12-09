@@ -18,7 +18,8 @@ import { tableReader } from '@/lib/permissions/pay-reader';
 import { pullLocation } from '@/lib/collections-rm';
 import { CaseWriter, type StepResult } from '@/lib/collections-rm-write';
 import { escalation, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
-import { scanAll, fixRows, tenantLedger, type FixOutcome } from '@/lib/collections-alloc';
+import { scanAll, fixRows, tenantLedger, tenantTransactions, type FixOutcome } from '@/lib/collections-alloc';
+import type { RmLedger } from '@/lib/collections-ledger';
 import { readCourtDoc, readSignedNtq, readStipulation, type StipReading } from '@/lib/collections-ai';
 import { proposeBatch, cutPages, type BatchProposal } from '@/lib/collections-batch';
 import { servedFileOn } from '@/lib/collections-batch-parts';
@@ -1036,18 +1037,19 @@ export async function dismissAllocations(ids: string[], note: string): Promise<R
 }
 
 /** The tenant's ledger and each payment's allocation, read live from Rent Manager. */
-export async function ledgerFor(locationId: number, tenantId: number): Promise<{ ok: boolean; data?: any; error?: string }> {
+/** Who may read a tenant's ledger, and which tenant: null when they may, else why not. */
+async function ledgerRefusal(locationId: number, tenantId: number): Promise<string | null> {
   const sb = await supabaseServer();
   const { data: u } = await sb.auth.getUser();
-  if (!u?.user) return { ok: false, error: 'Not signed in.' };
+  if (!u?.user) return 'Not signed in.';
   // Read live from Rent Manager under Nova's login, so the check is made here. The ledger shows on a
   // case (Balances and ledger), a review row (Tenant details) and a payment check (owner's rule 2).
   const refused = await refusalAny(sb, [['collections.cases.balances', 'view'], ['collections.review.tenant', 'view'],
     ['collections.payments.checks', 'view']]);
-  if (refused) return { ok: false, error: refused };
+  if (refused) return refused;
   // Only the locations Collections is set up for: the one Rent Manager login can open every one.
   const s = await loadSettings(sb);
-  if (!s.location_ids.includes(Number(locationId))) return { ok: false, error: 'That location is not one Collections works.' };
+  if (!s.location_ids.includes(Number(locationId))) return 'That location is not one Collections works.';
   /* Someone limited to certain properties may read only a tenant the portal already shows
      them: a case, a review row or a payment check of theirs (read with their own session,
      so the property limit decides), in that tenant's own location. */
@@ -1055,10 +1057,25 @@ export async function ledgerFor(locationId: number, tenantId: number): Promise<{
     const mine = async (t: string) => (await sb.from(t).select('location_id').eq('location_id', locationId)
       .eq('tenant_id', tenantId).limit(1)).data?.length;
     if (!(await mine('collections_cases')) && !(await mine('collections_reviews')) && !(await mine('collections_alloc_groups'))) {
-      return { ok: false, error: 'That tenant isn’t at one of your properties.' };
+      return 'That tenant isn’t at one of your properties.';
     }
   }
+  return null;
+}
+
+/** Six months of the ledger with each payment's allocation: for checking how payments were applied. */
+export async function ledgerFor(locationId: number, tenantId: number): Promise<{ ok: boolean; data?: any; error?: string }> {
+  const refused = await ledgerRefusal(locationId, tenantId);
+  if (refused) return { ok: false, error: refused };
   try { return { ok: true, data: await tenantLedger(locationId, tenantId) }; }
+  catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+}
+
+/** The whole ledger as Rent Manager prints it: every charge, payment and credit, with the running balance. */
+export async function fullLedgerFor(locationId: number, tenantId: number): Promise<{ ok: boolean; data?: RmLedger; error?: string }> {
+  const refused = await ledgerRefusal(locationId, tenantId);
+  if (refused) return { ok: false, error: refused };
+  try { return { ok: true, data: await tenantTransactions(locationId, tenantId) }; }
   catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 }
 

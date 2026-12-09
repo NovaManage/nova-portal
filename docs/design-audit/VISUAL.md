@@ -767,6 +767,14 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | AppWork's failed read is said in plain words with what happens next, under a title, not its raw text. |
 | Rent Manager mapping `/payroll/setup/rent-manager` | good (g g g g g g g g) | Opens Payroll setup at its Rent Manager section, unchanged to look at. A diagnostic lookup that fails now says what happened in plain words, with Rent Manager's own text on hover; the test project has no failing lookup, so only the unchanged state was seen. |
 
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin. The test project has no Rent Manager, so the drawer was fed invented transactions for the look (in the working copy only, never committed); its refusal state was seen as served.
+
+| Page | Score | What changed |
+|---|---|---|
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | The Ledger drawer shows the tenant's whole Rent Manager ledger as Rent Manager prints it: Date, Reference #, Description, Comment, Amount, Balance, newest first, credits included, with Balance now and the number of transactions; no "Balance brought forward" row. A ledger that doesn't add to Rent Manager's balance says so in a warning. On a phone each line is a card |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | The same Ledger drawer |
+
 ## Tubs and unit paints from both of AppWork's places (Dec 9 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, with a make-ready tub task and a paint work order added for the look and removed after.
