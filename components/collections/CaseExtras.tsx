@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { journey, whatsNext, type Bench } from '@/lib/collections-journey';
 import { useAct } from '@/components/collections/useAct';
-import { ledgerFor, previewCaseEmail, sendCaseEmail } from '@/lib/collections-actions';
+import { fullLedgerFor, previewCaseEmail, sendCaseEmail } from '@/lib/collections-actions';
+import type { RmLedger } from '@/lib/collections-ledger';
 import { daysBetween } from '@/lib/collections';
 import {
   Alert, Badge, Button, DataTable, Disclosure, DL, Drawer, Empty, Field, Journey, Skeleton, fmtDate, fmtMoney, type Column, type JourneyStep,
@@ -124,16 +125,38 @@ export function LedgerTable({ data, describe, newestFirst, stickyKey }: {
 }
 function MoneyCell({ v }: { v: number }) { return <>{fmtMoney(v)}</>; }
 
-/** The tenant's ledger (twelve months, running balance), read live from Rent Manager, in a drawer beside the case. */
+/** A ledger line as Rent Manager has it; money in cents. */
+type RmLine = RmLedger['lines'][number];
+const usd = (cents: number) => fmtMoney(cents / 100);
+
+/**
+ * The tenant's whole ledger, read live from Rent Manager, in a drawer beside the case: every charge,
+ * payment and credit, newest first, with Rent Manager's reference and comment, as Rent Manager prints
+ * it (owner, Dec 2026). It used to be twelve months of charges and payments only, after an "opening
+ * balance" that stood in for the credits it left out.
+ */
 export function LedgerDrawer({ c, onClose }: { c: any; onClose: () => void }) {
-  const [l, setL] = useState<any>({ loading: true });
-  useEffect(() => { ledgerFor(c.location_id, c.tenant_id).then((x) => setL(x.ok ? x.data : { error: x.error })); }, [c.location_id, c.tenant_id]);
+  const [l, setL] = useState<{ loading?: boolean; error?: string; data?: RmLedger }>({ loading: true });
+  useEffect(() => { fullLedgerFor(c.location_id, c.tenant_id).then((x) => setL(x.ok ? { data: x.data } : { error: x.error })); }, [c.location_id, c.tenant_id]);
+  const d = l.data;
+  const cols: Column<RmLine>[] = [
+    { key: 'date', label: 'Date', render: (r) => <span className="n-nowrap">{fmtDate(r.date)}</span> },
+    { key: 'reference', label: 'Reference #', render: (r) => r.reference },
+    { key: 'description', label: 'Description', render: (r) => r.description },
+    { key: 'comment', label: 'Comment', render: (r) => r.comment },
+    { key: 'amount', label: 'Amount', kind: 'money', sortValue: (r) => r.amount, render: (r) => usd(r.amount) },
+    { key: 'balance', label: 'Balance', kind: 'money', sortValue: (r) => r.balance, render: (r) => usd(r.balance) },
+  ];
   return (
     <Drawer wide context={`${c.name}\u00a0· read live from Rent Manager`} title="Ledger" onClose={onClose}
-      note={l.loading ? 'Reading Rent Manager…' : l.error ? undefined : `Since ${fmtDate(l.since)}. Newest first.`}>
-      {l.loading ? <Skeleton lines={6} /> : l.error ? <Alert tone="stop" title="Rent Manager was not read.">{l.error}</Alert> : <>
-        <DL items={[{ label: 'Opening balance', value: <span className="n-tabular">{fmt(l.opening)}</span> }, { label: 'Balance now', value: <span className="n-tabular n-strong">{fmt(l.balance)}</span> }]} />
-        <LedgerTable data={l} newestFirst stickyKey="coll.case.ledger" />
+      note={l.loading ? 'Reading Rent Manager…' : d?.lines.length ? `Every transaction since ${fmtDate(d.lines[0].date)}. Newest first.` : undefined}>
+      {l.loading ? <Skeleton lines={6} /> : l.error || !d ? <Alert tone="stop" title="Rent Manager was not read.">{l.error}</Alert> : <>
+        <DL items={[{ label: 'Balance now', value: <span className="n-tabular n-strong">{usd(d.rmBalance ?? d.balance)}</span> },
+          { label: 'Transactions', value: <span className="n-tabular">{d.lines.length}</span> }]} />
+        {!d.ties && <Alert tone="warn" title="The lines don’t add up to Rent Manager’s balance.">
+          Rent Manager’s balance is {usd(d.rmBalance ?? 0)}; the transactions add to {usd(d.balance)}. Check the account in Rent Manager.</Alert>}
+        <DataTable columns={cols} rows={[...d.lines].reverse()} rowKey={(r) => r.key} stickyKey="coll.case.rmledger" compact caption="Ledger"
+          empty={<Empty title="No transactions on this account in Rent Manager." />} />
       </>}
     </Drawer>
   );
