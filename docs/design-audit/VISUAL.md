@@ -799,3 +799,4 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Page | Score | Notes |
 |---|---|---|
 | Leasing today `/leasing` | good (g g g g g g g g) | "Emails that didn't become a lead" is always a row of What is waiting (a tick and "Nothing waiting" when empty). Its list shows Zillow's the portal couldn't read and other emails that may be a renter, each with a badge saying which, the start of what it says, and Add as a lead beside Set aside; on a phone the buttons wrap under the text. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |
