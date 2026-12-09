@@ -419,6 +419,7 @@ export async function readInboxNow(): Promise<Result> {
   const c = r.counts;
   const bits = [`${c.leads} new lead${c.leads === 1 ? '' : 's'}`, `${c.messages} message${c.messages === 1 ? '' : 's'} on leads`];
   if (c.unreadable) bits.push(`${c.unreadable} couldn’t be read`);
+  if (c.other) bits.push(`${c.other} not from Zillow to look at, on Leasing today`);
   if (r.archiving) bits.push(`${c.archived} archived`);
   return { ok: true, message: `Read ${c.read} email${c.read === 1 ? '' : 's'}: ${bits.join(' · ')}.${r.archiving ? '' : ' Archiving is off, so they stay in the inbox.'}` };
 }

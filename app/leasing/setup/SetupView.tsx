@@ -103,7 +103,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
       {r.error && <div className="n-sub">{r.error}</div>}</> },
     { key: 'counts', label: 'What it found', sortValue: (r) => r.counts?.read ?? 0, render: (r) => (r.counts
-      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}`
+      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}${r.counts.other ? ` · ${r.counts.other} not from Zillow to look at` : ''}`
       : 'Nothing yet') },
   ];
   const jobCols: Column<JobRun>[] = [

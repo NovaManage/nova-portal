@@ -456,3 +456,25 @@ export const JOURNEY: { key: Stage; label: string }[] = [
   { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' },
   { key: 'lease_sent', label: 'Lease sent' }, { key: 'lease_signed', label: 'Lease signed' }, { key: 'paid', label: 'Payments received' }, { key: 'moved', label: 'Moved in' },
 ];
+
+/* ------------------------------------------------------------------ other inbox emails */
+
+/**
+ * An email in the leasing inbox that isn't from Zillow (owner, Dec 9 2026: "I think there was one lead that came
+ * in on email but is not in the portal": the reader only ever read Zillow's). What the inbox reader does with it:
+ *   - 'own': from Nova's own domain (a teammate, the portal itself): left alone;
+ *   - 'lead': from a lead's address: the emails read puts it on that lead;
+ *   - 'automated': a newsletter, notice or receipt (an unsubscribe header, bulk precedence, a no-reply or
+ *     Telebroad sender): left alone;
+ *   - 'review': anyone else, so possibly a renter writing in: listed on Leasing today for a person.
+ */
+export function inboxOther(m: { from: string; headers: Record<string, string> }, o: { ownDomain: string; leadEmails: Set<string> }):
+  'own' | 'lead' | 'automated' | 'review' {
+  const from = addressesIn(m.from)[0] ?? '';
+  if (o.ownDomain && from.endsWith(`@${o.ownDomain.toLowerCase()}`)) return 'own';
+  if (from && o.leadEmails.has(from)) return 'lead';
+  const h = (n: string) => (m.headers[n] ?? '').toLowerCase();
+  if (h('list-unsubscribe') || h('list-id') || /bulk|list|junk/.test(h('precedence')) || /auto-(generated|replied)/.test(h('auto-submitted'))
+    || /^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster)@/.test(from) || /telebroad/.test(from)) return 'automated';
+  return 'review';
+}

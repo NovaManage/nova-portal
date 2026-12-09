@@ -92,8 +92,10 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
               href={todays.length ? '/leasing/calendar' : undefined} go="Open the calendar" />
             <QueueRow state={lineCalls.length ? 'attention' : 'done'} count={lineCalls.length || undefined} title="Calls from numbers that aren’t leads"
               line={lineCalls.length ? 'Called the leasing line. Each is listed below with what was said.' : 'Nothing waiting.'} />
-            {unreadable.length > 0 && <QueueRow state="attention" count={unreadable.length} title="Zillow emails that couldn’t be read"
-              line="Add each as a lead by hand, or set it aside." href="/leasing?show=emails#emails" go="See them" />}
+            {/* Always shown, so it is plain that nothing is waiting (owner, Dec 9 2026: it looked lost when hidden). */}
+            <QueueRow state={unreadable.length ? 'attention' : 'done'} count={unreadable.length || undefined} title="Emails that didn’t become a lead"
+              line={unreadable.length ? 'In the leasing inbox: Zillow’s the portal couldn’t read, and others that may be a renter. Add each as a lead, or set it aside.' : 'Nothing waiting. Every email in the leasing inbox was read.'}
+              href={unreadable.length ? '/leasing?show=emails#emails' : undefined} go="See them" />
           </Card>
           {/* Always shown, every one of them, with what was said and the call in Telebroad (owner, Dec 8 2026). */}
           {lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} telebroadLink={settings.telebroad_link} /></div>}

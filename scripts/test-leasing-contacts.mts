@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanEmail, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, inboxOther, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -276,6 +276,16 @@ check('an email needs a subject and words; a text needs words and stays short', 
   assert.deepEqual(checkText(' On my way '), { ok: true, text: 'On my way' });
   assert.equal(checkText('').ok, false);
   assert.equal(checkText('x'.repeat(1001)).ok, false);
+});
+
+check('an email in the leasing inbox not from Zillow: a renter is listed, Nova, a lead and automated mail are not (owner, Dec 9 2026)', () => {
+  const o = { ownDomain: 'example.org', leadEmails: new Set(['known@example.com']) };
+  assert.equal(inboxOther({ from: 'Rita Renter <rita@example.net>', headers: {} }, o), 'review');
+  assert.equal(inboxOther({ from: 'A Teammate <team@example.org>', headers: {} }, o), 'own');
+  assert.equal(inboxOther({ from: 'Known <Known@Example.com>', headers: {} }, o), 'lead');
+  assert.equal(inboxOther({ from: 'News <news@example.net>', headers: { 'list-unsubscribe': '<mailto:x@example.net>' } }, o), 'automated');
+  assert.equal(inboxOther({ from: 'no-reply@example.net', headers: {} }, o), 'automated');
+  assert.equal(inboxOther({ from: 'Bulk <bulk@example.net>', headers: { precedence: 'bulk' } }, o), 'automated');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

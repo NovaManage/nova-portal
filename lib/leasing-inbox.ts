@@ -15,6 +15,9 @@
  * Zillow conversation (else email, else phone, per listing) is one lead, unique on its key, so a
  * run that overlaps another, or a run after a failed archive, adds nothing. An email from Zillow
  * the reader can't make sense of is kept on a list Today shows, and stays in the inbox for a person.
+ * So is any other email in the inbox that might be a renter writing in (owner, Dec 9 2026: a lead that came in
+ * by email never reached the portal, which read only Zillow's): not from Nova, not from a lead, not automated
+ * (inboxOther, lib/leasing-contacts-core.ts). Those are never archived and never made into a lead by themselves.
  *
  * Runs with the service-role client: the cron route checks CRON_SECRET, and the button's server
  * action checks the person's permission (leasing.read_inbox) before calling it.
@@ -22,13 +25,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
+import { inboxOther, addressesIn } from '@/lib/leasing-contacts-core';
 
 export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true';
 
 /** Zillow's sending domains: what the Gmail search asks for. */
 const ZILLOW_FROM = 'from:(zillow.com OR zillowrentals.com OR zillowgroup.com OR hotpads.com OR trulia.com)';
 
-export type InboxCounts = { read: number; leads: number; messages: number; skipped: number; unreadable: number; archived: number; archiveFailed: number };
+export type InboxCounts = { read: number; leads: number; messages: number; skipped: number; unreadable: number; archived: number; archiveFailed: number; other?: number };
 export type InboxResult = { ok: true; counts: InboxCounts; archiving: boolean } | { ok: false; error: string; setup?: boolean };
 
 /** The kinds of Zillow email that are not a lead at all (a receipt, a listing notice): left alone. */
@@ -93,6 +97,7 @@ export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedu
       if (made === 'lead') counts.leads++; else if (made === 'message') counts.messages++;
       await archive(id);
     }
+    await listOthers(db, mailbox, counts);
     await finish('done', null);
     return { ok: true, counts, archiving };
   } catch (e: any) {
@@ -179,4 +184,37 @@ async function agentFor(db: SupabaseClient, propertyId: string): Promise<string 
   const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort)').eq('property_id', propertyId);
   const live = (data ?? []).filter((r: any) => r.leasing_agents?.active).sort((a: any, b: any) => (a.leasing_agents.sort ?? 0) - (b.leasing_agents.sort ?? 0));
   return live[0]?.agent_id ?? null;
+}
+
+/** Every other email still in the inbox that might be a renter: listed for a person (see the top of this file). */
+async function listOthers(db: SupabaseClient, mailbox: string, counts: InboxCounts) {
+  const ownDomain = (mailbox.split('@')[1] ?? '').toLowerCase();
+  const ids = await gmailSearch(mailbox, `in:inbox newer_than:30d -${ZILLOW_FROM} -from:${ownDomain} -from:telebroad.com`, 200);
+  if (!ids.length) return;
+  const [{ data: known }, { data: onLeads }] = await Promise.all([
+    db.from('leasing_inbox_skipped').select('gmail_id').in('gmail_id', ids),
+    db.from('leasing_events').select('gmail_id').in('gmail_id', ids),
+  ]);
+  const done = new Set([...(known ?? []), ...(onLeads ?? [])].map((r) => r.gmail_id));
+  const fresh = ids.filter((id) => !done.has(id));
+  if (!fresh.length) return;
+  const leadEmails = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data } = await db.from('leasing_leads').select('email').not('email', 'is', null).range(from, from + 999);
+    for (const r of data ?? []) for (const e of addressesIn(r.email)) leadEmails.add(e);
+    if (!data || data.length < 1000) break;
+  }
+  for (const id of fresh) {
+    const m = await gmailGet(mailbox, id);
+    const mail = gmailContent(m);
+    const headers: Record<string, string> = {};
+    for (const h of m.payload.headers ?? []) headers[h.name.toLowerCase()] = h.value;
+    const kind = inboxOther({ from: mail.from, headers }, { ownDomain, leadEmails });
+    if (kind === 'lead') continue;            // the emails read puts it on its lead
+    const text = (mail.text?.trim() ? mail.text : mail.html ? htmlToLines(mail.html).join('\n') : '').replace(/\s+/g, ' ').trim();
+    await db.from('leasing_inbox_skipped').upsert({ gmail_id: id, received_at: mail.at.toISOString(), from_addr: mail.from.slice(0, 300),
+      subject: mail.subject.slice(0, 300), reason: kind === 'review' ? 'other' : NOT_A_LEAD, snippet: kind === 'review' ? text.slice(0, 600) : null },
+      { onConflict: 'gmail_id', ignoreDuplicates: true });
+    if (kind === 'review') counts.other = (counts.other ?? 0) + 1;
+  }
 }
