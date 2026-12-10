@@ -496,12 +496,40 @@ export function cleanSender(s: string | null | undefined): string | null {
   return null;
 }
 
-/** What "never list this sender" adds for an email: its domain, or its address on a free mail service. */
-export function senderKey(from: string | null | undefined): string | null {
+/**
+ * What "never list this sender" adds for an email: its domain, or its address on a free mail service. A person
+ * who wrote through the website form is one person, never their whole domain (owner, Dec 10 2026).
+ */
+export function senderKey(from: string | null | undefined, opts: { person?: boolean } = {}): string | null {
   const a = addressesIn(from)[0];
   if (!a) return null;
   const domain = a.split('@')[1];
-  return FREE_MAIL.test(domain) ? a : domain;
+  return opts.person || FREE_MAIL.test(domain) ? a : domain;
+}
+
+/** Whether an inbox email is a message from the website's contact form ("New message from <name>"). */
+export function isWebsiteForm(subject: string | null | undefined): boolean {
+  return /^\s*new message from\s+\S/i.test(String(subject ?? ''));
+}
+
+/** Rental sites that write to the leasing inbox, by the domain they write from. */
+const SITES: [RegExp, string][] = [
+  [/(^|\.)(zillow|zillowrentals|zillowgroup)\.com$/, 'Zillow'], [/(^|\.)hotpads\.com$/, 'HotPads'], [/(^|\.)trulia\.com$/, 'Trulia'],
+  [/(^|\.)apartments\.com$/, 'Apartments.com'], [/(^|\.)(rent|rentpath)\.com$/, 'Rent.com'], [/(^|\.)realtor\.com$/, 'Realtor.com'],
+  [/(^|\.)craigslist\.org$/, 'Craigslist'], [/(^|\.)(facebook|facebookmail)\.com$/, 'Facebook'], [/(^|\.)zumper\.com$/, 'Zumper'],
+  [/(^|\.)affordablehousing\.com$/, 'AffordableHousing.com'], [/(^|\.)gosection8\.com$/, 'GoSection8'], [/(^|\.)padmapper\.com$/, 'PadMapper'],
+];
+
+/**
+ * Where an inbox email that didn't become a lead came from, said plainly for its badge (owner, Dec 10 2026: not
+ * "Not from Zillow"): the website form, a rental site by name, a Zillow email the reader couldn't read, or an email.
+ */
+export function whereFrom(row: { reason: string; subject?: string | null; from_addr?: string | null }): string {
+  if (isWebsiteForm(row.subject)) return 'Website form';
+  const domain = addressesIn(row.from_addr)[0]?.split('@')[1] ?? '';
+  const site = SITES.find(([re]) => re.test(domain))?.[1];
+  if (row.reason === 'unreadable') return `${site ?? 'Zillow'}, not read`;
+  return site ? `${site} email` : 'Email';
 }
 
 /** Whether an address is on the list: the address itself, its domain, or a domain it is under. */
