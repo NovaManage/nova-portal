@@ -30,13 +30,21 @@ import {
  */
 
 type Tab = 'units' | 'week' | 'crews';
-type Show = 'turning' | 'vacant' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
+type Show = 'turning' | 'vacant' | 'waiting' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
 /* AppWork's board. It can't be opened on one unit: its page keeps its search on screen only (tried
    Nov 18 2026: ?search= does nothing), so the page says which unit to search for beside the link. */
 const APPWORK_BOARD = 'https://admin.appworkco.com/make_ready';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
 const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : 'Not on AppWork’s board');
 const serious = (u: BoardUnit) => u.flags.some((f) => f.tone === 'stop');
+/** Where a unit's move-out inspection stands in AppWork, for a unit waiting for it. */
+const waitingWords = (u: BoardUnit) => {
+  const st = u.card?.inspection_status ?? '';
+  if (/open|progress|sched/i.test(st)) return 'is open there, not done yet';
+  if (/cancel/i.test(st)) return 'was cancelled there';
+  if (/complete/i.test(st)) return 'on the card was done for the last tenant, not this move-out';
+  return 'has not been made there yet';
+};
 const asideWords = (u: BoardUnit) => (u.plan.set_aside_until ? `Set aside until ${fmtDate(u.plan.set_aside_until, { year: false })}` : 'Set aside');
 /** Still to turn: not ready, or let with work still open. A unit lived in that came from the sheet or by hand is not followed,
     and one set aside for later waits off the list. */
@@ -45,7 +53,7 @@ const turning = (u: BoardUnit) => !u.gone && !u.setAside && (!u.ready || u.flags
     board; one finished this week stays on the week's list, shown Ready. */
 const thisWeek = (u: BoardUnit) => u.thisWeek && !u.gone && !u.setAside;
 
-const SHOWS = ['turning', 'vacant', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
+const SHOWS = ['turning', 'vacant', 'waiting', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
@@ -142,6 +150,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const nAttention = live.filter(serious).length;
   const nReady = units.filter((u) => !u.gone && !u.setAside && u.ready && !has(u, 'moved_in')).length;
   const nAside = units.filter((u) => u.setAside && !u.gone).length;
+  const nWaiting = live.filter((u) => u.waitingInspection).length;
   const toggle = (k: Show) => { setTab('units'); setShow(show === k ? 'turning' : k); };
 
   /* The tasks to choose from: those still open on some unit being turned, with how many units have
@@ -155,6 +164,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const rows = units.filter((u) => {
     if (show === 'turning' && !thisWeek(u)) return false;
     if (show === 'vacant' && !turning(u)) return false;
+    if (show === 'waiting' && !(turning(u) && u.waitingInspection)) return false;
     if (show === 'attention' && !(turning(u) && serious(u))) return false;
     if ((show === 'moved_in' || show === 'no_items' || show === 'late') && !(turning(u) && has(u, show))) return false;
     if (show === 'ready' && (u.gone || u.setAside || turning(u))) return false;
@@ -212,6 +222,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
          column shows what differs from it (owner, Nov 19 2026: a column that says the same on most rows says nothing). */
       <div className="n-row tight">
         {(u.ready || u.plan.plan_status !== 'not_started') && <Badge tone={u.ready ? 'ok' : u.plan.plan_status === 'on_hold' ? 'warn' : u.plan.plan_status === 'in_process' ? 'info' : 'neutral'}>{statusWord(u.ready, u.plan)}</Badge>}
+        {u.waitingInspection && !u.gone && <Badge tone="warn">Waiting for the inspection</Badge>}
         {u.plan.leased && <Badge tone="teal">Leased</Badge>}
         {u.gone && <Badge>Lived in, not followed</Badge>}
         {u.setAside && <Badge tone="slate">{asideWords(u)}</Badge>}
@@ -311,6 +322,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           <Toolbar>
             <Pills label="Which units" value={show} onChange={setShow} items={[
               { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: live.length },
+              { key: 'waiting', label: 'Waiting for the inspection', count: nWaiting },
               { key: 'attention', label: 'Needs attention', count: nAttention },
               { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },
               { key: 'late', label: 'Behind', count: nLate }, { key: 'ready', label: 'Ready', count: nReady },
@@ -352,6 +364,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 const stateBadges = (u: BoardUnit) => (
   <div className="n-row tight">
     {(u.ready || u.plan.plan_status !== 'not_started') && <Badge tone={u.ready ? 'ok' : u.plan.plan_status === 'on_hold' ? 'warn' : u.plan.plan_status === 'in_process' ? 'info' : 'neutral'}>{statusWord(u.ready, u.plan)}</Badge>}
+    {u.waitingInspection && !u.gone && <Badge tone="warn">Waiting for the inspection</Badge>}
     {u.plan.leased && <Badge tone="teal">Leased</Badge>}
     {u.plan.priority != null && <Badge tone={u.plan.priority === 1 ? 'stop' : u.plan.priority === 2 ? 'warn' : 'slate'}>{priorityLabel(u.plan.priority)}</Badge>}
   </div>);
@@ -386,7 +399,8 @@ function ScopeOfWork({ u, crewName, today }: { u: BoardUnit; crewName: Map<strin
         { label: 'Moved out', value: u.card?.move_out_date ? `${fmtDate(u.card.move_out_date)}${vacant != null ? ` (vacant ${plural(vacant, 'day')})` : ''}` : 'Not recorded' },
         { label: 'Inspection done', value: u.plan.inspection_done_at
           ? <>{fmtDate(u.plan.inspection_done_at)}{u.card?.inspection_id ? <> · <a className="n-link" href={`https://admin.appworkco.com/inspections/${u.card.inspection_id}`}
-            target="_blank" rel="noreferrer">See it in AppWork</a></> : null}</> : 'Not recorded' },
+            target="_blank" rel="noreferrer">See it in AppWork</a></> : null}</>
+          : u.waitingInspection ? `Not yet: it ${waitingWords(u)}` : 'Not recorded' },
         u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
         { label: 'Unit type', value: [u.unitType, u.card?.floor_plan].filter(Boolean).join(' · ') || 'Not known' },
         u.card?.reno_type ? { label: 'Renovation', value: u.card.reno_type } : null,
@@ -744,8 +758,13 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         {u.gone && <Badge>Lived in, not followed</Badge>}
         {u.setAside && <Badge tone="slate">{asideWords(u)}</Badge>}
         {!u.card && <Badge tone="warn">Not on AppWork’s board</Badge>}
+        {u.waitingInspection && !u.gone && <Badge tone="warn">Waiting for the inspection</Badge>}
         {thisWeek(u) && <Badge tone="info">Being turned this week</Badge>}
       </div>
+      {u.waitingInspection && !u.gone && (
+        <Alert tone="warn" title="Waiting for the move-out inspection" action={{ label: 'See the move-outs', href: '/compliance/move-outs' }}>
+          AppWork has the unit vacant, and its move-out inspection {waitingWords(u)}. The work starts once it is done; the board then takes the day it was done.
+        </Alert>)}
 
       {u.setAside && (
         <Alert tone="info" title={asideWords(u)}
@@ -770,7 +789,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           <p className="n-sub n-m0">{u.counts.open ? `Open: ${u.openNames.join(', ')}.` : 'Nothing open.'}{u.doneNames.length ? ` Done: ${u.doneNames.join(', ')}.` : ''}</p>
         </>}
         {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. It came from the operations lead’s sheet.</p>
-          : !u.items.length ? <p className="n-sub">No tasks on the card yet. The maintenance lead adds the work the inspection found in AppWork.</p>
+          : !u.items.length ? <p className="n-sub">{u.waitingInspection ? 'No tasks yet: the maintenance lead adds the work in AppWork once the inspection finds it.' : 'No tasks on the card yet. The maintenance lead adds the work the inspection found in AppWork.'}</p>
           : <DataTable columns={columns} rows={items} rowKey={(i) => String(i.item_id)} defaultSort={null} compact caption={`Tasks on ${p.unit_label}`}
               groupBy={(i) => i.state} groupBand={(k, rs) => `${GROUP[k as BoardItem['state']]}\u00a0· ${rs.length}`}
               expanded={(i) => (shown.has(i.item_id) ? <TaskHistory i={i} /> : null)} />}
@@ -781,13 +800,13 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         <h3 id="mr-facts" className="n-h3">The unit</h3>
         <DL items={[
           { label: 'Moved out', value: fmtDate(u.card?.move_out_date, { missing: 'Not recorded' }) },
-          { label: 'Inspection done', value: p.inspection_done_at ? fmtDateTime(p.inspection_done_at) : 'Not recorded' },
+          { label: 'Inspection done', value: p.inspection_done_at ? fmtDateTime(p.inspection_done_at) : u.waitingInspection ? 'Not yet' : 'Not recorded' },
           { label: 'Moved in', value: u.movedInOn ? fmtDate(u.movedInOn) : 'Nobody yet' },
           /* A date on a vacant card is the move-in AppWork expects, not one that happened (44-B4, Dec 3 2026). */
           u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
           { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' },
           u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
-          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : ', when inspected'}` },
+          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
         ]} />
       </section>
 
