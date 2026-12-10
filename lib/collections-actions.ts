@@ -12,6 +12,7 @@ import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { SETTING_SECTIONS } from '@/lib/collections-settings-sections';
 import { ccFor, cleanCc } from '@/lib/collections-cc';
+import { identityFrom, identityOpen } from '@/lib/collections-identity';
 import { rmConfigured, rmPostingEnabled, withRm } from '@/lib/rm-client';
 import { pullReview, previewReview, refreshCases, sendPrequit, event, loadSettings, syncDueCalls } from '@/lib/collections-run';
 import { setCallsClient } from '@/lib/collections-calls';
@@ -820,6 +821,36 @@ export async function bulkCaseAction(ids: string[], stage: string, on: string, n
     return done(`${n} case${n === 1 ? '' : 's'} ${step.done} ${fmtDay(on)}`
       + `${notDone.length ? ` · not done: ${notDone.join('; ')}` : ''}${missing > 0 ? ` · ${missing} not found` : ''}.`);
   } catch (e) { return fail(e); }
+}
+
+/**
+ * The tenant's SSN and date of birth, read from Rent Manager for the person asking, for the attorney
+ * (owner, Dec 10 2026). Never stored: read when asked and returned to this person only. Needs Cases ›
+ * Tenant identity (off unless turned on), on an open legal case at its return date, both checked here.
+ * The view is recorded on the case (who, never the numbers) before anything is returned; if it can't
+ * be, nothing is. See lib/collections-identity.ts.
+ */
+export async function revealIdentity(caseId: string): Promise<Result & { ssn?: string | null; dob?: string | null }> {
+  const { sb, id, error } = await me([['collections.cases', 'view'], ['collections.cases.identity', 'view']]);
+  if (!id) return { ok: false, error: error! };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected, so the SSN and date of birth can’t be read.' };
+  try {
+    // Read with the person's own session: the row rules and their property limit decide whether they can open it.
+    const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id, status, sent_attorney_on, court, closed_on')
+      .eq('id', caseId).maybeSingle();
+    if (!c) return { ok: false, error: 'That case isn’t one you can open.' };
+    if (!identityOpen(c)) return { ok: false, error: 'The SSN and date of birth are shown only on a legal case at its return date.' };
+    const contacts = await withRm((rm) => rm.getAll('Contacts', c.location_id, {
+      fields: 'ContactID,ParentID,ParentType,IsPrimary,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
+    }));
+    const got = identityFrom(contacts, c.tenant_id);
+    /* Recorded with the server's client once the checks above have passed: someone who may only view
+       the case writes nothing else on it, but every look at these numbers is still kept. */
+    const { error: logErr } = await event(supabaseAdmin() ?? sb, { case_id: c.id, by: id, kind: 'identity',
+      text: 'SSN and date of birth shown, read from Rent Manager (not kept in the portal)' });
+    if (logErr) return { ok: false, error: 'This look couldn’t be recorded on the case, so nothing is shown. Try again.' };
+    return { ok: true, ssn: got.ssn, dob: got.dob };
+  } catch (e) { return fail(e) as any; }
 }
 
 export async function refreshNow(caseId?: string): Promise<Result> {
