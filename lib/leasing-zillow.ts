@@ -39,6 +39,12 @@ export type ZillowLead = {
   message: string | null;
   /** Rental Manager's link to the conversation; the key that ties replies to their lead. */
   conversationUrl: string | null;
+  /**
+   * The renter's own relay address at convo.zillow.com (a long random name, one per renter's
+   * conversation). Zillow's newer links name the listing, not the renter (Dec 2026: six renters on
+   * 101 Vine shared one link and became one lead), so this is the surer key.
+   */
+  relay?: string | null;
   /** Rental Manager's About section, as Zillow words it (money stays text: "$3,000/mo"). */
   about: {
     creditScore: string | null; income: string | null; pets: string | null; leaseLength: string | null;
@@ -134,6 +140,9 @@ export function parseZillowEmail(mail: InboxEmail, opts: { ownDomains?: string[]
     out.format = 'rental_manager'; out.listing = clean(rm[3]); out.name = clean(rm[1]);
     out.kind = /application/i.test(rm[2]) ? 'application' : /tour/i.test(rm[2]) ? 'tour' : 'inquiry';
   }
+  // A relay name is a long random string; a short word ("rentals") is Zillow's shared sender.
+  const relay = mail.from.match(/<?([a-z0-9]{16,})@convo\.zillow\.com>?/i)?.[1];
+  if (relay) out.relay = relay.toLowerCase();
   const conv = html.match(/href=["'](https:\/\/(?:www\.)?zillow\.com\/rental-manager\/inbox\/[^"']+)["']/i);
   if (conv) {
     out.conversationUrl = decodeEntities(conv[1]);
@@ -189,9 +198,11 @@ export function parseZillowEmail(mail: InboxEmail, opts: { ownDomains?: string[]
  */
 export function leadKey(l: ZillowLead): string | null {
   const listing = (l.listing ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (l.relay) return `zrelay:${l.relay}`;
   if (l.conversationUrl) {
-    const id = l.conversationUrl.match(/inbox\/(?:messages\/)?([\w-]+)/i)?.[1];
-    if (id) return `zrm:${id}`;
+    // "inbox/<listing>/<conversation>" in Zillow's newer links (byProperty); "inbox/<conversation>" before.
+    const m = l.conversationUrl.match(/inbox\/(?:messages\/)?([\w-]+)(?:\/(\d{6,}))?/i);
+    if (m) return `zrm:${m[2] ?? m[1]}`;
   }
   if (l.email) return `email:${l.email}|${listing}`;
   if (l.phone) return `phone:${l.phone}|${listing}`;

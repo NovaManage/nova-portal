@@ -215,8 +215,11 @@ async function listOthers(db: SupabaseClient, mailbox: string, counts: InboxCoun
   // Read each, and set aside what is plainly not a renter before Rent Manager is asked about the rest.
   type Mail = { id: string; at: string; from: string; subject: string; text: string; sender: string | null; web: ReturnType<typeof parseWebsiteMessage> };
   const left: Mail[] = [];
-  const skip = (m: { id: string; at: string; from: string; subject: string }, reason: string, extra: Record<string, unknown> = {}) =>
-    db.from('leasing_inbox_skipped').upsert({ gmail_id: m.id, received_at: m.at, from_addr: m.from.slice(0, 300), subject: m.subject.slice(0, 300), reason, ...extra },
+  // A website-form email is from the website's own address; the person who wrote is the one it names, so
+  // the row shows them, and "Never list" offers their address, never the website's (owner, Dec 10 2026).
+  const fromOf = (m: { from: string; web?: Mail['web'] }) => m.web ? `${m.web.name ? `${m.web.name} ` : ''}<${m.web.email}>` : m.from;
+  const skip = (m: { id: string; at: string; from: string; subject: string; web?: Mail['web'] }, reason: string, extra: Record<string, unknown> = {}) =>
+    db.from('leasing_inbox_skipped').upsert({ gmail_id: m.id, received_at: m.at, from_addr: fromOf(m).slice(0, 300), subject: m.subject.slice(0, 300), reason, ...extra },
       { onConflict: 'gmail_id', ignoreDuplicates: true });
   for (const id of fresh) {
     const g = await gmailGet(mailbox, id);
@@ -230,9 +233,9 @@ async function listOthers(db: SupabaseClient, mailbox: string, counts: InboxCoun
     const kind = web ? (leadEmails.has(web.email) ? 'lead' : 'review') : inboxOther({ from: mail.from, headers }, { ownDomain, leadEmails });
     if (kind === 'lead' && web) { await onLead(db, leadOf.get(web.email)!, m, web.message); continue; }
     if (kind === 'lead') continue;            // the emails read puts it on its lead
-    if (kind !== 'review') { await skip(m, NOT_A_LEAD); continue; }
+    if (kind !== 'review') { await skip({ ...m, web }, NOT_A_LEAD); continue; }
     const sender = web?.email ?? addressesIn(mail.from)[0] ?? null;
-    if (senderIgnored(sender, notRenters)) { await skip(m, NOT_A_LEAD, { why: 'sender' }); continue; }
+    if (senderIgnored(sender, notRenters)) { await skip({ ...m, web }, NOT_A_LEAD, { why: 'sender' }); continue; }
     left.push({ ...m, sender, web });
   }
   if (!left.length) return;
