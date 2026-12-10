@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isHome, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -162,6 +162,38 @@ t('an occupied unit: on notice, let (archived), or AppWork says not vacant', () 
   assert.equal(occupied({ board_status: 'archived', occupancy: null }), true);
   assert.equal(occupied({ board_status: 'vacant', occupancy: 'occupied' }), true);
   assert.equal(occupied(null), false);
+});
+
+t('Rent Manager says who is in a unit (owner, Dec 10 2026), each status type read in its own location', () => {
+  const makeReady = new Set([7]);
+  assert.equal(rmOccupancy(null, [], makeReady), 'vacant');
+  assert.equal(rmOccupancy({ OccupancyType: '' }, [], makeReady), 'vacant');
+  assert.equal(rmOccupancy({ OccupancyType: 'CurrentProspectReservation' }, [], makeReady), 'reserved');
+  assert.equal(rmOccupancy({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-11-01' }, [], makeReady), 'occupied', 'on notice is still lived in');
+  assert.equal(rmOccupancy({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 3 }, [{ UnitStatusID: 3, UnitStatusTypeID: 7 }], makeReady), 'vacant', 'Make Ready counts as vacant');
+  assert.equal(rmOccupancy({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 3 }, [{ UnitStatusID: 3, UnitStatusTypeID: 9 }], makeReady), 'off', 'an office or a model is not');
+  assert.equal(rmOccupancy({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 3 }, [], makeReady), 'off');
+});
+
+t('only homes come from Rent Manager, not stores, offices, garages or storage', () => {
+  assert.equal(isHome('2 Bedroom', '45-3C'), true);
+  assert.equal(isHome('Retail Store', '45-S1'), false);
+  assert.equal(isHome('Garage', 'G12'), false);
+  assert.equal(isHome(null, 'Storage 4'), false);
+  assert.equal(isHome('Studio', 'Office'), false);
+});
+
+t('Rent Manager decides vacancy over AppWork once read; before that AppWork does', () => {
+  assert.equal(occupied({ board_status: 'vacant', occupancy: 'vacant', rm_status: 'occupied' }), true, 'AppWork kept a lived-in unit vacant');
+  assert.equal(occupied({ board_status: 'notice', occupancy: 'notice', rm_status: 'vacant' }), false, 'moved out in Rent Manager before AppWork caught up');
+  assert.equal(occupied({ board_status: 'archived', occupancy: null, rm_status: 'reserved' }), false, 'held for an applicant is still empty');
+  assert.equal(occupied({ board_status: 'vacant', occupancy: 'vacant', rm_status: 'off' }), true);
+  assert.equal(occupied({ board_status: 'vacant', occupancy: 'vacant', rm_status: null }), false);
+  const kept = { board_status: 'vacant', occupancy: 'vacant', rm_status: 'occupied' as const };
+  assert.equal(isGone({ fromMoveOut: true, card: kept, movedInOn: null }, TODAY), true, 'never emptied: off the working list');
+  assert.equal(isGone({ fromMoveOut: true, card: kept, movedInOn: '2026-11-10' }, TODAY), false, 'a move-in after the move-out is followed');
+  assert.equal(isGone({ fromMoveOut: true, card: null, movedInOn: null, rmStatus: 'vacant' }, TODAY), false, 'from Rent Manager, still vacant');
+  assert.equal(isGone({ fromMoveOut: true, card: null, movedInOn: null, rmStatus: 'occupied' }, TODAY), true, 'from Rent Manager, lived in now');
 });
 
 t('a unit set aside stays aside until its day, or until brought back', () => {

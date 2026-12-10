@@ -267,3 +267,28 @@ export async function changeItem(b: Board, item: any, x: { cardId: number; categ
   }
   await b.call('PATCH', `/api/card_items/${Number(item.id)}?${x.action}=true`, { card_item: body });
 }
+
+/* ------------------------------------------------------------ inspections */
+
+/** One inspection as AppWork's admin site holds it: its unit, where it stands, and who has it. */
+export type BoardInspection = { id: number; propertyId: number | null; unit: string | null; status: string | null;
+  tech: { id: number; name: string } | null; admin: { id: number; name: string } | null };
+
+const someone = (x: any) => (x && x.id != null ? { id: Number(x.id), name: String(x.name ?? '').trim() } : null);
+
+export async function boardInspection(b: Board, id: number): Promise<BoardInspection | null> {
+  const r = await b.call('GET', `/api/inspections/${Number(id)}`);
+  if (!r || r.id == null) return null;
+  return { id: Number(r.id), propertyId: r.property_id != null ? Number(r.property_id) : null, unit: r.unit != null ? String(r.unit) : null,
+    status: r.status != null ? String(r.status) : null, tech: someone(r.tech), admin: someone(r.admin) };
+}
+
+/**
+ * Assign an inspection, as the inspection's own page in AppWork does (recorded Dec 10 2026: PATCH
+ * /api/inspections/{id} with {"inspection":{"admin_id":…}}, answered {}). An office user goes in
+ * admin_id; a technician in tech_id, the inspection's other assignee. AppWork answers {} either way, so
+ * the caller reads it back (boardInspection) to see it took.
+ */
+export async function assignInspection(b: Board, id: number, to: { kind: 'tech' | 'admin'; id: number }) {
+  await b.call('PATCH', `/api/inspections/${Number(id)}`, { inspection: to.kind === 'admin' ? { admin_id: Number(to.id) } : { tech_id: Number(to.id) } });
+}
