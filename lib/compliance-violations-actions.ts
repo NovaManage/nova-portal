@@ -1,0 +1,809 @@
+'use server';
+
+/**
+ * Compliance › Violations and Section 8: everything a person does. Each action checks its part first
+ * (refusalAll), then works with the person's own session so row level security keeps them to their
+ * properties. The service-role client is used only where the database keeps a table from signed-in
+ * people on purpose: the AppWork write log, and the property links that say which AppWork property is
+ * which (each read after the checks above).
+ */
+import { revalidatePath } from 'next/cache';
+import { PDFDocument } from 'pdf-lib';
+import { supabaseServer } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { refusalAll, type Need } from '@/lib/permissions/server';
+import { signedIn } from '@/lib/compliance-data';
+import { todayNY } from '@/lib/dates';
+import { sha256, AiUnavailable } from '@/lib/ai';
+import {
+  AppworkError, appworkConfigured, appworkWritesOn, awAddNote, awAddWebhook, awCreateOrder, awOrder, awUnits, awUpload, awWebhooks,
+} from '@/lib/appwork';
+import { normalizeOrder } from '@/lib/compliance-core';
+import {
+  categoriesOf, docTypeLabel, emailList, isDay, KIND_LABEL, orderDue, orderText, CLOSED_HOW, type Item, type Kind, type LetterDoc,
+} from '@/lib/compliance-violations-core';
+import { readLetterFile, sniff } from '@/lib/compliance-violations-ai';
+import { refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
+import { portalUrl } from '@/lib/payroll-notify';
+
+type Result<T = object> = ({ ok: true; message: string } & T) | { ok: false; error: string };
+
+const CASES = 'compliance.violations.cases';
+const EDIT: Array<[string, Need]> = [[CASES, 'edit']];
+const VIEW: Array<[string, Need]> = [[CASES, 'view']];
+const READ_LETTERS: Array<[string, Need]> = [[CASES, 'edit'], ['compliance.read_letters', 'allow']];
+const MAKE_ORDERS: Array<[string, Need]> = [[CASES, 'edit'], ['compliance.create_orders', 'allow']];
+const SETUP: Array<[string, Need]> = [['compliance.settings.violations', 'edit']];
+
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_PAGES = 100;
+
+async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+  const sb = await supabaseServer();
+  const id = await signedIn(sb);
+  if (!id) return { error: 'Not signed in.' };
+  const refused = await refusalAll(sb, checks);
+  if (refused) return { error: refused };
+  return { sb, id };
+}
+
+const touch = (caseId?: string | null) => {
+  revalidatePath('/compliance', 'layout');
+  if (caseId) revalidatePath(`/compliance/violations/${caseId}`);
+};
+const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: String((e as any)?.message ?? e).slice(0, 300) });
+const clip = (v: unknown, max = 500) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+async function event(sb: any, caseId: string, by: string, kind: string, text: string) {
+  await sb.from('compliance_vio_events').insert({ case_id: caseId, by, kind, text: text.slice(0, 2000) });
+}
+
+async function nameOf(sb: any, id: string) {
+  const { data } = await sb.from('profiles').select('full_name, email').eq('id', id).maybeSingle();
+  return data?.full_name || data?.email || 'a portal user';
+}
+
+/* ================================================================== letters */
+
+const safeName = (name: string) => (String(name || 'letter').normalize('NFKD').replace(/[^\w.\- ]+/g, '').replace(/\s+/g, '-').slice(-80) || 'letter');
+
+/**
+ * The first step of an upload: a row for each file, so the file's path (<row id>/<name>) can be held to
+ * the row's property limit by storage's own rule. The browser then puts the file there itself (a file
+ * through a server action would pass Vercel's 4.5 MB limit).
+ */
+export async function startLetters(files: { name: string; size: number; type: string }[]): Promise<Result<{ docs: { id: string; path: string; name: string }[] }>> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Array.isArray(files) || !files.length) return { ok: false, error: 'Choose a letter to upload.' };
+  if (files.length > 20) return { ok: false, error: 'Up to 20 files at a time.' };
+  const big = files.find((f) => Number(f.size) > MAX_BYTES);
+  if (big) return { ok: false, error: `${big.name} is over 20 MB. Scan it in black and white, or split it, and upload it again.` };
+  const bad = files.find((f) => !/^(application\/pdf|image\/(jpeg|png|webp))$/.test(String(f.type)));
+  if (bad) return { ok: false, error: `${bad.name}: only PDFs and JPEG, PNG or WebP pictures can be read. A phone's HEIC photo can be saved as JPEG first.` };
+  const docs: { id: string; path: string; name: string }[] = [];
+  for (const f of files) {
+    const { data, error } = await me.sb.from('compliance_vio_docs').insert({ file_name: String(f.name).slice(0, 200), mime: f.type, size_bytes: Number(f.size) || null,
+      uploaded_by: me.id, status: 'uploading' }).select('id').single();
+    if (error) return { ok: false, error: error.message };
+    const path = `${data.id}/${safeName(f.name)}`;
+    const { error: e2 } = await me.sb.from('compliance_vio_docs').update({ storage_path: path }).eq('id', data.id);
+    if (e2) return { ok: false, error: e2.message };
+    docs.push({ id: data.id, path, name: f.name });
+  }
+  return { ok: true, message: 'Ready to upload.', docs };
+}
+
+/**
+ * Read an uploaded letter with AI. A file uploaded before (letters are forwarded two or three times) is
+ * set aside as a copy, unread, so no case is made twice and no money is spent twice.
+ */
+export async function readLetter(docId: string): Promise<Result<{ copyOf?: string | null; documents?: number }>> {
+  const me = await who(READ_LETTERS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(docId)) return { ok: false, error: 'No such letter.' };
+  try {
+    const { data: doc } = await me.sb.from('compliance_vio_docs').select('id, storage_path, file_name, status, case_id').eq('id', docId).maybeSingle();
+    if (!doc) return { ok: false, error: 'No such letter, or not one of your properties.' };
+    if (doc.status === 'filed' || doc.status === 'set_aside') return { ok: false, error: 'This letter has been dealt with already.' };
+    if (!doc.storage_path?.startsWith(`${docId}/`)) return { ok: false, error: 'The file did not finish uploading. Upload it again.' };
+    const dl = await me.sb.storage.from('compliance-docs').download(doc.storage_path);
+    if (dl.error || !dl.data) return { ok: false, error: 'The file did not finish uploading. Upload it again.' };
+    const bytes = new Uint8Array(await dl.data.arrayBuffer());
+    const mime = sniff(bytes);
+    if (!mime) return { ok: false, error: 'This file is not a PDF or a picture the reader can open.' };
+    if (bytes.length > MAX_BYTES) return { ok: false, error: 'This file is over 20 MB.' };
+    const sha = await sha256(bytes);
+    const { data: same } = await me.sb.from('compliance_vio_docs').select('id, file_name, created_at, case_id, status').eq('sha256', sha).neq('id', docId).limit(1);
+    if (same?.length) {
+      const c = same[0];
+      await me.sb.from('compliance_vio_docs').update({ sha256: sha, mime, status: 'set_aside', case_id: c.case_id ?? null,
+        set_aside_why: `The same file as ${c.file_name}, uploaded ${String(c.created_at).slice(0, 10)}.` }).eq('id', docId);
+      touch(c.case_id);
+      return { ok: true, message: `This is the same file as ${c.file_name}, uploaded before. It was set aside and not read again.`, copyOf: c.case_id };
+    }
+    let pages: number | null = mime === 'application/pdf' ? null : 1;
+    if (mime === 'application/pdf') {
+      try { pages = (await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false })).getPageCount(); } catch { pages = null; }
+      if (pages != null && pages > MAX_PAGES) return { ok: false, error: `This PDF has ${pages} pages; the reader takes up to ${MAX_PAGES}. Split it and upload the parts.` };
+    }
+    await me.sb.from('compliance_vio_docs').update({ sha256: sha, mime, pages }).eq('id', docId);
+    let documents: LetterDoc[];
+    try {
+      documents = await readLetterFile(me.sb, bytes, mime, docId, pages);
+    } catch (e: any) {
+      const msg = e instanceof AiUnavailable ? e.message : `The letter could not be read: ${String(e?.message ?? e).slice(0, 200)}`;
+      await me.sb.from('compliance_vio_docs').update({ read_error: msg }).eq('id', docId);
+      touch();
+      return { ok: false, error: `${msg} You can still fill it in by hand.` };
+    }
+    if (!documents.length) {
+      await me.sb.from('compliance_vio_docs').update({ read_error: 'The reader found no letter in this file.' }).eq('id', docId);
+      return { ok: false, error: 'The reader found no letter in this file. Check the scan, or fill it in by hand.' };
+    }
+    const { error } = await me.sb.from('compliance_vio_docs').update({ reading: { documents }, read_error: null, read_at: new Date().toISOString(), status: 'read' }).eq('id', docId);
+    if (error) return { ok: false, error: error.message };
+    touch();
+    return { ok: true, message: documents.length === 1 ? 'Read. Check it and file it.' : `Read: ${documents.length} letters in this file. Check each and file it.`, documents: documents.length };
+  } catch (e) { return fail(e); }
+}
+
+/** Throw away an upload that went wrong (not yet on a case): its file and its row. */
+export async function discardLetter(docId: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(docId)) return { ok: false, error: 'No such letter.' };
+  const { data: doc } = await me.sb.from('compliance_vio_docs').select('id, storage_path, case_id, status').eq('id', docId).maybeSingle();
+  if (!doc) return { ok: false, error: 'No such letter.' };
+  if (doc.case_id || doc.status === 'filed') return { ok: false, error: 'This letter is on a case; it stays with the case.' };
+  if (doc.storage_path) await me.sb.storage.from('compliance-docs').remove([doc.storage_path]);
+  const { data: gone, error } = await me.sb.from('compliance_vio_docs').delete().eq('id', docId).select('id');
+  if (error) return { ok: false, error: error.message };
+  // A delete refused by row level security says nothing: check it took.
+  if (!gone?.length) return { ok: false, error: 'It could not be removed (no access).' };
+  touch();
+  return { ok: true, message: 'Removed.' };
+}
+
+/** Set aside one letter in a file (index), or the whole file (null): a rental license, a stray letter, a copy. */
+export async function setAsideLetter(docId: string, index: number | null, why: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  const reason = clip(why, 300);
+  if (!reason) return { ok: false, error: 'Say why it is set aside.' };
+  const { data: doc } = await me.sb.from('compliance_vio_docs').select('id, reading, status, case_id').eq('id', docId).maybeSingle();
+  if (!doc) return { ok: false, error: 'No such letter.' };
+  const docs: LetterDoc[] = Array.isArray(doc.reading?.documents) ? doc.reading.documents : [];
+  if (index != null) {
+    if (!docs[index]) return { ok: false, error: 'No such letter in this file.' };
+    docs[index] = { ...docs[index], set_aside: reason };
+  } else {
+    docs.forEach((d, i) => { if (!d.filed_case_id) docs[i] = { ...d, set_aside: reason }; });
+  }
+  const done = index == null || docs.every((d) => d.filed_case_id || d.set_aside);
+  const anyFiled = docs.some((d) => d.filed_case_id) || !!doc.case_id;
+  const { error } = await me.sb.from('compliance_vio_docs').update({ reading: { ...(doc.reading ?? {}), documents: docs },
+    ...(done ? { status: anyFiled ? 'filed' : 'set_aside', set_aside_why: anyFiled ? null : reason } : {}) }).eq('id', docId);
+  if (error) return { ok: false, error: error.message };
+  touch(doc.case_id);
+  return { ok: true, message: 'Set aside.' };
+}
+
+/* ------------------------------------------------------------------ filing a letter */
+
+export type ItemInput = { id?: string; code?: string | null; description: string; action?: string | null; location?: string | null;
+  responsible: 'owner' | 'tenant' | 'both'; paperwork?: boolean; comply_text?: string | null; comply_days?: number | null;
+  comply_hours?: number | null; due_on?: string | null; state?: Item['state']; fixed_on?: string | null };
+
+export type CaseInput = {
+  kind: Kind; category: string; issuer_id?: string | null; new_issuer?: { name: string; department?: string | null; inspection_firm?: string | null } | null;
+  ref_no?: string | null; property_id: string; rm_location_id?: number | null; rm_unit_id?: number | null; unit_name?: string | null; address?: string | null;
+  contact_name?: string | null; contact_email?: string | null; contact_phone?: string | null; inspector_name?: string | null;
+  letter_date?: string | null; inspection_date?: string | null; received_on: string;
+  reinspect_requested_on?: string | null; reinspect_on?: string | null; reinspect_window?: string | null; cited_on?: string | null;
+  fine_assessed?: boolean; fine_cents?: number | null; fine_paid_on?: string | null; fine_threat?: string | null;
+  tenant_name?: string | null; abated_from?: string | null; contract_ends?: string | null; follow_by?: string | null;
+  summary?: string | null; notes?: string | null; closed_on?: string | null; closed_how?: string | null;
+};
+
+const DAY_FIELDS = ['letter_date', 'inspection_date', 'received_on', 'reinspect_requested_on', 'reinspect_on', 'cited_on', 'fine_paid_on', 'abated_from', 'contract_ends', 'closed_on'] as const;
+const TEXT_FIELDS: [keyof CaseInput, number][] = [['ref_no', 80], ['unit_name', 40], ['address', 240], ['contact_name', 160], ['contact_email', 160],
+  ['contact_phone', 60], ['inspector_name', 160], ['reinspect_window', 80], ['fine_threat', 300], ['tenant_name', 160], ['summary', 600], ['notes', 4000]];
+
+/** A case's fields as a person sent them, checked: only known fields, real days, money in whole cents, no fine on Section 8. */
+function caseFields(input: Partial<CaseInput>, whole: boolean): { patch: Record<string, unknown> } | { error: string } {
+  const p: Record<string, unknown> = {};
+  if (whole || input.kind !== undefined) {
+    if (input.kind !== 'city' && input.kind !== 'section8') return { error: 'Say whether it is a city violation or a Section 8 inspection.' };
+    p.kind = input.kind;
+  }
+  const kind = (p.kind ?? input.kind) as Kind | undefined;
+  if (whole || input.category !== undefined) {
+    if (!kind || !categoriesOf(kind).some((c) => c.key === input.category)) return { error: 'Choose what kind of letter it is.' };
+    p.category = input.category;
+  }
+  if (whole || input.property_id !== undefined) {
+    if (!isUuid(input.property_id)) return { error: 'Choose the property.' };
+    p.property_id = input.property_id;
+  }
+  for (const f of DAY_FIELDS) {
+    if (input[f] === undefined && !(whole && f === 'received_on')) continue;
+    const v = input[f];
+    if (v == null || v === '') { if (f === 'received_on') return { error: 'Say when the letter was received.' }; p[f] = null; continue; }
+    if (!isDay(v)) return { error: `${f.replace(/_/g, ' ')} is not a date.` };
+    p[f] = v;
+  }
+  for (const [f, max] of TEXT_FIELDS) if (input[f] !== undefined) p[f] = clip(input[f], max);
+  if (input.rm_location_id !== undefined) p.rm_location_id = Number.isInteger(input.rm_location_id) ? input.rm_location_id : null;
+  if (input.rm_unit_id !== undefined) p.rm_unit_id = Number.isInteger(input.rm_unit_id) ? input.rm_unit_id : null;
+  if (input.issuer_id !== undefined) p.issuer_id = isUuid(input.issuer_id) ? input.issuer_id : null;
+  if (input.follow_by !== undefined) p.follow_by = isUuid(input.follow_by) ? input.follow_by : null;
+  if (input.closed_how !== undefined) p.closed_how = CLOSED_HOW.some((c) => c.key === input.closed_how) ? input.closed_how : null;
+  if (input.fine_assessed !== undefined || input.fine_cents !== undefined) {
+    const assessed = input.fine_assessed === true;
+    const cents = input.fine_cents == null ? null : Number(input.fine_cents);
+    if (cents != null && (!Number.isInteger(cents) || cents < 0)) return { error: 'The fine is not an amount.' };
+    if (kind === 'section8' && (assessed || cents)) return { error: 'A Section 8 inspection has no fine.' };
+    // Zero is a value: a fine assessed at $0.00 is kept as assessed.
+    p.fine_assessed = assessed; p.fine_cents = assessed ? cents ?? 0 : null;
+  }
+  if (p.closed_on && input.closed_how === undefined && whole) p.closed_how = 'other';
+  return { patch: p };
+}
+
+function itemRow(i: ItemInput): Record<string, unknown> | null {
+  const description = clip(i.description, 1500);
+  if (!description) return null;
+  return {
+    code: clip(i.code, 60), description, action: clip(i.action, 1000), location: clip(i.location, 120),
+    responsible: ['owner', 'tenant', 'both'].includes(i.responsible) ? i.responsible : 'owner', paperwork: i.paperwork === true,
+    comply_text: clip(i.comply_text, 120),
+    comply_days: Number.isInteger(i.comply_days) && (i.comply_days as number) >= 0 ? i.comply_days : null,
+    comply_hours: Number.isInteger(i.comply_hours) && (i.comply_hours as number) >= 0 ? i.comply_hours : null,
+    due_on: isDay(i.due_on) ? i.due_on : null,
+    state: ['open', 'fixed', 'accepted', 'not_fixed'].includes(String(i.state)) ? i.state : 'open',
+    fixed_on: isDay(i.fixed_on) ? i.fixed_on : null,
+  };
+}
+
+async function issuerFor(sb: any, by: string, kind: Kind, input: CaseInput): Promise<string | null> {
+  if (isUuid(input.issuer_id)) return input.issuer_id;
+  const name = clip(input.new_issuer?.name, 160);
+  if (!name) return null;
+  const { data: had } = await sb.from('compliance_vio_issuers').select('id, name').eq('kind', kind).ilike('name', name.replace(/[%_]/g, (c: string) => `\\${c}`)).limit(1);
+  if (had?.length) return had[0].id;
+  const { data, error } = await sb.from('compliance_vio_issuers').insert({ kind, name, department: clip(input.new_issuer?.department, 160),
+    inspection_firm: clip(input.new_issuer?.inspection_firm, 160), created_by: by }).select('id').single();
+  if (error) throw new Error(error.message);
+  return data.id;
+}
+
+/**
+ * File a letter: a new case from it, or onto the case it follows. What is saved is what the person
+ * checked on screen, never the reading as it came: the reading only filled in the form. For a follow-up,
+ * `items` are new items and `itemStates` change the case's own (a citation's "still not corrected", a
+ * re-inspection's results).
+ */
+export async function fileLetter(input: { docId: string | null; index: number | null; caseId: string | null; fields: Partial<CaseInput>;
+  items: ItemInput[]; itemStates?: { id: string; state: Item['state']; fixed_on?: string | null }[] }): Promise<Result<{ caseId: string }>> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  try {
+    let doc: any = null;
+    if (input.docId) {
+      if (!isUuid(input.docId)) return { ok: false, error: 'No such letter.' };
+      const { data } = await me.sb.from('compliance_vio_docs').select('id, file_name, reading, status, case_id').eq('id', input.docId).maybeSingle();
+      if (!data) return { ok: false, error: 'No such letter, or not one of your properties.' };
+      if (data.status === 'set_aside') return { ok: false, error: 'This letter was set aside.' };
+      doc = data;
+    }
+    const docs: LetterDoc[] = Array.isArray(doc?.reading?.documents) ? doc.reading.documents : [];
+    const which = input.index != null ? docs[input.index] : null;
+    if (input.index != null && !which) return { ok: false, error: 'No such letter in this file.' };
+    if (which?.filed_case_id) return { ok: false, error: 'This letter is filed already.' };
+    const rows = (input.items ?? []).map(itemRow).filter(Boolean) as Record<string, unknown>[];
+    let caseId = input.caseId;
+    const what = which ? docTypeLabel(which.doc_type) : 'Letter';
+
+    if (!caseId) {
+      const f = caseFields(input.fields, true);
+      if ('error' in f) return { ok: false, error: f.error };
+      const issuer_id = await issuerFor(me.sb, me.id, f.patch.kind as Kind, input.fields as CaseInput);
+      const { data: made, error } = await me.sb.from('compliance_vio_cases').insert({ ...f.patch, issuer_id, created_by: me.id, follow_by: f.patch.follow_by ?? me.id })
+        .select('id').single();
+      if (error) return { ok: false, error: error.message.includes('row-level') ? 'That property is not one of yours.' : error.message };
+      caseId = made.id as string;
+      if (rows.length) {
+        const { error: e2 } = await me.sb.from('compliance_vio_items').insert(rows.map((r, n) => ({ ...r, case_id: caseId, seq: n + 1 })));
+        if (e2) {
+          // No half-made case: its items failed, so the case goes too (and the delete is checked).
+          await me.sb.from('compliance_vio_cases').delete().eq('id', caseId);
+          return { ok: false, error: e2.message };
+        }
+      }
+      await event(me.sb, caseId, me.id, 'opened', `Case opened${doc ? ` from ${doc.file_name}` : ''}: ${KIND_LABEL[f.patch.kind as Kind]}, ${rows.length} item${rows.length === 1 ? '' : 's'}`);
+    } else {
+      if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+      const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind').eq('id', caseId).maybeSingle();
+      if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+      const f = caseFields({ ...input.fields, kind: c.kind }, false);
+      if ('error' in f) return { ok: false, error: f.error };
+      const { kind: _k, ...patch } = f.patch;
+      if (input.fields.new_issuer || input.fields.issuer_id) patch.issuer_id = await issuerFor(me.sb, me.id, c.kind, { ...(input.fields as CaseInput), kind: c.kind });
+      if (Object.keys(patch).length) {
+        const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', caseId).select('id');
+        if (error) return { ok: false, error: error.message };
+        if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+      }
+      if (rows.length) {
+        const { data: last } = await me.sb.from('compliance_vio_items').select('seq').eq('case_id', caseId).order('seq', { ascending: false }).limit(1);
+        const start = (last?.[0]?.seq ?? 0) + 1;
+        const { error } = await me.sb.from('compliance_vio_items').insert(rows.map((r, n) => ({ ...r, case_id: caseId, seq: start + n })));
+        if (error) return { ok: false, error: error.message };
+      }
+      for (const s of input.itemStates ?? []) {
+        if (!isUuid(s.id) || !['open', 'fixed', 'accepted', 'not_fixed'].includes(s.state)) continue;
+        await me.sb.from('compliance_vio_items').update({ state: s.state, fixed_on: s.state === 'fixed' ? (isDay(s.fixed_on) ? s.fixed_on : todayNY()) : null })
+          .eq('id', s.id).eq('case_id', caseId);
+      }
+      await event(me.sb, caseId, me.id, 'letter', `${what} added${doc ? ` (${doc.file_name})` : ''}${which?.summary ? `: ${which.summary}` : ''}`);
+    }
+
+    if (doc) {
+      const next = docs.map((d, i) => (i === input.index ? { ...d, filed_case_id: caseId } : d));
+      const done = !next.length || next.every((d) => d.filed_case_id || d.set_aside);
+      const { error } = await me.sb.from('compliance_vio_docs').update({
+        reading: { ...(doc.reading ?? {}), documents: next }, case_id: doc.case_id ?? caseId, property_id: input.fields.property_id && isUuid(input.fields.property_id) ? input.fields.property_id : undefined,
+        ...(done ? { status: 'filed', filed_by: me.id, filed_at: new Date().toISOString() } : {}),
+      }).eq('id', doc.id);
+      if (error) return { ok: false, error: error.message };
+    }
+    touch(caseId);
+    return { ok: true, message: input.caseId ? 'Added to the case.' : 'Case opened.', caseId: caseId! };
+  } catch (e) { return fail(e); }
+}
+
+/* ================================================================== a case */
+
+const FIELD_WORDS: Record<string, string> = {
+  ref_no: 'their number', unit_name: 'unit', address: 'address', contact_name: 'contact', contact_email: 'contact email', contact_phone: 'contact phone',
+  inspector_name: 'inspector', letter_date: 'letter date', inspection_date: 'inspection date', received_on: 'received', reinspect_requested_on: 're-inspection asked for',
+  reinspect_on: 're-inspection', reinspect_window: 're-inspection time', cited_on: 'cited', fine_assessed: 'fine', fine_cents: 'fine amount', fine_paid_on: 'fine paid',
+  fine_threat: 'fine threatened', tenant_name: 'tenant', abated_from: 'abated from', contract_ends: 'contract ends', follow_by: 'followed by', summary: 'summary',
+  notes: 'notes', category: 'kind', property_id: 'property', rm_unit_id: 'unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
+};
+
+/** Change a case's details. Only the fields sent change; each change is said on the timeline. */
+export async function updateCase(caseId: string, fields: Partial<CaseInput>): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('*').eq('id', caseId).maybeSingle();
+  if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+  const f = caseFields({ ...fields, kind: c.kind }, false);
+  if ('error' in f) return { ok: false, error: f.error };
+  const { kind: _k, ...patch } = f.patch;
+  if (fields.new_issuer) patch.issuer_id = await issuerFor(me.sb, me.id, c.kind, { ...(fields as CaseInput), kind: c.kind });
+  const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k] ?? null) !== JSON.stringify(c[k] ?? null));
+  if (!changed.length) return { ok: true, message: 'Nothing changed.' };
+  const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ ...Object.fromEntries(changed.map((k) => [k, patch[k]])), updated_at: new Date().toISOString() })
+    .eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+  await event(me.sb, caseId, me.id, 'edit', `Changed ${changed.map((k) => FIELD_WORDS[k] ?? k.replace(/_/g, ' ')).join(', ')}`);
+  touch(caseId);
+  return { ok: true, message: 'Saved.' };
+}
+
+/** Add or change one item. */
+export async function saveItem(caseId: string, item: ItemInput): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const row = itemRow(item);
+  if (!row) return { ok: false, error: 'Say what the item is.' };
+  if (item.id) {
+    if (!isUuid(item.id)) return { ok: false, error: 'No such item.' };
+    const { data, error } = await me.sb.from('compliance_vio_items').update(row).eq('id', item.id).eq('case_id', caseId).select('id');
+    if (error) return { ok: false, error: error.message };
+    if (!data?.length) return { ok: false, error: 'The item could not be changed (no access).' };
+    await event(me.sb, caseId, me.id, 'item', `Item changed: ${String(row.description).slice(0, 120)}`);
+  } else {
+    const { data: last } = await me.sb.from('compliance_vio_items').select('seq').eq('case_id', caseId).order('seq', { ascending: false }).limit(1);
+    const { error } = await me.sb.from('compliance_vio_items').insert({ ...row, case_id: caseId, seq: (last?.[0]?.seq ?? 0) + 1 });
+    if (error) return { ok: false, error: error.message.includes('row-level') ? 'This case is not one of yours.' : error.message };
+    await event(me.sb, caseId, me.id, 'item', `Item added: ${String(row.description).slice(0, 120)}`);
+  }
+  touch(caseId);
+  return { ok: true, message: 'Saved.' };
+}
+
+export async function removeItem(caseId: string, itemId: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId) || !isUuid(itemId)) return { ok: false, error: 'No such item.' };
+  const { data, error } = await me.sb.from('compliance_vio_items').delete().eq('id', itemId).eq('case_id', caseId).select('description');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'The item could not be removed (no access).' };
+  await event(me.sb, caseId, me.id, 'item', `Item removed: ${String(data[0].description).slice(0, 120)}`);
+  touch(caseId);
+  return { ok: true, message: 'Removed.' };
+}
+
+/** Mark items fixed, accepted by the inspector, not fixed, or open again. */
+export async function setItemStates(caseId: string, states: { id: string; state: Item['state'] }[], on: string | null): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const day = isDay(on) ? on : todayNY();
+  let n = 0;
+  for (const s of states ?? []) {
+    if (!isUuid(s.id) || !['open', 'fixed', 'accepted', 'not_fixed'].includes(s.state)) continue;
+    const { data } = await me.sb.from('compliance_vio_items').update({ state: s.state, fixed_on: s.state === 'fixed' || s.state === 'accepted' ? day : null })
+      .eq('id', s.id).eq('case_id', caseId).select('id');
+    n += data?.length ?? 0;
+  }
+  if (!n) return { ok: false, error: 'Nothing was changed (no access).' };
+  const words: Record<string, string> = { fixed: 'fixed', accepted: 'accepted', not_fixed: 'not fixed', open: 'open again' };
+  const by = [...new Set((states ?? []).map((s) => words[s.state]))].join(', ');
+  await event(me.sb, caseId, me.id, 'item', `${n} item${n === 1 ? '' : 's'} marked ${by}`);
+  touch(caseId);
+  return { ok: true, message: 'Saved.' };
+}
+
+/**
+ * What a re-inspection found. Passed: the case closes that day. Failed: the items the inspector found
+ * not fixed stay open (marked so), the re-inspection date is cleared for the next one, and for Section 8
+ * the abatement and contract end are kept as the letter says.
+ */
+export async function recordReinspection(caseId: string, input: { on: string; result: 'passed' | 'failed'; notFixed?: string[];
+  abated_from?: string | null; contract_ends?: string | null }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId) || !isDay(input.on)) return { ok: false, error: 'Say when the re-inspection was.' };
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, closed_on').eq('id', caseId).maybeSingle();
+  if (!c) return { ok: false, error: 'No such case.' };
+  if (c.closed_on) return { ok: false, error: 'This case is closed.' };
+  const { data: items } = await me.sb.from('compliance_vio_items').select('id, state, responsible').eq('case_id', caseId);
+  const open = (items ?? []).filter((i: any) => i.state === 'open' || i.state === 'not_fixed');
+  if (input.result === 'passed') {
+    for (const i of open) await me.sb.from('compliance_vio_items').update({ state: 'accepted', fixed_on: input.on }).eq('id', i.id);
+    const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ closed_on: input.on, closed_how: c.kind === 'section8' ? 'passed' : 'complied',
+      reinspect_on: input.on, updated_at: new Date().toISOString() }).eq('id', caseId).select('id');
+    if (error || !upd?.length) return { ok: false, error: error?.message ?? 'The case could not be changed (no access).' };
+    await event(me.sb, caseId, me.id, 'reinspection', `Re-inspection ${input.on}: passed. Case closed.`);
+  } else {
+    const nf = new Set(input.notFixed ?? []);
+    for (const i of open) {
+      const still = nf.size ? nf.has(i.id) : true;
+      await me.sb.from('compliance_vio_items').update(still ? { state: 'not_fixed', fixed_on: null } : { state: 'accepted', fixed_on: input.on }).eq('id', i.id);
+    }
+    const patch: Record<string, unknown> = { reinspect_on: null, reinspect_requested_on: null, updated_at: new Date().toISOString() };
+    if (c.kind === 'section8') {
+      if (isDay(input.abated_from)) patch.abated_from = input.abated_from;
+      if (isDay(input.contract_ends)) patch.contract_ends = input.contract_ends;
+    }
+    const { data: upd, error } = await me.sb.from('compliance_vio_cases').update(patch).eq('id', caseId).select('id');
+    if (error || !upd?.length) return { ok: false, error: error?.message ?? 'The case could not be changed (no access).' };
+    const left = nf.size ? open.filter((i: any) => nf.has(i.id)).length : open.length;
+    await event(me.sb, caseId, me.id, 'reinspection', `Re-inspection ${input.on}: failed, ${left} item${left === 1 ? '' : 's'} not fixed`
+      + `${patch.abated_from ? `; payment abated from ${patch.abated_from}` : ''}${patch.contract_ends ? `; contract ends ${patch.contract_ends}` : ''}.`);
+  }
+  touch(caseId);
+  return { ok: true, message: input.result === 'passed' ? 'Passed: the case is closed.' : 'Failed: the items not fixed stay open.' };
+}
+
+export async function closeCase(caseId: string, input: { on: string; how: string; note?: string | null }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId) || !isDay(input.on)) return { ok: false, error: 'Say when it closed.' };
+  const how = CLOSED_HOW.find((c) => c.key === input.how);
+  if (!how) return { ok: false, error: 'Say how it closed.' };
+  const { data, error } = await me.sb.from('compliance_vio_cases').update({ closed_on: input.on, closed_how: how.key, updated_at: new Date().toISOString() })
+    .eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+  await event(me.sb, caseId, me.id, 'closed', `Closed ${input.on}: ${how.label}${clip(input.note) ? `. ${clip(input.note)}` : ''}`);
+  touch(caseId);
+  return { ok: true, message: 'Closed.' };
+}
+
+export async function reopenCase(caseId: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const { data, error } = await me.sb.from('compliance_vio_cases').update({ closed_on: null, closed_how: null, updated_at: new Date().toISOString() }).eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+  await event(me.sb, caseId, me.id, 'reopened', 'Opened again');
+  touch(caseId);
+  return { ok: true, message: 'Opened again.' };
+}
+
+export async function addCaseNote(caseId: string, text: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  const t = clip(text, 2000);
+  if (!isUuid(caseId) || !t) return { ok: false, error: 'Write the note first.' };
+  const { error } = await me.sb.from('compliance_vio_events').insert({ case_id: caseId, by: me.id, kind: 'note', text: t });
+  if (error) return { ok: false, error: error.message.includes('row-level') ? 'This case is not one of yours.' : error.message };
+  touch(caseId);
+  return { ok: true, message: 'Added.' };
+}
+
+/**
+ * Take a case away: only one opened by mistake (no work order was made for it from here). Its letters go
+ * back to Letters to check. A real case is closed instead, so its history stays.
+ */
+export async function deleteCase(caseId: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const { data: made } = await me.sb.from('compliance_vio_orders').select('order_id').eq('case_id', caseId).eq('made_here', true).limit(1);
+  if (made?.length) return { ok: false, error: `A work order was made in AppWork for this case (#${made[0].order_id}). Close the case instead, so its history stays.` };
+  const { data: docs } = await me.sb.from('compliance_vio_docs').select('id, reading').eq('case_id', caseId);
+  for (const d of docs ?? []) {
+    const list: LetterDoc[] = Array.isArray(d.reading?.documents) ? d.reading.documents : [];
+    await me.sb.from('compliance_vio_docs').update({ case_id: null, status: list.length ? 'read' : 'uploading', filed_by: null, filed_at: null,
+      reading: list.length ? { ...d.reading, documents: list.map((x) => (x.filed_case_id === caseId ? { ...x, filed_case_id: null } : x)) } : d.reading }).eq('id', d.id);
+  }
+  const { data, error } = await me.sb.from('compliance_vio_cases').delete().eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'The case could not be removed (no access).' };
+  touch();
+  return { ok: true, message: 'Case removed; its letters are back in Letters to check.' };
+}
+
+/** A letter's file, to open: a link that works for ten minutes, for whoever may see the case. */
+export async function letterLink(docId: string): Promise<Result<{ url: string }>> {
+  const me = await who(VIEW);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(docId)) return { ok: false, error: 'No such letter.' };
+  const { data: doc } = await me.sb.from('compliance_vio_docs').select('storage_path').eq('id', docId).maybeSingle();
+  if (!doc?.storage_path) return { ok: false, error: 'No such letter.' };
+  const { data, error } = await me.sb.storage.from('compliance-docs').createSignedUrl(doc.storage_path, 600);
+  if (error || !data?.signedUrl) return { ok: false, error: 'The file could not be opened.' };
+  return { ok: true, message: 'Opened.', url: data.signedUrl };
+}
+
+/* ================================================================== AppWork */
+
+async function logWrite(row: Record<string, unknown>): Promise<string | null> {
+  const admin = supabaseAdmin();
+  if (!admin) return null;
+  const { data } = await admin.from('compliance_vio_writes').insert(row).select('id').single();
+  return data?.id ?? null;
+}
+async function logDone(id: string | null, patch: Record<string, unknown>) {
+  const admin = supabaseAdmin();
+  if (admin && id) await admin.from('compliance_vio_writes').update(patch).eq('id', id);
+}
+
+/** The AppWork property of a portal property: its own confirmed link, else its parent's (a part under a Rent Manager property). */
+async function awPropertyOf(propertyId: string): Promise<number | null> {
+  const admin = supabaseAdmin();
+  if (!admin) return null;
+  const [{ data: links }, { data: props }] = await Promise.all([
+    admin.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
+    admin.from('properties').select('id, parent_property_id'),
+  ]);
+  const byProp = new Map((links ?? []).map((l: any) => [l.property_id, Number(l.ext_id)]));
+  const parent = new Map((props ?? []).map((p: any) => [p.id, p.parent_property_id]));
+  for (let p: string | null = propertyId, n = 0; p && n < 6; p = parent.get(p) ?? null, n++) {
+    const id = byProp.get(p);
+    if (id && Number.isFinite(id)) return id;
+  }
+  return null;
+}
+
+/**
+ * Make the case's work order in AppWork: one per unit (owner, Dec 9 2026), with every repair of ours and
+ * the tenant's items to check, due on the earliest repair. AppWork chooses the technician. The letters go
+ * on the order as a note. Every write is logged; a create that got no answer is never sent again from
+ * here until a person has looked in AppWork (it may have been made), and then links it by its number.
+ */
+export async function createWorkOrder(caseId: string): Promise<Result<{ orderId?: number }>> {
+  const me = await who(MAKE_ORDERS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!appworkWritesOn()) return { ok: false, error: 'Making work orders in AppWork is switched off (APPWORK_ENABLE_ORDERS in Vercel). Make it in AppWork and link it here by its number.' };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const admin = supabaseAdmin();
+  if (!admin) return { ok: false, error: 'The portal has no service key to log the write with.' };
+  try {
+    const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, category, ref_no, property_id, unit_name, rm_unit_id, closed_on, reinspect_on, issuer_id')
+      .eq('id', caseId).maybeSingle();
+    if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+    if (c.closed_on) return { ok: false, error: 'This case is closed.' };
+    if (!c.unit_name) return { ok: false, error: 'AppWork makes orders for a unit. Choose the unit on the case first (for a whole building, the unit the work is in or the building’s common unit).' };
+    const { data: live } = await me.sb.from('compliance_vio_orders').select('order_id, state').eq('case_id', caseId).neq('state', 'cancelled');
+    if (live?.some((o: any) => o.state !== 'completed')) return { ok: false, error: `This case already has an open work order (#${live.find((o: any) => o.state !== 'completed').order_id}).` };
+    const { data: unsure } = await admin.from('compliance_vio_writes').select('at').eq('case_id', caseId).eq('action', 'create_order').is('status', null).eq('ok', false)
+      .gte('at', new Date(Date.now() - 24 * 3600_000).toISOString()).limit(1);
+    if (unsure?.length) return { ok: false, error: 'The last try at this order got no answer from AppWork, so it may have been made. Look for it in AppWork and link it here by its number.' };
+    const { data: items } = await me.sb.from('compliance_vio_items').select('id, description, action, location, responsible, paperwork, due_on, state').eq('case_id', caseId).order('seq');
+    const its = (items ?? []) as Item[];
+    if (!its.some((i) => (i.state === 'open' || i.state === 'not_fixed') && i.responsible !== 'tenant' && !i.paperwork)) {
+      return { ok: false, error: 'There is no open repair of ours on this case for a technician.' };
+    }
+    const awProp = await awPropertyOf(c.property_id);
+    if (!awProp) return { ok: false, error: 'This property is not linked to AppWork yet (Administration › Properties).' };
+    const units = await awUnits(awProp);
+    const want = c.unit_name.trim().toLowerCase();
+    const unit = units.find((u) => u.number.trim().toLowerCase() === want) ?? units.find((u) => c.rm_unit_id != null && u.external_id === String(c.rm_unit_id));
+    if (!unit) return { ok: false, error: `AppWork has no unit ${c.unit_name} at this property. Check the unit on the case, or make the order in AppWork and link it.` };
+    const { data: iss } = c.issuer_id ? await me.sb.from('compliance_vio_issuers').select('name').eq('id', c.issuer_id).maybeSingle() : { data: null };
+    const { data: s } = await me.sb.from('compliance_vio_settings').select('order_priority_id').eq('id', 1).maybeSingle();
+    const description = orderText({ kind: c.kind, category: c.category, ref_no: c.ref_no, issuer: iss?.name ?? null, reinspect_on: c.reinspect_on }, its);
+    const due = orderDue(its);
+    const person = await nameOf(me.sb, me.id);
+    const logId = await logWrite({ case_id: caseId, by: me.id, action: 'create_order', request: { property_id: awProp, unit_id: unit.id, due_date: due, description } });
+    let made: Awaited<ReturnType<typeof awCreateOrder>>;
+    try {
+      made = await awCreateOrder({ property_id: awProp, unit_id: unit.id, description, due_date: due, priority_id: s?.order_priority_id ?? null,
+        created_by: `Nova portal (${person})` });
+    } catch (e: any) {
+      await logDone(logId, { ok: false, status: e instanceof AppworkError ? e.status : null, response: { error: String(e?.message ?? e).slice(0, 500) } });
+      await event(me.sb, caseId, me.id, 'order', `Work order not made: ${String(e?.message ?? e).slice(0, 200)}`);
+      touch(caseId);
+      return { ok: false, error: String(e?.message ?? e) };
+    }
+    await logDone(logId, { ok: true, status: made.status, response: made.answer, order_id: made.id });
+    const { error: e1 } = await me.sb.from('compliance_vio_orders').insert({ case_id: caseId, order_id: made.id, made_here: true, state: 'open', status: 'open', linked_by: me.id });
+    if (e1) return { ok: false, error: `AppWork made order #${made.id}, but it could not be kept on the case (${e1.message}). Link it by its number.` };
+    await event(me.sb, caseId, me.id, 'order', `Work order #${made.id} made in AppWork${due ? `, due ${due}` : ''}`);
+    const attached = await attachLetters(me.sb, me.id, caseId, made.id);
+    touch(caseId);
+    return { ok: true, orderId: made.id, message: `Work order #${made.id} made in AppWork.${attached.error ? ` The letter was not attached: ${attached.error}` : attached.n ? ' The letter is on it.' : ''}` };
+  } catch (e) { return fail(e); }
+}
+
+/** The case's letters on its order, as one note. */
+async function attachLetters(sb: any, by: string, caseId: string, orderId: number): Promise<{ n: number; error?: string }> {
+  const { data: docs } = await sb.from('compliance_vio_docs').select('id, storage_path, file_name, mime').eq('case_id', caseId).eq('status', 'filed').order('created_at');
+  if (!docs?.length) return { n: 0 };
+  const logId = await logWrite({ case_id: caseId, by, action: 'attach_letters', order_id: orderId, request: { files: docs.map((d: any) => d.file_name) } });
+  try {
+    const ids: string[] = [];
+    for (const d of docs) {
+      const dl = await sb.storage.from('compliance-docs').download(d.storage_path);
+      if (dl.error || !dl.data) continue;
+      ids.push(await awUpload(d.file_name, d.mime || 'application/pdf', new Uint8Array(await dl.data.arrayBuffer())));
+    }
+    if (!ids.length) throw new Error('the files could not be read');
+    const r = await awAddNote(orderId, `The letter${ids.length === 1 ? '' : 's'} for this work order, from the Nova portal (${portalUrl()}/compliance/violations/${caseId}).`, ids);
+    await logDone(logId, { ok: true, status: r.status, response: { note_id: r.id } });
+    await event(sb, caseId, by, 'order', `Letter${ids.length === 1 ? '' : 's'} attached to work order #${orderId}`);
+    return { n: ids.length };
+  } catch (e: any) {
+    await logDone(logId, { ok: false, status: e instanceof AppworkError ? e.status : null, response: { error: String(e?.message ?? e).slice(0, 500) } });
+    return { n: 0, error: String(e?.message ?? e).slice(0, 200) };
+  }
+}
+
+/** Attach the letters again, when it failed the first time. */
+export async function attachLettersAgain(caseId: string, orderId: number): Promise<Result> {
+  const me = await who(MAKE_ORDERS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!appworkWritesOn()) return { ok: false, error: 'Writing to AppWork is switched off.' };
+  const { data: o } = await me.sb.from('compliance_vio_orders').select('order_id').eq('case_id', caseId).eq('order_id', orderId).maybeSingle();
+  if (!o) return { ok: false, error: 'No such order on this case.' };
+  const r = await attachLetters(me.sb, me.id, caseId, orderId);
+  touch(caseId);
+  return r.error ? { ok: false, error: r.error } : { ok: true, message: r.n ? 'Attached.' : 'There is no letter on this case to attach.' };
+}
+
+/** Put a work order made in AppWork itself on the case, by its number. AppWork is only read. */
+export async function linkOrder(caseId: string, orderNo: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  const id = Number(String(orderNo).replace(/[^\d]/g, ''));
+  if (!isUuid(caseId) || !Number.isInteger(id) || id <= 0) return { ok: false, error: 'Type the work order’s number.' };
+  if (!appworkConfigured()) return { ok: false, error: 'AppWork is not connected (APPWORK_* settings in Vercel).' };
+  try {
+    let o;
+    try { o = normalizeOrder(await awOrder(id)); } catch (e: any) {
+      return { ok: false, error: e instanceof AppworkError && e.status === 404 ? `AppWork has no work order #${id}.` : String(e?.message ?? e) };
+    }
+    const { error } = await me.sb.from('compliance_vio_orders').insert({ case_id: caseId, order_id: id, made_here: false, status: o.status || null, state: o.state,
+      assigned_to: o.assignedTo, assigned_at: o.assignedAt, completed_at: o.completedAt, seen_at: new Date().toISOString(), linked_by: me.id });
+    if (error) return { ok: false, error: error.code === '23505' ? 'That order is on this case already.' : error.message.includes('row-level') ? 'This case is not one of yours.' : error.message };
+    await event(me.sb, caseId, me.id, 'order', `Work order #${id} linked${o.unitNumber ? ` (unit ${o.unitNumber})` : ''}${o.assignedTo ? `, with ${o.assignedTo}` : ''}`);
+    touch(caseId);
+    return { ok: true, message: `Order #${id} linked.` };
+  } catch (e) { return fail(e); }
+}
+
+export async function unlinkOrder(caseId: string, orderId: number): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  const { data, error } = await me.sb.from('compliance_vio_orders').delete().eq('case_id', caseId).eq('order_id', orderId).eq('made_here', false).select('order_id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'Only an order linked by hand can be taken off; one made here stays with its case.' };
+  await event(me.sb, caseId, me.id, 'order', `Work order #${orderId} taken off the case`);
+  touch(caseId);
+  return { ok: true, message: 'Taken off.' };
+}
+
+/** Read the case's orders from AppWork and its tenant's payment from Rent Manager again now. */
+export async function refreshCase(caseId: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const notes: string[] = [];
+  const o = await refreshOrders(me.sb, [caseId]);
+  if (o.errors.length) notes.push(o.errors[0]);
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('kind').eq('id', caseId).maybeSingle();
+  if (c?.kind === 'section8') {
+    try {
+      const h = await refreshHap(me.sb, [caseId]);
+      if (h.errors.length) notes.push(h.errors[0]);
+    } catch (e: any) { notes.push(String(e?.message ?? e).slice(0, 160)); }
+  }
+  touch(caseId);
+  return notes.length ? { ok: false, error: `Read again, with a problem: ${notes.join('; ')}` } : { ok: true, message: 'Read again.' };
+}
+
+/* ================================================================== setup */
+
+export async function saveVioSettings(input: { email_on: boolean; email_to: string; email_cc: string; due_soon_days: number;
+  city_default_days: number; s8_default_days: number; order_priority_id: number | null }): Promise<Result> {
+  const me = await who(SETUP);
+  if ('error' in me) return { ok: false, error: me.error };
+  const to = emailList(input.email_to), cc = emailList(input.email_cc);
+  if (to.bad.length || cc.bad.length) return { ok: false, error: `Not an email address: ${[...to.bad, ...cc.bad].join(', ')}` };
+  if (input.email_on && !to.ok.length) return { ok: false, error: 'Add at least one address to send the morning email to, or leave it off.' };
+  const n = (v: unknown, lo: number, hi: number) => (Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
+  const soon = n(input.due_soon_days, 1, 60), city = n(input.city_default_days, 1, 365), s8 = n(input.s8_default_days, 1, 365);
+  if (soon == null || city == null || s8 == null) return { ok: false, error: 'Days must be whole numbers (due soon 1 to 60; times to comply 1 to 365).' };
+  const prio = input.order_priority_id == null || String(input.order_priority_id) === '' ? null : n(input.order_priority_id, 1, 1_000_000);
+  const { data, error } = await me.sb.from('compliance_vio_settings').update({ email_on: input.email_on === true, email_to: to.ok, email_cc: cc.ok, due_soon_days: soon,
+    city_default_days: city, s8_default_days: s8, order_priority_id: prio, updated_at: new Date().toISOString(), updated_by: me.id }).eq('id', 1).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'Setup could not be saved (no access).' };
+  revalidatePath('/compliance', 'layout');
+  return { ok: true, message: 'Saved.' };
+}
+
+export async function saveIssuer(input: { id?: string | null; kind: Kind; name: string; department?: string | null; inspection_firm?: string | null;
+  phone?: string | null; email?: string | null; notes?: string | null; active?: boolean }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  const name = clip(input.name, 160);
+  if (!name) return { ok: false, error: 'Give the name.' };
+  if (input.kind !== 'city' && input.kind !== 'section8') return { ok: false, error: 'Say whether it sends city letters or Section 8 letters.' };
+  const email = clip(input.email, 160);
+  if (email && emailList(email).bad.length) return { ok: false, error: 'That email address is not one.' };
+  const row = { kind: input.kind, name, department: clip(input.department, 160), inspection_firm: clip(input.inspection_firm, 160), phone: clip(input.phone, 60),
+    email, notes: clip(input.notes, 1000), active: input.active !== false };
+  const q = input.id && isUuid(input.id)
+    ? me.sb.from('compliance_vio_issuers').update(row).eq('id', input.id).select('id')
+    : me.sb.from('compliance_vio_issuers').insert({ ...row, created_by: me.id }).select('id');
+  const { data, error } = await q;
+  if (error) return { ok: false, error: error.code === '23505' ? `There is already one named ${name}.` : error.message };
+  if (!data?.length) return { ok: false, error: 'It could not be saved (no access).' };
+  revalidatePath('/compliance', 'layout');
+  return { ok: true, message: 'Saved.' };
+}
+
+/**
+ * Ask AppWork to tell the portal whenever a work order changes, so a case shows its technician and
+ * "done" within minutes rather than the next morning. Needs APPWORK_WEBHOOK_SECRET on the server; the
+ * address carries it, and the portal's own address comes from its setting, never from the request.
+ */
+export async function connectAppworkUpdates(): Promise<Result> {
+  const me = await who([...SETUP, ['compliance.create_orders', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const secret = process.env.APPWORK_WEBHOOK_SECRET ?? '';
+  if (secret.length < 24) return { ok: false, error: 'Set APPWORK_WEBHOOK_SECRET (24 characters or more) in Vercel first.' };
+  if (!appworkWritesOn()) return { ok: false, error: 'Writing to AppWork is switched off (APPWORK_ENABLE_ORDERS in Vercel).' };
+  const url = `${portalUrl()}/api/webhooks/appwork?key=${encodeURIComponent(secret)}`;
+  try {
+    const have = await awWebhooks();
+    if (have.some((w) => w.url.startsWith(`${portalUrl()}/api/webhooks/appwork`))) return { ok: true, message: 'AppWork already tells the portal about order changes.' };
+    const logId = await logWrite({ by: me.id, action: 'add_webhook', request: { type: 'order', url: `${portalUrl()}/api/webhooks/appwork` } });
+    const id = await awAddWebhook(url);
+    await logDone(logId, { ok: true, status: 200, response: { id } });
+    return { ok: true, message: 'Connected: AppWork now tells the portal when a work order changes.' };
+  } catch (e) { return fail(e); }
+}

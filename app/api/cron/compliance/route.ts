@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { runComplianceMorning } from '@/lib/compliance-run';
 import { readBoard } from '@/lib/compliance-make-ready-run';
 import { boardConfigured } from '@/lib/appwork-board';
+import { runViolationsMorning } from '@/lib/compliance-violations-run';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -23,5 +24,9 @@ export async function GET(req: NextRequest) {
      its inspection is done). Reading it every morning also keeps the portal's AppWork session alive:
      AppWork lets it lapse after a day unused. Its failure is kept on the board's own state, not here. */
   const board = boardConfigured() ? await readBoard(db) : null;
-  return NextResponse.json({ ...out, board }, { status: out.ok || ('skipped' in out && out.skipped) ? 200 : 500 });
+  /* Then Violations and Section 8: each case's work orders from AppWork, each Section 8 unit's housing
+     payment from Rent Manager, and the morning email when Setup has it on (once a day: the second call
+     finds it sent). Its own trouble is reported, never thrown, so the rest of the morning stands. */
+  const violations = await runViolationsMorning(db);
+  return NextResponse.json({ ...out, board, violations }, { status: out.ok || ('skipped' in out && out.skipped) ? 200 : 500 });
 }

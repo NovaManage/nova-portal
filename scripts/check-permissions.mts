@@ -81,6 +81,7 @@ export const OPEN_ROUTES: Array<[string, string]> = [
   ['/api/cron/*', 'the scheduler: CRON_SECRET'],
   ['/api/reports/send', 'the report sender: REPORT_SEND_SECRET'],
   ['/api/webhooks/telebroad', 'Telebroad’s webhooks: TELEBROAD_WEBHOOK_SECRET'],
+  ['/api/webhooks/appwork', 'AppWork’s order webhook: APPWORK_WEBHOOK_SECRET'],
   ['/account', 'personal: a person’s own account'],
   ['/home', 'personal: each module’s items from the pages the person can see'],
   ['/design', 'the design gallery: invented data only'],
@@ -179,7 +180,7 @@ function callsIn(n: ts.Node | undefined): Call[] {
 
 const BASE_GUARDS = new Set(['refusal', 'refusalAll', 'refusalAny', 'holds', 'reviewAccess', 'requireModule', 'pageOpen', 'can', 'useCan']);
 const GUARD_RPCS = new Set(['can_manage_permissions', 'i_can', 'is_perm_admin', 'my_permissions']);
-const SECRETS = /process\.env\.(CRON_SECRET|REPORT_SEND_SECRET|TELEBROAD_WEBHOOK_SECRET)\b/g;
+const SECRETS = /process\.env\.(CRON_SECRET|REPORT_SEND_SECRET|TELEBROAD_WEBHOOK_SECRET|APPWORK_WEBHOOK_SECRET)\b/g;
 const firstArgText = (c: Call) => ts.isCallExpression(c.node) && c.node.arguments[0] && ts.isStringLiteral(c.node.arguments[0]) ? c.node.arguments[0].text : null;
 
 /** The function a call names, as seen from a file: one of its own, or one it imports. */

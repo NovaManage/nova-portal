@@ -6,6 +6,8 @@ import { loadSettingsFor, loadTechFeed, signedIn } from '@/lib/compliance-data';
 import { addDays } from '@/lib/compliance-core';
 import { todayNY } from '@/lib/dates';
 import SetupView from './SetupView';
+import ViolationsSetup from '@/components/compliance/ViolationsSetup';
+import { loadIssuers, loadVioSettings } from '@/lib/compliance-violations-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,5 +24,11 @@ export default async function ComplianceSetup() {
     loadTechFeed(sb, addDays(todayNY(), -60)).catch(() => ({ n: [] as string[], r: [] })),
   ]);
   const techs = [...feed.n].sort();
-  return <SetupView settings={settings} canEdit={holds(p, 'compliance.settings', 'edit')} canRefresh={['compliance.today_refresh', 'compliance.refresh', 'compliance.tech_refresh'].some((k) => holds(p, k, 'allow'))} runs={runs ?? []} techs={techs} />;
+  // Violations and Section 8: its own part of Setup (compliance.settings.violations).
+  const vio = holds(p, 'compliance.settings.violations', 'view');
+  const [vioSettings, issuers] = vio ? await Promise.all([loadVioSettings(sb), loadIssuers(sb)]) : [null, []];
+  return <SetupView settings={settings} canEdit={holds(p, 'compliance.settings', 'edit')} canRefresh={['compliance.today_refresh', 'compliance.refresh', 'compliance.tech_refresh'].some((k) => holds(p, k, 'allow'))} runs={runs ?? []} techs={techs}
+    violations={vioSettings ? <ViolationsSetup settings={vioSettings} issuers={issuers} canEdit={holds(p, 'compliance.settings.violations', 'edit')}
+      canIssuers={holds(p, 'compliance.violations.cases', 'edit')}
+      canConnect={holds(p, 'compliance.settings.violations', 'edit') && holds(p, 'compliance.create_orders', 'allow')} /> : null} />;
 }

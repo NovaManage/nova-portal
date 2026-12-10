@@ -66,7 +66,7 @@ export const TEMPLATES: Template[] = [
         'collections.write_rm', 'collections.send_attorney', 'collections.fix_payments', 'collections.send_email',
         'collections.refresh', 'collections.review_rm', 'collections.review_read', 'collections.setup_test_case',
         'collections.setup_test_email',
-        ...COMPLIANCE_REFRESH, 'compliance.change_tasks',
+        ...COMPLIANCE_REFRESH, 'compliance.change_tasks', 'compliance.create_orders', 'compliance.read_letters',
         'leasing.read_inbox', 'leasing.read_units',
         // Posting Inventory to Rent Manager is given to the Inventory lead by name (owner, Dec 9 2026).
         'inventory.read_now',
