@@ -197,6 +197,12 @@ export default function DesignGallery() {
         </div>
         <MultiSelect label="Stage" all="Every open stage" noun="stages" value={stages} onChange={setStages}
           items={[{ key: 'served', label: 'Served', count: 12 }, { key: 'pre_quit', label: 'PM calls', count: 4 }, { key: 'quit_review', label: 'Quit-day review', count: 7 }]} />
+        <div className="n-row">
+          <select className="n-select" aria-label="Crew (example)"><option>Every crew</option></select>
+          <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={stages} onChange={setStages}
+            items={[{ key: 'served', label: 'Paint', count: 31 }, { key: 'pre_quit', label: 'Clean', count: 28 }, { key: 'quit_review', label: 'Flooring', count: 9 }]} />
+          <span className="n-sub">Full size (size=&quot;md&quot;), beside full-size drop-downs</span>
+        </div>
         <Field label="Properties (in a form: as wide as the field, no “Every …” line)" htmlFor="g-multi-form">
           <MultiSelect id="g-multi-form" form noAll label="Properties" all="Choose the properties" noun="properties" value={stages} onChange={setStages}
             items={[{ key: 'served', label: 'Maple Court' }, { key: 'pre_quit', label: 'Harbor View' }, { key: 'quit_review', label: 'Elm Street Apartments' }]} />

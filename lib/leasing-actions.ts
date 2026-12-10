@@ -24,7 +24,7 @@ import { readLeasingInbox } from '@/lib/leasing-inbox';
 import { readCalls, readOutcomes } from '@/lib/leasing-sync';
 import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
 import { readCalendar } from '@/lib/leasing-calendar-import';
-import { cleanHours, cleanSender, senderIgnored, senderKey, addressesIn, type Hours } from '@/lib/leasing-contacts-core';
+import { cleanHours, cleanSender, senderIgnored, senderKey, isWebsiteForm, addressesIn, type Hours } from '@/lib/leasing-contacts-core';
 import { plural } from '@/components/ui/format';
 import { loadLeasingSettings } from '@/lib/leasing-data';
 import { sendSms, TelebroadError } from '@/lib/telebroad';
@@ -249,8 +249,9 @@ export async function ignoreSender(gmailId: string): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit'], ['leasing.leads.leads', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   if (typeof gmailId !== 'string' || !/^[0-9a-zA-Z_-]{6,64}$/.test(gmailId)) return { ok: false, error: 'No such email.' };
-  const { data: row } = await me.sb.from('leasing_inbox_skipped').select('from_addr').eq('gmail_id', gmailId).maybeSingle();
-  const key = senderKey(row?.from_addr);
+  const { data: row } = await me.sb.from('leasing_inbox_skipped').select('from_addr, subject').eq('gmail_id', gmailId).maybeSingle();
+  // A website-form row's from_addr is the person who wrote, so it is their address alone.
+  const key = senderKey(row?.from_addr, { person: isWebsiteForm(row?.subject) });
   if (!key) return { ok: false, error: 'This email has no sender address to leave out.' };
   const { data: set } = await me.sb.from('leasing_settings').select('not_renter_senders').eq('id', 1).maybeSingle();
   const list: string[] = Array.isArray(set?.not_renter_senders) ? set.not_renter_senders : [];
