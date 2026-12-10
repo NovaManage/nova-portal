@@ -52,14 +52,17 @@ const evidenceOf = (r: MoveOut) => (r.reason === 'eviction' && r.reason_auto ===
 
 const URGENCY_RANK = { late: 0, act: 1, watch: 2, ok: 3 } as const;
 
-type Range = '60' | 'month' | 'last' | '365' | 'all';
+type Range = '60' | 'month' | 'last' | '365' | 'all' | 'dates';
+/* Date range (owner, Dec 10 2026): any two days, beside the set ranges. */
 const RANGES: Array<{ key: Range; label: string }> = [
   { key: '60', label: '60 days' }, { key: 'month', label: 'This month' }, { key: 'last', label: 'Last month' },
-  { key: '365', label: '12 months' }, { key: 'all', label: 'All' },
+  { key: '365', label: '12 months' }, { key: 'all', label: 'All' }, { key: 'dates', label: 'Date range' },
 ];
+const isDay = (v: string | null | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 type Show = 'all' | 'action' | 'none' | 'unassigned' | 'assigned' | 'done' | 'late';
 
-function rangeOf(r: Range, today: string): { from: string; to: string } {
+function rangeOf(r: Range, today: string, dates?: { from: string; to: string }): { from: string; to: string } {
+  if (r === 'dates' && dates && isDay(dates.from) && isDay(dates.to)) return dates.from <= dates.to ? dates : { from: dates.to, to: dates.from };
   if (r === '60') return { from: addDays(today, -60), to: today };
   if (r === '365') return { from: addDays(today, -365), to: today };
   if (r === 'all') return { from: '0000-01-01', to: today };
@@ -86,6 +89,7 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
   // Opened on one move-out (from search or Today): a range wide enough to show it. A move-out
   // older than the last 60 days would otherwise land on a list without it.
   const [range, setRange] = useSticky<Range>('cm.mo.range', '60');
+  const [dates, setDates] = useSticky('cm.mo.dates', { from: addDays(today, -30), to: today });
   const [port, setPort] = useSticky('cm.mo.port', '');
   const [prop, setProp] = useSticky('cm.mo.prop', '');
   const [q, setQ] = useSticky('cm.mo.q', '');
@@ -119,7 +123,7 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
   // A row with no portfolio would add a blank choice (and a duplicate key) to the list.
   const ports = useMemo(() => [...new Set(rows.map((r) => r.portfolio).filter(Boolean))].sort((a, b) => (PORTFOLIO_NAMES[a] ?? a).localeCompare(PORTFOLIO_NAMES[b] ?? b)), [rows]);
   const propsList = useMemo(() => [...new Set(rows.filter((r) => !port || r.portfolio === port).map((r) => r.property).filter(Boolean))].sort(), [rows, port]);
-  const { from, to } = rangeOf(range, today);
+  const { from, to } = rangeOf(range, today, dates);
   const scoped = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (!port || r.portfolio === port) && (!prop || r.property === prop)
@@ -140,7 +144,7 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
   return (
     <Page template="list">
       <PageHead title="Move-out inspections"
-        lede={rows.length ? takeaway(past.filter((r) => !isLet(r, today)), today, inspectDays, rangeLabel(range, from), Boolean(q.trim() || port || prop)) : 'Nothing read yet.'}
+        lede={rows.length ? takeaway(past.filter((r) => !isLet(r, today)), today, inspectDays, rangeLabel(range, from, to), Boolean(q.trim() || port || prop)) : 'Nothing read yet.'}
         short={rows.length ? `Each inspection is due within ${plural(inspectDays, 'day')} of the move-out.` : undefined}
         actions={<ReadLine good={good} last={last} canRefresh={canRefresh} />} />
       <ReadFailed good={good} last={last} />
@@ -154,7 +158,17 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
             <Icon name="search" />
             <input className="n-input" type="search" placeholder="Tenant, property, unit, technician" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search move-outs" />
           </div>
-          <Seg label="Moved out" items={RANGES} value={range} onChange={setRange} />
+          <Seg label="Moved out" items={RANGES} value={range} onChange={(r) => {
+            // Picking Date range starts from the range shown, so the list doesn't jump.
+            if (r === 'dates' && range !== 'dates') setDates({ from: firstDay && firstDay > '0000-01-01' ? firstDay : from, to });
+            setRange(r);
+          }} />
+          {range === 'dates' && <>
+            <label className="n-row nowrap">From <input className="n-input auto" type="date" value={dates.from} max={today} aria-label="Moved out from"
+              onChange={(e) => isDay(e.target.value) && setDates({ ...dates, from: e.target.value })} /></label>
+            <label className="n-row nowrap">To <input className="n-input auto" type="date" value={dates.to} max={today} aria-label="Moved out to"
+              onChange={(e) => isDay(e.target.value) && setDates({ ...dates, to: e.target.value })} /></label>
+          </>}
           <select className="n-select" value={port} onChange={(e) => { setPort(e.target.value); setProp(''); }} aria-label="Portfolio">
             <option value="">Every portfolio</option>
             {ports.map((p) => <option key={p} value={p}>{PORTFOLIO_NAMES[p] ?? p}</option>)}
@@ -185,7 +199,8 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
 }
 
 /** The range picked, as the intro sentence names it. */
-function rangeLabel(r: Range, from: string) {
+function rangeLabel(r: Range, from: string, to: string) {
+  if (r === 'dates') return `from ${fmtDate(from)} to ${fmtDate(to)}`;
   if (r === 'all') return 'since the first move-out read';
   if (r === '60') return 'in the last 60 days';
   if (r === '365') return 'in the last 12 months';
