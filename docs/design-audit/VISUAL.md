@@ -784,6 +784,31 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | A tub from the make-ready board shows beside the work orders, named "Make-ready task N"; two jobs in one unit say "jobs", naming each by where it came from. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | A painter's paint work order shows beside the board's tasks, named "Order N", its photos from the order. Each job has a **Not a unit paint** button (the reason is optional) that takes it off the list into its own tab, Not unit paints, where Undo brings it back. |
 
+## Inventory: a new module for flooring, appliances, smoke detectors and door locks (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the inventory seed (`scripts/test-data/seed-inventory.mts`: invented vendors, about 32 purchases, 12 weekly runs, documents to check, flags and a month's count). The seed's day is Nov 18, so pages that follow the real clock (Activity, What I did this month) were also seen on a seeded week; the current week is empty there, and says so.
+
+| Page | Score | What changed |
+|---|---|---|
+| Inventory today `/inventory` | good (g g g g g g g g) | New. One queue of what needs someone, in bands (Billing, Rent Manager, Documents, Appliances, Waiting more than 14 days, Running low), each row with its fix; stock at cost, the week's run, appliances waiting and the month's count on the side. A field-only login goes straight to the field pages. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | New. A week of takes, bring-backs, installs, moves and receipts, filtered by property, person, item and kind; a unit is named with its property; a billed entry says so. On a phone each entry is a card. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | New. One row per appliance by serial, with status, unit (property · unit, or Planned: …), days waiting and cost; the field's flags sit above with a box to say what was done. |
+| An appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | New. Its serial, cost, where it is and its history, with plan, install, move and damage. |
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | New. One row per week with its status and total; a stopped run says what to do. |
+| A weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | New. One card per check (location or property, item type, at most $5,000) with its Rent Manager postings and its lines by unit; credits, refunds and over-cap amounts as cards to do by hand; Post while it is prepared. |
+| Field pages `/inventory/field` | good (g g g g g g g g) | New. Big buttons for the techs, in English or Spanish: Take, Find an appliance, Count, What I did. |
+| Count `/inventory/field/count` | good (g g g g g g g g) | New. One item at a time, a number box and Next; the month's count shows who counted what. |
+| Find an appliance `/inventory/field/find` | good (g g g g g g g g) | New. Photograph the serial sticker or type it; the match opens with what can be done with it. |
+| What I did `/inventory/field/mine` | good (g g g g g g g g) | New. The month's own entries, newest first, each with its unit (property · unit) and day; none says "Nothing yet this month." |
+| Take `/inventory/field/take` | good (g g g g g g g g) | New. Item, how many, the unit, why and a photo, one step per screen on a phone. |
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | New. Every purchase with vendor, document, total and where it stands in Rent Manager; Upload a document at the top. |
+| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | New. Its lines with tax and extras spread to the penny, its serials, and its postings; Post when the location is set up, or "Look for it in Rent Manager from Billing" while an answer was lost. |
+| Check a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | New. What was read, in a two-up form; each line can be fixed, each extra removed; a failed read says why and how to enter it by hand. |
+| Setup `/inventory/setup` | good (g g g g g g g g) | New. Tabs for the catalog, billing and each location's Rent Manager numbers, grouped under headings (accounts, expense, Nova's purchases, invoices). |
+| Stock `/inventory/stock` | good (g g g g g g g g) | New. What is on the shelf by item with cost, low marks and the month's count. |
+| Home `/home` | good (g g g g g g g g) | The Inventory module appears with the others for a login that can see it; otherwise unchanged. |
+| Permissions `/users/permissions` | good (g g g g g g g g) | Inventory's parts (Today, Purchases, Stock, Appliances, Activity, Billing, Field pages, Setup, and the Post and Read now permissions) listed with the other modules; otherwise unchanged. |
+
 ## Collections setup on the setup layout, and who is copied on each email (Dec 9 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. A CC address was added, saved, read back and removed again.
@@ -801,7 +826,49 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Leasing today `/leasing` | good (g g g g g g g g) | "Emails that didn't become a lead" is always a row of What is waiting (a tick and "Nothing waiting" when empty). Its list shows Zillow's the portal couldn't read and other emails that may be a renter, each with a badge saying which, the start of what it says, and Add as a lead beside Set aside; on a phone the buttons wrap under the text. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |
 | Leasing today `/leasing` | good (g g g g g g g g) | An email not from Zillow has a third button, "Never list <domain>" (or the address, for a free mail service), beside Add as a lead and Set aside; the list's note says tenants and listed senders are left off. On a phone the buttons wrap under the text. Checked at 1440, 2752 and on a phone at 160%. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Calls and emails that aren't leads are one row of What is waiting ("Sort them") and one card, "To sort", with a Calls and an Emails tab, each with its count; only one list shows at a time, and the tab with something in it opens first. An email row shows who it is from, the start of what it says (the rest folded under "All of it"), and a badge saying where it came from (Website form, Email, a rental site, or "Zillow, not read"). Checked at 1440, 2752 and on a phone at 160%. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | A new "Not renters" section under Leads coming in: the senders as chips, Edit to add or remove one, and a plain line when there are none. The inbox line says website-form renters become leads. Same at 1440, 2752 and on a phone. |
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | An open legal case at its return date, for someone with Tenant identity, has one line under the alerts: "For the attorney", SSN and Date of birth masked, Show on the right (Copy both appears beside Hide only once shown); shown, a line under it says when they hide again and, when Rent Manager gave only the last 4 digits, says Rent Manager's API gives out only the last 4 digits. On a phone the line wraps: the values, then the buttons. Other stages and people without the switch see nothing. Checked at 1440, 2752 and on a phone at 160% text |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | The same SSN and date of birth line at the return date |
+
+## Compliance: open tasks on the make-ready board; a date range on move-outs (Dec 10, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. The filters were changed on screen; nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready board: open tasks `/compliance/make-ready` | good (g g g g g g g g) | The Units tab's first row has an Open tasks multi-select beside the crew, the same drop-down as Collections' filters at the full size of the selects beside it: "Any open task" at the top, then each task still open on some unit being turned with how many units have it, most first. Choosing Re-caulk the tub on the seed's vacant units took 122 units to 7; the address carries `?task=`. At 1440 the unit count wraps under the row; on the phone the drop-down stacks full width like the others. |
+| Move-out inspections: date range `/compliance/move-outs` | good (g g g g g g g g) | Moved out has a sixth choice, Date range, which shows From and To day fields beside it, starting from the range that was shown. Sep 1 to Sep 30 on the seed: the intro reads "From Sep 1, 2026 to Sep 30, 2026: …", the toolbar "Moved out Sep 1, 2026 to Sep 30, 2026", and the figures and list follow. On the phone the choices wrap and the two day fields sit under them; no overflow at any size. |
+| Design system `/design` | good (g g g g g g g g) | The multi-select shows its full size (`size="md"`) beside a full-size select. |
+| Make-ready board: units waiting for the inspection `/compliance/make-ready` | good (g g g g g g g g) | Dec 10 2026: every vacant unit is on the board. One whose move-out inspection isn't done has an amber "Waiting for the inspection" badge in the list and the week's lists, its own pill (Waiting for the inspection · 6 on the test project, with six such units put on for the check and taken off after), and on its record an amber note saying where the inspection stands in AppWork, with See the move-outs; Inspection done reads "Not yet". At 1440 the pills wrap to a second line; on the phone the record's note wraps under its title. No overflow at any size. |
+
+## Compliance: Rent Manager says which make-ready units are vacant (Dec 10, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin, with four units from Rent Manager and one card Rent Manager has lived in put on for the check and taken off after (the seed has them too).
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready board: units from Rent Manager `/compliance/make-ready` | good (g g g g g g g g) | A home Rent Manager has vacant with no card on AppWork's board is on the board waiting for its inspection: in the list it shows its portal property and "Not looked up yet" for the unit type; its record has the Not on AppWork's board and Waiting for the inspection badges, an amber note saying Rent Manager has it vacant and AppWork has no card yet, an In Rent Manager line (Vacant, or Vacant, held for an applicant) and "On the board since …, vacant in Rent Manager"; the unit type row is left off until its card is read. A card AppWork kept vacant that Rent Manager has lived in leaves the working list. No overflow at any size; on the phone the note wraps under its title. |
+| Make-ready board: assign the move-out inspection `/compliance/make-ready` | good (g g g g g g g g) | A waiting unit whose card has an open inspection says who it was last assigned to from the portal, if anyone, in its amber note, whose action becomes Assign the inspection for someone who can change tasks in AppWork. It opens a dialog, "Who does Greenwood Court 148's move-out inspection?", with AppWork's technicians and office users and Assign in AppWork, which stays off until someone is picked. Looked at at 1440 with a test card given an open inspection for the check and put back after; the dialog is the system's own and stacks full width on the phone. |
+
+## Tubs and unit paints: a link to each job in AppWork; the painters' notes in English (Dec 10 2026)
+
+Looked at on the test project at 1440, signed in as the test admin, with a make-ready tub, a work order and a painter's Spanish note added for the look and put back after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens its unit's make-ready list in AppWork (`/make_ready/{card}`). iPhone photos (HEIC) show as JPEG in every browser. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |
+
+## Insurance: a package offered as separate policies, each with its own carrier (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with the quote drawer and the separate-policies form open (one seeded quote edited and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Two new sections under Working the leads. Automatic replies: a card saying what happens now (off, drafts only, or sent by themselves), which leads are answered, since when and what holds a draft; Edit opens two switches and the sources as checkboxes, and a warning says when the inbox or Claude isn't connected. Signature: the preview as it ends every email, with an agent's name, and Edit opens the five fields above it. Same at 1440, 2752 and on a phone at 160%, the preview wrapping. |
 | Units `/leasing/units` | good (g g g g g g g g) | A new card under the units, "Where the buildings are": each address from Rent Manager with its city and ZIP, its property, the team's neighbourhood, whether it is on the map (a link to it, or "Not placed" with the geocoder's reason, marked for attention) and its units; busiest first, ten a page. A row opens a drawer to name the neighbourhood or place it by hand. On a phone the table folds to cards. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | An "Automatic reply" card under What's next: its state as a badge (Ready to send, Check before sending, Sent, Set aside, Not sent), the reasons it is held, "What it was made from" folded (the unit asked about, the units offered instead, the showing times), then the subject and the email to change, the signature it will carry, and Send it / Set it aside. A sent one shows what went and when; a lead with no draft has "Draft a reply". The email dialog says it ends with the signature. Same at 1440, 2752 and on a phone at 160%. |

@@ -19,6 +19,9 @@ if (!FROM_ENV && (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLI
 
 module.exports = {
   reactStrictMode: true,
+  // The iPhone photo converter (lib/heic) carries its decoder as WebAssembly: loaded from
+  // node_modules as it ships, not rebundled.
+  serverExternalPackages: ['heic-convert'],
   // Sent with every response. Nothing here loads the portal inside another site.
   async headers() {
     return [{

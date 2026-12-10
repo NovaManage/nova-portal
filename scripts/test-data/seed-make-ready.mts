@@ -124,7 +124,7 @@ async function seed() {
         reno_type: r.chance(0.15) ? r.pick(['Full reno', 'Light turn', 'Kitchen and bath']) : null,
         aw_note: r.chance(0.1) ? r.pick(NOTES) : null, inspection_id: null, inspection_status: null,
         inserted_at: nyAt(moveOut, 9), seen_at: new Date().toISOString(), occupancy: status === 'notice' ? 'occupied' : 'vacant',
-        rm_location_id: null, rm_unit_id: null, rm_unit_name: null, rm_unit_type: r.pick(['1BR', '2BR', '3BR', 'STU']),
+        rm_location_id: null, rm_unit_id: null, rm_unit_name: null, rm_unit_type: r.pick(['1BR', '2BR', '3BR', 'STU']), rm_status: null,
       });
     }
   }
@@ -156,6 +156,33 @@ async function seed() {
       added_at: nyAt(added, 10), set_aside_at: null, set_aside_until: null, set_aside_note: null,
     });
   }
+  /* Vacant units still waiting for their move-out inspection (owner, Dec 10 2026: every vacant unit is on
+     the board, these marked so). Fixed values, no draws from the stream, so every row above comes out the same. */
+  const waiting = working.slice(withCard.length).filter((c) => c.inspection_id == null && c.board_status === 'vacant').slice(0, 6);
+  waiting.forEach((card, k) => {
+    if (k < 2) card.inspection_status = 'open';
+    plans.push({
+      card_id: card.card_id, aw_property_id: card.aw_property_id, unit_label: `${card.property_name} ${card.unit_number}`,
+      loc: 'nova', bedrooms: 1 + (k % 3), leased: false, priority: null, plan_status: 'not_started', crew_id: null, note: null,
+      source: 'inspection', inspection_done_at: null,
+      added_at: nyAt(card.move_out_date && card.move_out_date <= TODAY ? card.move_out_date : TODAY, 10), set_aside_at: null, set_aside_until: null, set_aside_note: null,
+    });
+  });
+  // Rent Manager's word on the waiting units (owner, Dec 10 2026: Rent Manager says which units are vacant):
+  // the last one AppWork kept vacant is lived in there, so it is off the working list.
+  waiting.forEach((card, k) => { card.rm_status = k === waiting.length - 1 ? 'occupied' : 'vacant'; });
+  /* Homes Rent Manager has vacant that AppWork's board has no card for: on the board, waiting for their
+     inspection, named by their unit in Rent Manager (the seed's made-up location 900). Fixed values. */
+  const RM_ONLY: Array<[string, string]> = [['4C', 'vacant'], ['7A', 'vacant'], ['12B', 'reserved'], ['2F', 'vacant']];
+  RM_ONLY.forEach(([unit, status], k) => {
+    const sp = PROPERTIES[k % PROPERTIES.length];
+    plans.push({
+      card_id: null, aw_property_id: sp.aw, unit_label: `${sp.name} ${unit}`, loc: null, bedrooms: null, leased: status === 'reserved',
+      priority: null, plan_status: 'not_started', crew_id: null, note: null, source: 'rent_manager', inspection_done_at: null,
+      added_at: nyAt(addDays(TODAY, -(k + 1)), 7), set_aside_at: null, set_aside_until: null, set_aside_note: null,
+      rm_location_id: 900, rm_unit_id: 990_001 + k, property_id: portalOf.get(sp.aw) ?? null, rm_status: status, rm_status_at: nyAt(TODAY, 7),
+    });
+  });
 
   /* ------------------------------------------------------------------ items */
   const items: any[] = [];

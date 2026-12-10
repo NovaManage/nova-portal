@@ -35,9 +35,11 @@ export default async function Paint({ params, searchParams }: { params: Promise<
      read with the server's own client, and the pay and what was typed are taken out below for anyone
      who does not see all pay. */
   const db = supabaseAdmin() ?? sb;
-  const whole = await loadPaint(db, id);
-  if (!whole) notFound();
   const perms = await myPermissions();
+  /* Notes not in English yet are translated and kept by someone who may decide the paints; for
+     anyone else, looking sends nothing (the tubs' rule). */
+  const whole = await loadPaint(db, id, { translate: holds(perms, 'payroll.runs.tubs', 'edit') });
+  if (!whole) notFound();
   const step = paintStep(whole);
   const view = redactPaint(whole, perms);
   const canEdit = holds(perms, 'payroll.runs.tubs', 'edit') && !view.closed;
@@ -68,7 +70,8 @@ function redactPaint(v: View, perms: any): View & { hidden?: { pay: boolean } } 
     jobs: v.jobs.map((j) => ({
       ...j, cost: null, price: { pay: null, bill: j.price.bill },
       description: j.description ? hideTyped(j.description, perms) : null,
-      notes: j.notes.map((n) => ({ ...n, text: hideTyped(n.text, perms) ?? '' })),
+      descriptionEnglish: j.descriptionEnglish ? hideTyped(j.descriptionEnglish, perms) : null,
+      notes: j.notes.map((n) => ({ ...n, text: hideTyped(n.text, perms) ?? '', english: n.english ? hideTyped(n.english, perms) : null })),
       decision: j.decision ? { ...j.decision, note: j.decision.note ? hideTyped(j.decision.note, perms) : null } : null,
       flags: j.flags.map((f) => ({ ...f, text: f.plain ?? f.text })),
     })),

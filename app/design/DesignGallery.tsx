@@ -12,6 +12,7 @@ import {
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback, Thumbs,
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
+  BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark,
 } from '@/components/ui';
 import PasswordField from '@/components/PasswordField';
 
@@ -197,6 +198,12 @@ export default function DesignGallery() {
         </div>
         <MultiSelect label="Stage" all="Every open stage" noun="stages" value={stages} onChange={setStages}
           items={[{ key: 'served', label: 'Served', count: 12 }, { key: 'pre_quit', label: 'PM calls', count: 4 }, { key: 'quit_review', label: 'Quit-day review', count: 7 }]} />
+        <div className="n-row">
+          <select className="n-select" aria-label="Crew (example)"><option>Every crew</option></select>
+          <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={stages} onChange={setStages}
+            items={[{ key: 'served', label: 'Paint', count: 31 }, { key: 'pre_quit', label: 'Clean', count: 28 }, { key: 'quit_review', label: 'Flooring', count: 9 }]} />
+          <span className="n-sub">Full size (size=&quot;md&quot;), beside full-size drop-downs</span>
+        </div>
         <Field label="Properties (in a form: as wide as the field, no “Every …” line)" htmlFor="g-multi-form">
           <MultiSelect id="g-multi-form" form noAll label="Properties" all="Choose the properties" noun="properties" value={stages} onChange={setStages}
             items={[{ key: 'served', label: 'Maple Court' }, { key: 'pre_quit', label: 'Harbor View' }, { key: 'quit_review', label: 'Elm Street Apartments' }]} />
@@ -541,6 +548,10 @@ export default function DesignGallery() {
             : d === '5' ? [{ id: 'w', title: 'Team meeting', label: 'Team meeting', tone: 'quiet' }] : [])} />
       </Section>
 
+      <Section title="Phone pages for the field: one question per screen" id="s-fieldkit">
+        <FieldKitDemo />
+      </Section>
+
       <Section title="Drawer and confirmation" id="s-dialogs">
         <div className="n-row">
           <Button onClick={() => setDrawer(true)}>Open a drawer</Button>
@@ -768,4 +779,32 @@ function GalleryDatePicker() {
     .filter((d) => { const w = new Date(`${d}T12:00:00Z`).getUTCDay(); return w !== 0 && w !== 6; })];
   const [day, setDay] = useState('2026-11-18');
   return <div className="n-btn-group"><DatePicker label="Day to show (example)" value={day} available={days} onChange={setDay} note="Only weekdays can be picked." /></div>;
+}
+
+/* Invented units and words: the field kit as the Inventory phone pages use it. */
+const DEMO_UNITS = [{ id: 'u1', name: '12-A04', where: '12 Orchard Lane, Apt A04' }, { id: 'u2', name: '12-B11', where: '12 Orchard Lane, Apt B11' },
+  { id: 'u3', name: '40-C02', where: '40 Maple Court, Apt C02' }];
+function FieldKitDemo() {
+  const [pick, setPick] = useState<string | null>(null);
+  const [qty, setQty] = useState(4);
+  const [done, setDone] = useState(false);
+  const [unit, setUnit] = useState<string | null>(null);
+  return (
+    <div className="n-stack">
+      <p className="n-muted">Big choices (one answer per press), a count with − and +, the camera, a unit by its shorthand, and the done screen.</p>
+      <BigChoices label="What did you do?" value={pick} onPick={setPick} items={[
+        { key: 'took', label: 'I took flooring, locks or detectors', tone: 'main' },
+        { key: 'appl', label: 'Appliance', line: 'Take a picture of its sticker' },
+        { key: 'mine', label: 'What I did' },
+      ]} />
+      <QtyStepper label="How many?" value={qty} onChange={setQty} unit="cases" less="One less" more="One more" />
+      <PhotoField label="Take a picture" again="Take another picture" line="A picture of the work, so the office can see it." onPhoto={() => {}} />
+      <UnitPicker label="Which unit?" placeholder="Type the unit, like 12-A04" recentLabel="Units you used lately" empty="No unit matches."
+        recent={DEMO_UNITS.slice(0, 2)} onSearch={async (t) => DEMO_UNITS.filter((u) => u.name.toLowerCase().includes(t.toLowerCase()))}
+        onPick={(u) => setUnit(u.name)} />
+      {unit && <p>Picked {unit}</p>}
+      <div><Button onClick={() => setDone(true)}>Show the done screen</Button></div>
+      {done && <DoneMark title="Saved. Thank you." onDone={() => setDone(false)} />}
+    </div>
+  );
 }

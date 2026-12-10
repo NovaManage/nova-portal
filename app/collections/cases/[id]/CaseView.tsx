@@ -9,6 +9,8 @@ import { useRmRead, lastRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
 import LetterPreview from '@/components/collections/LetterPreview';
 import CourtFlow, { docketDue, useCourtTools } from '@/components/collections/CourtFlow';
+import IdentityReveal from '@/components/collections/IdentityReveal';
+import { identityOpen } from '@/lib/collections-identity';
 import { StipTracker, StipHistory } from '@/components/collections/Stipulation';
 import { CaseEmailButton, CaseJourney, LedgerDrawer } from '@/components/collections/CaseExtras';
 import type { Bench } from '@/lib/collections-journey';
@@ -197,6 +199,9 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
 
           {c.is_test && <TestBar c={c} today={today} busy={busy} run={run} />}
           {reader.alert}
+          {/* The SSN and date of birth the attorney asks for, at the return date (owner, Dec 10 2026): only for
+              someone with Tenant identity, hidden until asked, never stored (lib/collections-identity.ts). */}
+          {!c.__hidden?.identity && identityOpen(c) && <IdentityReveal caseId={c.id} name={c.name} />}
 
           {/* Only what the head and the step card don't already say: the status is the head's badge and
               the step, with its date, is the card below (it was said in four places; the visual sweep). */}

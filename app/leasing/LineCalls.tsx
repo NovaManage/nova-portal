@@ -13,18 +13,15 @@ import { Button, Card, CardHead, Disclosure, QueueRow, fmtDateTime, plural } fro
  * tenant, a vendor, a wrong number). Every one is listed, with Telebroad's summary of what was said and
  * the call in Telebroad (owner, Dec 8 2026).
  */
-export default function LineCalls({ rows, canEdit, telebroadLink }: { rows: LineCall[]; canEdit: boolean; telebroadLink: string | null }) {
+/** `bare`: the rows alone, for a card that holds them under a tab (Today's "To sort" card). */
+export default function LineCalls({ rows, canEdit, telebroadLink, bare }: { rows: LineCall[]; canEdit: boolean; telebroadLink: string | null; bare?: boolean }) {
   const { run, busy } = useAct();
   const router = useRouter();
   const open = (c: LineCall) => (c.tb_call_id && telebroadLink
     ? <a className="n-link arrow" href={telebroadLink.replace(/\{id\}/g, encodeURIComponent(c.tb_call_id)).replace(/\{phone\}/g, encodeURIComponent(c.outside_number))}
       target="_blank" rel="noreferrer">Open in Telebroad</a>
     : c.tb_call_id ? `Telebroad call ${c.tb_call_id}` : null);
-  return (
-    <Card aria-label="Calls to the leasing line">
-      <CardHead title={`${plural(rows.length, 'number')} called the leasing line`}
-        sub="From numbers that aren’t a lead yet. Make a renter a lead, or set aside a tenant or a wrong number." />
-      {rows.map((c) => {
+  const list = rows.map((c) => {
         const missed = c.status !== 'answered' || c.talk_sec < 10;
         const said = c.summary ? <span className="n-stack tight">
             <span>{c.summary}</span>
@@ -44,7 +41,13 @@ export default function LineCalls({ rows, canEdit, telebroadLink }: { rows: Line
               <Button size="sm" variant="ghost" busy={busy} onClick={() => run(() => setCallAside(c.id))}>Set aside</Button>
             </span> : null} />
         );
-      })}
+      });
+  if (bare) return <>{list}</>;
+  return (
+    <Card aria-label="Calls to the leasing line">
+      <CardHead title={`${plural(rows.length, 'number')} called the leasing line`}
+        sub="From numbers that aren’t a lead yet. Make a renter a lead, or set aside a tenant or a wrong number." />
+      {list}
     </Card>
   );
 }

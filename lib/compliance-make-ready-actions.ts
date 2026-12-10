@@ -14,7 +14,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { signedIn } from '@/lib/compliance-data';
 import { todayNY } from '@/lib/dates';
-import { addItem, boardCard, boardSession, boardWritesOn, changeItem, BoardError, type Board, type ItemAction, type PersonKind } from '@/lib/appwork-board';
+import { addItem, assignInspection, boardCard, boardInspection, boardSession, boardWritesOn, changeItem, BoardError, type Board, type ItemAction, type PersonKind } from '@/lib/appwork-board';
 import { categoryOf, itemState, mondayOf, occupied, parseCard } from '@/lib/compliance-make-ready-core';
 import { checkBoard, importSheet, readBoard } from '@/lib/compliance-make-ready-run';
 
@@ -387,6 +387,48 @@ export async function changeItemInAppWork(input: { item_id: number; action: Item
     return { ok: true, message: `${mine.name} ${DONE_WORDS[input.action]}${how} in AppWork` };
   } catch (e: any) {
     await log(c, { item_id: Number(mine.item_id), action: input.action, detail, ok: false, error: failed(e) });
+    return { ok: false, error: failed(e) };
+  }
+}
+
+/**
+ * Assign a unit's move-out inspection in AppWork (owner, Dec 10 2026: "I shouldn't have to go to
+ * AppWork to assign them"), to a technician or an office user on AppWork's own assign list. Only the
+ * inspection on the unit's card, only while it is open, and only for that same unit at that same
+ * property as AppWork has it now. AppWork answers {} to an assign, so the inspection is read back and
+ * the change counts only if AppWork now has that person on it. Logged in compliance_mr_writes.
+ */
+export async function assignInspectionInAppWork(input: { card_id: number; to: { kind: 'tech' | 'admin'; id: number } }): Promise<Result> {
+  if (!input?.to || !['tech', 'admin'].includes(input.to.kind) || !Number.isFinite(Number(input.to.id))) return { ok: false, error: 'Pick who does the inspection from the list.' };
+  const c = await forCard(Number(input.card_id));
+  if ('error' in c) return { ok: false, error: c.error };
+  const { data: card } = await c.me.sb.from('compliance_mr_cards').select('inspection_id, unit_number, aw_property_id').eq('card_id', c.card.card_id).maybeSingle();
+  const inspectionId = card?.inspection_id != null ? Number(card.inspection_id) : null;
+  if (!inspectionId) return { ok: false, error: `AppWork has no move-out inspection on ${c.card.unit_number}’s card yet. It is made in AppWork; once the board reads it, it can be assigned here.` };
+  const a = await assignee(c, input.to);
+  if ('error' in a) return { ok: false, error: a.error };
+  const detail = { inspection: inspectionId, to: a.name, as: input.to.kind === 'admin' ? 'office' : 'technician' };
+  try {
+    const before = await boardInspection(c.board, inspectionId);
+    if (!before) return { ok: false, error: 'AppWork no longer has that inspection. Read the board again.' };
+    // The same unit at the same property, as AppWork has it now: never another unit's inspection.
+    if (before.propertyId !== Number(card.aw_property_id) || String(before.unit ?? '').trim().toUpperCase() !== String(card.unit_number ?? '').trim().toUpperCase()) {
+      return { ok: false, error: 'The inspection on this card is for another unit in AppWork now. Read the board again.' };
+    }
+    if (!/open|progress|sched|pending/i.test(before.status ?? '')) return { ok: false, error: `That inspection is ${before.status ?? 'closed'} in AppWork, so it can’t be assigned.` };
+    await assignInspection(c.board, inspectionId, input.to);
+    const after = await boardInspection(c.board, inspectionId);
+    const has = input.to.kind === 'admin' ? after?.admin : after?.tech;
+    if (!has || has.id !== Number(input.to.id)) {
+      const error = 'AppWork answered but does not show the inspection assigned. Check it in AppWork.';
+      await log(c, { action: 'assign_inspection', detail, ok: false, error });
+      return { ok: false, error };
+    }
+    await log(c, { action: 'assign_inspection', detail, ok: true });
+    touch();
+    return { ok: true, message: `${c.card.unit_number}’s move-out inspection assigned to ${a.name} in AppWork` };
+  } catch (e: any) {
+    await log(c, { action: 'assign_inspection', detail, ok: false, error: failed(e) });
     return { ok: false, error: failed(e) };
   }
 }

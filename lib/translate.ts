@@ -17,8 +17,10 @@ export const translateConfigured = () => Boolean(process.env.TRANSLATE_URL && pr
 export const hashOf = (text: string) => createHash('sha256').update(text.trim()).digest('hex');
 
 /* Words the techs' Spanish notes are full of and English ones never have. Unaccented
-   forms too: a phone keyboard drops the accents half the time. */
-const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso|que|por|una|hoy|estaba|porque|oficina|trabajando)\b|[ñáéíóú¿¡]/i;
+   forms too: a phone keyboard drops the accents half the time. The painters' short notes on the
+   make-ready board ("En proceso", "2 cuartos", "2 manos") name none of the words above, so their
+   words are here too (owner, Dec 10 2026). */
+const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso|que|por|una|hoy|estaba|porque|oficina|trabajando|en|proceso|cuartos?|habitacion(es)?|dormitorios?|recamaras?|pintura|pintad[oa]s?|manos?|capas?|techos?|terminad[oa]s?|falta|hecho|unidad|apartamento)\b|[ñáéíóú¿¡]/i;
 export const looksEnglish = (text: string) => !SPANISH.test(text);
 
 export type Translation = { translated: string; lang: string | null; cached: boolean };
