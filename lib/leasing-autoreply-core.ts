@@ -123,9 +123,11 @@ export function askedPlace(addr: ReturnType<typeof listingAddress>, places: Plac
   }
   let unit: Unit | null = null;
   if (place && addr?.unit) {
-    const tok = addr.unit.toLowerCase();
+    // "#5" is the unit Rent Manager names "5", "101-5" or "101-05": the last part, leading zeros aside.
+    const bare = (x: string) => x.toLowerCase().replace(/^0+(?=[0-9a-z])/, '');
+    const tok = bare(addr.unit);
     const here = units.filter((u) => u.place_id === place!.id);
-    unit = here.find((u) => u.name.toLowerCase() === tok) ?? here.find((u) => u.name.toLowerCase().endsWith(`-${tok}`) || u.name.toLowerCase().endsWith(` ${tok}`)) ?? null;
+    unit = here.find((u) => bare(u.name) === tok) ?? here.find((u) => bare(u.name.split(/[-\s]/).pop() ?? '') === tok) ?? null;
   }
   const property_id = unit?.property_id ?? (place ? units.find((u) => u.place_id === place!.id)?.property_id ?? null : null) ?? propertyId;
   return { place, unit, property_id };
@@ -214,6 +216,32 @@ export function slotWords(s: Slot): string {
   const day = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' });
   const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
   return `${day} at ${time}`;
+}
+
+/* ------------------------------------------------------------------ what only a person answers */
+
+/**
+ * What a renter wrote that a person answers, never the automatic reply (owner, Dec 10 2026: "Leave the income
+ * and voucher to a person to decide for now"; "if someone asks for a person it should get to a person"). Each
+ * holds the draft for a person, in words, whatever Claude makes of the message. Read in English and Spanish,
+ * kept wide on purpose: a draft held without need costs a person a minute, a draft sent that should not have
+ * been can't be taken back.
+ */
+const FOR_A_PERSON: { re: RegExp; why: string }[] = [
+  { re: /\b(speak|talk|chat)\s+(to|with)\s+(a|an|the|some)?\s*(person|human|someone|somebody|agent|manager|representative|rep|leasing (agent|office)|real person|live person)\b|\b(real|live|actual)\s+(person|human)\b|\b(call|phone|ring)\s+me\b|\bgive me a (call|ring)\b|\b(can|could|would)\s+(someone|somebody|you|an agent)\s+(please\s+)?(call|phone)\b|\bnot a (bot|robot|machine)\b|\bhablar con (alguien|una persona|un agente)\b|\bll[aá]m(a|e)me\b|\bme pueden llamar\b/i,
+    why: 'They asked for a person: call or write to them yourself.' },
+  { re: /\b(section\s*8|vouchers?|hcv|housing choice|rap\b|rental assistance|housing (authority|assistance|program)|case\s*worker|subsid(y|ized)|programs?\b|dss|secci[oó]n\s*8|vale de vivienda)\b/i,
+    why: 'They asked about a voucher or a housing program: a person answers that.' },
+  { re: /\b(income|salary|how much (do|should) i (need to )?make|make enough|earn|pay ?stubs?|ssi|ssdi|disability (check|income|benefits?)|credit( score)?|co-?signer|guarantor|ingresos|cr[eé]dito)\b/i,
+    why: 'They asked about income, credit or a co-signer: a person answers that.' },
+  { re: /\b(felon(y|ies)|criminal|record|background check|evict(ed|ion)s?|desalojo)\b/i,
+    why: 'They asked about a background or eviction check: a person answers that.' },
+];
+
+/** The reasons a renter's own words go to a person (none when the automatic reply may answer). */
+export function forAPerson(message: string | null | undefined): string[] {
+  const t = String(message ?? '');
+  return [...new Set(FOR_A_PERSON.filter((f) => f.re.test(t)).map((f) => f.why))];
 }
 
 /* ------------------------------------------------------------------ the checks before sending */

@@ -8,7 +8,7 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, factAmounts, fairHousingFlags,
+  alternatives, amountsIn, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, factAmounts, fairHousingFlags, forAPerson,
   listingAddress, phoneWords, pickSlots, signatureText, signed, slotWords, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
 
@@ -154,6 +154,14 @@ check('the unit they asked about is found by street, city and unit; never in ano
   const c = askedPlace({ street: '36 Example St', unit: '1', city: 'Hartford', state: 'CT' }, places, [U('u', 'pA', 2, 1, { name: '36-1' })], null);
   assert.equal(c.unit?.id, 'u', 'a unit named "36-1" is unit 1 of the building');
 });
+check('"#5" is the unit Rent Manager names "5", "101-5" or "101-05"', () => {
+  const addr = { street: '36 Example St', unit: '5', city: 'Hartford', state: 'CT' };
+  for (const name of ['5', '36-5', '36-05', '05']) {
+    assert.equal(askedPlace(addr, places, [U('u5', 'pA', 1, 1, { name }), U('u15', 'pA', 1, 1, { name: '36-15' })], null).unit?.id, 'u5', name);
+  }
+  assert.equal(askedPlace({ ...addr, unit: '15' }, places, [U('u5', 'pA', 1, 1, { name: '36-05' }), U('u15', 'pA', 1, 1, { name: '36-15' })], null).unit?.id, 'u15');
+  assert.equal(askedPlace({ ...addr, unit: '7' }, places, [U('u5', 'pA', 1, 1, { name: '36-05' })], null).unit, null);
+});
 check('the asked unit is available, available from a day, or not available (never why)', () => {
   assert.equal(askedStatus(units[1], TODAY), 'available now');
   assert.equal(askedStatus(units[0], TODAY), 'not available');
@@ -243,6 +251,33 @@ check('the amounts the facts allow are the units’ rents and first-month offers
   assert.deepEqual(factAmounts([f, null]).sort((a, b) => a - b), [9900, 125000]);
   assert.equal(f.miles, 0.3);
   assert.equal(f.street, '36 Example St');
+});
+
+/* ------------------------------------------------------------------ what only a person answers */
+
+check('someone who asks for a person gets a person: the draft is held', () => {
+  for (const t of ['Can I speak to someone please?', 'I want to talk to a real person', 'Please call me at your earliest', 'Could someone call me back?',
+    'Give me a call tomorrow', 'Am I talking to a bot? I want a live person', 'Quiero hablar con alguien', 'Llámeme por favor', 'Can I talk with an agent']) {
+    assert.ok(forAPerson(t).some((f) => /asked for a person/.test(f)), t);
+  }
+});
+check('vouchers, income, credit and background checks go to a person (owner, Dec 10 2026)', () => {
+  assert.ok(forAPerson('Do you accept Section 8?').some((f) => /voucher/.test(f)));
+  assert.ok(forAPerson('I have a RAP voucher for a 2 bedroom').some((f) => /voucher/.test(f)));
+  assert.ok(forAPerson('My case worker will pay the deposit').some((f) => /voucher/.test(f)));
+  assert.ok(forAPerson('How much income do I need?').some((f) => /income/.test(f)));
+  assert.ok(forAPerson('My credit is not great, can I have a co-signer?').some((f) => /income/.test(f)));
+  assert.ok(forAPerson('I had an eviction 3 years ago').some((f) => /background/.test(f)));
+  assert.ok(forAPerson('¿Aceptan sección 8?').some((f) => /voucher/.test(f)));
+});
+check('a plain question about a unit stays with the automatic reply', () => {
+  for (const t of ['Is this still available?', 'I would like to schedule a tour this week', 'Is heat included?', 'Do you have a 2 bedroom?', null, '']) {
+    assert.deepEqual(forAPerson(t), [], String(t));
+  }
+});
+check('no pets, said with assistance animals welcome, is not held; without them it is', () => {
+  assert.deepEqual(fairHousingFlags('No pets are allowed, but assistance animals (service and support animals) are not pets and are welcome.'), []);
+  assert.ok(fairHousingFlags('Sorry, no pets.').length);
 });
 
 /* ------------------------------------------------------------------ the signature */

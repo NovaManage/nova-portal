@@ -24,7 +24,7 @@ import { offerFor, withCovers } from '@/lib/leasing-closing-core';
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, factAmounts, listingAddress, phoneWords, pickSlots,
+  alternatives, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, factAmounts, forAPerson, listingAddress, phoneWords, pickSlots,
   signatureText, signed, slotWords, unitFact, type Place, type ReplyFacts, type Unit,
 } from '@/lib/leasing-autoreply-core';
 
@@ -52,7 +52,11 @@ What to cover, in this order, as short paragraphs:
 
 Never write a signature, a sign-off or the agent's name: the portal adds the signature.
 
-Fair Housing: never mention or suggest anything about race, colour, religion, national origin, sex, sexual orientation, gender identity, marital status, familial status (children, families, pregnancy), age, disability, or source of income. Never say who a home is "perfect for". Never describe a neighbourhood's people, safety, crime or schools. Never discourage or refuse housing vouchers, Section 8 or any assistance program: if they ask about one, say the team works with programs and the agent will go over the details. Don't state income, credit or other requirements unless they are in the facts; if asked, say the agent will go over how to apply. If pets come up, don't promise or refuse: say the agent will confirm the pet policy for the unit, and that assistance animals are not pets.
+Fair Housing: never mention or suggest anything about race, colour, religion, national origin, sex, sexual orientation, gender identity, marital status, familial status (children, families, pregnancy), age, disability, or source of income. Never say who a home is "perfect for". Never describe a neighbourhood's people, safety, crime or schools.
+
+Left to a person (owner, Dec 10 2026): income, credit, co-signers, vouchers, Section 8 and any housing program, and background or eviction checks. Never state a rule about any of them and never accept or refuse anything about them: say the agent will go over it with them personally, and set needs_person to true. If they ask to speak with a person, or to be called, say an agent will call or write to them shortly, and set needs_person to true.
+
+Pets (owner, Dec 10 2026): no pets are allowed. If pets come up, say so kindly, and in the same sentence that assistance animals (service and support animals) are not pets and are welcome.
 
 Subject: "Re: " followed by what they asked about (the listing or "your apartment inquiry"), under 80 characters.`;
 
@@ -189,6 +193,9 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   const subject = String(out.subject ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
   const body = String(out.body ?? '').trim().slice(0, 10_000);
   const flags = checkDraft({ subject, body }, facts);
+  // What only a person answers (asking for a person, vouchers, income and credit, background checks), from their own
+  // words only: Zillow's form fields ("Credit score", "Yearly income") are in every inquiry and say nothing about what they asked.
+  flags.unshift(...forAPerson(lead.message));
   if (out.needs_person) flags.unshift(out.why?.trim() ? `For a person: ${out.why.trim()}` : 'Claude asked for a person to check it.');
   const status: 'draft' | 'held' = flags.length ? 'held' : 'draft';
   const iso = now.toISOString();
