@@ -90,6 +90,20 @@ const COLLECTIONS_WRITABLE: { method: 'POST' | 'DELETE'; path: RegExp }[] = [
   { method: 'POST', path: /^HistoryNotes\/\d+\/UploadAttachment$/ },
 ];
 
+/**
+ * What Inventory may write (docs/inventory-plan.md 3.5): a new purchase order and its bill for what Nova
+ * bought, and each week a new invoice to a portfolio's customer account and a new bill in the property's own
+ * location. Never a payment (ePay makes the deposits), never an edit or a delete.
+ */
+const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
+  { method: 'POST', path: /^PurchaseOrders$/ },
+  { method: 'POST', path: /^Bills$/ },
+  { method: 'POST', path: /^Invoices$/ },
+  // The vendor's document on its bill, and the week's statement on each location bill: Rent Manager's form
+  // upload, the same route collections uses on a history note. Never on an invoice or anything else.
+  { method: 'POST', path: /^Bills\/\d+\/UploadAttachment$/ },
+];
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const parse = (t: string) => { try { return JSON.parse(t); } catch { return t; } };
 
@@ -326,7 +340,7 @@ export class RmClient {
     /** A file upload (multipart). Used instead of body. */
     form?: FormData;
     /** Collections writes are checked against their own, separate list. */
-    scope?: 'payroll' | 'collections';
+    scope?: 'payroll' | 'collections' | 'inventory';
     /**
      * Rent Manager's own override of a warning it raises on a save (its `saveOptions`). Only
      * the management-fee back-date override is ever sent, and only by collections; a closed
@@ -360,7 +374,9 @@ export class RmClient {
     if (method !== 'GET') {
       const ok = opts.scope === 'collections'
         ? COLLECTIONS_WRITABLE.some((w) => w.method === method && w.path.test(clean))
-        : method === 'POST' && WRITABLE.has(clean);
+        : opts.scope === 'inventory'
+          ? INVENTORY_WRITABLE.some((w) => w.method === method && w.path.test(clean))
+          : method === 'POST' && WRITABLE.has(clean);
       if (!ok) throw new RmError(`The portal does not ${method === 'DELETE' ? 'delete' : 'write'} ${clean} in Rent Manager.`);
     }
     await this.open();

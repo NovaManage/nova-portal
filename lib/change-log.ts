@@ -15,7 +15,7 @@ export function isSignInOnly(r: { table_name?: string | null; operation?: string
  * scripts/sql/2026-11-26-change-log-sections.sql); npm run test:permissions keeps the two and the
  * catalog's table owners in step.
  */
-export type ChangeSection = 'insurance' | 'payroll' | 'collections' | 'compliance' | 'leasing' | 'admin';
+export type ChangeSection = 'insurance' | 'payroll' | 'collections' | 'compliance' | 'leasing' | 'inventory' | 'admin';
 
 /** Administration's tables: people, invitations, permissions and the module list. */
 export const ADMIN_LOG_TABLES = ['profiles', 'module_access', 'signup_invites', 'modules', 'job_assignments', 'property_links'];
@@ -26,6 +26,7 @@ export function changeLogSection(table: string | null | undefined): ChangeSectio
   if (t.startsWith('collections_')) return 'collections';
   if (t.startsWith('compliance_')) return 'compliance';
   if (t.startsWith('leasing_')) return 'leasing';
+  if (t.startsWith('inventory_')) return 'inventory';
   if (t.startsWith('perm_') || ADMIN_LOG_TABLES.includes(t)) return 'admin';
   // Policies, renewals, claims, recommendations, the lists (properties, carriers, accounts) and the
   // retired carrier logins.
@@ -39,5 +40,6 @@ export const CHANGE_SECTIONS: readonly { key: ChangeSection; part: string; label
   { key: 'collections', part: 'admin.changelog.collections', label: 'Collections' },
   { key: 'compliance', part: 'admin.changelog.compliance', label: 'Compliance' },
   { key: 'leasing', part: 'admin.changelog.leasing', label: 'Leasing' },
+  { key: 'inventory', part: 'admin.changelog.inventory', label: 'Inventory' },
   { key: 'admin', part: 'admin.changelog.admin', label: 'Administration' },
 ];

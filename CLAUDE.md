@@ -39,6 +39,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 | Collections | `npm run test:collections`, `npm run test:dashboard` |
 | Compliance / AppWork | `npm run test:compliance`, `npm run test:make-ready`, `npm run test:tubs` |
 | Leasing (Zillow emails) | `npm run test:leasing` |
+| Inventory (costs, reading, Spanish words, weekly run) | `npm run test:inventory` |
 | Auth / scheduler | `npm run test:password`, `npm run test:register`, `npm run test:scheduler` |
 | Find anything (header search) | `npm run test:search` |
 | Permissions | `npm run check:permissions`, `npm run test:check-permissions` (each rule on a planted violation), `npm run access:snapshot`, `npm run test:permissions`, `npm run test:access`, `npm run test:security-check` (and `scripts/sql/test-permissions-access.sql`, `test-security-review.sql`, `test-security-check.sql` on the test database; CI runs them with `TEST_DATABASE_URL`) |

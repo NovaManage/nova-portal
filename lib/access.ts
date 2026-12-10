@@ -74,6 +74,7 @@ const RULES: Array<[string, string[]]> = [
   ['/collections', ['module:collections']],
   ['/compliance', ['module:compliance']],
   ['/leasing', ['module:leasing']],
+  ['/inventory', ['module:inventory']],
   ['/payroll', ['module:payroll']],
   /* Payroll setup is one page holding Setup's sections and Employees' (owner, Nov 23 2026): either
      opens it, and each section is shown only to someone who may see it. */
@@ -135,6 +136,8 @@ export const MODULE_PAGES: Record<string, string[]> = {
     '/collections/court', '/collections/payments', '/collections/setup'],
   compliance: ['/compliance', '/compliance/move-outs', '/compliance/make-ready', '/compliance/technicians', '/compliance/setup'],
   leasing: ['/leasing', '/leasing/leads', '/leasing/units', '/leasing/calendar', '/leasing/reports', '/leasing/setup'],
+  inventory: ['/inventory', '/inventory/purchases', '/inventory/stock', '/inventory/appliances', '/inventory/activity',
+    '/inventory/billing', '/inventory/setup', '/inventory/field'],
   admin: ['/users', '/users/permissions', '/users/roles', '/users/properties', '/changelog'],
 };
 

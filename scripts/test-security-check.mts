@@ -18,7 +18,11 @@ const rules = (bad: number[] = []): RuleResult[] => Array.from({ length: 12 }, (
 const MIGRATION = fs.readFileSync('scripts/sql/2026-12-01-security-check-weekly.sql', 'utf8');
 /* The rules as the newest migration defines them: rule 12 (columns hidden on purpose) replaced the
    function on Nov 25 2026. A later change to the rules is a newer file, and goes here. */
-const RULES = fs.readFileSync('scripts/sql/2026-12-05-security-check-hidden-columns.sql', 'utf8');
+// The newest migration that redefines the function is the one the database runs (the inventory
+// bucket came in 2027-01-10-inventory-security-check.sql; before it the 2026-12-05 file).
+const RULES_FILE = fs.readdirSync('scripts/sql').filter((f) => /^\d{4}-\d{2}-\d{2}-.*\.sql$/.test(f)).sort()
+  .filter((f) => fs.readFileSync(`scripts/sql/${f}`, 'utf8').includes('create or replace function private.security_check()')).pop();
+const RULES = fs.readFileSync(`scripts/sql/${RULES_FILE}`, 'utf8');
 
 check('a clean run says "All 12 security checks pass"', () => {
   const said = describeRun({ ok: true, ran_at: '2026-11-23T12:15:00Z', results: rules() });
