@@ -19,8 +19,12 @@ export const RANGE_WIDTHS = ['20', '24', '30'];
 
 const FRIDGE = /\b(refrigerator|fridge|top[-\s]?freezer|bottom[-\s]?freezer|refrig)\b/i;
 const RANGE = /\b(range|stove|cooktop\s+range|oven\s+range)\b/i;
-const GAS = /\b(gas|burners?|natural\s+gas|lp|propane)\b/i;
-const ELECTRIC = /\b(electric|elements?|coil|glass[-\s]?top|smooth[-\s]?top|radiant|ceramic)\b/i;
+// The fuel a line names outright decides; the hints count only when it names none. An electric glass top is
+// sold "with 4 burners" and a gas range can list "elements" (a vendor's estimate, Dec 10 2026).
+const GAS = /\b(gas|lp|propane)\b/i;
+const ELECTRIC = /\b(electric)\b/i;
+const GAS_HINT = /\b(burners?)\b/i;
+const ELECTRIC_HINT = /\b(elements?|coil|glass[-\s]?top|smooth[-\s]?top|radiant|ceramic)\b/i;
 
 /** Cubic feet in a description: "14.2-cu ft", "18 cu. ft.", "16.6 CF", "10.1 cubic feet". */
 export function cubicFeet(text: string): number | null {
@@ -43,8 +47,9 @@ export function classify(description: string | null | undefined): ApplianceClass
   }
   if (RANGE.test(text) && !FRIDGE.test(text)) {
     const width = widthInches(text);
-    const gas = GAS.test(text);
-    const electric = ELECTRIC.test(text);
+    let gas = GAS.test(text);
+    let electric = ELECTRIC.test(text);
+    if (!gas && !electric) { gas = GAS_HINT.test(text); electric = ELECTRIC_HINT.test(text); }
     if (!width || gas === electric) return null;
     return { kind: gas ? 'range_gas' : 'range_electric', size: width };
   }
