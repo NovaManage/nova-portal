@@ -19,6 +19,7 @@ const PATHS: Record<string, React.ReactNode> = {
   payroll: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="M3 10h18" /></>,
   collections: <path d="M4 20V10m6 10V4m6 16v-7" />,
   compliance: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5h6M8.5 11l2 2 4-4M8.5 16.5h7" /></>,
+  inventory: <><path d="M3 8l9-4 9 4v12H3z" /><path d="M7 20v-7h10v7" /><path d="M7 16h10" /></>,
   leasing: <><path d="M4 20V9l8-5 8 5v11" /><path d="M10 20v-5h4v5" /><path d="M9 10.5h6" /></>,
   admin: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5" /></>,
   more: <><circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" /></>,

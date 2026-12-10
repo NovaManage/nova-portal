@@ -69,8 +69,9 @@ check('every key is unique, and every part and action sits on a real page', () =
 check('each page has a reasonable number of parts (1–6; a settings page one per section), each with a plain one-line description', () => {
   for (const p of PAGES) {
     const parts = p.parts.filter((x) => x.kind === 'part');
-    // "Settings: each settings section" (owner): a settings page may have a few more.
-    const max = /\.(setup|settings)$/.test(p.key) ? 8 : 6;
+    // "Settings: each settings section" (owner): a settings page may have a few more, and so may the
+    // change log, which has one part per section of the portal.
+    const max = /\.(setup|settings)$/.test(p.key) || p.key === 'admin.changelog' ? 8 : 6;
     assert.ok(parts.length >= 1 && parts.length <= max, `${p.key}: ${parts.length} parts`);
     for (const x of p.parts) {
       assert.ok(x.what && x.what.length >= 10 && x.what.length <= 140, `${x.key} says what it covers in one line`);
@@ -445,7 +446,7 @@ check('check-security rule 7 names the reviewer switch too', () => {
 });
 
 check('one list of jobs: the screen names every job the action accepts, and no other', () => {
-  assert.deepEqual([...JOB_KEYS], ['exception_reviewer', 'run_preparer', 'approver', 'overseer']);
+  assert.deepEqual([...JOB_KEYS], ['exception_reviewer', 'run_preparer', 'approver', 'overseer', 'inventory_lead']);
   for (const k of JOB_KEYS) assert.ok(JOB_LABEL[k], `${k} has a label`);
   assert.equal(JOBS.length, JOB_KEYS.length);
   const actions = fs.readFileSync('lib/permission-actions.ts', 'utf8');
@@ -468,7 +469,7 @@ check('the change log is an Administration page with a part per section; the old
   assert.equal(pg.module, 'admin');
   assert.deepEqual(pg.paths, ['/changelog']);
   assert.deepEqual(pg.parts.map((x) => x.key), ['admin.changelog.insurance', 'admin.changelog.payroll', 'admin.changelog.collections',
-    'admin.changelog.compliance', 'admin.changelog.leasing', 'admin.changelog.admin']);
+    'admin.changelog.compliance', 'admin.changelog.leasing', 'admin.changelog.inventory', 'admin.changelog.admin']);
   assert.ok(!PAGE_BY_KEY.has('insurance.changelog'), 'no Insurance change log page any more');
   for (const [old, now] of Object.entries({ 'insurance.changelog': 'admin.changelog', 'insurance.changelog.insurance': 'admin.changelog.insurance',
     'insurance.changelog.payroll': 'admin.changelog.payroll' })) {
@@ -506,7 +507,7 @@ checkAsync('a change\'s section is the module of the part that owns its table, i
   assert.match(fn, /t in \(([^)]*)\)/);
   const listed = fn.match(/t in \(([^)]*)\)/)![1].split(',').map((x) => x.trim().replace(/'/g, ''));
   assert.deepEqual(listed, ADMIN_LOG_TABLES);
-  for (const [pre, sec] of [['payroll', 'payroll'], ['collections', 'collections'], ['compliance', 'compliance'], ['leasing', 'leasing'], ['perm', 'admin']]) {
+  for (const [pre, sec] of [['payroll', 'payroll'], ['collections', 'collections'], ['compliance', 'compliance'], ['leasing', 'leasing'], ['inventory', 'inventory'], ['perm', 'admin']]) {
     assert.match(fn, new RegExp(`t like '${pre}\\\\_%' then '${sec}'|t like '${pre}\\\\_%' or`), pre);
   }
 });

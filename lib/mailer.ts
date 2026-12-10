@@ -174,6 +174,17 @@ export const emails = {
   }),
 
   /** The morning Collections Performance run, when it needs a look (lib/collections-dashboard-notify). */
+  /** Inventory's weekly run (docs/inventory-plan.md 3.4): ready to look at and post, or posted by itself. */
+  inventoryRun: (n: { subject: string; heading: string; lines: string[] }, url: string) => ({
+    subject: n.subject,
+    html: shell(
+      escHtml(n.heading),
+      `<ul style="margin:0;padding-left:18px">${n.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`,
+      { label: 'Open Inventory billing', href: url },
+      'Sent by the portal each Monday after it prepares the week’s run, to whoever holds the Inventory lead job (Permissions › Jobs).',
+    ),
+  }),
+
   collectionsDashboard: (n: { subject: string; heading: string; intro: string; groups: { title: string; lines: string[] }[] }, url: string) => ({
     subject: n.subject,
     html: shell(

@@ -784,6 +784,31 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | A tub from the make-ready board shows beside the work orders, named "Make-ready task N"; two jobs in one unit say "jobs", naming each by where it came from. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | A painter's paint work order shows beside the board's tasks, named "Order N", its photos from the order. Each job has a **Not a unit paint** button (the reason is optional) that takes it off the list into its own tab, Not unit paints, where Undo brings it back. |
 
+## Inventory: a new module for flooring, appliances, smoke detectors and door locks (Dec 9 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the inventory seed (`scripts/test-data/seed-inventory.mts`: invented vendors, about 32 purchases, 12 weekly runs, documents to check, flags and a month's count). The seed's day is Nov 18, so pages that follow the real clock (Activity, What I did this month) were also seen on a seeded week; the current week is empty there, and says so.
+
+| Page | Score | What changed |
+|---|---|---|
+| Inventory today `/inventory` | good (g g g g g g g g) | New. One queue of what needs someone, in bands (Billing, Rent Manager, Documents, Appliances, Waiting more than 14 days, Running low), each row with its fix; stock at cost, the week's run, appliances waiting and the month's count on the side. A field-only login goes straight to the field pages. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | New. A week of takes, bring-backs, installs, moves and receipts, filtered by property, person, item and kind; a unit is named with its property; a billed entry says so. On a phone each entry is a card. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | New. One row per appliance by serial, with status, unit (property · unit, or Planned: …), days waiting and cost; the field's flags sit above with a box to say what was done. |
+| An appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | New. Its serial, cost, where it is and its history, with plan, install, move and damage. |
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | New. One row per week with its status and total; a stopped run says what to do. |
+| A weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | New. One card per check (location or property, item type, at most $5,000) with its Rent Manager postings and its lines by unit; credits, refunds and over-cap amounts as cards to do by hand; Post while it is prepared. |
+| Field pages `/inventory/field` | good (g g g g g g g g) | New. Big buttons for the techs, in English or Spanish: Take, Find an appliance, Count, What I did. |
+| Count `/inventory/field/count` | good (g g g g g g g g) | New. One item at a time, a number box and Next; the month's count shows who counted what. |
+| Find an appliance `/inventory/field/find` | good (g g g g g g g g) | New. Photograph the serial sticker or type it; the match opens with what can be done with it. |
+| What I did `/inventory/field/mine` | good (g g g g g g g g) | New. The month's own entries, newest first, each with its unit (property · unit) and day; none says "Nothing yet this month." |
+| Take `/inventory/field/take` | good (g g g g g g g g) | New. Item, how many, the unit, why and a photo, one step per screen on a phone. |
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | New. Every purchase with vendor, document, total and where it stands in Rent Manager; Upload a document at the top. |
+| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | New. Its lines with tax and extras spread to the penny, its serials, and its postings; Post when the location is set up, or "Look for it in Rent Manager from Billing" while an answer was lost. |
+| Check a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | New. What was read, in a two-up form; each line can be fixed, each extra removed; a failed read says why and how to enter it by hand. |
+| Setup `/inventory/setup` | good (g g g g g g g g) | New. Tabs for the catalog, billing and each location's Rent Manager numbers, grouped under headings (accounts, expense, Nova's purchases, invoices). |
+| Stock `/inventory/stock` | good (g g g g g g g g) | New. What is on the shelf by item with cost, low marks and the month's count. |
+| Home `/home` | good (g g g g g g g g) | The Inventory module appears with the others for a login that can see it; otherwise unchanged. |
+| Permissions `/users/permissions` | good (g g g g g g g g) | Inventory's parts (Today, Purchases, Stock, Appliances, Activity, Billing, Field pages, Setup, and the Post and Read now permissions) listed with the other modules; otherwise unchanged. |
+
 ## Collections setup on the setup layout, and who is copied on each email (Dec 9 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. A CC address was added, saved, read back and removed again.

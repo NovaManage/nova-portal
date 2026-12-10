@@ -51,3 +51,4 @@ export { default as CountSpark } from './CountSpark';
 // END AUDIT ADDITIONS: compliance
 // AUDIT ADDITIONS: admin
 // END AUDIT ADDITIONS: admin
+export { BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, shrinkPhoto, type BigChoice, type PickUnit } from './FieldKit'
