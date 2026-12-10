@@ -791,3 +791,12 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Page | Score | What changed |
 |---|---|---|
 | Collections setup `/collections/setup` | good (g g g g g g g g) | On the layout every setup page uses: the sections on the left (How collections runs, People and emails, Letters and connections, Testing and data) and a card per subject, each read as plain words until its Edit (or Add) is pressed, one card at a time, with Cancel and Save on the card. The tabs are gone: Testing and emails and the sheet import are sections at the foot. New card under Who gets what: Copied on each email, a list per email (the attorney's, the PM call list before the quit date, the review, the daily to-do, the marshal's, the PM's), with who it already goes to as the hint |
+
+## Leasing: every email that didn't become a lead, Zillow's or not (Dec 9, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, with one invented non-Zillow email planted and removed afterwards.
+
+| Page | Score | Notes |
+|---|---|---|
+| Leasing today `/leasing` | good (g g g g g g g g) | "Emails that didn't become a lead" is always a row of What is waiting (a tick and "Nothing waiting" when empty). Its list shows Zillow's the portal couldn't read and other emails that may be a renter, each with a badge saying which, the start of what it says, and Add as a lead beside Set aside; on a phone the buttons wrap under the text. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |

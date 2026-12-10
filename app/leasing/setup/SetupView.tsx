@@ -103,7 +103,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
       {r.error && <div className="n-sub">{r.error}</div>}</> },
     { key: 'counts', label: 'What it found', sortValue: (r) => r.counts?.read ?? 0, render: (r) => (r.counts
-      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}`
+      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}${r.counts.other ? ` · ${r.counts.other} not from Zillow to look at` : ''}`
       : 'Nothing yet') },
   ];
   const jobCols: Column<JobRun>[] = [
@@ -144,7 +144,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           onClick={() => run(() => readEverythingNow())}>Read everything now</Button> : null} />
       {!can.general && <Footnote>You can see this setup but not change it. Ask an admin.</Footnote>}
       <Sections groups={groups} label="Leasing setup sections">
-        <PageSection id="inbox" title="The leasing inbox" sub={last ? `Zillow’s emails are read every five minutes. Last read ${fmtDateTime(last.started_at)}.` : 'Not read yet.'}>
+        <PageSection id="inbox" title="The leasing inbox" sub={last ? `Read every five minutes: Zillow’s emails become leads; any other email that may be a renter is listed on Leasing today. Last read ${fmtDateTime(last.started_at)}.` : 'Not read yet.'}>
           {!google && <Alert tone="warn" title="The inbox isn’t connected yet">
             The portal reads the leasing inbox through Google Workspace. Until an admin adds the service account’s key in Vercel
             (GOOGLE_SERVICE_ACCOUNT_JSON), Zillow’s leads don’t arrive here: add them by hand on Leads.

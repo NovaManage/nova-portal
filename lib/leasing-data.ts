@@ -156,11 +156,12 @@ export async function loadInboxRuns(sb: SupabaseClient, n = 10): Promise<InboxRu
   return data ?? [];
 }
 
-export type Skipped = { gmail_id: string; received_at: string; from_addr: string; subject: string; reason: string };
+export type Skipped = { gmail_id: string; received_at: string; from_addr: string; subject: string; reason: string; snippet?: string | null };
 /** Emails from Zillow the reader couldn't read, not yet dealt with: Today lists them. */
 export async function loadUnreadable(sb: SupabaseClient): Promise<Skipped[]> {
-  const { data } = await sb.from('leasing_inbox_skipped').select('gmail_id, received_at, from_addr, subject, reason')
-    .eq('reason', 'unreadable').is('dismissed_at', null).order('received_at', { ascending: false }).limit(50);
+  // Zillow's that couldn't be read, and others that might be a renter writing in (owner, Dec 9 2026).
+  const { data } = await sb.from('leasing_inbox_skipped').select('gmail_id, received_at, from_addr, subject, reason, snippet')
+    .in('reason', ['unreadable', 'other']).is('dismissed_at', null).order('received_at', { ascending: false }).limit(50);
   return data ?? [];
 }
 
