@@ -255,11 +255,18 @@ declare
     array['tenant identity flags on a case', 'select 1 from public.collections_cases where auto ? ''ssn'' or auto ? ''dob'''],
     array['paid since the NTQ on a case', 'select 1 from public.collections_cases where auto ? ''paid_since_ntq'''],
     array['dollar figures in a case''s activity', 'select 1 from public.collections_events where text ~ ''\$[0-9]'''],
-    array['change log: a premium before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where d->>''field'' in (''total_premium'', ''premium'', ''owed_now'', ''reserve_amount'') and coalesce(d->>''old'', d->>''new'') is not null'],
-    array['change log: raw before and after values', 'select 1 from public.change_log where field_name in (''total_premium'', ''premium'', ''owed_now'', ''reserve_amount'') and coalesce(old_value, new_value) is not null']
+    -- By table and column: a quote's premium is also called premium, and it is the Quotes part's, shown
+    -- to them (owner, Dec 10 2026; checked below).
+    array['change log: a premium before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(d->>''old'', d->>''new'') is not null'],
+    array['change log: raw before and after values', 'select 1 from public.change_log where table_name || ''.'' || field_name in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(old_value, new_value) is not null']
   ];
   c text[];
+  q uuid;
 begin
+  -- A quote with taxes and a revised premium to look for (the seed has neither; rolled back with the rest).
+  select id into q from public.renewal_quotes where premium is not null limit 1;
+  update public.renewal_quotes set taxes_and_fees = 123.45 where id = q;
+  insert into public.quote_revisions (quote_id, premium, note) values (q, 4321.00, 'security review test');
   perform pg_temp.mk('t-rv-nomoney@test.novaportal.invalid', 'no_access',
     '{"insurance.overview": "view", "insurance.policies": "view", "insurance.renewals": "view", "insurance.claims": "view",
       "insurance.analytics": "view", "admin.changelog": "view", "insurance.policies.money": "none",
@@ -275,6 +282,15 @@ begin
     case when pg_temp.n('select id, policy_number from public.policies_seen') > 0 then 'yes' else 'no' end);
   perform pg_temp.expect('money parts at None', 'H2 still sees the cases', 'yes',
     case when pg_temp.n('select id, name from public.collections_cases_seen') > 0 then 'yes' else 'no' end);
+  -- A quote's premium and taxes are Renewals › Quotes and premiums, not Money and accruals: anyone who
+  -- works the renewals compares the brokers' prices (owner, Dec 10 2026). Only the policy's premium today
+  -- and the change against it need Money and accruals.
+  perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s premium', 'yes',
+    case when pg_temp.n('select 1 from public.renewal_quotes where premium is not null') > 0 then 'yes' else 'no' end);
+  perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s taxes and fees', 'yes',
+    case when pg_temp.n('select 1 from public.renewal_quotes where taxes_and_fees is not null') > 0 then 'yes' else 'no' end);
+  perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s revised premiums', 'yes',
+    case when pg_temp.n('select 1 from public.quote_revisions where premium is not null') > 0 then 'yes' else 'no' end);
   perform pg_temp.as_postgres();
   -- Someone with the parts still sees all of it.
   perform pg_temp.as_user('admin@test.novaportal.invalid');
