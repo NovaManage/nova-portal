@@ -369,7 +369,7 @@ export const PAGES: Page[] = [
         { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'],
           // The portfolio, property and group filters (owner, Nov 30 2026): the portal's own list and groups.
           reads: ['properties', 'property_groups', 'property_group_members', 'compliance_inspections'] }),
-      act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments; assigns a unit’s move-out inspection.', 'edit'),
+      act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),
     ] },
   { key: 'compliance.technicians', module: 'compliance', label: 'Technicians', limitedCap: 'none',
     what: 'How technicians rank, and each one’s jobs.',
