@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import * as S from '../lib/inventory-serial.ts';
 import * as C from '../lib/inventory-classify.ts';
 import { DOC_SCHEMA, STICKER_SCHEMA } from '../lib/inventory-read-schema.ts';
+import * as P from '../lib/inventory-scope.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -164,6 +165,34 @@ check('a document kind may still be left empty (null), through anyOf', () => {
   const k = (DOC_SCHEMA as any).properties.doc_kind;
   assert.ok(k.anyOf.some((x: any) => x.type === 'null'));
   assert.ok(k.anyOf.some((x: any) => x.enum?.includes('estimate')));
+});
+
+/* ------------------------------------------------------------ places left out, location names */
+
+const x = P.excludedFrom([
+  { location_id: 7, property_id: null, unit_id: null },
+  { location_id: null, property_id: 'prop-a', unit_id: null },
+  { location_id: null, property_id: 'prop-b', unit_id: 'unit-b2' },
+]);
+
+check('a location, a property or a unit can be left out, each on its own', () => {
+  assert.equal(P.leftOut(x, { unitId: 'u1', propertyId: 'prop-z', locationId: 7 }), true, 'its location is out');
+  assert.equal(P.leftOut(x, { unitId: 'u1', propertyId: 'prop-a', locationId: 3 }), true, 'its property is out');
+  assert.equal(P.leftOut(x, { propertyId: 'prop-a', locationId: 3 }), true, 'a common area of a property left out');
+  assert.equal(P.leftOut(x, { unitId: 'unit-b2', propertyId: 'prop-b', locationId: 3 }), true, 'the unit itself is out');
+  assert.equal(P.leftOut(x, { unitId: 'unit-b1', propertyId: 'prop-b', locationId: 3 }), false, 'its neighbour is still in');
+  assert.equal(P.leftOut(P.NOTHING_EXCLUDED, { unitId: 'unit-b2', propertyId: 'prop-a', locationId: 7 }), false, 'nothing left out');
+});
+
+check('a unit left out never leaves out its whole property', () => {
+  assert.equal(x.properties.has('prop-b'), false);
+  assert.equal(P.leftOut(x, { propertyId: 'prop-b', locationId: 3 }), false, 'its common areas are still in');
+});
+
+check('a location is named as people know it, not by its database name', () => {
+  assert.equal(P.locationName({ FriendlyName: 'Elm Park - East', Name: 'elmparkeast' }, 12), 'Elm Park - East');
+  assert.equal(P.locationName({ FriendlyName: '  ', Name: 'elmparkeast' }, 12), 'elmparkeast');
+  assert.equal(P.locationName({}, 1), 'Location 1');
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');

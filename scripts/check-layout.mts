@@ -113,12 +113,12 @@ export const SIGNED_IN_PAGES: { path: string; working: boolean }[] = [
   ['{first:/compliance/violations:^/compliance/violations/[0-9a-f-]{36}$}', 1], ['/compliance/violations/letters', 1], ['/compliance/make-ready', 1], ['/compliance/technicians', 1], ['/compliance/setup', 0],
   ['/leasing', 1], ['/leasing/leads', 1], ['{first:/leasing/leads:^/leasing/leads/[^/]+$}', 1], ['/leasing/units', 1], ['/leasing/calendar', 1], ['/leasing/calendar?view=month', 1], ['/leasing/reports', 1], ['/leasing/setup', 0],
   /* Inventory (Dec 10 2026: it had no page here, so no layout check ever measured it). Setup's catalog is a
-     register (a table); its billing switches and Rent Manager tabs are forms. The field pages are the
+     register (a table); its billing switches, Rent Manager and Places tabs are forms. The field pages are the
      technicians' phone screens, forms one step at a time. */
   ['/inventory', 1], ['/inventory/purchases', 1], ['{first:/inventory/purchases:^/inventory/purchases/[0-9a-f-]{36}$}', 1], ['/inventory/stock', 1],
   ['/inventory/appliances', 1], ['{first:/inventory/appliances:^/inventory/appliances/[0-9a-f-]{36}$}', 1], ['/inventory/activity', 1],
   ['/inventory/billing', 1], ['{first:/inventory/billing:^/inventory/billing/[0-9a-f-]{36}$}', 1],
-  ['/inventory/setup', 1], ['/inventory/setup?tab=billing', 0], ['/inventory/setup?tab=rm', 0],
+  ['/inventory/setup', 1], ['/inventory/setup?tab=billing', 0], ['/inventory/setup?tab=rm', 0], ['/inventory/setup?tab=places', 0],
   ['/inventory/field', 0], ['/inventory/field/take', 0], ['/inventory/field/find', 0], ['/inventory/field/count', 0], ['/inventory/field/mine', 0],
   ['/users', 1], ['/users/permissions', 1], ['/users/properties', 1], ['/account', 0], ['/not-a-page', 0],
 ].map(([path, w]) => ({ path: path as string, working: w === 1 }));

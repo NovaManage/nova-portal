@@ -35,14 +35,14 @@ check('a pay run sub-page: it is checked through its run', () => {
 check('Inventory: every page is in the signed-in list, its records opened from their lists', () => {
   const paths = SIGNED_IN_PAGES.map((p) => p.path);
   for (const p of ['/inventory', '/inventory/purchases', '/inventory/stock', '/inventory/appliances', '/inventory/activity', '/inventory/billing',
-    '/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm',
+    '/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm', '/inventory/setup?tab=places',
     '/inventory/field', '/inventory/field/take', '/inventory/field/find', '/inventory/field/count', '/inventory/field/mine']) assert.ok(paths.includes(p), `${p} missing`);
   for (const list of ['purchases', 'appliances', 'billing']) assert.ok(paths.some((p) => p.startsWith(`{first:/inventory/${list}:`)), `no first ${list} record`);
 });
 check('Inventory setup: a change to its page checks every tab of it, not other modules', () => {
   const s = scopeFor(['app/inventory/setup/SetupView.tsx']);
   assert.equal(s.mode, 'pages');
-  for (const p of ['/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm']) assert.ok(s.pages.includes(p), `${p} not picked: ${s.pages.join(', ')}`);
+  for (const p of ['/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm', '/inventory/setup?tab=places']) assert.ok(s.pages.includes(p), `${p} not picked: ${s.pages.join(', ')}`);
   assert.ok(!s.pages.includes('/collections/setup'), 'collections setup was picked for an inventory change');
 });
 check('a tab of a page (?tab=, ?view=) is picked when its page changes', () => {
