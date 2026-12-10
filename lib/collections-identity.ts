@@ -1,18 +1,21 @@
 /**
  * The tenant's SSN and date of birth for the attorney (owner, Dec 10 2026: "I need the SSN and DOB handy
  * on the cases that are on the Return Date stage, we always need to give it to the attorney ... limited
- * to who can see it and not always visible, on a secure and safe way").
+ * to who can see it and not always visible, on a secure and safe way"; then: "I want it to be instant",
+ * smaller on the page, and one copy for both).
  *
  * How it is kept safe:
  *   - The portal never stores the numbers. Rent Manager already holds them (the tenant's primary
- *     contact: FederalTaxID and DateOfBirth); they are read from it only when a person presses Show,
- *     returned to that person's screen, and not written to the database, the change log, an email or
- *     a server log. The morning read still keeps only whether each is filled in (lib/collections-rm).
- *   - Only someone with Cases › Tenant identity (off unless turned on) can press Show, and only on an
+ *     contact: FederalTaxID and DateOfBirth); they are read from it when the case page opens, kept only
+ *     in that page's memory, and not written to the database, the change log, an email or a server log.
+ *     The morning read still keeps only whether each is filled in (lib/collections-rm).
+ *   - They are read only for someone with Cases › Tenant identity (off unless turned on), and only on an
  *     open legal case at its return date (identityOpen), checked again on the server.
- *   - Every Show is recorded on the case's activity (who and when, never the numbers) before anything
- *     is shown; if it can't be recorded, nothing is shown.
+ *   - They stay masked until Show is pressed, and every Show (and Copy both) is recorded on the case's
+ *     activity (who and when, never the numbers). Reading them ahead is what makes Show instant.
  *   - On screen they hide again by themselves after a minute, or when the tab is left.
+ *   - Rent Manager decides whether it gives the whole SSN: for a login without the right to see it, it
+ *     sends only the last four (XXX-XX-1234). The portal shows that as it is and says so (ssnMasked).
  * Pure: the tests check it (npm run test:collections).
  */
 import { courtStatus } from '@/lib/collections';
@@ -24,11 +27,23 @@ export const identityOpen = (c: { status?: string | null; sent_attorney_on?: str
 /** How long the numbers stay on screen before they hide again. */
 export const SHOW_SECONDS = 60;
 
-/** An SSN as the attorney writes it (123-45-6789); anything not nine digits as Rent Manager has it, digits only. */
+/** An SSN as the attorney writes it (123-45-6789). Rent Manager's masked form (only the last four, for a
+ *  login not allowed the whole number) stays masked as XXX-XX-1234, so it is never mistaken for a full one. */
 export function fmtSsn(raw: unknown): string | null {
-  const d = String(raw ?? '').replace(/[^0-9]/g, '');
+  const t = String(raw ?? '').trim();
+  const d = t.replace(/[^0-9]/g, '');
   if (!d) return null;
-  return d.length === 9 ? `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}` : d;
+  if (d.length === 9) return `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`;
+  if (/[xX*•]/.test(t) && d.length <= 4) return `XXX-XX-${d}`;
+  return d;
+}
+
+/** True when what Rent Manager gave is not the whole SSN (it masked it, or it is short). */
+export const ssnMasked = (ssn: string | null) => Boolean(ssn) && !/^\d{3}-\d{2}-\d{4}$/.test(ssn!);
+
+/** Both together, for one paste into the email to the attorney. */
+export function identityText(name: string, got: { ssn: string | null; dob: string | null }): string {
+  return [name, `SSN: ${got.ssn ?? 'not in Rent Manager'}`, `Date of birth: ${got.dob ?? 'not in Rent Manager'}`].join('\n');
 }
 
 /** A date of birth as MM/DD/YYYY, from Rent Manager's "1980-04-03T00:00:00". */

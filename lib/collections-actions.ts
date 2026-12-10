@@ -823,34 +823,48 @@ export async function bulkCaseAction(ids: string[], stage: string, on: string, n
   } catch (e) { return fail(e); }
 }
 
+/** The case, if this person can open it (their own session: row rules and property limit) and it is at the stage. */
+async function identityCase(caseId: string) {
+  const { sb, id, error } = await me([['collections.cases', 'view'], ['collections.cases.identity', 'view']]);
+  if (!id) return { error: error! };
+  const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id, status, sent_attorney_on, court, closed_on')
+    .eq('id', caseId).maybeSingle();
+  if (!c) return { error: 'That case isn’t one you can open.' };
+  if (!identityOpen(c)) return { error: 'The SSN and date of birth are shown only on a legal case at its return date.' };
+  return { sb, id, c };
+}
+
 /**
  * The tenant's SSN and date of birth, read from Rent Manager for the person asking, for the attorney
- * (owner, Dec 10 2026). Never stored: read when asked and returned to this person only. Needs Cases ›
- * Tenant identity (off unless turned on), on an open legal case at its return date, both checked here.
- * The view is recorded on the case (who, never the numbers) before anything is returned; if it can't
- * be, nothing is. See lib/collections-identity.ts.
+ * (owner, Dec 10 2026). Read as the case page opens so Show is instant (owner: "I want it to be
+ * instant"); the page keeps them masked in memory and never stores them. Needs Cases › Tenant identity
+ * (off unless turned on), on an open legal case at its return date, both checked here. Each Show is
+ * recorded by identityShown. See lib/collections-identity.ts.
  */
-export async function revealIdentity(caseId: string): Promise<Result & { ssn?: string | null; dob?: string | null }> {
-  const { sb, id, error } = await me([['collections.cases', 'view'], ['collections.cases.identity', 'view']]);
-  if (!id) return { ok: false, error: error! };
+export async function loadIdentity(caseId: string): Promise<Result & { ssn?: string | null; dob?: string | null }> {
+  const got = await identityCase(caseId);
+  if ('error' in got) return { ok: false, error: got.error };
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected, so the SSN and date of birth can’t be read.' };
   try {
-    // Read with the person's own session: the row rules and their property limit decide whether they can open it.
-    const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id, status, sent_attorney_on, court, closed_on')
-      .eq('id', caseId).maybeSingle();
-    if (!c) return { ok: false, error: 'That case isn’t one you can open.' };
-    if (!identityOpen(c)) return { ok: false, error: 'The SSN and date of birth are shown only on a legal case at its return date.' };
+    const { c } = got;
     const contacts = await withRm((rm) => rm.getAll('Contacts', c.location_id, {
       fields: 'ContactID,ParentID,ParentType,IsPrimary,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
     }));
-    const got = identityFrom(contacts, c.tenant_id);
-    /* Recorded with the server's client once the checks above have passed: someone who may only view
-       the case writes nothing else on it, but every look at these numbers is still kept. */
-    const { error: logErr } = await event(supabaseAdmin() ?? sb, { case_id: c.id, by: id, kind: 'identity',
-      text: 'SSN and date of birth shown, read from Rent Manager (not kept in the portal)' });
-    if (logErr) return { ok: false, error: 'This look couldn’t be recorded on the case, so nothing is shown. Try again.' };
-    return { ok: true, ssn: got.ssn, dob: got.dob };
+    const r = identityFrom(contacts, c.tenant_id);
+    return { ok: true, ssn: r.ssn, dob: r.dob };
   } catch (e) { return fail(e) as any; }
+}
+
+/** Records on the case that this person showed or copied the SSN and date of birth (who and when, never the numbers). */
+export async function identityShown(caseId: string, how: 'shown' | 'copied'): Promise<Result> {
+  const got = await identityCase(caseId);
+  if ('error' in got) return { ok: false, error: got.error };
+  /* Written with the server's client once the checks above have passed: someone who may only view the
+     case writes nothing else on it, but every look at these numbers is still kept. */
+  const { error: logErr } = await event(supabaseAdmin() ?? got.sb, { case_id: got.c.id, by: got.id, kind: 'identity',
+    text: how === 'copied' ? 'SSN and date of birth copied, read from Rent Manager (not kept in the portal)'
+      : 'SSN and date of birth shown, read from Rent Manager (not kept in the portal)' });
+  return logErr ? { ok: false, error: 'This look couldn’t be recorded on the case.' } : { ok: true };
 }
 
 export async function refreshNow(caseId?: string): Promise<Result> {

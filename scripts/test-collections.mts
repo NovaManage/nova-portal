@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
-import { identityOpen, identityFrom, fmtSsn, fmtDob } from '@/lib/collections-identity';
+import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
@@ -1304,6 +1304,16 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   assert.equal(fmtSsn('000-12-3456'), '000-12-3456');
   assert.equal(fmtSsn('000123456'), '000-12-3456');
   assert.equal(fmtSsn('3456'), '3456');
+  // Rent Manager masks it for a login not allowed the whole number: kept masked, and said so.
+  assert.equal(fmtSsn('XXX-XX-3456'), 'XXX-XX-3456');
+  assert.equal(fmtSsn('***-**-3456'), 'XXX-XX-3456');
+  assert.equal(ssnMasked('XXX-XX-3456'), true);
+  assert.equal(ssnMasked('3456'), true);
+  assert.equal(ssnMasked('000-12-3456'), false);
+  assert.equal(ssnMasked(null), false);
+  // Copy both: one paste for the attorney, a missing one said plainly.
+  assert.equal(identityText('Pat Example', { ssn: '000-12-3456', dob: '04/03/1980' }), 'Pat Example\nSSN: 000-12-3456\nDate of birth: 04/03/1980');
+  assert.equal(identityText('Pat Example', { ssn: null, dob: '04/03/1980' }), 'Pat Example\nSSN: not in Rent Manager\nDate of birth: 04/03/1980');
   assert.equal(fmtSsn(''), null);
   assert.equal(fmtSsn(null), null);
   assert.equal(fmtDob('1980-04-03T00:00:00'), '04/03/1980');
@@ -1319,6 +1329,12 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   // The value never sits in the case row: what the morning read keeps stays a yes or no.
   const src = readFileSync('lib/collections-rm.ts', 'utf8');
   assert.match(src, /ssn: Boolean\(/);
+  // Every Show and Copy is recorded on the case; reading ahead records nothing and shows nothing.
+  const acts = readFileSync('lib/collections-actions.ts', 'utf8');
+  assert.match(acts, /export async function identityShown\(caseId: string, how: 'shown' \| 'copied'\)/);
+  const card = readFileSync('components/collections/IdentityReveal.tsx', 'utf8');
+  assert.match(card, /identityShown\(caseId, 'shown'\)/);
+  assert.match(card, /identityShown\(caseId, 'copied'\)/);
 });
 
 console.log(`\n${n} collections checks passed`);
