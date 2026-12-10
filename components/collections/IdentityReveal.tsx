@@ -11,8 +11,8 @@ type Got = { ssn: string | null; dob: string | null };
  * The tenant's SSN and date of birth for the attorney, on a legal case at its return date (owner,
  * Dec 10 2026), on one line. Read from Rent Manager as the page opens (owner: "I want it to be
  * instant") and kept only in this card's memory, masked until Show; shown again hides after
- * SHOW_SECONDS, on Hide, or when the tab is left. Copy both puts the two in one paste for the email to
- * the attorney without showing them. Each Show and Copy is recorded on the case. The page shows this
+ * SHOW_SECONDS, on Hide, or when the tab is left. Copy both shows only while they are revealed, and puts
+ * the two in one paste for the email to the attorney. Each Show and Copy is recorded on the case. The page shows this
  * only to someone with Cases › Tenant identity; the server checks it again (lib/collections-identity.ts).
  */
 export default function IdentityReveal({ caseId, name }: { caseId: string; name: string }) {
@@ -58,7 +58,9 @@ export default function IdentityReveal({ caseId, name }: { caseId: string; name:
   useEffect(() => { if (want && got) reveal(); }, [want, got]);
 
   const copyBoth = async () => {
-    if (!got) return;
+    // Only while they are on screen: a hidden card copies nothing, so no one copies without showing (and
+    // being recorded), and someone without Tenant identity — who never gets the values — has nothing to copy.
+    if (!shown || !got) return;
     try {
       await navigator.clipboard.writeText(identityText(name, got));
       setCopied(true); setTimeout(() => setCopied(false), 2000);
@@ -72,7 +74,7 @@ export default function IdentityReveal({ caseId, name }: { caseId: string; name:
 
   const note = error ? error
     : shown ? `Hides again in ${left} second${left === 1 ? '' : 's'}.${got && ssnMasked(got.ssn)
-      ? ' Rent Manager gives the portal only the last 4 digits of the SSN.' : ''}`
+      ? ' Only the last 4 digits: a Rent Manager admin can let the portal’s login see the whole SSN.' : ''}`
     : !got ? 'Reading from Rent Manager…' : null;
 
   return (
@@ -87,8 +89,8 @@ export default function IdentityReveal({ caseId, name }: { caseId: string; name:
           <div className="n-row">
             {shown ? <Button key="hide" size="sm" onClick={hide}>Hide</Button>
               : <Button key="show" size="sm" busy={want && !got && !error} disabled={!!error} onClick={() => (got ? reveal() : setWant(true))}>Show</Button>}
-            <Button size="sm" variant="ghost" disabled={!got} onClick={copyBoth} aria-label={`Copy ${name}’s SSN and date of birth`}>
-              {copied ? 'Copied' : 'Copy both'}</Button>
+            {shown && <Button size="sm" variant="ghost" disabled={!got} onClick={copyBoth} aria-label={`Copy ${name}’s SSN and date of birth`}>
+              {copied ? 'Copied' : 'Copy both'}</Button>}
           </div>
         </div>
         {note && <span className={error ? 'n-error' : 'n-sub'}>{note}</span>}

@@ -1335,6 +1335,9 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   const card = readFileSync('components/collections/IdentityReveal.tsx', 'utf8');
   assert.match(card, /identityShown\(caseId, 'shown'\)/);
   assert.match(card, /identityShown\(caseId, 'copied'\)/);
+  // Copy both only works, and only shows, while the numbers are revealed: no copying from a hidden card.
+  assert.match(card, /if \(!shown \|\| !got\) return;/);
+  assert.match(card, /\{shown && <Button size="sm" variant="ghost"[\s\S]*?copyBoth/);
 });
 
 console.log(`\n${n} collections checks passed`);
