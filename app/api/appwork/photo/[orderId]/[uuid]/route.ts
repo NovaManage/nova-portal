@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { heicToJpeg } from '@/lib/heic';
 import { supabaseServer } from '@/lib/supabase/server';
 import { tableReader } from '@/lib/permissions/pay-reader';
 import { awOrder, AppworkError } from '@/lib/appwork';
@@ -59,8 +60,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ orderId:
       if ((res.status === 403 || res.status === 400) && !retry) continue;
       if (!res.ok || !res.body) return new NextResponse(`AppWork's storage answered ${res.status}.`, { status: 502 });
       const download = new URL(req.url).searchParams.get('download') === '1';
+      const type = res.headers.get('content-type') || hit.type || 'application/octet-stream';
+      /* An iPhone's HEIC shows only in Safari: shown as JPEG instead (lib/heic). A download keeps the original. */
+      if (!download) {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const jpeg = await heicToJpeg(type, bytes).catch(() => null);
+        return new NextResponse(jpeg ?? bytes, { headers: {
+          'content-type': jpeg ? 'image/jpeg' : type,
+          'cache-control': 'private, max-age=3600',
+        } });
+      }
       return new NextResponse(res.body, { headers: {
-        'content-type': res.headers.get('content-type') || hit.type || 'application/octet-stream',
+        'content-type': type,
         'cache-control': 'private, max-age=3600',
         ...(download ? { 'content-disposition': `attachment; filename="appwork-${orderId}-${uuid.slice(0, 8)}"` } : {}),
       } });

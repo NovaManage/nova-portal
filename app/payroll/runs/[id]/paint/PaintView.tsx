@@ -13,11 +13,12 @@ import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
 import type { PaintView as View, PaintJob, PaintPhoto, paintStep } from '@/lib/appwork-paint';
 import { UNIT_TYPE_LABEL, UNIT_TYPES, isWorkOrderPaint, paintRef, PaintRef, type UnitType } from '@/lib/appwork-paint-core';
+import { appworkLink } from '@/lib/appwork-tubs-core';
 import {
   includePaint, includeReadyPaints, leavePaint, acceptPaintFlag, reopenPaint, setPaintType, confirmPaintUnit, setPainters,
 } from '@/lib/appwork-paint-actions';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, LinkButton, Seg, Tabs, TextButton, Thumbs,
+  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, Icon, LinkButton, Seg, Tabs, TextButton, Thumbs,
   fmtDate, fmtDateTime, fmtMoney, type Column, type Tone,
 } from '@/components/ui';
 
@@ -104,6 +105,9 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
         <Alert tone="info" title="No painters chosen, so no unit paints are read or paid.">
           {canSetup ? 'Choose the painters from AppWork’s assign list: their Paint tasks then show here.' : 'Someone with Edit on Payroll setup chooses them here.'}
         </Alert>
+      )}
+      {view.translateError && (
+        <Alert tone="warn" title="Some notes are shown as written, in Spanish">{view.translateError} They are translated the next time the page is opened.</Alert>
       )}
       {view.readOk === false && (
         <Alert tone="warn" title="The make-ready board’s last read from AppWork failed"
@@ -257,6 +261,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
           <div className="n-row">
             <strong className="n-strong">{PaintRef(job.itemId)}</strong>
             <span className="n-sub">{job.painter}, finished {day(job.completedDay)}</span>
+            <AppworkLink id={isWorkOrderPaint(job.itemId) ? -job.itemId : null} card={isWorkOrderPaint(job.itemId) ? null : job.cardId} unit={job.unitNumber} />
             <Badge tone={open && !job.flags.length && !job.blocker ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {open && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
           </div>
@@ -283,8 +288,8 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
           )}
 
           <div className="n-stack tight">
-            {job.description && <div className="n-quote"><span className="n-quote-by">The task’s description</span><span className="n-quote-text"><WithHidden text={job.description} /></span></div>}
-            {job.notes.map((n, i) => <div key={i} className="n-quote"><span className="n-quote-by">{n.by ?? 'AppWork'}{n.when ? `\u00a0· ${n.when}` : ''}</span><span className="n-quote-text"><WithHidden text={n.text} /></span></div>)}
+            {job.description && <Said by={isWorkOrderPaint(job.itemId) ? 'The request' : 'The task’s description'} when="" text={job.description} english={job.descriptionEnglish} />}
+            {job.notes.map((n, i) => <Said key={i} by={n.by ?? 'AppWork'} when={n.when} text={n.text} english={n.english} />)}
             {!job.description && !job.notes.length && <span className="n-sub">Nothing was written on the task.</span>}
           </div>
         </div>
@@ -342,6 +347,28 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
       {typeOpen && <TypeDrawer job={job} view={view} pay={pay} busy={busy} onClose={() => setTypeOpen(false)}
         onSave={(type, coats) => { setTypeOpen(false); run(() => setPaintType(view.runId, job.itemId, type, coats)); }} />}
     </CardBody>
+  );
+}
+
+/** The paint in AppWork, in a new tab: the order itself, or the make-ready board and the unit to search for. */
+function AppworkLink({ id, card, unit }: { id: number | null; card: number | null; unit: string }) {
+  const l = appworkLink(id, card, unit);
+  return (
+    <span className="n-sub">
+      <a className="n-link" href={l.href} target="_blank" rel="noreferrer">{l.label}<Icon name="external" size={14} /></a>
+      {l.hint ? `\u00a0(${l.hint})` : null}
+    </span>
+  );
+}
+
+/** A note in English, with what was written right beneath it, whole (as on the tubs page). */
+function Said({ by, when, text, english }: { by: string; when: string; text: string; english: string | null }) {
+  return (
+    <div className="n-quote">
+      <span className="n-quote-by">{by}{when ? `\u00a0· ${when}` : ''}</span>
+      <span className="n-quote-text"><WithHidden text={english ?? text} /></span>
+      {english && <span className="n-quote-orig"><WithHidden text={text} /></span>}
+    </div>
   );
 }
 

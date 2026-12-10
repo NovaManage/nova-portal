@@ -814,3 +814,11 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Move-out inspections: date range `/compliance/move-outs` | good (g g g g g g g g) | Moved out has a sixth choice, Date range, which shows From and To day fields beside it, starting from the range that was shown. Sep 1 to Sep 30 on the seed: the intro reads "From Sep 1, 2026 to Sep 30, 2026: …", the toolbar "Moved out Sep 1, 2026 to Sep 30, 2026", and the figures and list follow. On the phone the choices wrap and the two day fields sit under them; no overflow at any size. |
 | Design system `/design` | good (g g g g g g g g) | The multi-select shows its full size (`size="md"`) beside a full-size select. |
 | Make-ready board: units waiting for the inspection `/compliance/make-ready` | good (g g g g g g g g) | Dec 10 2026: every vacant unit is on the board. One whose move-out inspection isn't done has an amber "Waiting for the inspection" badge in the list and the week's lists, its own pill (Waiting for the inspection · 6 on the test project, with six such units put on for the check and taken off after), and on its record an amber note saying where the inspection stands in AppWork, with See the move-outs; Inspection done reads "Not yet". At 1440 the pills wrap to a second line; on the phone the record's note wraps under its title. No overflow at any size. |
+## Tubs and unit paints: a link to each job in AppWork; the painters' notes in English (Dec 10 2026)
+
+Looked at on the test project at 1440, signed in as the test admin, with a make-ready tub, a work order and a painter's Spanish note added for the look and put back after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens its unit's make-ready list in AppWork (`/make_ready/{card}`). iPhone photos (HEIC) show as JPEG in every browser. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |
