@@ -227,3 +227,99 @@ export async function awMakeReady(id: number): Promise<any | null> {
     throw e;
   }
 }
+
+/* ------------------------------------------------------------------ writes */
+
+/**
+ * The portal writes to AppWork only for Compliance › Violations and Section 8: a work order for a case,
+ * a note on it with the letter, and the hook that tells the portal when an order changes (owner, Dec 9
+ * 2026). Nothing is written unless APPWORK_ENABLE_ORDERS=true on the server, and the caller logs every
+ * write (compliance_vio_writes).
+ */
+export const appworkWritesOn = () => appworkConfigured() && process.env.APPWORK_ENABLE_ORDERS === 'true';
+
+/**
+ * One write. Unlike a read it is never sent twice on a timeout or a 5xx: AppWork may have made the order
+ * before it failed to answer, and a second try would make a second order. The caller reads back instead.
+ * A 429 is answered before anything is done, so it is waited out and sent again; so is a refusal of the
+ * tokens, tried once the other way round as for a read.
+ */
+async function write(method: 'POST' | 'PUT', path: string, body: unknown, retried = false): Promise<{ status: number; body: any }> {
+  if (!appworkWritesOn()) throw new AppworkError('Writing to AppWork is switched off (APPWORK_ENABLE_ORDERS is not true on the server).');
+  for (let slowed = 0; ; slowed++) {
+    let res: Response;
+    try {
+      res = await fetch(`${base()}${path}`, {
+        method, body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(30_000),
+        headers: { 'x-api-token': tokens().api, 'x-client-token': tokens().client, accept: 'application/json', 'content-type': 'application/json' },
+      });
+    } catch (e: any) {
+      throw new AppworkError(`AppWork did not answer, so it is not known whether it took this: ${scrub(String(e?.message ?? e))}`);
+    }
+    if (res.status === 429 && slowed < 4) {
+      const after = Number(res.headers.get('retry-after'));
+      await new Promise((r) => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : 1500 * 2 ** slowed));
+      continue;
+    }
+    if ((res.status === 401 || res.status === 403) && !retried) {
+      swapped = !swapped;
+      try { return await write(method, path, body, true); } catch (e) { swapped = !swapped; throw e; }
+    }
+    const text = await res.text().catch(() => '');
+    let json: any = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+    if (!res.ok) {
+      const said = reasonIn(text);
+      throw new AppworkError(`AppWork answered ${res.status}${said ? `: “${said}”` : ''}`, res.status);
+    }
+    return { status: res.status, body: json };
+  }
+}
+
+export type AwUnit = { id: number; number: string; street: string | null; external_id: string | null };
+
+/** The units of one AppWork property: a unit's number is Rent Manager's unit name. */
+export async function awUnits(propertyId: number): Promise<AwUnit[]> {
+  const body = await get('/units', { property_id: propertyId });
+  const rows: any[] = Array.isArray(body) ? body : Array.isArray(body?.entries) ? body.entries : Array.isArray(body?.units) ? body.units : [];
+  return rows.map((u) => ({ id: Number(u.id), number: String(u.number ?? ''), street: u.address?.street ?? null, external_id: u.external_id ?? null }));
+}
+
+/** Make a work order; AppWork answers with its id. Assigning the technician is done in AppWork. */
+export async function awCreateOrder(order: { property_id: number; unit_id: number; description: string; due_date?: string | null;
+  priority_id?: number | null; created_by: string; entry_allowed?: boolean }): Promise<{ id: number; sent: any; answer: any; status: number }> {
+  const sent = { order: { created_by: order.created_by, description: order.description, property_id: order.property_id, unit_id: order.unit_id,
+    entry_allowed: order.entry_allowed ?? true, allow_sms: false,
+    ...(order.due_date ? { due_date: awDate(order.due_date) } : {}), ...(order.priority_id ? { priority_id: order.priority_id } : {}) } };
+  const r = await write('POST', '/orders', sent);
+  const id = Number(r.body?.id ?? r.body?.order?.id);
+  if (!Number.isFinite(id) || id <= 0) throw new AppworkError('AppWork took the order but did not say its number; look for it in AppWork before trying again.', r.status);
+  return { id, sent, answer: r.body, status: r.status };
+}
+
+/** A file for a note: AppWork gives a place to put it, the bytes go there, and its id goes on the note. */
+export async function awUpload(fileName: string, mime: string, bytes: Uint8Array): Promise<string> {
+  const r = await write('POST', '/uploads', { upload: { filename: fileName, type: mime, pieces: 0 } });
+  const url = r.body?.url, uuid = r.body?.uuid;
+  if (!url || !uuid) throw new AppworkError('AppWork gave no place to upload the letter.');
+  const put = await fetch(url, { method: 'PUT', body: bytes as any, headers: { 'content-type': mime }, signal: AbortSignal.timeout(60_000) });
+  if (!put.ok) throw new AppworkError(`The letter did not upload to AppWork (${put.status}).`, put.status);
+  return String(uuid);
+}
+
+/** A note on an order, with files already uploaded. */
+export async function awAddNote(orderId: number, comment: string, attachments: string[] = []): Promise<{ id: number | null; status: number }> {
+  const r = await write('POST', `/orders/${Number(orderId)}/notes`, { note: { comment, attachments } });
+  return { id: Number(r.body?.id) || null, status: r.status };
+}
+
+/** The hooks AppWork calls, and a new one for orders. */
+export async function awWebhooks(): Promise<{ id: number; type: string; url: string }[]> {
+  const body = await get('/webhooks');
+  const rows: any[] = Array.isArray(body) ? body : Array.isArray(body?.entries) ? body.entries : Array.isArray(body?.webhooks) ? body.webhooks : [];
+  return rows.map((w) => ({ id: Number(w.id), type: String(w.type ?? ''), url: String(w.url ?? '') }));
+}
+export async function awAddWebhook(url: string): Promise<number | null> {
+  const r = await write('POST', '/webhooks', { webhook: { type: 'order', url } });
+  return Number(r.body?.id) || null;
+}

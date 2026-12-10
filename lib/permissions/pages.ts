@@ -347,6 +347,8 @@ export const PAGES: Page[] = [
         { reads: ['compliance_move_outs', 'compliance_inspections', 'compliance_settings', 'compliance_runs'] }),
       part('compliance.today.technicians', 'Technicians summary', 'Who is ahead and who has work waiting.',
         { limitedCap: 'none', reads: ['compliance_work_orders', 'compliance_tech_inspections', 'compliance_settings', 'compliance_runs'] }),
+      part('compliance.today.violations', 'Violations and Section 8', 'Cases late or due soon, and units whose payment is abated.',
+        { reads: ['compliance_vio_cases', 'compliance_vio_items', 'compliance_vio_orders', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_settings', 'properties'] }),
       act('compliance.today_refresh', 'Refresh now', 'Reads Rent Manager and AppWork again now.', 'view'),
     ] },
   { key: 'compliance.move_outs', module: 'compliance', label: 'Move-out inspections',
@@ -371,6 +373,20 @@ export const PAGES: Page[] = [
           reads: ['properties', 'property_groups', 'property_group_members'] }),
       act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),
     ] },
+  /* City violations and Section 8 failed inspections (owner, Dec 9 2026; docs/violations-plan.md,
+     scripts/sql/2027-01-10-compliance-violations.sql): each case, its items, its AppWork work orders and its
+     letters, read by AI and checked by a person. A case names a property, so it follows the property limit. */
+  { key: 'compliance.violations', module: 'compliance', label: 'Violations and Section 8',
+    what: 'City violations and Section 8 failed inspections: each case, its items, its work orders and its letters.',
+    paths: ['/compliance/violations'],
+    parts: [
+      part('compliance.violations.cases', 'Cases', 'Each case, its items and dates, its work orders, its letters and timeline; who sends the letters.',
+        { tables: ['compliance_vio_cases', 'compliance_vio_items', 'compliance_vio_docs', 'compliance_vio_orders', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_writes'],
+          // Rent Manager's units with their street addresses: how a letter's address finds its unit.
+          reads: ['compliance_vio_settings', 'properties', 'buildings', 'leasing_units', 'property_groups', 'property_group_members', 'profiles'] }),
+      act('compliance.create_orders', 'Create work orders in AppWork', 'Makes a case’s work order in AppWork, with the letter attached.', 'edit'),
+      act('compliance.read_letters', 'Read letters with AI', 'Reads an uploaded letter with AI to fill in a case (it spends the month’s AI budget).', 'edit'),
+    ] },
   { key: 'compliance.technicians', module: 'compliance', label: 'Technicians', limitedCap: 'none',
     what: 'How technicians rank, and each one’s jobs.',
     paths: ['/compliance/technicians'],
@@ -389,6 +405,8 @@ export const PAGES: Page[] = [
       part('compliance.settings.technicians', 'Technician settings', 'Open-work limit, stale days, minimum to rank, who is left out.',
         { reads: ['compliance_settings', 'compliance_work_orders', 'compliance_tech_inspections'] }),
       part('compliance.settings.reads', 'Data reads', 'Each daily read and what it found.', { tables: ['compliance_runs'] }),
+      part('compliance.settings.violations', 'Violations and Section 8', 'The morning email of late and due cases, and the default times to comply.',
+        { tables: ['compliance_vio_settings'], reads: ['compliance_vio_issuers'] }),
     ] },
 
   /* --------------------------------------------------------------- Leasing */

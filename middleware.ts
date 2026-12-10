@@ -18,6 +18,9 @@ export async function middleware(req: NextRequest) {
   /* Telebroad's webhooks arrive with no session and carry their own key, TELEBROAD_WEBHOOK_SECRET. */
   if (req.nextUrl.pathname === '/api/webhooks/telebroad') return NextResponse.next();
 
+  /* AppWork's order webhook (Compliance › Violations and Section 8) likewise: its key is APPWORK_WEBHOOK_SECRET. */
+  if (req.nextUrl.pathname === '/api/webhooks/appwork') return NextResponse.next();
+
   const res = NextResponse.next({ request: { headers: req.headers } });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
