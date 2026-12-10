@@ -122,10 +122,15 @@ check('a part follows its page unless lowered, and can never be more than its pa
 
 check('a page set to None hides every part and action on it', () => {
   const p = held('administrator', { 'insurance.policies': 'none' });
-  for (const x of PAGE_BY_KEY.get('insurance.policies')!.parts) assert.equal(p[x.key], 'none', x.key);
+  // Except Money and accruals, which anyone with another Insurance page sees (owner, Dec 10 2026).
+  for (const x of PAGE_BY_KEY.get('insurance.policies')!.parts) assert.equal(p[x.key], x.withModule ? 'view' : 'none', x.key);
   // and every older key worked out from them
   assert.equal(p['insurance.notices'], 'none');
-  assert.equal(p['insurance.policies.policies.total_premium'], 'none');
+  assert.equal(p['insurance.policies.policies.total_premium'], 'view');
+  // With no other page of the module, every part is None.
+  const only = held('no_access', { 'insurance.policies': 'none', 'collections.cases': 'edit' });
+  for (const x of PAGE_BY_KEY.get('insurance.policies')!.parts) assert.equal(only[x.key], 'none', x.key);
+  assert.equal(only['insurance.policies.policies.total_premium'], 'none');
 });
 
 check('actions are off unless allowed, and need their page at the level they say', () => {
@@ -539,6 +544,39 @@ check('the change log keeps its rows a number of months set in one place, and th
   const page = fs.readFileSync('app/changelog/page.tsx', 'utf8');
   assert.match(page, /sb\.rpc\('change_log_kept_months'\)/);
   assert.doesNotMatch(page, /never deleted|Nobody can edit or delete these rows\./);
+});
+
+check('Money and accruals: anyone with an Insurance page sees it, whatever its setting; Edit still follows the rules (owner, Dec 10 2026)', () => {
+  const lv = (grants: Record<string, string>, own: Record<string, string> = {}, opts: { active?: boolean; limited?: boolean } = {}) =>
+    resolveAll({ all_access: false }, new Map(Object.entries(grants)), new Map(Object.entries(own).map(([k, v]) => [k, { level: v }])), opts);
+  assert.equal(PART_BY_KEY.get('insurance.policies.money')?.withModule, true);
+  // Only Renewals: Money follows the module, not the Policies page.
+  const ren = lv({ 'insurance.renewals': 'view' });
+  assert.deepEqual([ren['insurance.policies.money'].level, ren['insurance.policies.money'].from], ['view', 'module']);
+  assert.equal(ren['insurance.policies'].level, 'none', 'the Policies page itself stays None');
+  // Set to None on its own, or by the role: still View; set to Edit with Policies at Edit: Edit.
+  assert.equal(lv({ 'insurance.policies': 'edit' }, { 'insurance.policies.money': 'none' })['insurance.policies.money'].level, 'view');
+  assert.equal(lv({ 'insurance.policies': 'edit', 'insurance.policies.money': 'none' })['insurance.policies.money'].level, 'view');
+  assert.equal(lv({ 'insurance.policies': 'edit' })['insurance.policies.money'].level, 'edit');
+  // Never Edit through the rule: Renewals at Edit gives View.
+  assert.equal(lv({ 'insurance.renewals': 'edit' })['insurance.policies.money'].level, 'view');
+  // No Insurance page, or switched off: None.
+  assert.equal(lv({ 'collections.cases': 'edit' })['insurance.policies.money'].level, 'none');
+  assert.equal(lv({ 'insurance.renewals': 'view' }, {}, { active: false })['insurance.policies.money'].level, 'none');
+  // The older keys worked out from it follow it.
+  assert.equal(ren['insurance.policies.policies.total_premium']?.level ?? 'view', 'view');
+  // A claim's Amounts too (owner, Dec 10 2026); its Adjuster contact stays its own part.
+  assert.equal(ren['insurance.claims.amounts'].level, 'view');
+  assert.equal(lv({ 'insurance.claims': 'edit' }, { 'insurance.claims.amounts': 'none' })['insurance.claims.amounts'].level, 'view');
+  assert.equal(lv({ 'insurance.claims': 'edit' }, { 'insurance.claims.adjuster': 'none' })['insurance.claims.adjuster'].level, 'none');
+  assert.equal(lv({ 'collections.cases': 'edit' })['insurance.claims.amounts'].level, 'none');
+  // No other part is seen with its module.
+  assert.deepEqual(PARTS.filter((x) => x.withModule).map((x) => x.key).sort(), ['insurance.claims.amounts', 'insurance.policies.money']);
+  // The database holds the same rule, in both places it works out a level.
+  const sql = fs.readFileSync('scripts/sql/2027-01-14-insurance-money-with-insurance.sql', 'utf8');
+  assert.match(sql, /set with_module = true\s+where key in \('insurance\.policies\.money', 'insurance\.claims\.amounts'\)/);
+  assert.match(sql, /ptl\.with_module and private\.perm_rank\(ptl\.lvl0\) < 1\s+and ptl\.module in \(select module from seen_modules\) then 'view'/);
+  assert.match(sql, /if c\.with_module and private\.perm_rank\(lvl\) < 1/);
 });
 
 await Promise.all(pending);
