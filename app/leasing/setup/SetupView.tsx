@@ -8,6 +8,7 @@ import { readEverythingNow, removeAgent, saveAgent, saveLeasingSettings, setAgen
 import { useAct } from '@/components/leasing/useAct';
 import SheetImport from '@/components/leasing/SheetImport';
 import AutoReplySetup from '@/components/leasing/AutoReplySetup';
+import ResearchCard, { type ResearchRun } from '@/components/leasing/ResearchCard';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Dialog, DL, Drawer, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
   fmtDateTime, plural, type Column, type SectionGroup,
@@ -36,7 +37,8 @@ type V = { mailbox: string; import_label: string; first_contact_minutes: number 
  * reasons a lead is lost, each Zillow listing's property, the agents and what they cover, and the
  * inbox reads. Each card is changed only by someone with Edit on its part.
  */
-export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook, ai }: {
+export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook, ai, research = null }: {
+  research?: ResearchRun | null;
   settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
   can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean; webhook: boolean; ai: boolean;
 }) {
@@ -138,6 +140,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { title: 'Units', items: [{ id: 'parking', label: 'Kinds of parking', count: v.parking_types.length }] },
     { title: 'Reads and history', items: [
       { id: 'reads', label: 'What the portal read' },
+      { id: 'research', label: 'Learn from the inbox' },
       ...(can.general && can.leads ? [{ id: 'sheet', label: 'The old inquiries sheet' }] : []),
     ] },
   ];
@@ -385,6 +388,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
               stickyKey="leasing.setup.jobs" pageSize={8} empty="Not read yet." />
           </Card>
         </PageSection>
+
+        <ResearchCard run={research} canRun={can.read && can.general} />
 
         {can.general && can.leads && <PageSection id="sheet" title="The old inquiries sheet" sub="Brings the inquiries kept in the old Google Sheet in as leads, once.">
           <SheetImport properties={properties} />

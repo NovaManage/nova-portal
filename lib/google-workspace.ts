@@ -123,6 +123,19 @@ export async function gmailSearch(mailbox: string, q: string, max = 200): Promis
   return ids;
 }
 
+/** One page of the threads matching a Gmail search (ids only), and the token for the next page. */
+export async function gmailThreadPage(mailbox: string, q: string, pageToken?: string | null, max = 50): Promise<{ ids: string[]; next: string | null }> {
+  const u = new URL(`${GM}/threads`);
+  u.searchParams.set('q', q); u.searchParams.set('maxResults', String(Math.min(100, max)));
+  if (pageToken) u.searchParams.set('pageToken', pageToken);
+  const j = await gapi<{ threads?: { id: string }[]; nextPageToken?: string }>(mailbox, GMAIL_SCOPE, u.toString());
+  return { ids: (j.threads ?? []).map((t) => t.id), next: j.nextPageToken ?? null };
+}
+
+/** A whole thread, every message in full. */
+export const gmailThread = (mailbox: string, id: string) =>
+  gapi<{ id: string; messages?: GmailMessage[] }>(mailbox, GMAIL_SCOPE, `${GM}/threads/${id}?format=full`);
+
 export const gmailGet = (mailbox: string, id: string) => gapi<GmailMessage>(mailbox, GMAIL_SCOPE, `${GM}/messages/${id}?format=full`);
 
 /** A label's id by name, made if it doesn't exist yet ("Portal/Imported"). */

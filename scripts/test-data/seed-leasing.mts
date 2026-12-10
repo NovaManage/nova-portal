@@ -32,10 +32,10 @@ import { buildingStreet, placeKey } from '@/lib/leasing-places-core';
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21 } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
   'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers',
-  'leasing_places', 'leasing_autoreplies'];
+  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -48,6 +48,8 @@ async function remove() {
   out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.actEvent));
   out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.replyEvent));
   out.leasing_autoreplies = await removeWhere(db, 'leasing_autoreplies', bySid(T.reply));
+  out.leasing_research_threads = await removeWhere(db, 'leasing_research_threads', bySid(T.readThread));
+  out.leasing_research_runs = await removeWhere(db, 'leasing_research_runs', bySid(T.reading));
   out.leasing_leads = await removeWhere(db, 'leasing_leads', bySid(T.lead));
   out.leasing_agent_properties = await removeWhere(db, 'leasing_agent_properties', bySid(T.agent, 'agent_id'));
   out.leasing_agents = await removeWhere(db, 'leasing_agents', bySid(T.agent));
@@ -243,6 +245,7 @@ async function seed() {
   Object.assign(out, await seedUnits());
   Object.assign(out, await seedActivity(leads, agents, now));
   out.leasing_autoreplies = await seedReplies(leads, now);
+  Object.assign(out, await seedReading(now));
   // Drafting on for the last three days (a person approves each); the signature filled in with invented details.
   const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com'), not_renter_senders: ['agents.example.net'],
     autoreply_draft: true, autoreply_send: false, autoreply_since: new Date(now - 3 * 86_400_000).toISOString(),
@@ -635,6 +638,36 @@ async function seedReplies(leads: any[], now: number) {
   const n = await insertAll(db, 'leasing_autoreplies', rows);
   await insertAll(db, 'leasing_events', evs);
   return n;
+}
+
+/**
+ * A reading of 24 months of the inbox, partway through (owner, Dec 10 2026): what the setup card shows, with the
+ * conversations it has counted so far, in the shape the reading keeps (counts and categories, nobody's words).
+ */
+async function seedReading(now: number) {
+  const months = Array.from({ length: 24 }, (_, i) => { const d = new Date(now); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 23 + i); return d.toISOString().slice(0, 10); });
+  const id = sid(T.reading, 1);
+  const TOPIC = ['availability', 'price', 'showing', 'application', 'size', 'location', 'utilities', 'pets', 'voucher', 'income'];
+  const threads: any[] = [];
+  for (let m = 0; m < 9; m++) for (let k = 0; k < 40; k++) {
+    const prospect = r.chance(0.55);
+    const first = new Date(Date.parse(`${months[m]}T12:00:00Z`) + r.int(0, 27) * 86_400_000 + r.int(0, 23) * 3_600_000);
+    threads.push({ id: sid(T.readThread, threads.length + 1), reading_id: id, thread_hash: (sid(T.readThread, threads.length + 1).replace(/-/g, '') + '0'.repeat(32)).slice(0, 64),
+      month: months[m], prospect, zillow: prospect && r.chance(0.6), messages: r.int(1, 7), inbound: r.int(1, 3), outbound: r.int(0, 3), first_in_at: first.toISOString(),
+      first_reply_minutes: r.chance(0.8) ? r.int(5, 2400) : null, after_hours: r.chance(0.6),
+      facts: prospect ? { prospect: true, channel_hint: r.pick(['zillow', 'website', 'direct_email']), topics: [r.pick(TOPIC), r.pick(TOPIC)], team_answered: r.chance(0.8),
+        tone: ['warm', 'brief'], greeting: 'first_name', sign_off: 'agent_name', unit_gone: r.chance(0.3), offered_instead: r.pick(['none', 'same_building', 'nearby']),
+        showing: r.pick(['offered_times', 'asked_for_their_times', 'none']), application: r.pick(['none', 'link_sent']), requirements: [], spanish: r.chance(0.05),
+        outcome: r.pick(['booked_showing', 'no_reply_from_renter', 'unknown']), lesson: '', paraphrase_renter: 'Is the two-bedroom still open, and can I see it this week?',
+        paraphrase_team: 'Hi Casey, it is! Would Thursday at 11 or Friday at 3 work for a showing?' } : null });
+  }
+  const run = { id, mailbox: at('leasing', 'example.com'), from_month: months[0], to_month: months[23], cursor: { month: months[9], page: null }, status: 'running',
+    counts: { months: 9, threads: threads.length, prospects: threads.filter((t) => t.prospect).length, read: threads.filter((t) => t.prospect).length + 31 },
+    started_at: new Date(now - 6 * 3_600_000).toISOString(), updated_at: new Date(now - 4 * 60_000).toISOString() };
+  return {
+    leasing_research_runs: await insertAll(db, 'leasing_research_runs', [run]),
+    leasing_research_threads: await insertAll(db, 'leasing_research_threads', threads),
+  };
 }
 
 if (removing) report('Leasing seed removed', await remove());

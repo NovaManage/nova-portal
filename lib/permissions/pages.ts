@@ -452,7 +452,7 @@ export const PAGES: Page[] = [
       part('leasing.settings.listings', 'Listings', 'Each Zillow listing and the property it is for.', { tables: ['leasing_listings'] }),
       part('leasing.settings.agents', 'Agents', 'Leasing agents and the properties each covers.', { tables: ['leasing_agents', 'leasing_agent_properties'] }),
       part('leasing.settings.inbox', 'Inbox reads', 'Each read of the inbox and the emails it couldn’t read, and of Telebroad’s calls and Rent Manager’s prospects.',
-        { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs'] }),
+        { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_research_runs', 'leasing_research_threads'] }),
       act('leasing.read_inbox', 'Read everything now', 'Reads Zillow’s emails, the leasing calendar, calls, emails, texts and Rent Manager’s outcomes now, not at the next scheduled read.', 'edit'),
     ] },
 
