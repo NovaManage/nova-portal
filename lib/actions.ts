@@ -18,6 +18,7 @@ import {
 } from '@/lib/accrual';
 import { keepWritableColumns, sentIn } from '@/lib/permissions/column-writes';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
+import { checkParts, MAX_PARTS, type StructurePart } from '@/lib/renewal-package';
 
 /** `field` names the form field an error is about, so the form shows it there (ADM-01), not in a toast. */
 export type Result = { ok: true; message?: string } | { ok: false; error: string; field?: string };
@@ -2886,15 +2887,28 @@ export async function saveQuote(cycleId: string, id: string | null, fd: FormData
   /* How the quote is offered (owner, Nov 25 2026): as today, as one package with another policy,
      or a package as separate policies, whose premium is then the total of its parts, in cents. */
   const structure = ['package', 'separate'].includes(String(fd.get('structure') ?? '')) ? String(fd.get('structure')) : 'same';
-  const parts = structure === 'separate'
-    ? ['a', 'b'].map((k) => ({ type_code: str(fd.get(`part_${k}_type`)), premium: num(fd.get(`part_${k}_premium`)) }))
-    : null;
+  /* A separate offer's parts each have their own kind, premium and carrier (owner, Dec 10 2026: the
+     property can be with one carrier and the liability with another, through the same broker). */
+  let parts: StructurePart[] | null = null;
+  if (structure === 'separate') {
+    const typed = Array.from({ length: MAX_PARTS }, (_, i) => ({
+      type_code: str(fd.get(`part_${i}_type`)), premium: num(fd.get(`part_${i}_premium`)),
+      carrier_id: str(fd.get(`part_${i}_carrier`)),
+    }));
+    const checked = checkParts(typed);
+    if ('error' in checked) return { ok: false, error: checked.error } as any;
+    const ids = [...new Set(checked.parts.map((x) => x.carrier_id).filter(Boolean))] as string[];
+    const { data: named } = ids.length ? await sb.from('carriers').select('id, name').in('id', ids) : { data: [] as any[] };
+    const nameOf = new Map((named ?? []).map((c: any) => [c.id, c.name]));
+    parts = checked.parts.map((x) => ({ ...x, carrier_name: x.carrier_id ? nameOf.get(x.carrier_id) ?? null : null }));
+  }
   if (structure === 'package' && !str(fd.get('package_with_policy_id'))) {
     return { ok: false, error: 'Say which policy the package also covers.', field: 'package_with_policy_id' } as any;
   }
   const partsSum = parts && parts.every((x) => x.premium != null)
     ? parts.reduce((c, x) => c + Math.round(Number(x.premium) * 100), 0) / 100 : null;
-  const premium = partsSum ?? num(fd.get('premium'));
+  // A split's premium is its parts added up; with a part still unpriced it has none yet.
+  const premium = structure === 'separate' ? partsSum : num(fd.get('premium'));
   const row: Record<string, any> = {
     structure,
     package_with_policy_id: structure === 'package' ? str(fd.get('package_with_policy_id')) : null,
@@ -2902,7 +2916,8 @@ export async function saveQuote(cycleId: string, id: string | null, fd: FormData
     cycle_id: cycleId,
     brokerage_id: str(fd.get('brokerage_id')),
     broker_contact_id: str(fd.get('broker_contact_id')),
-    carrier_id: str(fd.get('carrier_id')),
+    // A split quote's carrier is its first part's (the property, as a rule); each part keeps its own.
+    carrier_id: parts ? parts.find((x) => x.carrier_id)?.carrier_id ?? null : str(fd.get('carrier_id')),
     is_incumbent: fd.get('is_incumbent') === 'on',
     status: str(fd.get('status')) ?? 'requested',
     premium,

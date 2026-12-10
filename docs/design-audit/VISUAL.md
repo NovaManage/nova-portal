@@ -822,3 +822,13 @@ Looked at on the test project at 1440, signed in as the test admin, with a make-
 |---|---|---|
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens its unit's make-ready list in AppWork (`/make_ready/{card}`). iPhone photos (HEIC) show as JPEG in every browser. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |
+
+## Insurance: a package offered as separate policies, each with its own carrier (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with the quote drawer and the separate-policies form open (one seeded quote edited and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |

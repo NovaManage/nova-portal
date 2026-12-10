@@ -32,6 +32,12 @@ export type QuotedTerms = {
   sublimits: { id: string; name: string; amount: number | null }[];
   additionalInsured: boolean | null;
   standards: { id: string; name: string; severity: 'must' | 'want'; status: string | null }[];
+  /**
+   * A package offered as separate policies: each part's kind, carrier and premium (owner, Dec 10 2026:
+   * the parts can be with different carriers). Each part is bound on its own binder, so a binder is
+   * checked against the part it is for: the one whose carrier and premium it matches.
+   */
+  parts?: { kind: string; carrier: string | null; premium: number | null }[];
 };
 
 /** The part of a reading (lib/ai-quote QuoteReading) the check uses. */
@@ -59,8 +65,32 @@ export function sameCarrier(a: string | null | undefined, b: string | null | und
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
 }
 
+/**
+ * Which part of a split a binder is for: the one whose carrier it names and whose premium it shows
+ * (to the cent), else the one whose carrier it names, else the one whose premium it shows. None when
+ * the binder matches no part, or more than one equally.
+ */
+export function partFor(parts: NonNullable<QuotedTerms['parts']>, r: BoundReading) {
+  const bp = r.premium?.total ?? null;
+  const price = (p: { premium: number | null }) => bp != null && p.premium != null && cents(p.premium) === cents(bp);
+  const carrier = (p: { carrier: string | null }) => sameCarrier(p.carrier, r.carrier);
+  for (const test of [(p: any) => carrier(p) && price(p), carrier, price]) {
+    const hits = parts.filter(test);
+    if (hits.length === 1) return hits[0];
+  }
+  return null;
+}
+
 export function compareBound(q: QuotedTerms, r: BoundReading): BindItem[] {
   const out: BindItem[] = [];
+
+  /* A split's binder is checked against its own part's carrier and premium. One that matches no part
+     is checked against the whole offer, so the differences show. */
+  const part = q.parts?.length ? partFor(q.parts, r) : null;
+  if (part) {
+    q = { ...q, premium: part.premium, carrier: part.carrier };
+    out.push({ item: 'Which policy of the offer', quoted: q.parts!.map((p) => p.kind).join(', '), bound: part.kind, status: 'same' });
+  }
 
   // Price: to the cent.
   const bp = r.premium?.total ?? null;
@@ -137,6 +167,9 @@ export function manualItems(q: QuotedTerms): BindItem[] {
   const base: BindItem[] = [
     { item: 'Premium', quoted: usd(q.premium), bound: '', status: 'not_shown' },
     { item: 'Carrier', quoted: q.carrier ?? 'not stated', bound: '', status: 'not_shown' },
+    // A split: each policy's own carrier and price, so the binder in hand is checked against its part.
+    ...(q.parts ?? []).map((p): BindItem => ({ item: `The ${p.kind} policy`,
+      quoted: `${p.carrier ?? 'carrier not stated'}, ${usd(p.premium)}`, bound: '', status: 'not_shown' })),
     { item: 'Dates', quoted: `${q.effective ?? '?'} to ${q.expiration ?? '?'}`, bound: '', status: 'not_shown' },
     { item: 'Limits and deductibles', quoted: 'as quoted', bound: '', status: 'not_shown' },
     { item: 'Exclusions', quoted: q.exclusions.length ? q.exclusions.map((e) => e.name).join('; ') : 'none', bound: '', status: 'not_shown' },

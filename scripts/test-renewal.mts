@@ -9,9 +9,10 @@ import { buildFlow, currentBrokerQuotes, followUpDue, replyTo, STEP_KEYS } from 
 import { reviewPoints, toReview, reviewed, pastKey, pastLine, answeredKeys, type ReviewInput } from '@/lib/renewal-review';
 import { answersFromRaw, askable, scrubMoney, learningText, suggestionsFromRaw } from '@/lib/renewal-ai-prompts';
 import { pastAnswers, learnFacts, ruleSuggestions, mergeSuggestions, type LearnCycle } from '@/lib/renewal-learning';
-import { comparablePremium, partsTotal, structureNote } from '@/lib/renewal-package';
+import { comparablePremium, partsTotal, structureNote, quoteCarriers, quoteCarrierLabel, checkParts, partKind, MAX_PARTS } from '@/lib/renewal-package';
+import { quoteTitle } from '@/lib/renewal-flow';
 import { assess, DEFAULTS, exclusionQuestions, exclusionsWarning, type QuoteInput } from '@/lib/renewal';
-import { compareBound, bindProblems, manualItems, sameCarrier, type QuotedTerms } from '@/lib/renewal-bind-check';
+import { compareBound, bindProblems, manualItems, sameCarrier, partFor, type QuotedTerms } from '@/lib/renewal-bind-check';
 import { canTakeOn, sameCover, ontoPlan, ontoSources, ontoTargets, yearlyRate } from '@/lib/renewal-onto';
 import { spreadCents, planLines, packagePartners, combinePartners, combinedKinds, isPackage, isPropertyOrLiability } from '@/lib/renewal-package';
 
@@ -338,6 +339,65 @@ t('a package quote is compared for this policy alone; separate parts by their to
   assert.equal(partsTotal([{ type_code: 'PROP', premium: 1 }, { type_code: 'GL', premium: null }]), null);
   assert.match(structureNote({ premium: 9500, structure: 'package' }, { policy_number: 'GL-1', premium: 2000 })!, /\$7,500.00 for this policy/);
   assert.equal(structureNote({ premium: 9500, structure: 'same' }, null), null);
+});
+
+/* A package split with the property at one carrier and the liability at another (owner, Dec 10 2026). */
+const split = {
+  premium: 9000, structure: 'separate', carriers: { name: 'Travelers' }, brokerages: { name: 'Safeside' },
+  structure_parts: [
+    { type_code: 'PROP', premium: 6500, carrier_id: 'c-n', carrier_name: 'Travelers' },
+    { type_code: 'GL', premium: 2500, carrier_id: 'c-b', carrier_name: 'Lexington Insurance' },
+  ],
+};
+
+t('a split names each carrier: title, carrier line and the review note', () => {
+  assert.deepEqual(quoteCarriers(split), ['Travelers', 'Lexington Insurance']);
+  assert.equal(quoteTitle(split), 'Travelers and Lexington Insurance via Safeside');
+  assert.equal(quoteCarrierLabel(split), 'Travelers (property) and Lexington Insurance (liability)');
+  assert.match(structureNote(split, null)!, /PROP with Travelers \$6,500\.00 and GL with Lexington Insurance \$2,500\.00/);
+  // One carrier for both reads as before.
+  const one = { ...split, structure_parts: split.structure_parts.map((p) => ({ ...p, carrier_name: 'Travelers' })) };
+  assert.equal(quoteTitle(one), 'Travelers via Safeside');
+  assert.equal(quoteCarrierLabel(one), 'Travelers');
+  assert.doesNotMatch(structureNote(one, null)!, / with /);
+  // A split saved before parts had carriers falls back to the quote's carrier.
+  assert.deepEqual(quoteCarriers({ ...split, structure_parts: [{ type_code: 'PROP', premium: 1 }, { type_code: 'GL', premium: 1 }] }), ['Travelers']);
+  assert.deepEqual(quoteCarriers({ structure: 'same', carriers: { name: 'X' } }), ['X']);
+  assert.equal(comparablePremium(split, () => null), 9000);
+  assert.equal(partKind('GL'), 'liability'); assert.equal(partKind('UMB'), 'UMB');
+});
+
+t('the parts of a split are checked: two to four, each a kind, none twice', () => {
+  const p = (type_code: string | null, premium: number | null = 1) => ({ type_code, premium, carrier_id: null });
+  assert.ok('error' in checkParts([p('PROP')]));
+  assert.ok('error' in checkParts([p('PROP'), p(null)]));
+  assert.ok('error' in checkParts([p('PROP'), p('prop')]));
+  assert.ok('error' in checkParts([p('PROP'), p('GL'), p('UMB'), p('CRIME'), p('EPL')]));
+  const ok = checkParts([p('PROP'), p('GL'), p('UMB'), { type_code: null, premium: null, carrier_id: null }]);
+  assert.ok('parts' in ok && ok.parts.length === 3);        // a blank row is left out
+  assert.equal(MAX_PARTS, 4);
+  assert.equal(partsTotal([{ type_code: 'PROP', premium: 5000.01 }, { type_code: 'GL', premium: 2000.02 }, { type_code: 'UMB', premium: 999.99 }]), 8000.02);
+});
+
+t('each binder of a split is checked against its own part', () => {
+  const terms: QuotedTerms = { premium: 9000, carrier: 'Travelers and Lexington Insurance', effective: '2027-01-31',
+    expiration: '2028-01-31', exclusions: [], sublimits: [], additionalInsured: true, standards: [],
+    parts: [{ kind: 'property', carrier: 'Travelers', premium: 6500 }, { kind: 'liability', carrier: 'Lexington Insurance', premium: 2500 }] };
+  const gl = compareBound(terms, { carrier: 'Lexington Insurance Company', premium: { total: 2500 } });
+  assert.equal(gl.find((i) => i.item === 'Premium')!.status, 'same');
+  assert.equal(gl.find((i) => i.item === 'Carrier')!.status, 'same');
+  assert.equal(gl.find((i) => i.item === 'Which policy of the offer')!.bound, 'liability');
+  // The property binder at the wrong price: found by its carrier, the price differs.
+  const prop = compareBound(terms, { carrier: 'Travelers Insurance', premium: { total: 6600 } });
+  assert.equal(prop.find((i) => i.item === 'Premium')!.status, 'differs');
+  assert.equal(prop.find((i) => i.item === 'Premium')!.quoted, '$6,500.00');
+  // A binder from neither carrier at neither price is checked against the whole offer, and differs.
+  const odd = compareBound(terms, { carrier: 'Someone Else', premium: { total: 100 } });
+  assert.equal(partFor(terms.parts!, { carrier: 'Someone Else', premium: { total: 100 } }), null);
+  assert.equal(bindProblems(odd).length, 2);
+  // Both parts with one carrier: the premium tells them apart.
+  const same = terms.parts!.map((x) => ({ ...x, carrier: 'Travelers' }));
+  assert.equal(partFor(same, { carrier: 'Travelers', premium: { total: 2500 } })!.kind, 'liability');
 });
 
 t('step 4 judges a package quote by its price for this policy', () => {
