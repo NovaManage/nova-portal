@@ -5,6 +5,7 @@
  */
 import { todayNY } from '@/lib/dates';
 import { weekOf } from '@/lib/inventory-money';
+import { leftOut, loadExcluded } from '@/lib/inventory-scope';
 
 export type Category = 'flooring' | 'door_locks' | 'smoke_detectors' | 'appliances';
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -90,12 +91,14 @@ export async function loadUnitsById(sb: any, ids: string[]): Promise<Map<string,
 export async function searchUnits(sb: any, typed: string): Promise<Unit[]> {
   const words = typed.toLowerCase().replace(/[^a-z0-9#\s-]/g, ' ').split(/[\s-]+/).filter(Boolean).slice(0, 4);
   if (!words.length) return [];
-  let q = sb.from('inventory_units').select(UNIT_COLS).is('gone_at', null).limit(60);
+  let q = sb.from('inventory_units').select(UNIT_COLS).is('gone_at', null).limit(120);
   for (const w of words) q = q.or(`name.ilike.%${w}%,address.ilike.%${w}%`);
-  const { data } = await q;
+  const [{ data }, x] = await Promise.all([q, loadExcluded(sb)]);
   const flat = (u: Unit) => u.name.toLowerCase().replace(/[^a-z0-9]/g, '');
   const want = words.join('');
+  // Places left out of Inventory (Setup › Places) are never offered.
   return ((data ?? []).map(unitOf) as Unit[])
+    .filter((u) => !leftOut(x, { unitId: u.id, propertyId: u.property_id, locationId: u.rm_location_id }))
     .sort((a, b) => Number(!flat(a).startsWith(want)) - Number(!flat(b).startsWith(want)) || a.name.localeCompare(b.name, 'en', { numeric: true }))
     .slice(0, 20);
 }
@@ -105,14 +108,22 @@ export async function recentUnits(sb: any, me: string, n = 6): Promise<Unit[]> {
   const { data } = await sb.from('inventory_moves').select('unit_id, at').eq('by', me).not('unit_id', 'is', null)
     .order('at', { ascending: false }).limit(60);
   const ids: string[] = [...new Set<string>((data ?? []).map((r: any) => r.unit_id as string))].slice(0, n);
-  const units = await loadUnitsById(sb, ids);
-  return ids.map((id) => units.get(id)).filter(Boolean) as Unit[];
+  const [units, x] = await Promise.all([loadUnitsById(sb, ids), loadExcluded(sb)]);
+  return ids.map((id) => units.get(id))
+    .filter((u) => u && !leftOut(x, { unitId: u.id, propertyId: u.property_id, locationId: u.rm_location_id })) as Unit[];
 }
 
-/** Properties for a common area (no unit): those the person's units list covers. */
-export async function loadProperties(sb: any): Promise<{ id: string; name: string }[]> {
-  const { data } = await sb.from('properties').select('id, name').eq('active', true).not('rm_property_id', 'is', null).order('name');
-  return (data ?? []) as { id: string; name: string }[];
+export type PropertyRow = { id: string; name: string; rm_location_id: number };
+/**
+ * Properties for a common area (no unit): those the person's units list covers. With `open`, only the ones
+ * in Inventory (the field's picker); without, all of them (history filters and Setup).
+ */
+export async function loadProperties(sb: any, opts: { open?: boolean } = {}): Promise<PropertyRow[]> {
+  const { data } = await sb.from('properties').select('id, name, rm_location_id').eq('active', true).not('rm_property_id', 'is', null).order('name');
+  const rows = (data ?? []) as PropertyRow[];
+  if (!opts.open) return rows;
+  const x = await loadExcluded(sb);
+  return rows.filter((p) => !leftOut(x, { propertyId: p.id, locationId: p.rm_location_id }));
 }
 
 /* ------------------------------------------------------------ movements */

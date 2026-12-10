@@ -3,15 +3,24 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, TabLinks, Card, CardHead, CardBody, CardFoot, DataTable, Badge, Button, Alert, Dialog, Switch, Footnote, Empty, TextButton,
-  type Column } from '@/components/ui';
+  SaveBar, type Column } from '@/components/ui';
 import { fmtDateTime, fmtMoney } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
-import { saveItem, saveSettings, saveRmMap, saveCustomer, type ItemInput } from '@/lib/inventory-office';
+import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, type ItemInput, type PlaceChange } from '@/lib/inventory-office';
 import { readRentManagerNow } from '@/lib/inventory-billing-actions';
 
 type Location = { id: number; name: string; customerId: number | null; vendorId: number | null; bankId: number | null;
   gl: Record<string, number>; chargeTypes: Record<string, number>; confirmedAt: string | null };
 type Can = { catalog: boolean; billing: boolean; rm: boolean; readNow: boolean };
+type Prop = { id: string; name: string; rm_location_id: number };
+type Out = { locations: Set<number>; properties: Set<string>; units: Set<string> };
+type ExcludedRow = { location_id: number | null; property_id: string | null; unit_id: string | null };
+const outOf = (rows: ExcludedRow[]): Out => ({
+  locations: new Set(rows.filter((r) => r.location_id != null).map((r) => Number(r.location_id))),
+  properties: new Set(rows.filter((r) => r.location_id == null && !r.unit_id && r.property_id).map((r) => r.property_id!)),
+  units: new Set(rows.filter((r) => r.unit_id).map((r) => r.unit_id!)),
+});
+const flip = <T,>(set: Set<T>, v: T, inIt: boolean) => { const n = new Set(set); if (inIt) n.delete(v); else n.add(v); return n; };
 
 const CATS = Object.keys(CATEGORY_LABEL) as Category[];
 const KIND: Record<string, string> = { fridge: 'Fridge', range_electric: 'Electric range', range_gas: 'Gas range' };
@@ -38,10 +47,10 @@ function NumberBox({ label, value, onChange, disabled, hint }: { label: string; 
   );
 }
 
-export default function SetupView({ tab, can, items, settings, locations, properties, customers, lastRead }: {
-  tab: 'catalog' | 'billing' | 'rm'; can: Can; items: Item[];
+export default function SetupView({ tab, can, items, settings, locations, properties, customers, excluded, lastRead }: {
+  tab: 'catalog' | 'billing' | 'rm' | 'places'; can: Can; items: Item[];
   settings: { cap: string; autoPost: boolean; staleDays: number; billingLocation: number | null };
-  locations: Location[]; properties: { id: string; name: string }[]; customers: Record<string, number>; lastRead: string | null;
+  locations: Location[]; properties: Prop[]; customers: Record<string, number>; excluded: ExcludedRow[]; lastRead: string | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -62,6 +71,14 @@ export default function SetupView({ tab, can, items, settings, locations, proper
     return true;
   };
   const billingId = s.billingLocation;
+  const saved = outOf(excluded);
+  const [out, setOut] = useState<Out>(saved);
+  // Which property each left-out unit belongs to, so a property can say how many of its units are out.
+  const [unitProp, setUnitProp] = useState<Record<string, string>>(
+    Object.fromEntries(excluded.filter((r) => r.unit_id).map((r) => [r.unit_id!, r.property_id!])));
+  const [unitsOf, setUnitsOf] = useState<{ property: Prop; units: { id: string; name: string }[] | null; find: string } | null>(null);
+  const shown = locations.filter((l) => !saved.locations.has(l.id));
+  const leftOutNames = locations.filter((l) => saved.locations.has(l.id)).map((l) => l.name);
 
   const itemColumns: Column<Item>[] = [
     { key: 'name', label: 'Item', render: (i) => <>{i.name} {!i.active && <Badge tone="neutral">Not stocked</Badge>}</> },
@@ -121,7 +138,7 @@ export default function SetupView({ tab, can, items, settings, locations, proper
           actions={can.readNow ? <Button busy={busy === 'read'} onClick={() => act('read', readRentManagerNow, (r) => r.message)}>Read Rent Manager now</Button> : undefined} />
       </Card>
       {locations.length === 0 && <Empty title="No locations yet">Read Rent Manager to list them.</Empty>}
-      {locations.map((l) => {
+      {shown.map((l) => {
         const m = maps[l.id];
         const home = l.id === billingId;
         return (
@@ -170,6 +187,7 @@ export default function SetupView({ tab, can, items, settings, locations, proper
           </Card>
         );
       })}
+      {leftOutNames.length > 0 && <Footnote>Left out of Inventory, so not asked about here: {leftOutNames.join(', ')}. Put them back under Places.</Footnote>}
       <Card>
         <CardHead title="Properties billed to their own account" sub="A portfolio inside a location: its takes go on its own customer account in the billing location." />
         <CardBody>
@@ -198,19 +216,109 @@ export default function SetupView({ tab, can, items, settings, locations, proper
     </>
   );
 
+  // Places: every location the portal's properties are in (named from Rent Manager once read), then its properties.
+  const locIds = [...new Set([...locations.map((l) => l.id), ...properties.map((p) => p.rm_location_id)])].sort((a, b) => a - b);
+  const locName = (id: number) => locations.find((l) => l.id === id)?.name ?? `Location ${id}`;
+  const changes: PlaceChange[] = [
+    ...locIds.filter((id) => out.locations.has(id) !== saved.locations.has(id)).map((id) => ({ locationId: id, included: !out.locations.has(id) })),
+    ...properties.filter((p) => out.properties.has(p.id) !== saved.properties.has(p.id)).map((p) => ({ propertyId: p.id, included: !out.properties.has(p.id) })),
+    ...[...new Set([...out.units, ...saved.units])].filter((u) => out.units.has(u) !== saved.units.has(u)).map((u) => ({ unitId: u, included: !out.units.has(u) })),
+  ];
+  const unitsOut = (propertyId: string) => [...out.units].filter((u) => unitProp[u] === propertyId).length;
+  const openUnits = async (property: Prop) => {
+    setUnitsOf({ property, units: null, find: '' });
+    const r = await propertyUnits(property.id);
+    if (!r.ok) { setUnitsOf(null); setError(r.error); return; }
+    setUnitProp((m) => ({ ...m, ...Object.fromEntries(r.units.map((u) => [u.id, property.id])) }));
+    setUnitsOf({ property, units: r.units, find: '' });
+  };
+  const places = (
+    <>
+      <Card>
+        <CardHead title="What is in Inventory"
+          sub="Leave out a location, a property or a unit that Inventory doesn’t serve. The field isn’t offered it and it gets no new stock or appliance; what already happened there stays and is billed." />
+      </Card>
+      {locIds.length === 0 && <Empty title="No locations yet">Read Rent Manager to list them.</Empty>}
+      {locIds.map((id) => {
+        const off = out.locations.has(id);
+        const props = properties.filter((p) => p.rm_location_id === id);
+        const inCount = props.filter((p) => !out.properties.has(p.id)).length;
+        return (
+          <Card key={id}>
+            <CardHead title={`${locName(id)} (location ${id})`}
+              sub={off ? 'Left out: not read from Rent Manager and not offered to the field.' : `${inCount} of ${props.length} ${props.length === 1 ? 'property' : 'properties'} in Inventory.`}
+              actions={<Switch on={!off} disabled={!can.rm} label={`${locName(id)} in Inventory`}
+                onChange={(v) => setOut({ ...out, locations: flip(out.locations, id, v) })} />} />
+            {!off && props.length > 0 && (
+              <CardBody>
+                <ul className="n-list">
+                  {props.map((p) => {
+                    const pOff = out.properties.has(p.id);
+                    const n = unitsOut(p.id);
+                    return (
+                      <li key={p.id}>
+                        <span className="n-grow">{p.name} {pOff ? <Badge tone="neutral">Left out</Badge> : n > 0 && <Badge tone="warn">{n} {n === 1 ? 'unit' : 'units'} left out</Badge>}</span>
+                        <span className="n-row nowrap">
+                          {!pOff && <TextButton onClick={() => openUnits(p)}>Units</TextButton>}
+                          <Switch on={!pOff} disabled={!can.rm} label={`${p.name} in Inventory`}
+                            onChange={(v) => setOut({ ...out, properties: flip(out.properties, p.id, v) })} />
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </CardBody>
+            )}
+          </Card>
+        );
+      })}
+      {can.rm && changes.length > 0 && (
+        <SaveBar note={`${changes.length} ${changes.length === 1 ? 'change' : 'changes'} not saved yet`} busy={busy === 'places'} onUndo={() => setOut(saved)}
+          onSave={() => act('places', () => savePlaces(changes), (r) => `${r.saved} saved.`)} />
+      )}
+    </>
+  );
+  const findWords = (unitsOf?.find ?? '').toLowerCase().trim();
+  const unitRows = (unitsOf?.units ?? []).filter((u) => !findWords || u.name.toLowerCase().includes(findWords));
+
   return (
     <Page template="list">
-      <PageHead title="Inventory setup" short="The catalog, the billing switches and Rent Manager."
-        lede="What is stocked and how it is billed, and the Rent Manager accounts each location posts to."
+      <PageHead title="Inventory setup" short="The catalog, the billing switches, Rent Manager and the places Inventory serves."
+        lede="What is stocked and how it is billed, the Rent Manager accounts each location posts to, and the places Inventory serves."
         actions={tab === 'catalog' && can.catalog ? <Button variant="primary" onClick={() => setEditing(blank())}>Add an item</Button> : undefined} />
       <TabLinks label="Setup" current={`/inventory/setup?tab=${tab}`} items={[
         { href: '/inventory/setup?tab=catalog', label: 'Catalog and prices' },
         { href: '/inventory/setup?tab=billing', label: 'Billing switches' },
-        { href: '/inventory/setup?tab=rm', label: 'Rent Manager', count: locations.filter((l) => !l.confirmedAt).length || null },
+        { href: '/inventory/setup?tab=rm', label: 'Rent Manager', count: shown.filter((l) => !l.confirmedAt).length || null },
+        { href: '/inventory/setup?tab=places', label: 'Places' },
       ]} />
       {error && <Alert tone="stop" slim title={error} />}
       {note && <Alert tone="info" slim title={note} />}
-      {tab === 'catalog' ? catalog : tab === 'billing' ? billing : rm}
+      {tab === 'catalog' ? catalog : tab === 'billing' ? billing : tab === 'places' ? places : rm}
+
+      {unitsOf && (
+        <Dialog title={`Units of ${unitsOf.property.name}`} onClose={() => setUnitsOf(null)}
+          footer={<Button variant="primary" onClick={() => setUnitsOf(null)}>Done</Button>}>
+          {unitsOf.units == null ? <p className="n-muted">Loading the units…</p> : unitsOf.units.length === 0
+            ? <p className="n-muted">No units read from Rent Manager for this property yet.</p> : (
+            <>
+              <p className="n-muted">A unit switched off is left out. Save on the page when you are done.</p>
+              {unitsOf.units.length > 12 && (
+                <label className="n-field"><span className="n-label">Find a unit</span>
+                  <input className="n-input" value={unitsOf.find} onChange={(e) => setUnitsOf({ ...unitsOf, find: e.target.value })} /></label>
+              )}
+              <ul className="n-list n-scroll tall">
+                {unitRows.map((u) => (
+                  <li key={u.id}><span className="n-grow">{u.name}</span>
+                    <Switch on={!out.units.has(u.id)} disabled={!can.rm} label={`Unit ${u.name} in Inventory`}
+                      onChange={(v) => setOut({ ...out, units: flip(out.units, u.id, v) })} /></li>
+                ))}
+                {unitRows.length === 0 && <li><span className="n-muted">No unit matches.</span></li>}
+              </ul>
+            </>
+          )}
+        </Dialog>
+      )}
 
       {editing && (
         <Dialog title={editing.id ? `Change ${editing.name}` : 'Add an item'} onClose={() => setEditing(null)}

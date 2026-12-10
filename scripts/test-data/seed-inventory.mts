@@ -27,11 +27,11 @@ import {
 } from './_seed-lib.mts';
 
 const T = { unit: 0x1a00, doc: 0x1a01, purchase: 0x1a02, line: 0x1a03, lot: 0x1a04, piece: 0x1a05, move: 0x1a06, cost: 0x1a07,
-  flag: 0x1a08, count: 0x1a09, countLine: 0x1a0a, run: 0x1a0b, bill: 0x1a0c, runLine: 0x1a0d, posting: 0x1a0e, vendorLine: 0x1a0f } as const;
+  flag: 0x1a08, count: 0x1a09, countLine: 0x1a0a, run: 0x1a0b, bill: 0x1a0c, runLine: 0x1a0d, posting: 0x1a0e, vendorLine: 0x1a0f, excluded: 0x1a10 } as const;
 const TABLES = ['inventory_units', 'inventory_documents', 'inventory_purchases', 'inventory_purchase_lines', 'inventory_lots', 'inventory_pieces',
   'inventory_piece_costs', 'inventory_moves', 'inventory_move_costs', 'inventory_flags', 'inventory_counts', 'inventory_count_lines', 'inventory_runs',
   'inventory_run_bills', 'inventory_run_lines', 'inventory_rm_postings', 'inventory_vendor_lines', 'inventory_rm_map', 'inventory_rm_customers',
-  'inventory_settings'];
+  'inventory_settings', 'inventory_excluded'];
 const FIRST_DAY = '2026-08-24';            // a Monday, twelve weeks before the seeds' week
 const UNIT_BASE = 990_000;
 const CUSTOMER = 9001;                     // the location's customer account in the billing location (invented)
@@ -59,6 +59,7 @@ async function remove() {
   out.inventory_purchases = await removeWhere(db, 'inventory_purchases', bySid(T.purchase));
   out.inventory_documents = await removeWhere(db, 'inventory_documents', bySid(T.doc));
   out.inventory_vendor_lines = await removeWhere(db, 'inventory_vendor_lines', bySid(T.vendorLine));
+  out.inventory_excluded = await removeWhere(db, 'inventory_excluded', bySid(T.excluded));
   out.inventory_units = await removeWhere(db, 'inventory_units', bySid(T.unit));
   out.inventory_rm_customers = await removeWhere(db, 'inventory_rm_customers', (q) => q.in('customer_id', OWN_CUSTOMERS));
   out.inventory_rm_map = await removeWhere(db, 'inventory_rm_map', (q) => q.eq('location_id', RM_LOCATION));
@@ -116,6 +117,12 @@ async function seed() {
   });
   await insertAll(db, 'inventory_units', units);
   const liveUnits = units.filter((u) => !u.gone_at);
+  // Setup › Places: a property Inventory doesn't serve, and one unit of a served property (its past takes stay).
+  const excluded = [
+    { id: sid(T.excluded, 1), location_id: null, property_id: props[30].id, unit_id: null, by: lead },
+    { id: sid(T.excluded, 2), location_id: null, property_id: liveUnits[liveUnits.length - 1].property_id, unit_id: liveUnits[liveUnits.length - 1].id, by: lead },
+  ];
+  await insertAll(db, 'inventory_excluded', excluded);
   const label = (u: any) => `${homes.find((p) => p.id === u.property_id)!.name} · ${u.name}`;
 
   /* ----------------------------------------------------------- purchases */
@@ -474,7 +481,7 @@ async function seed() {
   await insertAll(db, 'inventory_count_lines', countLines);
   await insertAll(db, 'inventory_flags', flags);
   await insertAll(db, 'inventory_vendor_lines', vendorLines);
-  return { inventory_units: units.length, inventory_documents: docs.length, inventory_purchases: purchases.length, inventory_purchase_lines: lines.length,
+  return { inventory_units: units.length, inventory_excluded: excluded.length, inventory_documents: docs.length, inventory_purchases: purchases.length, inventory_purchase_lines: lines.length,
     inventory_lots: lots.length, inventory_pieces: pieces.length, inventory_moves: moves.length, inventory_move_costs: moveCosts.length, inventory_runs: runs.length,
     inventory_run_bills: bills.length, inventory_run_lines: runLines.length, inventory_rm_postings: postings.length, inventory_count_lines: countLines.length,
     inventory_flags: flags.length };
