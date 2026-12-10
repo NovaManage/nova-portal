@@ -11,7 +11,7 @@ import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priori
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Dialog, Disclosure, DL, Drawer, Empty, Field, Figures, Footnote, Freshness, Icon, LinkButton, Mark,
-  Menu, Page, PageHead, Pills, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column, type MenuItem,
+  Menu, MultiSelect, Page, PageHead, Pills, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column, type MenuItem,
 } from '@/components/ui';
 
 /*
@@ -49,10 +49,12 @@ const SHOWS = ['turning', 'vacant', 'attention', 'moved_in', 'no_items', 'late',
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
-  initialPortfolio, initialProperty, initialGroup }: {
+  initialPortfolio, initialProperty, initialGroup, initialTasks }: {
   board: Board; today: string; canEdit: boolean; canRefresh: boolean; canTasks: boolean; connected: boolean; writesOn: boolean;
   initialOpen: number | null; initialTab: Tab | null; initialShow: string | null; initialCrew: string | null; initialQ: string | null;
   initialPortfolio: string | null; initialProperty: string | null; initialGroup: string | null;
+  /** Open tasks to show units by (?task=Paint,Clean). */
+  initialTasks: string[] | null;
 }) {
   const { crews, state, filters } = board;
   const router = useRouter();
@@ -68,6 +70,9 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const [portfolio, setPortfolio] = useSticky('cm.mr.portfolio', idOf(filters.portfolios, initialPortfolio));
   const [property, setProperty] = useSticky('cm.mr.property', idOf(filters.properties, initialProperty));
   const [group, setGroup] = useSticky('cm.mr.group', idOf(filters.groups, initialGroup));
+  /* Open tasks (owner, Dec 10 2026): only the units with any of the chosen tasks still to do, to see
+     where a trade is needed. Kept by name, in the address too. */
+  const [tasks, setTasks] = useSticky<string[]>('cm.mr.tasks', initialTasks ?? []);
   /* The whole board follows them: the counts, the list, the week plan and the crews. A choice kept
      from earlier that no unit is in any more picks nothing rather than hiding every unit. */
   const has_ = (list: Array<{ id: string }>, id: string) => !!id && list.some((x) => x.id === id);
@@ -89,7 +94,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
      after the first paint). An address that names any filter sets them all, so a link from Today
      (?show=no_items) never keeps a search typed earlier. */
   useEffect(() => {
-    if (!(initialTab || initialShow || initialCrew || initialQ || initialPortfolio || initialProperty || initialGroup)) return;
+    if (!(initialTab || initialShow || initialCrew || initialQ || initialPortfolio || initialProperty || initialGroup || initialTasks)) return;
     setTab(initialTab ?? 'units');
     setShow(isShow(initialShow) ? initialShow : 'turning');
     setCrewPick(crewIdOf(initialCrew));
@@ -97,6 +102,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     setPortfolio(idOf(filters.portfolios, initialPortfolio));
     setProperty(idOf(filters.properties, initialProperty));
     setGroup(idOf(filters.groups, initialGroup));
+    setTasks(initialTasks ?? []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -106,10 +112,11 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     put('portfolio', filters.portfolios.find((x) => x.id === portfolio)?.name ?? null, '');
     put('property', filters.properties.find((x) => x.id === property)?.name ?? null, '');
     put('group', filters.groups.find((x) => x.id === group)?.name ?? null, '');
+    put('task', tasks.join(','), '');
     put('open', open != null ? String(open) : null, '');
     window.history.replaceState(null, '', u.toString());
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, show, crewPick, q, open, portfolio, property, group]);
+  }, [tab, show, crewPick, q, open, portfolio, property, group, tasks]);
 
   /* AppWork sends no notice when its board changes, so while the page is open it asks every 20
      seconds (and once on opening) whether it changed; the server asks AppWork's change feed and reads
@@ -137,6 +144,14 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const nAside = units.filter((u) => u.setAside && !u.gone).length;
   const toggle = (k: Show) => { setTab('units'); setShow(show === k ? 'turning' : k); };
 
+  /* The tasks to choose from: those still open on some unit being turned, with how many units have
+     each, most first; a task chosen earlier that no unit has open any more is dropped. */
+  const taskItems = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const u of units) if (turning(u)) for (const name of new Set(u.openNames)) n.set(name, (n.get(name) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name, count]) => ({ key: name, label: name, count }));
+  }, [units]);
+  const taskPick = tasks.filter((t) => taskItems.some((x) => x.key === t));
   const rows = units.filter((u) => {
     if (show === 'turning' && !thisWeek(u)) return false;
     if (show === 'vacant' && !turning(u)) return false;
@@ -145,6 +160,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     if (show === 'ready' && (u.gone || u.setAside || turning(u))) return false;
     if (show === 'aside' && !(u.setAside && !u.gone)) return false;
     if (crewPick && u.plan.crew_id !== crewPick) return false;
+    if (taskPick.length && !u.openNames.some((n) => taskPick.includes(n))) return false;
     const s = q.trim().toLowerCase();
     return !s || `${u.plan.unit_label} ${u.card?.property_name ?? ''} ${u.unitType ?? ''} ${u.plan.note ?? ''}`.toLowerCase().includes(s);
   });
@@ -289,6 +305,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
               <option value="">Every crew</option>
               {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            {taskItems.length > 0 && <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={taskPick} onChange={setTasks} items={taskItems} />}
             {scopeBar}
           </Toolbar>
           <Toolbar>
@@ -306,7 +323,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
             selected={(u) => u.plan.id === open} stickyKey="cm.mr.sort" pageSize={100}
             caption="Units being turned" empty={show === 'turning' && !week.length
               ? <Empty title="No unit planned for this week">{canEdit ? 'Press Plan the week to pick the units the crews turn this week, or show every vacant unit.' : 'Show every vacant unit to see them all.'}</Empty>
-              : <Empty title="No unit matches">Change the search, the crew or which units to show.</Empty>} />
+              : <Empty title="No unit matches">Change the search, the crew, the open tasks or which units to show.</Empty>} />
         </Card>}
 
         {tab === 'week' && <WeekPlan units={units} picks={board.picks} crews={crews} crewName={crewName} today={today} monday={weekShown} setMonday={setWeekShown}

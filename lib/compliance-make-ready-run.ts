@@ -150,15 +150,14 @@ export async function linkCardProperties(db: Db): Promise<void> {
 
 /**
  * Units start on the portal's board when their move-out inspection is done (owner, Nov 18 2026): not
- * when AppWork puts them on its board, which it does as soon as Rent Manager marks them vacant. Only
- * inspections done from a week before the board's first day start a unit by itself; older vacancies
- * came in from the operations lead's sheet. When the inspection was done is read from Compliance's own copy of
- * AppWork's inspections; one it does not hold counts from now.
+ * when AppWork puts them on its board, which it does as soon as Rent Manager marks them vacant. Every
+ * vacant unit whose inspection is done starts, however long ago (owner, Dec 10 2026; until then only
+ * inspections from a week before the board's first day did, and older vacancies came from the
+ * operations lead's sheet), unless the inspection was the last turn's (`startsBoard`). When the
+ * inspection was done is read from Compliance's own copy of AppWork's inspections; one it does not
+ * hold counts from now.
  */
 async function startUnits(db: Db, cards: MrCard[], today: string): Promise<number> {
-  const { data: st } = await db.from('compliance_mr_state').select('started_on').eq('id', true).maybeSingle();
-  let startedOn: string = st?.started_on ?? null;
-  if (!startedOn) { startedOn = today; await db.from('compliance_mr_state').update({ started_on: today }).eq('id', true); }
 
   const inspected = cards.filter((c) => c.inspection_id != null && /complete/i.test(c.inspection_status ?? ''));
   if (!inspected.length) return 0;
@@ -180,7 +179,7 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
       continue;
     }
     if (occupied(c)) continue; // lived in (on notice, or let already): nothing to turn
-    if (!startsBoard(nyDay(at) ?? today, startedOn)) continue;
+    if (!startsBoard(nyDay(at) ?? today, c.move_out_date ?? null)) continue;
     const { error } = await db.from('compliance_make_readies').insert({
       card_id: c.card_id, aw_property_id: c.aw_property_id, unit_label: c.unit_number ?? `Card ${c.card_id}`,
       source: 'inspection', inspection_done_at: at ?? nowIso,
