@@ -39,7 +39,11 @@ export const DEFAULT_SETTINGS: LeasingSettings = {
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email').eq('id', 1).maybeSingle();
+  const BASE = 'mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders';
+  let { data, error } = await sb.from('leasing_settings').select(`${BASE}, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email`).eq('id', 1).maybeSingle();
+  // A database without the automatic replies' columns yet (2027-01-12-leasing-places-autoreply.sql not applied) still
+  // reads its inbox and the rest: replies stay off rather than every setting falling back to empty.
+  if (error) ({ data } = await sb.from('leasing_settings').select(BASE).eq('id', 1).maybeSingle());
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
