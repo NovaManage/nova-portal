@@ -7,8 +7,10 @@ import { todayNY } from '@/lib/dates';
 import { INSPECTION_LABEL, actionCounts, addDays, daysBetween, hoursText, needsAction, periodFor, techTable, tenancyText } from '@/lib/compliance-core';
 import ReadLine, { NotYet, ReadFailed } from '@/components/compliance/ReadLine';
 import { boardNeeds, loadBoard } from '@/lib/compliance-make-ready-data';
+import { loadCases } from '@/lib/compliance-violations-data';
+import { stageLabel } from '@/lib/compliance-violations-core';
 import {
-  Badge, Band, Card, CardFoot, CardHead, Empty, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, plural,
+  Badge, Band, Card, CardFoot, CardHead, Empty, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, fmtMoney, plural,
 } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -34,13 +36,23 @@ export default async function ComplianceToday() {
   /* The technicians' part is shown only to someone who may see Technicians (and isn't limited):
      anyone else gets the move-outs alone, never an empty "Technicians yesterday". */
   const techs = !limited && holds(p, 'compliance.today.technicians', 'view');
-  const [settings, runs, read, feed, board] = await Promise.all([
+  const vioOn = holds(p, 'compliance.today.violations', 'view');
+  const [settings, runs, read, feed, board, vio] = await Promise.all([
     loadSettingsFor(sb), lastRuns(sb),
     readMoveOuts(sb, { since: addDays(today, -60) }),
     techs ? loadTechFeed(sb, addDays(yesterday, -1)) : Promise.resolve({ n: [], r: [] }),
     // The make-ready board's units that need someone; a board not read yet leaves the card out.
     holds(p, 'compliance.make_ready.board', 'view') ? loadBoard(sb, today, Date.now()).catch(() => null) : Promise.resolve(null),
+    // Open violation and Section 8 cases (row level security keeps them to the person's properties).
+    vioOn ? loadCases(sb, today, { open: true }).catch(() => null) : Promise.resolve(null),
   ]);
+  // Late first (most late on top), then due soon, then repairs waiting for a work order.
+  const vioRows = vio ? [
+    ...vio.filter((c) => c.late).sort((a, b) => b.daysLate - a.daysLate),
+    ...vio.filter((c) => !c.late && c.dueSoon).sort((a, b) => (a.due ?? '').localeCompare(b.due ?? '')),
+    ...vio.filter((c) => !c.late && !c.dueSoon && c.stage === 'needs_order'),
+  ] : [];
+  const abated = vio ? vio.filter((c) => c.kind === 'section8' && c.abated_from) : [];
   const mr = board ? boardNeeds(board.units) : null;
   const mrRows = mr ? [
     ...mr.movedIn.map((u) => ({ u, f: 'moved_in' as const })),
@@ -136,6 +148,24 @@ export default async function ComplianceToday() {
               <Link href="/compliance/make-ready" className="n-link arrow">See them on the board</Link></CardFoot>}
           </Card>}
 
+          {vio && <Card aria-label="Violations and Section 8">
+            <CardHead title={vioRows.length ? `${plural(vioRows.length, 'violation case')} need${vioRows.length === 1 ? 's' : ''} someone` : 'No violation case needs someone'}
+              sub={`${plural(vio.length, 'open case')}: city violations and Section 8 failed inspections. Late, due soon, or waiting for a work order.`}
+              actions={<LinkButton href="/compliance/violations" size="sm">Open Violations</LinkButton>} />
+            {vioRows.length === 0
+              ? <Empty ok title="Every case is on track">{vio.length ? 'No case is late, due soon or waiting for a work order.' : 'No open cases.'}</Empty>
+              : vioRows.slice(0, SHOW).map((c) => (
+                <QueueRow key={c.id} state={c.late ? 'blocked' : 'attention'} title={c.place}
+                  line={<>{stageLabel(c.stage)}{c.assigned ? ` (${c.assigned})` : ''}</>}
+                  where={[c.title]}
+                  badge={c.late ? <Badge tone="stop">{plural(c.daysLate, 'day')} late</Badge>
+                    : c.due ? <Badge tone="warn">due {fmtDate(c.due, { year: false })}</Badge> : <Badge tone="warn">No work order</Badge>}
+                  href={`/compliance/violations/${c.id}`} go="Open" />
+              ))}
+            {vioRows.length > SHOW && <CardFoot><span className="n-sub">{vioRows.length - SHOW} more not shown here.</span>
+              <Link href="/compliance/violations?show=late" className="n-link arrow">See them on Violations</Link></CardFoot>}
+          </Card>}
+
           {techs && <Card aria-label="Technicians yesterday">
             <CardHead title="Technicians yesterday"
               sub={<>{plural(done, 'job')} done{flagged.length && top.length ? `\u00a0· ${plural(flagged.length, 'technician')} with too much open work` : ''}</>}
@@ -168,6 +198,8 @@ export default async function ComplianceToday() {
             })()} />
           {techs && <Kpi label="Jobs done yesterday" value={done}
             sub={<>Work orders and inspections, all technicians; {hours.toFixed(1)} hours on jobs (Start to Complete in AppWork). <Link className="n-link arrow" href="/compliance/technicians">Technicians</Link></>} />}
+          {vio && abated.length > 0 && <Kpi label="Section 8 payments abated" value={abated.length}
+            sub={<>Not paid so far: {fmtMoney(abated.reduce((s, c) => s + c.hap_lost_cents, 0) / 100)}. <Link className="n-link arrow" href="/compliance/violations?kind=section8&show=abated">The units</Link></>} />}
           <Kpi label="Left within a year&nbsp;· last 60 days" value={early.length}
             meter={earlyPct}
             sub={<>{early.length

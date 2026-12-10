@@ -220,6 +220,26 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
     })().catch(() => {}));
   }
 
+  /* City violations and Section 8 failed inspections (owner, Dec 9 2026): late cases, repairs with no work
+     order, and letters read and waiting for a person. Row level security keeps them to their properties. */
+  if (granted.includes('compliance') && holds(perms, 'compliance.today.violations')) {
+    jobs.push((async () => {
+      const { loadCases } = await import('@/lib/compliance-violations-data');
+      const open = await loadCases(sb, todayNY(), { open: true });
+      const late = open.filter((c) => c.late).length;
+      const order = open.filter((c) => c.stage === 'needs_order').length;
+      const { count: letters } = await sb.from('compliance_vio_docs').select('id', { count: 'exact', head: true }).eq('status', 'read');
+      if (late || order) items.push({ module: 'compliance', late: late ? 1 : 0, count: late + order,
+        title: late ? `${plural(late, 'violation case is', 'violation cases are')} late` : `${plural(order, 'violation case needs', 'violation cases need')} a work order`,
+        line: [late && order ? `${order} need a work order` : null, `${open.length} open`].filter(Boolean).join(' · '),
+        badge: late ? `${late} late` : undefined, tone: late ? 'stop' : 'warn', state: late ? 'blocked' : 'attention',
+        href: `/compliance/violations?show=${late ? 'late' : 'order'}`, go: 'See the cases' });
+      if (letters) items.push({ module: 'compliance', late: null, count: letters,
+        title: `${plural(letters, 'violation letter')} read and waiting to be checked`, tone: 'neutral', state: 'todo',
+        href: '/compliance/violations/letters', go: 'Check them' });
+    })().catch(() => {}));
+  }
+
   /* -------------------------------------------------------------- Leasing */
   if (granted.includes('leasing') && holds(perms, 'leasing.today.queue')) {
     jobs.push((async () => {

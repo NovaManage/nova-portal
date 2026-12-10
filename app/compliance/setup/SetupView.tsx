@@ -20,8 +20,10 @@ import {
 type V = { inspect_days: number | ''; move_out_templates: number[]; open_limit: number | ''; stale_days: number | ''; min_to_rank: number | ''; exclude_techs: string[] };
 type Run = { as_of: string; status: string; trigger: string; started_at: string; finished_at: string | null; error: string | null; counts: any };
 
-export default function SetupView({ settings, canEdit, canRefresh, runs, techs }: {
+export default function SetupView({ settings, canEdit, canRefresh, runs, techs, violations }: {
   settings: ComplianceSettings; canEdit: boolean; canRefresh: boolean; runs: Run[]; techs: string[];
+  /** Violations and Section 8's own cards (components/compliance/ViolationsSetup), when the person may see them. */
+  violations?: React.ReactNode;
 }) {
   const { run, busy } = useAct();
   const start: V = { inspect_days: settings.inspect_days, move_out_templates: settings.move_out_templates, open_limit: settings.open_limit,
@@ -151,6 +153,8 @@ export default function SetupView({ settings, canEdit, canRefresh, runs, techs }
             </ul>
           </CardBody>
         </Card>
+
+        {violations}
 
         {/* The reads table needs its columns: a row of its own, not a third of one. */}
         <Card className="n-span">
