@@ -112,6 +112,14 @@ export const SIGNED_IN_PAGES: { path: string; working: boolean }[] = [
   ['/compliance', 1], ['/compliance/move-outs', 1], ['/compliance/violations', 1],
   ['{first:/compliance/violations:^/compliance/violations/[0-9a-f-]{36}$}', 1], ['/compliance/violations/letters', 1], ['/compliance/make-ready', 1], ['/compliance/technicians', 1], ['/compliance/setup', 0],
   ['/leasing', 1], ['/leasing/leads', 1], ['{first:/leasing/leads:^/leasing/leads/[^/]+$}', 1], ['/leasing/units', 1], ['/leasing/calendar', 1], ['/leasing/calendar?view=month', 1], ['/leasing/reports', 1], ['/leasing/setup', 0],
+  /* Inventory (Dec 10 2026: it had no page here, so no layout check ever measured it). Setup's catalog is a
+     register (a table); its billing switches and Rent Manager tabs are forms. The field pages are the
+     technicians' phone screens, forms one step at a time. */
+  ['/inventory', 1], ['/inventory/purchases', 1], ['{first:/inventory/purchases:^/inventory/purchases/[0-9a-f-]{36}$}', 1], ['/inventory/stock', 1],
+  ['/inventory/appliances', 1], ['{first:/inventory/appliances:^/inventory/appliances/[0-9a-f-]{36}$}', 1], ['/inventory/activity', 1],
+  ['/inventory/billing', 1], ['{first:/inventory/billing:^/inventory/billing/[0-9a-f-]{36}$}', 1],
+  ['/inventory/setup', 1], ['/inventory/setup?tab=billing', 0], ['/inventory/setup?tab=rm', 0],
+  ['/inventory/field', 0], ['/inventory/field/take', 0], ['/inventory/field/find', 0], ['/inventory/field/count', 0], ['/inventory/field/mine', 0],
   ['/users', 1], ['/users/permissions', 1], ['/users/properties', 1], ['/account', 0], ['/not-a-page', 0],
 ].map(([path, w]) => ({ path: path as string, working: w === 1 }));
 
@@ -726,6 +734,15 @@ export function plannedEntries(signedIn: boolean, templatesOnly: boolean, chosen
   return [...design, ...rest];
 }
 
+/** Whether `--only <paths>` keeps a planned page: named as written, or a record page whose pattern one of them matches. */
+export function onlyKeeps(path: string, only: string[]): boolean {
+  if (only.includes(path)) return true;
+  const m = path.match(/^\{first:[^:]+:(.+)\}(\/[a-z-]+)?$/);
+  if (!m) return false;
+  const re = new RegExp(m[2] ? m[1].replace(/\$$/, '') + m[2].replace(/[/-]/g, '\\$&') + '$' : m[1]);
+  return only.some((o) => re.test(o));
+}
+
 async function resolve(page: any, path: string): Promise<string | null> {
   const sub = path.match(/^(\{first:[^}]+\})\/([a-z-]+)$/);
   if (sub) { const base = await resolve(page, sub[1]); return base ? `${base}/${sub[2]}` : null; }
@@ -744,12 +761,16 @@ async function main() {
   /* A pull request's own pages (scripts/layout-scope.mts): only these, each said with why. */
   const scope = arg('--select-file') ? JSON.parse(readFileSync(arg('--select-file')!, 'utf8')) as { mode: string; pages: string[]; reasons: Record<string, string[]> } : null;
   const chosen = (p: string) => !scope || scope.mode === 'full' || scope.pages.includes(p) || scope.pages.some((x) => p.startsWith(`${x}/`));
-  if (scope) {
+  // --plan prints its one line of JSON alone: the workflow reads it.
+  if (scope && !has('--plan')) {
     console.log(`Pages chosen for this pull request (${scope.mode === 'full' ? 'full sweep' : `${scope.pages.length} pages`}):`);
     for (const p of scope.pages) console.log(`  ${p}: ${scope.reasons[p]?.join('; ')}`);
   }
   // The pages, this run's share of them and its time, all before a browser opens (CLAUDE.md: CI under 20 minutes).
   let entries = plannedEntries(signedIn, has('--templates'), chosen);
+  // --only narrows the plan itself, so the count, the split and the budget are this run's: a record page
+  // is kept when it is named as written ({first:…}) or by an address its pattern matches.
+  if (only) entries = entries.filter((e) => onlyKeeps(e.path, only));
   const part = arg('--part')?.match(/^(\d+)\/(\d+)$/);
   if (part) { const [k, n] = [+part[1], +part[2]]; entries = entries.filter((_, i) => i % n === k - 1); }
   const runs = runList();
@@ -796,11 +817,11 @@ async function main() {
     for (const p of entries) {
       const real = await resolve(page, p.path).catch(() => null);
       if (!real) { console.log(`skip ${p.path}: no record to open`); continue; }
+      if (only && !only.includes(p.path) && !only.includes(real)) continue;
       list.push({ path: real, working: p.working });
     }
     pages = list;
   }
-  if (only) pages = pages.filter((p) => only.includes(p.path));
   // Say which pages this run checks, so a page left out of a split or a scoped run is never silent.
   console.log(`Checking ${pages.length} page(s)${part ? ` (part ${part[1]} of ${part[2]})` : ''}: ${pages.map((p) => p.path).join(', ')}`);
 

@@ -36,9 +36,9 @@ export default function ApplianceView({ piece, purchase, history, canEdit }: {
           <Timeline items={history.map((e) => ({
             when: fmtDateTime(e.at),
             what: <>
-              {WHAT[e.kind] ?? e.kind}{e.unit && ` in ${e.unit}`}{e.from && ` from ${e.from}`}{e.reason && ` · ${reasonWords(e.reason)}`}
-              {e.note && <> · {e.note}</>}{e.voided && <> <Badge tone="neutral">Voided</Badge></>}
-              {e.runId && <> · <a className="n-link" href={`/inventory/billing/${e.runId}`}>Billed</a></>}
+              {WHAT[e.kind] ?? e.kind}{e.unit && ` in ${e.unit}`}{e.from && ` from ${e.from}`}{e.reason && `\u00a0· ${reasonWords(e.reason)}`}
+              {e.note && <>&nbsp;· {e.note}</>}{e.voided && <> <Badge tone="neutral">Voided</Badge></>}
+              {e.runId && <>&nbsp;· <a className="n-link" href={`/inventory/billing/${e.runId}`}>Billed</a></>}
               {e.photos.map((ph, i) => <span key={ph}> <TextButton onClick={() => open(ph)}>Photo {i + 1}</TextButton></span>)}
             </>,
             who: e.by,
@@ -94,7 +94,7 @@ export default function ApplianceView({ piece, purchase, history, canEdit }: {
 
   return (
     <Page template="detail">
-      <PageHead crumbs={[{ label: 'Appliances', href: '/inventory/appliances' }]} title={`${piece.kind}${piece.serial ? ` · ${piece.serial}` : ''}`}
+      <PageHead crumbs={[{ label: 'Appliances', href: '/inventory/appliances' }]} title={`${piece.kind}${piece.serial ? `\u00a0· ${piece.serial}` : ''}`}
         badge={<Badge tone={STATUS[piece.status]?.[1] ?? 'neutral'}>{STATUS[piece.status]?.[0] ?? piece.status}</Badge>} />
       {error && <Alert tone="stop" slim title={error} />}
       <Detail main={main} side={side} />

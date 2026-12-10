@@ -77,7 +77,8 @@ export function routeOfPage(path: string): string {
   if (m) return `${m[1]}/[*]`;
   if (path.startsWith('/design/templates/')) return '/design/templates/[*]';
   if (path === '/not-a-page') return '/__not-found';
-  return path;
+  // A tab or view of a page (/inventory/setup?tab=rm) is drawn by that page's own files.
+  return path.replace(/\?.*$/, '');
 }
 
 export type Scope = { mode: 'full' | 'pages'; reasons: Record<string, string[]>; pages: string[]; changed: string[] };

@@ -45,6 +45,8 @@ jobs:
     timeout-minutes: 20
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      sweep: ${{ steps.scope.outputs.sweep }}
+      scoped: ${{ steps.scope.outputs.scoped }}
       parts: ${{ steps.scope.outputs.parts }}
       count: ${{ steps.scope.outputs.count }}
       widths: ${{ steps.scope.outputs.widths }}
@@ -79,9 +81,27 @@ jobs:
           # install and build, under its job's 25). A pull request checks the PR widths; a manual run
           # checks every width and phone size.
           if [ "${{ github.event_name }}" = "pull_request" ]; then widths=pr; flag=--pr-widths; else widths=all; flag=; fi
-          plan=$(node --experimental-strip-types --no-warnings scripts/check-layout.mts --signed-in $flag --plan)
+          # A pull request's own pages run in this job when they fit its 12 minutes. When they don't (Dec 10
+          # 2026: a change to Inventory's layout reaches its 17 pages, about 14 minutes), they go to the sweep,
+          # split into parts like it, but only those pages: never refused, and not the whole portal either.
+          scoped=false
+          if [ "$full" != "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+            mine=$(node --experimental-strip-types --no-warnings scripts/check-layout.mts --signed-in $flag --select-file .layout-scope.json --plan)
+            scoped=$(node -e "console.log(($mine).minutes > 12)")
+            echo "This pull request's own pages: $mine."
+          fi
+          echo "scoped=$scoped" >> "$GITHUB_OUTPUT"
+          sweep=$([ "$full" = "true" ] || [ "$scoped" = "true" ] && echo true || echo false)
+          echo "sweep=$sweep" >> "$GITHUB_OUTPUT"
+          if [ "$scoped" = "true" ]; then
+            plan=$mine
+            echo "Over this job's 12 minutes, so its pages are checked by the sweep: $plan."
+          else
+            plan=$(node --experimental-strip-types --no-warnings scripts/check-layout.mts --signed-in $flag --plan)
+            echo "The full sweep: $plan (widths: $widths)."
+          fi
           count=$(node -e "console.log(($plan).count)")
-          echo "The full sweep: $plan (widths: $widths). $count parts, four at a time."
+          echo "$count parts, four at a time."
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "parts=$(node -e "console.log(JSON.stringify(Array.from({length: $count}, (_, i) => i + 1)))")" >> "$GITHUB_OUTPUT"
           echo "widths=$widths" >> "$GITHUB_OUTPUT"
@@ -123,13 +143,24 @@ jobs:
       # The sweep's parts start the portal from this build instead of each building it again (about a
       # minute and a half per part). Its cache folder is left out: only the built pages are needed.
       - name: Keep the build for the sweep
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.sweep == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: portal-build
           path: |
             .next
             !.next/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      # A pull request's own pages, when the sweep checks them (and not every page).
+      - name: Keep this pull request's pages for the sweep
+        if: steps.scope.outputs.scoped == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-scope
+          path: .layout-scope.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -178,6 +209,8 @@ jobs:
             echo "::warning::$missing not set, so no page behind sign-in was checked."
           elif [ "${{ steps.scope.outputs.full }}" = "true" ]; then
             echo "Every page behind sign-in is checked by the sweep (${{ steps.scope.outputs.count }} parts, four at a time)."
+          elif [ "${{ steps.scope.outputs.scoped }}" = "true" ]; then
+            echo "This pull request's pages are checked by the sweep (${{ steps.scope.outputs.count }} parts, four at a time)."
           else
             npm run check:layout -- --base http://localhost:3000 --signed-in --pr-widths --no-shots --select-file .layout-scope.json --budget-min 12 --out .layout-shots/signed-in
           fi
@@ -201,7 +234,7 @@ jobs:
   # replaced run says so), and inside it at most four parts run together.
   sweep:
     needs: design
-    if: needs.design.outputs.full == 'true'
+    if: needs.design.outputs.sweep == 'true'
     concurrency:
       group: layout-sweep
       cancel-in-progress: false
@@ -210,4 +243,5 @@ jobs:
       parts: ${{ needs.design.outputs.parts }}
       count: ${{ needs.design.outputs.count }}
       widths: ${{ needs.design.outputs.widths }}
+      scoped: ${{ needs.design.outputs.scoped == 'true' }}
     secrets: inherit

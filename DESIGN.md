@@ -390,6 +390,7 @@ Appears only while something has changed, sticky at the foot of the window. Simp
 - A queue row's badge and its way in sit side by side on a desk (not stacked into a third line).
 - A page head whose aside holds only actions lines them up with the title.
 - On a phone a segmented switch wraps instead of hiding choices off its edge, and a wrapped crumb keeps its "/" on its first line.
+- **A list page's queue card keeps the reading width:** a card of queue rows on a `list` page (documents still to check above a register) is held to `--table-max` and centred, like the short register under it, so a row's link stays beside its title.
 - `.n-dash.solo`: a dashboard with nothing beside the work keeps the work at the reading width (`--table-max`), so its queue rows never stretch across the window.
 - `.n-mailview`: an email shown in the page as it will arrive (the reviewer's email on View as the reviewer). Built for a mail window, it moves sideways inside its own box on a phone, as a wide table does.
 

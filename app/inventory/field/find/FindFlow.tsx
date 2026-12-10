@@ -102,7 +102,7 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
 
   const status = (p: Piece) => p.status === 'installed' ? t(lang, 'status_installed', { unit: p.current_unit ?? '' })
     : t(lang, `status_${p.status}` as WordKey);
-  const pieceItems = (list: Piece[]) => list.map((p) => ({ key: p.id, label: `${kindName(p.item_id)} · ${p.serial ?? ''}`, line: status(p) }));
+  const pieceItems = (list: Piece[]) => list.map((p) => ({ key: p.id, label: `${kindName(p.item_id)}\u00a0· ${p.serial ?? ''}`, line: status(p) }));
   // The unit picked differs from the one it was set aside for: one more question (plan 3.2).
   const afterUnit = (u: PickUnit) => { setUnit(u); setStep(how === 'move' || (piece?.intended_unit && piece.intended_unit !== u.name) ? 'why' : 'old'); };
 

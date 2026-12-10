@@ -33,8 +33,8 @@ export default async function MinePage() {
             {shown.map((m) => (
               <li key={m.id}>
                 <span>
-                  <strong>{t(lang, `kind_${m.kind}` as WordKey)} · {Math.abs(m.qty) || 1} · {names.get(m.item_id) ?? ''}</strong>
-                  <br /><span className="n-muted">{[m.unit_id ? unitLabel(units.get(m.unit_id)) : null, day(m.day)].filter(Boolean).join(' · ')}</span>
+                  <strong>{t(lang, `kind_${m.kind}` as WordKey)}&nbsp;· {Math.abs(m.qty) || 1}&nbsp;· {names.get(m.item_id) ?? ''}</strong>
+                  <br /><span className="n-muted">{[m.unit_id ? unitLabel(units.get(m.unit_id)) : null, day(m.day)].filter(Boolean).join('\u00a0· ')}</span>
                 </span>
                 {m.voided_at && <Badge tone="neutral">{t(lang, 'voided')}</Badge>}
               </li>
