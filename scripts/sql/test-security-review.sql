@@ -252,9 +252,8 @@ declare
     array['change log: a case balance before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') = ''collections_cases.owed_now'' and coalesce(d->>''old'', d->>''new'') is not null'],
     array['change log: raw before and after values', 'select 1 from public.change_log where table_name || ''.'' || field_name in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(old_value, new_value) is not null']
   ];
-  -- Insurance money, through the views the pages read: shown with any Insurance page. (v_funding_mix and
-  -- v_renewal_change are left out: they refuse every signed-in session today, the Administrator too, as
-  -- they read policies' money columns straight from the table.)
+  -- Insurance money, through the views the pages read: shown with any Insurance page. (v_renewal_change is
+  -- left out: the seed's renewals link draft policies, so it has no rows on the test project for anyone.)
   money_checks text[][] := array[
     array['the twin policy view', 'select 1 from public.policies_seen where total_premium is not null'],
     array['the policy list and side list (v_policy_list)', 'select 1 from public.v_policy_list where total_premium is not null'],
@@ -269,6 +268,7 @@ declare
     array['Overview: data completeness (v_import_completeness)', 'select 1 from public.v_import_completeness where total_premium is not null'],
     array['Analytics: carrier concentration', 'select 1 from public.v_carrier_concentration where premium is not null and premium <> 0'],
     array['Analytics: history', 'select 1 from public.v_history where premium is not null'],
+    array['Analytics: funding mix (2027-01-15-insurance-funding-mix-readable.sql)', 'select 1 from public.v_funding_mix where premium is not null and premium <> 0'],
     array['Analytics: building cost', 'select 1 from public.v_building_cost where premium_share is not null and premium_share <> 0'],
     array['change log: a policy premium before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') in (''policies.total_premium'', ''policy_allocations.premium'') and coalesce(d->>''old'', d->>''new'') is not null']
   ];
@@ -359,6 +359,14 @@ begin
     case when pg_temp.n('select 1 from public.collections_cases_seen where owed_now is not null') > 0 then 'yes' else 'no' end);
   perform pg_temp.expect('admin', 'H2 sees the cash forecast', 'yes',
     case when pg_temp.n('select 1 from public.v_cash_forecast') > 0 then 'yes' else 'no' end);
+  perform pg_temp.expect('admin', 'H2 sees the funding mix with its premiums', 'yes',
+    case when pg_temp.n('select 1 from public.v_funding_mix where premium is not null') > 0 then 'yes' else 'no' end);
+  -- Every view answers the Administrator: one that reads a hidden column straight from its table refuses
+  -- every signed-in session and its page is quietly empty (v_funding_mix until 2027-01-15).
+  perform pg_temp.expect('admin', 'H2 every view answers: ' || vw.relname, 'yes',
+      case when pg_temp.n(format('select 1 from public.%I limit 1', vw.relname)) >= 0 then 'yes' else 'refused' end)
+    from pg_class vw join pg_namespace ns on ns.oid = vw.relnamespace
+   where ns.nspname = 'public' and vw.relkind = 'v';
   perform pg_temp.as_postgres();
 end $$;
 
