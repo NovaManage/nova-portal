@@ -41,6 +41,8 @@ export const SOURCES = [
   { key: 'other', label: 'Other' },
   // Read from a showing put on the leasing calendar by hand (lib/leasing-calendar-import.ts).
   { key: 'calendar', label: 'Leasing calendar' },
+  // Written on Nova's website contact form, read from the leasing inbox (owner, Dec 10 2026).
+  { key: 'website', label: 'Nova website' },
 ] as const;
 export type Source = (typeof SOURCES)[number]['key'];
 export const SOURCE_LABEL: Record<Source, string> = Object.fromEntries(SOURCES.map((s) => [s.key, s.label])) as any;
