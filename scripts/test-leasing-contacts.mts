@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -298,6 +298,15 @@ check('senders that are never renters: kept as a domain or an address; a free ma
   assert.equal(senderKey('An Agent <ann@agents.example.net>'), 'agents.example.net');
   assert.equal(senderKey(`A Tenant <${free('not-a-real-tenant-0001')}>`), free('not-a-real-tenant-0001'));
   assert.equal(senderKey('nobody'), null);
+  // A person on the website form is left out alone, never their whole domain (owner, Dec 10 2026).
+  assert.equal(senderKey('Rita Renter <rita@agents.example.net>', { person: true }), 'rita@agents.example.net');
+  assert.ok(isWebsiteForm('New message from Rita Renter'));
+  assert.ok(!isWebsiteForm('Re: your listing'));
+  // Each row says where it came from, not "Not from Zillow".
+  assert.equal(whereFrom({ reason: 'other', subject: 'New message from Rita Renter', from_addr: 'Rita <rita@example.net>' }), 'Website form');
+  assert.equal(whereFrom({ reason: 'unreadable', subject: 'x', from_addr: `Zillow <a${'@'}convo.zillow.com>` }), 'Zillow, not read');
+  assert.equal(whereFrom({ reason: 'other', subject: 'Lead', from_addr: `Apartments <leads${'@'}apartments.com>` }), 'Apartments.com email');
+  assert.equal(whereFrom({ reason: 'other', subject: 'Hi', from_addr: 'Ann <ann@example.org>' }), 'Email');
   const list = ['agents.example.net', free('not-a-real-tenant-0001')];
   assert.equal(senderIgnored('ann@agents.example.net', list), true);
   assert.equal(senderIgnored('bo@mail.agents.example.net', list), true, 'a subdomain is covered');

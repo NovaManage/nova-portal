@@ -160,6 +160,21 @@ check('plain-text emails are read by their labels', () => {
   assert.equal(l.message, 'Still available?');
 });
 
+check('renters on one listing with one shared link are separate leads, by their relay address', () => {
+  // Zillow's newer links name the listing (inbox/<listing>/<n>?byProperty=true): six renters on one
+  // unit shared it and became one lead (Dec 2026). Each renter writes from their own relay address.
+  const html = (who: string) => `<div>${who} says:</div><div>I would like to schedule a tour.</div>
+    <a href="https://zillow.com/rental-manager/inbox/abcd1234list/2412800000000000001?byProperty=true&amp;utm_term=replyLink">Reply</a>`;
+  const a = parseZillowEmail({ from: `Alma Reyes <${at('1aaaaaaaaaaaaaaaaaaaaaaaaaa', 'convo.zillow.com')}>`, subject: 'Alma is requesting information about 7 Sample St #2, Hartford, CT, 06112', html: html('Alma Reyes') }, { ownDomains: OWN });
+  const b = parseZillowEmail({ from: `Iris Bramwell <${at('2bbbbbbbbbbbbbbbbbbbbbbbbbb', 'convo.zillow.com')}>`, subject: 'Iris is requesting information about 7 Sample St #2, Hartford, CT, 06112', html: html('Iris Bramwell') }, { ownDomains: OWN });
+  const a2 = parseZillowEmail({ from: `Alma Reyes <${at('1AAAAAAAAAAAAAAAAAAAAAAAAAA', 'convo.zillow.com')}>`, subject: 'Re: 7 Sample St #2', html: html('Alma Reyes') }, { ownDomains: OWN });
+  assert.notEqual(leadKey(a), leadKey(b));
+  assert.equal(leadKey(a), leadKey(a2));
+  assert.equal(leadKey(a), 'zrelay:1aaaaaaaaaaaaaaaaaaaaaaaaaa');
+  // Without a relay, the number after the listing is the conversation.
+  assert.equal(leadKey({ ...a, relay: null }), 'zrm:2412800000000000001');
+});
+
 check('helpers: phones, emails, entities, lines', () => {
   assert.equal(normPhone('+1 (555) 201-0147'), '5552010147');
   assert.equal(normPhone('201-0147'), null);
