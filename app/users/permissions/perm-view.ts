@@ -81,9 +81,14 @@ export function optionsFor(key: string, levels: Resolved): LevelOption[] {
     return [{ key: 'none', label: 'None', tone: 'none' }, { key: 'allow', label: 'Allowed', tone: 'edit', blocked }];
   }
   const payOff = x?.sensitive && levels[PAY]?.level !== 'allow';
+  // Seen with its module (Money and accruals): anyone with a page of the module sees it, so None and
+  // View can't be told apart and only Edit is a choice (owner, Dec 10 2026).
+  const withModule = !!x?.withModule && PAGES.some((q) => q.module === page!.module && rank(levels[q.key]?.level) >= 1);
   const blocked = (r: number) => payOff ? `Needs ${PAY_LABEL}. Allow it first.`
+    : withModule && r === 1 ? undefined
     : page && rank(pageLevel) < r ? `${page.label} is ${levelWord(page.key, pageLevel)}. Raise the page first.` : undefined;
-  return [{ key: 'none', label: 'None', tone: 'none' },
+  return [{ key: 'none', label: 'None', tone: 'none',
+      blocked: withModule ? `Anyone with a ${MODULE_LABEL[page!.module as ModuleKey]} page sees it. Use View to stop them changing it.` : undefined },
     { key: 'view', label: 'View', tone: 'view', blocked: blocked(1) },
     { key: 'edit', label: 'Edit', tone: 'edit', blocked: blocked(2) }];
 }

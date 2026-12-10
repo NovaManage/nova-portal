@@ -35,6 +35,10 @@ export type Part = {
   sensitive?: boolean;
   /** None until turned on; does not follow the page. */
   defaultOff?: boolean;
+  /** At least View for anyone who can see any page of its module, whatever its own setting and its page:
+      Money and accruals, since insurance is all about money (owner, Dec 10 2026). Edit still follows the
+      usual rules (its page, the role, the person's own setting). Mirrored by perm_catalog.with_module. */
+  withModule?: boolean;
   /** Tables this part owns: read with View, written with Edit. */
   tables?: string[];
   /** Tables it reads that another part owns (rule 2: it needs them to work). */
@@ -93,7 +97,7 @@ export const PAGES: Page[] = [
         { tables: ['policies', 'policy_allocations', 'policy_links', 'policy_actions', 'policy_coverage_terms'],
           reads: ['renewal_cycles', 'renewal_quotes', 'renewal_events', 'recommendations', 'rec_letters'] }),
       part('insurance.policies.money', 'Money and accruals', 'Premium, financing, the payment schedule and the journal.',
-        { tables: ['policy_finance_terms', 'finance_agreement_policies', 'cash_events', 'accrual_entries'],
+        { withModule: true, tables: ['policy_finance_terms', 'finance_agreement_policies', 'cash_events', 'accrual_entries'],
           reads: ['policies', 'policy_allocations'],
           columns: ['policies.total_premium', 'policies.taxes_and_fees', 'policies.expected_refund', 'policies.actual_refund_amount',
             'policy_allocations.premium'] }),

@@ -8,7 +8,8 @@
  *   page    own setting, else the role's ("everything" roles give Edit), else None.
  *   part    own setting, else the role's, else it follows its page — except a `defaultOff` part,
  *           which is None unless set ("everything" roles give Edit). Never above its page. A
- *           sensitive part is None without Pay and rates.
+ *           sensitive part is None without Pay and rates. A `withModule` part (Money and accruals) is
+ *           at least View for anyone who sees any page of its module (owner, Dec 10 2026).
  *   action  own setting, else the role's ("everything" roles allow), else Not allowed; and None
  *           unless the page is at the level the action needs.
  *   Pay and rates: own setting, else the role's ("everything" roles allow), else Not allowed.
@@ -19,7 +20,7 @@ import { ACTION_BY_KEY, AREA_BY_KEY, FIELD_BY_KEY, LIMITED_CAP } from '@/lib/per
 import { PAGES, PAGE_BY_KEY, PART_BY_KEY, PARTS, PAY, type Page } from '@/lib/permissions/pages';
 import { LEGACY, LEGACY_BY_KEY, type Legacy } from '@/lib/permissions/legacy';
 
-export type From = 'own' | 'role' | 'page' | 'derived' | 'property_limit';
+export type From = 'own' | 'role' | 'page' | 'module' | 'derived' | 'property_limit';
 /** Kept for older callers: 'template' is the role, 'area' is following the page. */
 export type LegacyFrom = 'own' | 'template' | 'area';
 
@@ -61,6 +62,15 @@ export function resolveAll(role: Role | undefined, roleGrants: Map<string, strin
       let level = lower(v[0], pageL);
       if (x.sensitive && out[PAY].level !== 'allow') level = 'none';
       set(x.key, level, v[1]);
+    }
+  }
+
+  // Seen with its module: at least View for anyone who sees any page of the module (before the property limit).
+  const pages = opts.pages ?? PAGES;
+  for (const p of pages) {
+    for (const x of p.parts) {
+      if (!x.withModule || rank(out[x.key]?.level) >= 1) continue;
+      if (pages.some((q) => q.module === p.module && rank(out[q.key]?.level) >= 1)) set(x.key, 'view', 'module');
     }
   }
 
