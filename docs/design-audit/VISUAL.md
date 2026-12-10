@@ -890,3 +890,22 @@ Screens at 1440, 2752 and an iPhone 14 at 160% text, signed in on the test proje
 | Page | Score | Notes |
 |---|---|---|
 | Permissions `/users/permissions` | good (g g g g g g g g) | Under Policies, Money and accruals, and under Claims, Amounts, offer View or Edit only while the person has any Insurance page: None is greyed, like a part's Edit above its page, and says why. Who can see what names "Seen by anyone with an Insurance page". Nothing else moved; the phone is view-only as before. |
+
+## Inventory: measured by the layout check, and its findings fixed (Dec 10 2026)
+
+The signed-in layout check had no Inventory page, so none was ever measured. Run on the test project at every width and phone size (1440, 2752 and an iPhone 14 at 160% text looked at), signed in as the test admin, on the inventory seed. Nothing was added to the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | The vendor is a link to the purchase (the row still opens it). The documents to check keep the reading width, centred with the register under it: at 1920 and wider a row's title and its "Check it" sat 1,560px apart. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | The appliance is a link. A unit ("property · unit") and a flag's line keep each dot with the word before it, so no line on a phone starts with "·". |
+| An appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | The title's "· serial" and the history's dots stay with the word before them at 160% text. |
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | "By hand" and "Held back" are blank when there is nothing, not "None" on every row. |
+| A weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | A line's unit and the cards' titles keep their dots; on a phone at 160% "· 2-R" no longer starts a line. |
+| Setup `/inventory/setup` | good (g g g g g g g g) | A Rent Manager item or reorder mark not set is a blank cell; the stocked items without a Rent Manager item are said once above the table, since what is taken of them is held back from billing. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | Unit and note separators glued; no other change. |
+| Stock `/inventory/stock` | good (g g g g g g g g) | Separators glued; no other change. |
+| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Separators glued; no other change. |
+| What I did `/inventory/field/mine` | good (g g g g g g g g) | Separators glued; no other change. |
+| Take `/inventory/field/take` | good (g g g g g g g g) | Separators glued in the summary; no other change. |
+| Find an appliance `/inventory/field/find` | good (g g g g g g g g) | Separators glued in the matches; no other change. |
