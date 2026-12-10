@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAct } from '@/components/collections/useAct';
 import {
-  addCrew, addItemToAppWork, addUnit, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
+  addCrew, addItemToAppWork, addUnit, assignInspectionInAppWork, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
 } from '@/lib/compliance-make-ready-actions';
 import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priorityLabel, statusWord, weekDays, weekUnits, type PlanStatus } from '@/lib/compliance-make-ready-core';
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
@@ -35,7 +35,9 @@ type Show = 'turning' | 'vacant' | 'waiting' | 'attention' | 'moved_in' | 'no_it
    Nov 18 2026: ?search= does nothing), so the page says which unit to search for beside the link. */
 const APPWORK_BOARD = 'https://admin.appworkco.com/make_ready';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : 'Not on AppWork’s board');
+const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : u.scope.propertyName ?? 'Not on AppWork’s board');
+/** Who is in the unit, as Rent Manager has it. */
+const RM_WORDS: Record<string, string> = { vacant: 'Vacant', reserved: 'Vacant, held for an applicant', occupied: 'Lived in', off: 'Not for rent (a unit status)' };
 const serious = (u: BoardUnit) => u.flags.some((f) => f.tone === 'stop');
 /** Where a unit's move-out inspection stands in AppWork, for a unit waiting for it. */
 const waitingWords = (u: BoardUnit) => {
@@ -216,7 +218,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
         <span className="n-strong">{u.plan.unit_label}</span>
         <span className="n-sub">{place(u)}</span>
       </div>) },
-    { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">Not found in Rent Manager</span>) },
+    { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">{u.card ? 'Not found in Rent Manager' : 'Not looked up yet'}</span>) },
     { key: 'status', label: 'Status', sortValue: (u) => (u.gone ? 'zz' : u.ready ? 'z' : u.plan.plan_status), render: (u) => (
       /* "Not started" is where every unit begins (two in three on the board), so it is left blank and the
          column shows what differs from it (owner, Nov 19 2026: a column that says the same on most rows says nothing). */
@@ -657,6 +659,7 @@ function AddUnit({ board, onClose }: { board: Board; onClose: () => void }) {
 const ACTION_WORDS: Record<string, string> = {
   create: 'Item added in AppWork', change_item: 'Day changed in AppWork', complete: 'Marked complete in AppWork', mark_na: 'Marked N/A in AppWork',
   revert: 'Opened again in AppWork', comment: 'Comment added in AppWork', assign: 'Assigned in AppWork',
+  assign_inspection: 'Move-out inspection assigned in AppWork',
 };
 const GROUP: Record<BoardItem['state'], string> = { open: 'Open', done: 'Done', na: 'Not needed (N/A)' };
 const ORDER: Record<BoardItem['state'], number> = { open: 0, done: 1, na: 2 };
@@ -678,6 +681,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
   // The plan shows as text until Edit is pressed, so nothing changes by a stray click (owner, Nov 18 2026).
   const [editing, setEditing] = useState(false);
   const [asiding, setAsiding] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   /* The page refreshes itself when AppWork changes; that never wipes a plan being edited. The form
      follows the stored plan only while it isn't being edited, and starts over on another unit. */
   useEffect(() => {
@@ -762,8 +766,11 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         {thisWeek(u) && <Badge tone="info">Being turned this week</Badge>}
       </div>
       {u.waitingInspection && !u.gone && (
-        <Alert tone="warn" title="Waiting for the move-out inspection" action={{ label: 'See the move-outs', href: '/compliance/move-outs' }}>
-          AppWork has the unit vacant, and its move-out inspection {waitingWords(u)}. The work starts once it is done; the board then takes the day it was done.
+        <Alert tone="warn" title="Waiting for the move-out inspection"
+          action={can && canAssignInspection(u) ? { label: 'Assign the inspection', onClick: () => setAssigning(true) } : { label: 'See the move-outs', href: '/compliance/move-outs' }}>
+          {u.card ? <>The unit is vacant, and its move-out inspection {waitingWords(u)}.</>
+            : <>Rent Manager has the unit vacant, and AppWork’s make-ready board has no card for it yet. Its move-out inspection is made there.</>} The work starts once it is done; the board then takes the day it was done.
+          {canAssignInspection(u) && u.inspectionAssignee && <> It was assigned from here to {u.inspectionAssignee}.</>}
         </Alert>)}
 
       {u.setAside && (
@@ -788,7 +795,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           </div>
           <p className="n-sub n-m0">{u.counts.open ? `Open: ${u.openNames.join(', ')}.` : 'Nothing open.'}{u.doneNames.length ? ` Done: ${u.doneNames.join(', ')}.` : ''}</p>
         </>}
-        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. It came from the operations lead’s sheet.</p>
+        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. {p.source === 'rent_manager' ? 'It came from Rent Manager, which has it vacant; the card’s tasks show here once AppWork has one.' : 'It came from the operations lead’s sheet.'}</p>
           : !u.items.length ? <p className="n-sub">{u.waitingInspection ? 'No tasks yet: the maintenance lead adds the work in AppWork once the inspection finds it.' : 'No tasks on the card yet. The maintenance lead adds the work the inspection found in AppWork.'}</p>
           : <DataTable columns={columns} rows={items} rowKey={(i) => String(i.item_id)} defaultSort={null} compact caption={`Tasks on ${p.unit_label}`}
               groupBy={(i) => i.state} groupBand={(k, rs) => `${GROUP[k as BoardItem['state']]}\u00a0· ${rs.length}`}
@@ -804,9 +811,11 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           { label: 'Moved in', value: u.movedInOn ? fmtDate(u.movedInOn) : 'Nobody yet' },
           /* A date on a vacant card is the move-in AppWork expects, not one that happened (44-B4, Dec 3 2026). */
           u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
-          { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' },
+          /* A unit from Rent Manager with no card has no type looked up yet: the row waits for its card. */
+          u.card || u.unitType ? { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' } : null,
+          (u.card?.rm_status ?? p.rm_status) ? { label: 'In Rent Manager', value: RM_WORDS[(u.card?.rm_status ?? p.rm_status)!] } : null,
           u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
-          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
+          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : p.source === 'rent_manager' && !p.inspection_done_at ? ', vacant in Rent Manager' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
         ]} />
       </section>
 
@@ -860,11 +869,12 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         <Disclosure summary={`Changes sent to AppWork from the portal (${history.length})`}>
           <Timeline items={history.map((w) => ({
             when: fmtDateTime(w.at),
-            what: `${ACTION_WORDS[w.action] ?? w.action}${w.detail?.item || w.detail?.category ? `: ${w.detail.item ?? w.detail.category}` : ''}${w.ok ? '' : ' (did not go through)'}`,
+            what: `${ACTION_WORDS[w.action] ?? w.action}${w.detail?.item || w.detail?.category ? `: ${w.detail.item ?? w.detail.category}` : w.action === 'assign_inspection' && w.detail?.to ? ` to ${w.detail.to}` : ''}${w.ok ? '' : ' (did not go through)'}`,
             who: w.ok ? undefined : w.error ?? undefined,
           }))} />
         </Disclosure>)}
 
+      {assigning && u.card && <AssignInspection u={u} people={board.state.people} onClose={() => setAssigning(false)} />}
       {asiding && <SetAside unit={p.unit_label} id={p.id} today={today} onClose={() => setAsiding(false)} />}
       {edit && (edit.kind === 'assign'
         ? <AssignTo i={edit.item} people={board.state.people} onClose={() => setEdit(null)} />
@@ -894,6 +904,33 @@ function AssignTo({ i, people, onClose }: { i: BoardItem; people: Board['state']
       <Field label="Assigned to" htmlFor={`mr-as-${i.item_id}`} hint={`Now: ${i.assignee ?? 'nobody'}.`}>
         <PersonSelect id={`mr-as-${i.item_id}`} people={people} value={pick} onChange={setPick}
           extra={current && !known ? { value: current, label: i.assignee ?? 'Someone not on the list' } : null} />
+      </Field>
+    </Dialog>
+  );
+}
+
+/** An open move-out inspection on the unit's card: one that can be assigned from here. */
+const canAssignInspection = (u: BoardUnit) => !!u.card?.inspection_id && /open|progress|sched|pending/i.test(u.card.inspection_status ?? '');
+
+/** Assign the unit's move-out inspection in AppWork, to a technician or an office user (owner, Dec 10 2026). */
+function AssignInspection({ u, people, onClose }: { u: BoardUnit; people: Board['state']['people']; onClose: () => void }) {
+  const { run, busy } = useAct();
+  const [pick, setPick] = useState('');
+  const who = people.filter((x) => x.kind === 'tech' || x.kind === 'admin');
+  const name = who.find((x) => `${x.kind}:${x.id}` === pick)?.name;
+  const go = () => {
+    const [kind, id] = pick.split(':');
+    return run(() => assignInspectionInAppWork({ card_id: u.card!.card_id, to: { kind: kind as 'tech' | 'admin', id: Number(id) } })).then((ok) => ok && onClose());
+  };
+  return (
+    <Dialog title={`Who does ${u.plan.unit_label}’s move-out inspection?`} onClose={onClose}
+      footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" busy={busy} disabled={!pick} onClick={go}>{name ? `Assign to ${name} in AppWork` : 'Assign in AppWork'}</Button>
+      </>}>
+      <Field label="Assign to" htmlFor={`mr-insp-${u.plan.id}`}
+        hint={who.length ? `${u.inspectionAssignee ? `Last assigned from here to ${u.inspectionAssignee}. ` : ''}A technician or an office user from AppWork’s own list.` : 'AppWork’s list is read with the board; read it again to assign here.'}>
+        <PersonSelect id={`mr-insp-${u.plan.id}`} people={who} value={pick} onChange={setPick} />
       </Field>
     </Dialog>
   );
