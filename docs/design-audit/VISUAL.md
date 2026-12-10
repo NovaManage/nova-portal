@@ -869,3 +869,11 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
 | A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |
+
+## Insurance: anyone with an Insurance page sees the money, claim amounts included (Dec 10, 2026)
+
+Screens at 1440, 2752 and an iPhone 14 at 160% text, signed in on the test project; a Read-only person with Policies and Claims opened under Fine-tune. `check:layout --signed-in --only /users/permissions` passes.
+
+| Page | Score | Notes |
+|---|---|---|
+| Permissions `/users/permissions` | good (g g g g g g g g) | Under Policies, Money and accruals, and under Claims, Amounts, offer View or Edit only while the person has any Insurance page: None is greyed, like a part's Edit above its page, and says why. Who can see what names "Seen by anyone with an Insurance page". Nothing else moved; the phone is view-only as before. |
