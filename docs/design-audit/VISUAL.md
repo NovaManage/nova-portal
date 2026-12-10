@@ -802,3 +802,13 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |
 | Leasing today `/leasing` | good (g g g g g g g g) | An email not from Zillow has a third button, "Never list <domain>" (or the address, for a free mail service), beside Add as a lead and Set aside; the list's note says tenants and listed senders are left off. On a phone the buttons wrap under the text. Checked at 1440, 2752 and on a phone at 160%. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | A new "Not renters" section under Leads coming in: the senders as chips, Edit to add or remove one, and a plain line when there are none. The inbox line says website-form renters become leads. Same at 1440, 2752 and on a phone. |
+
+## Insurance: a package offered as separate policies, each with its own carrier (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with the quote drawer and the separate-policies form open (one seeded quote edited and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |
