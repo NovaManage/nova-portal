@@ -882,6 +882,24 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
 | A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |
+
+## Insurance: anyone with an Insurance page sees the money, claim amounts included (Dec 10, 2026)
+
+Screens at 1440, 2752 and an iPhone 14 at 160% text, signed in on the test project; a Read-only person with Policies and Claims opened under Fine-tune. `check:layout --signed-in --only /users/permissions` passes.
+
+| Page | Score | Notes |
+|---|---|---|
+| Permissions `/users/permissions` | good (g g g g g g g g) | Under Policies, Money and accruals, and under Claims, Amounts, offer View or Edit only while the person has any Insurance page: None is greyed, like a part's Edit above its page, and says why. Who can see what names "Seen by anyone with an Insurance page". Nothing else moved; the phone is view-only as before. |
+
+## Inventory: places left out, and locations by their display name (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with a property's units open (one seeded unit switched off, saved and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Take `/inventory/field/take` | good (g g g g g g g g) | Looks the same at 1440, 2752 and on a phone. A unit or common area left out of Inventory is no longer offered, and a take there is refused with "That place isn't in Inventory. Ask the office." (in Spanish for a Spanish phone).
+| Setup `/inventory/setup` | good (g g g g g g g g) | A new Places tab: one card per Rent Manager location with a switch, then its properties, each with Units and a switch; a property left out says so, one with units out says how many. Units opens a dialog with a switch per unit (and Find a unit past twelve). Changes wait in the save bar (Save changes / Undo). On a phone Units and the switch stay together under a long name. The Rent Manager tab leaves out a location left out of Inventory and names it in a footnote; its count no longer counts it. |
+
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Two new sections under Working the leads. Automatic replies: a card saying what happens now (off, drafts only, or sent by themselves), which leads are answered, since when and what holds a draft; Edit opens two switches and the sources as checkboxes, and a warning says when the inbox or Claude isn't connected. Signature: the preview as it ends every email, with an agent's name, and Edit opens the five fields above it. Same at 1440, 2752 and on a phone at 160%, the preview wrapping. |
 | Units `/leasing/units` | good (g g g g g g g g) | A new card under the units, "Where the buildings are": each address from Rent Manager with its city and ZIP, its property, the team's neighbourhood, whether it is on the map (a link to it, or "Not placed" with the geocoder's reason, marked for attention) and its units; busiest first, ten a page. A row opens a drawer to name the neighbourhood or place it by hand. On a phone the table folds to cards. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | An "Automatic reply" card under What's next: its state as a badge (Ready to send, Check before sending, Sent, Set aside, Not sent), the reasons it is held, "What it was made from" folded (the unit asked about, the units offered instead, the showing times), then the subject and the email to change, the signature it will carry, and Send it / Set it aside. A sent one shows what went and when; a lead with no draft has "Draft a reply". The email dialog says it ends with the signature. Same at 1440, 2752 and on a phone at 160%. |

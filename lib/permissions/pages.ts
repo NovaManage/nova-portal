@@ -35,6 +35,10 @@ export type Part = {
   sensitive?: boolean;
   /** None until turned on; does not follow the page. */
   defaultOff?: boolean;
+  /** At least View for anyone who can see any page of its module, whatever its own setting and its page:
+      Money and accruals and a claim's Amounts, since insurance access means money access (owner, Dec 10 2026). Edit still follows the
+      usual rules (its page, the role, the person's own setting). Mirrored by perm_catalog.with_module. */
+  withModule?: boolean;
   /** Tables this part owns: read with View, written with Edit. */
   tables?: string[];
   /** Tables it reads that another part owns (rule 2: it needs them to work). */
@@ -93,7 +97,7 @@ export const PAGES: Page[] = [
         { tables: ['policies', 'policy_allocations', 'policy_links', 'policy_actions', 'policy_coverage_terms'],
           reads: ['renewal_cycles', 'renewal_quotes', 'renewal_events', 'recommendations', 'rec_letters'] }),
       part('insurance.policies.money', 'Money and accruals', 'Premium, financing, the payment schedule and the journal.',
-        { tables: ['policy_finance_terms', 'finance_agreement_policies', 'cash_events', 'accrual_entries'],
+        { withModule: true, tables: ['policy_finance_terms', 'finance_agreement_policies', 'cash_events', 'accrual_entries'],
           reads: ['policies', 'policy_allocations'],
           columns: ['policies.total_premium', 'policies.taxes_and_fees', 'policies.expected_refund', 'policies.actual_refund_amount',
             'policy_allocations.premium'] }),
@@ -135,7 +139,7 @@ export const PAGES: Page[] = [
       part('insurance.claims.details', 'Claim details and notes', 'What happened and what was said, and the policy’s terms.',
         { tables: ['claims', 'claim_communications'], reads: ['policies', 'policy_allocations'] }),
       part('insurance.claims.amounts', 'Amounts', 'Reserve, paid and deductible.',
-        { columns: ['claims.reserve_amount', 'claims.paid_amount', 'claims.deductible'] }),
+        { withModule: true, columns: ['claims.reserve_amount', 'claims.paid_amount', 'claims.deductible'] }),
       part('insurance.claims.adjuster', 'Adjuster contact', 'The adjuster’s email and phone.',
         { columns: ['claims.adjuster_email', 'claims.adjuster_phone'] }),
       part('insurance.claims.documents', 'Documents', 'The claim’s files.', { tables: ['claim_documents'] }),
@@ -536,8 +540,8 @@ export const PAGES: Page[] = [
     parts: [
       part('inventory.setup.catalog', 'Catalog and prices', 'Each item, its Spanish name, its Rent Manager item, price rule, photo rule and reorder point.',
         { tables: ['inventory_items'] }),
-      part('inventory.setup.rm', 'Rent Manager accounts', 'For each location: the customer account, vendor, bank and expense accounts; and the units list.',
-        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units'] }),
+      part('inventory.setup.rm', 'Rent Manager accounts', 'Each location’s customer, vendor, bank and expense accounts; the units list; and the places left out of Inventory.',
+        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'] }),
       part('inventory.setup.general', 'Billing switches', 'The cap per check, posting by itself, and when an appliance waits too long.',
         { tables: ['inventory_settings'] }),
       act('inventory.read_now', 'Read Rent Manager now', 'Reads the units, vendors and accounts from Rent Manager now (it never writes there).', 'edit'),
@@ -680,6 +684,6 @@ export const REFERENCE: Record<string, 'any' | ModuleKey> = {
   collections_settings: 'collections', collections_pm_contacts: 'collections',
   compliance_settings: 'compliance',
   leasing_settings: 'leasing', leasing_listings: 'leasing', leasing_agents: 'leasing', leasing_agent_properties: 'leasing',
-  // Inventory's catalog, settings and Rent Manager's units: every Inventory page, the phone pages included.
-  inventory_settings: 'inventory', inventory_items: 'inventory', inventory_units: 'inventory',
+  // Inventory's catalog, settings, Rent Manager's units and the places left out: every Inventory page, the phone pages included.
+  inventory_settings: 'inventory', inventory_items: 'inventory', inventory_units: 'inventory', inventory_excluded: 'inventory',
 };

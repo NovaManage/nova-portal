@@ -428,3 +428,7 @@ Built and not yet proven live: the attachment upload (`Bills/{id}/UploadAttachme
 history-note one Collections uses). Rent Manager's bills carry attachments (seen in Nova South), but no file
 has been sent to one from the portal yet; the first location's first attachment waits for someone to open
 it in Rent Manager and confirm it, like the first of each other kind.
+
+**Dec 10 2026 (owner):** locations are shown by Rent Manager's display name, not the database's; and any
+location, property or unit can be left out of Inventory (Setup › Places). A place left out isn't offered
+to the field and gets no new stock or appliance; what already happened there stays and is billed.
