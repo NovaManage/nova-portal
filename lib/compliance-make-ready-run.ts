@@ -149,19 +149,17 @@ export async function linkCardProperties(db: Db): Promise<void> {
 }
 
 /**
- * Units start on the portal's board when their move-out inspection is done (owner, Nov 18 2026): not
- * when AppWork puts them on its board, which it does as soon as Rent Manager marks them vacant. Only
- * inspections done from a week before the board's first day start a unit by itself; older vacancies
- * came in from the operations lead's sheet. When the inspection was done is read from Compliance's own copy of
+ * Every vacant unit on AppWork's board is on the portal's (owner, Dec 10 2026). Until then a unit
+ * started only once its move-out inspection was done (Nov 18 2026), and only inspections from a week
+ * before the board's first day; older vacancies came from the operations lead's sheet, and 15
+ * inspected units and 20 waiting for an inspection never came on. A unit whose inspection isn't done
+ * (or was the last turn's: `startsBoard`) comes on waiting for it, with no inspection day, and learns
+ * the day once it is done. When the inspection was done is read from Compliance's own copy of
  * AppWork's inspections; one it does not hold counts from now.
  */
 async function startUnits(db: Db, cards: MrCard[], today: string): Promise<number> {
-  const { data: st } = await db.from('compliance_mr_state').select('started_on').eq('id', true).maybeSingle();
-  let startedOn: string = st?.started_on ?? null;
-  if (!startedOn) { startedOn = today; await db.from('compliance_mr_state').update({ started_on: today }).eq('id', true); }
 
   const inspected = cards.filter((c) => c.inspection_id != null && /complete/i.test(c.inspection_status ?? ''));
-  if (!inspected.length) return 0;
   const { data: plans } = await db.from('compliance_make_readies').select('id, card_id, inspection_done_at').not('card_id', 'is', null);
   const planOf = new Map<number, any>((plans ?? []).map((p: any) => [Number(p.card_id), p]));
   const doneAt = new Map<number, string>();
@@ -171,19 +169,22 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
   }
   const nowIso = new Date().toISOString();
   let added = 0;
-  for (const c of inspected) {
-    const at = doneAt.get(c.inspection_id!) ?? null;
+  const isDone = new Set(inspected.map((c) => c.card_id));
+  for (const c of cards) {
+    const at = isDone.has(c.card_id) ? doneAt.get(c.inspection_id!) ?? null : null;
+    // This turn's move-out inspection is done (not the last turn's: startsBoard).
+    const done = isDone.has(c.card_id) && startsBoard(nyDay(at) ?? today, c.move_out_date ?? null);
     const p = planOf.get(c.card_id);
     if (p) {
-      // A unit from the sheet, or added by hand, learns when its inspection was done.
-      if (!p.inspection_done_at) await db.from('compliance_make_readies').update({ inspection_done_at: at ?? nowIso }).eq('id', p.id);
+      // A unit waiting for its inspection, from the sheet, or added by hand, learns when it was done.
+      if (!p.inspection_done_at && done) await db.from('compliance_make_readies').update({ inspection_done_at: at ?? nowIso }).eq('id', p.id);
       continue;
     }
     if (occupied(c)) continue; // lived in (on notice, or let already): nothing to turn
-    if (!startsBoard(nyDay(at) ?? today, startedOn)) continue;
+    // Every vacant unit comes on (owner, Dec 10 2026); one whose inspection isn't done comes on waiting for it.
     const { error } = await db.from('compliance_make_readies').insert({
       card_id: c.card_id, aw_property_id: c.aw_property_id, unit_label: c.unit_number ?? `Card ${c.card_id}`,
-      source: 'inspection', inspection_done_at: at ?? nowIso,
+      source: 'inspection', inspection_done_at: done ? at ?? nowIso : null,
     });
     if (!error) added++;
   }

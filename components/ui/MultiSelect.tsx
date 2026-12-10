@@ -14,7 +14,7 @@ import Icon from './Icon';
  * the button: in a filter bar on a card that clips (a table's), a short table cut the list off
  * (owner, Nov 30 2026). It opens below the button, or above it when the window has more room there.
  */
-export default function MultiSelect<K extends string>({ items, value, onChange, label, all, noun, form, noAll, id: givenId, disabled }: {
+export default function MultiSelect<K extends string>({ items, value, onChange, label, all, noun, form, noAll, id: givenId, disabled, size = 'sm' }: {
   items: Array<{ key: K; label: string; count?: number }>;
   /** What is ticked; empty means every one. */
   value: K[];
@@ -32,6 +32,8 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
   /** The button's id, for a Field's label. */
   id?: string;
   disabled?: boolean;
+  /** In a filter bar: small (the default), or the full size of the drop-downs beside it (a bar of full-size selects). */
+  size?: 'sm' | 'md';
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number; up: boolean } | null>(null);
@@ -66,7 +68,7 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
   const flip = (k: K) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
   return (
     <div className={`n-multi${form ? ' form' : ''}`} ref={wrap}>
-      <button ref={button} id={givenId} disabled={disabled} type="button" className={`n-select${form ? '' : ' sm'} n-multi-button${chosen.length ? ' on' : ''}`} aria-haspopup="true" aria-expanded={open}
+      <button ref={button} id={givenId} disabled={disabled} type="button" className={`n-select${form || size === 'md' ? '' : ' sm'} n-multi-button${chosen.length ? ' on' : ''}`} aria-haspopup="true" aria-expanded={open}
         aria-controls={`${id}-list`} aria-label={`${label}: ${text}`} onClick={() => setOpen(!open)}>
         <span>{text}</span>
       </button>

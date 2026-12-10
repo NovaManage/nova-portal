@@ -156,6 +156,18 @@ async function seed() {
       added_at: nyAt(added, 10), set_aside_at: null, set_aside_until: null, set_aside_note: null,
     });
   }
+  /* Vacant units still waiting for their move-out inspection (owner, Dec 10 2026: every vacant unit is on
+     the board, these marked so). Fixed values, no draws from the stream, so every row above comes out the same. */
+  const waiting = working.slice(withCard.length).filter((c) => c.inspection_id == null && c.board_status === 'vacant').slice(0, 6);
+  waiting.forEach((card, k) => {
+    if (k < 2) card.inspection_status = 'open';
+    plans.push({
+      card_id: card.card_id, aw_property_id: card.aw_property_id, unit_label: `${card.property_name} ${card.unit_number}`,
+      loc: 'nova', bedrooms: 1 + (k % 3), leased: false, priority: null, plan_status: 'not_started', crew_id: null, note: null,
+      source: 'inspection', inspection_done_at: null,
+      added_at: nyAt(card.move_out_date && card.move_out_date <= TODAY ? card.move_out_date : TODAY, 10), set_aside_at: null, set_aside_until: null, set_aside_note: null,
+    });
+  });
 
   /* ------------------------------------------------------------------ items */
   const items: any[] = [];
