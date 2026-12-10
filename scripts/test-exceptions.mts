@@ -632,6 +632,9 @@ check('a Spanish note is sent to the translator once; an English one never', () 
   const en = 'Stayed late to finish the boiler at the office building';
   assert.ok(!looksEnglish(es) && !looksEnglish(es2), 'the techs’ Spanish is recognized');
   assert.ok(looksEnglish(en), 'plain English is left alone');
+  // The painters' short notes on the make-ready board (Dec 10 2026).
+  for (const t of ['En proceso', 'En proceso 2 cuartos', 'Pintado, 2 manos', 'Falta el techo']) assert.ok(!looksEnglish(t), `"${t}" is Spanish`);
+  for (const t of ['In progress', '2 bedroom, 2 coats', 'Done']) assert.ok(looksEnglish(t), `"${t}" is English`);
   assert.equal(needsEnglish(es, null), true);
   assert.equal(needsEnglish(en, null), false);
   assert.equal(needsEnglish(null, null), false);

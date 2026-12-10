@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addressesIn, cleanEmail, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -276,6 +276,68 @@ check('an email needs a subject and words; a text needs words and stays short', 
   assert.deepEqual(checkText(' On my way '), { ok: true, text: 'On my way' });
   assert.equal(checkText('').ok, false);
   assert.equal(checkText('x'.repeat(1001)).ok, false);
+});
+
+check('an email in the leasing inbox not from Zillow: a renter is listed, Nova, a lead and automated mail are not (owner, Dec 9 2026)', () => {
+  const o = { ownDomain: 'example.org', leadEmails: new Set(['known@example.com']) };
+  assert.equal(inboxOther({ from: 'Rita Renter <rita@example.net>', headers: {} }, o), 'review');
+  assert.equal(inboxOther({ from: 'A Teammate <team@example.org>', headers: {} }, o), 'own');
+  assert.equal(inboxOther({ from: 'Known <Known@Example.com>', headers: {} }, o), 'lead');
+  assert.equal(inboxOther({ from: 'News <news@example.net>', headers: { 'list-unsubscribe': '<mailto:x@example.net>' } }, o), 'automated');
+  assert.equal(inboxOther({ from: 'no-reply@example.net', headers: {} }, o), 'automated');
+  assert.equal(inboxOther({ from: 'Bulk <bulk@example.net>', headers: { precedence: 'bulk' } }, o), 'automated');
+});
+
+// An invented box on a free mail service, written in parts as the seed writes its addresses.
+const free = (box: string) => `${box}${'@'}gmail.com`;
+check('senders that are never renters: kept as a domain or an address; a free mail service by address only (owner, Dec 10 2026)', () => {
+  assert.equal(cleanSender(' @Agents.Example.net '), 'agents.example.net');
+  assert.equal(cleanSender('Someone@Example.org'), 'someone@example.org');
+  assert.equal(cleanSender('not a sender'), null);
+  assert.equal(cleanSender(''), null);
+  assert.equal(senderKey('An Agent <ann@agents.example.net>'), 'agents.example.net');
+  assert.equal(senderKey(`A Tenant <${free('not-a-real-tenant-0001')}>`), free('not-a-real-tenant-0001'));
+  assert.equal(senderKey('nobody'), null);
+  // A person on the website form is left out alone, never their whole domain (owner, Dec 10 2026).
+  assert.equal(senderKey('Rita Renter <rita@agents.example.net>', { person: true }), 'rita@agents.example.net');
+  assert.ok(isWebsiteForm('New message from Rita Renter'));
+  assert.ok(!isWebsiteForm('Re: your listing'));
+  // Each row says where it came from, not "Not from Zillow".
+  assert.equal(whereFrom({ reason: 'other', subject: 'New message from Rita Renter', from_addr: 'Rita <rita@example.net>' }), 'Website form');
+  assert.equal(whereFrom({ reason: 'unreadable', subject: 'x', from_addr: `Zillow <a${'@'}convo.zillow.com>` }), 'Zillow, not read');
+  assert.equal(whereFrom({ reason: 'other', subject: 'Lead', from_addr: `Apartments <leads${'@'}apartments.com>` }), 'Apartments.com email');
+  assert.equal(whereFrom({ reason: 'other', subject: 'Hi', from_addr: 'Ann <ann@example.org>' }), 'Email');
+  const list = ['agents.example.net', free('not-a-real-tenant-0001')];
+  assert.equal(senderIgnored('ann@agents.example.net', list), true);
+  assert.equal(senderIgnored('bo@mail.agents.example.net', list), true, 'a subdomain is covered');
+  assert.equal(senderIgnored('bo@otheragents.example.net', list), false, 'a different domain ending the same is not');
+  assert.equal(senderIgnored(free('NOT-A-REAL-TENANT-0001'), list), true);
+  assert.equal(senderIgnored(free('not-a-real-tenant-0002'), list), false, 'an address on the list hides only that address');
+  assert.equal(senderIgnored(null, list), false);
+});
+
+check('a website contact-form email: the renter’s name, email and message are read from it (owner, Dec 10 2026)', () => {
+  const w = parseWebsiteMessage({ subject: 'New message from Rita Renter', text: 'I would like to schedule a view looking for 1 bedroom apartment. -Rita Renter ( rita@example.net )' });
+  assert.deepEqual(w, { name: 'Rita Renter', email: 'rita@example.net', message: 'I would like to schedule a view looking for 1 bedroom apartment.' });
+  const hyphen = parseWebsiteMessage({ subject: 'New message from Ana', text: 'Need a 2-bedroom, move-in Jan 1\n-Ana Lee-Ortiz ( Ana@Example.org )' });
+  assert.equal(hyphen?.email, 'ana@example.org');
+  assert.equal(hyphen?.name, 'Ana Lee-Ortiz');
+  assert.equal(hyphen?.message, 'Need a 2-bedroom, move-in Jan 1');
+  assert.equal(parseWebsiteMessage({ subject: 'Re: your application', text: 'x -A ( a@example.net )' }), null, 'not the form’s subject');
+  assert.equal(parseWebsiteMessage({ subject: 'New message from Bo', text: 'No address here' }), null, 'no address to answer');
+});
+
+check('a website message becomes a lead only when it reads like someone looking for a home', () => {
+  assert.equal(looksLikeRenter('I would like to schedule a view looking for 1 bedroom apartment'), true);
+  assert.equal(looksLikeRenter('Hola estoy buscando studio, ustedes tienen alguno disponibles?'), true);
+  assert.equal(looksLikeRenter('Do you have a 2br available in January?'), true);
+  assert.equal(looksLikeRenter('My family office is looking for one apartment building to partner with this year'), false, 'a pitch');
+  assert.equal(looksLikeRenter('Do you still do tenant placement? We are interested in backing property management companies'), false);
+  assert.equal(looksLikeRenter('Up to a $750K line of credit for vacancies and repairs'), false);
+  assert.equal(looksLikeRenter('The heat is not working in my living room. Please send someone to fix.'), false, 'a tenant’s repair');
+  assert.equal(looksLikeRenter('hago entrega del apartamento'), false, 'a tenant moving out');
+  assert.equal(looksLikeRenter('We make a travel catalogue and want to add your business'), false);
+  assert.equal(looksLikeRenter(''), false);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

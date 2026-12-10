@@ -24,7 +24,7 @@ import { readLeasingInbox } from '@/lib/leasing-inbox';
 import { readCalls, readOutcomes } from '@/lib/leasing-sync';
 import { readEmails, readTextHistory } from '@/lib/leasing-contacts';
 import { readCalendar } from '@/lib/leasing-calendar-import';
-import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
+import { cleanHours, cleanSender, senderIgnored, senderKey, isWebsiteForm, addressesIn, type Hours } from '@/lib/leasing-contacts-core';
 import { plural } from '@/components/ui/format';
 import { loadLeasingSettings } from '@/lib/leasing-data';
 import { sendSms, TelebroadError } from '@/lib/telebroad';
@@ -241,12 +241,38 @@ export async function dismissUnreadable(gmailId: string): Promise<Result> {
   return { ok: true, message: 'Set aside.' };
 }
 
+/**
+ * An email's sender is never a renter (owner, Dec 10 2026): its domain, or its address on a free mail service, joins
+ * Leasing setup's list, and every email from it waiting on Today is set aside with it.
+ */
+export async function ignoreSender(gmailId: string): Promise<Result> {
+  const me = await who([['leasing.settings.general', 'edit'], ['leasing.leads.leads', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (typeof gmailId !== 'string' || !/^[0-9a-zA-Z_-]{6,64}$/.test(gmailId)) return { ok: false, error: 'No such email.' };
+  const { data: row } = await me.sb.from('leasing_inbox_skipped').select('from_addr, subject').eq('gmail_id', gmailId).maybeSingle();
+  // A website-form row's from_addr is the person who wrote, so it is their address alone.
+  const key = senderKey(row?.from_addr, { person: isWebsiteForm(row?.subject) });
+  if (!key) return { ok: false, error: 'This email has no sender address to leave out.' };
+  const { data: set } = await me.sb.from('leasing_settings').select('not_renter_senders').eq('id', 1).maybeSingle();
+  const list: string[] = Array.isArray(set?.not_renter_senders) ? set.not_renter_senders : [];
+  if (!list.includes(key)) {
+    const up = await me.sb.from('leasing_settings').update({ not_renter_senders: [...list, key], updated_at: new Date().toISOString(), updated_by: me.id })
+      .eq('id', 1).select('id');
+    if (up.error || !up.data?.length) return { ok: false, error: `The sender wasn’t added${up.error ? `: ${up.error.message}` : ''}.` };
+  }
+  const { data: waiting } = await me.sb.from('leasing_inbox_skipped').select('gmail_id, from_addr').eq('reason', 'other').is('dismissed_at', null);
+  const same = (waiting ?? []).filter((r: any) => senderIgnored(addressesIn(r.from_addr)[0], [key])).map((r: any) => r.gmail_id);
+  if (same.length) await me.sb.from('leasing_inbox_skipped').update({ dismissed_at: new Date().toISOString(), dismissed_by: me.id }).in('gmail_id', same);
+  touch();
+  return { ok: true, message: `Emails from ${key} won’t be listed again${same.length > 1 ? `; ${same.length} set aside` : ''}.` };
+}
+
 /* ------------------------------------------------------------------ setup */
 
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
   calendar?: string; showing_minutes?: number; telebroad_link?: string; telebroad_text_link?: string; voicemail_mailbox?: string;
-  text_line?: string; hidden_property_ids?: string[];
+  text_line?: string; hidden_property_ids?: string[]; not_renter_senders?: string[];
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -282,6 +308,10 @@ export async function saveLeasingSettings(x: {
   if (lineTyped && !textLine) return { ok: false, error: 'The text line needs ten digits.' };
   const hidden = [...new Set(x.hidden_property_ids ?? [])];
   if (hidden.some((p) => !isId(p))) return { ok: false, error: 'Choose the properties from the list.' };
+  const sendersTyped = (x.not_renter_senders ?? []).map((t) => String(t).trim()).filter(Boolean);
+  const senders = [...new Set(sendersTyped.map(cleanSender))];
+  if (senders.includes(null)) return { ok: false, error: 'Each sender is a domain (example.com) or an email address.' };
+  if (senders.length > 500) return { ok: false, error: 'Keep the list of senders under 500.' };
   const parking = [...new Set((x.parking_types ?? []).map((r) => String(r).replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean))].slice(0, 20);
   const up = await me.sb.from('leasing_settings').update({
     mailbox, import_label: label, first_contact_minutes: mins, follow_up_days: days, lost_reasons: reasons,
@@ -292,6 +322,7 @@ export async function saveLeasingSettings(x: {
     ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
     ...(x.text_line !== undefined ? { text_line: textLine } : {}),
     ...(x.hidden_property_ids !== undefined ? { hidden_property_ids: hidden } : {}),
+    ...(x.not_renter_senders !== undefined ? { not_renter_senders: senders } : {}),
     updated_at: new Date().toISOString(), updated_by: me.id,
   }).eq('id', 1).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `Setup wasn’t saved${up.error ? `: ${up.error.message}` : ''}.` };
@@ -419,6 +450,7 @@ export async function readInboxNow(): Promise<Result> {
   const c = r.counts;
   const bits = [`${c.leads} new lead${c.leads === 1 ? '' : 's'}`, `${c.messages} message${c.messages === 1 ? '' : 's'} on leads`];
   if (c.unreadable) bits.push(`${c.unreadable} couldn’t be read`);
+  if (c.other) bits.push(`${c.other} not from Zillow to look at, on Leasing today`);
   if (r.archiving) bits.push(`${c.archived} archived`);
   return { ok: true, message: `Read ${c.read} email${c.read === 1 ? '' : 's'}: ${bits.join(' · ')}.${r.archiving ? '' : ' Archiving is off, so they stay in the inbox.'}` };
 }

@@ -456,3 +456,123 @@ export const JOURNEY: { key: Stage; label: string }[] = [
   { key: 'showed', label: 'Came to the showing' }, { key: 'applied', label: 'Applied' }, { key: 'approved', label: 'Approved' },
   { key: 'lease_sent', label: 'Lease sent' }, { key: 'lease_signed', label: 'Lease signed' }, { key: 'paid', label: 'Payments received' }, { key: 'moved', label: 'Moved in' },
 ];
+
+/* ------------------------------------------------------------------ other inbox emails */
+
+/**
+ * An email in the leasing inbox that isn't from Zillow (owner, Dec 9 2026: "I think there was one lead that came
+ * in on email but is not in the portal": the reader only ever read Zillow's). What the inbox reader does with it:
+ *   - 'own': from Nova's own domain (a teammate, the portal itself): left alone;
+ *   - 'lead': from a lead's address: the emails read puts it on that lead;
+ *   - 'automated': a newsletter, notice or receipt (an unsubscribe header, bulk precedence, a no-reply or
+ *     Telebroad sender): left alone;
+ *   - 'review': anyone else, so possibly a renter writing in: listed on Leasing today for a person.
+ */
+export function inboxOther(m: { from: string; headers: Record<string, string> }, o: { ownDomain: string; leadEmails: Set<string> }):
+  'own' | 'lead' | 'automated' | 'review' {
+  const from = addressesIn(m.from)[0] ?? '';
+  if (o.ownDomain && from.endsWith(`@${o.ownDomain.toLowerCase()}`)) return 'own';
+  if (from && o.leadEmails.has(from)) return 'lead';
+  const h = (n: string) => (m.headers[n] ?? '').toLowerCase();
+  if (h('list-unsubscribe') || h('list-id') || /bulk|list|junk/.test(h('precedence')) || /auto-(generated|replied)/.test(h('auto-submitted'))
+    || /^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster)@/.test(from) || /telebroad/.test(from)) return 'automated';
+  return 'review';
+}
+
+/*
+ * Senders that are never renters (owner, Dec 10 2026: the inbox's other emails were mostly tenants, the outside
+ * leasing agents, housing agencies and vendors). Leasing setup keeps a list of domains ("example.com") and
+ * addresses; an email from one is never listed for a person. A domain covers its subdomains too.
+ */
+
+/** Mail services anyone can sign up to: a sender there is hidden by address, never by domain. */
+const FREE_MAIL = /^(gmail|googlemail|yahoo|ymail|rocketmail|aol|hotmail|outlook|live|msn|icloud|me|mac|comcast|att|sbcglobal|verizon|cox|charter|optonline|protonmail|proton|gmx|mail|zoho|yandex)\.[a-z.]+$/;
+
+/** A list entry as kept: an address or a domain, lower case, without "@" in front of a domain. Null when it is neither. */
+export function cleanSender(s: string | null | undefined): string | null {
+  const t = String(s ?? '').trim().toLowerCase().replace(/^@/, '').replace(/^mailto:/, '');
+  if (/^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t)) return t;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t)) return t;
+  return null;
+}
+
+/**
+ * What "never list this sender" adds for an email: its domain, or its address on a free mail service. A person
+ * who wrote through the website form is one person, never their whole domain (owner, Dec 10 2026).
+ */
+export function senderKey(from: string | null | undefined, opts: { person?: boolean } = {}): string | null {
+  const a = addressesIn(from)[0];
+  if (!a) return null;
+  const domain = a.split('@')[1];
+  return opts.person || FREE_MAIL.test(domain) ? a : domain;
+}
+
+/** Whether an inbox email is a message from the website's contact form ("New message from <name>"). */
+export function isWebsiteForm(subject: string | null | undefined): boolean {
+  return /^\s*new message from\s+\S/i.test(String(subject ?? ''));
+}
+
+/** Rental sites that write to the leasing inbox, by the domain they write from. */
+const SITES: [RegExp, string][] = [
+  [/(^|\.)(zillow|zillowrentals|zillowgroup)\.com$/, 'Zillow'], [/(^|\.)hotpads\.com$/, 'HotPads'], [/(^|\.)trulia\.com$/, 'Trulia'],
+  [/(^|\.)apartments\.com$/, 'Apartments.com'], [/(^|\.)(rent|rentpath)\.com$/, 'Rent.com'], [/(^|\.)realtor\.com$/, 'Realtor.com'],
+  [/(^|\.)craigslist\.org$/, 'Craigslist'], [/(^|\.)(facebook|facebookmail)\.com$/, 'Facebook'], [/(^|\.)zumper\.com$/, 'Zumper'],
+  [/(^|\.)affordablehousing\.com$/, 'AffordableHousing.com'], [/(^|\.)gosection8\.com$/, 'GoSection8'], [/(^|\.)padmapper\.com$/, 'PadMapper'],
+];
+
+/**
+ * Where an inbox email that didn't become a lead came from, said plainly for its badge (owner, Dec 10 2026: not
+ * "Not from Zillow"): the website form, a rental site by name, a Zillow email the reader couldn't read, or an email.
+ */
+export function whereFrom(row: { reason: string; subject?: string | null; from_addr?: string | null }): string {
+  if (isWebsiteForm(row.subject)) return 'Website form';
+  const domain = addressesIn(row.from_addr)[0]?.split('@')[1] ?? '';
+  const site = SITES.find(([re]) => re.test(domain))?.[1];
+  if (row.reason === 'unreadable') return `${site ?? 'Zillow'}, not read`;
+  return site ? `${site} email` : 'Email';
+}
+
+/** Whether an address is on the list: the address itself, its domain, or a domain it is under. */
+export function senderIgnored(address: string | null | undefined, list: string[]): boolean {
+  const a = String(address ?? '').trim().toLowerCase();
+  if (!a.includes('@')) return false;
+  const domain = a.split('@')[1];
+  return list.some((x) => {
+    const k = String(x).trim().toLowerCase();
+    return k === a || (!k.includes('@') && (domain === k || domain.endsWith(`.${k}`)));
+  });
+}
+
+/*
+ * A message from the contact form on Nova's website (owner, Dec 10 2026: renters write there too). The website
+ * emails it to the leasing inbox with the subject "New message from <name>" and the message ending
+ * "-<name> ( <email> )". Null when the email isn't one.
+ */
+export type WebsiteMessage = { name: string | null; email: string; message: string };
+export function parseWebsiteMessage(m: { subject: string; text: string }): WebsiteMessage | null {
+  const subj = /^\s*new message from\s+(.+?)\s*$/i.exec(m.subject ?? '');
+  if (!subj) return null;
+  const text = String(m.text ?? '').replace(/\r/g, '').trim();
+  const tails = [...text.matchAll(/-\s*([^()\n-][^()\n]*?)?\s*\(\s*([A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\s*\)/g)];
+  const tail = tails[tails.length - 1];
+  if (!tail) return null;
+  const email = addressesIn(tail[2])[0];
+  if (!email) return null;
+  const message = text.slice(0, tail.index).replace(/\s+/g, ' ').trim();
+  const name = (tail[1] ?? '').replace(/\s+/g, ' ').trim() || subj[1].trim() || null;
+  return { name, email, message };
+}
+
+/*
+ * Whether a website message reads like someone looking for a home: it asks about an apartment, a bedroom, a
+ * studio, rent or a viewing (in English or Spanish), and isn't a business pitch (a partner, a line of credit, a
+ * listing in a catalogue). Only such a message becomes a lead by itself; any other is listed for a person.
+ */
+const RENTER_WORDS = /\b(apartments?|apts?|bedrooms?|\d\s*-?\s*(br|bd|bed)s?|studios?|rent(al|ing)?|available|availability|vacan(t|cy|cies)|view(ing)?|showing|tour|move(-|\s)?in|lease|section 8|voucher|apartamentos?|disponibles?|estudio|cuartos?|habitaci[oó]n(es)?|alquiler|rentar)\b/i;
+const PITCH_WORDS = /\b(partner(ship|s)?|invest(or|ors|ment|ing)?|line of credit|working capital|funding|capital|financ(e|ing)|catalogu?e|seo|marketing|software|platform|business|backing|tenant placement|our services|vendor|contractor|quote)\b/i;
+// A tenant writing about the home they have (a repair, moving out) uses the same words, so these rule it out too.
+const TENANT_WORDS = /\b(repairs?|fix|broken|not working|leak(s|ing)?|no heat|heat is|maintenance|move(d)? out|moving out|vacate|notice to vacate|my (apartment|apt|unit|lease)|me retiro|entrega)\b/i;
+export function looksLikeRenter(message: string | null | undefined): boolean {
+  const t = String(message ?? '');
+  return RENTER_WORDS.test(t) && !PITCH_WORDS.test(t) && !TENANT_WORDS.test(t);
+}

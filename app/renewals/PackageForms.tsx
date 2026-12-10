@@ -2,16 +2,16 @@
 
 /**
  * Renewing a property policy and a liability policy on the same property as one package, and a
- * package as separate property and liability policies (owner, Nov 25 2026). Used from a renewal's
+ * package as separate policies (each with its own carrier) (owner, Nov 25 2026). Used from a renewal's
  * last step and from the policy page; the rules are in lib/renewal-package.ts.
  */
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, Seg } from '@/components/ui';
+import { Button, Seg, TextButton } from '@/components/ui';
 import { useRun } from '@/lib/useRun';
 import { PAY_TYPE_LABEL } from '@/lib/format';
-import { PROPERTY_CODES, LIABILITY_CODES, isPackage, combinePartners, combinedKinds } from '@/lib/renewal-package';
+import { PROPERTY_CODES, LIABILITY_CODES, MAX_PARTS, isPackage, combinePartners, combinedKinds, type StructurePart } from '@/lib/renewal-package';
 import { renewAsPackage, renewAsSeparate } from '@/lib/renewal-actions';
 import { PayPlanFields } from './NewTermFields';
 
@@ -107,36 +107,48 @@ export function PackageForm({ cycleId, policy, partners, types, carriers, premiu
   );
 }
 
-/** A property policy and a liability policy in place of this package. */
+/**
+ * Two or more policies in place of this package: a property and a liability policy as a rule, each
+ * with its own carrier (owner, Dec 10 2026), and another kind when the offer has one (an umbrella).
+ */
 export function SeparateForm({ cycleId, policy, types, carriers, carrierId, start, onDone, onCancel, parts }: {
   cycleId: string | null; policy: any; types: any[]; carriers: any[]; carrierId: string | null;
-  /** The premiums of a quote offered as separate policies, property first. */
-  parts?: { type_code: string | null; premium: number | null }[] | null;
+  /** The parts of a quote offered as separate policies: kind, premium and carrier each. */
+  parts?: StructurePart[] | null;
   start: string; onDone: (id: string) => void; onCancel: () => void;
 }) {
   const { run, busy } = useRun();
+  const typeOf = (code: string | null | undefined) => types.find((t: any) => String(t.code).toUpperCase() === String(code ?? '').toUpperCase())?.id ?? '';
   const pick = (codes: string[]) => types.find((t: any) => codes.includes(String(t.code).toUpperCase()))?.id ?? '';
-  const part = (k: 'a' | 'b', label: string, codes: string[]) => (
-    <fieldset className="n-fieldset n-stack tight">
-      <legend className="n-strong">{label}</legend>
+  const [rows, setRows] = useState(() => (parts && parts.length >= 2
+    ? parts.map((p, i) => ({ key: i + 1, type: typeOf(p.type_code), carrier: p.carrier_id ?? carrierId ?? '',
+      premium: p.premium == null ? '' : String(p.premium) }))
+    : [{ key: 1, type: pick(PROPERTY_CODES), carrier: carrierId ?? '', premium: '' },
+      { key: 2, type: pick(LIABILITY_CODES), carrier: carrierId ?? '', premium: '' }]));
+  const kinds = types.filter((t: any) => !isPackage(t.code));
+  const part = (r: typeof rows[number], i: number) => (
+    <fieldset key={r.key} className="n-fieldset n-stack tight">
+      <legend className="n-strong">{`New policy ${i + 1}`}</legend>
       <div className="n-form-grid">
-        <div className="n-field"><label htmlFor={`sep-${k}-type`}>Kind</label>
-          <select id={`sep-${k}-type`} className="n-select" name={`${k}_policy_type_id`} defaultValue={pick(codes)} required>
-            {types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        <div className="n-field"><label htmlFor={`sep-${i}-type`}>Kind</label>
+          <select id={`sep-${i}-type`} className="n-select" name={`p${i}_policy_type_id`} defaultValue={r.type} required>
+            <option value="">Choose…</option>
+            {kinds.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select></div>
-        <div className="n-field"><label htmlFor={`sep-${k}-number`}>Policy number</label>
-          <input id={`sep-${k}-number`} name={`${k}_policy_number`} required /></div>
+        <div className="n-field"><label htmlFor={`sep-${i}-number`}>Policy number</label>
+          <input id={`sep-${i}-number`} name={`p${i}_policy_number`} required placeholder="from its binder" /></div>
       </div>
       <div className="n-form-grid">
-        <div className="n-field"><label htmlFor={`sep-${k}-premium`}>Premium</label>
-          <input id={`sep-${k}-premium`} className="n-input money" name={`${k}_total_premium`} required
-            defaultValue={parts?.[k === 'a' ? 0 : 1]?.premium ?? ''} /></div>
-        <div className="n-field"><label htmlFor={`sep-${k}-carrier`}>Carrier</label>
-          <select id={`sep-${k}-carrier`} className="n-select" name={`${k}_carrier_id`} defaultValue={carrierId ?? ''}>
+        <div className="n-field"><label htmlFor={`sep-${i}-premium`}>Premium</label>
+          <input id={`sep-${i}-premium`} className="n-input money" name={`p${i}_total_premium`} required defaultValue={r.premium} /></div>
+        <div className="n-field"><label htmlFor={`sep-${i}-carrier`}>Carrier</label>
+          <select id={`sep-${i}-carrier`} className="n-select" name={`p${i}_carrier_id`} defaultValue={r.carrier}>
             <option value="">—</option>
             {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></div>
       </div>
+      {rows.length > 2 && <TextButton className="n-small" onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}>
+        Leave this policy out</TextButton>}
     </fieldset>
   );
   return (
@@ -145,19 +157,24 @@ export function SeparateForm({ cycleId, policy, types, carriers, carrierId, star
       const r: any = await run(() => renewAsSeparate(cycleId, policy.id, new FormData(e.currentTarget)), false);
       if (r.ok && r.id) onDone(r.id);
     }}>
-      <p className="n-sub">The package ends at renewal and two policies take its place, each carrying its properties.
-        Both link back to the package, and its history shows both.</p>
+      <p className="n-sub">The package ends at renewal and separate policies take its place, each carrying its properties
+        and each with its own carrier. All of them link back to the package, and its history shows them.</p>
+      <input type="hidden" name="part_count" value={rows.length} />
       <div className="n-form-grid">
         <div className="n-field"><label htmlFor="sep-eff">Start</label>
           <input id="sep-eff" type="date" name="effective_date" defaultValue={start} required /></div>
         <div className="n-field"><label htmlFor="sep-exp">Expire</label>
           <input id="sep-exp" type="date" name="expiration_date" defaultValue={yearOn(start)} required /></div>
       </div>
-      {part('a', 'The property policy', PROPERTY_CODES)}
-      {part('b', 'The liability policy', LIABILITY_CODES)}
+      {rows.map(part)}
+      {rows.length < MAX_PARTS && (
+        <TextButton className="n-small" onClick={() => setRows((rs) => [...rs,
+          { key: rs.reduce((m, x) => Math.max(m, x.key), 0) + 1, type: '', carrier: rs[rs.length - 1]?.carrier ?? '', premium: '' }])}>
+          Add another policy</TextButton>
+      )}
       <div className="n-row end">
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="primary" type="submit" disabled={busy}>Enter both policies</Button>
+        <Button variant="primary" type="submit" disabled={busy}>{rows.length === 2 ? 'Enter both policies' : `Enter the ${rows.length} policies`}</Button>
       </div>
     </form>
   );

@@ -10,7 +10,7 @@ import { fmtWait, median, minutesBetween } from '@/lib/leasing-core';
 import { leadTodo, TODO_KINDS, type TodoKey } from '@/lib/leasing-contacts-core';
 import UnreadableList from './UnreadableList';
 import {
-  Badge, Card, CardHead, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDateTime, fmtTime, plural,
+  Badge, Card, CardHead, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDateTime, fmtTime, plural, TabLinks,
 } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -69,6 +69,9 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
     apply: `They came to a showing; nothing done for ${plural(settings.follow_up_days, 'day')}. Send the application.`,
   };
 
+  // The tab asked for, else the one with something in it (calls first).
+  const sortTab: 'calls' | 'emails' = sp.show === 'emails' || sp.show === 'calls' ? sp.show : lineCalls.length || !unreadable.length ? 'calls' : 'emails';
+
   return (
     <Page template="dashboard">
       <PageHead title="Leasing today"
@@ -90,14 +93,29 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
             <QueueRow state={todays.length ? 'today' : 'done'} count={todays.length || undefined} title={todays.length ? `${plural(todays.length, 'showing')} today` : 'No showing today'}
               line={nextUp ? `Next: ${fmtTime(nextUp.starts_at)}, ${nextUp.lead_name ?? 'a renter'}${nextUp.agent_name ? ` with ${nextUp.agent_name}` : ''}.` : todays.length ? 'All of today’s are over.' : 'Book one from a lead’s page.'}
               href={todays.length ? '/leasing/calendar' : undefined} go="Open the calendar" />
-            <QueueRow state={lineCalls.length ? 'attention' : 'done'} count={lineCalls.length || undefined} title="Calls from numbers that aren’t leads"
-              line={lineCalls.length ? 'Called the leasing line. Each is listed below with what was said.' : 'Nothing waiting.'} />
-            {unreadable.length > 0 && <QueueRow state="attention" count={unreadable.length} title="Zillow emails that couldn’t be read"
-              line="Add each as a lead by hand, or set it aside." href="/leasing?show=emails#emails" go="See them" />}
+            <QueueRow state={lineCalls.length || unreadable.length ? 'attention' : 'done'} count={lineCalls.length + unreadable.length || undefined} title="Calls and emails that aren’t leads yet"
+              line={lineCalls.length || unreadable.length
+                ? `${plural(lineCalls.length, 'call')} to the leasing line and ${plural(unreadable.length, 'email')} in the leasing inbox. Make each a lead, or set it aside.`
+                : 'Nothing waiting. Every call and email was read.'}
+              href={lineCalls.length || unreadable.length ? `/leasing?show=${sortTab}#to-sort` : undefined} go="Sort them" />
           </Card>
-          {/* Always shown, every one of them, with what was said and the call in Telebroad (owner, Dec 8 2026). */}
-          {lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} telebroadLink={settings.telebroad_link} /></div>}
-          {sp.show === 'emails' && unreadable.length > 0 && <div id="emails"><UnreadableList rows={unreadable} canEdit={canEdit} /></div>}
+          {/* One card with a tab each, so the two lists don't run one under the other (owner, Dec 10 2026).
+              Always shown, so it is plain when nothing is waiting (owner, Dec 9 2026). */}
+          <Card aria-label="Calls and emails to sort" id="to-sort">
+            <CardHead title="To sort: calls and emails that aren’t leads yet"
+              sub={sortTab === 'calls'
+                ? 'From numbers that aren’t a lead yet, each with what was said. Make a renter a lead; set aside a tenant or a wrong number.'
+                : 'Still in the leasing inbox. Tenants in Rent Manager and the senders Leasing setup lists as not renters are left off. Add a renter as a lead; set aside the rest.'} />
+            <TabLinks label="Calls or emails" current={`/leasing?show=${sortTab}`} items={[
+              { href: '/leasing?show=calls', label: 'Calls', count: lineCalls.length },
+              { href: '/leasing?show=emails', label: 'Emails', count: unreadable.length },
+            ]} />
+            {sortTab === 'calls'
+              ? lineCalls.length ? <LineCalls bare rows={lineCalls} canEdit={canEdit} telebroadLink={settings.telebroad_link} />
+                : <QueueRow state="done" title="No call waiting" line="Every call to the leasing line is on a lead or set aside." />
+              : unreadable.length ? <UnreadableList bare rows={unreadable} canEdit={canEdit} canSetup={holds(p, 'leasing.settings.general', 'edit')} />
+                : <QueueRow state="done" title="No email waiting" line="Every email in the leasing inbox was read." />}
+          </Card>
         </div>
 
         <div className="n-stack">

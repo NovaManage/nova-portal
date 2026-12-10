@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
+import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
@@ -1289,6 +1290,54 @@ t('each email is copied to the people Setup lists for it, never twice and never 
   assert.deepEqual(cleanCc(null), {});
   // Setup lists every email the portal sends, attorney and call list first.
   assert.deepEqual([...CC_KEYS].slice(0, 2), ['attorney', 'prequit']);
+});
+
+t('the SSN and date of birth show only on an open legal case at its return date, from the tenant’s own contact', () => {
+  const at = (court: any, more: any = {}) => ({ status: 'open', sent_attorney_on: '2026-11-02', closed_on: null, court, ...more });
+  assert.equal(identityOpen(at({ filed_on: '2026-11-10', return_on: '2026-11-24' })), true);
+  assert.equal(identityOpen(at({ filed_on: '2026-11-10' })), false, 'filed, no return date yet');
+  assert.equal(identityOpen(at({ return_on: '2026-11-24', court_on: '2026-12-08', appeared: 'yes' })), false, 'past the return date');
+  assert.equal(identityOpen(at({ return_on: '2026-11-24' }, { status: 'closed', closed_on: '2026-12-01' })), false, 'closed');
+  assert.equal(identityOpen(at({ return_on: '2026-11-24' }, { sent_attorney_on: null })), false, 'not with the attorney');
+  assert.equal(identityOpen(null), false);
+  // Invented numbers only.
+  assert.equal(fmtSsn('000-12-3456'), '000-12-3456');
+  assert.equal(fmtSsn('000123456'), '000-12-3456');
+  assert.equal(fmtSsn('3456'), '3456');
+  // Rent Manager masks it for a login not allowed the whole number: kept masked, and said so.
+  assert.equal(fmtSsn('XXX-XX-3456'), 'XXX-XX-3456');
+  assert.equal(fmtSsn('***-**-3456'), 'XXX-XX-3456');
+  assert.equal(ssnMasked('XXX-XX-3456'), true);
+  assert.equal(ssnMasked('3456'), true);
+  assert.equal(ssnMasked('000-12-3456'), false);
+  assert.equal(ssnMasked(null), false);
+  // Copy both: one paste for the attorney, a missing one said plainly.
+  assert.equal(identityText('Pat Example', { ssn: '000-12-3456', dob: '04/03/1980' }), 'Pat Example\nSSN: 000-12-3456\nDate of birth: 04/03/1980');
+  assert.equal(identityText('Pat Example', { ssn: null, dob: '04/03/1980' }), 'Pat Example\nSSN: not in Rent Manager\nDate of birth: 04/03/1980');
+  assert.equal(fmtSsn(''), null);
+  assert.equal(fmtSsn(null), null);
+  assert.equal(fmtDob('1980-04-03T00:00:00'), '04/03/1980');
+  assert.equal(fmtDob(''), null);
+  const contacts = [
+    { ParentID: 77, ParentType: 'Tenant', IsPrimary: false, FederalTaxID: '000-99-9999', DateOfBirth: '1990-01-01T00:00:00' },
+    { ParentID: 77, ParentType: 'Tenant', IsPrimary: true, FederalTaxID: '000-12-3456', DateOfBirth: '1980-04-03T00:00:00' },
+    { ParentID: 77, ParentType: 'Prospect', IsPrimary: true, FederalTaxID: '000-11-1111' },
+    { ParentID: 78, ParentType: 'Tenant', IsPrimary: true, FederalTaxID: '000-22-2222' },
+  ];
+  assert.deepEqual(identityFrom(contacts, 77), { ssn: '000-12-3456', dob: '04/03/1980' });
+  assert.deepEqual(identityFrom([], 77), { ssn: null, dob: null });
+  // The value never sits in the case row: what the morning read keeps stays a yes or no.
+  const src = readFileSync('lib/collections-rm.ts', 'utf8');
+  assert.match(src, /ssn: Boolean\(/);
+  // Every Show and Copy is recorded on the case; reading ahead records nothing and shows nothing.
+  const acts = readFileSync('lib/collections-actions.ts', 'utf8');
+  assert.match(acts, /export async function identityShown\(caseId: string, how: 'shown' \| 'copied'\)/);
+  const card = readFileSync('components/collections/IdentityReveal.tsx', 'utf8');
+  assert.match(card, /identityShown\(caseId, 'shown'\)/);
+  assert.match(card, /identityShown\(caseId, 'copied'\)/);
+  // Copy both only works, and only shows, while the numbers are revealed: no copying from a hidden card.
+  assert.match(card, /if \(!shown \|\| !got\) return;/);
+  assert.match(card, /\{shown && <Button size="sm" variant="ghost"[\s\S]*?copyBoth/);
 });
 
 console.log(`\n${n} collections checks passed`);

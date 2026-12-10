@@ -17,6 +17,7 @@ import { template, EMAIL_LABEL, OFFICE_MAILBOX, type EmailKind } from '@/lib/bro
 import { signatureSummary } from '@/lib/signature';
 import { deriveCoverage, SEVERITY_LABEL } from '@/lib/renewal';
 import { followUpDue, replyTo } from '@/lib/renewal-flow';
+import { isPackage, MAX_PARTS, PROPERTY_CODES, LIABILITY_CODES } from '@/lib/renewal-package';
 import {
   saveQuote, deleteQuote, recordQuoteDocument, sendBrokerEmail, addRenewalEvent,
   updateRenewalEvent, deleteRenewalEvent,
@@ -232,6 +233,33 @@ export function Brief({ b }: { b: any }) {
 
 /* ------------------------------------------------------- the quote dialog */
 
+/** One policy of a separate offer, as typed in the quote dialog. */
+type PartDraft = { key: number; type: string; carrier: string; premium: string };
+
+const nextKey = (ps: PartDraft[]) => ps.reduce((m, p) => Math.max(m, p.key), 0) + 1;
+
+/** A saved split's parts, or property and liability at the quote's carrier to start. */
+function startParts(row: any, types: any[]): PartDraft[] {
+  const saved: any[] = row?.structure === 'separate' ? row.structure_parts ?? [] : [];
+  if (saved.length >= 2) {
+    return saved.map((p, i) => ({ key: i + 1, type: p.type_code ?? '', carrier: p.carrier_id ?? row?.carrier_id ?? '',
+      premium: p.premium == null ? '' : String(p.premium) }));
+  }
+  const code = (codes: string[]) => types.find((t: any) => codes.includes(String(t.code).toUpperCase()))?.code
+    ?? codes[0];
+  return [
+    { key: 1, type: code(PROPERTY_CODES), carrier: row?.carrier_id ?? '', premium: '' },
+    { key: 2, type: code(LIABILITY_CODES), carrier: row?.carrier_id ?? '', premium: '' },
+  ];
+}
+
+/** The kinds a separate policy can be: any policy type but a package (the offer replaces the package). */
+function partKinds(types: any[], current: string) {
+  const list = types.filter((t: any) => !isPackage(t.code));
+  // A saved kind that is no longer offered still shows, so the form does not drop it.
+  return current && !list.some((t: any) => t.code === current) ? [...list, { code: current, name: current }] : list;
+}
+
 /**
  * One quote: drop the PDF, Claude reads it and fills in the figures, check the
  * few that matter, save. Everything else — cover, standards, exclusions — is
@@ -239,7 +267,7 @@ export function Brief({ b }: { b: any }) {
  */
 export function QuoteDialog({
   cycle, row, policyTypeId, exclusions, sublimits, standards, brokerages, contacts, carriers,
-  defaultIncumbent = false, defaultBrokerageId, modes, onClose, onSaved,
+  defaultIncumbent = false, defaultBrokerageId, modes, types = [], onClose, onSaved,
 }: {
   cycle: any; row?: any; policyTypeId: string | null;
   exclusions: any[]; sublimits: any[]; standards: any[];
@@ -250,6 +278,8 @@ export function QuoteDialog({
   /** The other ways this policy can be quoted: as one package with a policy on the same property,
       or (a package) as separate policies. Absent: only as it is. */
   modes?: { partners: any[]; separate: boolean };
+  /** Policy types, for the kind of each separate policy. */
+  types?: any[];
   onClose: () => void;
   onSaved?: (quoteId: string, withDocument: boolean) => void;
 }) {
@@ -264,12 +294,14 @@ export function QuoteDialog({
   const [dragging, setDragging] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [structure, setStructure] = useState<string>(row?.structure ?? 'same');
-  const [partA, setPartA] = useState<string>(row?.structure_parts?.[0]?.premium ?? '');
-  const [partB, setPartB] = useState<string>(row?.structure_parts?.[1]?.premium ?? '');
+  /* A separate offer's policies, each with its own kind, carrier and premium (owner, Dec 10 2026: the
+     property can be with one carrier and the liability with another). Property and liability to start. */
+  const [parts, setParts] = useState<PartDraft[]>(() => startParts(row, types));
+  const setPart = (i: number, patch: Partial<PartDraft>) => setParts((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   const offersOther = !!modes && (modes.partners.length > 0 || modes.separate);
   const cents = (v: string) => Math.round(parseFloat(String(v).replace(/[$,\s]/g, '')) * 100);
-  const partsTotal = structure === 'separate' && partA !== '' && partB !== '' && !Number.isNaN(cents(partA) + cents(partB))
-    ? ((cents(partA) + cents(partB)) / 100).toFixed(2) : null;
+  const partsTotal = structure === 'separate' && parts.every((p) => p.premium !== '' && !Number.isNaN(cents(p.premium)))
+    ? (parts.reduce((t, p) => t + cents(p.premium), 0) / 100).toFixed(2) : null;
   const visibleContacts = contacts.filter((c: any) => !brokerageId || c.brokerage_id === brokerageId);
   const stdGot = (id: string) => (row?.quote_standards ?? []).find((x: any) => x.standard_id === id);
   const brokerName = brokerages.find((b: any) => b.id === brokerageId)?.name;
@@ -462,20 +494,29 @@ export function QuoteDialog({
         <div className="n-form-grid">
           <div className="n-field">
             <label htmlFor="rnw-premium">Premium</label>
-            {partsTotal != null
-              ? <input id="rnw-premium" className="n-input money" name="premium" value={partsTotal} readOnly
-                  aria-describedby="rnw-premium-sum" />
-              : <input id="rnw-premium" className="n-input money" name="premium" defaultValue={row?.premium ?? ''}
+            {/* A split's total is always its parts added up, never typed (keyed apart so no typed figure stays behind). */}
+            {structure === 'separate'
+              ? <input key="sum" id="rnw-premium" className="n-input money" name="premium" value={partsTotal ?? ''} readOnly
+                  placeholder="from the policies below" aria-describedby="rnw-premium-sum" />
+              : <input key="typed" id="rnw-premium" className="n-input money" name="premium" defaultValue={row?.premium ?? ''}
                   placeholder="total, with taxes and fees" />}
-            {partsTotal != null && <div id="rnw-premium-sum" className="n-hint">The two policies together.</div>}
+            {structure === 'separate' && <div id="rnw-premium-sum" className="n-hint">{partsTotal != null
+              ? `The ${parts.length === 2 ? 'two' : parts.length} policies together.` : 'Added up once each policy below has its premium.'}</div>}
           </div>
-          <div className="n-field">
-            <label htmlFor="rnw-carrier-id">Carrier</label>
-            <select id="rnw-carrier-id" className="n-select" name="carrier_id" defaultValue={row?.carrier_id ?? ''}>
-              <option value="">—</option>
-              {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
+          {structure === 'separate' ? (
+            <div className="n-field">
+              <span className="n-label">Carrier</span>
+              <span className="n-hint">Given for each policy below.</span>
+            </div>
+          ) : (
+            <div className="n-field">
+              <label htmlFor="rnw-carrier-id">Carrier</label>
+              <select id="rnw-carrier-id" className="n-select" name="carrier_id" defaultValue={row?.carrier_id ?? ''}>
+                <option value="">—</option>
+                {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         {offersOther && (
@@ -486,7 +527,7 @@ export function QuoteDialog({
                 onChange={(e) => setStructure(e.target.value)}>
                 <option value="same">As the policy is today</option>
                 {modes!.partners.length > 0 && <option value="package">As one package with another policy on the property</option>}
-                {modes!.separate && <option value="separate">As separate property and liability policies</option>}
+                {modes!.separate && <option value="separate">As separate policies (property and liability, each with its own carrier)</option>}
               </select>
               <div className="n-hint">A quote offered differently from today is still compared fairly: a package against what both
                 policies cost today, separate policies by their total.</div>
@@ -502,13 +543,40 @@ export function QuoteDialog({
               </div>
             )}
             {structure === 'separate' && (
-              <div className="n-form-grid">
-                <div className="n-field"><label htmlFor="rnw-part-a">Property policy premium</label>
-                  <input type="hidden" name="part_a_type" value="PROP" />
-                  <input id="rnw-part-a" className="n-input money" name="part_a_premium" value={partA} onChange={(e) => setPartA(e.target.value)} /></div>
-                <div className="n-field"><label htmlFor="rnw-part-b">Liability policy premium</label>
-                  <input type="hidden" name="part_b_type" value="GL" />
-                  <input id="rnw-part-b" className="n-input money" name="part_b_premium" value={partB} onChange={(e) => setPartB(e.target.value)} /></div>
+              <div className="n-stack tight">
+                {parts.map((p, i) => (
+                  <fieldset key={p.key} className="n-fieldset n-stack tight">
+                    <legend className="n-strong">Policy {i + 1}</legend>
+                    <div className="n-form-grid">
+                      <div className="n-field"><label htmlFor={`rnw-part-${i}-type`}>Kind</label>
+                        <select id={`rnw-part-${i}-type`} className="n-select" name={`part_${i}_type`} value={p.type} required
+                          onChange={(e) => setPart(i, { type: e.target.value })}>
+                          <option value="">Choose…</option>
+                          {partKinds(types, p.type).map((t: any) => <option key={t.code} value={t.code}>{t.name}</option>)}
+                        </select></div>
+                      <div className="n-field"><label htmlFor={`rnw-part-${i}-carrier`}>Carrier</label>
+                        <select id={`rnw-part-${i}-carrier`} className="n-select" name={`part_${i}_carrier`} value={p.carrier}
+                          onChange={(e) => setPart(i, { carrier: e.target.value })}>
+                          <option value="">—</option>
+                          {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select></div>
+                      <div className="n-field"><label htmlFor={`rnw-part-${i}-premium`}>Premium</label>
+                        <input id={`rnw-part-${i}-premium`} className="n-input money" name={`part_${i}_premium`} value={p.premium}
+                          onChange={(e) => setPart(i, { premium: e.target.value })} /></div>
+                    </div>
+                    {parts.length > 2 && (
+                      <TextButton className="n-small" onClick={() => setParts((ps) => ps.filter((_, j) => j !== i))}>
+                        Remove policy {i + 1}</TextButton>
+                    )}
+                  </fieldset>
+                ))}
+                {parts.length < MAX_PARTS && (
+                  <TextButton className="n-small" onClick={() => setParts((ps) => [...ps,
+                    { key: nextKey(ps), type: '', carrier: ps[ps.length - 1]?.carrier ?? '', premium: '' }])}>
+                    Add another policy to the offer</TextButton>
+                )}
+                <div className="n-hint">Each policy can be with a different carrier. The new policies are entered this way when
+                  the quote is chosen.</div>
               </div>
             )}
           </div>

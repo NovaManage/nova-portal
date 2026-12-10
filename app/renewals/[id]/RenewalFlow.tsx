@@ -26,7 +26,7 @@ import { recordLossRuns, saveBindCheck, renewalCoveredBy, matchAnswered } from '
 import { RenewModePicker, PackageForm, SeparateForm, renewModes, type RenewMode } from '../PackageForms';
 import { RenewingProperties, PayPlanFields } from '../NewTermFields';
 import { OntoPolicyForm } from '../OntoPolicyForm';
-import { comparablePremium, structureNote } from '@/lib/renewal-package';
+import { comparablePremium, structureNote, quoteCarriers, quoteCarrierLabel, partKind } from '@/lib/renewal-package';
 import { reviewPoints, toReview, answeredKeys, REVIEW_AREAS, OUTCOME_WORDS, type ReviewPoint, type ReviewOutcome } from '@/lib/renewal-review';
 import { answerReviewPoints, undoReviewAnswer, suggestReviewAnswers, type AnswerInput } from '@/lib/renewal-answers';
 import { askable } from '@/lib/renewal-ai-prompts';
@@ -261,7 +261,7 @@ export default function RenewalFlow(props: any) {
     const first = q.broker_contacts?.name ? String(q.broker_contacts.name).split(' ')[0] : 'there';
     setEmailDlg({ quote: q, kind: 'quote_questions', title: `Questions for ${q.brokerages?.name ?? 'the broker'} on the quote`, custom: {
       subject: `Re: Renewal — ${policy.policy_number}${propertyLine ? ` — ${propertyLine}` : ''} — questions on the quote`,
-      body: `Hello ${first},\n\nThank you for the quote${q.carriers?.name ? ` from ${q.carriers.name}` : ''} on ${policy.policy_number}. `
+      body: `Hello ${first},\n\nThank you for the quote${quoteCarriers(q).length ? ` from ${quoteCarriers(q).join(' and ')}` : ''} on ${policy.policy_number}. `
         + `Before we rely on it, please confirm the following in writing, starting with the exclusions:\n\n`
         + qs.map((x, i) => `${i + 1}. ${x}`).join('\n')
         + `\n\nPlease reply to ${OFFICE_MAILBOX}, so the whole office sees your answer.`,
@@ -483,7 +483,7 @@ export default function RenewalFlow(props: any) {
           exclusions={exclusions} sublimits={sublimits} standards={standards}
           brokerages={brokerages} contacts={contacts} carriers={carriers}
           defaultIncumbent={quoteDlg.incumbent} defaultBrokerageId={quoteDlg.brokerageId}
-          modes={{ partners: modes.package ? modes.partners : [], separate: modes.separate }}
+          modes={{ partners: modes.package ? modes.partners : [], separate: modes.separate }} types={policyTypes}
           onClose={() => setQuoteDlg(null)}
           onSaved={() => { /* the side-by-side notices the new quote by itself */ }} />
       )}
@@ -799,7 +799,7 @@ export default function RenewalFlow(props: any) {
         const hurdle = Math.max(0, ...rated.map((r) => r.a.hurdlePct ?? 0));
         const bestSame = !!best && sameBroker(best.q);
         const f = side?.findings;
-        const head = (q: any) => q.carriers?.name ?? q.brokerages?.name ?? 'Quote';
+        const head = (q: any) => quoteCarriers(q).join(' + ') || q.brokerages?.name || 'Quote';
         const replyTo = OFFICE_MAILBOX;
         const askEmail = (bid: string, questions: string[]) => {
           const qs = quotes.filter((q) => q.brokerage_id === bid);
@@ -842,7 +842,7 @@ export default function RenewalFlow(props: any) {
                 const isChosen = flow.chosen?.id === q.id;
                 return (
                   <div key={q.id} className="n-tile" aria-current={isChosen ? 'true' : undefined}>
-                    <div className="n-strong">{q.carriers?.name ?? 'Carrier not named'}</div>
+                    <div className="n-strong">{quoteCarrierLabel(q) ?? 'Carrier not named'}</div>
                     <div className="n-sub">via {q.brokerages?.name ?? 'unnamed broker'}
                       {q.is_incumbent ? ' · current' : sameBroker(q) ? ' · same broker' : ''}</div>
                     <div className="n-tile-figure"><Money value={q.premium} /></div>
@@ -997,7 +997,7 @@ export default function RenewalFlow(props: any) {
                 const now = successor?.total_premium ?? (flow.chosen?.premium != null ? Number(flow.chosen.premium) : null);
                 if (!was || now == null) return null;
                 const diff = Math.round((now - was) * 100) / 100;
-                const newCarrier = successor?.carrier ?? flow.chosen?.carriers?.name ?? null;
+                const newCarrier = successor?.carrier ?? (flow.chosen ? quoteCarriers(flow.chosen).join(' and ') || null : null);
                 return (
                   <p className="n-small n-m0">
                     Premium: last term <strong>{fmtMoney(was)}</strong>{policy.carriers?.name ? ` with ${policy.carriers.name}` : ''}, now{' '}
@@ -1079,7 +1079,11 @@ export default function RenewalFlow(props: any) {
     const d = new Date(`${c.expiration_date}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + 1);
     return {
       premium: q.premium == null ? null : Number(q.premium),
-      carrier: q.carriers?.name ?? null,
+      carrier: quoteCarriers(q).join(' and ') || null,
+      // A split is bound as separate policies, each with its own binder: each is checked against its own part.
+      parts: q.structure === 'separate' ? (q.structure_parts ?? []).map((p: any) => ({
+        kind: partKind(p.type_code), carrier: p.carrier_name ?? q.carriers?.name ?? null,
+        premium: p.premium == null ? null : Number(p.premium) })) : undefined,
       effective: c.expiration_date, expiration: d.toISOString().slice(0, 10),
       exclusions: (q.quote_exclusions ?? []).map((x: any) => exclusionById[x.exclusion_id]).filter(Boolean)
         .map((e: any) => ({ id: e.id, name: e.name })),
@@ -1152,7 +1156,7 @@ export default function RenewalFlow(props: any) {
   /** The quotes given, next to today's policy: price, then Claude's reading of the cover. */
   function SideBySide({ cols, label }: { cols: any[]; label: string }) {
     const f = side?.findings;
-    const head = (q: any) => q.carriers?.name ?? q.brokerages?.name ?? 'Quote';
+    const head = (q: any) => quoteCarriers(q).join(' + ') || q.brokerages?.name || 'Quote';
     const cell = (row: any, q: any) => row.offers?.find((o: any) => o.quote_id === q.id);
     return (
       <section className="n-stack tight">
@@ -1816,7 +1820,7 @@ function ChooseDialog({ q, note, warn, fails, busy, onClose, onChoose }: {
         </div>
       )}
       {warn && <div className="n-alert warn">{warn} You can still go ahead.</div>}
-      <p>{fmtMoney(q.premium)}{q.carriers?.name ? ` with ${q.carriers.name}` : ''}.
+      <p>{fmtMoney(q.premium)}{quoteCarrierLabel(q) ? ` with ${quoteCarrierLabel(q)}` : ''}.
         The other quotes stay on file.</p>
       <div className="n-field">
         <label htmlFor="rflow-why-in-a-line">Why, in a line {override
@@ -1860,7 +1864,7 @@ function QuoteDetails({ q, a, exclusionById, sublimits, standards, editable, bus
       onClose={onClose}>
       <div className="n-row between">
         <div><div className="n-tile-figure">{q.premium != null ? <Money value={q.premium} /> : <span className="n-muted">No premium given</span>}</div>
-          <div className="n-hint">{q.carriers?.name ?? 'carrier not named'}&nbsp;· {STATUS[q.status] ?? q.status}
+          <div className="n-hint">{quoteCarrierLabel(q) ?? 'carrier not named'}&nbsp;· {STATUS[q.status] ?? q.status}
             {q.broker_contacts?.name ? `\u00a0· ${q.broker_contacts.name}` : ''}</div></div>
         {a && a.savingAmount != null && !q.is_incumbent && (
           <div className="n-strong">

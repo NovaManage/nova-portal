@@ -356,8 +356,14 @@ export function statusWord(ready: boolean, plan: Pick<Plan, 'plan_status'>): str
   return ready ? 'Ready' : PLAN_STATUS_LABEL[plan.plan_status];
 }
 
-/** Whether an inspection done at this moment starts a unit on the board by itself: from a week before the board's first day. */
-export const startsBoard = (doneOn: string | null, startedOn: string) => !!doneOn && doneOn >= addDays(startedOn, -7);
+/**
+ * Whether a vacant unit's inspection starts it on the board by itself: once it is done, however long
+ * ago (owner, Dec 10 2026: four 69 Gillett units on AppWork's board were not on the portal's, since
+ * only inspections from a week before the board's first day started a unit and they were not on the
+ * Vacants sheet). An inspection done more than a month before the move-out was the last turn's,
+ * not this one's: the unit waits for its move-out inspection.
+ */
+export const startsBoard = (doneOn: string | null, moveOut: string | null) => !!doneOn && (!moveOut || doneOn >= addDays(moveOut, -30));
 
 /* ================================================================ the week */
 

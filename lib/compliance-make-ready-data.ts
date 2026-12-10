@@ -30,6 +30,8 @@ export type BoardUnit = {
   gone: boolean;
   /** Set aside for later: off the working list, the flags, Today and the week plan until its day. */
   setAside: boolean;
+  /** Vacant in AppWork and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
+  waitingInspection: boolean;
   /** Its portal property (a part as its parent) and the portfolios and groups that hold it, for the filters. */
   scope: UnitScope;
 };
@@ -135,6 +137,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       // A unit set aside raises nothing until it comes back.
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
+      waitingInspection: fromMoveOut && !p.inspection_done_at,
       unitType: card?.rm_unit_type ?? null,
       gone: isGone({ fromMoveOut, card, movedInOn }, today),
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
