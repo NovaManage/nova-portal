@@ -11,6 +11,7 @@
  */
 import { ask, aiSettings, type Db } from '@/lib/ai';
 import { cleanSerial } from '@/lib/inventory-serial';
+import { DOC_SCHEMA, STICKER_SCHEMA } from '@/lib/inventory-read-schema';
 
 export const MAX_BYTES = 20_000_000;
 
@@ -34,25 +35,6 @@ export type DocumentReading = {
   doubts: string[];           // anything the reader was unsure of, in plain words
 };
 
-const str = { type: ['string', 'null'] };
-const DOC_SCHEMA = {
-  type: 'object', additionalProperties: false,
-  required: ['vendor', 'doc_kind', 'doc_number', 'doc_date', 'total', 'paid_with', 'deliver_to', 'lines', 'extras', 'doubts'],
-  properties: {
-    vendor: str,
-    doc_kind: { type: ['string', 'null'], enum: ['sales_order', 'bill', 'invoice', 'receipt', 'estimate', null] },
-    doc_number: str, doc_date: str, total: str, paid_with: str, deliver_to: str,
-    lines: { type: 'array', items: { type: 'object', additionalProperties: false,
-      required: ['description', 'model', 'sku', 'qty', 'amount', 'unit_price', 'serials'],
-      properties: { description: { type: 'string' }, model: str, sku: str, qty: str, amount: str, unit_price: str,
-        serials: { type: 'array', items: { type: 'string' } } } } },
-    extras: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'label', 'amount'],
-      properties: { kind: { type: 'string', enum: ['tax', 'shipping', 'delivery', 'fee', 'discount', 'other'] },
-        label: { type: 'string' }, amount: { type: 'string' } } } },
-    doubts: { type: 'array', items: { type: 'string' } },
-  },
-};
-
 const DOC_SYSTEM = `You read a vendor's sales order, bill, invoice or receipt for a property management company that buys
 flooring, appliances, smoke detectors and door locks. Copy what the document says; never work out or invent a figure.
 
@@ -70,10 +52,6 @@ flooring, appliances, smoke detectors and door locks. Copy what the document say
 - doubts: short plain sentences about anything unclear (a cut-off page, a figure you couldn't read, lines that
   don't add up). Empty when there are none.`;
 
-const STICKER_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['readable', 'brand', 'model', 'serial'],
-  properties: { readable: { type: 'boolean' }, brand: str, model: str, serial: str },
-};
 export type StickerReading = { readable: boolean; brand: string | null; model: string | null; serial: string | null };
 
 const STICKER_SYSTEM = `You read the rating sticker (or the box label) of a household appliance from a phone photo.

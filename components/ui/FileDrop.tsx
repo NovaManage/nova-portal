@@ -25,21 +25,35 @@ function readBase64(file: File): Promise<string> {
  * main action). The file is handed on base64'd with its name; what was taken (or why it wasn't)
  * is said under it in words.
  */
-export function FileDrop({ accept, onFile, busy, label, hint, compact, primary }: {
-  accept?: string; onFile: (base64: string, name: string) => void | Promise<void>;
+export function FileDrop({ accept, onFile, onFiles, busy, label, hint, compact, primary }: {
+  accept?: string; onFile?: (base64: string, name: string) => void | Promise<void>;
+  /** Take several files at once, as they are (no base64): a batch of scanned letters, uploaded by the
+   *  browser itself. Chosen or dropped files of another kind than `accept` are refused in words. */
+  onFiles?: (files: File[]) => void | Promise<void>;
   busy?: boolean; label: string; hint?: React.ReactNode; compact?: boolean; primary?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const take = async (file: File | undefined | null) => {
-    if (!file) return;
+  const fits = (f: File) => !accept || accept.split(',').map((x) => x.trim()).some((t) => t === f.type || (t.endsWith('/*') && f.type.startsWith(t.slice(0, -1))));
+  const take = async (list: FileList | null | undefined) => {
+    const files = Array.from(list ?? []);
+    if (!files.length) return;
     setError(null);
-    try { const b64 = await readBase64(file); setName(file.name); await onFile(b64, file.name); }
-    catch (e: any) { setError(e?.message ?? 'That file could not be read.'); }
+    try {
+      if (onFiles) {
+        const bad = files.filter((f) => !fits(f));
+        if (bad.length) { setError(`${bad.map((f) => f.name).join(', ')}: not a kind of file this takes.`); return; }
+        setName(files.length === 1 ? files[0].name : `${files.length} files`);
+        await onFiles(files);
+        return;
+      }
+      const file = files[0];
+      const b64 = await readBase64(file); setName(file.name); await onFile?.(b64, file.name);
+    } catch (e: any) { setError(e?.message ?? 'That file could not be read.'); }
   };
-  const field = <input ref={input} type="file" accept={accept} hidden onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />;
+  const field = <input ref={input} type="file" accept={accept} multiple={!!onFiles} hidden onChange={(e) => { take(e.target.files); e.target.value = ''; }} />;
 
   if (compact) {
     return (
@@ -55,13 +69,13 @@ export function FileDrop({ accept, onFile, busy, label, hint, compact, primary }
     <div className="n-stack tight">
       <div className={`n-drop${over ? ' over' : ''}`} role="button" tabIndex={0} aria-busy={busy || undefined}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files?.[0]); }}
+        onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
         onClick={() => !busy && input.current?.click()}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.current?.click(); } }}>
         {field}
         <Icon name="upload" size={20} />
         <span className="n-drop-title">{busy ? 'Reading…' : label}</span>
-        <span className="n-drop-hint">{name ?? 'Drop the file here, or click to choose one'}</span>
+        <span className="n-drop-hint">{name ?? (onFiles ? 'Drop the files here, or click to choose them' : 'Drop the file here, or click to choose one')}</span>
       </div>
       {hint && <div className="n-sub">{hint}</div>}
       {error && <div className="n-error" role="alert">{error}</div>}

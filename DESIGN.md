@@ -254,7 +254,7 @@ From Direction B. On a record page the register sits on the left (sticky): a fil
 In the header: one box across every module the person can open (pages, policies by number, carrier or property, claims, cases, move-outs, people), read with their own session. ⌘K / Ctrl K or "/" opens it.
 
 ### File drop and fold: `<FileDrop>`, `<Fold>` (added by the Payroll rebuild)
-- `FileDrop`: taking in a file. A dashed `.n-drop` area to drop on or click; `compact` makes it one button for a screen where the upload is incidental. What was taken, or why not, is said under it in words.
+- `FileDrop`: taking in a file. A dashed `.n-drop` area to drop on or click; `compact` makes it one button for a screen where the upload is incidental. What was taken, or why not, is said under it in words. `onFiles` (instead of `onFile`) takes several files at once as `File`s, for a batch the browser uploads itself (Compliance's letters); a file of another kind than `accept` is refused by name.
 - `DropZone`: drag-and-drop around an upload that already has its own button (`<DropZone what="the served NTQ" onFile>`): the button still opens the file window; a file dragged over is outlined with what dropping does, and a file of the wrong kind is refused in words. Every PDF upload offers it (Collections, Nov 2026).
   With `compact primary` the button is the page's main action (Payroll's Properties & codes: bring the properties and codes in from the Rent Manager listing).
 - `Fold`: a card that says what is in it in one line (`summary`, under the title and left-aligned with it at every width) and opens on a click: a breakdown, the history, the answered items. Inside a card use `flat`: a section between hairlines, since cards never nest.

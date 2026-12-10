@@ -134,7 +134,7 @@ export const MODULE_PAGES: Record<string, string[]> = {
   payroll: ['/payroll', '/payroll/runs', '/payroll/insights', '/payroll/setup', '/review'],
   collections: ['/collections', '/collections/cases', '/collections/review', '/collections/performance', '/collections/letters',
     '/collections/court', '/collections/payments', '/collections/setup'],
-  compliance: ['/compliance', '/compliance/move-outs', '/compliance/make-ready', '/compliance/technicians', '/compliance/setup'],
+  compliance: ['/compliance', '/compliance/move-outs', '/compliance/make-ready', '/compliance/violations', '/compliance/technicians', '/compliance/setup'],
   leasing: ['/leasing', '/leasing/leads', '/leasing/units', '/leasing/calendar', '/leasing/reports', '/leasing/setup'],
   inventory: ['/inventory', '/inventory/purchases', '/inventory/stock', '/inventory/appliances', '/inventory/activity',
     '/inventory/billing', '/inventory/setup', '/inventory/field'],

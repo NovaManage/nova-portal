@@ -434,6 +434,7 @@ export default function DesignGallery() {
           <FileDrop label="Drop the Check Register (.xls) here" accept=".xls,.xlsx,.csv" onFile={() => {}} />
           <div className="n-stack">
             <FileDrop compact label="Upload the export (.csv)" onFile={() => {}} />
+            <FileDrop compact label="Upload letters" accept="application/pdf,image/jpeg" onFiles={() => {}} hint="Several at once: onFiles" />
             <DropZone what="the served NTQ" onFile={() => {}}><Button variant="primary">Upload the served NTQ</Button><span className="n-sub">or drag the PDF onto it</span></DropZone>
             <ul className="n-marks">
               <li><Mark state="done" /><span>The register adds up to its own totals.</span><span /></li>
