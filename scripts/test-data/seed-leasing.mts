@@ -27,13 +27,15 @@
 import { LIVED_IN, client, insertAll, personName, removeChangeLog, removeWhere, removing, report, rng, sid, bySid } from './_seed-lib.mts';
 import { DEFAULT_LOST_REASONS } from '@/lib/leasing-core';
 import { placeUnit, readTypeAlone, readUnitType } from '@/lib/leasing-units-core';
+import { buildingStreet, placeKey } from '@/lib/leasing-places-core';
 
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
-  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers'];
+  'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers',
+  'leasing_places', 'leasing_autoreplies'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -44,6 +46,8 @@ async function remove() {
   out.leasing_job_runs = await removeWhere(db, 'leasing_job_runs', bySid(T.job));
   out.leasing_events = await removeWhere(db, 'leasing_events', bySid(T.event));
   out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.actEvent));
+  out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.replyEvent));
+  out.leasing_autoreplies = await removeWhere(db, 'leasing_autoreplies', bySid(T.reply));
   out.leasing_leads = await removeWhere(db, 'leasing_leads', bySid(T.lead));
   out.leasing_agent_properties = await removeWhere(db, 'leasing_agent_properties', bySid(T.agent, 'agent_id'));
   out.leasing_agents = await removeWhere(db, 'leasing_agents', bySid(T.agent));
@@ -53,10 +57,13 @@ async function remove() {
   out.leasing_offers = await removeWhere(db, 'leasing_offers', bySid(T.offer));
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
+  out.leasing_places = await removeWhere(db, 'leasing_places', bySid(T.place));
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
   out.leasing_unit_types = await removeWhere(db, 'leasing_unit_types', bySid(T.utype));
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
-    lost_reasons: DEFAULT_LOST_REASONS, not_renter_senders: [] }).eq('id', 1);
+    lost_reasons: DEFAULT_LOST_REASONS, not_renter_senders: [], autoreply_draft: false, autoreply_send: false, autoreply_since: null,
+    autoreply_sources: ['zillow', 'website', 'email'], signature_closing: 'Best regards,', signature_company: 'Nova Realty Management',
+    signature_phone: null, signature_website: null, signature_email: null }).eq('id', 1);
   if (error) throw new Error(error.message);
   out.leasing_settings = 1;
   out.change_log = await removeChangeLog(db, TABLES);
@@ -235,7 +242,11 @@ async function seed() {
   out.leasing_inbox_skipped = await insertAll(db, 'leasing_inbox_skipped', skipped);
   Object.assign(out, await seedUnits());
   Object.assign(out, await seedActivity(leads, agents, now));
-  const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com'), not_renter_senders: ['agents.example.net'] }).eq('id', 1);
+  out.leasing_autoreplies = await seedReplies(leads, now);
+  // Drafting on for the last three days (a person approves each); the signature filled in with invented details.
+  const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com'), not_renter_senders: ['agents.example.net'],
+    autoreply_draft: true, autoreply_send: false, autoreply_since: new Date(now - 3 * 86_400_000).toISOString(),
+    signature_phone: '(860) 555-0142', signature_website: 'novarealty.example.com' }).eq('id', 1);
   if (e2) throw new Error(e2.message);
   out.leasing_settings = 1;
   return out;
@@ -421,7 +432,7 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
 /** Every unit of the seed's Rent Manager properties, as the Rent Manager read would leave them. */
 async function seedUnits() {
   const [{ data: props, error: pe }, { data: blds, error: be }] = await Promise.all([
-    db.from('properties').select('id, name, parent_property_id, rm_location_id, rm_property_id, unit_count, street, active'),
+    db.from('properties').select('id, name, parent_property_id, rm_location_id, rm_property_id, unit_count, street, city, state, zip, active'),
     db.from('buildings').select('id, property_id, name, unit_count, active'),
   ]);
   if (pe || be) throw new Error((pe ?? be)!.message);
@@ -490,6 +501,7 @@ async function seedUnits() {
         notice_date: status === 'notice' ? dayOff(-r.int(5, 40)) : null,
         move_out_date: status === 'notice' ? (r.chance(0.85) ? dayOff(r.int(3, 55)) : null) : null,
         last_move_out: status === 'vacant' ? (r.chance(0.9) ? dayOff(-r.int(0, 120)) : null) : null,
+        city: top.city ?? null, state: top.state ?? 'CT', zip: top.zip ?? null,
         seen_at: new Date().toISOString(), gone_at: null,
       });
       if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
@@ -501,6 +513,36 @@ async function seedUnits() {
           parking_included: parking, parking_type: parking ? r.pick(['Off-street lot', 'Driveway', 'Garage', 'Carport', null]) : null });
       }
     }
+  }
+  // Where each building is, as the units read keeps it: one place per building street (and each property's own
+  // address), placed around its city's middle; one the geocoder couldn't find, one placed by hand, a few named.
+  const CENTRES: Record<string, [number, number]> = { Hartford: [41.7637, -72.6851], 'New Britain': [41.6612, -72.7795], 'West Hartford': [41.7621, -72.742],
+    Wethersfield: [41.7142, -72.6526], 'East Hartford': [41.7823, -72.6120], Bristol: [41.6718, -72.9493], Meriden: [41.5382, -72.8070],
+    Middletown: [41.5623, -72.6506], Manchester: [41.7759, -72.5215], Bloomfield: [41.8265, -72.7301] };
+  const HOODS = ['North Side', 'Riverside', 'Upper Hill', 'Old Mill', 'Park Edge', 'Centre'];
+  const places = new Map<string, any>();
+  let pn = 0;
+  const placeFor = (top: any, street: string | null, isProperty: boolean) => {
+    if (!street) return null;
+    const key = placeKey(top.rm_location_id, street, top.city, top.zip);
+    if (!places.has(key)) {
+      pn++;
+      const c = CENTRES[top.city] ?? CENTRES.Hartford;
+      const lost = pn === 5, byHand = pn === 9;
+      places.set(key, { id: sid(T.place, pn), rm_location_id: top.rm_location_id, rm_property_id: top.rm_property_id, property_id: top.id, place_key: key,
+        is_property: isProperty, street, city: top.city ?? null, state: top.state ?? 'CT', zip: top.zip ?? null,
+        lat: lost ? null : Math.round((c[0] + r.int(-180, 180) / 10_000) * 1e6) / 1e6, lng: lost ? null : Math.round((c[1] + r.int(-220, 220) / 10_000) * 1e6) / 1e6,
+        located_by: lost ? null : byHand ? 'person' : 'census', located_at: lost ? null : new Date().toISOString(),
+        locate_error: lost ? 'The geocoder found no match for this address.' : null, locate_tries: lost ? 3 : 1,
+        neighbourhood: r.chance(0.5) ? r.pick(HOODS) : null, seen_at: new Date().toISOString() });
+    }
+    return places.get(key).id as string;
+  };
+  for (const top of portal.filter((p: any) => !p.parent_property_id && p.rm_location_id && p.rm_property_id && (p.unit_count ?? 0) > 0)) placeFor(top, top.street, true);
+  const topOf = new Map(portal.filter((p: any) => !p.parent_property_id).map((p: any) => [`${p.rm_location_id}|${p.rm_property_id}`, p]));
+  for (const u of units) {
+    const top = topOf.get(`${u.rm_location_id}|${u.rm_property_id}`);
+    u.place_id = top ? placeFor(top, buildingStreet(u.street), false) : null;
   }
   // Two weeks of reads, one a day at the morning slot; one failed.
   const reads = Array.from({ length: 14 }, (_, i) => {
@@ -532,11 +574,67 @@ async function seedUnits() {
   ];
   return {
     leasing_unit_types: await insertAll(db, 'leasing_unit_types', types),
+    leasing_places: await insertAll(db, 'leasing_places', [...places.values()]),
     leasing_units: await insertAll(db, 'leasing_units', units),
     leasing_offers: await insertAll(db, 'leasing_offers', offers),
     leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),
   };
+}
+
+/**
+ * Automatic replies on the newest leads with an email (owner, Dec 10 2026), in each state a person meets:
+ * one ready to send, one held for a person (a question only a person can answer), one sent by a person and
+ * one set aside. Invented words in the team's voice; the facts are the shape the drafting keeps.
+ */
+async function seedReplies(leads: any[], now: number) {
+  const { data: open } = await db.from('leasing_units').select('id, name, bedrooms, bathrooms, rent_cents, status, move_out_date, place:leasing_places(street, city, neighbourhood), facts:leasing_unit_facts(offer)')
+    .gte('id', sid(T.unit, 0)).lte('id', sid(T.unit, 999_999_999_999)).in('status', ['vacant', 'notice']).limit(40);
+  const offered = (open ?? []).filter((u: any) => (Array.isArray(u.facts) ? u.facts[0] : u.facts)?.offer);
+  const fact = (u: any, where: string, miles: number | null) => ({ id: u.id, name: u.name, bedrooms: u.bedrooms === null ? null : Number(u.bedrooms), bathrooms: u.bathrooms === null ? null : Number(u.bathrooms),
+    rent_cents: u.rent_cents, first_month_cents: null, street: u.place?.street ?? null, city: u.place?.city ?? null, neighbourhood: u.place?.neighbourhood ?? null,
+    available: u.status === 'vacant' ? 'available now' : 'available from January 1', miles, where });
+  const money = (c: number | null) => (c === null ? 'the listed rent' : `$${(c / 100).toLocaleString('en-US')}`);
+  const recent = leads.filter((l) => l.email && Date.parse(l.received_at) > now - 3 * 86_400_000).sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+  const day = (n: number) => new Date(now + n * 86_400_000);
+  // The agents show on weekdays only, as the team does: the next three weekdays after today.
+  const weekdays: number[] = [];
+  for (let n = 1; weekdays.length < 3; n++) if (![0, 6].includes(day(n).getUTCDay())) weekdays.push(n);
+  const slot = (n: number, h: number) => { const d = day(n); d.setUTCHours(h + 5, 0, 0, 0); return d.toISOString(); };
+  const words = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(/, (\d+:\d+)/, ' at $1');
+  const slots = [slot(weekdays[0], 11), slot(weekdays[1], 15), slot(weekdays[2], 10)].map((s) => ({ start: s, words: words(s) }));
+  const states = ['draft', 'held', 'sent', 'discarded'] as const;
+  const rows: any[] = [];
+  const evs: any[] = [];
+  recent.slice(0, states.length).forEach((l, i) => {
+    const st = states[i];
+    const asked = offered[i] ?? null;
+    // Others like it: the same bedrooms, as the drafting picks them.
+    const alts = offered.filter((u: any) => u.id !== asked?.id && (asked === null || u.bedrooms === asked.bedrooms)).slice(0, 2);
+    const first = String(l.name ?? '').split(/\s+/)[0] || 'there';
+    const lines = alts.map((u: any) => `- ${u.bedrooms ?? 1} bed, ${u.bathrooms ?? 1} bath at ${u.place?.street ?? u.name}, ${u.place?.city ?? ''}: ${money(u.rent_cents)} a month, ${u.status === 'vacant' ? 'available now' : 'available from January 1'}`);
+    const body = [`Hi ${first},`, '', 'Thanks for reaching out about the apartment.',
+      asked ? `The ${asked.bedrooms ?? 1}-bedroom you asked about is ${asked.status === 'vacant' ? 'available now' : 'available from January 1'} at ${money(asked.rent_cents)} a month.` : 'That one has been rented, but we have others like it:',
+      ...(lines.length ? ['', 'A few others you may like:', ...lines] : []), '',
+      'Would one of these times work for a showing?', ...slots.map((s) => `- ${s.words}`), '', 'If none suits you, just reply with a day and time that does.',
+      '', 'Reply to this email or call us with any questions.'].join('\n');
+    const drafted = new Date(Date.parse(l.received_at) + 2 * 60_000).toISOString();
+    const id = sid(T.reply, i + 1);
+    rows.push({ id, lead_id: l.id, status: st, to_email: l.email, subject: 'Re: your apartment inquiry', body,
+      flags: st === 'held' ? ['For a person: they asked whether a co-signer can be added, which the portal doesn’t hold.'] : [],
+      facts: { asked: { unit: asked ? fact(asked, 'asked', null) : null, status: asked ? (asked.status === 'vacant' ? 'available now' : 'available from January 1') : 'unknown',
+        street: asked?.place?.street ?? null, city: asked?.place?.city ?? null, bedrooms: asked?.bedrooms ?? null },
+        alternatives: alts.map((u: any, k: number) => fact(u, k ? 'same city' : 'nearby', k ? 2.6 : 0.4)), slots, amounts: [], agent_name: null },
+      model: 'claude-sonnet-5', drafted_at: drafted, sent_at: st === 'sent' ? new Date(Date.parse(drafted) + 9 * 60_000).toISOString() : null,
+      sent_auto: false, updated_at: drafted });
+    evs.push({ id: sid(T.replyEvent, i * 2 + 1), lead_id: l.id, at: drafted, kind: 'autoreply', source: 'portal',
+      detail: { title: st === 'held' ? 'Automatic reply drafted, held for a person' : 'Automatic reply drafted', autoreply: id } });
+    if (st === 'discarded') evs.push({ id: sid(T.replyEvent, i * 2 + 2), lead_id: l.id, at: new Date(Date.parse(drafted) + 30 * 60_000).toISOString(), kind: 'autoreply', source: 'person',
+      detail: { title: 'Automatic reply set aside', autoreply: id } });
+  });
+  const n = await insertAll(db, 'leasing_autoreplies', rows);
+  await insertAll(db, 'leasing_events', evs);
+  return n;
 }
 
 if (removing) report('Leasing seed removed', await remove());

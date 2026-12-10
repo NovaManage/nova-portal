@@ -5,6 +5,7 @@ import { holds, isLimited, myPermissions, refusal } from '@/lib/permissions/serv
 import { loadAgents, loadInboxRuns, loadJobRuns, loadLeasingSettings, loadListings, loadPropertyChoices } from '@/lib/leasing-data';
 import { googleConfigured } from '@/lib/google-workspace';
 import { archiveEnabled } from '@/lib/leasing-inbox';
+import { aiConfigured } from '@/lib/ai';
 import SetupView from './SetupView';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,6 @@ export default async function LeasingSetup() {
         agents: holds(p, 'leasing.settings.agents', 'edit'), leads: holds(p, 'leasing.leads.leads', 'edit'),
         read: holds(p, 'leasing.settings', 'edit') && holds(p, 'leasing.read_inbox', 'allow'),
       }}
-      google={googleConfigured()} archiving={archiveEnabled()} webhook={Boolean(process.env.TELEBROAD_WEBHOOK_SECRET)} />
+      google={googleConfigured()} archiving={archiveEnabled()} webhook={Boolean(process.env.TELEBROAD_WEBHOOK_SECRET)} ai={aiConfigured()} />
   );
 }

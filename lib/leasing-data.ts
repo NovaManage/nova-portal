@@ -24,16 +24,22 @@ export type LeasingSettings = {
   hidden_property_ids: string[];
   /** Domains and addresses that are never renters: their emails are never listed on Leasing today (owner, Dec 10 2026). */
   not_renter_senders: string[];
+  /** Automatic replies to new leads (owner, Dec 10 2026): drafted, and sent without a person only when both are on. */
+  autoreply_draft: boolean; autoreply_send: boolean; autoreply_since: string | null; autoreply_sources: string[];
+  /** The email signature's parts; the agent's name comes from the lead's agent (owner, Dec 10 2026). */
+  signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null; signature_email: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
   parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, telebroad_text_link: null, voicemail_mailbox: null,
   text_line: null, hidden_property_ids: [], not_renter_senders: [],
+  autoreply_draft: false, autoreply_send: false, autoreply_since: null, autoreply_sources: ['zillow', 'website', 'email'],
+  signature_closing: 'Best regards,', signature_company: 'Nova Realty Management', signature_phone: null, signature_website: null, signature_email: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
@@ -44,6 +50,11 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
     voicemail_mailbox: data.voicemail_mailbox ?? null,
     text_line: (data as any).text_line ?? null, hidden_property_ids: Array.isArray((data as any).hidden_property_ids) ? (data as any).hidden_property_ids : [],
     not_renter_senders: Array.isArray((data as any).not_renter_senders) ? (data as any).not_renter_senders : [],
+    autoreply_draft: (data as any).autoreply_draft === true, autoreply_send: (data as any).autoreply_send === true && (data as any).autoreply_draft === true,
+    autoreply_since: (data as any).autoreply_since ?? null,
+    autoreply_sources: Array.isArray((data as any).autoreply_sources) ? (data as any).autoreply_sources : DEFAULT_SETTINGS.autoreply_sources,
+    signature_closing: (data as any).signature_closing ?? DEFAULT_SETTINGS.signature_closing, signature_company: (data as any).signature_company ?? DEFAULT_SETTINGS.signature_company,
+    signature_phone: (data as any).signature_phone ?? null, signature_website: (data as any).signature_website ?? null, signature_email: (data as any).signature_email ?? null,
   };
 }
 
@@ -388,4 +399,28 @@ export async function loadOffers(sb: SupabaseClient, today: string): Promise<Off
   ]);
   return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
     unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), (props ?? []) as any[]);
+}
+
+/** Where every building is (Units › Where the buildings are): each place with its units and how many are offered. */
+export type PlaceView = {
+  id: string; property_name: string; street: string; city: string | null; state: string | null; zip: string | null; is_property: boolean;
+  lat: number | null; lng: number | null; located_by: 'census' | 'person' | null; locate_error: string | null; neighbourhood: string | null; units: number; offered: number;
+};
+export async function loadPlaces(sb: SupabaseClient): Promise<PlaceView[]> {
+  const [{ data: places }, { data: units }] = await Promise.all([
+    sb.from('leasing_places').select('id, street, city, state, zip, is_property, lat, lng, located_by, locate_error, neighbourhood, property:properties(name)'),
+    sb.from('leasing_units').select('place_id, facts:leasing_unit_facts(offer)').is('gone_at', null).not('place_id', 'is', null),
+  ]);
+  const count = new Map<string, { units: number; offered: number }>();
+  for (const u of (units ?? []) as any[]) {
+    const c = count.get(u.place_id) ?? { units: 0, offered: 0 };
+    const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
+    c.units++; if (f?.offer) c.offered++;
+    count.set(u.place_id, c);
+  }
+  return ((places ?? []) as any[]).map((p) => ({
+    id: p.id, property_name: p.property?.name ?? 'A property', street: p.street, city: p.city, state: p.state, zip: p.zip, is_property: p.is_property,
+    lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), located_by: p.located_by, locate_error: p.locate_error,
+    neighbourhood: p.neighbourhood, units: count.get(p.id)?.units ?? 0, offered: count.get(p.id)?.offered ?? 0,
+  }));
 }

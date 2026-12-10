@@ -12,6 +12,7 @@ import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
 import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
+import AutoReplyCard, { type AutoReply } from '@/components/leasing/AutoReplyCard';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
   type JourneyStep,
@@ -25,7 +26,9 @@ import {
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = '' }: {
+  /** The lead's automatic reply, and the signature an email from the portal ends with (Leasing setup). */
+  reply?: AutoReply | null; signature?: string;
   /** A first-month offer on their unit or property, in words ("First month $99 until Jan 31"). */
   offer?: string | null;
   telebroadLink: string | null;
@@ -73,6 +76,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
           <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit} rm={rm}
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
+          <AutoReplyCard leadId={lead.id} reply={reply} canEdit={canEdit} signature={signature}
+            canDraft={Boolean(lead.email) && (lead.stage === 'new' || lead.stage === 'contacted')} />
           {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
@@ -392,7 +397,7 @@ function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text'
       <div className="n-stack">
         {error && <Alert tone="stop" title={error} />}
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
-          : 'Sent from the leasing inbox. Their answer comes back there and onto the timeline.'}</p>
+          : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
         {offer && <Alert tone="info" title={`${offer} on this unit. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
         <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>

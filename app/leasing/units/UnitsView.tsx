@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { OfferView, PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
+import type { OfferView, PlaceView, PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
 import Offers, { OfferDrawer } from './Offers';
 import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import UnitTypes from './UnitTypes';
+import Places from './Places';
 import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
 import { useAct } from '@/components/leasing/useAct';
@@ -56,7 +57,8 @@ function when(u: UnitView, today: string): string {
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0, offers = [] }: {
+export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0, offers = [], places = [] }: {
+  places?: PlaceView[];
   offers?: OfferView[];
   /** Properties left out of showings in Leasing setup: their units aren't listed. */
   hidden?: number;
@@ -210,6 +212,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
+      <Places places={places} canEdit={can.edit} />
       <UnitTypes types={types} canEdit={can.types} />
       {open && <UnitDrawer offer={offerFor(offers, open, today)} unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)}
         onOffer={() => { setAdding({ property_id: open.property_id, unit_id: open.id }); setOpen(null); }} />}
