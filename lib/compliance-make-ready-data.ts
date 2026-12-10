@@ -30,7 +30,7 @@ export type BoardUnit = {
   gone: boolean;
   /** Set aside for later: off the working list, the flags, Today and the week plan until its day. */
   setAside: boolean;
-  /** Vacant in AppWork and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
+  /** Vacant and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
   waitingInspection: boolean;
   /** Its portal property (a part as its parent) and the portfolios and groups that hold it, for the filters. */
   scope: UnitScope;
@@ -131,7 +131,8 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     const its: BoardItem[] = (p.card_id ? byCard.get(Number(p.card_id)) ?? [] : []).map((i) => ({ ...i, state: itemState(i.status, i.completed) }));
     const movedInOn = movedInDay(card?.inspection_id != null ? letOn.get(card.inspection_id) : null, card);
     const open = its.filter((i) => i.state === 'open');
-    const fromMoveOut = p.source === 'inspection';
+    // From a move-out: AppWork's board had the unit vacant, or Rent Manager did with no card on that board yet.
+    const fromMoveOut = p.source === 'inspection' || p.source === 'rent_manager';
     return {
       plan: p, card, items: its, counts: counts(its), ready: isReady(card, its), movedInOn, expectedMoveIn: movedInOn ? null : expectedMoveIn(card), thisWeek: false, fromLastWeek: false, finished: false,
       // A unit set aside raises nothing until it comes back.
@@ -139,10 +140,10 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       setAside: isSetAside(p, today),
       waitingInspection: fromMoveOut && !p.inspection_done_at,
       unitType: card?.rm_unit_type ?? null,
-      gone: isGone({ fromMoveOut, card, movedInOn }, today),
+      gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null }, today),
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
       openNames: open.map((i) => i.name), doneNames: its.filter((i) => i.state === 'done').map((i) => i.name),
-      scope: unitScope(card?.property_id, props, groups),
+      scope: unitScope(card?.property_id ?? p.property_id ?? null, props, groups),
     };
   });
   // This week's units: those picked for it, and last week's not finished yet (carried over).

@@ -21,6 +21,8 @@ export type MrCard = {
   occupancy: string | null;
   /** The unit in Rent Manager (its location, UnitID, name) and its type there, once looked up. */
   rm_location_id?: number | null; rm_unit_id?: number | null; rm_unit_name?: string | null; rm_unit_type?: string | null;
+  /** Who is in the unit, as Rent Manager has it (rmOccupancy), once the board's read has asked. */
+  rm_status?: RmStatus | null;
   /** The portal property its AppWork property is tied to on Administration › Properties, once the read has copied it. */
   property_id?: string | null;
 };
@@ -226,11 +228,47 @@ function assigneeOf(it: any): { assignee_kind: MrItem['assignee_kind']; assignee
 }
 
 /**
- * Whether a unit is lived in, so not one to turn: AppWork has it on notice or archived (let), or says
- * it is not vacant. An occupied unit never enters the board (owner, Nov 18 2026).
+ * Who is in a unit, as Rent Manager has it (owner, Dec 10 2026: Rent Manager says which units are
+ * vacant, not AppWork, whose board kept units that are lived in):
+ *   - vacant: nobody in it, or a unit status Rent Manager counts as vacant (Make Ready, a turn);
+ *   - reserved: held for an applicant who hasn't moved in, so still empty and still to turn;
+ *   - occupied: a tenant lives there, on notice or not;
+ *   - off: a unit status Rent Manager doesn't count as vacant (an office, a model, down).
+ * `occ` is the unit's CurrentOccupancyStatus, `statuses` its UnitStatuses, `vacantTypes` the unit
+ * status types its own location marks IsVacant (their IDs mean nothing in another location).
  */
-export function occupied(card: Pick<MrCard, 'board_status' | 'occupancy'> | null): boolean {
+export type RmStatus = 'vacant' | 'reserved' | 'occupied' | 'off';
+export function rmOccupancy(occ: any, statuses: any[] | null | undefined, vacantTypes: Set<number>): RmStatus {
+  const type = occ && typeof occ === 'object' ? String(occ.OccupancyType ?? '') : '';
+  if (!type) return 'vacant';
+  if (type === 'CurrentProspectReservation') return 'reserved';
+  if (type === 'CurrentUnitStatus') {
+    const own = (Array.isArray(statuses) ? statuses : []).find((s) => Number(s?.UnitStatusID) === Number(occ.UnitStatusID));
+    return own && vacantTypes.has(Number(own.UnitStatusTypeID)) ? 'vacant' : 'off';
+  }
+  return 'occupied';
+}
+/** Empty in Rent Manager, so a unit to turn. */
+export const rmEmpty = (s: RmStatus | null | undefined) => s === 'vacant' || s === 'reserved';
+
+/**
+ * Whether a Rent Manager unit is a home to turn, not a store, an office, a garage or a storage room,
+ * from the words in its type's name and its own name.
+ */
+export function isHome(typeName: string | null | undefined, unitName: string | null | undefined): boolean {
+  const not = /\b(stores?|retail|commercial|office|offices|shop|restaurant|laundromat|laundry|garages?|parking|carport|storage|locker|boiler)\b/i;
+  return !not.test(String(typeName ?? '')) && !not.test(String(unitName ?? ''));
+}
+
+/**
+ * Whether a unit is lived in, so not one to turn. Rent Manager decides once the board's read has asked
+ * it (owner, Dec 10 2026): occupied or off is lived in, vacant or held for an applicant is not, whatever
+ * AppWork's board says. Before that, AppWork's board: on notice or archived (let), or not vacant. An
+ * occupied unit never enters the board (owner, Nov 18 2026).
+ */
+export function occupied(card: Pick<MrCard, 'board_status' | 'occupancy'> & { rm_status?: RmStatus | null } | null): boolean {
   if (!card) return false;
+  if (card.rm_status) return !rmEmpty(card.rm_status);
   if (card.board_status === 'notice' || card.board_status === 'archived') return true;
   return !!card.occupancy && !/^vacant/i.test(card.occupancy);
 }
@@ -253,7 +291,9 @@ export function categoryOf(item: Pick<MrItem, 'category_id' | 'name'>, categorie
 export type Plan = {
   id: number; card_id: number | null; aw_property_id: number | null; unit_label: string; loc: string | null; bedrooms: number | null;
   leased: boolean; priority: number | null; plan_status: PlanStatus; crew_id: string | null; note: string | null;
-  source: 'inspection' | 'sheet' | 'added'; inspection_done_at: string | null; added_at: string;
+  source: 'inspection' | 'sheet' | 'added' | 'rent_manager'; inspection_done_at: string | null; added_at: string;
+  /** A unit that came from Rent Manager with no card on AppWork's board: its unit there (location and UnitID), its portal property, and who is in it. */
+  rm_location_id?: number | null; rm_unit_id?: number | null; property_id?: string | null; rm_status?: RmStatus | null;
   /** Set aside for later (owner, Nov 18 2026): when, until when (none: until brought back), why. */
   set_aside_at?: string | null; set_aside_until?: string | null; set_aside_note?: string | null;
 };
@@ -272,7 +312,14 @@ export function isSetAside(p: Pick<Plan, 'set_aside_at' | 'set_aside_until'>, to
  * move-in passed). A unit from the sheet that AppWork's board has no card for stays: nothing says it
  * is lived in (owner, Nov 18 2026: bring in every unit on the sheet).
  */
-export function isGone(u: { fromMoveOut: boolean; card: Pick<MrCard, 'board_status' | 'occupancy'> | null; movedInOn: string | null }, today: string): boolean {
+export function isGone(u: { fromMoveOut: boolean; card: Pick<MrCard, 'board_status' | 'occupancy'> & { rm_status?: RmStatus | null } | null; movedInOn: string | null;
+  /** Rent Manager's word on a unit with no card (one that came from Rent Manager). */
+  rmStatus?: RmStatus | null }, today: string): boolean {
+  // Rent Manager has someone living there and no move-in followed the move-out: the unit was never
+  // emptied (AppWork's board kept it vacant by mistake), so there is nothing to turn (owner, Dec 10 2026).
+  const rm = u.card?.rm_status ?? u.rmStatus ?? null;
+  if (rm && !rmEmpty(rm) && !u.movedInOn) return true;
+  if (!u.card && u.rmStatus) return false;
   return !u.fromMoveOut && !!u.card && (occupied(u.card) || (!!u.movedInOn && u.movedInOn <= today));
 }
 

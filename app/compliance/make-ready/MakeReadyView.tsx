@@ -35,7 +35,9 @@ type Show = 'turning' | 'vacant' | 'waiting' | 'attention' | 'moved_in' | 'no_it
    Nov 18 2026: ?search= does nothing), so the page says which unit to search for beside the link. */
 const APPWORK_BOARD = 'https://admin.appworkco.com/make_ready';
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : 'Not on AppWork’s board');
+const place = (u: BoardUnit) => u.card?.property_name ?? (u.plan.loc ? `${u.plan.loc} (from the sheet)` : u.scope.propertyName ?? 'Not on AppWork’s board');
+/** Who is in the unit, as Rent Manager has it. */
+const RM_WORDS: Record<string, string> = { vacant: 'Vacant', reserved: 'Vacant, held for an applicant', occupied: 'Lived in', off: 'Not for rent (a unit status)' };
 const serious = (u: BoardUnit) => u.flags.some((f) => f.tone === 'stop');
 /** Where a unit's move-out inspection stands in AppWork, for a unit waiting for it. */
 const waitingWords = (u: BoardUnit) => {
@@ -216,7 +218,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
         <span className="n-strong">{u.plan.unit_label}</span>
         <span className="n-sub">{place(u)}</span>
       </div>) },
-    { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">Not found in Rent Manager</span>) },
+    { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">{u.card ? 'Not found in Rent Manager' : 'Not looked up yet'}</span>) },
     { key: 'status', label: 'Status', sortValue: (u) => (u.gone ? 'zz' : u.ready ? 'z' : u.plan.plan_status), render: (u) => (
       /* "Not started" is where every unit begins (two in three on the board), so it is left blank and the
          column shows what differs from it (owner, Nov 19 2026: a column that says the same on most rows says nothing). */
@@ -763,7 +765,8 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
       </div>
       {u.waitingInspection && !u.gone && (
         <Alert tone="warn" title="Waiting for the move-out inspection" action={{ label: 'See the move-outs', href: '/compliance/move-outs' }}>
-          AppWork has the unit vacant, and its move-out inspection {waitingWords(u)}. The work starts once it is done; the board then takes the day it was done.
+          {u.card ? <>The unit is vacant, and its move-out inspection {waitingWords(u)}.</>
+            : <>Rent Manager has the unit vacant, and AppWork’s make-ready board has no card for it yet. Its move-out inspection is made there.</>} The work starts once it is done; the board then takes the day it was done.
         </Alert>)}
 
       {u.setAside && (
@@ -788,7 +791,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           </div>
           <p className="n-sub n-m0">{u.counts.open ? `Open: ${u.openNames.join(', ')}.` : 'Nothing open.'}{u.doneNames.length ? ` Done: ${u.doneNames.join(', ')}.` : ''}</p>
         </>}
-        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. It came from the operations lead’s sheet.</p>
+        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. {p.source === 'rent_manager' ? 'It came from Rent Manager, which has it vacant; the card’s tasks show here once AppWork has one.' : 'It came from the operations lead’s sheet.'}</p>
           : !u.items.length ? <p className="n-sub">{u.waitingInspection ? 'No tasks yet: the maintenance lead adds the work in AppWork once the inspection finds it.' : 'No tasks on the card yet. The maintenance lead adds the work the inspection found in AppWork.'}</p>
           : <DataTable columns={columns} rows={items} rowKey={(i) => String(i.item_id)} defaultSort={null} compact caption={`Tasks on ${p.unit_label}`}
               groupBy={(i) => i.state} groupBand={(k, rs) => `${GROUP[k as BoardItem['state']]}\u00a0· ${rs.length}`}
@@ -804,9 +807,11 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           { label: 'Moved in', value: u.movedInOn ? fmtDate(u.movedInOn) : 'Nobody yet' },
           /* A date on a vacant card is the move-in AppWork expects, not one that happened (44-B4, Dec 3 2026). */
           u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
-          { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' },
+          /* A unit from Rent Manager with no card has no type looked up yet: the row waits for its card. */
+          u.card || u.unitType ? { label: 'Unit type (Rent Manager)', value: u.unitType ?? 'Not found in Rent Manager' } : null,
+          (u.card?.rm_status ?? p.rm_status) ? { label: 'In Rent Manager', value: RM_WORDS[(u.card?.rm_status ?? p.rm_status)!] } : null,
           u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
-          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
+          { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : p.source === 'rent_manager' && !p.inspection_done_at ? ', vacant in Rent Manager' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
         ]} />
       </section>
 
