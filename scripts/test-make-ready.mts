@@ -310,8 +310,14 @@ t('portfolio, property and group: a part counts as its parent, and every group h
 });
 
 t('inspections from a week before the board started bring their unit in by themselves', () => {
-  assert.equal(startsBoard('2026-11-11', '2026-11-18'), true);
-  assert.equal(startsBoard('2026-11-10', '2026-11-18'), false);
+  // Done after the move-out, however long ago: on the board (a 69 Gillett unit, Dec 10 2026).
+  assert.equal(startsBoard('2026-09-08', '2026-09-03'), true);
+  assert.equal(startsBoard('2026-08-11', '2024-11-30'), true);
+  // Done a little before the move-out (the tenant left early): this turn's inspection.
+  assert.equal(startsBoard('2026-10-20', '2026-10-31'), true);
+  // Done months before the move-out: the last turn's; the unit waits for its move-out inspection.
+  assert.equal(startsBoard('2026-02-11', '2026-11-23'), false);
+  assert.equal(startsBoard('2026-11-11', null), true);
   assert.equal(startsBoard(null, '2026-11-18'), false);
 });
 

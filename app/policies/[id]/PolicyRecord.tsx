@@ -365,7 +365,7 @@ export default function PolicyRecord(props: any) {
     { heading: 'Change the cover', items: [
       ...(editsMoney ? [{ label: 'Renew', onSelect: pick('renew') }] : []),
       ...(editsMoney && pkgModes.package ? [{ label: 'Renew together with another policy, as one', onSelect: pick('renewpkg') }] : []),
-      ...(editsMoney && pkgModes.separate ? [{ label: 'Renew as separate property and liability policies', onSelect: pick('renewsep') }] : []),
+      ...(editsMoney && pkgModes.separate ? [{ label: 'Renew as separate policies (each with its own carrier)', onSelect: pick('renewsep') }] : []),
       { label: 'Record an endorsement', onSelect: pick('endorse') },
       { label: 'Add a property mid-term', onSelect: pick('addprop') },
       // An expired policy's properties added here instead of renewing it, its renewal closed too (owner, Dec 2 2026).

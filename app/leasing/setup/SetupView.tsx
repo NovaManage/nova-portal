@@ -28,7 +28,7 @@ function jobFound(r: JobRun): string {
 }
 type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
   calendar: string; showing_minutes: number; telebroad_link: string; telebroad_text_link: string; voicemail_mailbox: string;
-  text_line: string; hidden_property_ids: string[] };
+  text_line: string; hidden_property_ids: string[]; not_renter_senders: string[] };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -43,11 +43,12 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
     calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '', telebroad_text_link: settings.telebroad_text_link ?? '',
-    voicemail_mailbox: settings.voicemail_mailbox ?? '', text_line: settings.text_line ? fmtPhone(settings.text_line) : '', hidden_property_ids: settings.hidden_property_ids };
+    voicemail_mailbox: settings.voicemail_mailbox ?? '', text_line: settings.text_line ? fmtPhone(settings.text_line) : '', hidden_property_ids: settings.hidden_property_ids, not_renter_senders: settings.not_renter_senders };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
   const [parking, setParking] = useState('');
+  const [sender, setSender] = useState('');
   const [agent, setAgent] = useState<Partial<Agent> | null>(null);
   /* Every field is read-only until its section's Change is pressed (owner, Dec 7 2026: "make all editable
      fields need an edit button, it looks better and prevents mistakes"); one section at a time. */
@@ -56,7 +57,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const set = <K extends keyof V>(k: K, x: V[K]) => setV({ ...v, [k]: x });
   const save = () => run(() => saveLeasingSettings({ ...v, first_contact_minutes: Number(v.first_contact_minutes), follow_up_days: Number(v.follow_up_days) }))
     .then((r) => { if (r?.ok) { setInitial(v); setEdit(null); } });
-  const cancel = () => { setV(initial); setReason(''); setParking(''); setEdit(null); };
+  const cancel = () => { setV(initial); setReason(''); setParking(''); setSender(''); setEdit(null); };
   /** A section's fields are locked unless it is the one being changed: shown as words, not as greyed boxes (owner, Dec 7 2026). */
   const locked = (id: string) => !can.general || edit !== id;
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
@@ -70,6 +71,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     ? <><Button size="sm" onClick={cancel}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
     : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>{word}</Button>);
   const addParking = () => { const r = parking.trim(); if (r && !v.parking_types.includes(r)) set('parking_types', [...v.parking_types, r]); setParking(''); };
+  const addSender = () => { const r = sender.trim().toLowerCase().replace(/^@/, ''); if (r && !v.not_renter_senders.includes(r)) set('not_renter_senders', [...v.not_renter_senders, r]); setSender(''); };
   const addReason = () => { const r = reason.trim(); if (r && !v.lost_reasons.includes(r)) set('lost_reasons', [...v.lost_reasons, r]); setReason(''); };
   const propName = new Map(properties.map((p) => [p.id, p.name]));
   const untied = listings.filter((l) => !l.property_id).length;
@@ -103,7 +105,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
       {r.error && <div className="n-sub">{r.error}</div>}</> },
     { key: 'counts', label: 'What it found', sortValue: (r) => r.counts?.read ?? 0, render: (r) => (r.counts
-      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}`
+      ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}${r.counts.other ? ` · ${r.counts.other} not from Zillow to look at` : ''}`
       : 'Nothing yet') },
   ];
   const jobCols: Column<JobRun>[] = [
@@ -122,6 +124,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
       { id: 'inbox', label: 'The leasing inbox' },
       { id: 'listings', label: 'Zillow listings', count: untied ? `${untied} to tie` : listings.length },
       { id: 'phone', label: 'Phone, texts and voicemail' },
+      { id: 'senders', label: 'Not renters', count: v.not_renter_senders.length },
     ] },
     { title: 'Working the leads', items: [
       { id: 'targets', label: 'Targets' },
@@ -144,7 +147,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           onClick={() => run(() => readEverythingNow())}>Read everything now</Button> : null} />
       {!can.general && <Footnote>You can see this setup but not change it. Ask an admin.</Footnote>}
       <Sections groups={groups} label="Leasing setup sections">
-        <PageSection id="inbox" title="The leasing inbox" sub={last ? `Zillow’s emails are read every five minutes. Last read ${fmtDateTime(last.started_at)}.` : 'Not read yet.'}>
+        <PageSection id="inbox" title="The leasing inbox" sub={last ? `Read every five minutes: Zillow’s emails become leads; the website form’s renters become leads too, and any other email that may be a renter is listed on Leasing today. Last read ${fmtDateTime(last.started_at)}.` : 'Not read yet.'}>
           {!google && <Alert tone="warn" title="The inbox isn’t connected yet">
             The portal reads the leasing inbox through Google Workspace. Until an admin adds the service account’s key in Vercel
             (GOOGLE_SERVICE_ACCOUNT_JSON), Zillow’s leads don’t arrive here: add them by hand on Leads.
@@ -220,6 +223,27 @@ export default function SetupView({ settings, listings, agents, properties, runs
                     <input id="s-tbx" className="n-input" type="url" value={v.telebroad_text_link} placeholder="https://…{phone}"
                       onChange={(e) => set('telebroad_text_link', e.target.value)} />
                   </Field>
+                </div>}
+              </div>
+            </CardBody>
+          </Card>
+        </PageSection>
+
+        <PageSection id="senders" title="Not renters" sub="Emails from these domains and addresses are never listed on Leasing today: the outside leasing agents, agencies, vendors. Tenants in Rent Manager are left off by themselves.">
+          <Card>
+            <CardHead title="The senders" level={3} actions={editActions('senders', initial.not_renter_senders.length ? 'Edit' : 'Add')} />
+            <CardBody>
+              <div className="n-stack">
+                {v.not_renter_senders.length ? <div className="n-chips">
+                  {v.not_renter_senders.map((r) => (
+                    <Chip key={r} removeLabel={`Take ${r} off the list`}
+                      onRemove={!locked('senders') ? () => set('not_renter_senders', v.not_renter_senders.filter((x) => x !== r)) : undefined}>{r}</Chip>
+                  ))}
+                </div> : <p className="n-sub">None yet. Add one here, or press “Never list” on an email on Leasing today.</p>}
+                {!locked('senders') && <div className="n-inline-form">
+                  <input className="n-input" aria-label="A domain or an email address" placeholder="example.com or someone@example.com" value={sender} maxLength={120}
+                    onChange={(e) => setSender(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSender(); } }} />
+                  <Button onClick={addSender} disabled={!sender.trim()}>Add the sender</Button>
                 </div>}
               </div>
             </CardBody>

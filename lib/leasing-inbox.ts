@@ -15,6 +15,12 @@
  * Zillow conversation (else email, else phone, per listing) is one lead, unique on its key, so a
  * run that overlaps another, or a run after a failed archive, adds nothing. An email from Zillow
  * the reader can't make sense of is kept on a list Today shows, and stays in the inbox for a person.
+ * So is any other email in the inbox that might be a renter writing in (owner, Dec 9 2026: a lead that came in
+ * by email never reached the portal, which read only Zillow's): not from Nova, not from a lead, not automated
+ * (inboxOther, lib/leasing-contacts-core.ts). Those are never archived and never made into a lead by themselves.
+ * Of those, a person sees only the ones that may be a renter (owner, Dec 10 2026): an email from a sender Leasing
+ * setup lists as never a renter (the outside leasing agents, agencies, vendors) or from a tenant in Rent Manager is
+ * left off. A message from the website's contact form that reads like someone looking for a home becomes a lead.
  *
  * Runs with the service-role client: the cron route checks CRON_SECRET, and the button's server
  * action checks the person's permission (leasing.read_inbox) before calling it.
@@ -22,13 +28,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
+import { inboxOther, addressesIn, looksLikeRenter, parseWebsiteMessage, senderIgnored } from '@/lib/leasing-contacts-core';
+import { rmConfigured, withRm } from '@/lib/rm-client';
 
 export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true';
 
 /** Zillow's sending domains: what the Gmail search asks for. */
 const ZILLOW_FROM = 'from:(zillow.com OR zillowrentals.com OR zillowgroup.com OR hotpads.com OR trulia.com)';
 
-export type InboxCounts = { read: number; leads: number; messages: number; skipped: number; unreadable: number; archived: number; archiveFailed: number };
+export type InboxCounts = { read: number; leads: number; messages: number; skipped: number; unreadable: number; archived: number; archiveFailed: number; other?: number };
 export type InboxResult = { ok: true; counts: InboxCounts; archiving: boolean } | { ok: false; error: string; setup?: boolean };
 
 /** The kinds of Zillow email that are not a lead at all (a receipt, a listing notice): left alone. */
@@ -93,6 +101,7 @@ export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedu
       if (made === 'lead') counts.leads++; else if (made === 'message') counts.messages++;
       await archive(id);
     }
+    await listOthers(db, mailbox, counts);
     await finish('done', null);
     return { ok: true, counts, archiving };
   } catch (e: any) {
@@ -179,4 +188,118 @@ async function agentFor(db: SupabaseClient, propertyId: string): Promise<string 
   const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort)').eq('property_id', propertyId);
   const live = (data ?? []).filter((r: any) => r.leasing_agents?.active).sort((a: any, b: any) => (a.leasing_agents.sort ?? 0) - (b.leasing_agents.sort ?? 0));
   return live[0]?.agent_id ?? null;
+}
+
+/** Every other email still in the inbox that might be a renter: listed for a person (see the top of this file). */
+async function listOthers(db: SupabaseClient, mailbox: string, counts: InboxCounts) {
+  const ownDomain = (mailbox.split('@')[1] ?? '').toLowerCase();
+  const ids = await gmailSearch(mailbox, `in:inbox newer_than:30d -${ZILLOW_FROM} -from:${ownDomain} -from:telebroad.com`, 200);
+  if (!ids.length) return;
+  const [{ data: known }, { data: onLeads }] = await Promise.all([
+    db.from('leasing_inbox_skipped').select('gmail_id').in('gmail_id', ids),
+    db.from('leasing_events').select('gmail_id').in('gmail_id', ids),
+  ]);
+  const done = new Set([...(known ?? []), ...(onLeads ?? [])].map((r) => r.gmail_id));
+  const fresh = ids.filter((id) => !done.has(id));
+  if (!fresh.length) return;
+  const { data: settings } = await db.from('leasing_settings').select('not_renter_senders').eq('id', 1).maybeSingle();
+  const notRenters: string[] = Array.isArray(settings?.not_renter_senders) ? settings.not_renter_senders : [];
+  const leadOf = new Map<string, { id: string; stage: string }>();
+  for (let from = 0; ; from += 1000) {
+    const { data } = await db.from('leasing_leads').select('id, email, stage').not('email', 'is', null).order('received_at').range(from, from + 999);
+    for (const r of data ?? []) for (const e of addressesIn(r.email)) leadOf.set(e, { id: r.id, stage: r.stage });
+    if (!data || data.length < 1000) break;
+  }
+  const leadEmails = new Set(leadOf.keys());
+
+  // Read each, and set aside what is plainly not a renter before Rent Manager is asked about the rest.
+  type Mail = { id: string; at: string; from: string; subject: string; text: string; sender: string | null; web: ReturnType<typeof parseWebsiteMessage> };
+  const left: Mail[] = [];
+  // A website-form email is from the website's own address; the person who wrote is the one it names, so
+  // the row shows them, and "Never list" offers their address, never the website's (owner, Dec 10 2026).
+  const fromOf = (m: { from: string; web?: Mail['web'] }) => m.web ? `${m.web.name ? `${m.web.name} ` : ''}<${m.web.email}>` : m.from;
+  const skip = (m: { id: string; at: string; from: string; subject: string; web?: Mail['web'] }, reason: string, extra: Record<string, unknown> = {}) =>
+    db.from('leasing_inbox_skipped').upsert({ gmail_id: m.id, received_at: m.at, from_addr: fromOf(m).slice(0, 300), subject: m.subject.slice(0, 300), reason, ...extra },
+      { onConflict: 'gmail_id', ignoreDuplicates: true });
+  for (const id of fresh) {
+    const g = await gmailGet(mailbox, id);
+    const mail = gmailContent(g);
+    const headers: Record<string, string> = {};
+    for (const h of g.payload.headers ?? []) headers[h.name.toLowerCase()] = h.value;
+    const text = (mail.text?.trim() ? mail.text : mail.html ? htmlToLines(mail.html).join('\n') : '').replace(/\r/g, '').trim();
+    const m = { id, at: mail.at.toISOString(), from: mail.from, subject: mail.subject, text };
+    // The website form's email comes from the website; the person is the one it names.
+    const web = parseWebsiteMessage({ subject: mail.subject, text });
+    const kind = web ? (leadEmails.has(web.email) ? 'lead' : 'review') : inboxOther({ from: mail.from, headers }, { ownDomain, leadEmails });
+    if (kind === 'lead' && web) { await onLead(db, leadOf.get(web.email)!, m, web.message); continue; }
+    if (kind === 'lead') continue;            // the emails read puts it on its lead
+    if (kind !== 'review') { await skip({ ...m, web }, NOT_A_LEAD); continue; }
+    const sender = web?.email ?? addressesIn(mail.from)[0] ?? null;
+    if (senderIgnored(sender, notRenters)) { await skip({ ...m, web }, NOT_A_LEAD, { why: 'sender' }); continue; }
+    left.push({ ...m, sender, web });
+  }
+  if (!left.length) return;
+
+  const tenants = await tenantEmails(db, [...new Set(left.map((m) => m.sender).filter(Boolean) as string[])]);
+  for (const m of left) {
+    if (m.sender && tenants.has(m.sender)) { await skip(m, NOT_A_LEAD, { why: 'tenant' }); continue; }
+    if (m.web && looksLikeRenter(m.web.message)) {
+      if (await websiteLead(db, m.web, m)) { counts.leads++; continue; }
+    }
+    await skip(m, 'other', { snippet: m.text.replace(/\s+/g, ' ').slice(0, 600) });
+    counts.other = (counts.other ?? 0) + 1;
+  }
+}
+
+/**
+ * Which of these addresses belong to a tenant in Rent Manager, in any location (each location is asked on its own).
+ * Rent Manager busy or not connected: none, so the emails are listed for a person rather than lost.
+ */
+async function tenantEmails(db: SupabaseClient, emails: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!emails.length || !rmConfigured()) return out;
+  const { data: props } = await db.from('properties').select('rm_location_id').not('rm_location_id', 'is', null);
+  const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
+  try {
+    await withRm(async (rm) => {
+      for (const loc of locations) {
+        for (let i = 0; i < emails.length; i += 40) {
+          const chunk = emails.slice(i, i + 40).map((e) => e.replace(/[(),]/g, ''));
+          const rows = await rm.getAll('Tenants', loc, { fields: 'TenantID,Contacts', embeds: 'Contacts', filters: `Contacts.Email,in,(${chunk.join(',')})` }).catch(() => []);
+          for (const t of rows as any[]) for (const c of t.Contacts ?? []) for (const e of addressesIn(c.Email)) if (chunk.includes(e)) out.add(e);
+        }
+      }
+    }, { waitMs: 20_000 });
+  } catch { /* busy: list them for a person */ }
+  return out;
+}
+
+/** A website message from someone already a lead: on their timeline, and waiting for an answer if they are being worked. */
+async function onLead(db: SupabaseClient, lead: { id: string; stage: string }, m: { id: string; at: string; from: string; subject: string; text: string }, message: string) {
+  if (lead.stage === 'moved') return;
+  const ev = await db.from('leasing_events').upsert({
+    lead_id: lead.id, at: m.at, kind: 'email', body: message.slice(0, 4000), source: 'inbox', gmail_id: m.id,
+    email: { from: m.from.slice(0, 300), subject: m.subject.slice(0, 300), text: m.text.slice(0, 40_000) },
+    detail: { title: 'Wrote on the website' },
+  }, { onConflict: 'gmail_id', ignoreDuplicates: true }).select('id');
+  if (!ev.data?.length) return;
+  const patch: Record<string, unknown> = { last_activity_at: m.at };
+  if (lead.stage !== 'new' && lead.stage !== 'lost') patch.waiting_since = m.at;
+  await db.from('leasing_leads').update(patch).eq('id', lead.id);
+}
+
+/** A new lead from the website form: New, with what they wrote first on its timeline. False when it couldn't be saved. */
+async function websiteLead(db: SupabaseClient, w: { name: string | null; email: string; message: string }, m: { id: string; at: string; from: string; subject: string; text: string }) {
+  const ins = await db.from('leasing_leads').upsert({
+    lead_key: `website:${w.email}`, source: 'website', source_detail: 'Contact form', name: w.name, email: w.email,
+    message: w.message.slice(0, 4000), stage: 'new', received_at: m.at, last_activity_at: m.at, waiting_since: null,
+  }, { onConflict: 'lead_key', ignoreDuplicates: true }).select('id');
+  const id = ins.data?.[0]?.id ?? (await db.from('leasing_leads').select('id').eq('lead_key', `website:${w.email}`).maybeSingle()).data?.id;
+  if (!id) return false;
+  await db.from('leasing_events').upsert({
+    lead_id: id, at: m.at, kind: 'email', body: w.message.slice(0, 4000), source: 'inbox', gmail_id: m.id,
+    email: { from: m.from.slice(0, 300), subject: m.subject.slice(0, 300), text: m.text.slice(0, 40_000) },
+    detail: { title: 'Wrote on the website' },
+  }, { onConflict: 'gmail_id', ignoreDuplicates: true });
+  return Boolean(ins.data?.length);
 }

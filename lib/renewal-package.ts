@@ -116,10 +116,65 @@ export function combinedKinds<T extends { id: string; code: string }>(types: T[]
  *   package   the package covers this policy and the other one, so it is compared with what both
  *             cost today: its premium less what the other policy costs today is what it costs for
  *             this policy. Unknown (the other policy's premium not seen) is not compared.
- *   separate  the parts together replace the package, so their total is compared with it.
+ *   separate  the parts together replace the package, so their total is compared with it. The parts
+ *             can be from different carriers through the one broker (owner, Dec 10 2026).
  */
 export type QuoteStructure = 'same' | 'package' | 'separate';
-export type StructurePart = { type_code: string | null; premium: number | null };
+/**
+ * One policy of a separate offer. Each part can come from its own carrier (owner, Dec 10 2026: a
+ * package is often split with the property at one carrier and the liability at another), and its
+ * kind is any policy type, not only property and liability. carrier_name is the carrier's name when
+ * the quote was saved, so a quote's title reads without another lookup.
+ */
+export type StructurePart = { type_code: string | null; premium: number | null;
+  carrier_id?: string | null; carrier_name?: string | null };
+
+/** The most policies a package can be offered as (property, liability, and say an umbrella or crime). */
+export const MAX_PARTS = 4;
+
+/** The carriers a quote is from, in order, each once: one for most quotes, one per part for a split. */
+export function quoteCarriers(q: { structure?: string | null; structure_parts?: StructurePart[] | null;
+  carriers?: { name?: string | null } | null } | null | undefined): string[] {
+  if (!q) return [];
+  if (q.structure === 'separate') {
+    const names = (q.structure_parts ?? []).map((p) => p.carrier_name).filter((n): n is string => !!n);
+    if (names.length) return [...new Set(names)];
+  }
+  return q.carriers?.name ? [q.carriers.name] : [];
+}
+
+/** The carrier line for a quote: "Travelers", or "Travelers (property) and Hanover (liability)". */
+export function quoteCarrierLabel(q: Parameters<typeof quoteCarriers>[0], kindName?: (code: string | null) => string): string | null {
+  const names = quoteCarriers(q);
+  if (names.length <= 1) return names[0] ?? null;
+  const kind = kindName ?? ((c: string | null) => partKind(c));
+  return (q!.structure_parts ?? []).filter((p) => p.carrier_name)
+    .map((p) => `${p.carrier_name} (${kind(p.type_code)})`).join(' and ');
+}
+
+/** A part's kind in words, from its policy type code. */
+export function partKind(code: string | null | undefined): string {
+  const c = String(code ?? '').toUpperCase();
+  if (PROPERTY_CODES.includes(c)) return 'property';
+  if (LIABILITY_CODES.includes(c)) return 'liability';
+  return c ? c : 'a policy';
+}
+
+/**
+ * The parts of a separate offer as typed, checked: at least two, each with its kind and premium,
+ * no kind twice (each new policy carries every property of the package, so two of one kind would
+ * insure the same thing twice). Returns the parts or what to fix.
+ */
+export function checkParts(parts: StructurePart[]): { parts: StructurePart[] } | { error: string } {
+  // A row with neither a kind nor a premium is a blank one, left out.
+  const filled = parts.filter((p) => p.type_code || p.premium != null);
+  if (filled.length < 2) return { error: 'A package offered as separate policies needs at least two of them.' };
+  if (filled.length > MAX_PARTS) return { error: `At most ${MAX_PARTS} separate policies.` };
+  if (filled.some((p) => !p.type_code)) return { error: 'Say what kind each separate policy is.' };
+  const codes = filled.map((p) => String(p.type_code).toUpperCase());
+  if (new Set(codes).size !== codes.length) return { error: 'Each separate policy should be a different kind.' };
+  return { parts: filled };
+}
 
 export function comparablePremium(q: { premium: number | null; structure?: string | null;
   package_with_policy_id?: string | null }, partnerPremium: (id: string) => number | null): number | null {
@@ -151,7 +206,11 @@ export function structureNote(q: { premium: number | null; structure?: string | 
         q.premium == null ? 'not priced' : usd(Number(q.premium) - partner.premium)} for this policy`;
   }
   if (q.structure === 'separate') {
-    const parts = (q.structure_parts ?? []).map((p) => `${p.type_code ?? 'a policy'}${p.premium != null ? ` ${usd(p.premium)}` : ''}`);
+    const ps = q.structure_parts ?? [];
+    // Each part names its carrier when the parts are not all from one (owner, Dec 10 2026).
+    const many = new Set(ps.map((p) => p.carrier_name ?? '')).size > 1;
+    const parts = ps.map((p) => `${p.type_code ?? 'a policy'}${many && p.carrier_name ? ` with ${p.carrier_name}` : ''}${
+      p.premium != null ? ` ${usd(p.premium)}` : ''}`);
     return `Offered as separate policies${parts.length ? ` (${parts.join(' and ')})` : ''} in place of the package`;
   }
   return null;

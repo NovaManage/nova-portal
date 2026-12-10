@@ -8,9 +8,11 @@
 import assert from 'node:assert/strict';
 import {
   slimOrder, parseOrder, amountsIn, scopeIn, countIn, tubComment, photosOf, priceOf, flagsOf, isTechs, commentNamesUnit, ownNotes,
-  aiNotes, nyDay, finishedSince, mrTubOrder, tubRef, TubRef, isTubCategory, isMakeReadyJob, sameUnitFlag, tubIncludedText, mergeOrder, isConcern, withAcceptances, type TubRates,
+  aiNotes, nyDay, finishedSince, mrTubOrder, tubRef, TubRef, isTubCategory, isMakeReadyJob, appworkLink, sameUnitFlag, tubIncludedText, mergeOrder, isConcern, withAcceptances, type TubRates,
 } from '../lib/appwork-tubs-core.ts';
 import { tubBills } from '../lib/payroll-engine.ts';
+
+import { looksHeic } from '../lib/heic.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -356,6 +358,30 @@ check('his finished Tub Reglazing task on the make-ready board is a tub job, und
   assert.equal(TubRef(64849), 'Order 64849');
   assert.equal(tubComment({ unitCode: '100-404', scope: 'tub', tile: false, orderId: -6304 }), 'Bathtub Refinishings 100-404 MR 6304');
   assert.match(sameUnitFlag([{ orderId: -6304, completedDay: '2026-12-05', status: 'open' }]).text, /^Two jobs for this unit: make-ready task 6304, finished Dec 5/);
+});
+
+check("each job opens in AppWork: an order at its own page, a make-ready task at its unit's make-ready list", () => {
+  assert.deepEqual(appworkLink(64849, null, '100-404'), { href: 'https://admin.appworkco.com/orders/64849', label: 'Open in AppWork', hint: null });
+  assert.deepEqual(appworkLink(null, 7397, '101-306'), { href: 'https://admin.appworkco.com/make_ready/7397', label: 'Open in AppWork', hint: null });
+  // A task whose card is unknown falls back to the board, with the unit to search for.
+  const t = appworkLink(null, null, '100-404');
+  assert.equal(t.href, 'https://admin.appworkco.com/make_ready');
+  assert.equal(t.hint, 'search for 100-404');
+  // A make-ready job's own (negative) number never becomes an order link; nor does a work order's negative card.
+  assert.equal(appworkLink(-6304, 9110, '100-404').href, 'https://admin.appworkco.com/make_ready/9110');
+  assert.equal(appworkLink(null, -64849, '100-404').href, 'https://admin.appworkco.com/make_ready');
+});
+
+check('an iPhone photo (HEIC) is known by its type or its own bytes, so it can be shown as JPEG', () => {
+  const ftyp = (brand: string) => new Uint8Array([0, 0, 0, 24, ...Buffer.from('ftyp' + brand)]);
+  assert.equal(looksHeic('image/heic', new Uint8Array()), true);
+  assert.equal(looksHeic('image/HEIF; charset=binary', new Uint8Array()), true);
+  assert.equal(looksHeic('application/octet-stream', ftyp('heic')), true);
+  assert.equal(looksHeic('', ftyp('mif1')), true);
+  assert.equal(looksHeic('image/jpeg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0])), false);
+  // An AVIF or an MP4 has an ftyp box too, with its own brand: not converted.
+  assert.equal(looksHeic('application/octet-stream', ftyp('avif')), false);
+  assert.equal(looksHeic('video/mp4', ftyp('isom')), false);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

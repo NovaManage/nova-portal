@@ -20,6 +20,7 @@
 
 import { todayNY } from '@/lib/dates';
 import { assess, milestones, type Settings, type Assessment } from '@/lib/renewal';
+import { quoteCarriers } from '@/lib/renewal-package';
 
 /** 'now' is the one current step and only it; 'todo' can be worked but is not the step in hand. */
 export type StepStatus = 'done' | 'now' | 'todo' | 'waiting' | 'later' | 'skipped';
@@ -318,6 +319,7 @@ export const sideBySideSig = (quotes: any[]) => sideBySideQuotes(quotes)
 /** A quote's name: the carrier, and the broker it came through — "Travelers via Safeside". */
 export function quoteTitle(q: any) {
   const broker = q?.brokerages?.name ?? 'Unnamed broker';
-  const carrier = q?.carriers?.name;
+  // A split can be with a different carrier for each policy (owner, Dec 10 2026): "Travelers and Hanover via Safeside".
+  const carrier = quoteCarriers(q).join(' and ');
   return carrier ? `${carrier} via ${broker}` : broker;
 }

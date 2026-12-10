@@ -15,12 +15,12 @@ import { Hidden, WithHidden } from '@/components/Hidden';
 import { useToast } from '@/components/Toast';
 import { plainError } from '@/lib/plain-error';
 import type { TubsView as View, TubJob, tubStep } from '@/lib/appwork-tubs';
-import { SCOPE_LABEL, isMakeReadyJob, tubRef, TubRef, type Scope, type Photo } from '@/lib/appwork-tubs-core';
+import { SCOPE_LABEL, isMakeReadyJob, tubRef, TubRef, appworkLink, type Scope, type Photo } from '@/lib/appwork-tubs-core';
 import {
   pullTubsNow, includeTub, includeReadyTubs, leaveOutTub, reopenTub, setTubScope, confirmTubUnit, billedByHandPaid, acceptTubFlag,
 } from '@/lib/appwork-tub-actions';
 import {
-  TextButton, Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Disclosure, DL, Drawer, Empty, Field, Figures, LinkButton,
+  TextButton, Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Disclosure, DL, Drawer, Empty, Field, Figures, Icon, LinkButton,
   Seg, Tabs, Thumbs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
 } from '@/components/ui';
 
@@ -375,6 +375,7 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
             {of && <Badge tone="info">Job {of.n} of {of.total}</Badge>}
             <strong className="n-strong">{TubRef(job.orderId)}</strong>
             <span className="n-sub">finished {job.completedWhen}</span>
+            <AppworkLink id={isMakeReadyJob(job.orderId) ? null : job.orderId} card={job.mrCardId} unit={job.unitNumber} />
             <Badge tone={job.status === 'open' && !job.flags.length ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {job.status === 'open' && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
           </div>
@@ -485,6 +486,17 @@ function AiNotes({ notes }: { notes: TubJob['ai'] }) {
         {open ? 'Hide' : 'Show'} AppWork AI’s guidance ({notes.length}) — never read for money</TextButton></div>
       {open && notes.map((n, i) => <Said key={i} by={n.by} when={n.when} text={n.text} english={n.english} />)}
     </div>
+  );
+}
+
+/** The job in AppWork, in a new tab: the order itself, or the make-ready board and the unit to search for. */
+function AppworkLink({ id, card, unit }: { id: number | null; card: number | null; unit: string }) {
+  const l = appworkLink(id, card, unit);
+  return (
+    <span className="n-sub">
+      <a className="n-link" href={l.href} target="_blank" rel="noreferrer">{l.label}<Icon name="external" size={14} /></a>
+      {l.hint ? `\u00a0(${l.hint})` : null}
+    </span>
   );
 }
 

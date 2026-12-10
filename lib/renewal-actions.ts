@@ -13,7 +13,7 @@
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAll } from '@/lib/permissions/server';
-import { planLines, type Line } from '@/lib/renewal-package';
+import { planLines, MAX_PARTS, type Line } from '@/lib/renewal-package';
 import type { BindItem } from '@/lib/renewal-bind-check';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
 import { savePlanFromForm, addPropertyMidTerm } from '@/lib/actions';
@@ -233,9 +233,10 @@ export async function renewAsPackage(cycleId: string | null, policyIds: string[]
 }
 
 /**
- * A package renews as a separate property policy and liability policy. Each new draft carries
- * the package's properties, with its own premium spread in the package's proportions, and links
- * back to the package as a split.
+ * A package renews as separate policies: a property and a liability policy as a rule, each with its
+ * own carrier (owner, Dec 10 2026), and a third or fourth kind when the offer has one. Each new draft
+ * carries the package's properties, with its own premium spread in the package's proportions, and
+ * links back to the package as a split.
  */
 export async function renewAsSeparate(cycleId: string | null, policyId: string, fd: FormData): Promise<Result> {
   const sb = await supabaseServer();
@@ -251,12 +252,14 @@ export async function renewAsSeparate(cycleId: string | null, policyId: string, 
     .eq('predecessor_id', policyId).neq('kind', 'property_move');
   if (count) return { ok: false, error: 'This policy is already renewed — open its new policy instead.' };
 
-  const parts = ['a', 'b'].map((k) => ({
-    typeId: str(fd.get(`${k}_policy_type_id`)), number: str(fd.get(`${k}_policy_number`)),
-    carrier: str(fd.get(`${k}_carrier_id`)), premium: num(fd.get(`${k}_total_premium`)),
+  const n = Math.min(Math.max(Number(fd.get('part_count')) || 2, 2), MAX_PARTS);
+  const parts = Array.from({ length: n }, (_, i) => ({
+    typeId: str(fd.get(`p${i}_policy_type_id`)), number: str(fd.get(`p${i}_policy_number`)),
+    carrier: str(fd.get(`p${i}_carrier_id`)), premium: num(fd.get(`p${i}_total_premium`)),
   }));
   if (parts.some((p) => !p.typeId || !p.number)) return { ok: false, error: 'Each new policy needs its kind and policy number.' };
-  if (parts[0].typeId === parts[1].typeId) return { ok: false, error: 'The two new policies should be different kinds (property and liability).' };
+  // Each carries every property of the package, so two of one kind would insure the same thing twice.
+  if (new Set(parts.map((p) => p.typeId)).size !== parts.length) return { ok: false, error: 'Each new policy should be a different kind.' };
 
   const ch = await chosenOf(sb, cycleId);
   const who = await me(sb);
@@ -282,7 +285,7 @@ export async function renewAsSeparate(cycleId: string | null, policyId: string, 
   const carried = ch?.cycle?.id ? [await fileBinders(sb, ch.cycle.id), await recordAgreed(sb, ch.cycle.id)].filter(Boolean).join(' ') : '';
 
   revalidatePath(`/policies/${policyId}`); revalidatePath('/policies'); revalidatePath('/renewals', 'layout'); revalidatePath('/insurance');
-  return { ok: true, ids, id: ids[0], message: `Entered as two drafts, ${parts.map((p) => p.number).join(' and ')}, each linked to ${old.policy_number}.`
+  return { ok: true, ids, id: ids[0], message: `Entered as ${parts.length === 2 ? 'two' : parts.length} drafts, ${parts.map((p) => p.number).join(' and ')}, each linked to ${old.policy_number}.`
     + (carried ? ` ${carried}` : '') };
 }
 

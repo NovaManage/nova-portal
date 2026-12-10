@@ -804,3 +804,46 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Check a letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | New, on the form template: which case (new, or the open case it follows, found by number or unit), then the case, where (the Rent Manager unit found by address), who and when, and the items with their due days. Fixed after the first look: the items were squeezed into a narrow numbered column; each is now a fieldset of its own |
 | Compliance today `/compliance` | good (g g g g g g g g) | A card of violation cases that need someone (late, due soon, waiting for a work order), and a figure for Section 8 payments abated when there are any |
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | Two new cards: Violations and Section 8 (the morning email, off by default, to and copied; due-soon and default days to comply; the work order priority; Connect AppWork's updates) and Who sends the letters. Fixed after the first look: an "In use" column said Yes on every row; only one no longer in use is marked now |
+
+## Leasing: every email that didn't become a lead, Zillow's or not (Dec 9, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, with one invented non-Zillow email planted and removed afterwards.
+
+| Page | Score | Notes |
+|---|---|---|
+| Leasing today `/leasing` | good (g g g g g g g g) | "Emails that didn't become a lead" is always a row of What is waiting (a tick and "Nothing waiting" when empty). Its list shows Zillow's the portal couldn't read and other emails that may be a renter, each with a badge saying which, the start of what it says, and Add as a lead beside Set aside; on a phone the buttons wrap under the text. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |
+| Leasing today `/leasing` | good (g g g g g g g g) | An email not from Zillow has a third button, "Never list <domain>" (or the address, for a free mail service), beside Add as a lead and Set aside; the list's note says tenants and listed senders are left off. On a phone the buttons wrap under the text. Checked at 1440, 2752 and on a phone at 160%. |
+| Leasing today `/leasing` | good (g g g g g g g g) | Calls and emails that aren't leads are one row of What is waiting ("Sort them") and one card, "To sort", with a Calls and an Emails tab, each with its count; only one list shows at a time, and the tab with something in it opens first. An email row shows who it is from, the start of what it says (the rest folded under "All of it"), and a badge saying where it came from (Website form, Email, a rental site, or "Zillow, not read"). Checked at 1440, 2752 and on a phone at 160%. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | A new "Not renters" section under Leads coming in: the senders as chips, Edit to add or remove one, and a plain line when there are none. The inbox line says website-form renters become leads. Same at 1440, 2752 and on a phone. |
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | An open legal case at its return date, for someone with Tenant identity, has one line under the alerts: "For the attorney", SSN and Date of birth masked, Show on the right (Copy both appears beside Hide only once shown); shown, a line under it says when they hide again and, when Rent Manager gave only the last 4 digits, says Rent Manager's API gives out only the last 4 digits. On a phone the line wraps: the values, then the buttons. Other stages and people without the switch see nothing. Checked at 1440, 2752 and on a phone at 160% text |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | The same SSN and date of birth line at the return date |
+
+## Compliance: open tasks on the make-ready board; a date range on move-outs (Dec 10, 2026)
+
+Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signed in as the test admin. The filters were changed on screen; nothing was saved.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready board: open tasks `/compliance/make-ready` | good (g g g g g g g g) | The Units tab's first row has an Open tasks multi-select beside the crew, the same drop-down as Collections' filters at the full size of the selects beside it: "Any open task" at the top, then each task still open on some unit being turned with how many units have it, most first. Choosing Re-caulk the tub on the seed's vacant units took 122 units to 7; the address carries `?task=`. At 1440 the unit count wraps under the row; on the phone the drop-down stacks full width like the others. |
+| Move-out inspections: date range `/compliance/move-outs` | good (g g g g g g g g) | Moved out has a sixth choice, Date range, which shows From and To day fields beside it, starting from the range that was shown. Sep 1 to Sep 30 on the seed: the intro reads "From Sep 1, 2026 to Sep 30, 2026: …", the toolbar "Moved out Sep 1, 2026 to Sep 30, 2026", and the figures and list follow. On the phone the choices wrap and the two day fields sit under them; no overflow at any size. |
+| Design system `/design` | good (g g g g g g g g) | The multi-select shows its full size (`size="md"`) beside a full-size select. |
+| Make-ready board: units waiting for the inspection `/compliance/make-ready` | good (g g g g g g g g) | Dec 10 2026: every vacant unit is on the board. One whose move-out inspection isn't done has an amber "Waiting for the inspection" badge in the list and the week's lists, its own pill (Waiting for the inspection · 6 on the test project, with six such units put on for the check and taken off after), and on its record an amber note saying where the inspection stands in AppWork, with See the move-outs; Inspection done reads "Not yet". At 1440 the pills wrap to a second line; on the phone the record's note wraps under its title. No overflow at any size. |
+## Tubs and unit paints: a link to each job in AppWork; the painters' notes in English (Dec 10 2026)
+
+Looked at on the test project at 1440, signed in as the test admin, with a make-ready tub, a work order and a painter's Spanish note added for the look and put back after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens its unit's make-ready list in AppWork (`/make_ready/{card}`). iPhone photos (HEIC) show as JPEG in every browser. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |
+
+## Insurance: a package offered as separate policies, each with its own carrier (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with the quote drawer and the separate-policies form open (one seeded quote edited and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |

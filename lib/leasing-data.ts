@@ -22,16 +22,18 @@ export type LeasingSettings = {
   text_line: string | null;
   /** Properties never shown for showings: the office, a property not rented through leasing (owner, Dec 8 2026). */
   hidden_property_ids: string[];
+  /** Domains and addresses that are never renters: their emails are never listed on Leasing today (owner, Dec 10 2026). */
+  not_renter_senders: string[];
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
   mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2, lost_reasons: DEFAULT_LOST_REASONS,
   parking_types: DEFAULT_PARKING_TYPES, showing_minutes: 30, calendar: null, telebroad_link: null, telebroad_text_link: null, voicemail_mailbox: null,
-  text_line: null, hidden_property_ids: [],
+  text_line: null, hidden_property_ids: [], not_renter_senders: [],
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
-  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('leasing_settings').select('mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders').eq('id', 1).maybeSingle();
   if (!data) return DEFAULT_SETTINGS;
   return {
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
@@ -41,6 +43,7 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
     showing_minutes: data.showing_minutes ?? 30, calendar: data.calendar ?? null, telebroad_link: data.telebroad_link ?? null, telebroad_text_link: (data as any).telebroad_text_link ?? null,
     voicemail_mailbox: data.voicemail_mailbox ?? null,
     text_line: (data as any).text_line ?? null, hidden_property_ids: Array.isArray((data as any).hidden_property_ids) ? (data as any).hidden_property_ids : [],
+    not_renter_senders: Array.isArray((data as any).not_renter_senders) ? (data as any).not_renter_senders : [],
   };
 }
 
@@ -156,11 +159,12 @@ export async function loadInboxRuns(sb: SupabaseClient, n = 10): Promise<InboxRu
   return data ?? [];
 }
 
-export type Skipped = { gmail_id: string; received_at: string; from_addr: string; subject: string; reason: string };
+export type Skipped = { gmail_id: string; received_at: string; from_addr: string; subject: string; reason: string; snippet?: string | null };
 /** Emails from Zillow the reader couldn't read, not yet dealt with: Today lists them. */
 export async function loadUnreadable(sb: SupabaseClient): Promise<Skipped[]> {
-  const { data } = await sb.from('leasing_inbox_skipped').select('gmail_id, received_at, from_addr, subject, reason')
-    .eq('reason', 'unreadable').is('dismissed_at', null).order('received_at', { ascending: false }).limit(50);
+  // Zillow's that couldn't be read, and others that might be a renter writing in (owner, Dec 9 2026).
+  const { data } = await sb.from('leasing_inbox_skipped').select('gmail_id, received_at, from_addr, subject, reason, snippet')
+    .in('reason', ['unreadable', 'other']).is('dismissed_at', null).order('received_at', { ascending: false }).limit(50);
   return data ?? [];
 }
 
