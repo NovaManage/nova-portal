@@ -99,7 +99,7 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
           </Card>
           {/* Always shown, every one of them, with what was said and the call in Telebroad (owner, Dec 8 2026). */}
           {lineCalls.length > 0 && <div id="calls"><LineCalls rows={lineCalls} canEdit={canEdit} telebroadLink={settings.telebroad_link} /></div>}
-          {sp.show === 'emails' && unreadable.length > 0 && <div id="emails"><UnreadableList rows={unreadable} canEdit={canEdit} /></div>}
+          {sp.show === 'emails' && unreadable.length > 0 && <div id="emails"><UnreadableList rows={unreadable} canEdit={canEdit} canSetup={holds(p, 'leasing.settings.general', 'edit')} /></div>}
         </div>
 
         <div className="n-stack">

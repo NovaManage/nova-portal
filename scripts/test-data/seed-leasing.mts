@@ -56,7 +56,7 @@ async function remove() {
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
   out.leasing_unit_types = await removeWhere(db, 'leasing_unit_types', bySid(T.utype));
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
-    lost_reasons: DEFAULT_LOST_REASONS }).eq('id', 1);
+    lost_reasons: DEFAULT_LOST_REASONS, not_renter_senders: [] }).eq('id', 1);
   if (error) throw new Error(error.message);
   out.leasing_settings = 1;
   out.change_log = await removeChangeLog(db, TABLES);
@@ -217,6 +217,12 @@ async function seed() {
       subject: 'Renter shared their profile with you', reason: 'unreadable' },
     { gmail_id: 'seed0000000003', received_at: new Date(now - 5 * 86_400_000).toISOString(), from_addr: `Zillow Rentals <${at('rentals', 'zillow.com')}>`,
       subject: 'Your weekly listing performance', reason: 'not_a_lead' },
+    // An email from a renter, not from Zillow: listed with the start of what it says (Dec 10 2026).
+    { gmail_id: 'seed0000000004', received_at: new Date(now - 1 * 86_400_000).toISOString(), from_addr: `Rita Renter <${at('rita.renter', 'example.net')}>`,
+      subject: 'Two bedroom for February?', reason: 'other', snippet: 'Hi, do you have a two bedroom with parking available for February 1? I have a voucher. Thank you' },
+    // From a sender setup lists as never a renter: kept, never listed.
+    { gmail_id: 'seed0000000005', received_at: new Date(now - 2 * 86_400_000).toISOString(), from_addr: `An Outside Agent <${at('agent', 'agents.example.net')}>`,
+      subject: 'Application for unit 2', reason: 'not_a_lead', why: 'sender' },
   ];
 
   const out: Record<string, number> = {};
@@ -229,7 +235,7 @@ async function seed() {
   out.leasing_inbox_skipped = await insertAll(db, 'leasing_inbox_skipped', skipped);
   Object.assign(out, await seedUnits());
   Object.assign(out, await seedActivity(leads, agents, now));
-  const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com') }).eq('id', 1);
+  const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com'), not_renter_senders: ['agents.example.net'] }).eq('id', 1);
   if (e2) throw new Error(e2.message);
   out.leasing_settings = 1;
   return out;
