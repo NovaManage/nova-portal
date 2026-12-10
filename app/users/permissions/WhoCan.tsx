@@ -62,6 +62,7 @@ export default function WhoCan({ people, templates, grants, overrides, scopes }:
       : part?.sensitive && all[PAY]?.level !== 'allow' && raw.level === 'none' ? `Needs ${PAY_LABEL}`
       : raw.from === 'own' ? `Set for this person (the role gives ${levelWord(k, fromRole?.level)})`
       : raw.from === 'page' ? `Follows ${page?.label ?? 'its page'}`
+      : raw.from === 'module' ? 'Seen by anyone with an Insurance page'
       : tpl?.all_access ? `Everything, from the ${role} role`
       : tpl ? `From the ${role} role` : 'No role';
     return { ...base, level: eff.level, can, why };

@@ -225,17 +225,41 @@ begin
 end $$;
 
 /* ---------------------------------------------------------------------- H2 */
--- Someone with the Insurance and case pages but Money and accruals, claim Amounts and Adjuster,
--- case Balances and Tenant identity at None: none of that data reaches them, from any table or view.
+-- Someone with the Insurance and case pages, Money and accruals set to None on its own, and claim Amounts
+-- and Adjuster, case Balances and Tenant identity at None.
+--   - Insurance money (Money and accruals, and a claim's Amounts): anyone with an Insurance page sees it (owner, Dec 10 2026: "insurance access means
+--     money access"; 2027-01-14-insurance-money-with-insurance.sql), so it reaches them through every
+--     view, but still never straight from its table (column grants: the app reads the twin views), and
+--     they still can't change it.
+--   - The other parts: none of that data reaches them, from any table or view.
 do $$
 declare
   hidden_checks text[][] := array[
     array['policy premium, straight from the table', 'select 1 from public.policies where total_premium is not null'],
     array['policy taxes and refunds, straight from the table', 'select 1 from public.policies where coalesce(taxes_and_fees, expected_refund, actual_refund_amount) is not null'],
-    array['a property''s share of the premium', 'select 1 from public.policy_allocations where premium is not null'],
-    array['the policy list and side list (v_policy_list)', 'select 1 from public.v_policy_list where total_premium is not null or taxes_and_fees is not null'],
+    array['a property''s share of the premium, straight from the table', 'select 1 from public.policy_allocations where premium is not null'],
+    array['a renewal''s premium today, straight from the table', 'select 1 from public.renewal_cycles where incumbent_premium is not null'],
+    array['claim amounts, straight from the table', 'select 1 from public.claims where coalesce(reserve_amount, paid_amount, deductible) is not null'],
+    array['the adjuster''s email and phone', 'select 1 from public.claims where coalesce(adjuster_email, adjuster_phone) is not null'],
+    -- Without Adjuster contact, claims are read only through the server, which strips by part (lib/permissions/redact.ts).
+    array['claims with their own session, without Adjuster contact (v_claims)', 'select 1 from public.v_claims'],
+    array['case balances, straight from the table', 'select 1 from public.collections_cases where coalesce(balance_at_ntq, owed_now, rent) is not null'],
+    array['case balances (twin view)', 'select 1 from public.collections_cases_seen where coalesce(balance_at_ntq, owed_now, rent) is not null'],
+    array['tenant identity flags on a case', 'select 1 from public.collections_cases where auto ? ''ssn'' or auto ? ''dob'''],
+    array['paid since the NTQ on a case', 'select 1 from public.collections_cases where auto ? ''paid_since_ntq'''],
+    array['dollar figures in a case''s activity', 'select 1 from public.collections_events where text ~ ''\$[0-9]'''],
+    -- By table and column: a quote's premium is also called premium (Quotes, shown; checked below).
+    array['change log: a case balance before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') = ''collections_cases.owed_now'' and coalesce(d->>''old'', d->>''new'') is not null'],
+    array['change log: raw before and after values', 'select 1 from public.change_log where table_name || ''.'' || field_name in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(old_value, new_value) is not null']
+  ];
+  -- Insurance money, through the views the pages read: shown with any Insurance page. (v_funding_mix and
+  -- v_renewal_change are left out: they refuse every signed-in session today, the Administrator too, as
+  -- they read policies' money columns straight from the table.)
+  money_checks text[][] := array[
     array['the twin policy view', 'select 1 from public.policies_seen where total_premium is not null'],
-    array['a renewal''s premium today', 'select 1 from public.renewal_cycles where incumbent_premium is not null'],
+    array['the policy list and side list (v_policy_list)', 'select 1 from public.v_policy_list where total_premium is not null'],
+    array['a property''s share of the premium (twin view)', 'select 1 from public.policy_allocations_seen where premium is not null'],
+    array['a renewal''s premium today (twin view)', 'select 1 from public.renewal_cycles_seen where incumbent_premium is not null'],
     array['Overview: the renewal calendar', 'select 1 from public.v_renewal_calendar where total_premium is not null'],
     array['Overview: payments due (cash_events)', 'select 1 from public.cash_events'],
     array['Overview: accruals', 'select 1 from public.accrual_entries'],
@@ -244,24 +268,18 @@ declare
     array['Overview: refunds (v_refund_check)', 'select 1 from public.v_refund_check where coalesce(expected_refund, actual_refund_amount) is not null'],
     array['Overview: data completeness (v_import_completeness)', 'select 1 from public.v_import_completeness where total_premium is not null'],
     array['Analytics: carrier concentration', 'select 1 from public.v_carrier_concentration where premium is not null and premium <> 0'],
-    array['Analytics: funding mix', 'select 1 from public.v_funding_mix where premium is not null and premium <> 0'],
     array['Analytics: history', 'select 1 from public.v_history where premium is not null'],
     array['Analytics: building cost', 'select 1 from public.v_building_cost where premium_share is not null and premium_share <> 0'],
-    array['Renewals: the change at renewal', 'select 1 from public.v_renewal_change where coalesce(prior_premium, current_premium, change_amount) is not null'],
-    array['claim amounts, straight from the table', 'select 1 from public.claims where coalesce(reserve_amount, paid_amount, deductible) is not null'],
-    array['claim amounts (v_claims)', 'select 1 from public.v_claims where coalesce(reserve_amount, paid_amount, deductible) is not null'],
-    array['the adjuster''s email and phone', 'select 1 from public.claims where coalesce(adjuster_email, adjuster_phone) is not null'],
-    array['case balances, straight from the table', 'select 1 from public.collections_cases where coalesce(balance_at_ntq, owed_now, rent) is not null'],
-    array['tenant identity flags on a case', 'select 1 from public.collections_cases where auto ? ''ssn'' or auto ? ''dob'''],
-    array['paid since the NTQ on a case', 'select 1 from public.collections_cases where auto ? ''paid_since_ntq'''],
-    array['dollar figures in a case''s activity', 'select 1 from public.collections_events where text ~ ''\$[0-9]'''],
-    -- By table and column: a quote's premium is also called premium, and it is the Quotes part's, shown
-    -- to them (owner, Dec 10 2026; checked below).
-    array['change log: a premium before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(d->>''old'', d->>''new'') is not null'],
-    array['change log: raw before and after values', 'select 1 from public.change_log where table_name || ''.'' || field_name in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(old_value, new_value) is not null']
+    array['change log: a policy premium before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') in (''policies.total_premium'', ''policy_allocations.premium'') and coalesce(d->>''old'', d->>''new'') is not null']
   ];
   c text[];
   q uuid;
+  -- Whether the database holds the rule yet (2027-01-14-insurance-money-with-insurance.sql adds the column).
+  -- Before it, Insurance money stays hidden from them exactly as it was; once applied, it is shown.
+  money_rule boolean := exists (select 1 from information_schema.columns
+                                 where table_schema = 'public' and table_name = 'perm_catalog' and column_name = 'with_module');
+  seen text := case when money_rule then 'shown' else 'hidden' end;
+  money_level text := case when money_rule then 'view' else 'none' end;
 begin
   -- A quote with taxes and a revised premium to look for (the seed has neither; rolled back with the rest).
   select id into q from public.renewal_quotes where premium is not null limit 1;
@@ -272,19 +290,30 @@ begin
       "insurance.analytics": "view", "admin.changelog": "view", "insurance.policies.money": "none",
       "insurance.claims.amounts": "none", "insurance.claims.adjuster": "none",
       "collections.cases": "view", "collections.cases.balances": "none", "collections.cases.identity": "none"}');
+  -- Only the Renewals page: still sees the money (Money follows the module, not the Policies page).
+  perform pg_temp.mk('t-rv-renewalsonly@test.novaportal.invalid', 'no_access', '{"insurance.renewals": "view"}');
+  -- Claims with Adjuster contact, Amounts set to None: still sees the amounts (claim Amounts follow the module too).
+  perform pg_temp.mk('t-rv-claimsamounts@test.novaportal.invalid', 'no_access', '{"insurance.claims": "view", "insurance.claims.amounts": "none"}');
+  -- No Insurance page at all: no money.
+  perform pg_temp.mk('t-rv-noinsurance@test.novaportal.invalid', 'no_access', '{"collections.cases": "view"}');
+
   perform pg_temp.as_user('t-rv-nomoney@test.novaportal.invalid');
   foreach c slice 1 in array hidden_checks loop
     perform pg_temp.expect('money parts at None', 'H2 ' || c[1], 'hidden',
       case when pg_temp.n(c[2]) > 0 then 'shown' else 'hidden' end);
   end loop;
+  foreach c slice 1 in array money_checks loop
+    perform pg_temp.expect('money parts at None', 'H2 Insurance money with an Insurance page: ' || c[1], seen,
+      case when pg_temp.n(c[2]) > 0 then 'shown' else 'hidden' end);
+  end loop;
+  perform pg_temp.expect('money parts at None', 'H2 still can''t change a premium', 'no',
+    pg_temp.did('update public.policies set total_premium = total_premium + 1 where id = (select id from public.policies limit 1)'));
   -- They still see the rest: policies, claims and cases themselves.
   perform pg_temp.expect('money parts at None', 'H2 still sees the policies', 'yes',
     case when pg_temp.n('select id, policy_number from public.policies_seen') > 0 then 'yes' else 'no' end);
   perform pg_temp.expect('money parts at None', 'H2 still sees the cases', 'yes',
     case when pg_temp.n('select id, name from public.collections_cases_seen') > 0 then 'yes' else 'no' end);
-  -- A quote's premium and taxes are Renewals › Quotes and premiums, not Money and accruals: anyone who
-  -- works the renewals compares the brokers' prices (owner, Dec 10 2026). Only the policy's premium today
-  -- and the change against it need Money and accruals.
+  -- A quote's premium and taxes are Renewals › Quotes and premiums (owner, Dec 10 2026).
   perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s premium', 'yes',
     case when pg_temp.n('select 1 from public.renewal_quotes where premium is not null') > 0 then 'yes' else 'no' end);
   perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s taxes and fees', 'yes',
@@ -292,6 +321,36 @@ begin
   perform pg_temp.expect('money parts at None', 'H2 still sees a quote''s revised premiums', 'yes',
     case when pg_temp.n('select 1 from public.quote_revisions where premium is not null') > 0 then 'yes' else 'no' end);
   perform pg_temp.as_postgres();
+
+  perform pg_temp.as_user('t-rv-renewalsonly@test.novaportal.invalid');
+  perform pg_temp.expect('renewals only', 'H2 sees a renewal''s premium today', seen,
+    case when pg_temp.n('select 1 from public.renewal_cycles_seen where incumbent_premium is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.as_postgres();
+
+  perform pg_temp.as_user('t-rv-claimsamounts@test.novaportal.invalid');
+  perform pg_temp.expect('claims, amounts set None', 'H2 sees a claim''s amounts (v_claims)', seen,
+    case when pg_temp.n('select 1 from public.v_claims where coalesce(reserve_amount, paid_amount, deductible) is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.expect('claims, amounts set None', 'H2 sees a claim''s amounts (twin view)', seen,
+    case when pg_temp.n('select 1 from public.claims_seen where coalesce(reserve_amount, paid_amount, deductible) is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.expect('claims, amounts set None', 'H2 still can''t change a claim''s amounts', 'no',
+    pg_temp.did('update public.claims set paid_amount = coalesce(paid_amount, 0) + 1 where id = (select id from public.claims limit 1)'));
+  perform pg_temp.as_postgres();
+
+  perform pg_temp.as_user('t-rv-noinsurance@test.novaportal.invalid');
+  perform pg_temp.expect('no Insurance page', 'H2 no policy premium through the twin view', 'hidden',
+    case when pg_temp.n('select 1 from public.policies_seen where total_premium is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.as_postgres();
+
+  -- Their levels, as every row rule reads them.
+  perform pg_temp.expect('money parts at None', 'H2 Money and accruals at View with Insurance pages, whatever its setting', money_level,
+    (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-nomoney@test.novaportal.invalid'));
+  perform pg_temp.expect('renewals only', 'H2 Money and accruals at View, not Edit', money_level,
+    (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-renewalsonly@test.novaportal.invalid'));
+  perform pg_temp.expect('claims, amounts set None', 'H2 claim Amounts at View with Claims, whatever its setting', money_level,
+    (select private.perm_level_for(id, 'insurance.claims.amounts') from public.profiles where email = 't-rv-claimsamounts@test.novaportal.invalid'));
+  perform pg_temp.expect('no Insurance page', 'H2 no Money and accruals', 'none',
+    (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-noinsurance@test.novaportal.invalid'));
+
   -- Someone with the parts still sees all of it.
   perform pg_temp.as_user('admin@test.novaportal.invalid');
   perform pg_temp.expect('admin', 'H2 sees premiums through the twin view', 'yes',
