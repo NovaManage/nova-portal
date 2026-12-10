@@ -565,11 +565,16 @@ check('Money and accruals: anyone with an Insurance page sees it, whatever its s
   assert.equal(lv({ 'insurance.renewals': 'view' }, {}, { active: false })['insurance.policies.money'].level, 'none');
   // The older keys worked out from it follow it.
   assert.equal(ren['insurance.policies.policies.total_premium']?.level ?? 'view', 'view');
+  // A claim's Amounts too (owner, Dec 10 2026); its Adjuster contact stays its own part.
+  assert.equal(ren['insurance.claims.amounts'].level, 'view');
+  assert.equal(lv({ 'insurance.claims': 'edit' }, { 'insurance.claims.amounts': 'none' })['insurance.claims.amounts'].level, 'view');
+  assert.equal(lv({ 'insurance.claims': 'edit' }, { 'insurance.claims.adjuster': 'none' })['insurance.claims.adjuster'].level, 'none');
+  assert.equal(lv({ 'collections.cases': 'edit' })['insurance.claims.amounts'].level, 'none');
   // No other part is seen with its module.
-  assert.deepEqual(PARTS.filter((x) => x.withModule).map((x) => x.key), ['insurance.policies.money']);
+  assert.deepEqual(PARTS.filter((x) => x.withModule).map((x) => x.key).sort(), ['insurance.claims.amounts', 'insurance.policies.money']);
   // The database holds the same rule, in both places it works out a level.
   const sql = fs.readFileSync('scripts/sql/2027-01-14-insurance-money-with-insurance.sql', 'utf8');
-  assert.match(sql, /set with_module = true\s+where key = 'insurance\.policies\.money'/);
+  assert.match(sql, /set with_module = true\s+where key in \('insurance\.policies\.money', 'insurance\.claims\.amounts'\)/);
   assert.match(sql, /ptl\.with_module and private\.perm_rank\(ptl\.lvl0\) < 1\s+and ptl\.module in \(select module from seen_modules\) then 'view'/);
   assert.match(sql, /if c\.with_module and private\.perm_rank\(lvl\) < 1/);
 });

@@ -227,7 +227,7 @@ end $$;
 /* ---------------------------------------------------------------------- H2 */
 -- Someone with the Insurance and case pages, Money and accruals set to None on its own, and claim Amounts
 -- and Adjuster, case Balances and Tenant identity at None.
---   - Insurance money: anyone with an Insurance page sees it (owner, Dec 10 2026: "insurance access means
+--   - Insurance money (Money and accruals, and a claim's Amounts): anyone with an Insurance page sees it (owner, Dec 10 2026: "insurance access means
 --     money access"; 2027-01-14-insurance-money-with-insurance.sql), so it reaches them through every
 --     view, but still never straight from its table (column grants: the app reads the twin views), and
 --     they still can't change it.
@@ -240,15 +240,16 @@ declare
     array['a property''s share of the premium, straight from the table', 'select 1 from public.policy_allocations where premium is not null'],
     array['a renewal''s premium today, straight from the table', 'select 1 from public.renewal_cycles where incumbent_premium is not null'],
     array['claim amounts, straight from the table', 'select 1 from public.claims where coalesce(reserve_amount, paid_amount, deductible) is not null'],
-    array['claim amounts (v_claims)', 'select 1 from public.v_claims where coalesce(reserve_amount, paid_amount, deductible) is not null'],
     array['the adjuster''s email and phone', 'select 1 from public.claims where coalesce(adjuster_email, adjuster_phone) is not null'],
+    -- Without Adjuster contact, claims are read only through the server, which strips by part (lib/permissions/redact.ts).
+    array['claims with their own session, without Adjuster contact (v_claims)', 'select 1 from public.v_claims'],
     array['case balances, straight from the table', 'select 1 from public.collections_cases where coalesce(balance_at_ntq, owed_now, rent) is not null'],
     array['case balances (twin view)', 'select 1 from public.collections_cases_seen where coalesce(balance_at_ntq, owed_now, rent) is not null'],
     array['tenant identity flags on a case', 'select 1 from public.collections_cases where auto ? ''ssn'' or auto ? ''dob'''],
     array['paid since the NTQ on a case', 'select 1 from public.collections_cases where auto ? ''paid_since_ntq'''],
     array['dollar figures in a case''s activity', 'select 1 from public.collections_events where text ~ ''\$[0-9]'''],
     -- By table and column: a quote's premium is also called premium (Quotes, shown; checked below).
-    array['change log: a case balance or claim amount before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') in (''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(d->>''old'', d->>''new'') is not null'],
+    array['change log: a case balance before and after', 'select 1 from public.v_change_log v, unnest(v.detail) d where v.table_name || ''.'' || (d->>''field'') = ''collections_cases.owed_now'' and coalesce(d->>''old'', d->>''new'') is not null'],
     array['change log: raw before and after values', 'select 1 from public.change_log where table_name || ''.'' || field_name in (''policies.total_premium'', ''policy_allocations.premium'', ''collections_cases.owed_now'', ''claims.reserve_amount'') and coalesce(old_value, new_value) is not null']
   ];
   -- Insurance money, through the views the pages read: shown with any Insurance page. (v_funding_mix and
@@ -291,6 +292,8 @@ begin
       "collections.cases": "view", "collections.cases.balances": "none", "collections.cases.identity": "none"}');
   -- Only the Renewals page: still sees the money (Money follows the module, not the Policies page).
   perform pg_temp.mk('t-rv-renewalsonly@test.novaportal.invalid', 'no_access', '{"insurance.renewals": "view"}');
+  -- Claims with Adjuster contact, Amounts set to None: still sees the amounts (claim Amounts follow the module too).
+  perform pg_temp.mk('t-rv-claimsamounts@test.novaportal.invalid', 'no_access', '{"insurance.claims": "view", "insurance.claims.amounts": "none"}');
   -- No Insurance page at all: no money.
   perform pg_temp.mk('t-rv-noinsurance@test.novaportal.invalid', 'no_access', '{"collections.cases": "view"}');
 
@@ -324,6 +327,15 @@ begin
     case when pg_temp.n('select 1 from public.renewal_cycles_seen where incumbent_premium is not null') > 0 then 'shown' else 'hidden' end);
   perform pg_temp.as_postgres();
 
+  perform pg_temp.as_user('t-rv-claimsamounts@test.novaportal.invalid');
+  perform pg_temp.expect('claims, amounts set None', 'H2 sees a claim''s amounts (v_claims)', seen,
+    case when pg_temp.n('select 1 from public.v_claims where coalesce(reserve_amount, paid_amount, deductible) is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.expect('claims, amounts set None', 'H2 sees a claim''s amounts (twin view)', seen,
+    case when pg_temp.n('select 1 from public.claims_seen where coalesce(reserve_amount, paid_amount, deductible) is not null') > 0 then 'shown' else 'hidden' end);
+  perform pg_temp.expect('claims, amounts set None', 'H2 still can''t change a claim''s amounts', 'no',
+    pg_temp.did('update public.claims set paid_amount = coalesce(paid_amount, 0) + 1 where id = (select id from public.claims limit 1)'));
+  perform pg_temp.as_postgres();
+
   perform pg_temp.as_user('t-rv-noinsurance@test.novaportal.invalid');
   perform pg_temp.expect('no Insurance page', 'H2 no policy premium through the twin view', 'hidden',
     case when pg_temp.n('select 1 from public.policies_seen where total_premium is not null') > 0 then 'shown' else 'hidden' end);
@@ -334,6 +346,8 @@ begin
     (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-nomoney@test.novaportal.invalid'));
   perform pg_temp.expect('renewals only', 'H2 Money and accruals at View, not Edit', money_level,
     (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-renewalsonly@test.novaportal.invalid'));
+  perform pg_temp.expect('claims, amounts set None', 'H2 claim Amounts at View with Claims, whatever its setting', money_level,
+    (select private.perm_level_for(id, 'insurance.claims.amounts') from public.profiles where email = 't-rv-claimsamounts@test.novaportal.invalid'));
   perform pg_temp.expect('no Insurance page', 'H2 no Money and accruals', 'none',
     (select private.perm_level_for(id, 'insurance.policies.money') from public.profiles where email = 't-rv-noinsurance@test.novaportal.invalid'));
 

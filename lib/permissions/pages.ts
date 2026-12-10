@@ -36,7 +36,7 @@ export type Part = {
   /** None until turned on; does not follow the page. */
   defaultOff?: boolean;
   /** At least View for anyone who can see any page of its module, whatever its own setting and its page:
-      Money and accruals, since insurance is all about money (owner, Dec 10 2026). Edit still follows the
+      Money and accruals and a claim's Amounts, since insurance access means money access (owner, Dec 10 2026). Edit still follows the
       usual rules (its page, the role, the person's own setting). Mirrored by perm_catalog.with_module. */
   withModule?: boolean;
   /** Tables this part owns: read with View, written with Edit. */
@@ -139,7 +139,7 @@ export const PAGES: Page[] = [
       part('insurance.claims.details', 'Claim details and notes', 'What happened and what was said, and the policy’s terms.',
         { tables: ['claims', 'claim_communications'], reads: ['policies', 'policy_allocations'] }),
       part('insurance.claims.amounts', 'Amounts', 'Reserve, paid and deductible.',
-        { columns: ['claims.reserve_amount', 'claims.paid_amount', 'claims.deductible'] }),
+        { withModule: true, columns: ['claims.reserve_amount', 'claims.paid_amount', 'claims.deductible'] }),
       part('insurance.claims.adjuster', 'Adjuster contact', 'The adjuster’s email and phone.',
         { columns: ['claims.adjuster_email', 'claims.adjuster_phone'] }),
       part('insurance.claims.documents', 'Documents', 'The claim’s files.', { tables: ['claim_documents'] }),

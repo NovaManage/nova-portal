@@ -8,7 +8,7 @@
  *   page    own setting, else the role's ("everything" roles give Edit), else None.
  *   part    own setting, else the role's, else it follows its page — except a `defaultOff` part,
  *           which is None unless set ("everything" roles give Edit). Never above its page. A
- *           sensitive part is None without Pay and rates. A `withModule` part (Money and accruals) is
+ *           sensitive part is None without Pay and rates. A `withModule` part (Money and accruals, claim Amounts) is
  *           at least View for anyone who sees any page of its module (owner, Dec 10 2026).
  *   action  own setting, else the role's ("everything" roles allow), else Not allowed; and None
  *           unless the page is at the level the action needs.

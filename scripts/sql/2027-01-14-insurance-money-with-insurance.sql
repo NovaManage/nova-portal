@@ -1,6 +1,6 @@
 /*
- * Insurance: anyone with an Insurance page sees Money and accruals (owner, Dec 10 2026: "insurance
- * access means money access").
+ * Insurance: anyone with an Insurance page sees Money and accruals and a claim's Amounts (owner,
+ * Dec 10 2026: "insurance access means money access"; claim amounts included the same day).
  *
  * Until now Money and accruals followed the Policies page and could be set to None on its own, so
  * someone with Renewals, Overview or Analytics but not Money (or Policies at None) saw every policy
@@ -14,8 +14,8 @@
  * and the one-key path every row rule uses (private.perm_level_one, behind private.can and can_any).
  * lib/permissions/resolve.ts mirrors it. The property limit still applies after it (a limited
  * person's Insurance parts are View at most). The hidden-column machinery (private.hidden_columns, the
- * <table>_seen views) stays: it now hides Money and accruals only from someone with no Insurance page,
- * who can't read those tables anyway.
+ * <table>_seen views) stays: it now hides Money and accruals and claim amounts only from someone with
+ * no Insurance page, who can't read those tables anyway. A claim's Adjuster contact stays its own part.
  *
  * Applied once. The function bodies are the ones live before this file, plus the `with_module` step.
  */
@@ -25,12 +25,13 @@ alter table public.perm_catalog add column if not exists with_module boolean not
 comment on column public.perm_catalog.with_module is
   'For a part: at least View for anyone who can see any page of its module (Money and accruals; owner, Dec 10 2026).';
 
+-- Money and accruals, and a claim's Amounts (reserve, paid, deductible; owner, Dec 10 2026).
 update public.perm_catalog
    set with_module = true
- where key = 'insurance.policies.money';
+ where key in ('insurance.policies.money', 'insurance.claims.amounts');
 do $$ begin
-  if not exists (select 1 from public.perm_catalog where key = 'insurance.policies.money' and with_module) then
-    raise exception 'insurance.policies.money is not in perm_catalog.';
+  if (select count(*) from public.perm_catalog where key in ('insurance.policies.money', 'insurance.claims.amounts') and with_module) <> 2 then
+    raise exception 'insurance.policies.money or insurance.claims.amounts is not in perm_catalog.';
   end if;
 end $$;
 
