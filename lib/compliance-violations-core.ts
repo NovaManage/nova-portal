@@ -503,6 +503,52 @@ const str = (v: unknown, max = 500): string | null => {
   return s ? s.slice(0, max) : null;
 };
 const day = (v: unknown) => (isDay(v) ? (v as string) : null);
+// A count the reader gives as text ("21") or as a number; anything else is no count.
+const whole = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/**
+ * The shape the AI answers a letter in (lib/compliance-violations-ai.ts). Every field is plain text, a choice
+ * or a list, with "" for "not on the letter": the AI service refuses a schema with many "text or nothing"
+ * fields (31 of them stopped every letter from being read on live, Dec 10 2026: "Schemas contains too many
+ * parameters with union types"). cleanDocument turns "" back into nothing, and numbers given as text into
+ * numbers. scripts/test-violations.mts keeps it free of union types.
+ */
+const txt = { type: 'string' };
+export const LETTER_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['documents'],
+  properties: {
+    documents: { type: 'array', items: {
+      type: 'object', additionalProperties: false,
+      required: ['pages', 'doc_type', 'kind', 'category', 'issuer_name', 'issuer_department', 'inspection_firm', 'ref_no', 'address', 'unit',
+        'tenant_name', 'contact_name', 'contact_phone', 'contact_email', 'inspector_name', 'letter_date', 'inspection_date',
+        'original_inspection_date', 'reinspect_on', 'reinspect_window', 'due_from', 'default_comply_text', 'fine_amount', 'fine_threat',
+        'abated_from', 'contract_ends', 'items', 'summary', 'unsure'],
+      properties: {
+        pages: txt,
+        doc_type: { type: 'string', enum: ['notice_of_violation', 'citation', 'fine_notice', 'lien_notice', 'citation_invoice', 'reinspection_notice',
+          'compliance_letter', 's8_fail', 's8_reinspect_fail', 's8_pass', 's8_abatement', 'rental_license', 'not_a_case'] },
+        kind: { type: 'string', enum: ['city', 'section8', ''] },
+        category: txt, issuer_name: txt, issuer_department: txt, inspection_firm: txt,
+        ref_no: txt, address: txt, unit: txt, tenant_name: txt,
+        contact_name: txt, contact_phone: txt, contact_email: txt, inspector_name: txt,
+        letter_date: txt, inspection_date: txt, original_inspection_date: txt, reinspect_on: txt, reinspect_window: txt,
+        due_from: { type: 'string', enum: ['receipt', 'letter', 'inspection', ''] },
+        default_comply_text: txt, fine_amount: txt, fine_threat: txt, abated_from: txt, contract_ends: txt,
+        items: { type: 'array', items: { type: 'object', additionalProperties: false,
+          required: ['code', 'description', 'action', 'location', 'responsible', 'paperwork', 'comply_text', 'comply_days', 'comply_hours', 'due_on'],
+          properties: {
+            code: txt, description: txt, action: txt, location: txt,
+            responsible: { type: 'string', enum: ['owner', 'tenant', 'both'] }, paperwork: { type: 'boolean' },
+            comply_text: txt, comply_days: txt, comply_hours: txt, due_on: txt,
+          } } },
+        summary: txt, unsure: { type: 'array', items: txt },
+      },
+    } },
+  },
+};
 const oneOf = <T extends string>(v: unknown, xs: readonly T[], d: T | null): T | null => (xs.includes(v as T) ? (v as T) : d);
 
 /**
@@ -520,8 +566,8 @@ export function cleanDocument(raw: any): LetterDoc {
   const items = (Array.isArray(raw?.items) ? raw.items : []).map((i: any) => {
     const comply_text = str(i?.comply_text, 120);
     const parsed = parseComply(comply_text);
-    const days = Number.isInteger(i?.comply_days) && i.comply_days >= 0 ? i.comply_days : parsed?.days ?? null;
-    const hours = Number.isInteger(i?.comply_hours) && i.comply_hours >= 0 ? i.comply_hours : parsed?.hours ?? null;
+    const days = whole(i?.comply_days) ?? parsed?.days ?? null;
+    const hours = whole(i?.comply_hours) ?? parsed?.hours ?? null;
     return {
       code: str(i?.code, 60), description: str(i?.description, 1500) ?? '', action: str(i?.action, 1000), location: str(i?.location, 120),
       responsible: oneOf(i?.responsible, ['owner', 'tenant', 'both'] as const, 'owner') as Responsible,
