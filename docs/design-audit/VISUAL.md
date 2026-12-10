@@ -889,5 +889,6 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 
 | Page | Score | Notes |
 |---|---|---|
+| Take `/inventory/field/take` | good (g g g g g g g g) | Looks the same at 1440, 2752 and on a phone. A unit or common area left out of Inventory is no longer offered, and a take there is refused with "That place isn't in Inventory. Ask the office." (in Spanish for a Spanish phone).
 | Setup `/inventory/setup` | good (g g g g g g g g) | A new Places tab: one card per Rent Manager location with a switch, then its properties, each with Units and a switch; a property left out says so, one with units out says how many. Units opens a dialog with a switch per unit (and Find a unit past twelve). Changes wait in the save bar (Save changes / Undo). On a phone Units and the switch stay together under a long name. The Rent Manager tab leaves out a location left out of Inventory and names it in a footnote; its count no longer counts it. |
 
