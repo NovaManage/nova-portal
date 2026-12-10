@@ -375,7 +375,7 @@ function JobCard({ job, view, canEdit, busy, run, onPhoto, of = null, detail = f
             {of && <Badge tone="info">Job {of.n} of {of.total}</Badge>}
             <strong className="n-strong">{TubRef(job.orderId)}</strong>
             <span className="n-sub">finished {job.completedWhen}</span>
-            <AppworkLink id={isMakeReadyJob(job.orderId) ? null : job.orderId} unit={job.unitNumber} />
+            <AppworkLink id={isMakeReadyJob(job.orderId) ? null : job.orderId} card={job.mrCardId} unit={job.unitNumber} />
             <Badge tone={job.status === 'open' && !job.flags.length ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {job.status === 'open' && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
           </div>
@@ -490,8 +490,8 @@ function AiNotes({ notes }: { notes: TubJob['ai'] }) {
 }
 
 /** The job in AppWork, in a new tab: the order itself, or the make-ready board and the unit to search for. */
-function AppworkLink({ id, unit }: { id: number | null; unit: string }) {
-  const l = appworkLink(id, unit);
+function AppworkLink({ id, card, unit }: { id: number | null; card: number | null; unit: string }) {
+  const l = appworkLink(id, card, unit);
   return (
     <span className="n-sub">
       <a className="n-link" href={l.href} target="_blank" rel="noreferrer">{l.label}<Icon name="external" size={14} /></a>

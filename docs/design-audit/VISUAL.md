@@ -809,5 +809,5 @@ Looked at on the test project at 1440, signed in as the test admin, with a make-
 
 | Page | Score | What changed |
 |---|---|---|
-| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens AppWork's board with the unit to search for. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens its unit's make-ready list in AppWork (`/make_ready/{card}`). iPhone photos (HEIC) show as JPEG in every browser. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |

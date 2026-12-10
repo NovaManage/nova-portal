@@ -261,7 +261,7 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
           <div className="n-row">
             <strong className="n-strong">{PaintRef(job.itemId)}</strong>
             <span className="n-sub">{job.painter}, finished {day(job.completedDay)}</span>
-            <AppworkLink id={isWorkOrderPaint(job.itemId) ? -job.itemId : null} unit={job.unitNumber} />
+            <AppworkLink id={isWorkOrderPaint(job.itemId) ? -job.itemId : null} card={isWorkOrderPaint(job.itemId) ? null : job.cardId} unit={job.unitNumber} />
             <Badge tone={open && !job.flags.length && !job.blocker ? 'ok' : STATUS_TONE[job.status] ?? 'neutral'}>{label}</Badge>
             {open && job.statusText && <span className="n-sub"><WithHidden text={job.statusText} /></span>}
           </div>
@@ -351,8 +351,8 @@ function JobCard({ job, view, pay, canEdit, canSetup, busy, run, detail = false 
 }
 
 /** The paint in AppWork, in a new tab: the order itself, or the make-ready board and the unit to search for. */
-function AppworkLink({ id, unit }: { id: number | null; unit: string }) {
-  const l = appworkLink(id, unit);
+function AppworkLink({ id, card, unit }: { id: number | null; card: number | null; unit: string }) {
+  const l = appworkLink(id, card, unit);
   return (
     <span className="n-sub">
       <a className="n-link" href={l.href} target="_blank" rel="noreferrer">{l.label}<Icon name="external" size={14} /></a>
