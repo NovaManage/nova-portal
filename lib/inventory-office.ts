@@ -12,6 +12,7 @@ import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
 import { todayNY } from '@/lib/dates';
 import { toCents } from '@/lib/inventory-classify';
+import { placeLeftOut } from '@/lib/inventory-scope';
 
 type Ok<T = {}> = { ok: true; error?: undefined } & T;
 type No = { ok: false; error: string };
@@ -87,6 +88,7 @@ export async function setIntendedUnit(pieceId: string, unitId: string | null): P
   const me = await who([['inventory.appliances.appliances', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isId(pieceId) || (unitId !== null && !isId(unitId))) return { ok: false, error: 'Pick the unit again.' };
+  if (unitId && await placeLeftOut(me.sb, { unitId })) return { ok: false, error: 'That unit is left out of Inventory (Setup › Places). Pick another.' };
   const { data, error } = await me.sb.from('inventory_pieces').update({ intended_unit_id: unitId }).eq('id', pieceId)
     .in('status', ['ordered', 'in_stock']).select('id');
   if (error) return { ok: false, error: error.message };
@@ -198,6 +200,69 @@ export async function saveRmMap(x: { locationId: number; customerId: number | nu
   if (!data?.length) return { ok: false, error: 'That location isn’t set up yet: read Rent Manager first.' };
   touch();
   return { ok: true };
+}
+
+export type PlaceChange = { locationId?: number | null; propertyId?: string | null; unitId?: string | null; included: boolean };
+
+/**
+ * Puts places in Inventory or leaves them out (Setup › Places): a whole location, one property, or one unit.
+ * Left out, a place isn't offered to the field and gets no new stock or appliance; its history stays.
+ */
+export async function savePlaces(changes: PlaceChange[]): Promise<Result<{ saved: number }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Array.isArray(changes) || !changes.length) return { ok: false, error: 'Nothing changed.' };
+  if (changes.length > 2000) return { ok: false, error: 'Too many changes at once: save in parts.' };
+  let saved = 0;
+  for (const c of changes) {
+    const r = await placeIncluded(me.sb, c);
+    if (!r.ok) { touch(); return { ok: false, error: saved ? `${saved} saved, then: ${r.error}` : r.error }; }
+    saved++;
+  }
+  touch();
+  return { ok: true, saved };
+}
+
+async function placeIncluded(sb: any, x: PlaceChange): Promise<Result> {
+  let row: { location_id: number | null; property_id: string | null; unit_id: string | null };
+  if (Number.isInteger(x.locationId)) row = { location_id: x.locationId!, property_id: null, unit_id: null };
+  else if (isId(x.unitId)) {
+    // A unit row also names its property, so the property limit covers it.
+    const { data: u } = await sb.from('inventory_units').select('id, property_id').eq('id', x.unitId).maybeSingle();
+    if (!u) return { ok: false, error: 'That unit isn’t here.' };
+    row = { location_id: null, property_id: u.property_id, unit_id: u.id };
+  } else if (isId(x.propertyId)) row = { location_id: null, property_id: x.propertyId, unit_id: null };
+  else return { ok: false, error: 'Pick the place.' };
+
+  const match = (q: any) => (row.location_id != null ? q.eq('location_id', row.location_id)
+    : row.unit_id ? q.eq('unit_id', row.unit_id) : q.eq('property_id', row.property_id).is('unit_id', null));
+  if (x.included) {
+    const { error } = await match(sb.from('inventory_excluded').delete());
+    if (error) return { ok: false, error: error.message };
+    // A delete refused by row level security says nothing: check it took.
+    const { data: still } = await match(sb.from('inventory_excluded').select('id'));
+    if (still?.length) return { ok: false, error: 'It wasn’t put back.' };
+  } else {
+    const { data: had } = await match(sb.from('inventory_excluded').select('id'));
+    if (!had?.length) {
+      const { data, error } = await sb.from('inventory_excluded').insert(row).select('id');
+      if (error) return { ok: false, error: error.message };
+      if (!data?.length) return { ok: false, error: 'It wasn’t saved.' };
+    }
+  }
+  return { ok: true };
+}
+
+/** One property's units, for Setup › Places (units no longer in Rent Manager are left off). */
+export async function propertyUnits(propertyId: string): Promise<Result<{ units: { id: string; name: string }[] }>> {
+  const me = await who([['inventory.setup.rm', 'view']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(propertyId)) return { ok: false, error: 'Pick the property.' };
+  const { data, error } = await me.sb.from('inventory_units').select('id, name').eq('property_id', propertyId).is('gone_at', null).limit(1000);
+  if (error) return { ok: false, error: error.message };
+  const units = (data ?? []) as { id: string; name: string }[];
+  units.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  return { ok: true, units };
 }
 
 /**

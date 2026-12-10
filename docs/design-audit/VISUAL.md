@@ -890,3 +890,13 @@ Screens at 1440, 2752 and an iPhone 14 at 160% text, signed in on the test proje
 | Page | Score | Notes |
 |---|---|---|
 | Permissions `/users/permissions` | good (g g g g g g g g) | Under Policies, Money and accruals, and under Claims, Amounts, offer View or Edit only while the person has any Insurance page: None is greyed, like a part's Edit above its page, and says why. Who can see what names "Seen by anyone with an Insurance page". Nothing else moved; the phone is view-only as before. |
+
+## Inventory: places left out, and locations by their display name (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with a property's units open (one seeded unit switched off, saved and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Take `/inventory/field/take` | good (g g g g g g g g) | Looks the same at 1440, 2752 and on a phone. A unit or common area left out of Inventory is no longer offered, and a take there is refused with "That place isn't in Inventory. Ask the office." (in Spanish for a Spanish phone).
+| Setup `/inventory/setup` | good (g g g g g g g g) | A new Places tab: one card per Rent Manager location with a switch, then its properties, each with Units and a switch; a property left out says so, one with units out says how many. Units opens a dialog with a switch per unit (and Find a unit past twelve). Changes wait in the save bar (Save changes / Undo). On a phone Units and the switch stay together under a long name. The Rent Manager tab leaves out a location left out of Inventory and names it in a footnote; its count no longer counts it. |
+

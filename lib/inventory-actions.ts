@@ -19,6 +19,7 @@ import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
 import { cleanSerial, foldSerial, matchLast, matchSerial } from '@/lib/inventory-serial';
 import { isLang, isReason, looksSpanish, type Lang } from '@/lib/inventory-words';
 import { loadSerials, searchUnits, type Unit } from '@/lib/inventory-data';
+import { LEFT_OUT, placeLeftOut } from '@/lib/inventory-scope';
 import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
@@ -114,6 +115,10 @@ export async function recordTake(x: TakeInput): Promise<Result<{ id: string }>> 
   const { data: item } = await me.sb.from('inventory_items').select('photo_required, tracked').eq('id', x.itemId).maybeSingle();
   if (!item || item.tracked) return { ok: false, error: 'That item isn’t counted stock.' };
   if (x.kind === 'take' && item.photo_required && !photos.length) return { ok: false, error: 'A picture is needed for this one.', code: 'photo' };
+  // A place left out of Inventory (Setup › Places) gets nothing new; bringing back what was taken there still works.
+  if (x.kind === 'take' && await placeLeftOut(me.sb, { unitId: isId(x.unitId) ? x.unitId : null, propertyId: isId(x.unitId) ? null : x.propertyId })) {
+    return { ok: false, error: LEFT_OUT[x.lang === 'es' ? 'es' : 'en'] };
+  }
   const note = x.note ? String(x.note).trim().slice(0, 1000) : null;
   const { data, error } = await me.sb.rpc('inventory_take', {
     p_client_id: x.clientId, p_item: x.itemId, p_qty: x.qty, p_unit: isId(x.unitId) ? x.unitId : null,
@@ -232,6 +237,7 @@ export async function placeAppliance(x: { clientId: string; pieceId: string; uni
   ]);
   if (!piece) return { ok: false, error: 'That appliance isn’t in the portal.' };
   if (!unit) return { ok: false, error: 'Pick the unit again.' };
+  if (await placeLeftOut(me.sb, { unitId: x.unitId })) return { ok: false, error: LEFT_OUT.en };
   const { data: dup } = await me.sb.from('inventory_moves').select('id').eq('client_id', x.clientId).maybeSingle();
   if (dup) return { ok: true };
   const moving = x.how === 'move' || piece.status === 'installed';
@@ -313,6 +319,11 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
     if (!isInt(l.cents)) return { ok: false, error: `Line ${i + 1}: fill in its amount.` };
     if (l.stock && !isId(l.itemId)) return { ok: false, error: `Line ${i + 1}: pick the item, or mark it “not inventory”.` };
     if (l.intendedUnitId && !isId(l.intendedUnitId)) return { ok: false, error: `Line ${i + 1}: pick the unit again.` };
+  }
+  for (const [i, l] of x.lines.entries()) {
+    if (l.intendedUnitId && await placeLeftOut(me.sb, { unitId: l.intendedUnitId })) {
+      return { ok: false, error: `Line ${i + 1}: that unit is left out of Inventory (Setup › Places). Pick another, or leave it empty.` };
+    }
   }
   const costed = costDocument({
     lines: x.lines.map((l, i) => ({ key: String(i), qty: l.qty, cents: l.cents, stock: l.stock })),
