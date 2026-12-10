@@ -125,16 +125,6 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     }
   }
 
-  // Who has each open move-out inspection: Compliance's copy of AppWork's inspections, read with the person's own session.
-  const inspWho = new Map<number, string>();
-  const openInsp = [...inspIds].map(Number).filter((id) => Number.isFinite(id));
-  if (openInsp.length) {
-    try {
-      for (const r of await inChunks(openInsp, (p, f, t) => sb.from('compliance_inspections').select('inspection_id, assigned_to').in('inspection_id', p).range(f, t))) {
-        if (r.assigned_to) inspWho.set(Number(r.inspection_id), String(r.assigned_to));
-      }
-    } catch { /* someone with the board but not the move-outs sees no assignee */ }
-  }
   const byCard = new Map<number, MrItem[]>();
   for (const i of items) { const l = byCard.get(Number(i.card_id)) ?? []; l.push({ ...i, comments: Array.isArray(i.comments) ? i.comments : [] }); byCard.set(Number(i.card_id), l); }
 
@@ -151,7 +141,8 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
       waitingInspection: fromMoveOut && !p.inspection_done_at,
-      inspectionAssignee: card?.inspection_id != null ? inspWho.get(Number(card.inspection_id)) ?? null : null,
+      // Only who the portal last assigned it to (below): the board's part doesn't read Compliance's inspections.
+      inspectionAssignee: null,
       unitType: card?.rm_unit_type ?? null,
       gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null }, today),
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,

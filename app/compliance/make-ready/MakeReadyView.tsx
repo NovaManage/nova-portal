@@ -770,7 +770,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           action={can && canAssignInspection(u) ? { label: 'Assign the inspection', onClick: () => setAssigning(true) } : { label: 'See the move-outs', href: '/compliance/move-outs' }}>
           {u.card ? <>The unit is vacant, and its move-out inspection {waitingWords(u)}.</>
             : <>Rent Manager has the unit vacant, and AppWork’s make-ready board has no card for it yet. Its move-out inspection is made there.</>} The work starts once it is done; the board then takes the day it was done.
-          {canAssignInspection(u) && <> In AppWork it is assigned to {u.inspectionAssignee ?? 'nobody yet'}.</>}
+          {canAssignInspection(u) && u.inspectionAssignee && <> It was assigned from here to {u.inspectionAssignee}.</>}
         </Alert>)}
 
       {u.setAside && (
@@ -929,7 +929,7 @@ function AssignInspection({ u, people, onClose }: { u: BoardUnit; people: Board[
         <Button variant="primary" busy={busy} disabled={!pick} onClick={go}>{name ? `Assign to ${name} in AppWork` : 'Assign in AppWork'}</Button>
       </>}>
       <Field label="Assign to" htmlFor={`mr-insp-${u.plan.id}`}
-        hint={who.length ? `Now: ${u.inspectionAssignee ?? 'nobody'}. A technician or an office user from AppWork’s own list.` : 'AppWork’s list is read with the board; read it again to assign here.'}>
+        hint={who.length ? `${u.inspectionAssignee ? `Last assigned from here to ${u.inspectionAssignee}. ` : ''}A technician or an office user from AppWork’s own list.` : 'AppWork’s list is read with the board; read it again to assign here.'}>
         <PersonSelect id={`mr-insp-${u.plan.id}`} people={who} value={pick} onChange={setPick} />
       </Field>
     </Dialog>
