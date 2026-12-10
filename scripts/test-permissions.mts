@@ -568,7 +568,7 @@ check('Money and accruals: anyone with an Insurance page sees it, whatever its s
   // No other part is seen with its module.
   assert.deepEqual(PARTS.filter((x) => x.withModule).map((x) => x.key), ['insurance.policies.money']);
   // The database holds the same rule, in both places it works out a level.
-  const sql = fs.readFileSync('scripts/sql/2027-01-12-insurance-money-with-insurance.sql', 'utf8');
+  const sql = fs.readFileSync('scripts/sql/2027-01-14-insurance-money-with-insurance.sql', 'utf8');
   assert.match(sql, /set with_module = true\s+where key = 'insurance\.policies\.money'/);
   assert.match(sql, /ptl\.with_module and private\.perm_rank\(ptl\.lvl0\) < 1\s+and ptl\.module in \(select module from seen_modules\) then 'view'/);
   assert.match(sql, /if c\.with_module and private\.perm_rank\(lvl\) < 1/);

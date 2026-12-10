@@ -228,7 +228,7 @@ end $$;
 -- Someone with the Insurance and case pages, Money and accruals set to None on its own, and claim Amounts
 -- and Adjuster, case Balances and Tenant identity at None.
 --   - Insurance money: anyone with an Insurance page sees it (owner, Dec 10 2026: "insurance access means
---     money access"; 2027-01-12-insurance-money-with-insurance.sql), so it reaches them through every
+--     money access"; 2027-01-14-insurance-money-with-insurance.sql), so it reaches them through every
 --     view, but still never straight from its table (column grants: the app reads the twin views), and
 --     they still can't change it.
 --   - The other parts: none of that data reaches them, from any table or view.
@@ -273,7 +273,7 @@ declare
   ];
   c text[];
   q uuid;
-  -- Whether the database holds the rule yet (2027-01-12-insurance-money-with-insurance.sql adds the column).
+  -- Whether the database holds the rule yet (2027-01-14-insurance-money-with-insurance.sql adds the column).
   -- Before it, Insurance money stays hidden from them exactly as it was; once applied, it is shown.
   money_rule boolean := exists (select 1 from information_schema.columns
                                  where table_schema = 'public' and table_name = 'perm_catalog' and column_name = 'with_module');
