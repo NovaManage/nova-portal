@@ -869,3 +869,12 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Renewals `/renewals` | good (g g g g g g g g) | Not changed to look at (the quote drawer it shares with a renewal). |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote drawer's "As separate policies" shows each policy as a group (Kind, Carrier, Premium), Remove under each once there are three, and "Add another policy to the offer" up to four. The total is read-only, added up from the policies ("Added up once each policy below has its premium" until then). A split quote's title names both carriers. On a phone each field takes its own row. |
 | A policy `/policies/[id]` | good (g g g g g g g g) | More › Renew as separate policies (each with its own carrier): two to four "New policy" groups, each with kind, number, premium and carrier; "Add another policy"; the button says how many it enters. Same at 1440, 2752 and on a phone. |
+
+## Inventory: places left out, and locations by their display name (Dec 10, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, with a property's units open (one seeded unit switched off, saved and put back afterwards).
+
+| Page | Score | Notes |
+|---|---|---|
+| Setup `/inventory/setup` | good (g g g g g g g g) | A new Places tab: one card per Rent Manager location with a switch, then its properties, each with Units and a switch; a property left out says so, one with units out says how many. Units opens a dialog with a switch per unit (and Find a unit past twelve). Changes wait in the save bar (Save changes / Undo). On a phone Units and the switch stay together under a long name. The Rent Manager tab leaves out a location left out of Inventory and names it in a footnote; its count no longer counts it. |
+

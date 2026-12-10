@@ -5,17 +5,25 @@
  * - Units: every unit of every property the portal has, from that property's own location, so the field can
  *   pick "73-C06" and the run can bill it. A unit no longer in Rent Manager is kept (its history needs it)
  *   but marked gone, and offered no more.
- * - Setup: one row per location for its accounts, made the first time the location is seen.
+ * - Setup: one row per location for its accounts, made the first time the location is seen; its name is
+ *   Rent Manager's display name, kept current. A location left out of Inventory isn't read.
  * - Paid: the invoices and bills the portal posted are read back, and marked paid when Rent Manager says so
  *   (ePay makes the deposits; a person prints the checks).
  */
 import { rmConfigured, withRm } from '@/lib/rm-client';
+import { locationName } from '@/lib/inventory-scope';
 
 export async function readUnits(db: any): Promise<{ units: number; gone: number; locations: number }> {
   if (!rmConfigured()) throw new Error('Rent Manager isn’t set up on the server.');
-  const { data: props } = await db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_property_id', 'is', null);
+  const [{ data: props }, { data: out }] = await Promise.all([
+    db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_property_id', 'is', null),
+    db.from('inventory_excluded').select('location_id').not('location_id', 'is', null),
+  ]);
+  // A location left out of Inventory (Setup › Places) isn't read: its units are kept as they were.
+  const skip = new Set<number>((out ?? []).map((r: any) => Number(r.location_id)));
   const byLoc = new Map<number, Map<number, string>>();
   for (const p of props ?? []) {
+    if (skip.has(p.rm_location_id)) continue;
     if (!byLoc.has(p.rm_location_id)) byLoc.set(p.rm_location_id, new Map());
     byLoc.get(p.rm_location_id)!.set(p.rm_property_id, p.id);
   }
@@ -25,8 +33,14 @@ export async function readUnits(db: any): Promise<{ units: number; gone: number;
     const { data: locs } = await rm.request('GET', 'Locations', { query: { fields: 'LocationID,Name,FriendlyName' } });
     for (const l of (Array.isArray(locs) ? locs : [])) {
       const id = Number(l.LocationID ?? l.ID);
-      if (byLoc.has(id)) await db.from('inventory_rm_map').upsert({ location_id: id, location_name: String(l.Name ?? `Location ${id}`) },
-        { onConflict: 'location_id', ignoreDuplicates: true });
+      if (!byLoc.has(id)) continue;
+      // The name people know (FriendlyName, "Carriage - Regency"), not the database's ("carriageregency"); kept
+      // current on every read. A new location gets its row; an existing one only its name.
+      const name = locationName(l, id);
+      // Written only when it changed, so the change log isn't filled each morning.
+      const { data: had } = await db.from('inventory_rm_map').select('location_name').eq('location_id', id).maybeSingle();
+      if (!had) await db.from('inventory_rm_map').insert({ location_id: id, location_name: name });
+      else if (had.location_name !== name) await db.from('inventory_rm_map').update({ location_name: name }).eq('location_id', id);
     }
     for (const [loc, propMap] of byLoc) {
       const rows = await rm.getAll('Units', loc, { fields: 'UnitID,Name,PropertyID' });

@@ -518,8 +518,8 @@ export const PAGES: Page[] = [
     parts: [
       part('inventory.setup.catalog', 'Catalog and prices', 'Each item, its Spanish name, its Rent Manager item, price rule, photo rule and reorder point.',
         { tables: ['inventory_items'] }),
-      part('inventory.setup.rm', 'Rent Manager accounts', 'For each location: the customer account, vendor, bank and expense accounts; and the units list.',
-        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units'] }),
+      part('inventory.setup.rm', 'Rent Manager accounts', 'For each location: the customer account, vendor, bank and expense accounts; the units list; and the locations, properties and units left out of Inventory.',
+        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'] }),
       part('inventory.setup.general', 'Billing switches', 'The cap per check, posting by itself, and when an appliance waits too long.',
         { tables: ['inventory_settings'] }),
       act('inventory.read_now', 'Read Rent Manager now', 'Reads the units, vendors and accounts from Rent Manager now (it never writes there).', 'edit'),
@@ -662,6 +662,6 @@ export const REFERENCE: Record<string, 'any' | ModuleKey> = {
   collections_settings: 'collections', collections_pm_contacts: 'collections',
   compliance_settings: 'compliance',
   leasing_settings: 'leasing', leasing_listings: 'leasing', leasing_agents: 'leasing', leasing_agent_properties: 'leasing',
-  // Inventory's catalog, settings and Rent Manager's units: every Inventory page, the phone pages included.
-  inventory_settings: 'inventory', inventory_items: 'inventory', inventory_units: 'inventory',
+  // Inventory's catalog, settings, Rent Manager's units and the places left out: every Inventory page, the phone pages included.
+  inventory_settings: 'inventory', inventory_items: 'inventory', inventory_units: 'inventory', inventory_excluded: 'inventory',
 };

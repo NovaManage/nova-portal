@@ -14,7 +14,7 @@ export default async function TakePage() {
   if (await refusal(sb, 'inventory.field', 'edit', { part: true })) notFound();
   const me = await signedIn(sb);
   const lang = await myLang(sb, me!.id);
-  const [items, recent, properties] = await Promise.all([loadItems(sb), recentUnits(sb, me!.id), loadProperties(sb)]);
+  const [items, recent, properties] = await Promise.all([loadItems(sb), recentUnits(sb, me!.id), loadProperties(sb, { open: true })]);
   return <TakeFlow lang={lang}
     items={items.filter((i) => !i.tracked).map((i) => ({ id: i.id, name: itemName(i, lang), unit: i.unit_word, photo: i.photo_required }))}
     recent={recent.map((u) => ({ id: u.id, name: u.name, where: u.address ?? u.property }))}
