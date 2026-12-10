@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
+  addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   matchUnit, normRef, orderDue, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
 } from '@/lib/compliance-violations-core';
@@ -318,6 +318,39 @@ t('the email lists late first (most late on top), then due soon; nothing to say 
   assert.deepEqual(d.late.map((x) => x.id), ['b', 'a']);
   assert.deepEqual(d.soon.map((x) => x.id), ['d', 'c']);
   assert.equal(digest([c('e', {})]), null);
+});
+
+t('the letter reader\'s answer shape has no "text or nothing" fields: the AI service refuses too many', () => {
+  // 31 fields typed ['string', 'null'] or anyOf [..., null] stopped every letter on live (Dec 10 2026):
+  // "Schemas contains too many parameters with union types". Walk every node and count them.
+  const unions: string[] = [];
+  const walk = (node: any, path: string) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node.type) || Array.isArray(node.anyOf) || Array.isArray(node.oneOf)) unions.push(path);
+    for (const [k, v] of Object.entries(node)) walk(v, `${path}.${k}`);
+  };
+  walk(LETTER_SCHEMA, '$');
+  assert.deepEqual(unions, []);
+  // Every field the reader must give is listed, so it never leaves one out.
+  const doc: any = (LETTER_SCHEMA.properties.documents as any).items;
+  assert.deepEqual([...doc.required].sort(), Object.keys(doc.properties).sort());
+  const item: any = doc.properties.items.items;
+  assert.deepEqual([...item.required].sort(), Object.keys(item.properties).sort());
+});
+
+t('an empty answer is nothing, and counts and amounts given as text are read', () => {
+  const d = cleanDocument({ pages: '1', doc_type: 'fine_notice', kind: 'city', category: '', issuer_name: '', unit: '', letter_date: '',
+    due_from: '', fine_amount: '$1,400.00', fine_threat: '', abated_from: '',
+    items: [{ code: '', description: 'Smoke detector', action: '', location: '', responsible: 'owner', paperwork: false,
+      comply_text: '', comply_days: '21', comply_hours: '', due_on: '' },
+      { description: 'No heat', comply_text: '', comply_days: '', comply_hours: '24' },
+      { description: 'Odd count', comply_days: '2.5', comply_hours: 'soon' }] });
+  assert.equal(d.issuer_name, null); assert.equal(d.unit, null); assert.equal(d.letter_date, null); assert.equal(d.due_from, null);
+  assert.equal(d.fine_cents, 140000); assert.equal(d.fine_threat, null);
+  assert.deepEqual([d.items[0].code, d.items[0].action, d.items[0].comply_days, d.items[0].comply_hours, d.items[0].due_on], [null, null, 21, null, null]);
+  assert.deepEqual([d.items[1].comply_days, d.items[1].comply_hours], [null, 24]);
+  assert.deepEqual([d.items[2].comply_days, d.items[2].comply_hours], [null, null], 'not a whole count');
+  assert.equal(cleanDocument({ doc_type: 's8_fail', kind: '' }).kind, 'section8', 'an empty kind follows the type');
 });
 
 t('email lists from Setup are checked, lower-cased and kept once', () => {
