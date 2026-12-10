@@ -77,6 +77,17 @@ export const isMakeReadyJob = (orderId: number) => Number(orderId) < 0;
 export const tubRef = (orderId: number) => (isMakeReadyJob(orderId) ? `make-ready task ${-orderId}` : `order ${orderId}`);
 /** The same, as it starts a sentence or a heading. */
 export const TubRef = (orderId: number) => (isMakeReadyJob(orderId) ? `Make-ready task ${-orderId}` : `Order ${orderId}`);
+/*
+ * Where a job opens in AppWork (owner, Dec 10 2026): a work order at /orders/{id}, as the
+ * technicians page links them. AppWork's make-ready board cannot be opened on one card or unit (its
+ * search lives on screen only: tried Nov 18 2026), so a task links to the board, with the unit to
+ * search for said beside the link.
+ */
+export const APPWORK_ADMIN = 'https://admin.appworkco.com';
+export const appworkLink = (workOrderId: number | null, unit: string) => (workOrderId != null && workOrderId > 0
+  ? { href: `${APPWORK_ADMIN}/orders/${workOrderId}`, label: 'Open in AppWork', hint: null as string | null }
+  : { href: `${APPWORK_ADMIN}/make_ready`, label: 'Open the board in AppWork', hint: `search for ${unit}` });
+
 /** A make-ready task's category is a tub one by its name ("Tub Reglazing"). */
 export const isTubCategory = (name: unknown) => /\btubs?\b|bathtub|reglaz/i.test(String(name ?? ''));
 

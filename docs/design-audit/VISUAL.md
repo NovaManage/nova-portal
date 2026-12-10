@@ -800,3 +800,12 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 |---|---|---|
 | Leasing today `/leasing` | good (g g g g g g g g) | "Emails that didn't become a lead" is always a row of What is waiting (a tick and "Nothing waiting" when empty). Its list shows Zillow's the portal couldn't read and other emails that may be a renter, each with a badge saying which, the start of what it says, and Add as a lead beside Set aside; on a phone the buttons wrap under the text. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Layout unchanged. The leasing inbox's line says other emails that may be a renter are listed on Leasing today, and a read's line counts them ("N not from Zillow to look at"). Same at 1440, 2752 and on a phone. |
+
+## Tubs and unit paints: a link to each job in AppWork; the painters' notes in English (Dec 10 2026)
+
+Looked at on the test project at 1440, signed in as the test admin, with a make-ready tub, a work order and a painter's Spanish note added for the look and put back after.
+
+| Page | Score | What changed |
+|---|---|---|
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Each job has a link beside its number: a work order opens in AppWork, a make-ready task opens AppWork's board with the unit to search for. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The same links; the painters' notes ("En proceso 2 cuartos") read in English with the Spanish beneath, as the tubs' do, and a note the translator could not reach says so. |
