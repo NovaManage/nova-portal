@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import * as S from '../lib/inventory-serial.ts';
 import * as C from '../lib/inventory-classify.ts';
+import { DOC_SCHEMA, STICKER_SCHEMA } from '../lib/inventory-read-schema.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -70,6 +71,14 @@ check('ranges class by width and fuel', () => {
   assert.deepEqual(C.classify('Range 24" electric coil'), { kind: 'range_electric', size: '24' });
   assert.deepEqual(C.classify('20-inch freestanding electric range'), { kind: 'range_electric', size: '20' });
 });
+check('the fuel the line names wins over a hint: an electric glass top can have "burners", a gas range "elements"', () => {
+  // A vendor's estimate (Dec 10 2026) had a 20" electric glass-top range "with 4 burners": left unmatched.
+  assert.deepEqual(C.classify('20" Glass Top 4 Burner Electric Range (White)'), { kind: 'range_electric', size: '20' });
+  assert.deepEqual(C.classify('30-in 4 Burners 4.8-cu ft Freestanding Natural Gas Range'), { kind: 'range_gas', size: '30' });
+  assert.deepEqual(C.classify('30" gas range, 5 heating elements'), { kind: 'range_gas', size: '30' });
+  assert.deepEqual(C.classify('24" range, 4 burners'), { kind: 'range_gas', size: '24' }); // only a hint: still gas
+  assert.equal(C.classify('30" gas or electric range'), null); // names both: the reviewer decides
+});
 check('what cannot be classed with certainty is left for the reviewer', () => {
   assert.equal(C.classify('Refrigerator, white'), null); // no size
   assert.equal(C.classify('30" range'), null); // no fuel
@@ -126,6 +135,35 @@ check('anything else waits for the reviewer to pick', () => {
   assert.deepEqual(C.proposeItem({ description: 'Vinyl plank, oak' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
   // a class the catalog has no item for is not guessed into a neighbour
   assert.deepEqual(C.proposeItem({ description: '24" electric range' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
+});
+
+/* ------------------------------------------------------------ the AI's answer shape */
+
+// The AI service refuses a schema whose enum holds a value its declared type doesn't allow: an enum with null
+// under type ['string', 'null'] stopped every document from being read (Dec 10 2026). Walk every node.
+function enumProblems(node: any, path = '$'): string[] {
+  if (!node || typeof node !== 'object') return [];
+  const out: string[] = [];
+  if (Array.isArray(node.enum)) {
+    const types = node.type === undefined ? null : [].concat(node.type);
+    for (const v of node.enum) {
+      const t = v === null ? 'null' : typeof v;
+      if (v === null || !types || !types.includes(t)) out.push(`${path}: ${JSON.stringify(v)} under type ${JSON.stringify(node.type)}`);
+    }
+  }
+  for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') out.push(...enumProblems(v, `${path}.${k}`));
+  return out;
+}
+
+check('every enum in the reading schemas holds only values of its own declared type, never null', () => {
+  assert.deepEqual(enumProblems(DOC_SCHEMA), []);
+  assert.deepEqual(enumProblems(STICKER_SCHEMA), []);
+});
+
+check('a document kind may still be left empty (null), through anyOf', () => {
+  const k = (DOC_SCHEMA as any).properties.doc_kind;
+  assert.ok(k.anyOf.some((x: any) => x.type === 'null'));
+  assert.ok(k.anyOf.some((x: any) => x.enum?.includes('estimate')));
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');
