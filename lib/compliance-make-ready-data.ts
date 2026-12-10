@@ -32,6 +32,8 @@ export type BoardUnit = {
   setAside: boolean;
   /** Vacant and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
   waitingInspection: boolean;
+  /** Who has the unit's move-out inspection in AppWork, for a unit waiting for it: the last assign sent from the portal, else Compliance's copy of the inspection. */
+  inspectionAssignee: string | null;
   /** Its portal property (a part as its parent) and the portfolios and groups that hold it, for the filters. */
   scope: UnitScope;
 };
@@ -123,6 +125,16 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     }
   }
 
+  // Who has each open move-out inspection: Compliance's copy of AppWork's inspections, read with the person's own session.
+  const inspWho = new Map<number, string>();
+  const openInsp = [...inspIds].map(Number).filter((id) => Number.isFinite(id));
+  if (openInsp.length) {
+    try {
+      for (const r of await inChunks(openInsp, (p, f, t) => sb.from('compliance_inspections').select('inspection_id, assigned_to').in('inspection_id', p).range(f, t))) {
+        if (r.assigned_to) inspWho.set(Number(r.inspection_id), String(r.assigned_to));
+      }
+    } catch { /* someone with the board but not the move-outs sees no assignee */ }
+  }
   const byCard = new Map<number, MrItem[]>();
   for (const i of items) { const l = byCard.get(Number(i.card_id)) ?? []; l.push({ ...i, comments: Array.isArray(i.comments) ? i.comments : [] }); byCard.set(Number(i.card_id), l); }
 
@@ -139,6 +151,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
       waitingInspection: fromMoveOut && !p.inspection_done_at,
+      inspectionAssignee: card?.inspection_id != null ? inspWho.get(Number(card.inspection_id)) ?? null : null,
       unitType: card?.rm_unit_type ?? null,
       gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null }, today),
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
@@ -146,6 +159,10 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       scope: unitScope(card?.property_id ?? p.property_id ?? null, props, groups),
     };
   });
+  // An assign sent from the portal since shows at once (the writes are newest first).
+  const sent = new Map<number, string>();
+  for (const w of (writes?.data ?? []) as any[]) if (w.ok && w.action === 'assign_inspection' && w.card_id != null && !sent.has(Number(w.card_id)) && w.detail?.to) sent.set(Number(w.card_id), String(w.detail.to));
+  for (const u of units) if (u.card && sent.has(u.card.card_id)) u.inspectionAssignee = sent.get(u.card.card_id)!;
   // This week's units: those picked for it, and last week's not finished yet (carried over).
   const picks: WeekPick[] = pickRows.map((r: any) => ({ week_of: String(r.week_of).slice(0, 10), make_ready_id: Number(r.make_ready_id), left_off: r.left_off === true }));
   // Finished: ready in AppWork (and nobody moved in on open work), marked Done on its plan, lived in, or set aside.
