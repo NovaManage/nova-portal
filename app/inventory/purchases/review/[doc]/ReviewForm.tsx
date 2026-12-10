@@ -1,0 +1,211 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Page, PageHead, Detail, Card, CardHead, CardBody, Field, Button, Alert, Figures, Badge, LinkButton, TextButton, Confirm, UnitPicker,
+  type PickUnit } from '@/components/ui';
+import { fmtMoney } from '@/components/ui/format';
+import { costDocument, type ExtraKind } from '@/lib/inventory-money';
+import { toCents } from '@/lib/inventory-classify';
+import { discardDocument, findUnits, savePurchase } from '@/lib/inventory-actions';
+
+type Line = { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
+  stock: boolean; how: 'learned' | 'class' | 'fee' | 'none'; serials: string[]; brand: string | null };
+type Extra = { kind: ExtraKind; label: string; cents: number };
+export type Draft = {
+  documentId: string; vendor: string; docKind: string; docNumber: string; docDate: string; total: number; payBankId: number | null;
+  extras: Extra[]; lines: Line[]; intendedUnit: PickUnit | null;
+};
+
+const KINDS = [['sales_order', 'Sales order'], ['bill', 'Bill'], ['invoice', 'Invoice'], ['receipt', 'Receipt'], ['estimate', 'Estimate']];
+const EXTRA_KINDS: [ExtraKind, string][] = [['tax', 'Sales tax'], ['shipping', 'Shipping'], ['delivery', 'Delivery'], ['fee', 'Fee'],
+  ['discount', 'Discount'], ['other', 'Other']];
+const HOW: Record<Line['how'], string | null> = { learned: 'Matched as before', class: 'Matched by type and size', fee: 'Looks like a fee', none: null };
+const money = (c: number) => fmtMoney(c / 100);
+
+/** Dollars typed as text, kept as cents; what can't be read stays as typed and is flagged. */
+function MoneyInput({ cents, onChange, label, id }: { cents: number; onChange: (c: number) => void; label: string; id: string }) {
+  const [text, setText] = useState((cents / 100).toFixed(2));
+  const [bad, setBad] = useState(false);
+  return <input id={id} className="n-input n-tabular" inputMode="decimal" aria-label={label} aria-invalid={bad || undefined} value={text}
+    onChange={(e) => setText(e.target.value)}
+    onBlur={() => { const c = toCents(text); setBad(c === null); if (c !== null) { onChange(c); setText((c / 100).toFixed(2)); } }} />;
+}
+
+export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items, canEdit }: {
+  draft: Draft; fileName: string; fileUrl: string | null; doubts: string[]; problem: string | null; paidWith: string | null;
+  banks: { id: number; name: string }[]; items: { id: string; name: string; tracked: boolean; category: string }[]; canEdit: boolean;
+}) {
+  const router = useRouter();
+  const [d, setD] = useState(draft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [discard, setDiscard] = useState(false);
+  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
+  const setLine = (i: number, patch: Partial<Line>) => setD((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
+  const setExtra = (i: number, patch: Partial<Extra>) => setD((x) => ({ ...x, extras: x.extras.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
+  const tracked = (id: string | null) => !!items.find((i) => i.id === id)?.tracked;
+
+  // The same rule the save uses: the review shows exactly what will be stored.
+  const costed = useMemo(() => {
+    try {
+      return costDocument({ lines: d.lines.map((l, i) => ({ key: String(i), qty: l.qty, cents: l.cents, stock: l.stock })),
+        extras: d.extras.map((e) => ({ kind: e.kind, cents: e.cents })), totalCents: d.total });
+    } catch (e: any) {
+      return { ok: false as const, lines: [] as [], extrasCents: 0, differenceCents: 0, problem: String(e.message) };
+    }
+  }, [d.lines, d.extras, d.total]);
+  const byKey = new Map(costed.ok ? costed.lines.map((c) => [c.key, c]) : []);
+  const unmatched = d.lines.filter((l) => l.stock && !l.itemId).length;
+
+  async function save() {
+    setBusy(true); setError(null);
+    const r = await savePurchase({
+      documentId: d.documentId, vendor: d.vendor, docKind: d.docKind, docNumber: d.docNumber || null, docDate: d.docDate,
+      totalCents: d.total, payBankId: d.payBankId, rmVendorId: null, extras: d.extras,
+      lines: d.lines.map((l) => ({ ...l, itemId: l.stock ? l.itemId : null, serials: tracked(l.itemId) ? l.serials : [],
+        intendedUnitId: tracked(l.itemId) ? d.intendedUnit?.id ?? null : null })),
+    });
+    setBusy(false);
+    if (!r.ok) { setError(r.error); return; }
+    router.push(`/inventory/purchases/${r.id}`);
+  }
+
+  const side = (
+    <>
+      <Card>
+        <CardHead title="Does it add up?" />
+        <CardBody>
+          <Figures label="The document’s figures" items={[
+            { label: 'Lines', value: money(d.lines.reduce((s, l) => s + l.cents, 0)) },
+            { label: 'Extras', value: money(d.extras.reduce((s, e) => s + e.cents, 0)) },
+            { label: 'Document total', value: money(d.total) },
+            !costed.ok && costed.differenceCents !== 0 && { label: 'Difference', value: money(costed.differenceCents), tone: 'stop' },
+          ]} />
+          {costed.ok
+            ? <Alert tone="ok" slim title={<>It adds up to the penny. Extras of {money(costed.extrasCents)} are spread over the stock lines.</>} />
+            : <Alert tone="warn" slim title={costed.problem} />}
+          {unmatched > 0 && <Alert tone="warn" slim title={<>{unmatched === 1 ? 'One line needs' : `${unmatched} lines need`} an item, or “Not inventory”.</>} />}
+          {error && <Alert tone="stop" title="Not saved">{error}</Alert>}
+          {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>Save the purchase</Button>}
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHead title="The document" />
+        <CardBody>
+          <p>{fileName}</p>
+          {fileUrl && <LinkButton href={fileUrl} target="_blank" rel="noreferrer">Open it</LinkButton>}
+          {paidWith && <p className="n-muted">Paid with: {paidWith}</p>}
+          {canEdit && <TextButton onClick={() => setDiscard(true)}>It isn’t a purchase: set it aside</TextButton>}
+        </CardBody>
+      </Card>
+    </>
+  );
+
+  const main = (
+    <>
+      {problem && <Alert tone="warn" title="It couldn’t be read">{problem} Type the lines in from the document.</Alert>}
+      {doubts.length > 0 && <Alert tone="info" title="The reader wasn’t sure about">{doubts.join(' ')}</Alert>}
+      <Card>
+        <CardHead title="Vendor and document" />
+        <CardBody>
+          <div className="n-form-grid">
+            <Field label="Vendor" htmlFor="v"><input id="v" className="n-input" value={d.vendor} onChange={(e) => set({ vendor: e.target.value })} /></Field>
+            <Field label="Kind" htmlFor="k"><select id="k" className="n-select" value={d.docKind} onChange={(e) => set({ docKind: e.target.value })}>
+              {KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+            <Field label="Number" htmlFor="n" optional><input id="n" className="n-input" value={d.docNumber} onChange={(e) => set({ docNumber: e.target.value })} /></Field>
+            <Field label="Date" htmlFor="dt"><input id="dt" type="date" className="n-input" value={d.docDate} onChange={(e) => set({ docDate: e.target.value })} /></Field>
+            <Field label="Total" htmlFor="tot"><MoneyInput id="tot" label="Total" cents={d.total} onChange={(c) => set({ total: c })} /></Field>
+            {banks.length > 0 && <Field label="Paid from" htmlFor="pb">
+              <select id="pb" className="n-select" value={d.payBankId ?? ''} onChange={(e) => set({ payBankId: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">Not paid yet</option>
+                {banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select></Field>}
+          </div>
+        </CardBody>
+      </Card>
+
+      {d.lines.map((l, i) => {
+        const c = byKey.get(String(i));
+        const isAppliance = tracked(l.itemId);
+        return (
+          <Card key={i}>
+            <CardHead title={`Line ${i + 1}`} sub={l.description} actions={HOW[l.how] ? <Badge tone="neutral">{HOW[l.how]}</Badge> : undefined} />
+            <CardBody>
+              <div className="n-form-grid">
+                <Field className="span-2" label="What it is" htmlFor={`it${i}`}>
+                  <select id={`it${i}`} className="n-select" value={l.stock ? l.itemId ?? '' : 'not'}
+                    onChange={(e) => setLine(i, e.target.value === 'not' ? { stock: false, itemId: null } : { stock: true, itemId: e.target.value || null })}>
+                    <option value="">Pick the item…</option>
+                    {items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}
+                    <option value="not">Not inventory (a fee: spread like an extra)</option>
+                  </select>
+                </Field>
+                <Field label="Quantity" htmlFor={`q${i}`}>
+                  <input id={`q${i}`} className="n-input n-tabular" inputMode="numeric" value={String(l.qty)}
+                    onChange={(e) => setLine(i, { qty: Number(e.target.value.replace(/[^\d.]/g, '')) || 0 })} />
+                </Field>
+                <Field label="Amount on the document" htmlFor={`a${i}`}>
+                  <MoneyInput id={`a${i}`} label="Amount" cents={l.cents} onChange={(v) => setLine(i, { cents: v })} />
+                </Field>
+                {isAppliance && <Field className="span-2" label="Serial numbers (one a line)" htmlFor={`s${i}`} optional
+                  hint="From the document; the rest are read from the box sticker when it arrives.">
+                  <textarea id={`s${i}`} className="n-textarea" rows={Math.min(4, Math.max(2, l.qty))} value={l.serials.join('\n')}
+                    onChange={(e) => setLine(i, { serials: e.target.value.split(/\n/).map((s) => s.trim()).filter(Boolean) })} />
+                </Field>}
+              </div>
+              {c && <p className="n-muted">
+                With {money(c.shareCents)} of the extras: {money(c.totalCents)}, so {c.pieces.map((p) => `${p.qty} × ${money(p.cents)}`).join(' + ')}.
+              </p>}
+            </CardBody>
+          </Card>
+        );
+      })}
+
+      <Card>
+        <CardHead title="Extras" sub="Tax, shipping, delivery, fees and discounts: spread over the stock lines by amount."
+          actions={canEdit ? <TextButton onClick={() => set({ extras: [...d.extras, { kind: 'tax', label: '', cents: 0 }] })}>Add an extra</TextButton> : undefined} />
+        <CardBody>
+          {d.extras.length === 0 && <p className="n-muted">None on this document.</p>}
+          <div className="n-stack">{d.extras.map((e, i) => (
+            <div key={i} className="n-form-grid">
+              <Field label="Kind" htmlFor={`ek${i}`}><select id={`ek${i}`} className="n-select" value={e.kind}
+                onChange={(ev) => setExtra(i, { kind: ev.target.value as ExtraKind })}>
+                {EXTRA_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+              <Field label="Amount (a discount is negative)" htmlFor={`ea${i}`}>
+                <MoneyInput id={`ea${i}`} label="Amount" cents={e.cents} onChange={(v) => setExtra(i, { cents: v })} /></Field>
+              <div className="span-2"><TextButton onClick={() => set({ extras: d.extras.filter((_, j) => j !== i) })}>Remove this extra</TextButton></div>
+            </div>
+          ))}</div>
+        </CardBody>
+      </Card>
+
+      {d.lines.some((l) => tracked(l.itemId)) && (
+        <Card>
+          <CardHead title="Planned unit for the appliances" sub="Optional. Where the appliances are meant to go; the charge always follows where they’re installed." />
+          <CardBody>
+            {d.intendedUnit
+              ? <p><strong>{d.intendedUnit.name}</strong> {d.intendedUnit.where} <TextButton onClick={() => set({ intendedUnit: null })}>Clear</TextButton></p>
+              : <UnitPicker label="Planned unit" recent={[]} recentLabel="" placeholder="Type the unit, like 73-C06" empty="No unit matches."
+                  onSearch={async (q) => { const r = await findUnits(q); return r.ok ? r.units.map((u) => ({ id: u.id, name: u.name, where: u.address ?? u.property })) : []; }}
+                  onPick={(u) => set({ intendedUnit: u })} />}
+          </CardBody>
+        </Card>
+      )}
+    </>
+  );
+
+  return (
+    <Page template="detail">
+      <PageHead crumbs={[{ label: 'Purchases', href: '/inventory/purchases' }]} title={d.vendor || fileName}
+        lede="Check what was read against the document, then save it. Nothing is stock until it’s saved." />
+      <Detail main={main} side={side} />
+      {discard && <Confirm title="Set this document aside?" confirmLabel="Set it aside"
+        onClose={() => setDiscard(false)} onConfirm={async () => {
+          const r = await discardDocument(d.documentId);
+          setDiscard(false);
+          if (!r.ok) setError(r.error); else router.push('/inventory/purchases');
+        }} />}
+    </Page>
+  );
+}

@@ -259,7 +259,7 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
   await Promise.all(jobs);
   // Most urgent first: the latest late, then today, then soonest, then work with no date.
   items.sort((a, b) => (b.late ?? -999) - (a.late ?? -999));
-  const order = ['insurance', 'payroll', 'collections', 'compliance', 'leasing'];
+  const order = ['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory'];
   figures.sort((a, b) => order.indexOf(a.module) - order.indexOf(b.module));
   return { items, figures };
 }

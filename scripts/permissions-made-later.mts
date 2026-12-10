@@ -40,6 +40,27 @@ export const MADE_LATER: Record<string, string> = {
   compliance_vio_orders: '2027-01-10-compliance-violations.sql',
   compliance_vio_events: '2027-01-10-compliance-violations.sql',
   compliance_vio_writes: '2027-01-10-compliance-violations.sql',
+  inventory_settings: '2027-01-10-inventory.sql',
+  inventory_items: '2027-01-10-inventory.sql',
+  inventory_rm_map: '2027-01-10-inventory.sql',
+  inventory_rm_customers: '2027-01-10-inventory.sql',
+  inventory_units: '2027-01-10-inventory.sql',
+  inventory_documents: '2027-01-10-inventory.sql',
+  inventory_purchases: '2027-01-10-inventory.sql',
+  inventory_purchase_lines: '2027-01-10-inventory.sql',
+  inventory_vendor_lines: '2027-01-10-inventory.sql',
+  inventory_lots: '2027-01-10-inventory.sql',
+  inventory_pieces: '2027-01-10-inventory.sql',
+  inventory_piece_costs: '2027-01-10-inventory.sql',
+  inventory_moves: '2027-01-10-inventory.sql',
+  inventory_move_costs: '2027-01-10-inventory.sql',
+  inventory_counts: '2027-01-10-inventory.sql',
+  inventory_count_lines: '2027-01-10-inventory.sql',
+  inventory_runs: '2027-01-10-inventory.sql',
+  inventory_run_bills: '2027-01-10-inventory.sql',
+  inventory_run_lines: '2027-01-10-inventory.sql',
+  inventory_rm_postings: '2027-01-10-inventory.sql',
+  inventory_flags: '2027-01-10-inventory.sql',
 };
 
 /**
@@ -54,6 +75,7 @@ export const KEYS_MADE_LATER: Record<string, string> = {
   'admin.changelog.leasing': '2026-12-25-leasing.sql',
   'compliance.today.violations': '2027-01-10-compliance-violations.sql',
   'compliance.settings.violations': '2027-01-10-compliance-violations.sql',
+  'admin.changelog.inventory': '2027-01-10-inventory.sql',
 };
 
 /**
@@ -68,6 +90,14 @@ export const PAGES_MADE_LATER: Record<string, string> = {
   'leasing.reports': '2026-12-28-leasing-outcomes-phone-calendar.sql',
   'leasing.calendar': '2026-12-30-leasing-calendar.sql',
   'compliance.violations': '2027-01-10-compliance-violations.sql',
+  'inventory.today': '2027-01-10-inventory.sql',
+  'inventory.purchases': '2027-01-10-inventory.sql',
+  'inventory.stock': '2027-01-10-inventory.sql',
+  'inventory.appliances': '2027-01-10-inventory.sql',
+  'inventory.activity': '2027-01-10-inventory.sql',
+  'inventory.billing': '2027-01-10-inventory.sql',
+  'inventory.setup': '2027-01-10-inventory.sql',
+  'inventory.field': '2027-01-10-inventory.sql',
 };
 
 /**

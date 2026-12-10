@@ -16,8 +16,10 @@ const check = (name: string, fn: () => void) => {
 const rules = (bad: number[] = []): RuleResult[] => Array.from({ length: 12 }, (_, i) => ({
   rule: i + 1, title: `Rule title ${i + 1}`, ok: !bad.includes(i + 1), detail: bad.includes(i + 1) ? `Found thing ${i + 1}` : null }));
 const MIGRATION = fs.readFileSync('scripts/sql/2026-12-01-security-check-weekly.sql', 'utf8');
-// The newest migration that redefines the function is the one the database runs (the violations
-// letters bucket came in 2027-01-10-compliance-violations.sql; before it the 2026-12-05 file).
+/* The rules as the newest migration defines them: rule 12 (columns hidden on purpose) replaced the
+   function on Nov 25 2026. A later change to the rules is a newer file, and goes here. */
+// The newest migration that redefines the function is the one the database runs (the inventory
+// bucket came in 2027-01-10-inventory-security-check.sql; before it the 2026-12-05 file).
 const RULES_FILE = fs.readdirSync('scripts/sql').filter((f) => /^\d{4}-\d{2}-\d{2}-.*\.sql$/.test(f)).sort()
   .filter((f) => fs.readFileSync(`scripts/sql/${f}`, 'utf8').includes('create or replace function private.security_check()')).pop();
 const RULES = fs.readFileSync(`scripts/sql/${RULES_FILE}`, 'utf8');

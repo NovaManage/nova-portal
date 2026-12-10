@@ -1,0 +1,87 @@
+/**
+ * Inventory: the week's entries become priced bill lines (docs/inventory-plan.md 3.4): takes at the cost of
+ * the lots they used, bring-backs as credits, an appliance billed where it ended up, a move after billing
+ * refunded to the first owner, and anything Setup is missing held back with the reason. Invented figures.
+ *
+ * Run with: npm run test:inventory
+ */
+import assert from 'node:assert/strict';
+import { entriesOf, type RunMove, type RunContext } from '../lib/inventory-run-core.ts';
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try { fn(); console.log('ok  ', name); }
+  catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+};
+
+const ctx: RunContext = {
+  items: new Map([
+    ['floor', { category: 'flooring', rmItemId: 46, rule: { rule: 'percent', basisPoints: 1000 } }],
+    ['lock', { category: 'door_locks', rmItemId: 47, rule: { rule: 'flat', cents: 4500 } }],
+    ['fridge', { category: 'appliances', rmItemId: 60, rule: { rule: 'add', cents: 2500 } }],
+    ['norm', { category: 'smoke_detectors', rmItemId: null, rule: { rule: 'none' } }],
+  ]),
+  units: new Map([['u1', { label: '30-307', propertyId: 'p1' }], ['u2', { label: '30-308', propertyId: 'p1' }], ['u3', { label: '9-A1', propertyId: 'p2' }]]),
+  properties: new Map([['p1', { label: 'Elm Court', locationId: 17, customerId: 501 }], ['p2', { label: 'Oak Row', locationId: 14, customerId: null }]]),
+};
+const take = (id: string, item: string, unit: string, costs: { qty: number; cents: number }[]): RunMove =>
+  ({ id, kind: 'take', itemId: item, pieceId: null, unitId: unit, propertyId: null, costs, pieceCents: null, priorBilled: null });
+
+check('a take is priced at the cost of each lot it used', () => {
+  const r = entriesOf([take('m1', 'floor', 'u1', [{ qty: 3, cents: 3435 }, { qty: 2, cents: 3500 }])], ctx);
+  assert.equal(r.entries.length, 2);
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitCents, e.markupCents]), [[3, 3435, 344], [2, 3500, 350]]);
+  assert.equal(r.entries[0].locationId, 17);
+  assert.equal(r.entries[0].customerId, 501);
+  assert.equal(r.entries[0].unitLabel, '30-307');
+});
+check('a bring-back is a credit at the cost it was taken at', () => {
+  const r = entriesOf([{ ...take('m2', 'floor', 'u1', [{ qty: -1, cents: 3435 }]), kind: 'return' }], ctx);
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitCents, e.markupCents]), [[-1, 3435, 344]]);
+});
+check('a flat price ignores the cost', () => {
+  const r = entriesOf([take('m3', 'lock', 'u2', [{ qty: 2, cents: 2199 }])], ctx);
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitCents, e.markupCents]), [[2, 4500, 0]]);
+});
+check('a common area is billed to its property', () => {
+  const r = entriesOf([{ ...take('m4', 'lock', '', [{ qty: 1, cents: 2000 }]), unitId: null, propertyId: 'p1' }], ctx);
+  assert.equal(r.entries[0].unitLabel, 'Common area');
+  assert.equal(r.entries[0].customerId, 501);
+});
+check('an installed appliance is its cost plus the amount added', () => {
+  const r = entriesOf([{ id: 'i1', kind: 'install', itemId: 'fridge', pieceId: 'pc1', unitId: 'u1', propertyId: null, costs: [], pieceCents: 73148, priorBilled: null }], ctx);
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitCents, e.markupCents, e.unitLabel]), [[1, 73148, 2500, '30-307']]);
+});
+check('installed then moved in the same week: billed once, where it ended up', () => {
+  const r = entriesOf([
+    { id: 'i1', kind: 'install', itemId: 'fridge', pieceId: 'pc1', unitId: 'u1', propertyId: null, costs: [], pieceCents: 73148, priorBilled: null },
+    { id: 'v1', kind: 'move', itemId: 'fridge', pieceId: 'pc1', unitId: 'u2', propertyId: null, costs: [], pieceCents: 73148, priorBilled: null },
+  ], ctx);
+  assert.equal(r.entries.length, 1);
+  assert.equal(r.entries[0].unitLabel, '30-308');
+  assert.deepEqual(r.entries[0].moveIds.sort(), ['i1', 'v1']);
+  assert.equal(r.refunds.length, 0);
+});
+check('moved after it was billed: the first owner is refunded what they paid, the new unit is billed', () => {
+  const r = entriesOf([{ id: 'v2', kind: 'move', itemId: 'fridge', pieceId: 'pc1', unitId: 'u2', propertyId: null, costs: [], pieceCents: 73148,
+    priorBilled: { unitCents: 73148, markupCents: 2500, unitId: 'u1', runId: 'r0' } }], ctx);
+  assert.equal(r.refunds.length, 1);
+  assert.equal(r.refunds[0].cents, 75648);
+  assert.equal(r.refunds[0].customerId, 501);
+  assert.equal(r.refunds[0].unitLabel, '30-307');
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitLabel]), [[1, '30-308']]);
+});
+check('what Setup is missing is held back with the reason, never billed to a guess', () => {
+  const r = entriesOf([take('m5', 'floor', 'u3', [{ qty: 1, cents: 3400 }]), take('m6', 'norm', 'u1', [{ qty: 1, cents: 1531 }])], ctx);
+  assert.equal(r.entries.length, 0);
+  assert.equal(r.blocked.length, 2);
+  assert.match(r.blocked[0].why, /Oak Row.*customer account/);
+  assert.match(r.blocked[1].why, /Rent Manager item/);
+});
+check('an entry for a unit the portal no longer knows is held back', () => {
+  const r = entriesOf([take('m7', 'floor', 'gone', [{ qty: 1, cents: 3400 }])], ctx);
+  assert.equal(r.blocked.length, 1);
+});
+
+console.log(failures ? `\n${failures} failed` : '\nall passed');
+process.exit(failures ? 1 : 0);

@@ -173,6 +173,25 @@ export const NAV: Record<string, NavGroup[]> = {
       { href: '/leasing/setup', label: 'Setup', ico: '⚙' },
     ] },
   ],
+
+  inventory: [
+    { group: 'Work', items: [
+      { href: '/inventory',            label: 'Today',      ico: '◎', exact: true },
+      { href: '/inventory/purchases',  label: 'Purchases',  ico: '⇩' },
+      { href: '/inventory/stock',      label: 'Stock',      ico: '▦' },
+      { href: '/inventory/appliances', label: 'Appliances', ico: '▣' },
+      { href: '/inventory/activity',   label: 'Activity',   ico: '☰' },
+    ] },
+    { group: 'Billing', items: [
+      { href: '/inventory/billing', label: 'Weekly runs', ico: '$' },
+    ] },
+    { group: 'Phone', items: [
+      { href: '/inventory/field', label: 'Field pages', ico: '☎' },
+    ] },
+    { group: 'Reference', items: [
+      { href: '/inventory/setup', label: 'Setup', ico: '⚙' },
+    ] },
+  ],
 };
 
 /** Page titles for the top bar, per module. Longest match wins. */
@@ -223,4 +242,12 @@ export const TITLES: Record<string, string> = {
   '/leasing/calendar': 'Showings calendar',
   '/leasing/reports': 'Leasing reports',
   '/leasing/setup': 'Leasing setup',
+  '/inventory': 'Inventory today',
+  '/inventory/purchases': 'Purchases',
+  '/inventory/stock': 'Stock',
+  '/inventory/appliances': 'Appliances',
+  '/inventory/activity': 'Activity',
+  '/inventory/billing': 'Weekly runs',
+  '/inventory/setup': 'Inventory setup',
+  '/inventory/field': 'Inventory',
 };
