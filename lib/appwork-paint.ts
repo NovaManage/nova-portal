@@ -17,6 +17,7 @@ import {
 } from '@/lib/appwork-paint-core';
 import { unitKey, nyWhen } from '@/lib/appwork-tubs-core';
 import { periodLabel } from '@/lib/payroll';
+import { cachedTranslations, translateAll, type Translation } from '@/lib/translate';
 
 export const SETTING_PAINTERS = 'appwork_paint_painters';
 export const SETTING_PAINT_SINCE = 'appwork_paint_since';
@@ -61,7 +62,8 @@ export async function paintRatesOn(db: any, day: string): Promise<PaintRates> {
 }
 
 export type PaintStatus = 'open' | 'included' | 'excluded' | 'paid' | 'elsewhere' | 'elsewhere_run' | 'declined';
-export type PaintNote = { by: string | null; when: string; text: string };
+/** A note as written, and in English when it was written in Spanish (the tubs' translator). */
+export type PaintNote = { by: string | null; when: string; text: string; english: string | null };
 /** A photo on a paint task, by AppWork's id; `image` false is a file (a PDF), offered as a download. */
 export type PaintPhoto = { uuid: string; type: string; at: string | null; by: string | null; image: boolean };
 export type PaintJob = {
@@ -69,7 +71,7 @@ export type PaintJob = {
   photos: PaintPhoto[];
   propertyName: string; unitNumber: string; painter: string; completedDay: string;
   /** What was typed on the task: the Cost, the description and the comments. */
-  cost: number | null; description: string | null; notes: PaintNote[];
+  cost: number | null; description: string | null; descriptionEnglish: string | null; notes: PaintNote[];
   /** The unit types written on the task, and Rent Manager's for the unit (as kept, and as read). */
   typesWritten: UnitType[]; rmTypeText: string | null; rmType: UnitType | null;
   type: UnitType | null; typeChosen: boolean; coats: Coats; coatsChosen: boolean;
@@ -84,7 +86,7 @@ export type PaintJob = {
  * The painters' finished Paint tasks from `since` to the end of the run's period, laid out for the
  * run. `db` must read the board's tables, the settings and the rates (see the head of the file).
  */
-export async function loadPaint(db: any, runId: string) {
+export async function loadPaint(db: any, runId: string, opts: { translate?: boolean } = {}) {
   const { data: run } = await db.from('payroll_runs').select('id, status, run_type, payroll_periods(starts_on, ends_on, process_on)').eq('id', runId).maybeSingle();
   const per = (run as any)?.payroll_periods;
   if (!run || !per) return null;
@@ -94,7 +96,7 @@ export async function loadPaint(db: any, runId: string) {
   const base = {
     runId, closed: run.status === 'closed', regular: run.run_type === 'regular',
     period: { startsOn: per.starts_on as string, endsOn: until, label: periodLabel(per) },
-    since: s.since, painters: s.painters, rates,
+    since: s.since, painters: s.painters, rates, translateError: null as string | null,
   };
   const empty = { ...base, jobs: [] as PaintJob[], readAt: null as string | null, readOk: null as boolean | null,
     totals: { included: 0, pay: 0, bill: 0, waiting: 0, ready: 0, flagged: 0, byPainter: [] as Array<{ name: string; fcNumber: string | null; jobs: number; pay: number }> } };
@@ -184,6 +186,19 @@ export async function loadPaint(db: any, runId: string) {
   const { data: profs } = deciders.length ? await db.from('profiles').select('id, full_name').in('id', deciders) : { data: [] };
   const nameOf = (id: string | null) => (profs ?? []).find((x: any) => x.id === id)?.full_name ?? null;
 
+  /* The painters write in Spanish ("En proceso 2 cuartos"): each note is shown in English with the
+     original beneath, as the tubs' are (owner, Dec 10 2026). Sent to the translator and kept
+     (appwork_translations) only when someone who may decide the paints opens the page
+     (opts.translate); otherwise the kept translations are shown and the rest as written. */
+  const texts: string[] = items.flatMap((i: any) => [i.description, ...(Array.isArray(i.comments) ? i.comments.map((c: any) => c?.text) : [])])
+    .filter((t: any) => t && String(t).trim()).map(String);
+  const tr = opts.translate ? await translateAll(db, texts)
+    : { map: await cachedTranslations(db, texts) as Map<string, Translation>, sent: 0, error: null as string | null };
+  const en = (t: unknown): string | null => {
+    const x = t ? tr.map.get(String(t).trim()) : null;
+    return x && x.translated.trim() !== String(t).trim() ? x.translated : null;
+  };
+
   const out: PaintJob[] = items.map((i: any) => {
     const c = cardOf.get(Number(i.card_id));
     const j = jobs.get(Number(i.item_id)) ?? null;
@@ -216,11 +231,11 @@ export async function loadPaint(db: any, runId: string) {
       itemId: Number(i.item_id), cardId: Number(i.card_id), awPropertyId: Number(i.aw_property_id), awUnitId: c?.unit_id ?? null,
       propertyName: c?.property_name ?? '', unitNumber: c?.unit_number ?? `Card ${i.card_id}`, painter: p.name || i.assignee || 'Painter',
       completedDay: String(i.completed).slice(0, 10),
-      cost: i.cost == null ? null : Number(i.cost), description: i.description ?? null,
+      cost: i.cost == null ? null : Number(i.cost), description: i.description ?? null, descriptionEnglish: en(i.description),
       photos: (Array.isArray(i.photos) ? i.photos : []).filter((x: any) => x?.uuid)
         .map((x: any) => ({ uuid: String(x.uuid), type: String(x.type ?? ''), at: x.at ?? null, by: x.by ?? null,
           image: !x.type || /^image\//i.test(String(x.type)) })),
-      notes: comments.filter((x) => x?.text).map((x) => ({ by: x.by ?? null, when: x.at ? nyWhen(x.at) : '', text: String(x.text) })),
+      notes: comments.filter((x) => x?.text).map((x) => ({ by: x.by ?? null, when: x.at ? nyWhen(x.at) : '', text: String(x.text), english: en(x.text) })),
       typesWritten, rmTypeText, rmType, type: d.type, typeChosen: Boolean(j?.unit_type), coats: d.coats, coatsChosen: j?.coats != null,
       price: d.price, unit, flags: d.flags, toAccept: 0, blocker: null, beforePeriod, status, statusText,
       decision: j ? { decision: j.decision, note: j.note ?? null, by: nameOf(j.decided_by), at: j.decided_at } : null,
@@ -249,7 +264,7 @@ export async function loadPaint(db: any, runId: string) {
     return { name: p.name, fcNumber: p.fcNumber, jobs: mine.length, pay: round2(mine.reduce((t, j) => t + (j.price.pay ?? 0), 0)) };
   });
   return {
-    ...empty, jobs: out,
+    ...empty, jobs: out, translateError: tr.error,
     totals: {
       included: included.length,
       pay: round2(included.reduce((t, j) => t + (j.price.pay ?? 0), 0)),

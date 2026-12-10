@@ -326,6 +326,8 @@ export type TubNote = { at: string; when: string; by: string; event: string; tex
 export type TubStatus = 'open' | 'included' | 'excluded' | 'paid' | 'elsewhere' | 'elsewhere_run' | 'declined';
 export type TubJob = {
   orderId: number; propertyName: string; unitNumber: string; awPropertyId: number; awUnitId: number | null;
+  /** A make-ready task's card on AppWork's board (its unit's make-ready list); null for a work order. */
+  mrCardId: number | null;
   completedAt: string; completedDay: string; completedWhen: string;
   category: string; description: string; descriptionEnglish: string | null;
   notes: TubNote[]; ai: TubNote[]; photos: Photo[]; files: Photo[];
@@ -380,6 +382,13 @@ export async function loadTubs(db: any, runId: string, opts: { translate?: boole
     description: r.description ?? '', assignedTo: r.assigned_to ?? '', assignedToId: r.assigned_to_id,
     completedAt: r.completed_at, events: r.events ?? [], aw: r,
   })).filter((o: TubOrder) => { const d = nyDay(o.completedAt); return d >= s.since && d <= until; });
+
+  /* The card each make-ready task is on, so its link opens that unit's make-ready list. */
+  const mrItemIds = orders.filter((o) => isMakeReadyJob(o.orderId)).map((o) => -o.orderId);
+  const { data: mrRows } = mrItemIds.length
+    ? await db.from('compliance_mr_items').select('item_id, card_id').in('item_id', mrItemIds)
+    : { data: [] };
+  const cardOfItem = new Map<number, number>((mrRows ?? []).map((r: any) => [Number(r.item_id), Number(r.card_id)]));
 
   const jobs = new Map<number, any>((jobRows ?? []).map((j: any) => [Number(j.order_id), j]));
   const maps = new Map<string, any>((mapRows ?? []).map((m: any) => [`${m.aw_property_id}|${m.aw_unit_id}`, m]));
@@ -477,7 +486,7 @@ export async function loadTubs(db: any, runId: string, opts: { translate?: boole
 
     return {
       orderId: o.orderId, propertyName: o.propertyName, unitNumber: o.unitNumber, awPropertyId: o.propertyId,
-      awUnitId: o.unitId, completedAt: o.completedAt, completedDay, completedWhen: nyWhen(o.completedAt),
+      awUnitId: o.unitId, mrCardId: isMakeReadyJob(o.orderId) ? cardOfItem.get(-o.orderId) ?? null : null, completedAt: o.completedAt, completedDay, completedWhen: nyWhen(o.completedAt),
       category: [o.category, o.subcategory].filter(Boolean).join(' · '), description: o.description,
       descriptionEnglish: (() => { const t = en(o.description); return t && t.translated.trim() !== o.description.trim() ? t.translated : null; })(),
       /* AppWork writes "Assigned to …" under his name when an order is handed to him: not a note of his. */
