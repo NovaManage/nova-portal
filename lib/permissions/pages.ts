@@ -422,7 +422,7 @@ export const PAGES: Page[] = [
     paths: ['/leasing$'],
     parts: [
       part('leasing.today.queue', 'Leads needing someone', 'New, waiting and follow-up leads, and how fast they were answered.',
-        { reads: ['leasing_leads', 'leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_inbox_runs', 'leasing_inbox_skipped'] }),
+        { reads: ['leasing_leads', 'leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_autoreplies'] }),
     ] },
   { key: 'leasing.leads', module: 'leasing', label: 'Leads',
     what: 'Every lead, its details and timeline, and adding a lead by hand.',
@@ -430,8 +430,8 @@ export const PAGES: Page[] = [
     routes: ['/api/cron/leasing-sync'],
     parts: [
       part('leasing.leads.leads', 'Leads', 'Each lead, its stage, agent and timeline.',
-        { tables: ['leasing_leads', 'leasing_events', 'leasing_lead_rm', 'leasing_calls', 'leasing_showings'],
-          reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped', 'leasing_units', 'properties', 'leasing_offers'],
+        { tables: ['leasing_leads', 'leasing_events', 'leasing_lead_rm', 'leasing_calls', 'leasing_showings', 'leasing_autoreplies'],
+          reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped', 'leasing_units', 'properties', 'leasing_offers', 'leasing_places'],
           alsoWrites: ['leasing_inbox_skipped'] }),
     ] },
   /* Units (owner, Dec 7 2026): every property's units read from Rent Manager (GET only), each placed in its
@@ -442,7 +442,7 @@ export const PAGES: Page[] = [
     routes: ['/api/cron/leasing-units'],
     parts: [
       part('leasing.units.units', 'Units', 'Each unit’s status, type and rent from Rent Manager, and its floor, elevator, step-free access and whether to offer it.',
-        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
+        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
       act('leasing.read_units', 'Read units now', 'Reads every property’s units from Rent Manager now (it never writes there).', 'edit'),
     ] },
   /* Calendar (owner, Dec 7 2026: "I don't see the Calendar page"): the week's showings by agent and day,
@@ -452,7 +452,7 @@ export const PAGES: Page[] = [
     paths: ['/leasing/calendar'],
     parts: [
       part('leasing.calendar.showings', 'Showings', 'Each showing: when, with whom, which unit, and whether they came.',
-        { reads: ['leasing_showings', 'leasing_leads', 'leasing_agents', 'leasing_units', 'properties', 'leasing_settings'] }),
+        { reads: ['leasing_showings', 'leasing_leads', 'leasing_agents', 'leasing_units', 'properties', 'leasing_settings', 'leasing_places'] }),
     ] },
   /* Reports (owner, Dec 7 2026): the funnel, answer times, lost reasons, calls and showings, read from
      what the other Leasing pages read, with the insights drawn from them. */
@@ -462,7 +462,7 @@ export const PAGES: Page[] = [
     parts: [
       part('leasing.reports.reports', 'Reports', 'The funnel, answer times, lost reasons, calls and showings, and the insights drawn from them.',
         { reads: ['leasing_leads', 'leasing_events', 'leasing_lead_rm', 'leasing_calls', 'leasing_showings', 'leasing_units', 'leasing_unit_facts',
-          'leasing_settings', 'leasing_agents', 'properties', 'leasing_offers'] }),
+          'leasing_settings', 'leasing_agents', 'properties', 'leasing_offers', 'leasing_places'] }),
     ] },
   { key: 'leasing.settings', module: 'leasing', label: 'Leasing setup', limitedCap: 'view',
     what: 'The leasing inbox, Zillow listings and their properties, agents, targets and lost reasons.',
@@ -474,7 +474,7 @@ export const PAGES: Page[] = [
       part('leasing.settings.listings', 'Listings', 'Each Zillow listing and the property it is for.', { tables: ['leasing_listings'] }),
       part('leasing.settings.agents', 'Agents', 'Leasing agents and the properties each covers.', { tables: ['leasing_agents', 'leasing_agent_properties'] }),
       part('leasing.settings.inbox', 'Inbox reads', 'Each read of the inbox and the emails it couldn’t read, and of Telebroad’s calls and Rent Manager’s prospects.',
-        { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs'] }),
+        { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_research_runs', 'leasing_research_threads'] }),
       act('leasing.read_inbox', 'Read everything now', 'Reads Zillow’s emails, the leasing calendar, calls, emails, texts and Rent Manager’s outcomes now, not at the next scheduled read.', 'edit'),
     ] },
 

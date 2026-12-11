@@ -7,6 +7,8 @@ import { WEEKDAYS, hoursSummary, type Hours, type Range, type Weekday } from '@/
 import { readEverythingNow, removeAgent, saveAgent, saveLeasingSettings, setAgentActive, tieListing } from '@/lib/leasing-actions';
 import { useAct } from '@/components/leasing/useAct';
 import SheetImport from '@/components/leasing/SheetImport';
+import AutoReplySetup from '@/components/leasing/AutoReplySetup';
+import ResearchCard, { type ResearchRun } from '@/components/leasing/ResearchCard';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Dialog, DL, Drawer, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
   fmtDateTime, plural, type Column, type SectionGroup,
@@ -35,9 +37,10 @@ type V = { mailbox: string; import_label: string; first_contact_minutes: number 
  * reasons a lead is lost, each Zillow listing's property, the agents and what they cover, and the
  * inbox reads. Each card is changed only by someone with Edit on its part.
  */
-export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook }: {
+export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook, ai, research = null }: {
+  research?: ResearchRun | null;
   settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
-  can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean; webhook: boolean;
+  can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean; webhook: boolean; ai: boolean;
 }) {
   const { run, busy } = useAct();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
@@ -128,6 +131,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
     ] },
     { title: 'Working the leads', items: [
       { id: 'targets', label: 'Targets' },
+      { id: 'autoreply', label: 'Automatic replies' },
+      { id: 'signature', label: 'Signature' },
       { id: 'agents', label: 'Agents and their hours', count: agents.filter((a) => a.active).length },
       { id: 'showings', label: 'Showings' },
       { id: 'lost', label: 'Why a lead is lost', count: v.lost_reasons.length },
@@ -135,6 +140,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { title: 'Units', items: [{ id: 'parking', label: 'Kinds of parking', count: v.parking_types.length }] },
     { title: 'Reads and history', items: [
       { id: 'reads', label: 'What the portal read' },
+      { id: 'research', label: 'Learn from the inbox' },
       ...(can.general && can.leads ? [{ id: 'sheet', label: 'The old inquiries sheet' }] : []),
     ] },
   ];
@@ -273,6 +279,9 @@ export default function SetupView({ settings, listings, agents, properties, runs
           </Card>
         </PageSection>
 
+        <AutoReplySetup settings={settings} canEdit={can.general} edit={edit} setEdit={setEdit} google={google} ai={ai}
+          sampleAgent={agents.find((a) => a.active)?.name ?? null} />
+
         <PageSection id="agents" title="Agents and their hours"
           sub="A new Zillow lead goes to the first agent taking leads who covers its property. Their hours are the free showing times on the calendar and when booking."
 >
@@ -379,6 +388,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
               stickyKey="leasing.setup.jobs" pageSize={8} empty="Not read yet." />
           </Card>
         </PageSection>
+
+        <ResearchCard run={research} canRun={can.read && can.general} />
 
         {can.general && can.leads && <PageSection id="sheet" title="The old inquiries sheet" sub="Brings the inquiries kept in the old Google Sheet in as leads, once.">
           <SheetImport properties={properties} />

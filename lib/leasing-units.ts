@@ -16,6 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
+import { locatePlaces, savePlaces } from '@/lib/leasing-places';
 import { placeUnit, readTypeAlone, unitRow, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
 
 export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
@@ -102,7 +103,10 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
           if (r.status === 'notice') counts.notice++;
           if (r.status === 'reserved') counts.reserved++;
         }
-        for (const part of chunks(out, 500)) {
+        // Where each unit is (owner, Dec 10 2026): its building's place, else its property's.
+        const portalByRm = new Map(tops.filter((p) => p.rm_location_id === loc).map((p) => [p.rm_property_id!, p.id] as [number, string]));
+        const placed = await savePlaces(db, rm, loc, propertyIds, portalByRm, out, seenAt, counts.problems);
+        for (const part of chunks(placed, 500)) {
           const { error } = await db.from('leasing_units').upsert(part, { onConflict: 'rm_location_id,rm_unit_id' });
           if (error) throw new Error(`The units could not be saved: ${error.message}`);
         }
@@ -116,6 +120,10 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
         counts.gone += gone?.length ?? 0;
       }
     }, { patient: o.trigger === 'schedule' });
+    // New places located (lat/lng) a few at a time; the rest on the next read.
+    const where = await locatePlaces(db, { max: 25, until: Date.now() + 45_000 });
+    if (where.error) counts.problems.push(`Places could not be located: ${where.error}`);
+    else if (where.missed) counts.problems.push(`${where.missed} place${where.missed === 1 ? '' : 's'} couldn’t be located; place ${where.missed === 1 ? 'it' : 'them'} on Units if it keeps happening.`);
     await finish('done', counts.problems.length ? counts.problems.join(' ') : null);
     return { ok: true, counts };
   } catch (e: any) {

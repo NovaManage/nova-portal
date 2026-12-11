@@ -1,0 +1,130 @@
+/**
+ * Leasing: the reading of 24 months of the leasing inbox (owner, Dec 10 2026: "Use the portal job to read the
+ * leasing inbox"). Server only; runs with the service-role client: `researchStep` from the five-minute inbox read
+ * (/api/cron/leasing-inbox, CRON_SECRET), start and stop from lib/leasing-research-actions.ts after the person's
+ * permission is checked.
+ *
+ * Gmail is only read (users.threads.list and threads.get, the inbox reader's service account); nothing is
+ * labelled, archived or sent. A month at a time, oldest first, a page of threads at a time, so a reading that
+ * runs out of time carries on where it stopped. Each conversation is counted in code; the ones where a renter
+ * wrote are read by Claude (`ask`, purpose `leasing_research`, the light model, five to a call), redacted first,
+ * and only categories and invented paraphrases are kept (lib/leasing-research-core.ts). It stops by itself after
+ * RESEARCH_BUDGET_USD of Claude.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createHash } from 'node:crypto';
+import { ask, aiSettings, AiUnavailable } from '@/lib/ai';
+import { gmailContent, gmailThread, gmailThreadPage, googleConfigured } from '@/lib/google-workspace';
+import { todayNY } from '@/lib/dates';
+import {
+  countThread, keepFacts, monthQuery, monthsBack, namesIn, nextMonth, RESEARCH_BUDGET_USD, RESEARCH_SCHEMA, RESEARCH_SYSTEM, threadForModel, type Mail,
+} from '@/lib/leasing-research-core';
+
+type Run = { id: string; mailbox: string; from_month: string; to_month: string; cursor: { month?: string; page?: string | null }; counts: Record<string, number> };
+
+const hash = (mailbox: string, threadId: string) => createHash('sha256').update(`${mailbox.toLowerCase()}:${threadId}`).digest('hex');
+
+/** A new reading of the last 24 months of `mailbox`. Refused while one is running. */
+export async function startResearch(db: SupabaseClient, mailbox: string, by: string | null, now = new Date()) {
+  const months = monthsBack(todayNY(now), 24);
+  const { data, error } = await db.from('leasing_research_runs').insert({
+    mailbox, from_month: months[0], to_month: months[months.length - 1], cursor: { month: months[0], page: null }, status: 'running',
+    counts: { months: 0, threads: 0, prospects: 0, read: 0 }, started_by: by,
+  }).select('id').single();
+  if (error) return { ok: false as const, error: /leasing_research_runs_one/.test(error.message) ? 'A reading is already running.' : error.message };
+  return { ok: true as const, id: data.id as string };
+}
+
+export async function stopResearch(db: SupabaseClient, why = 'Stopped by a person.') {
+  await db.from('leasing_research_runs').update({ status: 'stopped', error: why, finished_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq('status', 'running');
+}
+
+/** What the research has spent on Claude, every run together. */
+async function spent(db: SupabaseClient): Promise<number> {
+  const { data } = await db.from('ai_usage').select('cost_usd').eq('purpose', 'leasing_research');
+  return (data ?? []).reduce((t: number, r: any) => t + Number(r.cost_usd ?? 0), 0);
+}
+
+/**
+ * Carries the running reading on until `until` (a clock time in ms). Does nothing when none is running.
+ */
+export async function researchStep(db: SupabaseClient, o: { until: number }) {
+  const { data: run } = await db.from('leasing_research_runs').select('id, mailbox, from_month, to_month, cursor, counts').eq('status', 'running').maybeSingle() as { data: Run | null };
+  if (!run) return { ok: true, running: false };
+  if (!googleConfigured()) return { ok: false, error: 'The Google key isn’t set, so the inbox can’t be read.' };
+  const ownDomain = (run.mailbox.split('@')[1] ?? '').toLowerCase();
+  const counts = { months: 0, threads: 0, prospects: 0, read: 0, ...(run.counts ?? {}) };
+  let month = run.cursor?.month ?? run.from_month;
+  let page = run.cursor?.page ?? null;
+  const save = (patch: Record<string, unknown> = {}) => db.from('leasing_research_runs')
+    .update({ cursor: { month, page }, counts, updated_at: new Date().toISOString(), ...patch }).eq('id', run.id);
+  const ai = await aiSettings(db as any);
+
+  try {
+    while (Date.now() < o.until) {
+      if (month > run.to_month) { await save({ status: 'done', finished_at: new Date().toISOString() }); return { ok: true, running: false, counts }; }
+      if (await spent(db) >= RESEARCH_BUDGET_USD) {
+        await save({ status: 'stopped', error: `It stopped at its $${RESEARCH_BUDGET_USD} limit for Claude.`, finished_at: new Date().toISOString() });
+        return { ok: true, running: false, counts };
+      }
+      const { ids, next } = await gmailThreadPage(run.mailbox, monthQuery(month), page, 25);
+      const hashes = ids.map((id) => hash(run.mailbox, id));
+      const { data: seen } = hashes.length
+        ? await db.from('leasing_research_threads').select('thread_hash').eq('reading_id', run.id).in('thread_hash', hashes) : { data: [] };
+      const done = new Set((seen ?? []).map((r: any) => r.thread_hash));
+      const toRead: { h: string; mails: Mail[]; count: ReturnType<typeof countThread> }[] = [];
+      const plain: Record<string, unknown>[] = [];
+      let whole = true;
+      for (let i = 0; i < ids.length; i++) {
+        if (done.has(hashes[i])) continue;
+        if (Date.now() > o.until) { whole = false; break; }
+        const t = await gmailThread(run.mailbox, ids[i]);
+        const mails: Mail[] = (t.messages ?? []).map((m) => {
+          const c = gmailContent(m);
+          const headers = Object.fromEntries((m.payload.headers ?? []).map((h) => [h.name.toLowerCase(), h.value]));
+          return { from: c.from, to: c.to, at: c.at, text: c.text ?? (c.html ? c.html.replace(/<[^>]+>/g, ' ') : null), headers };
+        });
+        const count = countThread(mails, ownDomain);
+        counts.threads++;
+        if (count.candidate) toRead.push({ h: hashes[i], mails, count });
+        else plain.push(row(run.id, hashes[i], month, count, false, null));
+      }
+      if (plain.length) await db.from('leasing_research_threads').upsert(plain, { onConflict: 'reading_id,thread_hash', ignoreDuplicates: true });
+      // Five conversations to a call: each numbered, each redacted.
+      for (let i = 0; i < toRead.length; i += 5) {
+        const batch = toRead.slice(i, i + 5);
+        const text = batch.map((b, k) => `CONVERSATION ${k + 1}\n${threadForModel(b.mails, ownDomain)}`).join('\n\n=====\n\n');
+        const r = await ask<{ threads: any[] }>({ purpose: 'leasing_research', system: RESEARCH_SYSTEM, schema: RESEARCH_SCHEMA as any, model: ai.model_light,
+          maxTokens: 3000, effort: 'low', content: [{ type: 'text', text }], db: db as any });
+        const rows = batch.map((b, k) => {
+          const names = namesIn(b.mails.flatMap((m) => [m.from, m.to]));
+          const f = (r.data.threads ?? []).find((x: any) => Number(x?.n) === k + 1);
+          const facts = f ? keepFacts(f, names) : null;
+          if (facts?.prospect) counts.prospects++;
+          counts.read++;
+          return row(run.id, b.h, month, b.count, Boolean(facts?.prospect), facts);
+        });
+        await db.from('leasing_research_threads').upsert(rows, { onConflict: 'reading_id,thread_hash', ignoreDuplicates: true });
+      }
+      // Only a page read whole moves the cursor on; one cut short is read again (what is kept is skipped).
+      if (whole) {
+        if (next) page = next;
+        else { month = nextMonth(month); page = null; counts.months++; }
+      }
+      await save();
+    }
+    return { ok: true, running: true, counts };
+  } catch (e: any) {
+    const why = e instanceof AiUnavailable ? e.message : String(e?.message ?? e).slice(0, 400);
+    // Claude unavailable (the cap) stops the reading; anything else is tried again on the next run.
+    if (e instanceof AiUnavailable) await save({ status: 'stopped', error: why, finished_at: new Date().toISOString() });
+    else await save({ error: why });
+    return { ok: false, error: why };
+  }
+}
+
+function row(readingId: string, h: string, month: string, c: ReturnType<typeof countThread>, prospect: boolean, facts: Record<string, unknown> | null) {
+  return { reading_id: readingId, thread_hash: h, month, prospect, zillow: c.zillow, messages: c.messages, inbound: c.inbound, outbound: c.outbound,
+    first_in_at: c.first_in_at, first_reply_minutes: c.first_reply_minutes, after_hours: c.after_hours, facts };
+}
