@@ -54,7 +54,7 @@ export async function researchStep(db: SupabaseClient, o: { until: number }) {
   if (!run) return { ok: true, running: false };
   if (!googleConfigured()) return { ok: false, error: 'The Google key isn’t set, so the inbox can’t be read.' };
   const ownDomain = (run.mailbox.split('@')[1] ?? '').toLowerCase();
-  const counts = { months: 0, threads: 0, prospects: 0, read: 0, ...(run.counts ?? {}) };
+  const counts = { months: 0, threads: 0, prospects: 0, read: 0, unreadable: 0, ...(run.counts ?? {}) };
   let month = run.cursor?.month ?? run.from_month;
   let page = run.cursor?.page ?? null;
   const save = (patch: Record<string, unknown> = {}) => db.from('leasing_research_runs')
@@ -91,15 +91,32 @@ export async function researchStep(db: SupabaseClient, o: { until: number }) {
         else plain.push(row(run.id, hashes[i], month, count, false, null));
       }
       if (plain.length) await db.from('leasing_research_threads').upsert(plain, { onConflict: 'reading_id,thread_hash', ignoreDuplicates: true });
-      // Five conversations to a call: each numbered, each redacted.
-      for (let i = 0; i < toRead.length; i += 5) {
-        const batch = toRead.slice(i, i + 5);
+      // Five conversations to a call: each numbered, each redacted. An answer cut off at its length (Dec 11 2026:
+      // four batches of long conversations ran past 3,000 tokens, and the page was read again each run) is asked
+      // again one conversation at a time; one that still can't be read is kept counted but unread, so the page moves on.
+      const readBatch = async (batch: typeof toRead) => {
         const text = batch.map((b, k) => `CONVERSATION ${k + 1}\n${threadForModel(b.mails, ownDomain)}`).join('\n\n=====\n\n');
         const r = await ask<{ threads: any[] }>({ purpose: 'leasing_research', system: RESEARCH_SYSTEM, schema: RESEARCH_SCHEMA as any, model: ai.model_light,
-          maxTokens: 3000, effort: 'low', content: [{ type: 'text', text }], db: db as any });
-        const rows = batch.map((b, k) => {
+          maxTokens: 6000, effort: 'low', content: [{ type: 'text', text }], db: db as any });
+        return r.data.threads ?? [];
+      };
+      const cutOff = (e: any) => !(e instanceof AiUnavailable) && /cut off|length limit|shape that was asked/i.test(String(e?.message ?? e));
+      for (let i = 0; i < toRead.length; i += 5) {
+        const batch = toRead.slice(i, i + 5);
+        let answers: { b: (typeof toRead)[number]; f: any }[];
+        try {
+          const got = await readBatch(batch);
+          answers = batch.map((b, k) => ({ b, f: got.find((x: any) => Number(x?.n) === k + 1) }));
+        } catch (e: any) {
+          if (!cutOff(e)) throw e;
+          answers = [];
+          for (const b of batch) {
+            try { answers.push({ b, f: (await readBatch([b])).find((x: any) => Number(x?.n) === 1) }); }
+            catch (e2: any) { if (!cutOff(e2)) throw e2; answers.push({ b, f: null }); counts.unreadable++; }
+          }
+        }
+        const rows = answers.map(({ b, f }) => {
           const names = namesIn(b.mails.flatMap((m) => [m.from, m.to]));
-          const f = (r.data.threads ?? []).find((x: any) => Number(x?.n) === k + 1);
           const facts = f ? keepFacts(f, names) : null;
           if (facts?.prospect) counts.prospects++;
           counts.read++;
