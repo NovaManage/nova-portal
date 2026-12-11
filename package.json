@@ -72,7 +72,7 @@
     "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.112.4",
     "heic-convert": "^2.1.0",
-    "next": "^16.3.3",
+    "next": "^16.4.5",
     "nodemailer": "^9.1.1",
     "pdf-lib": "^1.17.1",
     "react": "^19.2.8",
