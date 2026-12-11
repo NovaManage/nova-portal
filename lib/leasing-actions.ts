@@ -28,9 +28,10 @@ import { cleanHours, cleanSender, senderIgnored, senderKey, isWebsiteForm, addre
 import { plural } from '@/components/ui/format';
 import { loadLeasingSettings } from '@/lib/leasing-data';
 import { sendSms, TelebroadError } from '@/lib/telebroad';
-import { gapi, GMAIL_SCOPE, googleConfigured } from '@/lib/google-workspace';
-import { checkEmail, checkText, mimeMessage } from '@/lib/leasing-mail';
-import { randomUUID } from 'node:crypto';
+import { googleConfigured } from '@/lib/google-workspace';
+import { checkEmail, checkText } from '@/lib/leasing-mail';
+import { sendFromInbox } from '@/lib/leasing-mail-send';
+import { phoneWords, signatureText, signed } from '@/lib/leasing-autoreply-core';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
 
@@ -562,26 +563,37 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   if (!to) return { ok: false, error: 'The lead has no email address: add one in the details.' };
   const settings = await loadLeasingSettings(me.sb);
   if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
-  const domain = settings.mailbox.split('@')[1];
-  const messageId = `${randomUUID()}@${domain}`;
-  let id: string | null = null;
+  // Signed by the person sending (owner, Dec 10 2026: the agent's name from the portal's data, never typed in code).
+  const text = signed(c.text, signatureText({ ...settings, signature_phone: phoneWords(settings.signature_phone) }, await senderName(me.sb, me.id)));
+  let sent: { gmailId: string | null; messageId: string };
   try {
-    // Sent once, never retried: a retry after a slow answer could send it twice.
-    const r = await gapi<{ id: string }>(settings.mailbox, GMAIL_SCOPE, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
-      { method: 'POST', body: { raw: mimeMessage({ from: settings.mailbox, to, subject: c.subject, text: c.text, messageId }) } }, 1);
-    id = r?.id ?? null;
+    sent = await sendFromInbox(settings.mailbox, { to, subject: c.subject, text });
   } catch (e) {
     return { ok: false, error: `The email wasn’t sent: ${(e as Error).message}` };
   }
   const iso = new Date().toISOString();
   await me.sb.from('leasing_events').insert({
-    lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: id, ext_id: `msg:${messageId}`, body: c.text,
-    email: { from: settings.mailbox, to, subject: c.subject, text: c.text },
+    lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: text,
+    email: { from: settings.mailbox, to, subject: c.subject, text },
     detail: { title: 'Emailed them', direction: 'out', subject: c.subject, portal: true },
   });
   await afterContact(me.sb, me.id, lead, iso);
   touch();
   return { ok: true, message: 'Email sent.' };
+}
+
+/**
+ * The name an email is signed with: the person's own agent name when they are a leasing agent (matched by
+ * their sign-in email), else their name in the portal. Null signs it as the leasing team.
+ */
+async function senderName(sb: any, userId: string): Promise<string | null> {
+  const { data: p } = await sb.from('profiles').select('full_name, email').eq('id', userId).maybeSingle();
+  const email = String(p?.email ?? '').toLowerCase();
+  if (email) {
+    const { data: a } = await sb.from('leasing_agents').select('name').ilike('email', email).is('removed_at', null).limit(1);
+    if (a?.[0]?.name) return a[0].name;
+  }
+  return p?.full_name ?? null;
 }
 
 /* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */
