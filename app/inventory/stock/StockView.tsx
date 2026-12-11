@@ -53,7 +53,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
       {count && (
         <Card>
           <CardHead title={`The count for ${fmtDate(count.month)}`}
-            sub={`${count.lines.length - missing} of ${count.lines.length} items counted · ${plural(count.appliancesSeen, 'appliance')} seen. The phones show “Count the warehouse” until it is closed.`}
+            sub={`${count.lines.length - missing} of ${count.lines.length} items counted\u00a0· ${plural(count.appliancesSeen, 'appliance')} seen. The phones show “Count the warehouse” until it is closed.`}
             actions={canEdit ? <Button variant="primary" busy={busy} disabled={missing > 0}
               onClick={() => run(() => closeCount(count.id))}>Close the count</Button> : undefined} />
           <CardBody>
@@ -63,7 +63,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
                 {diffs.map((l) => (
                   <li key={l.lineId}>
                     <span><strong>{l.name}</strong>: counted {l.counted}, the portal has {l.now}
-                      {' '}({l.counted! > l.now ? '+' : ''}{l.counted! - l.now}){l.by && ` · counted by ${l.by}`}</span>
+                      {' '}({l.counted! > l.now ? '+' : ''}{l.counted! - l.now}){l.by && `\u00a0· counted by ${l.by}`}</span>
                     {canEdit && l.lineId && (
                       <span className="n-row">
                         <input className="n-input" aria-label={`Why ${l.name} differs`} placeholder="Why (needed to close)"
@@ -88,7 +88,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
           <CardHead title="Appliances by type and size" sub="One record each: see Appliances." />
           <CardBody>
             <ul className="n-list">
-              {appliances.map((a) => <li key={a.id}><span>{a.name}</span><span className="n-tabular">{a.inStock} in stock · {a.expected} expected</span></li>)}
+              {appliances.map((a) => <li key={a.id}><span>{a.name}</span><span className="n-tabular">{a.inStock} in stock&nbsp;· {a.expected} expected</span></li>)}
             </ul>
           </CardBody>
         </Card>

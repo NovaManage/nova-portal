@@ -111,8 +111,8 @@ export default function TakeFlow({ lang, items, recent, properties }: {
 
       {step === 'check' && item && <>
         <DL items={[
-          { label: way === 'take' ? t(lang, 'i_took') : t(lang, 'i_brought'), value: `${qty} ${unitWord} · ${item.name}` },
-          { label: t(lang, 'which_unit'), value: unit ? unit.name : `${t(lang, 'common_area')} · ${property?.name ?? ''}` },
+          { label: way === 'take' ? t(lang, 'i_took') : t(lang, 'i_brought'), value: `${qty} ${unitWord}\u00a0· ${item.name}` },
+          { label: t(lang, 'which_unit'), value: unit ? unit.name : `${t(lang, 'common_area')}\u00a0· ${property?.name ?? ''}` },
           way === 'take' && { label: t(lang, 'why'), value: reasonWords(reason, lang) },
         ]} />
         <Button variant="primary" block busy={busy} onClick={save}>{busy ? t(lang, 'saving') : t(lang, 'save')}</Button>

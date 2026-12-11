@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict';
 import { scopeFor, SMOKE } from './layout-scope.mts';
-import { overBudget, estimateMinutes, sweepPlan, SWEEP_CAP, runsFor, PR_WIDTHS, SIGNED_IN_PAGES, TEMPLATE_PAGES } from './check-layout.mts';
+import { overBudget, estimateMinutes, sweepPlan, SWEEP_CAP, runsFor, PR_WIDTHS, SIGNED_IN_PAGES, TEMPLATE_PAGES, plannedEntries, onlyKeeps } from './check-layout.mts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -30,6 +30,30 @@ check('a component of one page: the court sheet reaches the court list, not unre
 check('a pay run sub-page: it is checked through its run', () => {
   const s = scopeFor(['app/payroll/runs/[id]/tubs/page.tsx']);
   assert.ok(s.pages.includes('{first:/payroll/runs:^/payroll/runs/[^/]+$}'), s.pages.join(', '));
+});
+/* Inventory had no page in the list (Dec 10 2026), so no layout check ever measured it. */
+check('Inventory: every page is in the signed-in list, its records opened from their lists', () => {
+  const paths = SIGNED_IN_PAGES.map((p) => p.path);
+  for (const p of ['/inventory', '/inventory/purchases', '/inventory/stock', '/inventory/appliances', '/inventory/activity', '/inventory/billing',
+    '/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm', '/inventory/setup?tab=places',
+    '/inventory/field', '/inventory/field/take', '/inventory/field/find', '/inventory/field/count', '/inventory/field/mine']) assert.ok(paths.includes(p), `${p} missing`);
+  for (const list of ['purchases', 'appliances', 'billing']) assert.ok(paths.some((p) => p.startsWith(`{first:/inventory/${list}:`)), `no first ${list} record`);
+});
+check('Inventory setup: a change to its page checks every tab of it, not other modules', () => {
+  const s = scopeFor(['app/inventory/setup/SetupView.tsx']);
+  assert.equal(s.mode, 'pages');
+  for (const p of ['/inventory/setup', '/inventory/setup?tab=billing', '/inventory/setup?tab=rm', '/inventory/setup?tab=places']) assert.ok(s.pages.includes(p), `${p} not picked: ${s.pages.join(', ')}`);
+  assert.ok(!s.pages.includes('/collections/setup'), 'collections setup was picked for an inventory change');
+});
+check('a tab of a page (?tab=, ?view=) is picked when its page changes', () => {
+  assert.ok(scopeFor(['app/leasing/calendar/page.tsx']).pages.includes('/leasing/calendar?view=month'));
+});
+check('--only: plans just the pages named, a record page by an address its pattern matches', () => {
+  const plan = (only: string[]) => plannedEntries(true, false, () => true).filter((e) => onlyKeeps(e.path, only)).map((e) => e.path);
+  assert.deepEqual(plan(['/inventory/setup']), ['/inventory/setup']);
+  assert.deepEqual(plan(['/inventory/purchases/0b5f3a1e-1c2d-4e5f-8a9b-0c1d2e3f4a5b']), ['{first:/inventory/purchases:^/inventory/purchases/[0-9a-f-]{36}$}']);
+  assert.deepEqual(plan(['/payroll/runs/abc/tubs']), ['{first:/payroll/runs:^/payroll/runs/[^/]+$}/tubs']);
+  assert.deepEqual(plan(['/no-such-page']), []);
 });
 check('a change no page draws (a document, a test): the smoke set only', () => {
   const s = scopeFor(['docs/design-audit/VISUAL.md', 'scripts/test-accrual.mts']);
@@ -70,6 +94,23 @@ check('time budget: a planted oversized run (every page in one job) is refused u
   assert.match(why!, /over its 12-minute budget/);
   assert.match(why!, /\/collections\/court/);
   assert.match(why!, /Narrow the pull request/);
+});
+check('Inventory layout: a change to it reaches every Inventory page; over the 12 minutes, the sweep splits just those within its parts', () => {
+  const s = scopeFor(['app/inventory/layout.tsx']);
+  assert.equal(s.mode, 'pages');
+  const inv = SIGNED_IN_PAGES.map((p) => p.path).filter((p) => /^\{?(first:)?\/inventory/.test(p));
+  for (const p of inv) assert.ok(s.pages.includes(p), `${p} not picked`);
+  assert.ok(!s.pages.includes('/collections'), 'collections was picked for an inventory change');
+  // design.yml: over 12 minutes in its own job, the PR's pages go to the sweep (scoped), split by sweepPlan.
+  const minutes = estimateMinutes(s.pages, prRuns).minutes;
+  assert.ok(overBudget(s.pages, prRuns, 12), `expected over 12 minutes, estimated ${minutes}`);
+  const plan = sweepPlan(Math.round(minutes * 10) / 10);
+  assert.equal(plan.waves, 1, `${plan.waves} waves`);
+  const chosen = plannedEntries(true, false, (p) => s.pages.includes(p)).map((e) => e.path);
+  for (let k = 0; k < plan.count; k++) {
+    const part = chosen.filter((_, i) => i % plan.count === k);
+    assert.equal(overBudget(part, prRuns, 17), null, `part ${k + 1} of ${plan.count}: ${estimateMinutes(part, prRuns).minutes} minutes`);
+  }
 });
 /* The sweep's split under the cap (owner, Nov 20 2026): four parts at once; a job's install and build take
    about 8 minutes, so a part's wall time is that plus its checks. */

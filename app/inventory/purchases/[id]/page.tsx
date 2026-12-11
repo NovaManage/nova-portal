@@ -61,7 +61,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
             <ul className="n-list">
               {pieces!.map((pc: any) => (
                 <li key={pc.id}>
-                  <a href={`/inventory/appliances/${pc.id}`}>{name.get(pc.item_id)} · <span className="n-tabular">{pc.serial ?? 'serial when it arrives'}</span></a>
+                  <a href={`/inventory/appliances/${pc.id}`}>{name.get(pc.item_id)}&nbsp;· <span className="n-tabular">{pc.serial ?? 'serial when it arrives'}</span></a>
                   <Badge tone={pc.status === 'installed' ? 'ok' : pc.status === 'ordered' ? 'neutral' : pc.status === 'in_stock' ? 'info' : 'warn'}>{STATUS[pc.status]}</Badge>
                 </li>
               ))}
@@ -91,7 +91,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         <CardBody>
           {(posts?.length ?? 0) > 0 ? <DL items={posts!.map((r: any) => ({
             label: POSTING[r.kind] ?? r.kind,
-            value: `${STATE[r.state] ?? r.state}${r.rm_ref ? ` · ${r.rm_ref}` : ''}${r.error ? ` · ${r.error}` : ''}`,
+            value: `${STATE[r.state] ?? r.state}${r.rm_ref ? `\u00a0· ${r.rm_ref}` : ''}${r.error ? `\u00a0· ${r.error}` : ''}`,
           }))} /> : <p className="n-muted">Not posted yet.</p>}
           {canPost && p.status !== 'void' && !allPosted && ((posts ?? []).some((r: any) => ['unknown', 'posting'].includes(r.state))
             ? <p className="n-muted">Look for it in Rent Manager from <a href="/inventory/billing">Billing</a> before it posts again.</p>
@@ -104,7 +104,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
     <Page template="detail">
       <PageHead crumbs={[{ label: 'Purchases', href: '/inventory/purchases' }]} title={`${p.vendor_name}${p.doc_number ? ` ${p.doc_number}` : ''}`}
         badge={p.status === 'void' ? <Badge tone="neutral">Void</Badge> : undefined}
-        lede={`${KIND[p.doc_kind] ?? p.doc_kind} of ${fmtDate(p.doc_date)} · ${fmtMoney(p.total_cents / 100)}`} />
+        lede={`${KIND[p.doc_kind] ?? p.doc_kind} of ${fmtDate(p.doc_date)}\u00a0· ${fmtMoney(p.total_cents / 100)}`} />
       <Detail main={main} side={side} />
     </Page>
   );

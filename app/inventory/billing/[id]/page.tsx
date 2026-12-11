@@ -33,7 +33,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       id: b.id, kind: b.kind, place: place.get(b.location_id) ?? `Location ${b.location_id}`, owner: b.customer_id ? owner.get(b.customer_id) ?? `Customer ${b.customer_id}` : '',
       category: CATEGORY_LABEL[b.category] ?? b.category, part: b.part, parts: b.parts, total: b.total_cents / 100, doneRef: b.done_ref, doneAt: b.done_at,
       lines: lines.filter((l) => l.bill_id === b.id).map((l) => ({
-        id: l.id, item: item.get(l.item_id) ?? '', unit: l.unit_label, qty: l.qty, each: (l.unit_cents + l.markup_cents) / 100,
+        id: l.id, item: item.get(l.item_id) ?? '', unit: (l.unit_label ?? '').replace(/ +·/g, '\u00a0·'), qty: l.qty, each: (l.unit_cents + l.markup_cents) / 100,
         total: (l.qty * (l.unit_cents + l.markup_cents)) / 100,
       })),
       posts: posts.filter((x) => x.bill_id === b.id).map((x) => ({ id: x.id, kind: x.kind, state: x.state, ref: x.rm_ref, error: x.error, paidAt: x.paid_at })),

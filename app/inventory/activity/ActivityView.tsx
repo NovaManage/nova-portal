@@ -38,8 +38,8 @@ export default function ActivityView({ rows, week, filters, items, properties, p
     { key: 'unit', label: 'Unit' },
     { key: 'by', label: 'Who', phoneHide: true },
     { key: 'reason', label: 'Why', phoneHide: true, render: (r) => <>
-      {reasonWords(r.reason)}{r.note && <span className="n-muted"> · {r.note}{r.noteLang === 'es' ? ' (in Spanish)' : ''}</span>}
-      {r.voided && <span className="n-muted"> · voided: {r.voided}</span>}
+      {reasonWords(r.reason)}{r.note && <span className="n-muted">&nbsp;· {r.note}{r.noteLang === 'es' ? ' (in Spanish)' : ''}</span>}
+      {r.voided && <span className="n-muted">&nbsp;· voided: {r.voided}</span>}
     </> },
     { key: 'photos', label: 'Photo', noSort: true, render: (r) => r.photos.map((p, i) => <TextButton key={p} onClick={() => open(p)}>{i ? `${i + 1}` : 'See it'}</TextButton>) },
     ...(canVoid ? [{ key: 'void', label: '', noSort: true, render: (r: Row) => (['take', 'return'].includes(r.kind) && !r.billed && !r.voided

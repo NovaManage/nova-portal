@@ -49,7 +49,7 @@ export default function RunView({ run, bills, canPost }: {
     <li key={x.id}>
       <div className="n-grow">
         <div><Badge tone={POST_STATE[x.state]?.tone ?? 'neutral'}>{x.paidAt ? 'Paid' : POST_STATE[x.state]?.label ?? x.state}</Badge> {POST_KIND[x.kind] ?? x.kind}
-          {x.ref && <> · <span className="n-tabular">{x.ref}</span></>}</div>
+          {x.ref && <>&nbsp;· <span className="n-tabular">{x.ref}</span></>}</div>
         {x.state !== 'posted' && <div className="n-muted">{x.error ?? POST_STATE[x.state]?.line}</div>}
       </div>
       {canPost && x.state === 'unknown' && <TextButton disabled={!!busy} onClick={() => act(x.id, () => checkPostingNow(x.id),
@@ -86,8 +86,8 @@ export default function RunView({ run, bills, canPost }: {
 
       {checks.map((b) => (
         <Card key={b.id}>
-          <CardHead title={`${b.owner || b.place} · ${b.category}${b.parts > 1 ? ` · check ${b.part} of ${b.parts}` : ''}`}
-            sub={`${b.owner && b.owner !== b.place ? `${b.place} · ` : ''}${fmtMoney(b.total)} · ${plural(b.lines.length, 'line')}`} />
+          <CardHead title={`${b.owner || b.place}\u00a0· ${b.category}${b.parts > 1 ? `\u00a0· check ${b.part} of ${b.parts}` : ''}`}
+            sub={`${b.owner && b.owner !== b.place ? `${b.place}\u00a0· ` : ''}${fmtMoney(b.total)}\u00a0· ${plural(b.lines.length, 'line')}`} />
           <CardBody>
             {b.posts.length > 0 ? <ul className="n-list">{b.posts.map(postLine)}</ul> : <p className="n-muted">Not posted yet.</p>}
             <DataTable columns={columns} rows={b.lines} rowKey={(l) => l.id} defaultSort={{ key: 'unit', dir: 'asc' }} caption={`Lines for ${b.owner || b.place}`} />
@@ -97,9 +97,9 @@ export default function RunView({ run, bills, canPost }: {
 
       {byHand.map((b) => (
         <Card key={b.id}>
-          <CardHead title={`${BY_HAND[b.kind]?.title ?? b.kind} · ${b.owner || b.place} · ${b.category}`}
-            sub={`${b.owner && b.owner !== b.place ? `${b.place} · ` : ''}${fmtMoney(b.total)}`}
-            actions={b.doneAt ? <Badge tone="ok">Done · {b.doneRef}</Badge> : <Badge tone="warn">To do by hand</Badge>} />
+          <CardHead title={`${BY_HAND[b.kind]?.title ?? b.kind}\u00a0· ${b.owner || b.place}\u00a0· ${b.category}`}
+            sub={`${b.owner && b.owner !== b.place ? `${b.place}\u00a0· ` : ''}${fmtMoney(b.total)}`}
+            actions={b.doneAt ? <Badge tone="ok">Done&nbsp;· {b.doneRef}</Badge> : <Badge tone="warn">To do by hand</Badge>} />
           <CardBody>
             {!b.doneAt && <p>{BY_HAND[b.kind]?.line}</p>}
             <DataTable columns={columns} rows={b.lines} rowKey={(l) => l.id} defaultSort={{ key: 'unit', dir: 'asc' }} caption={`${BY_HAND[b.kind]?.title ?? b.kind} lines`} />

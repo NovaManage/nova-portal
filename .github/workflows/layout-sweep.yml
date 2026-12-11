@@ -1,7 +1,7 @@
 # The full signed-in layout sweep, called by design.yml (its "sweep" job holds the layout-sweep lock, so
 # one sweep runs at a time across pull requests and manual runs). The parts start the portal from the
 # design job's build (the portal-build artifact) rather than building it again. The pages are split into equal
-# shares; each part prints the pages it checks.
+# shares; each part prints the pages it checks. With `scoped`, only a pull request's own pages are split this way.
 name: Layout sweep
 
 on:
@@ -19,6 +19,10 @@ on:
         description: pr for the PR widths, all for every width and phone size.
         type: string
         required: true
+      scoped:
+        description: Only the pull request's own pages (the layout-scope artifact), split like the sweep.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +59,11 @@ jobs:
         run: |
           if grep -rlI "yxdyedbtbedeewjqigwb" .next; then echo "::error::The build contains the live Supabase project."; exit 1; fi
           grep -rlqI "xyuivzejlpybxxnwtxic" .next || { echo "::error::The build does not contain the test project."; exit 1; }
+      - name: This pull request's pages
+        if: inputs.scoped
+        uses: actions/download-artifact@v4
+        with:
+          name: layout-scope
       - name: Chromium from the cache
         id: chromium
         uses: actions/cache@v4
@@ -75,6 +84,7 @@ jobs:
         env:
           # A pull request's sweep checks the PR widths; a manual run every width and phone size.
           WIDTHS_FLAG: ${{ inputs.widths == 'pr' && '--pr-widths' || '' }}
+          SELECT_FLAG: ${{ inputs.scoped && '--select-file .layout-scope.json' || '' }}
           PORTAL_TEST_EMAIL: ${{ secrets.PORTAL_TEST_EMAIL }}
           PORTAL_TEST_PASSWORD: ${{ secrets.PORTAL_TEST_PASSWORD }}
         run: |
@@ -87,7 +97,7 @@ jobs:
             if [ "${{ github.event_name }}" != "pull_request" ]; then exit 1; fi
             exit 0
           fi
-          npm run check:layout -- --base http://localhost:3000 --signed-in --no-shots ${WIDTHS_FLAG} --part ${{ matrix.part }}/${{ inputs.count }} --budget-min 17 --out .layout-shots/part-${{ matrix.part }}
+          npm run check:layout -- --base http://localhost:3000 --signed-in --no-shots ${WIDTHS_FLAG} ${SELECT_FLAG} --part ${{ matrix.part }}/${{ inputs.count }} --budget-min 17 --out .layout-shots/part-${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

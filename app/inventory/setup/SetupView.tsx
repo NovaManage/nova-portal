@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/Toast';
 import { Page, PageHead, Sections, PageSection, Card, CardHead, CardBody, DataTable, Badge, Button, Dialog, Switch, Footnote, Empty, TextButton,
-  DL, Field, Fold, type Column, type SectionGroup } from '@/components/ui';
-import { fmtDateTime, fmtMoney } from '@/components/ui/format';
+  Alert, DL, Field, Fold, type Column, type SectionGroup } from '@/components/ui';
+import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
 import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, findCustomers,
   type ItemInput, type PlaceChange } from '@/lib/inventory-office';
@@ -143,10 +143,15 @@ export default function SetupView({ can, items, settings, locations, properties,
     { key: 'name_es', label: 'In Spanish', phoneHide: true },
     { key: 'category', label: 'Type', render: (i) => CATEGORY_LABEL[i.category] },
     { key: 'price', label: 'Billed at', noSort: true, render: priceWords },
-    { key: 'rm_item_id', label: 'Rent Manager item', kind: 'num', phoneHide: true, render: (i) => (i.rm_item_id == null ? 'Not set' : String(i.rm_item_id)) },
-    { key: 'reorder_point', label: 'Reorder at', kind: 'num', phoneHide: true, render: (i) => (i.reorder_point == null ? 'Not set' : String(i.reorder_point)) },
+    // A number not set is a blank cell; the items missing their Rent Manager item are said once above the table.
+    { key: 'rm_item_id', label: 'Rent Manager item', kind: 'num', phoneHide: true, render: (i) => (i.rm_item_id == null ? '' : String(i.rm_item_id)) },
+    { key: 'reorder_point', label: 'Reorder at', kind: 'num', phoneHide: true, render: (i) => (i.reorder_point == null ? '' : String(i.reorder_point)) },
     ...(can.catalog ? [{ key: 'edit', label: '', noSort: true, render: (i: Item) => <Button size="sm" variant="ghost" onClick={() => setEditing(toInput(i))}>Change</Button> }] : []),
   ];
+
+  // The run holds back what is taken of an item with no Rent Manager item (inventory-run-core), so it is said.
+  const stocked = items.filter((i) => i.active).length;
+  const noRm = items.filter((i) => i.active && i.rm_item_id == null).length;
 
   /* ---------------------------------------------------------------- billing switches */
   const [s, setS] = useState(settings);
@@ -213,6 +218,9 @@ export default function SetupView({ can, items, settings, locations, properties,
 
         <PageSection id="catalog" title="Catalog and prices"
           sub="Appliances are a type and a size only; brand, model and serial belong to each appliance. A price rule changes what is billed from the next run on.">
+          {noRm > 0 && <Alert tone="warn" slim title={noRm === stocked
+            ? 'No stocked item has a Rent Manager item yet, so what is taken is held back from billing.'
+            : `${plural(noRm, 'stocked item has', 'stocked items have')} no Rent Manager item yet, so what is taken of ${noRm === 1 ? 'it' : 'them'} is held back from billing.`} />}
           <Card clip>
             <CardHead title="Items" level={3} actions={can.catalog ? <Button size="sm" disabled={edit !== null} onClick={() => setEditing(blank())}>Add an item</Button> : null} />
             {items.length === 0 ? <CardBody><Empty title="No items yet" /></CardBody> :
@@ -278,7 +286,7 @@ export default function SetupView({ can, items, settings, locations, properties,
                 {customers.length === 0 ? <p className="n-sub">None: every property is invoiced to its location’s account.</p> : (
                   <ul className="n-list">
                     {customers.map((c) => (
-                      <li key={c.propertyId}><span className="n-grow">{propName.get(c.propertyId) ?? 'A property'} · {c.name ?? <>customer <span className="n-tabular">{c.id}</span></>}</span>
+                      <li key={c.propertyId}><span className="n-grow">{propName.get(c.propertyId) ?? 'A property'}&nbsp;· {c.name ?? <>customer <span className="n-tabular">{c.id}</span></>}</span>
                         {can.rm && <TextButton disabled={busy || edit !== null} onClick={() => act(() => saveCustomer(c.propertyId, null), 'Back on its location’s account.')}>Clear</TextButton>}</li>
                     ))}
                   </ul>

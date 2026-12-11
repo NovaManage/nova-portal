@@ -16,7 +16,7 @@ export const CASE_BALANCE_COLUMNS = ['balance_at_ntq', 'owed_now', 'rent', 'auto
  * One case row of v_change_log, for someone who may see Collections changes (owner, Nov 26 2026). A case's
  * balance at the NTQ, owed now and rent are Balances and ledger, and its `auto` record (what Rent Manager
  * said, including whether it has the tenant's SSN and date of birth) also needs Tenant identity, which is off
- * by default: the same rule as private.hidden_change_log. Each one they may not see is Hidden before and
+ * by default: the same rule as private.change_log_values. Each one they may not see is Hidden before and
  * after, and inside a whole row written on an insert or delete. The database refuses these rows to anyone
  * without both parts (scripts/sql/2026-11-26-change-log-sections.sql), so they are read for them on the
  * server and stripped here.
