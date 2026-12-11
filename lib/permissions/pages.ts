@@ -541,7 +541,7 @@ export const PAGES: Page[] = [
       part('inventory.setup.catalog', 'Catalog and prices', 'Each item, its Spanish name, its Rent Manager item, price rule, photo rule and reorder point.',
         { tables: ['inventory_items'] }),
       part('inventory.setup.rm', 'Rent Manager accounts', 'Each location’s customer, vendor, bank and expense accounts; the units list; and the places left out of Inventory.',
-        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'] }),
+        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'], reads: ['properties', 'rm_properties'] }),
       part('inventory.setup.general', 'Billing switches', 'The cap per check, posting by itself, and when an appliance waits too long.',
         { tables: ['inventory_settings'] }),
       act('inventory.read_now', 'Read Rent Manager now', 'Reads the units, vendors and accounts from Rent Manager now (it never writes there).', 'edit'),

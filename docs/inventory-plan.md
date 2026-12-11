@@ -432,3 +432,12 @@ it in Rent Manager and confirm it, like the first of each other kind.
 **Dec 10 2026 (owner):** locations are shown by Rent Manager's display name, not the database's; and any
 location, property or unit can be left out of Inventory (Setup › Places). A place left out isn't offered
 to the field and gets no new stock or appliance; what already happened there stays and is billed.
+
+**Dec 11 2026 (owner: "simplify the Rent Manager setup"; "match all others including the field's edits"):**
+Setup is one page of sections with an Edit button per card, like the other setups. A location's accounts
+are picked by name from lists read from that location itself, with a suggestion where exactly one name fits;
+each number is checked against that location's lists when it is saved, and its name is kept to show. Saving
+a location with everything it needs is the person's confirmation (3.5); one still missing something is kept
+unconfirmed and nothing posts for it. Moving the billing location unconfirms every location, since their
+customer accounts are in it. Places also shows inactive properties and the Rent Manager entries marked "not
+a real building" in Administration › Properties, which are not in the portal and so not in Inventory.

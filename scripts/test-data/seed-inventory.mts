@@ -37,6 +37,14 @@ const UNIT_BASE = 990_000;
 const CUSTOMER = 9001;                     // the location's customer account in the billing location (invented)
 const OWN_CUSTOMERS = [9002, 9003, 9004];  // three portfolios inside the location, on their own accounts
 const CAP = 500_000;
+const LABELS = {
+  customer: 'Test Location Properties', vendor: 'Nova Realty Management', bank: 'Operating account',
+  'gl:flooring': '5101 · Flooring Expense', 'gl:door_locks': '5102 · Locks and Keys', 'gl:smoke_detectors': '5103 · Smoke Detectors',
+  'gl:appliances': '5104 · Appliance Replacement', 'gl:nova_property': 'Nova Office',
+  'gl:stock_flooring': '1401 · Flooring Stock', 'gl:stock_door_locks': '1402 · Lock Stock', 'gl:stock_smoke_detectors': '1403 · Detector Stock',
+  'gl:stock_appliances': '1404 · Appliance Stock',
+  'ct:flooring': 'Flooring', 'ct:door_locks': 'Door Locks', 'ct:smoke_detectors': 'Smoke Detectors', 'ct:appliances': 'Appliances',
+};
 
 const db = client();
 
@@ -99,11 +107,13 @@ async function seed() {
       stock_flooring: 1401, stock_door_locks: 1402, stock_smoke_detectors: 1403, stock_appliances: 1404 },
     charge_types: { flooring: 7101, door_locks: 7102, smoke_detectors: 7103, appliances: 7104 },
     pay_banks: [{ id: 9201, name: 'Operating account' }, { id: 9202, name: 'Company card' }],
+    // The names Setup shows next to the numbers, as if picked from the location's own lists (invented).
+    labels: LABELS,
     confirmed_at: nyAt(FIRST_DAY, 9), confirmed_by: lead }), 'rm map');
   await must(db.from('inventory_settings').update({ billing_location: RM_LOCATION }).eq('id', 1), 'settings');
   const homes = props.slice(0, 30);
   const own = new Map(homes.slice(0, 3).map((p, i) => [p.id, OWN_CUSTOMERS[i]]));
-  await insertAll(db, 'inventory_rm_customers', [...own].map(([property_id, customer_id]) => ({ property_id, customer_id, set_by: lead })));
+  await insertAll(db, 'inventory_rm_customers', [...own].map(([property_id, customer_id]) => ({ property_id, customer_id, customer_name: `Portfolio ${customer_id - 9001}`, set_by: lead })));
   const customerOf = (propertyId: string) => own.get(propertyId) ?? CUSTOMER;
 
   const units: any[] = [];

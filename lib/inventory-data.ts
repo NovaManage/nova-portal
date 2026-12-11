@@ -253,7 +253,7 @@ export async function loadRmMap(sb: any) {
   return (data ?? []) as {
     location_id: number; location_name: string; customer_id: number | null; vendor_id: number | null; bank_id: number | null;
     gl: Record<string, number>; charge_types: Record<string, number>; pay_banks: { id: number; name: string }[];
-    confirmed_at: string | null; confirmed_by: string | null;
+    labels?: Record<string, string>; confirmed_at: string | null; confirmed_by: string | null;
   }[];
 }
 

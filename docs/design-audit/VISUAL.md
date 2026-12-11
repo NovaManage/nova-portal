@@ -922,3 +922,11 @@ The signed-in layout check had no Inventory page, so none was ever measured. Run
 | What I did `/inventory/field/mine` | good (g g g g g g g g) | Separators glued; no other change. |
 | Take `/inventory/field/take` | good (g g g g g g g g) | Separators glued in the summary; no other change. |
 | Find an appliance `/inventory/field/find` | good (g g g g g g g g) | Separators glued in the matches; no other change. |
+
+## Inventory setup on the form template (Dec 11 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin; one billing switch was changed, saved and put back, and a location's Edit opened and cancelled.
+
+| Page | Score | Notes |
+|---|---|---|
+| Setup `/inventory/setup` | good (g g g g g g g g) | Now one page of sections like the other setups (form template, section list on the left) instead of tabs: Catalog and prices, Billing switches, Rent Manager accounts, Billed to their own account, Places Inventory serves. Every card reads as words until its Edit (Add, Change) is pressed, one card at a time, then Cancel and Save. Each location's Rent Manager accounts read as names (an account's number and name) with a Ready or Not ready badge and what it still needs; Edit reads that location's own vendors, banks, accounts, charge types and properties from Rent Manager to pick from (number boxes where Rent Manager can't be read, as on the test project). The billing location has its own card. Places lists inactive properties with a badge, and folds the Rent Manager entries marked “not a real building”, with the way to bring one in. Same at 1440 and 2752; on a phone the catalog folds to cards and each card's button sits under its title. |
