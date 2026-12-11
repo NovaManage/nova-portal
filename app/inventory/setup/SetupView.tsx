@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, TabLinks, Card, CardHead, CardBody, CardFoot, DataTable, Badge, Button, Alert, Dialog, Switch, Footnote, Empty, TextButton,
   SaveBar, type Column } from '@/components/ui';
-import { fmtDateTime, fmtMoney } from '@/components/ui/format';
+import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
 import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, type ItemInput, type PlaceChange } from '@/lib/inventory-office';
 import { readRentManagerNow } from '@/lib/inventory-billing-actions';
@@ -85,13 +85,20 @@ export default function SetupView({ tab, can, items, settings, locations, proper
     { key: 'name_es', label: 'In Spanish', phoneHide: true },
     { key: 'category', label: 'Type', render: (i) => CATEGORY_LABEL[i.category] },
     { key: 'price', label: 'Billed at', noSort: true, render: priceWords },
-    { key: 'rm_item_id', label: 'Rent Manager item', kind: 'num', phoneHide: true, render: (i) => (i.rm_item_id == null ? 'Not set' : String(i.rm_item_id)) },
-    { key: 'reorder_point', label: 'Reorder at', kind: 'num', phoneHide: true, render: (i) => (i.reorder_point == null ? 'Not set' : String(i.reorder_point)) },
+    // A number not set is a blank cell; the items missing their Rent Manager item are said once above the table.
+    { key: 'rm_item_id', label: 'Rent Manager item', kind: 'num', phoneHide: true, render: (i) => (i.rm_item_id == null ? '' : String(i.rm_item_id)) },
+    { key: 'reorder_point', label: 'Reorder at', kind: 'num', phoneHide: true, render: (i) => (i.reorder_point == null ? '' : String(i.reorder_point)) },
     ...(can.catalog ? [{ key: 'edit', label: '', noSort: true, render: (i: Item) => <TextButton onClick={() => setEditing(toInput(i))}>Change</TextButton> }] : []),
   ];
 
+  // The run holds back what is taken of an item with no Rent Manager item (inventory-run-core), so it is said.
+  const stocked = items.filter((i) => i.active).length;
+  const noRm = items.filter((i) => i.active && i.rm_item_id == null).length;
   const catalog = (
     <>
+      {noRm > 0 && <Alert tone="warn" slim title={noRm === stocked
+        ? 'No stocked item has a Rent Manager item yet, so what is taken is held back from billing.'
+        : `${plural(noRm, 'stocked item has', 'stocked items have')} no Rent Manager item yet, so what is taken of ${noRm === 1 ? 'it' : 'them'} is held back from billing.`} />}
       {items.length === 0 ? <Empty title="No items yet" /> :
         <DataTable columns={itemColumns} rows={items} rowKey={(i) => i.id} defaultSort={{ key: 'category', dir: 'asc' }} stickyKey="inventory-catalog" caption="Catalog" />}
       <Footnote>Appliances are a type and a size only; brand, model and serial belong to each appliance. A price rule changes what is billed from the next run on.</Footnote>
@@ -194,7 +201,7 @@ export default function SetupView({ tab, can, items, settings, locations, proper
           {Object.keys(customers).length === 0 ? <p className="n-muted">None. Every property is billed to its location’s account.</p> : (
             <ul className="n-list">
               {properties.filter((p) => customers[p.id] != null).map((p) => (
-                <li key={p.id}><span className="n-grow">{p.name} · customer <span className="n-tabular">{customers[p.id]}</span></span>
+                <li key={p.id}><span className="n-grow">{p.name}&nbsp;· customer <span className="n-tabular">{customers[p.id]}</span></span>
                   {can.rm && <TextButton disabled={!!busy} onClick={() => act(`c${p.id}`, () => saveCustomer(p.id, null), 'Back on its location’s account.')}>Clear</TextButton>}</li>
               ))}
             </ul>

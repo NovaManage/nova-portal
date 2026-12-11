@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, TextButton, Empty, type Column } from '@/components/ui';
 import { fmtDateTime, plural } from '@/components/ui/format';
@@ -28,7 +29,8 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
   const waiting = rows.filter((r) => (r.waiting ?? 0) > staleDays).length;
 
   const columns: Column<Row>[] = [
-    { key: 'kind', label: 'Appliance' },
+    // A real link as well as the row click, so the keyboard (and the layout check) can open an appliance.
+    { key: 'kind', label: 'Appliance', render: (r) => <Link href={`/inventory/appliances/${r.id}`}>{r.kind}</Link> },
     { key: 'serial', label: 'Serial', render: (r) => <span className="n-tabular">{r.serial || 'Not scanned yet'}</span> },
     { key: 'status', label: 'Status', render: (r) => <Badge tone={STATUS[r.status]?.[1] ?? 'neutral'}>{STATUS[r.status]?.[0] ?? r.status}</Badge> },
     { key: 'unit', label: 'Unit' },
@@ -61,7 +63,7 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
                   <span>
                     <strong>{FLAG[f.kind]}</strong>
                     <br /><span className="n-muted">{[f.serial && `Serial ${f.serial}`, f.model, f.unit, f.reason && reasonWords(f.reason), f.by,
-                      fmtDateTime(f.at)].filter(Boolean).join(' · ')}</span>
+                      fmtDateTime(f.at)].filter(Boolean).join('\u00a0· ')}</span>
                     {f.pieceId && <> <a className="n-link" href={`/inventory/appliances/${f.pieceId}`}>Open the appliance</a></>}
                     {f.photo && <> <TextButton onClick={() => photo(f.photo!)}>See the photo</TextButton></>}
                   </span>

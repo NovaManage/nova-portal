@@ -315,6 +315,10 @@ button.n-figure[aria-pressed="true"] .n-figure-label { color: var(--ink-900); }
 /* Held to that width, the card sits centred in the page, never hugging the left with paper beside it
    (owner, Nov 19 2026). */
 .n-card:has(> .n-table-wrap.short):not(:has(> .n-table-wrap:not(.short))) { max-width: calc(var(--table-max) + 2px); margin-inline: auto; width: 100%; }
+/* On a list page, a card of queue rows (the documents still to check above Inventory's purchases) keeps the
+   same reading width, centred with the register under it: across a wide window a row's title and its link sat
+   1,560px apart (check:layout, Dec 10 2026). On a dashboard the work column already keeps that width. */
+.n-page[data-template="list"] > .n-card:has(> .n-card-body > .n-queue-row) { max-width: calc(var(--table-max) + 2px); margin-inline: auto; width: 100%; }
 .n-table th {
   padding: var(--space-5) var(--space-7); text-align: left; vertical-align: bottom; white-space: nowrap;
   font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); letter-spacing: 0; text-transform: none;

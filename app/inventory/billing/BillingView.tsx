@@ -30,8 +30,9 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
     { key: 'status', label: 'Status', render: (r) => <Badge tone={RUN_STATUS[r.status]?.tone ?? 'neutral'}>{RUN_STATUS[r.status]?.label ?? r.status}</Badge> },
     { key: 'bills', label: 'Checks', kind: 'num' },
     { key: 'total', label: 'Billed', kind: 'money', total: 'sum' },
-    { key: 'byHand', label: 'By hand', kind: 'num', phoneHide: true, render: (r) => (r.byHand ? String(r.byHand) : 'None') },
-    { key: 'blocked', label: 'Held back', kind: 'num', phoneHide: true, render: (r) => (r.blocked ? plural(r.blocked, 'entry', 'entries') : 'None') },
+    // Nothing by hand or held back is a blank cell, not "None" on row after row (DESIGN.md: empty is blank or quiet).
+    { key: 'byHand', label: 'By hand', kind: 'num', phoneHide: true, render: (r) => (r.byHand ? String(r.byHand) : '') },
+    { key: 'blocked', label: 'Held back', kind: 'num', phoneHide: true, render: (r) => (r.blocked ? plural(r.blocked, 'entry', 'entries') : '') },
     { key: 'postedAt', label: 'Posted', kind: 'date', phoneHide: true, render: (r) => (r.postedAt ? fmtDateTime(r.postedAt) : 'Not yet') },
   ];
 
@@ -53,8 +54,8 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
               {open.map((o) => (
                 <li key={o.id}>
                   <div className="n-grow">
-                    <div><Badge tone={POST_STATE[o.state]?.tone ?? 'neutral'}>{POST_STATE[o.state]?.label ?? o.state}</Badge> {POST_KIND[o.kind] ?? o.kind} · {o.place}
-                      {o.amount != null && <> · {fmtMoney(o.amount)}</>}{o.ref && <> · <span className="n-tabular">{o.ref}</span></>}</div>
+                    <div><Badge tone={POST_STATE[o.state]?.tone ?? 'neutral'}>{POST_STATE[o.state]?.label ?? o.state}</Badge> {POST_KIND[o.kind] ?? o.kind}&nbsp;· {o.place}
+                      {o.amount != null && <>&nbsp;· {fmtMoney(o.amount)}</>}{o.ref && <>&nbsp;· <span className="n-tabular">{o.ref}</span></>}</div>
                     <div className="n-muted">{o.error ?? POST_STATE[o.state]?.line} {fmtDateTime(o.at)}</div>
                   </div>
                   <span className="n-row">

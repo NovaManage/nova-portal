@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { DataTable, Badge, type Column } from '@/components/ui';
 import { fmtDate } from '@/components/ui/format';
 
@@ -13,7 +14,8 @@ const POSTED: Record<string, [string, 'ok' | 'warn' | 'stop' | 'neutral']> = {
 export default function PurchasesTable({ rows }: { rows: Row[] }) {
   const columns: Column<Row>[] = [
     { key: 'date', label: 'Date', kind: 'date', render: (r) => fmtDate(r.date) },
-    { key: 'vendor', label: 'Vendor' },
+    // A real link as well as the row click, so the keyboard (and the layout check) can open a purchase.
+    { key: 'vendor', label: 'Vendor', render: (r) => <Link href={`/inventory/purchases/${r.id}`}>{r.vendor}</Link> },
     { key: 'number', label: 'Number', phoneHide: true },
     { key: 'total', label: 'Total', kind: 'money', total: 'sum' },
     { key: 'posted', label: 'Rent Manager', render: (r) => r.status === 'void' ? <Badge tone="neutral">Void</Badge>
