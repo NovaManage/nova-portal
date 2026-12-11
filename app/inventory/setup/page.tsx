@@ -1,39 +1,43 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadItems, loadProperties, loadRmMap, loadSettings } from '@/lib/inventory-data';
+import { loadItems, loadRmMap, loadSettings } from '@/lib/inventory-data';
 import SetupView from './SetupView';
 
 export const dynamic = 'force-dynamic';
 
-const TABS = ['catalog', 'billing', 'rm', 'places'] as const;
-
 /**
- * Inventory › Setup (plan 3.8): the catalog and its prices, the billing switches, and each location's Rent
- * Manager accounts, typed from that location and confirmed by a person before the first posting; and the
- * places (locations, properties, units) left out of Inventory.
+ * Inventory › Setup (plan 3.8), on the form template like every other setup page: the catalog and its
+ * prices, the billing switches, each location's Rent Manager accounts (picked by name from that location),
+ * the properties billed to their own account, and the places Inventory serves.
  */
-export default async function SetupPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function SetupPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.setup', 'view')) notFound();
-  const q = await searchParams;
-  const tab = (TABS as readonly string[]).includes(q.tab ?? '') ? (q.tab as typeof TABS[number]) : 'catalog';
-  const [items, settings, map, properties, p, { data: customers }, { data: units }, { data: excluded }] = await Promise.all([
-    loadItems(sb, { all: true }), loadSettings(sb), loadRmMap(sb), loadProperties(sb), myPermissions(),
-    sb.from('inventory_rm_customers').select('property_id, customer_id'),
+  const p = await myPermissions();
+  const [items, settings, map, { data: properties }, { data: customers }, { data: units }, { data: excluded }, notBuildings] = await Promise.all([
+    loadItems(sb, { all: true }), loadSettings(sb), loadRmMap(sb),
+    // Every property tied to Rent Manager, inactive ones too, so Places shows the whole location.
+    sb.from('properties').select('id, name, rm_location_id, active').not('rm_property_id', 'is', null).order('name'),
+    sb.from('inventory_rm_customers').select('*'),
     sb.from('inventory_units').select('seen_at').is('gone_at', null).order('seen_at', { ascending: false }).limit(1),
     sb.from('inventory_excluded').select('location_id, property_id, unit_id'),
+    // Rent Manager entries an admin marked "not a real building" (Administration › Properties): not in the
+    // portal, so not in Inventory; named here so a location that seems to be missing properties says why.
+    sb.from('rm_properties').select('location_id, location_name, name, short_name').eq('is_property', false).is('gone_at', null).order('name'),
   ]);
   const can = (part: string) => holds(p, part, 'edit');
 
-  return <SetupView tab={tab}
+  return <SetupView
     can={{ catalog: can('inventory.setup.catalog'), billing: can('inventory.setup.general'), rm: can('inventory.setup.rm'), readNow: holds(p, 'inventory.read_now', 'allow') }}
     items={items}
     settings={{ cap: (settings.cap_cents / 100).toFixed(2), autoPost: settings.auto_post, staleDays: settings.stale_days, billingLocation: settings.billing_location }}
     locations={map.map((m) => ({ id: m.location_id, name: m.location_name, customerId: m.customer_id, vendorId: m.vendor_id, bankId: m.bank_id,
-      gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, confirmedAt: m.confirmed_at }))}
-    properties={properties}
-    customers={Object.fromEntries((customers ?? []).map((c: any) => [c.property_id, c.customer_id]))}
+      gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, labels: m.labels ?? {}, confirmedAt: m.confirmed_at }))}
+    properties={(properties ?? []) as { id: string; name: string; rm_location_id: number; active: boolean }[]}
+    customers={(customers ?? []).map((c: any) => ({ propertyId: c.property_id as string, id: c.customer_id as number, name: (c.customer_name ?? null) as string | null }))}
     excluded={(excluded ?? []) as { location_id: number | null; property_id: string | null; unit_id: string | null }[]}
+    notBuildings={((notBuildings.data ?? []) as any[]).map((r) => ({ locationId: r.location_id as number,
+      locationName: (r.location_name ?? null) as string | null, name: String(r.name ?? r.short_name ?? '') }))}
     lastRead={units?.[0]?.seen_at ?? null} />;
 }

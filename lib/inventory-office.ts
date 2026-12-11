@@ -13,6 +13,8 @@ import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
 import { todayNY } from '@/lib/dates';
 import { toCents } from '@/lib/inventory-classify';
 import { placeLeftOut } from '@/lib/inventory-scope';
+import { rmConfigured, withRm } from '@/lib/rm-client';
+import { labelsFor, notInLocation, stillNeeds, type Choice, type Choices, type RmSetup } from '@/lib/inventory-rm-setup';
 
 type Ok<T = {}> = { ok: true; error?: undefined } & T;
 type No = { ok: false; error: string };
@@ -173,33 +175,154 @@ export async function saveSettings(x: { cap: string; autoPost: boolean; staleDay
   const cap = toCents(x.cap);
   if (cap === null || cap < 10000 || cap > 10000000) return { ok: false, error: 'The cap is between $100 and $100,000.' };
   if (!Number.isInteger(x.staleDays) || x.staleDays < 1 || x.staleDays > 120) return { ok: false, error: 'Days are between 1 and 120.' };
-  const { error } = await me.sb.from('inventory_settings').upsert({ id: 1, cap_cents: cap, auto_post: !!x.autoPost, stale_days: x.staleDays,
-    billing_location: Number.isInteger(x.billingLocation) ? x.billingLocation : null, updated_at: new Date().toISOString(), updated_by: me.id });
+  const next = Number.isInteger(x.billingLocation) ? x.billingLocation : null;
+  /* The customer accounts and charge types are in the billing location, so moving it means each location's
+     must be picked again: the ones confirmed so far stop being confirmed, and nothing posts until they are. */
+  if (next !== await billingLocation(me.sb)) {
+    const { data: ready } = await me.sb.from('inventory_rm_map').select('location_id').not('confirmed_at', 'is', null);
+    if (ready?.length) {
+      const { data: undone, error } = await me.sb.from('inventory_rm_map').update({ confirmed_at: null, confirmed_by: null })
+        .not('confirmed_at', 'is', null).select('location_id');
+      if (error) return { ok: false, error: error.message };
+      if ((undone?.length ?? 0) < ready.length) return { ok: false, error: 'Moving the billing location means every location’s customer account is picked again, which needs Edit on the Rent Manager setup for every location. The billing location wasn’t changed.' };
+    }
+  }
+  /* An update of the one settings row, never an upsert: an upsert is an insert first, and the settings may
+     only be changed, not added, so row level security refused it ("new row violates row-level security
+     policy", owner, Dec 2026, on changing the billing location). */
+  const { data, error } = await me.sb.from('inventory_settings').update({ cap_cents: cap, auto_post: !!x.autoPost, stale_days: x.staleDays,
+    billing_location: next, updated_at: new Date().toISOString(), updated_by: me.id })
+    .eq('id', 1).select('id');
   if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'It wasn’t saved: the settings row is missing. Ask an admin.' };
   touch();
   return { ok: true };
 }
 
+/** The billing location, as saved: the customer accounts and charge types are in it. */
+async function billingLocation(sb: any): Promise<number | null> {
+  const { data } = await sb.from('inventory_settings').select('billing_location').eq('id', 1).maybeSingle();
+  return Number.isInteger(data?.billing_location) ? data.billing_location : null;
+}
+
+/** Reads a location's lists from that location in Rent Manager. Null when Rent Manager isn't set up here. */
+async function readChoices(locationId: number, isBilling: boolean): Promise<Choices | null> {
+  if (!rmConfigured()) return null;
+  const pick = (rows: any[], id: string, name: (r: any) => string) => rows
+    .map((r) => ({ id: Number(r[id]), name: name(r).trim() })).filter((c) => Number.isInteger(c.id) && c.name)
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  return withRm(async (rm) => {
+    const [vendors, banks, accounts, chargeTypes, properties] = [
+      await rm.getAll('Vendors', locationId, { fields: 'VendorID,Name' }),
+      await rm.getAll('Banks', locationId, { fields: 'BankID,Name' }),
+      await rm.getAll('GLAccounts', locationId, { fields: 'GLAccountID,Reference,Name' }),
+      isBilling ? await rm.getAll('ChargeTypes', locationId, { fields: 'ChargeTypeID,Name,Description' }) : [],
+      isBilling ? await rm.getAll('Properties', locationId, { fields: 'PropertyID,Name' }) : [],
+    ];
+    return {
+      vendors: pick(vendors, 'VendorID', (r) => String(r.Name ?? '')),
+      banks: pick(banks, 'BankID', (r) => String(r.Name ?? '')),
+      accounts: pick(accounts, 'GLAccountID', (r) => [r.Reference, r.Name].filter(Boolean).join(' · ')),
+      chargeTypes: pick(chargeTypes, 'ChargeTypeID', (r) => [r.Name, r.Description && r.Description !== r.Name ? r.Description : null].filter(Boolean).join(' · ')),
+      properties: pick(properties, 'PropertyID', (r) => String(r.Name ?? '')),
+    };
+  });
+}
+
 /**
- * A location's Rent Manager accounts, each read from that location (never carried from another): the
- * portfolio's customer account in the billing location, Nova's vendor there, the bank, the expense account
- * for each item type. Confirmed by a person before the first posting.
+ * A location's Rent Manager lists for Setup to pick from, read from that location itself (so a number from
+ * another location can't be picked). Null lists when Rent Manager isn't set up on this server (the test
+ * project): the page then asks for the numbers.
  */
-export async function saveRmMap(x: { locationId: number; customerId: number | null; vendorId: number | null; bankId: number | null;
-  gl: Record<string, number>; chargeTypes: Record<string, number>; confirm: boolean }): Promise<Result> {
+export async function rmChoices(locationId: number): Promise<Result<{ choices: Choices | null; billing: boolean }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Number.isInteger(locationId)) return { ok: false, error: 'Pick the location.' };
+  const { data: row } = await me.sb.from('inventory_rm_map').select('location_id').eq('location_id', locationId).maybeSingle();
+  if (!row) return { ok: false, error: 'That location isn’t set up yet: read Rent Manager first.' };
+  const billing = (await billingLocation(me.sb)) === locationId;
+  try {
+    return { ok: true, choices: await readChoices(locationId, billing), billing };
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/** Customer accounts in the billing location whose name has these words, for the customer picker. */
+export async function findCustomers(words: string): Promise<Result<{ customers: Choice[] | null }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const w = text(words, 60).replace(/[,;]/g, ' ').trim();
+  if (w.length < 2) return { ok: false, error: 'Type at least two letters of the name.' };
+  const billing = await billingLocation(me.sb);
+  if (billing == null) return { ok: false, error: 'Pick the billing location first: the customer accounts are in it.' };
+  if (!rmConfigured()) return { ok: true, customers: null };
+  try {
+    const r = await withRm((rm) => rm.request('GET', 'Tenants', { locationId: billing,
+      query: { filters: `Name,ct,${w}`, fields: 'TenantID,Name,Status', pagesize: 25, pagenumber: 1 } }));
+    const rows = Array.isArray(r.data) ? r.data : [];
+    return { ok: true, customers: rows.map((t: any) => ({ id: Number(t.TenantID), name: `${String(t.Name ?? '').trim()}${t.Status && t.Status !== 'Current' ? ` (${t.Status})` : ''}` }))
+      .filter((c: Choice) => Number.isInteger(c.id)) };
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/** A customer account's name, read from the billing location; null when it isn't there. */
+async function customerIn(billing: number, id: number): Promise<string | null> {
+  const r = await withRm((rm) => rm.request('GET', `Tenants/${id}`, { locationId: billing, query: { fields: 'TenantID,Name' } }));
+  const t = Array.isArray(r.data) ? r.data[0] : r.data;
+  return t && Number(t.TenantID) === id ? String(t.Name ?? '').trim() || `Customer ${id}` : null;
+}
+
+/**
+ * A location's Rent Manager accounts, each checked against that location's own lists before it is kept
+ * (never carried from another): the customer account in the billing location, Nova's vendor there, the
+ * bank, the expense account for each item type, and in the billing location its stock accounts, Nova's
+ * property and the charge types. Saving a location with everything it needs is the person's confirmation
+ * (plan 3.5): picked by name from that location, by someone with Edit on it. One still missing something
+ * is kept, unconfirmed, and nothing posts for it.
+ */
+export async function saveRmMap(x: RmSetup & { locationId: number }): Promise<Result<{ message: string }>> {
   const me = await who([['inventory.setup.rm', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   if (!Number.isInteger(x.locationId)) return { ok: false, error: 'Pick the location.' };
-  const ints = (o: Record<string, number>) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => Number.isInteger(v)));
-  const n = (v: unknown) => (Number.isInteger(v) ? v : null);
+  const ints = (o: Record<string, number>) => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => Number.isInteger(v) && v > 0));
+  const n = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
+  const billing = await billingLocation(me.sb);
+  const isBilling = billing === x.locationId;
+  const setup: RmSetup = { customerId: n(x.customerId), vendorId: n(x.vendorId), bankId: n(x.bankId), gl: ints(x.gl),
+    chargeTypes: isBilling ? ints(x.chargeTypes) : {} };
+  if (!isBilling) for (const k of Object.keys(setup.gl)) if (k.startsWith('stock_') || k === 'nova_property') delete setup.gl[k];
+
+  let labels: Record<string, string> = {};
+  if (rmConfigured()) {
+    let choices: Choices | null;
+    let customerName: string | null = null;
+    try {
+      choices = await readChoices(x.locationId, isBilling);
+      if (setup.customerId != null) {
+        if (billing == null) return { ok: false, error: 'Pick the billing location first: the customer accounts are in it.' };
+        customerName = await customerIn(billing, setup.customerId);
+        if (!customerName) return { ok: false, error: 'That customer account isn’t in the billing location. Pick it again.' };
+      }
+    } catch (e: any) {
+      return { ok: false, error: `Rent Manager couldn’t be read, so nothing was saved: ${String(e?.message ?? e)}` };
+    }
+    const bad = notInLocation(setup, choices!);
+    if (bad.length) return { ok: false, error: `Not in this location’s Rent Manager: ${bad.join(', ')}. Pick ${bad.length === 1 ? 'it' : 'them'} again.` };
+    labels = labelsFor(setup, choices!, customerName);
+  }
+  const needs = stillNeeds(setup, isBilling);
+  const done = needs.length === 0;
   const { data, error } = await me.sb.from('inventory_rm_map').update({
-    customer_id: n(x.customerId), vendor_id: n(x.vendorId), bank_id: n(x.bankId), gl: ints(x.gl), charge_types: ints(x.chargeTypes),
-    confirmed_at: x.confirm ? new Date().toISOString() : null, confirmed_by: x.confirm ? me.id : null, updated_at: new Date().toISOString(),
+    customer_id: setup.customerId, vendor_id: setup.vendorId, bank_id: setup.bankId, gl: setup.gl, charge_types: setup.chargeTypes, labels,
+    confirmed_at: done ? new Date().toISOString() : null, confirmed_by: done ? me.id : null, updated_at: new Date().toISOString(),
   }).eq('location_id', x.locationId).select('location_id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'That location isn’t set up yet: read Rent Manager first.' };
   touch();
-  return { ok: true };
+  return { ok: true, message: done ? 'Saved. It is ready to post.' : `Saved. Nothing posts for it until it has ${needs.join(', ')}.` };
 }
 
 export type PlaceChange = { locationId?: number | null; propertyId?: string | null; unitId?: string | null; included: boolean };
@@ -280,8 +403,18 @@ export async function saveCustomer(propertyId: string, customerId: number | null
     const { data: still } = await me.sb.from('inventory_rm_customers').select('property_id').eq('property_id', propertyId);
     if (still?.length) return { ok: false, error: 'It wasn’t cleared.' };
   } else {
-    if (!Number.isInteger(customerId) || customerId <= 0) return { ok: false, error: 'Type the customer’s Rent Manager number.' };
-    const { data, error } = await me.sb.from('inventory_rm_customers').upsert({ property_id: propertyId, customer_id: customerId, set_at: new Date().toISOString(), set_by: me.id })
+    if (!Number.isInteger(customerId) || customerId <= 0) return { ok: false, error: 'Pick the customer account.' };
+    // The customer account is in the billing location: checked there, and its name kept to show.
+    let customerName: string | null = null;
+    if (rmConfigured()) {
+      const billing = await billingLocation(me.sb);
+      if (billing == null) return { ok: false, error: 'Pick the billing location first: the customer accounts are in it.' };
+      try { customerName = await customerIn(billing, customerId); }
+      catch (e: any) { return { ok: false, error: `Rent Manager couldn’t be read, so nothing was saved: ${String(e?.message ?? e)}` }; }
+      if (!customerName) return { ok: false, error: 'That customer account isn’t in the billing location. Pick it again.' };
+    }
+    const { data, error } = await me.sb.from('inventory_rm_customers').upsert({ property_id: propertyId, customer_id: customerId, customer_name: customerName,
+      set_at: new Date().toISOString(), set_by: me.id })
       .select('property_id');
     if (error) return { ok: false, error: error.message };
     if (!data?.length) return { ok: false, error: 'It wasn’t saved.' };
