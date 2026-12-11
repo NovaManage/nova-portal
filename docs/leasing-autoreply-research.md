@@ -25,9 +25,9 @@ no prospect, staff member, building or street is named, and every example name b
   2026 (2,926 transcribed calls account-wide), and leasing conversations among them start in August 2026.
   Searches for leasing topics in January to July 2026 returned nothing. So phone findings cover about four
   months, not two years. Broad multi-month Telebroad searches also timed out; narrow ones worked.
-- **The leasing inbox itself was not reachable.** The Gmail connector is the owner's mailbox; it holds
-  internal threads, not prospect mail. Prospect email before the portal began copying the inbox is only
-  the handful the portal back-filled (7 before 2026). Zillow inquiry threads are not in that mailbox.
+- **The leasing inbox itself was not reachable at first.** The Gmail connector is the owner's mailbox; it holds
+  internal threads, not prospect mail. **Since then the portal has read the inbox itself: 23 months, January
+  2025 to November 2026; see section 11.**
 - **Zillow leads are young.** All 88 arrived from Nov 9 2026 on, so their outcomes (applied, moved in)
   are mostly still open. Outcome comparisons below are directional at best.
 - Keyword counts are rough (regular expressions over summaries and messages), good for ranking, not for
@@ -343,7 +343,103 @@ Booking confirmation text: "You're booked for {day} at {time}. {agent_first_name
 Spanish versions should be written once and reviewed by a fluent staff member, not translated on the
 fly.
 
-## 11. Open questions for the owner
+## 11. Two years of the leasing inbox (read Dec 11 2026)
+
+The portal's own reading of the leasing inbox (Leasing setup › Learn from the inbox, `lib/leasing-research.ts`)
+covered January 2025 to November 2026. December 2026 was left unread when the reading reached its $15 limit,
+and the portal's own data covers that month (sections 1–10). Code counted every conversation. Claude read
+those where someone outside wrote, with names, emails, phones and addresses taken out first, and kept only
+categories. Everything below is a count. As the reading kept no wording, the examples in section 10 remain
+invented.
+
+**Volume.** 18,053 conversations in 23 months. In 7,318 of them someone outside wrote, and 2,785 of those were
+people looking to rent (about 120 a month). The rest were tenants, vendors, agencies and internal mail. Of the
+renters, 860 came through Zillow's emails, and 182 were a case worker or relative writing for someone.
+Spanish: 55 (2%).
+
+**Answers by email.** The team answered **32%** of renters in the inbox itself (894 of 2,785). Many others
+were answered by phone or in Zillow, which the inbox doesn't show. In 2026 that rose to 45%, from 20% in 2025.
+When an email reply came, the first one took a median of **100 minutes** (a quarter within 17 minutes, a
+quarter after 21 hours, a tenth after 3 days). It took **45 minutes** when the renter wrote in office hours and
+**16 hours** when they wrote out of hours, which was 38% of renters.
+
+**What renters ask about** (share of the 2,785; one conversation can count several times):
+
+| Topic | Share | Topic | Share |
+|---|---|---|---|
+| Availability | 56% | Price | 17% |
+| A showing | 45% | Application status | 12% |
+| How to apply | 22% | Location | 12% |
+| Size / bedrooms | 19% | Lease length | 11% |
+| Income | 19%* | Pets | 10% |
+| Move-in date | 17% | Vouchers / programs | 5% |
+| Credit | 14%* | The move-in special | 4% |
+
+\* Zillow's inquiry form carries "Credit score" and "Yearly income" fields, which raise these two. Renters ask
+about them less often than the table shows.
+
+**How the team writes.** It is brief: 81% of renters' conversations were marked brief, and 44% of the team's
+replies were marked templated. Replies greet by first name in 36% of cases, "Hi there" in 20%, and not at all
+in 20%. **68% of replies have no sign-off or signature**; 10% carry a full signature and 9% the agent's name.
+
+**When the unit asked about was gone** (129 conversations): a list of other units was sent 33% of the time,
+**nothing else was offered 29% of the time**, the same building 16%, and the same city or another city 12%.
+Asking what the renter needs came 7% of the time.
+
+**Showings — this is what works.** Of renters the team answered, the share who went on to book or apply:
+
+| How the reply handled the showing | Replies | Booked or applied |
+|---|---|---|
+| Booked a time in the conversation | 52 | **73%** |
+| **Offered specific times** | 99 | **16%** |
+| No showing mentioned | 611 | 6% |
+| Asked the renter for their times | 61 | 5% |
+| "Call to book" | 73 | 3% |
+
+Offering times converts about three times better than asking for the renter's times, and five times better
+than telling them to call. A templated reply did slightly worse than a written one: 10% against 12% booked or
+applied, and twice as often followed by silence (5% against 2%).
+
+**Speed.** Renters answered within an hour, within four hours, within a day or later booked or applied at much
+the same rate (about 10%). Speed changes whether they go quiet: 9% under an hour, 3% after a day. Unanswered
+renters almost never reached a showing by email (0.1%). The reply's content (specific times, a direct answer)
+mattered more here than its speed, but **an answer of any kind is the difference between a lead and nothing**.
+
+**Rules as written to renters.** Income was stated as "2.5 times the rent" (11 times, 7 of them on the net) and
+never as 2 or 3 times in email. Vouchers: 10 replies said they were accepted, and 16 limited them (a unit or
+building that can't take one, or an inspection). Background and eviction rules came up in 45 replies, often
+with "you can still apply". The $50 application fee appears once in writing. Pets appear twice. Most rules
+were said on the phone, not by email.
+
+**What Claude flagged most often as not working** (from its one-line notes):
+- Replying to a full question with only "how many bedrooms?" or "call us".
+- Sending a long availability list without answering the questions asked: price, utilities, parking,
+  move-in date.
+- Saying the unit is gone without offering another.
+- Applicants waiting days or weeks with no status update.
+- Two replies quoting different rents or deposits.
+- Renters writing in Spanish and getting an English one-liner.
+
+**What worked:** a direct answer with prices, a gone unit paired with two nearby ones, specific showing times
+around the renter's work hours, and one clear next step (an application link after the showing, or exact
+money-order amounts and a time).
+
+**What this changes in the auto-reply** (`AUTOREPLY_SYSTEM`):
+- It already offers specific times, says when the unit is gone, offers up to three alternatives and adds a
+  signature, which the numbers above support.
+- It now also answers every question the renter asked, in order, before anything else, and never replies
+  with a question alone.
+
+## 12. Open questions for the owner
+
+**Decided by the owner on Dec 10 2026:**
+- No pets, with assistance animals welcome.
+- Income, credit and vouchers are left to a person, and so is anyone who asks for a person.
+- The $99 first month applies to one listing's property only, as recorded in the portal's offers.
+- Showings follow each agent's hours in setup and the leasing calendar.
+- A sent automatic reply counts as Contacted.
+
+The questions below are kept as they were asked.
 
 1. **Income rule:** is it 2.5x rent **net** for everyone, or 3x gross, or different by building or
    bedroom count? Combined household income always?
