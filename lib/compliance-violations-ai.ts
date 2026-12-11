@@ -10,7 +10,7 @@
  * document in the file; a person checks each before it becomes a case (nothing is filed unseen).
  */
 import { ask, type Db } from '@/lib/ai';
-import { cleanDocument, type LetterDoc } from '@/lib/compliance-violations-core';
+import { cleanDocument, LETTER_SCHEMA, type LetterDoc } from '@/lib/compliance-violations-core';
 
 const SYSTEM = `You read letters a property manager in Connecticut receives about its rental units, so each can be tracked until
 the work is done: city and state violation notices, and Section 8 (Housing Choice Voucher) inspection results.
@@ -41,7 +41,7 @@ doc_type, one of:
   recommendations, tax bills, a tenant's letter, advertising.
 
 kind: "city" for city or state notices (including the state boiler inspector and public works), "section8" for housing authorities
-and their inspection firms, null for rental_license and not_a_case.
+and their inspection firms, empty for rental_license and not_a_case.
 
 category for city: housing (housing code / code enforcement / licenses and inspections), fire (fire marshal), blight (anti-blight,
 blight task force), building (building department), boiler (state boiler or elevator inspector), sanitation (public works, trash,
@@ -49,14 +49,14 @@ snow, sidewalk), other. For section8: annual, initial (new lease / move-in), rei
 
 issuer_name: the city or town ("Hartford") or state agency for city letters; the housing authority for Section 8 ("Hartford Housing
 Authority"), never the inspection firm. issuer_department: the department ("Housing Code Enforcement", "Fire Marshal").
-inspection_firm: for Section 8, the company that inspects for the authority when the letter names one; else null.
+inspection_firm: for Section 8, the company that inspects for the authority when the letter names one; else empty.
 
 ref_no: the case, complaint, notice or inspection number exactly as printed (e.g. "HCE-UC-2026-000123", a 10-digit blight case number,
 an Energov number, an inspection ID). For a citation or fine, the case number it is about. A Section 8 letter's inspection ID if any.
 
 address: the property address the letter is about, as printed (the "RE:" or "Location" line, the unit's address), not the owner's
-mailing address and not the city's own address. unit: the apartment or unit as printed ("#1A", "2nd floor"), null for a whole building.
-tenant_name: the Section 8 tenant (head of household) as printed; null on city letters unless the letter itself names an occupant.
+mailing address and not the city's own address. unit: the apartment or unit as printed ("#1A", "2nd floor"), empty for a whole building.
+tenant_name: the Section 8 tenant (head of household) as printed; empty on city letters unless the letter itself names an occupant.
 
 contact_name: for a city letter, the inspector to contact (the person who inspected, named on the field sheet or in "contact
 Inspector … at …"), not the director or deputy who signs. For Section 8, the tenant's caseworker / housing specialist if named (a
@@ -69,12 +69,12 @@ inspection it follows, if printed. reinspect_on: a scheduled re-inspection date,
 12:00 PM") if given.
 
 The time to comply. due_from: what the letter counts from: "receipt" ("within 21 days of receipt of this notice"), "letter" ("from
-the date of this letter/notice"), "inspection" ("from the date of inspection"), else null. default_comply_text: the letter's own
-general time ("21 days", "30 days") as written, null if none. For each item, comply_text is the item's own time when the letter gives one
+the date of this letter/notice"), "inspection" ("from the date of inspection"), else empty. default_comply_text: the letter's own
+general time ("21 days", "30 days") as written, empty if none. For each item, comply_text is the item's own time when the letter gives one
 beside it ("COMPLY WITHIN 1 DAYS", "24 HRS", "(24Hr Violation)", "30 days"): an item's own time overrides the general one, so copy it
-exactly. comply_days / comply_hours: the same as a number (hours stay hours: "24 HRS" is 24 hours, not 1 day), else null.
+exactly. comply_days / comply_hours: the same as a number (hours stay hours: "24 HRS" is 24 hours, not 1 day), else empty.
 due_on: only when the letter prints an actual date for the item or for all items ("Comply By Date 01/15/2027", "must be corrected by
-12/31/2026"), else null.
+12/31/2026"), else empty.
 
 items: every deficiency the letter orders corrected, one entry each, in the letter's order. A field sheet's line with its code and
 description is one item. code: the code section or item number if printed. description: what is wrong, as written (fix obvious
@@ -86,51 +86,19 @@ Do NOT list items the letter says passed, items under "Passed Items with Comment
 the items it says are still not corrected. On a pass, a compliance letter or a fine with no item list, items is empty.
 
 Money (city letters only): fine_amount: the fine actually assessed, in dollars, on a fine_notice, lien_notice or citation_invoice
-(the total owed; "$1,400.00"), else null. fine_threat: the words of a fine that MAY be imposed ("up to $100 per day ... not to exceed
-$7,500"), copied briefly, else null. A threat is never an amount owed.
+(the total owed; "$1,400.00"), else empty. fine_threat: the words of a fine that MAY be imposed ("up to $100 per day ... not to exceed
+$7,500"), copied briefly, else empty. A threat is never an amount owed.
 
 Section 8 only: abated_from: the day the housing assistance payment stops (abatement begins), if stated; contract_ends: the day the
 HAP contract will end or terminate if the unit does not pass, if stated.
 
 summary: one plain sentence a property manager would want: what the letter is, for which unit, and what it needs.
 unsure: anything you could not read or are unsure of (a date, a unit, an amount, the case number), one short line each. Never guess a
-number or date you cannot read: use null and say so in unsure.`;
+number or date you cannot read: leave it empty and say so in unsure.
 
-const nul = (t: string) => ({ type: [t, 'null'] });
-const SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['documents'],
-  properties: {
-    documents: { type: 'array', items: {
-      type: 'object', additionalProperties: false,
-      required: ['pages', 'doc_type', 'kind', 'category', 'issuer_name', 'issuer_department', 'inspection_firm', 'ref_no', 'address', 'unit',
-        'tenant_name', 'contact_name', 'contact_phone', 'contact_email', 'inspector_name', 'letter_date', 'inspection_date',
-        'original_inspection_date', 'reinspect_on', 'reinspect_window', 'due_from', 'default_comply_text', 'fine_amount', 'fine_threat',
-        'abated_from', 'contract_ends', 'items', 'summary', 'unsure'],
-      properties: {
-        pages: { type: 'string' },
-        doc_type: { type: 'string', enum: ['notice_of_violation', 'citation', 'fine_notice', 'lien_notice', 'citation_invoice', 'reinspection_notice',
-          'compliance_letter', 's8_fail', 's8_reinspect_fail', 's8_pass', 's8_abatement', 'rental_license', 'not_a_case'] },
-        kind: { anyOf: [{ type: 'string', enum: ['city', 'section8'] }, { type: 'null' }] },
-        category: nul('string'), issuer_name: nul('string'), issuer_department: nul('string'), inspection_firm: nul('string'),
-        ref_no: nul('string'), address: nul('string'), unit: nul('string'), tenant_name: nul('string'),
-        contact_name: nul('string'), contact_phone: nul('string'), contact_email: nul('string'), inspector_name: nul('string'),
-        letter_date: nul('string'), inspection_date: nul('string'), original_inspection_date: nul('string'),
-        reinspect_on: nul('string'), reinspect_window: nul('string'),
-        due_from: { anyOf: [{ type: 'string', enum: ['receipt', 'letter', 'inspection'] }, { type: 'null' }] },
-        default_comply_text: nul('string'), fine_amount: nul('number'), fine_threat: nul('string'),
-        abated_from: nul('string'), contract_ends: nul('string'),
-        items: { type: 'array', items: { type: 'object', additionalProperties: false,
-          required: ['code', 'description', 'action', 'location', 'responsible', 'paperwork', 'comply_text', 'comply_days', 'comply_hours', 'due_on'],
-          properties: {
-            code: nul('string'), description: { type: 'string' }, action: nul('string'), location: nul('string'),
-            responsible: { type: 'string', enum: ['owner', 'tenant', 'both'] }, paperwork: { type: 'boolean' },
-            comply_text: nul('string'), comply_days: nul('integer'), comply_hours: nul('integer'), due_on: nul('string'),
-          } } },
-        summary: { type: 'string' }, unsure: { type: 'array', items: { type: 'string' } },
-      },
-    } },
-  },
-};
+Every field is text, a choice or a list: "empty" above means the empty string "", never a made-up value.`;
+
+// The answer's shape lives in lib/compliance-violations-core.ts (LETTER_SCHEMA), where its test can see it.
 
 export type LetterMime = 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
 
@@ -154,7 +122,7 @@ export async function readLetterFile(db: Db, bytes: Uint8Array, mime: LetterMime
     : { type: 'image' as const, source: { type: 'base64' as const, media_type: mime, data } };
   const big = (pages ?? 1) > 6;
   const res = await ask<{ documents: any[] }>({
-    purpose: 'compliance_violation_letter', system: SYSTEM, schema: SCHEMA,
+    purpose: 'compliance_violation_letter', system: SYSTEM, schema: LETTER_SCHEMA,
     maxTokens: big ? 16000 : 8000, effort: big ? 'high' : 'medium',
     content: [file, { type: 'text', text: 'Read every document in this file.' }],
     ref: { table: 'compliance_vio_docs', id: docId }, db,

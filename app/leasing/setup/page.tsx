@@ -1,10 +1,12 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import PropertyLimitNote from '@/components/PropertyLimitNote';
 import { holds, isLimited, myPermissions, refusal } from '@/lib/permissions/server';
 import { loadAgents, loadInboxRuns, loadJobRuns, loadLeasingSettings, loadListings, loadPropertyChoices } from '@/lib/leasing-data';
 import { googleConfigured } from '@/lib/google-workspace';
 import { archiveEnabled } from '@/lib/leasing-inbox';
+import { aiConfigured } from '@/lib/ai';
 import SetupView from './SetupView';
 
 export const dynamic = 'force-dynamic';
@@ -17,9 +19,13 @@ export default async function LeasingSetup() {
   if (await refusal(sb, 'leasing.settings', 'view')) notFound();
   // Every property's listings and agents: not for someone limited to certain properties (permissions part 4).
   if (await isLimited()) return <PropertyLimitNote what="Leasing setup" />;
-  const [p, settings, listings, agents, properties, runs, jobs] = await Promise.all([
+  const [p, settings, listings, agents, properties, runs, jobs, { data: reading }, { data: costs }] = await Promise.all([
     myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12), loadJobRuns(sb, 20),
+    sb.from('leasing_research_runs').select('status, from_month, to_month, cursor, counts, error, started_at, updated_at, finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle(),
+    // What the reading has cost: the server's ledger, read as the server (no signed-in person reads ai_usage).
+    (supabaseAdmin() ?? sb).from('ai_usage').select('cost_usd').eq('purpose', 'leasing_research'),
   ]);
+  const research = reading ? { ...reading, spent: (costs ?? []).reduce((t: number, r: any) => t + Number(r.cost_usd ?? 0), 0) } : null;
   return (
     <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs}
       can={{
@@ -27,6 +33,6 @@ export default async function LeasingSetup() {
         agents: holds(p, 'leasing.settings.agents', 'edit'), leads: holds(p, 'leasing.leads.leads', 'edit'),
         read: holds(p, 'leasing.settings', 'edit') && holds(p, 'leasing.read_inbox', 'allow'),
       }}
-      google={googleConfigured()} archiving={archiveEnabled()} webhook={Boolean(process.env.TELEBROAD_WEBHOOK_SECRET)} />
+      google={googleConfigured()} archiving={archiveEnabled()} webhook={Boolean(process.env.TELEBROAD_WEBHOOK_SECRET)} ai={aiConfigured()} research={research as any} />
   );
 }

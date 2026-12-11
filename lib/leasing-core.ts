@@ -78,6 +78,7 @@ export const EVENT_KINDS = [
   { key: 'answered', label: 'Answered in Zillow' },
   { key: 'showing', label: 'Showing' },
   { key: 'rm', label: 'Rent Manager' },
+  { key: 'autoreply', label: 'Automatic reply' },
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number]['key'];
 /** The kinds a person logs by hand from a lead's page; each but a note counts as contact. */
