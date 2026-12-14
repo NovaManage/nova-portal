@@ -329,8 +329,13 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
       if (status === 'booked') day = now + r.int(-1, 6) * 86_400_000;
       const start = ny(day, r.int(10, 17), r.pick([0, 15, 30, 45]));
       const len = r.pick([30, 30, 30, 45, 60]);
-      showings.push({ id: sid(T.showing, ++sh), lead_id: l.id, agent_id: l.agent_id, unit_id: unitFor(l.property_id), starts_at: new Date(start).toISOString(),
-        ends_at: new Date(start + len * 60_000).toISOString(), status, note: r.chance(0.2) ? r.pick(['Bring the key to the side door.', 'They are coming with a co-signer.', 'Ask about the parking spot.']) : null,
+      // Every seventh showing to come is of two units at the property (owner, Dec 14 2026), and lasts twice as long. Picked
+      // without the random stream, so the rest of the seed stays as it was.
+      const u1 = unitFor(l.property_id);
+      const u2 = u1 && status === 'booked' && (sh + 1) % 7 === 0 ? open.find((u: any) => u.property_id === l.property_id && u.id !== u1)?.id ?? null : null;
+      const ids = u1 ? (u2 ? [u1, u2] : [u1]) : [];
+      showings.push({ id: sid(T.showing, ++sh), lead_id: l.id, agent_id: l.agent_id, unit_id: u1, unit_ids: ids, starts_at: new Date(start).toISOString(),
+        ends_at: new Date(start + len * Math.max(1, ids.length) * 60_000).toISOString(), status, note: r.chance(0.2) ? r.pick(['Bring the key to the side door.', 'They are coming with a co-signer.', 'Ask about the parking spot.']) : null,
         google_event_id: r.chance(0.95) ? `seed${sh}` : null, calendar_error: null, created_at: new Date(first).toISOString(), updated_at: new Date(first).toISOString() });
       if (showings.at(-1).google_event_id === null) showings.at(-1).calendar_error = 'The leasing calendar could not be reached; book it there by hand.';
       // A share were put on the leasing calendar by hand and read from it (lib/leasing-calendar-import.ts).

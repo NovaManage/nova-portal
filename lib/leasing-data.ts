@@ -325,25 +325,39 @@ export async function loadUnitReads(sb: SupabaseClient, n: number): Promise<Unit
 
 export type Showing = { id: string; lead_id: string; lead_name: string | null; agent_id: string | null; agent_name: string | null;
   unit_id: string | null; unit_name: string | null; property_name: string | null; starts_at: string; ends_at: string;
+  /** Every unit it is for, in the order they are seen (owner, Dec 14 2026); the first is unit_id. */
+  unit_ids: string[]; units: { id: string; name: string; property_name: string | null }[];
   status: 'booked' | 'showed' | 'no_show' | 'cancelled'; note: string | null; on_calendar: boolean; calendar_error: string | null;
   /** Its event on the leasing calendar, so the calendar page shows it once. */
   google_event_id?: string | null;
   /** The lead's stage, so a showing it has gone past is no longer waiting to be marked. */
   lead_stage?: string | null };
-const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, stage, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
+const SHOWING_COLS = 'id, lead_id, agent_id, unit_id, unit_ids, starts_at, ends_at, status, note, google_event_id, calendar_error, lead:leasing_leads(name, phone, stage, property:properties(name)), agent:leasing_agents(name), unit:leasing_units(name, property:properties(name))';
 const showingOf = (s: any): Showing => ({ id: s.id, lead_id: s.lead_id, lead_name: s.lead?.name ?? (s.lead?.phone ? fmtPhone(s.lead.phone) : null),
   agent_id: s.agent_id, agent_name: s.agent?.name ?? null, unit_id: s.unit_id, unit_name: s.unit?.name ?? null,
+  unit_ids: Array.isArray(s.unit_ids) && s.unit_ids.length ? s.unit_ids : s.unit_id ? [s.unit_id] : [],
+  units: s.unit_id ? [{ id: s.unit_id, name: s.unit?.name ?? 'A unit', property_name: s.unit?.property?.name ?? null }] : [],
   property_name: s.unit?.property?.name ?? s.lead?.property?.name ?? null, starts_at: s.starts_at, ends_at: s.ends_at, status: s.status,
   note: s.note, on_calendar: !!s.google_event_id, calendar_error: s.calendar_error, google_event_id: s.google_event_id ?? null, lead_stage: s.lead?.stage ?? null });
 
+/** The names of a showing's other units: one read for every showing that has more than one. */
+async function withUnits(sb: SupabaseClient, list: Showing[]): Promise<Showing[]> {
+  const extra = [...new Set(list.flatMap((s) => s.unit_ids.slice(1)))];
+  if (!extra.length) return list;
+  const { data } = await sb.from('leasing_units').select('id, name, property:properties(name)').in('id', extra);
+  const by = new Map(((data ?? []) as any[]).map((u) => [u.id, { id: u.id, name: u.name as string, property_name: (u.property?.name ?? null) as string | null }]));
+  return list.map((s) => s.unit_ids.length < 2 ? s
+    : { ...s, units: s.unit_ids.map((id, i) => (i === 0 && s.units[0]) || by.get(id) || { id, name: 'A unit no longer in Rent Manager', property_name: null }) });
+}
+
 export async function loadLeadShowings(sb: SupabaseClient, leadId: string): Promise<Showing[]> {
   const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('lead_id', leadId).order('starts_at', { ascending: false });
-  return (data ?? []).map(showingOf);
+  return withUnits(sb, (data ?? []).map(showingOf));
 }
 /** Showings between two instants (a day on Today), earliest first. */
 export async function loadShowingsBetween(sb: SupabaseClient, from: string, to: string): Promise<Showing[]> {
   const { data } = await sb.from('leasing_showings').select(SHOWING_COLS).gte('starts_at', from).lt('starts_at', to).order('starts_at');
-  return (data ?? []).map(showingOf);
+  return withUnits(sb, (data ?? []).map(showingOf));
 }
 
 /** Every showing still marked booked, past and to come: what the leads' to-dos read (only a few hundred, unlike all showings). */
@@ -362,14 +376,17 @@ export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<Le
   return (data as LeadRm) ?? null;
 }
 
-export type UnitChoice = { id: string; name: string; property_id: string; property_name: string; shape: string; status: string };
+export type UnitChoice = { id: string; name: string; property_id: string; property_name: string; shape: string; status: string;
+  /** Where its building is, to work out the drive between the units of one showing (lib/leasing-route-core.ts). */
+  place_id: string | null; lat: number | null; lng: number | null };
 /** Units a showing can be for: vacant or on notice, offered, apartments, at the properties the person sees and not left out in Leasing setup. */
 export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]> {
   const hidden = await hiddenProperties(sb);
-  const { data } = await sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, property:properties(name), facts:leasing_unit_facts(offer)')
+  const { data } = await sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, place_id, place:leasing_places(lat, lng), property:properties(name), facts:leasing_unit_facts(offer)')
     .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').limit(2000);
   return ((data ?? []) as any[]).filter((u) => { const f = Array.isArray(u.facts) ? u.facts[0] : u.facts; return !hidden.has(u.property_id) && (!f || f.offer !== false); })
     .map((u) => ({ id: u.id, name: u.name, property_id: u.property_id, property_name: u.property?.name ?? 'A property', status: u.status,
+      place_id: u.place_id ?? null, lat: u.place?.lat == null ? null : Number(u.place.lat), lng: u.place?.lng == null ? null : Number(u.place.lng),
       shape: u.kind && u.kind !== 'residential' ? 'Not an apartment' : u.bedrooms === null ? '' : `${Number(u.bedrooms) === 0 ? 'Studio' : `${Number(u.bedrooms)} bd`}, ${Number(u.bathrooms ?? 1)} ba` }));
 }
 
