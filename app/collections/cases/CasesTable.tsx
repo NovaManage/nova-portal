@@ -7,30 +7,14 @@ import { useAct } from '@/components/collections/useAct';
 import { useReason } from '@/components/collections/useReason';
 import { bulkCaseAction, sendPrequitNow } from '@/lib/collections-actions';
 import { BULK_STEPS, todayNY, type StageKey } from '@/lib/collections';
-import { Badge, Button, Card, Confirm, DataTable, Empty, Icon, MultiSelect, Toolbar, useSticky, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import { Badge, Button, Card, Confirm, DataTable, Empty, Icon, MultiSelect, Toolbar, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import type { NtqRow } from '@/lib/collections-registers';
+import { useNtqFilters } from './useNtqFilters';
 
-type Row = {
-  id: string; name: string; where: string; location: string; pm: string | null; stage: string; stageLabel: string; stageOrder: number;
-  property: string;
-  /** The property's full name, the portfolios and the other property groups it is in (owner, Nov 30 2026: full names in the filters). */
-  propertyFull: string; portfolios: string[]; groups: string[];
-  propertySort: string; unit: string; intake: boolean;
-  owed: number; test: boolean; paid: boolean; noSsn: boolean; noDob: boolean; next: string; due: string | null; late: boolean;
-  /** The PM calls: the list sent, or the quit-day audit (pre-quit and quit-day stages only). */
-  calls: string | null; callsTone: 'ok' | 'warn' | 'stop' | 'neutral' | null; owes: boolean;
-};
+type Row = NtqRow;
 
 /** A refresh of the register is handled once per page load (a later visit in the same load is not a refresh). */
 let refreshSeen = false;
-
-/** What can be chosen in one filter: only what has cases under the other filters, with how many; what is chosen always stays. */
-function optionsOf(rows: Row[], key: (r: Row) => string | string[], chosen: string[], label?: (k: string) => string) {
-  const n = new Map<string, number>();
-  for (const r of rows) for (const k of [key(r)].flat()) n.set(k, (n.get(k) ?? 0) + 1);
-  for (const k of chosen) if (!n.has(k)) n.set(k, 0);
-  return [...n.entries()].filter(([k]) => k).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([k, count]) => ({ key: k, label: label ? label(k) : k, count }));
-}
 
 /**
  * The NTQ register: one compact line of filters (find a tenant, the stage, the portfolio, the property), then every
@@ -53,12 +37,7 @@ export default function CasesTable({ rows: all, stage, stages, owedHidden = fals
   const bulk = canEdit ? BULK_STEPS[one as StageKey] : undefined;
   const [sel, setSel] = useState<Set<string>>(new Set());
   useEffect(() => { setSel(new Set()); }, [stage]);
-  const [q, setQ] = useSticky('coll.cases.q', '');
-  const [kept, setKept] = useSticky('coll.cases.stage', '');
-  // The portfolio, the property group and the property (owner, Nov 30 2026), any number of each; none is every one.
-  const [ports, setPorts] = useSticky<string[]>('coll.cases.portfolio', []);
-  const [grps, setGrps] = useSticky<string[]>('coll.cases.group', []);
-  const [props, setProps] = useSticky<string[]>('coll.cases.property', []);
+  const { q, setQ, kept, setKept, ports, setPorts, grps, setGrps, props, setProps, byStage, match, stageItems, portItems, grpItems, propItems, filtered, clearOthers } = useNtqFilters(all, stage, stages);
   /* A refresh starts clean (owner, Nov 30 2026). The search, portfolio and property are kept in memory
      only, so a refresh clears them already; the stage is in the address (Today links to one), so a
      refresh of the register takes it out. Only the load that was a refresh, and only once. */
@@ -75,24 +54,9 @@ export default function CasesTable({ rows: all, stage, stages, owedHidden = fals
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kept]);
   const pick = (v: string) => { setKept(v); router.push(v ? `/collections/cases?stage=${v}` : '/collections/cases'); };
-  const t = q.trim().toLowerCase();
-  // Every case comes from the server; the stage, portfolio and property are chosen here. No stage: every open one.
-  const byStage = (r: Row) => chosen.length ? chosen.includes(r.stage) : r.stage !== 'closed';
-  const byPort = (r: Row) => !ports.length || r.portfolios.some((x) => ports.includes(x));
-  const byGrp = (r: Row) => !grps.length || r.groups.some((x) => grps.includes(x));
-  const byProp = (r: Row) => !props.length || props.includes(r.propertyFull);
-  const bySearch = (r: Row) => !t || `${r.name} ${r.where} ${r.propertySort} ${r.pm ?? ''} ${r.location}`.toLowerCase().includes(t);
+  // Every case comes from the server; the stage, portfolio and property are chosen here.
   const rows = all.filter(byStage);
-  const shown = all.filter((r) => byStage(r) && byPort(r) && byGrp(r) && byProp(r) && bySearch(r));
-  /* Each list offers only what has cases (owner, Nov 30 2026: "only show sections if there are any
-     cases at that stage"), counted under the other filters; what is chosen stays, to untick. */
-  const openNow = all.filter((r) => r.stage !== 'closed' && byPort(r) && byGrp(r) && byProp(r) && bySearch(r));
-  const stageItems = stages.filter((x) => chosen.includes(x.key) || (x.key === 'closed' ? x.count > 0 : openNow.some((r) => r.stage === x.key)))
-    .map((x) => ({ key: x.key, label: x.label, count: x.key === 'closed' ? x.count : openNow.filter((r) => r.stage === x.key).length }));
-  const portItems = optionsOf(all.filter((r) => byStage(r) && byGrp(r) && byProp(r) && bySearch(r)), (r) => r.portfolios, ports);
-  const grpItems = optionsOf(all.filter((r) => byStage(r) && byPort(r) && byProp(r) && bySearch(r)), (r) => r.groups, grps);
-  const propItems = optionsOf(all.filter((r) => byStage(r) && byPort(r) && byGrp(r) && bySearch(r)), (r) => r.propertyFull, props);
-  const filtered = Boolean(stage || q || ports.length || grps.length || props.length);
+  const shown = all.filter(match);
   const real = shown.filter((r) => !r.test);
   const closed = one === 'closed';
   // The location under each name tells cases apart only when the rows shown span more than one.
@@ -150,7 +114,7 @@ export default function CasesTable({ rows: all, stage, stages, owedHidden = fals
         {/* Groups other than portfolios (a location group, say); offered only when some case is in one. */}
         {(grpItems.length > 0 || grps.length > 0) && <MultiSelect label="Property group" all="Every property group" noun="groups" value={grps} onChange={setGrps} items={grpItems} />}
         <MultiSelect label="Property" all="Every property" noun="properties" value={props} onChange={setProps} items={propItems} />
-        {filtered && <Button size="sm" variant="ghost" onClick={() => { setQ(''); setPorts([]); setGrps([]); setProps([]); pick(''); }}>Clear filters</Button>}
+        {filtered && <Button size="sm" variant="ghost" onClick={() => { clearOthers(); pick(''); }}>Clear filters</Button>}
       </Toolbar>
       {dialog}
       {bulk && shown.length > 0 && <div className="n-toolbar">

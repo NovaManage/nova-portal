@@ -4,6 +4,7 @@ import { todayNY } from '@/lib/collections';
 import { loadSettings } from '@/lib/collections-run';
 import { seesBalances } from '@/lib/collections-parts';
 import CourtSheet from './CourtSheet';
+import { LEGAL_COLUMNS } from '@/lib/collections-registers';
 import Link from 'next/link';
 import { Page, PageHead, plural } from '@/components/ui';
 
@@ -16,7 +17,7 @@ export default async function CourtPage({ searchParams }: { searchParams: Promis
   const s = await loadSettings(sb);
   const p = await myPermissions();
   const { data } = await sb.from('collections_cases_seen')
-    .select('id, status, name, location_id, tenant_id, tenant_display_id, location_name, property_short, property_name, unit, sent_attorney_on, docket_no, court, stip, closed_on, owed_now, auto, is_test, hold_until')
+    .select(LEGAL_COLUMNS)
     .not('sent_attorney_on', 'is', null);
   const open = (data ?? []).filter((r: any) => r.status !== 'closed').length;
   return (

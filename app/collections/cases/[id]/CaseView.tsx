@@ -20,15 +20,14 @@ import { caseAction, refreshNow, sendPrequitNow, addCourtDoc, courtDocUrl, addSe
 import {
   STAGES, stageOf, nextStep, isLate, fmtStamp, rmTenantLink, courtCaseLink, CT_PARTY_SEARCH, expiresOn, ntqExpires, reissueOn, checkState, fileReady, courtStatus, followUp,
   addDays, daysBetween, stipState, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, COURT_FIELDS, INTAKE_FILE, intakeReady,
-  OUTCOMES, PREQUIT_SCRIPT, servedNtqMissing, closeReason, paidUpPlan, lowBalance, fileChecks, type CollectionsSettings, type StageKey, type Check,
+  OUTCOMES, PREQUIT_SCRIPT, servedNtqMissing, closeReason, paidUpPlan, paidUpChoices, lowBalance, fileChecks, type CollectionsSettings, type StageKey, type Check,
 } from '@/lib/collections';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardFoot, CardHead, Confirm, DataTable, Detail, Dialog, Disclosure, DL, DropZone, Empty, Field,
-  Figures, Footnote, LinkButton, Mark, Menu, PageHead, RegList, Tabs, TextButton, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type RegItem, type Tone,
+  Figures, Footnote, LinkButton, Mark, Menu, PageHead, Tabs, TextButton, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type Tone,
 } from '@/components/ui';
+import CaseRegList, { type Register } from './CaseRegList';
 
-/** A case in the register beside the record. */
-export type RegCase = { id: string; name: string; owed: number; legal: boolean; where: string; stage: string; due: string | null; timing: string; test: boolean };
 
 type Act = (a: any, note?: string) => Promise<boolean>;
 type RmAsk = { title: string; lines: string[]; cta: string; go: () => void };
@@ -39,7 +38,7 @@ const owedOf = (c: any, v: any) => (c?.__hidden?.balances ? <Hidden /> : fmtMone
 export default function CaseView({ c, settings: s, today, canEdit, events, pm, history, docs, writes, dnqNote, postingOn, calls, bench, register, manyLocations = true }: {
   c: any; settings: CollectionsSettings; today: string; canEdit: boolean; bench: Bench; manyLocations?: boolean;
   events: any[]; pm: { email?: string; phone?: string } | null; history: any[];
-  docs: any[]; writes: any[]; dnqNote: string | null; postingOn: boolean; calls: any[]; register: RegCase[];
+  docs: any[]; writes: any[]; dnqNote: string | null; postingOn: boolean; calls: any[]; register: Register;
 }) {
   const { run, busy } = useAct();
   const { ask, dialog } = useReason();
@@ -157,13 +156,6 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const menuItems: MenuItem[] = groups.filter((g) => g.items.length)
     .flatMap((g, i) => [...(i ? ['divider' as const] : []), ...(g.heading ? [{ heading: g.heading }] : []), ...g.items]);
 
-  const regItems: RegItem[] = register.map((r) => ({
-    id: r.id, href: r.legal ? `/collections/court/${r.id}` : `/collections/cases/${r.id}`, group: r.legal ? 'legal' : 'ntq',
-    a: r.name, b: r.owed == null ? 'Hidden' : fmtMoney(r.owed), c: `${r.where}\u00a0· ${r.stage}${r.test ? '\u00a0· test' : ''}`,
-    d: r.timing === 'late' ? <Badge tone="stop">Late</Badge> : r.timing === 'today' ? <Badge tone="warn">Today</Badge> : r.due ? fmtDate(r.due, { year: false }) : '',
-    text: `${r.name} ${r.where} ${r.stage}`,
-  }));
-
   return (
     <>
       {dialog}
@@ -180,8 +172,7 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
       {ledger && <LedgerDrawer c={c} onClose={() => setLedger(false)} />}
 
       <div className="n-beside strip">
-        <RegList title="Cases" label="Every open case" items={regItems} currentId={c.id} stickyKey="coll.cases"
-          pills={legal ? [{ key: 'legal', label: 'Legal' }, { key: 'ntq', label: 'NTQ' }] : [{ key: 'ntq', label: 'NTQ' }, { key: 'legal', label: 'Legal' }]} />
+        <CaseRegList register={register} currentId={c.id} today={today} />
 
         <div className="n-stack loose">
           <PageHead
@@ -790,6 +781,7 @@ function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
   const plan = paidUpPlan(c, s, today);
   const closeNow = plan.kind === 'close_after' && plan.until <= today;
   const back = c.checks?.paid_close ?? c.checks?.paid_recheck;
+  const choices = paidUpChoices(c, s, today);
   return <div className="n-stack">
     {back && <Alert slim tone="info" title={c.checks?.paid_close ? `A week after the payment (${fmtDate(back.until)}).` : `Back from the ${fmtDate(back.until)} recheck.`}>
       {paidUp ? (c.checks?.paid_close ? 'The payment did not come back: close the case as paid.' : 'Still nothing owed: close it as paid, or wait for the next 11th.')
@@ -818,11 +810,11 @@ function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
     <p className="n-sub">Owes <b className="n-tabular">{owedOf(c, c.owed_now)}</b>{c.auto?.paid_since_ntq ? `\u00a0· paid ${fmtMoney(c.auto.paid_since_ntq)} since the NTQ` : ''}.</p>
     <div className="n-row">
       {/* Paid up: the suggested step comes first, as a button (it was a link in the banner, and was missed). */}
-      {paidUp && !back && (closeNow
-        ? <Button variant="primary" disabled={busy} onClick={() => closeAs('paid')}>Close as paid…</Button>
-        : <Button variant="primary" disabled={busy} onClick={() => act({ a: 'paid_recheck' })}>
-            {plan.kind === 'recheck' ? `Don’t send: back on ${fmtDate(plan.until, { year: false })}` : `Close as paid on ${fmtDate(plan.until, { year: false })}`}</Button>)}
-      {paidUp && back && <Button variant="primary" disabled={busy} onClick={() => closeAs('paid')}>Close as paid…</Button>}
+      {paidUp && choices.closeFirst && <Button variant="primary" disabled={busy} onClick={() => closeAs('paid')}>Close as paid…</Button>}
+      {/* Back from the 11th and still paid: it can wait for the next 11th again (owner, Dec 14 2026). */}
+      {paidUp && choices.wait && <Button variant={choices.closeFirst ? 'secondary' : 'primary'} disabled={busy} onClick={() => act({ a: 'paid_recheck' })}>
+        {choices.wait.kind === 'recheck' ? `${back ? 'Wait for the next 11th' : 'Don’t send'}: back on ${fmtDate(choices.wait.until, { year: false })}`
+          : `Close as paid on ${fmtDate(choices.wait.until, { year: false })}`}</Button>}
       <Button variant={paidUp ? 'secondary' : 'primary'} disabled={busy} onClick={() => clean ? act({ a: 'attorney_go' })
         : ov('Send to the attorney anyway', noSigned ? 'There is no signed NTQ on file; the attorney needs it to file. Upload it first.'
           : !a ? 'The outreach audit has not run yet.' : !a.ok ? `PM outreach is not complete: ${a.missing.join(', ')}.` : 'The balance shows as paid.', { a: 'attorney_go' })}>Send to the attorney</Button>

@@ -3,56 +3,14 @@ import BatchServed from './BatchServed';
 import CasesTable from './CasesTable';
 import { supabaseServer } from '@/lib/supabase/server';
 import { loadSettings } from '@/lib/collections-run';
-import { STAGES, stageOf, nextStep, todayNY, OUTCOMES, monthStart, type StageKey } from '@/lib/collections';
+import { STAGES, todayNY, monthStart, type StageKey } from '@/lib/collections';
+import { groupingOf, ntqRowOf } from '@/lib/collections-registers';
 import NtqTabs from '@/components/collections/NtqTabs';
 import { holds, myPermissions } from '@/lib/permissions/server';
 import { caseAsSeen, seesBalances } from '@/lib/collections-parts';
 import { Page, PageHead, plural } from '@/components/ui';
-import { dayWords } from '@/lib/dates';
 
 export const dynamic = 'force-dynamic';
-
-/**
- * The PM calls on a case, for the call review on the register (owner, Nov 2026): before the quit
- * date, whether the call list went out; on the quit date, what the audit of the notes found. A
- * tenant who owes nothing needs no calls. Balances hidden from the person: nothing is said about owing.
- */
-function callsOf(c: any, st: StageKey): { calls: string | null; callsTone: 'ok' | 'warn' | 'stop' | 'neutral' | null; owes: boolean } {
-  const owes = c.__hidden?.balances ? true : Number(c.owed_now ?? 1) > 0;
-  if (!['pre_quit', 'quit_review', 'attorney_prep'].includes(st)) return { calls: null, callsTone: null, owes };
-  if (!owes) return { calls: 'Not needed: nothing owed', callsTone: 'ok', owes };
-  if (st === 'pre_quit') return c.prequit_sent_on ? { calls: `List sent ${dayWords(c.prequit_sent_on)}`, callsTone: 'neutral', owes } : { calls: 'List not sent', callsTone: 'warn', owes };
-  const a = c.audit;
-  if (!a) return { calls: 'Not audited yet', callsTone: 'neutral', owes };
-  if (a.ok) return { calls: a.reached ? 'Done: tenant reached' : 'Done', callsTone: 'ok', owes };
-  return { calls: `Missing: ${(a.missing ?? []).join(', ') || 'calls'}`, callsTone: 'stop', owes };
-}
-
-/**
- * The portfolios and other property groups a case's property is in, by their full names (owner, Nov 30
- * 2026), from the portal's own property groups (Lists › Property groups). A case names its property as
- * Rent Manager does; the portal's property is the one in the same location with the same name (every
- * property in the portal is a Rent Manager property, and locations are never mixed).
- */
-type Grouping = { portfolios: string[]; groups: string[] };
-async function groupingOf(sb: any): Promise<(c: any) => Grouping> {
-  const [{ data: props }, { data: groups }, { data: members }] = await Promise.all([
-    sb.from('properties').select('id, name, rm_location_id'),
-    sb.from('property_groups').select('id, name, kind, active'),
-    sb.from('property_group_members').select('group_id, property_id'),
-  ]);
-  const byKey = new Map<string, string>();
-  for (const p of props ?? []) if (p.rm_location_id != null && p.name) byKey.set(`${p.rm_location_id}|${String(p.name).trim().toLowerCase()}`, p.id);
-  const group = new Map<string, any>((groups ?? []).filter((g: any) => g.active !== false).map((g: any) => [g.id, g]));
-  const of = new Map<string, Grouping>();
-  for (const m of members ?? []) {
-    const g = group.get(m.group_id); if (!g) continue;
-    const x = of.get(m.property_id) ?? { portfolios: [], groups: [] };
-    (g.kind === 'portfolio' ? x.portfolios : x.groups).push(g.name);
-    of.set(m.property_id, x);
-  }
-  return (c: any) => of.get(byKey.get(`${c.location_id}|${String(c.property_name ?? '').trim().toLowerCase()}`) ?? '') ?? { portfolios: [], groups: [] };
-}
 
 /** Every Notice to Quit from approval until it goes to the attorney. Each row opens the one case record. */
 export default async function CasesPage({ searchParams }: { searchParams: Promise<{ stage?: string }> }) {
@@ -76,24 +34,11 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
   const data = [...(openRows ?? []), ...(closedRows ?? [])];
   // A case with the attorney lives on Legal cases; this register is the NTQ up to that point.
   const COURT: StageKey[] = ['in_court', 'stipulation'];
-  const order = new Map(STAGES.map((x, i) => [x.key, i]));
   const p = await myPermissions();
   const groupsOf = await groupingOf(sb);
   // Balances and Tenant identity come off on the server when those parts are None (lib/collections-parts).
-  const rows = (data ?? []).map((raw: any) => caseAsSeen(raw, p)).map((c: any) => {
-    const st = stageOf(c, s, today) as StageKey;
-    const n = nextStep(c, s, today);
-    return {
-      id: c.id, name: c.name, where: `${c.property_short ?? ''} ${c.unit ?? ''}`.trim(), location: c.location_name, pm: c.manager_name ?? null,
-      property: c.property_short || c.property_name || '', propertyFull: c.property_name || c.property_short || '', ...groupsOf(c), propertySort: `${c.property_name || c.property_short || ''} ${c.unit ?? ''}`, unit: c.unit ?? '',
-      intake: Boolean(c.intake),
-      stage: st, stageLabel: STAGES.find((x) => x.key === st)?.label ?? st, stageOrder: order.get(st) ?? 99,
-      owed: Number(c.owed_now ?? c.balance_at_ntq ?? 0), test: Boolean(c.is_test), paid: Boolean(c.auto?.paid),
-      noSsn: c.auto?.ssn === false, noDob: c.auto?.dob === false,
-      next: st === 'closed' ? (OUTCOMES[c.outcome] ?? c.outcome ?? '') : n.text, due: st === 'closed' ? c.closed_on : n.due, late: st !== 'closed' && n.late,
-      ...callsOf(c, st),
-    };
-  }).filter((x) => !COURT.includes(x.stage))
+  const rows = (data ?? []).map((raw: any) => caseAsSeen(raw, p)).map((c: any) => ntqRowOf(c, s, today, groupsOf))
+    .filter((x) => !COURT.includes(x.stage))
     .sort((a, b) => (a.stageOrder - b.stageOrder) || String(a.due).localeCompare(String(b.due)));
   // Each stage with how many cases are at it now; the table offers only those with any.
   const stages = STAGES.filter((x) => !COURT.includes(x.key)).map((x) => ({ key: x.key, label: x.label,

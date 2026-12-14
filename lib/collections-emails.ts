@@ -107,7 +107,7 @@ async function stored(db: Db, path: string | null | undefined, filename: string)
 }
 
 /** One case's email — marshal, attorney or PM — with its documents attached (when withFiles). */
-export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm?: { email?: string } | null; withFiles?: boolean; rmFiles?: { id: number; name: string }[];
+export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm?: { email?: string } | null; withFiles?: boolean; rmFiles?: { id: number; noteId?: number; name: string }[];
   /** No lease was found for the tenant: the attorney's email says Nova has none on file (owner, Nov 2026). */
   noLease?: boolean } = {}) {
   const s = await loadSettings(db);
@@ -151,7 +151,7 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
       catch (e: any) { throw new Error(`The ledger could not be made from Rent Manager (${String(e?.message ?? e).slice(0, 160)}). Nothing was sent; try again.`); }
     }
     const leaseFiles = opts.rmFiles ?? [];
-    for (const f of leaseFiles) await add(() => rmFileBytes(c, f.id), `${f.name} (from Rent Manager)`, true);
+    for (const f of leaseFiles) await add(() => rmFileBytes(c, f.noteId ?? f.id, f.noteId ? f.id : null), `${f.name} (from Rent Manager)`, true);
     if (opts.withFiles && hasServed && !files.some((f) => f.filename.startsWith('Served-NTQ'))) {
       throw new Error('The served NTQ could not be read to attach. Open it on the case (or in Rent Manager) and try again; nothing was sent.');
     }
@@ -176,7 +176,7 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
   // The letter the portal made (Rent Manager's Recission Notice, with the PM's signature).
   await add(() => stored(db, c.letters?.reinstatement?.path, `Recission Notice - ${safe}.pdf`), 'The reinstatement letter (Recission Notice)',
     Boolean(c.letters?.reinstatement?.source === 'portal' && c.letters?.reinstatement?.path));
-  for (const f of opts.rmFiles ?? []) await add(() => rmFileBytes(c, f.id), `${f.name} (from Rent Manager)`, true);
+  for (const f of opts.rmFiles ?? []) await add(() => rmFileBytes(c, f.noteId ?? f.id, f.noteId ? f.id : null), `${f.name} (from Rent Manager)`, true);
   return { to: opts.pm?.email ?? '', subject: `Reinstatement letter to email — ${c.name}`, attachments: names, files,
     html: mailHtml('Please send the reinstatement letter',
       `Please email the attached reinstatement letter to ${esc(c.name)} (${esc(unit)}) from your own email today, then reply to let us know it went out.`, [], [], '', { cta: null }) };
@@ -184,21 +184,18 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
 
 /* ------------------------------------------ files from the tenant's history in Rent Manager */
 
-export type RmFile = { id: number; date: string; note: string; name: string; match: boolean };
 
-/** Files on the tenant's history notes; `pattern` marks the likely ones (a lease, the recission notice). */
+import { filesOfNotes, type RmFile } from '@/lib/collections-stages';
+export type { RmFile };
+
+/** Files on the tenant's history notes, every attachment of every note; `pattern` marks the likely ones (a lease, the recission notice). */
 export async function rmHistoryFiles(c: any, pattern: RegExp, since?: string | null): Promise<RmFile[]> {
   const { withRm } = await import('@/lib/rm-client');
   return withRm(async (rm) => {
     const notes = await rm.getAll('HistoryNotes', c.location_id, {
-      filters: `ParentID,eq,${c.tenant_id};EntityType,eq,Tenant`, fields: 'HistoryID,HistoryDate,Note,FileID,Attachment', embeds: 'Attachment' });
-    return notes.filter((n: any) => Number(n.FileID) > 0 && (!since || String(n.HistoryDate).slice(0, 10) >= since))
-      .map((n: any) => {
-        const name = String(n.Attachment?.Name ?? n.Attachment?.FileName ?? `File ${n.FileID}`);
-        const note = String(n.Note ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
-        return { id: Number(n.HistoryID), date: String(n.HistoryDate).slice(0, 10), note, name, match: pattern.test(`${name} ${note}`) };
-      })
-      .sort((a: RmFile, b: RmFile) => Number(b.match) - Number(a.match) || b.date.localeCompare(a.date));
+      filters: `ParentID,eq,${c.tenant_id};EntityType,eq,Tenant`, fields: 'HistoryID,HistoryDate,Note,FileID,Attachment,HistoryAttachments',
+      embeds: 'Attachment,HistoryAttachments.File' });
+    return filesOfNotes(notes, pattern, since);
   });
 }
 
@@ -215,24 +212,35 @@ async function rmServedNtq(c: any): Promise<MailFile | null> {
 
 export { leaseFilesFor } from '@/lib/collections-stages';
 
-/** One history-note file, read fresh from Rent Manager (its links expire). */
-export async function rmFileBytes(c: any, noteId: number): Promise<MailFile | null> {
+/**
+ * One history-note file, read fresh from Rent Manager (its links expire). `fileId` names one file of
+ * the note (a note can carry several); without it, the note's own file. The note must be the case
+ * tenant's and the file must be on that note, so a FileID sent from the browser reaches nothing else.
+ */
+export async function rmFileBytes(c: any, noteId: number, fileId?: number | null): Promise<MailFile | null> {
   const { withRm } = await import('@/lib/rm-client');
   return withRm(async (rm) => {
-    const r = await rm.request('GET', `HistoryNotes/${noteId}`, { locationId: c.location_id, query: { embeds: 'Attachment' } });
+    const r = await rm.request('GET', `HistoryNotes/${noteId}`, { locationId: c.location_id, query: { embeds: 'Attachment,HistoryAttachments.File' } });
     const n = Array.isArray(r.data) ? r.data[0] : r.data;
-    if (!n || Number(n.ParentID) !== Number(c.tenant_id)) return null;
-    const url = n.Attachment?.DownloadURL;
+    if (!n || Number(n.ParentID) !== Number(c.tenant_id) || (n.EntityType && n.EntityType !== 'Tenant')) return null;
+    const att = fileId ? (n.HistoryAttachments ?? []).find((a: any) => Number(a?.FileID) === Number(fileId))?.File
+      ?? (Number(n.FileID) === Number(fileId) ? n.Attachment : null) : n.Attachment;
+    const url = att?.DownloadURL;
     if (!url) return null;
     const f = await fetch(url, { cache: 'no-store' });
     if (!f.ok) return null;
     // Rent Manager keeps the file's type apart from its name; its own printed letters (.rmd) are RTF.
     const bytes = new Uint8Array(await f.arrayBuffer());
-    const ext0 = String(n.Attachment?.Extension ?? '').toLowerCase();
+    const ext0 = String(att.Extension ?? '').toLowerCase();
     const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50;
     const isRtf = bytes[0] === 0x7b && bytes[1] === 0x5c;
-    const ext = isPdf ? '.pdf' : isRtf ? '.rtf' : ext0 && ext0 !== '.rmd' ? ext0 : '';
-    const base = String(n.Attachment?.Name ?? `document-${noteId}`).replace(/\.(pdf|rmd|rtf|docx?)$/i, '');
-    return { filename: `${base}${ext}`, content: bytes, contentType: isPdf ? 'application/pdf' : isRtf ? 'application/rtf' : 'application/octet-stream' };
+    const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8;
+    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
+    const ext = isPdf ? '.pdf' : isRtf ? '.rtf' : isJpg ? '.jpg' : isPng ? '.png' : ext0 && ext0 !== '.rmd' ? ext0 : '';
+    const raw = String(att.Name ?? '');
+    const coded = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(raw);
+    const base = (coded || !raw ? `document-${noteId}${fileId ? `-${fileId}` : ''}` : raw).replace(/\.(pdf|rmd|rtf|docx?|jpe?g|png)$/i, '');
+    return { filename: `${base}${ext}`, content: bytes,
+      contentType: isPdf ? 'application/pdf' : isRtf ? 'application/rtf' : isJpg ? 'image/jpeg' : isPng ? 'image/png' : 'application/octet-stream' };
   });
 }

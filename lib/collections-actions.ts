@@ -12,7 +12,7 @@ import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { SETTING_SECTIONS } from '@/lib/collections-settings-sections';
 import { ccFor, cleanCc } from '@/lib/collections-cc';
-import { identityFrom, unmaskedSsn, unmaskedSsnPath, identityOpen } from '@/lib/collections-identity';
+import { occupantsFrom, unmaskedSsn, unmaskedSsnPath, identityOpen, type Occupant } from '@/lib/collections-identity';
 import { rmConfigured, rmPostingEnabled, withRm } from '@/lib/rm-client';
 import { pullReview, previewReview, refreshCases, sendPrequit, event, loadSettings, syncDueCalls } from '@/lib/collections-run';
 import { setCallsClient } from '@/lib/collections-calls';
@@ -844,7 +844,7 @@ export async function bulkCaseAction(ids: string[], stage: string, on: string, n
 async function identityCase(caseId: string) {
   const { sb, id, error } = await me([['collections.cases', 'view'], ['collections.cases.identity', 'view']]);
   if (!id) return { error: error! };
-  const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id, status, sent_attorney_on, court, closed_on')
+  const { data: c } = await sb.from('collections_cases_seen').select('id, name, location_id, tenant_id, status, sent_attorney_on, court, closed_on')
     .eq('id', caseId).maybeSingle();
   if (!c) return { error: 'That case isn’t one you can open.' };
   if (!identityOpen(c)) return { error: 'The SSN and date of birth are shown only on a legal case at its return date.' };
@@ -858,7 +858,7 @@ async function identityCase(caseId: string) {
  * (off unless turned on), on an open legal case at its return date, both checked here. Each Show is
  * recorded by identityShown. See lib/collections-identity.ts.
  */
-export async function loadIdentity(caseId: string): Promise<Result & { ssn?: string | null; dob?: string | null }> {
+export async function loadIdentity(caseId: string): Promise<Result & { people?: Occupant[] }> {
   const got = await identityCase(caseId);
   if ('error' in got) return { ok: false, error: got.error };
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected, so the SSN and date of birth can’t be read.' };
@@ -866,21 +866,22 @@ export async function loadIdentity(caseId: string): Promise<Result & { ssn?: str
     const { c } = got;
     return await withRm(async (rm) => {
       const contacts = await rm.getAll('Contacts', c.location_id, {
-        fields: 'ContactID,ParentID,ParentType,IsPrimary,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
+        fields: 'ContactID,ParentID,ParentType,IsPrimary,IsActive,FirstName,LastName,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
       });
-      const r = identityFrom(contacts, c.tenant_id);
+      // Everyone listed on the tenant, not only the primary contact (owner, Dec 14 2026).
+      const people = occupantsFrom(contacts, c.tenant_id, c.name ?? 'The tenant').slice(0, 12);
       /* FederalTaxID above is always masked to the last four, for every login. The whole number comes only
          from GET Contacts/{ContactID}/RetrieveUnmaskedSSN — not in Rent Manager's API documentation; Rent
-         Manager API Support gave it (ticket 2762642, Dec 14 2026). Asked only when the contact has an SSN
+         Manager API Support gave it (ticket 2762642, Dec 14 2026). Asked only for a contact with an SSN
          at all; if it fails, the last four still show and the card says so. Never logged or stored. */
-      let ssn = r.ssn;
-      if (r.ssn && r.contactId) {
+      await Promise.all(people.map(async (p) => {
+        if (!p.ssn || !p.contactId) return;
         try {
-          const full = unmaskedSsn((await rm.request('GET', unmaskedSsnPath(r.contactId), { locationId: c.location_id })).data);
-          if (full) ssn = full;
+          const full = unmaskedSsn((await rm.request('GET', unmaskedSsnPath(p.contactId), { locationId: c.location_id })).data);
+          if (full) p.ssn = full;
         } catch { /* keep the last four */ }
-      }
-      return { ok: true, ssn, dob: r.dob };
+      }));
+      return { ok: true, people: people.map((p) => ({ ...p, contactId: null })) };
     });
   } catch (e) { return fail(e) as any; }
 }
@@ -1807,7 +1808,7 @@ export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorne
     // Who it is copied to: the person sending and Setup › People's list for this email (as sendCaseEmail sends it).
     const cc = ccFor((await loadSettings(sb)).email_cc, key, m.to, [u.user?.email]) ?? '';
     return { ok: true, to: m.to, cc, subject: m.subject, html: m.html, htmlNoLease, attachments: m.attachments, test: Boolean(c.is_test), me: u.user?.email ?? '',
-      rmFiles: rmFiles.slice(0, 60), rmError, ticked, lease, replyTo: replyToFor(key) };
+      rmFiles: rmFiles.slice(0, 120), rmError, ticked, lease, replyTo: replyToFor(key) };
   } catch (e) { return fail(e) as any; }
 }
 
@@ -1815,7 +1816,7 @@ export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorne
  * Sends it from Nova's address with the documents attached, a copy to the
  * person sending. A test case's email goes only to the person testing.
  */
-export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' | 'pm_reinstatement', rmFiles: { id: number; name: string }[] = [],
+export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' | 'pm_reinstatement', rmFiles: { id: number; noteId?: number; name: string }[] = [],
   opts: { noLease?: boolean } = {}): Promise<Result> {
   // The attorney's email is the hand-off to the attorney: it needs Send to the attorney too (it didn't, before Nov 2026).
   const { sb, id, error } = await me([...(key === 'attorney' ? [...EMAIL, ['collections.send_attorney', 'allow']] as Array<[string, Need]> : EMAIL),
@@ -1829,7 +1830,7 @@ export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' 
     const { data: u } = await sb.auth.getUser();
     const mine = u.user?.email ?? '';
     const { buildCaseMail, replyToFor } = await import('@/lib/collections-emails');
-    const m = await buildCaseMail(sb, c, key, { pm, withFiles: true, rmFiles: rmFiles.slice(0, 8), noLease: key === 'attorney' && Boolean(opts.noLease) });
+    const m = await buildCaseMail(sb, c, key, { pm, withFiles: true, rmFiles: rmFiles.slice(0, 20).map((f) => ({ id: Number(f.id), noteId: f.noteId ? Number(f.noteId) : undefined, name: String(f.name ?? '').slice(0, 120) })), noLease: key === 'attorney' && Boolean(opts.noLease) });
     if (!c.is_test && !m.to) return { ok: false, error: key === 'pm_reinstatement' ? `No email for ${c.manager_name ?? 'the PM'} in Setup → Property managers.` : 'No email address for this in Setup.' };
     const to = c.is_test ? mine : m.to;
     const subject = c.is_test ? `[Test] ${m.subject}` : m.subject;

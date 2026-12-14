@@ -8,13 +8,14 @@
  * Until Nov 2026 the files were picked by their names ("lease", "renew"), and a lease saved as
  * "scan_0412.pdf" was never found.
  *
- * A file is read once: its reading is kept on the case (`checks.lease_reads`, by history note),
- * never the file itself. Server-only; the caller has already checked the person may see the case.
+ * A file is read once: its reading is kept on the case (`checks.lease_reads`, by FileID since Dec 2026;
+ * the pictures on one note are read together as one document), never the file itself. A file that
+ * could not be opened is not kept, so it is tried again next time. Server-only; the caller has already checked the person may see the case.
  */
 import type { Db } from '@/lib/ai';
 import { ask, aiSettings } from '@/lib/ai';
-import { rmHistoryFiles, rmFileBytes, type RmFile } from '@/lib/collections-emails';
-import { pickLeaseFiles, leaseFilesFor, type LeaseReading } from '@/lib/collections-stages';
+import { rmHistoryFiles, rmFileBytes } from '@/lib/collections-emails';
+import { pickLeaseFiles, leaseFilesFor, docsOf, type LeaseReading, type LeaseDoc as Doc, type RmFile } from '@/lib/collections-stages';
 import { todayNY } from '@/lib/collections';
 
 /** At most this many files are read for one email (newest first), so one email cannot run away with the budget. */
@@ -41,21 +42,31 @@ const SCHEMA = {
 
 const day = (d: any) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
 
-/** Reads one history-note file: what it is, whether it is signed, its term. Unreadable files are "other". */
-async function readOne(db: Db, c: any, f: RmFile): Promise<Omit<LeaseReading, 'id' | 'date' | 'name'>> {
-  const file = await rmFileBytes(c, f.id);
-  if (!file) return { kind: 'other', signed: false, start: null, end: null, summary: 'Could not be opened from Rent Manager' };
-  const b = file.content;
-  const pdf = b[0] === 0x25 && b[1] === 0x50;
-  const img = (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50);
-  if ((!pdf && !img) || b.length > 15_000_000) return { kind: 'other', signed: false, start: null, end: null, summary: 'Not a PDF or a picture; not read' };
-  const data = Buffer.from(b).toString('base64');
+const kindOf = (b: Uint8Array) => (b[0] === 0x25 && b[1] === 0x50 ? 'pdf' : b[0] === 0xff && b[1] === 0xd8 ? 'jpg' : b[0] === 0x89 && b[1] === 0x50 ? 'png' : null);
+const MAX_PAGES = 12;
+
+type Read = Omit<LeaseReading, 'id' | 'date' | 'name'> & { retry?: boolean };
+
+/** Reads one document (a file, or a note's pictures together): what it is, whether it is signed, its term. */
+async function readDoc(db: Db, c: any, d: Doc): Promise<Read> {
+  const got = (await Promise.all(d.files.slice(0, MAX_PAGES).map((f) => rmFileBytes(c, f.noteId, f.id).catch(() => null)))).filter(Boolean) as { content: Uint8Array }[];
+  // Not opened this time (a link that expired, Rent Manager busy): read again next time, not kept as "other".
+  if (!got.length) return { kind: 'other', signed: false, start: null, end: null, summary: 'Could not be opened from Rent Manager', retry: true };
+  const parts: any[] = [];
+  for (const file of got) {
+    const b = file.content; const k = kindOf(b);
+    if (!k || b.length > 15_000_000) continue;
+    const data = Buffer.from(b).toString('base64');
+    parts.push(k === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
+      : { type: 'image', source: { type: 'base64', media_type: k === 'jpg' ? 'image/jpeg' : 'image/png', data } });
+  }
+  if (!parts.length) return { kind: 'other', signed: false, start: null, end: null, summary: 'Not a PDF or a picture; not read' };
+  const f = d.files[0];
+  const what = d.files.length > 1 ? `${d.files.length} pictures on one history note, read together as one document (pages in order)` : `File name: ${f.name}`;
   const res = await ask<{ kind: LeaseReading['kind']; signed: boolean; start: string | null; end: string | null; summary: string }>({
     purpose: 'collections_lease', system: SYSTEM, schema: SCHEMA, maxTokens: 400, effort: 'low',
     model: (await aiSettings(db)).model_light,
-    content: [pdf ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
-      : { type: 'image', source: { type: 'base64', media_type: b[0] === 0xff ? 'image/jpeg' : 'image/png', data } },
-    { type: 'text', text: `File name: ${f.name}. History note: ${f.note || '(none)'}. Read this file.` }],
+    content: [...parts, { type: 'text', text: `${what}. History note: ${f.note || '(none)'}. Read this.` }],
     ref: { table: 'collections_cases', id: c.id }, db,
   });
   const r = res.data;
@@ -73,21 +84,28 @@ export type LeaseFind = {
 
 /** Finds the lease files for the attorney's email, reading the tenant's files as needed. */
 export async function findLeaseFiles(db: Db, c: any): Promise<LeaseFind> {
-  const all = (await rmHistoryFiles(c, /lease|renew/i)).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const all = (await rmHistoryFiles(c, /lease|renew/i)).sort((a, b) => b.date.localeCompare(a.date) || b.noteId - a.noteId || a.id - b.id);
+  const docs = docsOf(all);
   const kept: Record<string, any> = { ...(c.checks?.lease_reads ?? {}) };
+  const readOf = new Map<number, Read>();
   const readings: LeaseReading[] = [];
   let partial: string | undefined;
   let found = false;
   let fresh = 0;
-  for (let i = 0; i < all.length && !found; i += AT_ONCE) {
-    const batch = all.slice(i, i + AT_ONCE);
+  for (let i = 0; i < docs.length && !found; i += AT_ONCE) {
+    const batch = docs.slice(i, i + AT_ONCE);
     if (i >= MAX_READS) { partial = `Only the newest ${MAX_READS} files were read.`; break; }
     try {
-      const got = await Promise.all(batch.map(async (f) => {
-        if (kept[f.id]) return kept[f.id];
-        const r = await readOne(db, c, f); kept[f.id] = r; fresh++; return r;
+      const got = await Promise.all(batch.map(async (d) => {
+        if (kept[d.key]) return kept[d.key] as Read;
+        const r = await readDoc(db, c, d); if (!r.retry) { kept[d.key] = r; fresh++; } return r;
       }));
-      batch.forEach((f, j) => readings.push({ id: f.id, date: f.date, name: f.name, ...got[j] }));
+      batch.forEach((d, j) => {
+        const { retry, ...r } = got[j];
+        for (const f of d.files) readOf.set(f.id, r);
+        // A document read as one counts once: its first file stands for it, and the rest go with it.
+        readings.push({ id: d.files[0].id, date: d.files[0].date, name: d.files[0].name, ...r });
+      });
       found = readings.some((r) => r.kind === 'lease' && r.signed);
     } catch (e: any) {
       partial = `The files could not all be read (${String(e?.message ?? e).slice(0, 140)}); the rest were picked by their names.`;
@@ -97,12 +115,14 @@ export async function findLeaseFiles(db: Db, c: any): Promise<LeaseFind> {
   // What was read is kept on the case, so the next email does not read the same files again.
   if (fresh) await (db as any).from('collections_cases').update({ checks: { ...(c.checks ?? {}), lease_reads: kept } }).eq('id', c.id);
   const pick = pickLeaseFiles(readings, todayNY());
+  // A photographed lease goes whole: every picture on its note, not only the first.
+  const ids = pick.ids.flatMap((id) => docs.find((d) => d.files[0].id === id)?.files.map((f) => f.id) ?? [id]);
+  const withRead = all.map((f) => ({ ...f, read: readOf.get(f.id) ?? undefined }));
   if (partial && pick.status === 'none') {
     // Reading stopped before a lease was found: fall back to the names for the files not read.
-    const read = new Set(readings.map((r) => r.id));
-    const byName = leaseFilesFor(all.filter((f) => !read.has(f.id)));
-    if (byName.length) return { files: all.map((f) => ({ ...f, read: kept[f.id] })), ids: byName.map((f) => f.id), status: 'lease',
+    const byName = leaseFilesFor(all.filter((f) => !readOf.has(f.id)));
+    if (byName.length) return { files: withRead, ids: byName.map((f) => f.id), status: 'lease',
       text: `Picked by file name (not read): ${byName.map((f) => f.name).join(', ')}. Check it is the signed, current lease.`, partial };
   }
-  return { files: all.map((f) => ({ ...f, read: kept[f.id], match: pick.ids.includes(f.id) })), ...pick, partial };
+  return { files: withRead.map((f) => ({ ...f, match: ids.includes(f.id) })), ...pick, ids, partial };
 }
