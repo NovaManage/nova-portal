@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
 import { stipNeedsRm, stipNoteText } from '@/lib/collections';
-import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, unmaskedSsn, unmaskedSsnPath } from '@/lib/collections-identity';
+import * as legalFiltersLib from '@/app/collections/court/legalFilters';
+import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, unmaskedSsn, unmaskedSsnPath, occupantsFrom, occupantsText } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
@@ -22,7 +23,7 @@ import {
 import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
 import { courtStep, applyCourtStep, fileMotion, holdBackOn } from '@/lib/collections-court';
-import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
+import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, filesOfNotes, docsOf, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { partsOf, joinParts, PART_PAGES, servedFileOn, caseMatchesSearch } from '@/lib/collections-batch-parts';
 import { rmLedger, rmDate, rmAmount } from '@/lib/collections-ledger';
 
@@ -943,6 +944,40 @@ t('the lease for the attorney: newest signed lease; an ended one with the renewa
   assert.deepEqual(none.ids, []); assert.equal(none.status, 'none');
 });
 
+t('lease: every attachment on a note is a file; a note\'s pictures are read together', () => {
+  // A note with seven photographed pages: FileID names only the last, HistoryAttachments lists them all (Dec 14 2026).
+  const guid = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const notes = [
+    { HistoryID: 50, HistoryDate: '2026-12-02T14:06:59', Note: 'Signed lease pages', FileID: 107,
+      HistoryAttachments: [1, 2, 3, 4, 5, 6, 7].map((i) => ({ FileID: 100 + i, File: { Name: guid(i), Extension: '.jpg' } })) },
+    { HistoryID: 40, HistoryDate: '2026-10-15T16:04:42', Note: '', FileID: 90, Attachment: { FileID: 90, Name: 'NTQ Letter', Extension: '.pdf' } },
+    { HistoryID: 30, HistoryDate: '2026-10-01T10:00:00', Note: 'Called', FileID: -1, HistoryAttachments: [] },
+    { HistoryID: 20, HistoryDate: '2024-01-01T10:00:00', Note: 'Lease and rider', FileID: 81,
+      HistoryAttachments: [{ FileID: 80, File: { Name: 'Lease 2024', Extension: '.pdf' } }, { FileID: 81, File: { Name: 'Rider', Extension: '.pdf' } }] },
+  ];
+  const files = filesOfNotes(notes, /lease|renew/i);
+  assert.equal(files.length, 7 + 1 + 2);
+  const pages = files.filter((f) => f.noteId === 50);
+  assert.deepEqual(pages.map((f) => f.id), [101, 102, 103, 104, 105, 106, 107]);
+  // A file named by a random code takes the note's words, with its place on the note.
+  assert.equal(pages[1].name, 'Signed lease pages (2 of 7)');
+  assert.ok(pages.every((f) => f.match));
+  assert.equal(files.find((f) => f.id === 90)?.name, 'NTQ Letter');
+  assert.equal(files.find((f) => f.id === 80)?.name, 'Lease 2024 (1 of 2)');
+  // An older note with only its FileID still counts.
+  assert.equal(filesOfNotes([{ HistoryID: 9, HistoryDate: '2023-01-01', FileID: 5, Attachment: { FileID: 5, Name: 'x', Extension: '.pdf' } }], /x/).length, 1);
+  // Since: only notes on or after the day.
+  assert.deepEqual(filesOfNotes(notes, /x/, '2026-10-16').map((f) => f.noteId).filter((v, i, a) => a.indexOf(v) === i), [50]);
+  // The seven pictures are one document; each PDF its own. Keys are by FileID, never a HistoryID.
+  const docs = docsOf(files);
+  assert.equal(docs.length, 1 + 1 + 2);
+  const photo = docs.find((d) => d.files.length === 7)!;
+  assert.ok(photo.key.startsWith('n50:'));
+  assert.ok(docs.filter((d) => d.files.length === 1).every((d) => /^f\d+$/.test(d.key)));
+  // A single picture on a note is read on its own.
+  assert.equal(docsOf(filesOfNotes([{ HistoryID: 1, HistoryDate: '2026-01-01', FileID: 3, Attachment: { FileID: 3, Name: 'p', Extension: '.jpg' } }], /p/))[0].key, 'f3');
+});
+
 t('review: a hope is not a promise; a move-in this month is not a NTQ; a NTQ month runs on the 15th and the last Monday', () => {
   // Tavon Fenwick, 107-05: "may pay sometime next week, hopefully" is no promise.
   assert.deepEqual(findPromises('Tenant said he may pay sometime next week, hopefully', '2026-11-19'), []);
@@ -1032,6 +1067,20 @@ t('an intake NTQ never runs out in the portal: the attorney handles it', () => {
   assert.equal(paidUpPlan({ ...intake }, S, day).kind, 'recheck');
 });
 
+t('paid up and back from the 11th: it can wait for the next 11th again', () => {
+  const { paidUpChoices } = collectionsLib;
+  // An intake never runs out, so the plan is always the next 11th.
+  const c = { ...blank, intake: true, served_on: '2026-11-20', quit_on: '2026-11-29' } as any;
+  // First time at the review: wait (primary), no close first.
+  const first = paidUpChoices(c, S, '2026-11-30');
+  assert.deepEqual(first, { wait: { kind: 'recheck', until: '2026-12-11' }, closeFirst: false });
+  // Back on Dec 14 from the Dec 11 recheck, still nothing owed: close, or wait for Jan 11 (Dec 14 2026).
+  const back = paidUpChoices({ ...c, checks: { paid_recheck: { until: '2026-12-11' } } }, S, '2026-12-14');
+  assert.deepEqual(back, { wait: { kind: 'recheck', until: '2027-01-11' }, closeFirst: true });
+  // Back from the week after the payment: only close.
+  assert.deepEqual(paidUpChoices({ ...c, checks: { paid_close: { until: '2026-12-10' } } }, S, '2026-12-14'), { wait: null, closeFirst: true });
+});
+
 t('a stipulation payment marked paid but short is found short again (Christian Ambler, 34-B12)', () => {
   const { matchStipPayments } = collectionsLib;
   // As the earlier rule left it: Nov 10 "paid" with $2,365 received (October's late payment counted twice).
@@ -1107,13 +1156,14 @@ t('the attorney email lists only the files to send, each with a preview (owner, 
 });
 
 t('the NTQ register: lists offer only what has cases, portfolio and property filters, a refresh starts clean (owner, Nov 30 2026)', () => {
-  const src = readFileSync('app/collections/cases/CasesTable.tsx', 'utf8');
+  // The table draws the filters; their logic is shared with the list beside a case (useNtqFilters, Dec 14 2026).
+  const src = readFileSync('app/collections/cases/CasesTable.tsx', 'utf8') + readFileSync('app/collections/cases/useNtqFilters.ts', 'utf8');
   assert.ok(/label="Portfolio"/.test(src) && /label="Property"/.test(src));
   // Stages with no cases are not offered (the chosen ones stay, to untick).
   assert.ok(/stages\.filter\(\(x\) => chosen\.includes\(x\.key\) \|\|/.test(src));
   // A refresh of the register takes the stage out of the address.
   assert.ok(/nav\?\.type === 'reload'/.test(src) && /router\.replace\('\/collections\/cases'\)/.test(src));
-  const page = readFileSync('app/collections/cases/page.tsx', 'utf8');
+  const page = readFileSync('app/collections/cases/page.tsx', 'utf8') + readFileSync('lib/collections-registers.ts', 'utf8');
   // Every open case comes to the table (not only the chosen stage), so each stage can be counted.
   assert.ok(!/picked\.length === 1 && picked\[0\] === 'closed' \? Promise\.resolve/.test(page) && /count: 'exact', head: true/.test(page));
   // Portfolios and property groups by their full names, from the portal's own groups; properties by full name.
@@ -1125,6 +1175,33 @@ t('the NTQ register: lists offer only what has cases, portfolio and property fil
   // The dropdown floats over the page, so a short table's clipping card cannot cut it off.
   const ms = readFileSync('components/ui/MultiSelect.tsx', 'utf8');
   assert.ok(/getBoundingClientRect/.test(ms) && /\.n-multi \.n-multi-list\.float \{ position: fixed;/.test(readFileSync('app/styles/system.css', 'utf8')));
+});
+
+t('the list beside a case is its own register, with that register\'s filters (owner, Dec 14 2026)', () => {
+  const rail = readFileSync('app/collections/cases/[id]/CaseRegList.tsx', 'utf8');
+  const view = readFileSync('app/collections/cases/[id]/CaseView.tsx', 'utf8');
+  const screen = readFileSync('app/collections/cases/[id]/caseScreen.tsx', 'utf8');
+  // No NTQ / Legal pills: an NTQ case lists NTQ cases, a legal case legal cases.
+  assert.doesNotMatch(view, /label: 'NTQ' \}/);
+  assert.match(screen, /where === 'court'\s*\? sb\.from\('collections_cases_seen'\)\.select\(LEGAL_COLUMNS\)\.not\('sent_attorney_on', 'is', null\)/);
+  assert.match(screen, /\.is\('sent_attorney_on', null\)/);
+  // The same filters and the same kept keys as the list pages.
+  assert.match(rail, /useNtqFilters\(rows, kept, stages\)/);
+  assert.match(rail, /useSticky<LegalFilters>\('coll\.legal\.filters', LEGAL_START\)/);
+  for (const l of ['Stage', 'Portfolio', 'Property group', 'Property', 'Status']) assert.ok(rail.includes(`label="${l}"`), l);
+  assert.ok(rail.includes('Closed too') && rail.includes("label: 'Overdue'") && rail.includes("label: 'Due today'") && rail.includes('aria-label="Location"'));
+  assert.match(readFileSync('app/collections/court/CourtSheet.tsx', 'utf8'), /legalView\(enriched, f\)/);
+  // The filters' logic, shared: the legal view filters by tab, location, status, focus, closed and search.
+  const { enrichLegal, legalView, LEGAL_START } = legalFiltersLib;
+  const rows = enrichLegal([
+    { id: 'a', name: 'Pat Example', status: 'open', sent_attorney_on: '2026-11-01', court: {}, location_name: 'North', unit: '1' },
+    { id: 'b', name: 'Sam Example', status: 'closed', sent_attorney_on: '2026-10-01', court: {}, closed_on: '2026-11-20', location_name: 'South', unit: '2' },
+  ], '2026-12-14');
+  assert.deepEqual(legalView(rows, LEGAL_START).shown.map((r: any) => r.id), ['a']);
+  assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true }).shown.map((r: any) => r.id).sort(), ['a', 'b']);
+  assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true, loc: 'South' }).shown.map((r: any) => r.id), ['b']);
+  assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true, q: 'pat' }).shown.map((r: any) => r.id), ['a']);
+  assert.deepEqual(legalView(rows, { ...LEGAL_START, tab: 'stip' }).shown, []);
 });
 
 t('a stipulation case is never kept on its judgment; the close-out invoice is posted, edited, and removed only on an eviction (owner, Dec 1 2026)', () => {
@@ -1327,6 +1404,17 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   ];
   assert.deepEqual(identityFrom(contacts, 77), { ssn: '000-12-3456', dob: '04/03/1980', contactId: 501 });
   assert.deepEqual(identityFrom([], 77), { ssn: null, dob: null, contactId: null });
+  // Everyone on the tenant, primary first; a contact moved out (not active), a prospect's or another tenant's is left off (Dec 14 2026).
+  const many = [...contacts.map((x, i) => ({ ...x, FirstName: `Pat${i}`, LastName: 'Example' })),
+    { ContactID: 502, ParentID: 77, ParentType: 'Tenant', IsPrimary: false, IsActive: false, FederalTaxID: '000-33-3333' },
+    { ContactID: 503, ParentID: 77, ParentType: 'Tenant', IsPrimary: false, IsActive: true, FirstName: 'Sam', LastName: 'Example', DateOfBirth: '2020-09-08T00:00:00' }];
+  const occ = occupantsFrom(many, 77);
+  assert.deepEqual(occ.map((p) => [p.name, p.primary, p.ssn, p.dob]), [
+    ['Pat1 Example', true, '000-12-3456', '04/03/1980'], ['Pat0 Example', false, '000-99-9999', '01/01/1990'], ['Sam Example', false, null, '09/08/2020']]);
+  assert.equal(occ[0].contactId, 501);
+  assert.equal(occupantsFrom([{ ContactID: 9, ParentID: 77, FederalTaxID: '' }], 77, 'Pat Example')[0].name, 'Pat Example');
+  assert.equal(occupantsText([{ name: 'A', ssn: null, dob: null }, { name: 'B', ssn: '000-12-3456', dob: null }]),
+    'A\nSSN: not in Rent Manager\nDate of birth: not in Rent Manager\n\nB\nSSN: 000-12-3456\nDate of birth: not in Rent Manager');
   // The whole SSN: Rent Manager's undocumented unmasked route (API Support, ticket 2762642, Dec 14 2026).
   // FederalTaxID is masked for every login, so loadIdentity must keep asking this route.
   assert.equal(unmaskedSsnPath(501), 'Contacts/501/RetrieveUnmaskedSSN');
@@ -1338,7 +1426,8 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   assert.equal(unmaskedSsn(null), null);
   assert.equal(unmaskedSsn({ Message: 'error' }), null);
   const actsSrc = readFileSync('lib/collections-actions.ts', 'utf8');
-  assert.match(actsSrc, /rm\.request\('GET', unmaskedSsnPath\(r\.contactId\)/, 'loadIdentity reads the unmasked route');
+  assert.match(actsSrc, /rm\.request\('GET', unmaskedSsnPath\(p\.contactId\)/, 'loadIdentity reads the unmasked route for each person');
+  assert.match(actsSrc, /contactId: null/, 'the contact IDs stay on the server');
   // The value never sits in the case row: what the morning read keeps stays a yes or no.
   const src = readFileSync('lib/collections-rm.ts', 'utf8');
   assert.match(src, /ssn: Boolean\(/);

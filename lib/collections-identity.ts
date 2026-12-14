@@ -5,8 +5,8 @@
  * smaller on the page, and one copy for both).
  *
  * How it is kept safe:
- *   - The portal never stores the numbers. Rent Manager already holds them (the tenant's primary
- *     contact: FederalTaxID and DateOfBirth); they are read from it when the case page opens, kept only
+ *   - The portal never stores the numbers. Rent Manager already holds them (every active contact on the
+ *     tenant — the tenant, co-tenants and occupants, since Dec 14 2026: FederalTaxID and DateOfBirth); they are read from it when the case page opens, kept only
  *     in that page's memory, and not written to the database, the change log, an email or a server log.
  *     The morning read still keeps only whether each is filled in (lib/collections-rm).
  *   - They are read only for someone with Cases › Tenant identity (off unless turned on), and only on an
@@ -62,6 +62,32 @@ export function identityFrom(contacts: any[], tenantId: number): { ssn: string |
   const primary = mine.find((x) => x.IsPrimary) ?? mine[0];
   const id = Number(primary?.ContactID);
   return { ssn: fmtSsn(primary?.FederalTaxID), dob: fmtDob(primary?.DateOfBirth), contactId: Number.isFinite(id) && id > 0 ? id : null };
+}
+
+/** One person listed on the tenant in Rent Manager, for the attorney. */
+export type Occupant = { contactId: number | null; name: string; primary: boolean; ssn: string | null; dob: string | null };
+
+/**
+ * Every person listed on the tenant in Rent Manager (its contacts: the tenant, co-tenants and occupants),
+ * the primary one first, then as Rent Manager lists them (owner, Dec 14 2026: "all SSN and DOB for every
+ * single occupant listed in RM"). A contact marked not active (moved out) is left off. `ssn` is still
+ * Rent Manager's masked last four here; the whole one is asked per contact.
+ */
+export function occupantsFrom(contacts: any[], tenantId: number, tenantName = 'The tenant'): Occupant[] {
+  const mine = (contacts ?? []).filter((x) => Number(x?.ParentID) === Number(tenantId) && (!x.ParentType || x.ParentType === 'Tenant') && x.IsActive !== false);
+  const ordered = [...mine.filter((x) => x.IsPrimary), ...mine.filter((x) => !x.IsPrimary)];
+  return ordered.map((x, i) => {
+    const id = Number(x?.ContactID);
+    const name = [x?.FirstName, x?.LastName].map((v) => String(v ?? '').trim()).filter(Boolean).join(' ')
+      || (i === 0 ? tenantName : `Occupant ${i + 1}`);
+    return { contactId: Number.isFinite(id) && id > 0 ? id : null, name, primary: Boolean(x?.IsPrimary) || (i === 0 && !mine.some((y) => y.IsPrimary)),
+      ssn: fmtSsn(x?.FederalTaxID), dob: fmtDob(x?.DateOfBirth) };
+  });
+}
+
+/** Everyone together, for one paste into the email to the attorney. */
+export function occupantsText(people: { name: string; ssn: string | null; dob: string | null }[]): string {
+  return people.map((p) => identityText(p.name, p)).join('\n\n');
 }
 
 /** The path of Rent Manager's unmasked SSN route for one contact (undocumented; API Support, Dec 14 2026). */

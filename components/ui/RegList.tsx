@@ -53,6 +53,8 @@ export default function RegList({ title, items, currentId, pills, newAction, sti
   const pill = filters ? filters.pill : ownPill;
   const setPill = filters ? filters.setPill : setOwnPill;
   const match = filters?.match;
+  // "Policies" reads "policies" in a sentence; "NTQ cases" keeps its capitals.
+  const lower = title.replace(/^[A-Z](?![A-Z])/, (m) => m.toLowerCase());
   const list = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -83,22 +85,22 @@ export default function RegList({ title, items, currentId, pills, newAction, sti
 
   return (
     <>
-    <button type="button" className="n-reg-fold" onClick={() => setFold('open')} title={`Show the list of ${title.toLowerCase()}`} aria-expanded={false}>
+    <button type="button" className="n-reg-fold" onClick={() => setFold('open')} title={`Show the list of ${lower}`} aria-expanded={false}>
       <Icon name="menu" /><span>{title}&nbsp;· {items.length}</span>
     </button>
     <nav className="n-reglist" aria-label={label ?? title} ref={nav}>
       <div className="n-reglist-head">
         <div className="n-row between"><span className="n-strong">{title}</span>
           <span className="n-row">{newAction}
-            <button type="button" className="n-btn ghost sm icon n-reglist-hide" onClick={() => setFold('closed')} aria-label={`Hide the list of ${title.toLowerCase()}`} title="Hide the list">
+            <button type="button" className="n-btn ghost sm icon n-reglist-hide" onClick={() => setFold('closed')} aria-label={`Hide the list of ${lower}`} title="Hide the list">
               <Icon name="close" />
             </button>
           </span>
         </div>
         <div className="n-search">
           <Icon name="search" />
-          <input className="n-input sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Filter ${title.toLowerCase()}`}
-            aria-label={`Filter ${title.toLowerCase()}`} />
+          <input className="n-input sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Filter ${lower}`}
+            aria-label={`Filter ${lower}`} />
         </div>
         {filters?.extra}
         {pills && (

@@ -22,7 +22,7 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
   const [pick, setPick] = useState<number[]>([]);
   const [noLease, setNoLease] = useState(false);
   // The file shown below the list, so a person can check it before it goes (owner, Nov 30 2026).
-  const [view, setView] = useState<{ id: number; name: string } | null>(null);
+  const [view, setView] = useState<{ id: number; noteId: number; name: string } | null>(null);
   const open = async () => {
     setM({ loading: true }); setView(null);
     const r: any = await previewCaseEmail(caseId, mailKey);
@@ -34,8 +34,8 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
     setNoLease(mailKey === 'attorney' && r.lease?.status === 'none');
     setM(r);
   };
-  const files = (m?.rmFiles ?? []) as { id: number; date: string; note: string; name: string; match: boolean }[];
-  const chosen = files.filter((f) => pick.includes(f.id)).map((f) => ({ id: f.id, name: f.name }));
+  const files = (m?.rmFiles ?? []) as { id: number; noteId: number; date: string; note: string; name: string; match: boolean }[];
+  const chosen = files.filter((f) => pick.includes(f.id)).map((f) => ({ id: f.id, noteId: f.noteId, name: f.name }));
   const needFile = mailKey === 'attorney' || (mailKey === 'pm_reinstatement' && !(m?.attachments ?? []).some((x: string) => /reinstatement letter/i.test(x)));
   const what = mailKey === 'attorney' ? 'the signed lease and renewals' : 'the reinstatement letter';
   const sayNoLease = mailKey === 'attorney' && noLease && !chosen.length;
@@ -51,7 +51,7 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
           onChange={(e) => setPick(e.target.checked ? [...pick, f.id] : pick.filter((x) => x !== f.id))} />
           <b>{f.name}</b>{f.match && <Badge tone="gold">{mailKey === 'attorney' ? 'To send' : 'Likely'}</Badge>}</span>
         <Button size="sm" variant={view?.id === f.id ? 'secondary' : 'ghost'} aria-pressed={view?.id === f.id}
-          onClick={(e) => { e.preventDefault(); setView(view?.id === f.id ? null : { id: f.id, name: f.name }); }}>
+          onClick={(e) => { e.preventDefault(); setView(view?.id === f.id ? null : { id: f.id, noteId: f.noteId, name: f.name }); }}>
           {view?.id === f.id ? 'Hide preview' : 'Preview'}</Button>
       </span>
       <small>{fmtDate(f.date)}{f.note ? `\u00a0· ${f.note}` : ''}</small>
@@ -94,8 +94,8 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
               </>}
             {view && <div className="n-stack tight">
               <p className="n-row between"><b>{view.name}</b>
-                <a href={`/api/collections/files?case=${caseId}&note=${view.id}`} target="_blank" rel="noreferrer">Open in a new tab</a></p>
-              <iframe key={view.id} className="n-docframe" title={`Preview: ${view.name}`} src={`/api/collections/files?case=${caseId}&note=${view.id}`} />
+                <a href={`/api/collections/files?case=${caseId}&note=${view.noteId}&file=${view.id}`} target="_blank" rel="noreferrer">Open in a new tab</a></p>
+              <iframe key={view.id} className="n-docframe" title={`Preview: ${view.name}`} src={`/api/collections/files?case=${caseId}&note=${view.noteId}&file=${view.id}`} />
             </div>}
           </div>
         )}

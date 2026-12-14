@@ -1176,6 +1176,24 @@ export function paidUpPlan(c: { served_on?: string | null; intake?: boolean | nu
   return { kind: 'close_after', until: week > today ? week : today, expires };
 }
 
+/**
+ * What a paid-up case at its quit-day review offers (CaseView): close it as paid, and/or wait.
+ * Back from an 11th recheck and still owing nothing, it can wait for the next 11th again, as often
+ * as the tenant keeps paying while the NTQ runs (owner, Dec 14 2026: back from the Dec 11 recheck,
+ * still nothing owed, and only "Close as paid" was offered). Back from the week after the payment
+ * (`paid_close`), it only closes. Pure (tested in scripts/test-collections.mts).
+ */
+export function paidUpChoices(c: { checks?: Record<string, any> | null; served_on?: string | null; intake?: boolean | null; auto?: Record<string, any> | null },
+  s: CollectionsSettings, today: string): { wait: { kind: 'recheck' | 'close_after'; until: string } | null; closeFirst: boolean } {
+  const plan = paidUpPlan(c, s, today);
+  const closeNow = plan.kind === 'close_after' && plan.until <= today;
+  const back = c.checks?.paid_close ?? c.checks?.paid_recheck;
+  if (c.checks?.paid_close) return { wait: null, closeFirst: true };
+  // Waiting again only makes sense for a later day than the recheck it is back from.
+  const wait = closeNow || (back && plan.until <= String(back.until ?? '')) ? null : { kind: plan.kind, until: plan.until };
+  return { wait, closeFirst: !wait || Boolean(back) };
+}
+
 /** Sort the way the sheet's script does: property, then unit. */
 export function sheetSort<T extends { property_short?: string | null; property_name?: string | null; unit?: string | null; name?: string | null }>(rows: T[]): T[] {
   const k = (r: T) => [String(r.property_short ?? r.property_name ?? ''), String(r.unit ?? r.name ?? '')];

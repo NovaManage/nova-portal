@@ -4,26 +4,13 @@ import Link from 'next/link';
 import { Hidden } from '@/components/Hidden';
 import { useEffect, useState } from 'react';
 import CourtFlow, { DocketPrompt, docketDue } from '@/components/collections/CourtFlow';
-import { courtStep } from '@/lib/collections-court';
-import { courtCaseLink, rmTenantLink, courtStatus, followUp, daysToFollowUp, sheetSort, daysBetween, stipState } from '@/lib/collections';
+import { courtCaseLink, rmTenantLink } from '@/lib/collections';
+import { LEGAL_ORDER, LEGAL_START as START, enrichLegal, legalView, isOverdue, type LegalFilters as F } from './legalFilters';
 import {
   Badge, Button, Card, DataTable, Drawer, Empty, Footnote, Icon, LinkButton, MultiSelect, Pills, Tabs, TextButton, Toolbar, useSticky, fmtDate, fmtMoney, type Column,
 } from '@/components/ui';
 
-/** The legal statuses in the order a case moves through them. */
-export const LEGAL_ORDER = ['Sent to attorney', 'Filed WSC', 'Return date', 'Default denied', 'Court', 'Default Judgment', 'Judgment', 'Stipulation', 'Non-compliance', 'Filed for execution', 'Execution', 'Motion to open', 'Eviction date', 'Judgment kept', 'Case closed'];
-
-/** The register's Advance names the step it advances. */
-const STEP_SHORT: Record<string, string> = {
-  filed: 'Filing date', return: 'Return date', appeared: 'Appearance', default_filed: 'Default filed', default_judgment: 'Judgment',
-  court_date: 'Court date', court_result: 'Court result', stip: 'Stipulation', execution: 'Execution', eviction_date: 'Eviction date',
-  evicted: 'Close the case', motion_date: 'Hearing date', motion_result: 'Motion order', judgment_kept: 'Rent check',
-};
-
-/** `status`: any number of statuses (owner, Nov 2026); none is every one. A kept filter from before was one status, a string. */
-type F = { tab: 'cases' | 'stip'; loc: string; status: string[] | string; focus: '' | 'overdue' | 'today'; closed: boolean; q: string };
-const START: F = { tab: 'cases', loc: '', status: [], focus: '', closed: false, q: '' };
-const statusesOf = (v: F['status']) => (Array.isArray(v) ? v : v ? [v] : []);
+export { LEGAL_ORDER };
 
 /**
  * Legal cases: the Eviction Status sheet kept by the portal. What is overdue or due today,
@@ -42,35 +29,8 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialStatus]);
 
-  const enriched = rows.map((r) => {
-    const ct = r.court ?? {};
-    // A case on hold is not overdue: its follow-up is the day the hold ends.
-    const fu = followUp(r.sent_attorney_on, ct, r.closed_on, r.status === 'closed' ? null : r.hold_until);
-    const st = courtStatus(r.sent_attorney_on, ct, r.closed_on);
-    const ss = st === 'Stipulation' ? stipState(r.stip, today) : null;
-    // A stipulation is due on its next payment, not on a follow-up.
-    const due = ss ? (ss.next?.due ?? null) : fu.date;
-    const days = ss ? (due ? daysBetween(today, due) : null) : daysToFollowUp(fu, today);
-    // Held on a promise to pay: nothing is overdue until the hold ends (owner, Nov 2026).
-    const held = Boolean(r.hold_until && r.hold_until > today && r.status !== 'closed');
-    const missed = ss && !held ? ss.payments.filter((p) => !p.paid && p.late).length : 0;
-    return { ...r, ct, status: st, fu, ss, due, days, missed, held, step: st === 'Case closed' ? '' : (STEP_SHORT[courtStep(r).key] ?? 'Advance') };
-  });
-  const locs = [...new Set(enriched.map((r) => r.location_name).filter(Boolean))].sort() as string[];
-  const stips = enriched.filter((r) => r.status === 'Stipulation');
-  const active = enriched.filter((r) => r.status !== 'Stipulation');
-  const base = (f.tab === 'stip' ? stips : active).filter((r) => (!f.loc || r.location_name === f.loc) && (f.closed || r.status !== 'Case closed'));
-  // Overdue: a follow-up past its date, or a stipulation payment not in Rent Manager. A payment due today needs nothing yet.
-  const isOverdue = (r: any) => r.status !== 'Case closed' && (r.ss ? r.missed > 0 : r.days != null && r.days < 0);
-  const isToday = (r: any) => r.status !== 'Case closed' && !r.ss && r.days === 0;
-  const overdue = base.filter(isOverdue).length;
-  const dueToday = base.filter(isToday).length;
-  const t = f.q.trim().toLowerCase();
-  const picked = statusesOf(f.status);
-  const shown = sheetSort(base.filter((r) => (!picked.length || picked.includes(r.status)) && (!f.focus || (f.focus === 'overdue' ? isOverdue(r) : isToday(r)))
-    && (!t || `${r.name} ${r.property_short ?? ''} ${r.unit ?? ''} ${r.docket_no ?? ''}`.toLowerCase().includes(t))));
-  const statuses = LEGAL_ORDER.filter((x) => x !== 'Stipulation' && base.some((r) => r.status === x));
-  const dirty = f.loc || picked.length || f.focus || f.closed || f.q;
+  const enriched = enrichLegal(rows, today);
+  const { locs, overdue, dueToday, picked, shown, statusItems, dirty, tabCounts } = legalView(enriched, f);
 
   const tenant: Column<any> = { key: 'name', label: 'Tenant', render: (r) => {
     const rm = rmTenantLink(rmUrl, r.location_id, r.tenant_id, r.tenant_display_id);
@@ -116,7 +76,7 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
   return (
     <div className="n-stack">
       <Tabs label="Show" idPrefix="legal" value={f.tab} onChange={(k) => setF({ ...f, tab: k, status: [], focus: '' })}
-        items={[{ key: 'cases', label: 'Cases with the attorney', count: active.filter((r) => r.status !== 'Case closed').length }, { key: 'stip', label: 'Stipulations', count: stips.length }]} />
+        items={[{ key: 'cases', label: 'Cases with the attorney', count: tabCounts.cases }, { key: 'stip', label: 'Stipulations', count: tabCounts.stip }]} />
       <div role="tabpanel" id={`legal-panel-${f.tab}`} aria-labelledby={`legal-${f.tab}`}><Card clip>
         <Toolbar end={<Pills label="Focus" value={f.focus} onChange={(k) => setF({ ...f, focus: f.focus === k ? '' : k })} items={[
           { key: 'overdue' as const, label: 'Overdue', count: overdue }, ...(f.tab === 'cases' ? [{ key: 'today' as const, label: 'Due today', count: dueToday }] : []),
@@ -126,7 +86,7 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
           {locs.length > 1 && <select className="n-select sm" aria-label="Location" value={f.loc} onChange={(e) => setF({ ...f, loc: e.target.value })}>
             <option value="">Every location</option>{locs.map((l) => <option key={l}>{l}</option>)}</select>}
           {f.tab === 'cases' && <MultiSelect label="Status" all="Every status" noun="statuses" value={picked} onChange={(v) => setF({ ...f, status: v })}
-            items={statuses.map((x) => ({ key: x, label: x, count: base.filter((r) => r.status === x).length }))} />}
+            items={statusItems} />}
           {f.tab === 'cases' && <label className="n-check"><input type="checkbox" checked={f.closed} onChange={(e) => setF({ ...f, closed: e.target.checked })} /> Closed too</label>}
           {dirty && <Button size="sm" variant="ghost" onClick={() => setF({ ...START, tab: f.tab })}>Clear filters</Button>}
         </Toolbar>
