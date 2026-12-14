@@ -1,5 +1,8 @@
 /**
- * Renewing two policies as one package, or one package as two policies (owner, Nov 25 2026).
+ * Renewing two policies as one package, or one package as two policies (owner, Nov 25 2026), and since
+ * Dec 14 2026 every shape a quote has been offered in: any policies combined into one (whole, or some of
+ * another policy's properties brought in), a policy divided by its properties, or added onto a policy
+ * already in force.
  *
  *   Combine   a property policy and a liability policy on the same property renew as one
  *             businessowners (or package) policy. The new policy carries every property
@@ -93,6 +96,27 @@ export function combinePartners(self: { id: string; propertyIds: string[] },
 }
 
 /**
+ * Policies a combined offer can take in (owner, Dec 14 2026): any other policy, not only one sharing a
+ * property (Berkley's two GL policies had none in common), still in force when this one ends or ending
+ * with it (one sharing a property, in force during this term, as before), never cancelled or rewritten. Those most likely first: a property in common, then ending the
+ * same day, then the same carrier, then by number.
+ */
+export function combineCandidates<T extends { id: string; propertyIds: string[]; policy_number?: string;
+  expiration_date?: string | null; carrier?: string | null; is_draft?: boolean; status?: string }>(
+  self: { id: string; propertyIds: string[]; expiration_date?: string | null; carrier?: string | null }, candidates: T[]): T[] {
+  const mine = new Set(self.propertyIds);
+  const score = (c: T) => (c.propertyIds.some((p) => mine.has(p)) ? 4 : 0)
+    + (self.expiration_date && c.expiration_date === self.expiration_date ? 2 : 0)
+    + (self.carrier && c.carrier === self.carrier ? 1 : 0);
+  return candidates
+    // One sharing a property may have ended a little before (Willard's umbrella and excess, Nov 26 2026); any
+    // other has to be in force when this one ends.
+    .filter((c) => c.id !== self.id && !['cancelled', 'rewritten'].includes(String(c.status ?? ''))
+      && (c.propertyIds.some((p) => mine.has(p)) || !self.expiration_date || !c.expiration_date || c.expiration_date >= self.expiration_date))
+    .sort((a, b) => score(b) - score(a) || String(a.policy_number ?? '').localeCompare(String(b.policy_number ?? '')));
+}
+
+/**
  * The kinds the combined policy can be: a package when a property and a liability policy go
  * together; otherwise any kind, starting at this policy's own.
  */
@@ -119,7 +143,7 @@ export function combinedKinds<T extends { id: string; code: string }>(types: T[]
  *   separate  the parts together replace the package, so their total is compared with it. The parts
  *             can be from different carriers through the one broker (owner, Dec 10 2026).
  */
-export type QuoteStructure = 'same' | 'package' | 'separate';
+export type QuoteStructure = 'same' | 'package' | 'separate' | 'onto';
 /**
  * One policy of a separate offer. Each part can come from its own carrier (owner, Dec 10 2026: a
  * package is often split with the property at one carrier and the liability at another), and its
@@ -127,7 +151,20 @@ export type QuoteStructure = 'same' | 'package' | 'separate';
  * the quote was saved, so a quote's title reads without another lookup.
  */
 export type StructurePart = { type_code: string | null; premium: number | null;
-  carrier_id?: string | null; carrier_name?: string | null };
+  carrier_id?: string | null; carrier_name?: string | null;
+  /** The properties this policy carries when the offer divides the policy by its properties (owner, Dec 14
+      2026); null or absent: every property, as when a package is offered as a property and a liability policy. */
+  property_ids?: string[] | null };
+
+/**
+ * One other policy a combined offer takes in (owner, Dec 14 2026: Berkley offered MGI its two GL policies,
+ * with no property in common, as one GL policy): the whole policy (property_ids null), or only some of its
+ * properties, which then come onto the one policy while the rest stay where they are.
+ */
+export type CombineWith = { policy_id: string; property_ids: string[] | null };
+
+/** The most other policies one combined offer takes in. */
+export const MAX_COMBINE = 3;
 
 /** The most policies a package can be offered as (property, liability, and say an umbrella or crime). */
 export const MAX_PARTS = 4;
@@ -161,27 +198,118 @@ export function partKind(code: string | null | undefined): string {
 }
 
 /**
- * The parts of a separate offer as typed, checked: at least two, each with its kind and premium,
- * no kind twice (each new policy carries every property of the package, so two of one kind would
- * insure the same thing twice). Returns the parts or what to fix.
+ * The parts of a separate offer as typed, checked: at least two, each with its kind and premium. Two
+ * parts of one kind must not share a property (that would insure it twice): a package offered as a
+ * property and a liability policy has parts of different kinds that each carry every property, and a
+ * policy divided by its properties (owner, Dec 14 2026) has parts of one kind with properties apart.
+ * With the policy's properties given, every one of them goes somewhere and each part carries at
+ * least one. Returns the parts or what to fix.
  */
-export function checkParts(parts: StructurePart[]): { parts: StructurePart[] } | { error: string } {
+export function checkParts(parts: StructurePart[], ownPropertyIds?: string[]): { parts: StructurePart[] } | { error: string } {
   // A row with neither a kind nor a premium is a blank one, left out.
   const filled = parts.filter((p) => p.type_code || p.premium != null);
-  if (filled.length < 2) return { error: 'A package offered as separate policies needs at least two of them.' };
+  if (filled.length < 2) return { error: 'Separate policies means at least two of them.' };
   if (filled.length > MAX_PARTS) return { error: `At most ${MAX_PARTS} separate policies.` };
   if (filled.some((p) => !p.type_code)) return { error: 'Say what kind each separate policy is.' };
-  const codes = filled.map((p) => String(p.type_code).toUpperCase());
-  if (new Set(codes).size !== codes.length) return { error: 'Each separate policy should be a different kind.' };
-  return { parts: filled };
+  const own = ownPropertyIds ? [...new Set(ownPropertyIds)] : null;
+  // A part that names every property, or none, carries them all: stored as null, as before.
+  const norm = filled.map((p) => {
+    const ids = p.property_ids == null ? null : [...new Set(p.property_ids)].filter((id) => !own || own.includes(id));
+    return { ...p, property_ids: ids && own && ids.length === own.length ? null : ids };
+  });
+  if (norm.some((p) => p.property_ids != null && p.property_ids.length === 0)) {
+    return { error: 'Each separate policy needs at least one property.' };
+  }
+  const carried = (p: StructurePart) => p.property_ids ?? own ?? ['*'];
+  for (let i = 0; i < norm.length; i++) {
+    for (let j = i + 1; j < norm.length; j++) {
+      if (String(norm[i].type_code).toUpperCase() !== String(norm[j].type_code).toUpperCase()) continue;
+      const a = new Set(carried(norm[i]));
+      if (carried(norm[j]).some((x) => a.has(x) || x === '*' || a.has('*'))) {
+        return { error: 'Two policies of the same kind can’t cover the same property. Give each its own properties, or a different kind.' };
+      }
+    }
+  }
+  if (own) {
+    const covered = new Set(norm.flatMap((p) => carried(p)));
+    if (own.some((id) => !covered.has(id))) return { error: 'Every property goes on one of the separate policies.' };
+  }
+  return { parts: norm };
 }
 
+/**
+ * The other policies of a combined offer as typed, checked: one to three, not this policy, each once;
+ * "some properties" names at least one, and naming all of them is the whole policy.
+ */
+export function checkCombine(entries: CombineWith[], selfId: string,
+  propertiesOf: (policyId: string) => string[] | null): { entries: CombineWith[] } | { error: string } {
+  const filled = entries.filter((e) => e.policy_id);
+  if (!filled.length) return { error: 'Say which policy it is combined with.' };
+  if (filled.length > MAX_COMBINE) return { error: `At most ${MAX_COMBINE} other policies in one offer.` };
+  if (filled.some((e) => e.policy_id === selfId)) return { error: 'Pick another policy, not this one.' };
+  if (new Set(filled.map((e) => e.policy_id)).size !== filled.length) return { error: 'Each policy is named once.' };
+  const out: CombineWith[] = [];
+  for (const e of filled) {
+    if (e.property_ids == null) { out.push({ policy_id: e.policy_id, property_ids: null }); continue; }
+    const all = propertiesOf(e.policy_id);
+    const ids = [...new Set(e.property_ids)].filter((id) => !all || all.includes(id));
+    if (!ids.length) return { error: 'Tick the properties that come from the other policy, or take all of it.' };
+    out.push({ policy_id: e.policy_id, property_ids: all && ids.length === all.length ? null : ids });
+  }
+  return { entries: out };
+}
+
+/** A combined offer's other policies: combine_with, or the single package_with_policy_id of an older quote. */
+export function combineOf(q: { structure?: string | null; combine_with?: CombineWith[] | null;
+  package_with_policy_id?: string | null }): CombineWith[] {
+  if (q.structure !== 'package') return [];
+  if (q.combine_with?.length) return q.combine_with;
+  return q.package_with_policy_id ? [{ policy_id: q.package_with_policy_id, property_ids: null }] : [];
+}
+
+/** What another policy's cover costs today: a policy's lines, read through the twin views (null without money). */
+export type OtherPolicy = { id: string; policy_number: string; premium: number | null;
+  lines: { property_id: string | null; premium: number | null; name?: string | null }[] };
+
+/**
+ * What the part of another policy a combined offer takes in costs today: the whole premium, or the
+ * shares of the properties that come (null when any of them is not known: nothing is guessed).
+ */
+export function takenCost(e: CombineWith, other: OtherPolicy | null | undefined): number | null {
+  if (!other) return null;
+  if (e.property_ids == null) return other.premium == null ? null : Number(other.premium);
+  let cents = 0;
+  for (const id of e.property_ids) {
+    const ls = other.lines.filter((l) => l.property_id === id);
+    if (!ls.length || ls.some((l) => l.premium == null)) return null;
+    cents += ls.reduce((a, l) => a + Math.round(Number(l.premium) * 100), 0);
+  }
+  return cents / 100;
+}
+
+/**
+ * A quote's price for this policy alone, so quotes offered differently are compared fairly:
+ *   package   its premium less what the policies (or the properties) it takes in cost today;
+ *   onto      the yearly premium the policy in force adds for this policy's properties;
+ *   separate  the parts' total (the premium saved on the quote).
+ * partnerPremium is the whole premium of another policy; otherOf, when given, its lines, for an offer
+ * that takes in only some properties. Unknown is null: not compared, never guessed.
+ */
 export function comparablePremium(q: { premium: number | null; structure?: string | null;
-  package_with_policy_id?: string | null }, partnerPremium: (id: string) => number | null): number | null {
+  package_with_policy_id?: string | null; combine_with?: CombineWith[] | null },
+  partnerPremium: (id: string) => number | null, otherOf?: (id: string) => OtherPolicy | null): number | null {
   if (q.premium == null) return null;
   if (q.structure === 'package') {
-    const other = q.package_with_policy_id ? partnerPremium(q.package_with_policy_id) : null;
-    return other == null ? null : Math.round((Number(q.premium) - other) * 100) / 100;
+    const with_ = combineOf(q);
+    if (!with_.length) return null;
+    let cents = Math.round(Number(q.premium) * 100);
+    for (const e of with_) {
+      const other = otherOf?.(e.policy_id) ?? null;
+      const cost = other ? takenCost(e, other) : e.property_ids == null ? partnerPremium(e.policy_id) : null;
+      if (cost == null) return null;
+      cents -= Math.round(cost * 100);
+    }
+    return cents / 100;
   }
   return Number(q.premium);
 }
@@ -195,23 +323,52 @@ export function partsTotal(parts: StructurePart[] | null | undefined): number | 
 
 const usd = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** One line on how the quote is offered, for the review and the comparison; null when as it is. */
-export function structureNote(q: { premium: number | null; structure?: string | null; structure_parts?: StructurePart[] | null },
-  partner: { policy_number: string; premium: number | null } | null): string | null {
+/** The words for what a combined offer takes from another policy: "CGL 2 ($3,100.00 today)", "100 Benton Street of CGL 2". */
+function takenWords(e: CombineWith, other: OtherPolicy | null | undefined): string {
+  const num = other?.policy_number || 'another policy';
+  const cost = takenCost(e, other);
+  if (e.property_ids == null) return `${num}${cost != null ? ` (${usd(cost)} today)` : ''}`;
+  const names = e.property_ids.map((id) => other?.lines.find((l) => l.property_id === id)?.name ?? 'a property');
+  return `${names.join(', ')} from ${num}${cost != null ? ` (${usd(cost)} of it today)` : ''}`;
+}
+
+/**
+ * One line on how the quote is offered, for the review and the comparison; null when as it is.
+ * partner is the other policy of an older package quote (one policy, taken whole); otherOf, when
+ * given, reads every policy a combined offer takes in, and the policy an onto offer adds to.
+ */
+export function structureNote(q: { premium: number | null; structure?: string | null; structure_parts?: StructurePart[] | null;
+  combine_with?: CombineWith[] | null; package_with_policy_id?: string | null; onto_policy_id?: string | null },
+  partner: { policy_number: string; premium: number | null } | null, otherOf?: (id: string) => OtherPolicy | null,
+  propertyName?: (id: string) => string): string | null {
   if (q.structure === 'package') {
-    if (!partner) return 'Offered as one package with another policy that is not recorded on the quote';
-    return partner.premium == null
-      ? `Offered as one package that also covers ${partner.policy_number}; its premium today is not known, so the price can’t be compared`
-      : `Offered as one package that also covers ${partner.policy_number} (${usd(partner.premium)} today): compared as ${
-        q.premium == null ? 'not priced' : usd(Number(q.premium) - partner.premium)} for this policy`;
+    // An older package quote may carry only the partner the caller read for it.
+    const PARTNER = q.package_with_policy_id ?? 'partner';
+    const with_ = combineOf(q).length ? combineOf(q) : partner ? [{ policy_id: PARTNER, property_ids: null }] : [];
+    if (!with_.length) return 'Offered as one policy with another that is not recorded on the quote';
+    const lookup = (id: string): OtherPolicy | null => otherOf?.(id)
+      ?? (partner && id === PARTNER ? { id, policy_number: partner.policy_number, premium: partner.premium, lines: [] } : null);
+    const price = comparablePremium({ ...q, structure: 'package', combine_with: with_ }, (id) => lookup(id)?.premium ?? null, lookup);
+    const what = with_.map((e) => takenWords(e, lookup(e.policy_id))).join(' and ');
+    return `Offered as one policy that also covers ${what}: ${price == null
+      ? q.premium == null ? 'not priced yet' : 'what that costs today is not known, so the price can’t be compared'
+      : `compared as ${usd(price)} for this policy`}`;
   }
   if (q.structure === 'separate') {
     const ps = q.structure_parts ?? [];
     // Each part names its carrier when the parts are not all from one (owner, Dec 10 2026).
     const many = new Set(ps.map((p) => p.carrier_name ?? '')).size > 1;
-    const parts = ps.map((p) => `${p.type_code ?? 'a policy'}${many && p.carrier_name ? ` with ${p.carrier_name}` : ''}${
+    const byProperty = ps.some((p) => p.property_ids?.length);
+    const parts = ps.map((p) => `${p.type_code ?? 'a policy'}${byProperty && p.property_ids?.length && propertyName
+      ? ` for ${p.property_ids.map(propertyName).join(', ')}` : ''}${many && p.carrier_name ? ` with ${p.carrier_name}` : ''}${
       p.premium != null ? ` ${usd(p.premium)}` : ''}`);
-    return `Offered as separate policies${parts.length ? ` (${parts.join(' and ')})` : ''} in place of the package`;
+    return `Offered as separate policies${parts.length ? ` (${parts.join(' and ')})` : ''} in place of this one${
+      byProperty ? ', divided by property' : ''}`;
+  }
+  if (q.structure === 'onto') {
+    const target = q.onto_policy_id ? otherOf?.(q.onto_policy_id) : null;
+    return `Offered as added to ${target?.policy_number ?? 'a policy already in force'} instead of renewing: ${
+      q.premium == null ? 'not priced yet' : `${usd(Number(q.premium))} a year added`}`;
   }
   return null;
 }

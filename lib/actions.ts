@@ -19,7 +19,7 @@ import {
 } from '@/lib/accrual';
 import { keepWritableColumns, sentIn } from '@/lib/permissions/column-writes';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
-import { checkParts, MAX_PARTS, type StructurePart } from '@/lib/renewal-package';
+import { checkParts, checkCombine, combineOf, MAX_PARTS, MAX_COMBINE, type StructurePart, type CombineWith } from '@/lib/renewal-package';
 
 /** `field` names the form field an error is about, so the form shows it there (ADM-01), not in a toast. */
 export type Result = { ok: true; message?: string } | { ok: false; error: string; field?: string };
@@ -2918,26 +2918,58 @@ export async function saveQuote(cycleId: string, id: string | null, fd: FormData
   const sb = await supabaseServer();
   const { data: me } = await sb.auth.getUser();
 
-  /* How the quote is offered (owner, Nov 25 2026): as today, as one package with another policy,
-     or a package as separate policies, whose premium is then the total of its parts, in cents. */
-  const structure = ['package', 'separate'].includes(String(fd.get('structure') ?? '')) ? String(fd.get('structure')) : 'same';
+  /* How the quote is offered (owner, Nov 25 2026; every shape offered so far since Dec 14 2026): as today,
+     combined with other policies into one (whole, or some of their properties), divided into separate
+     policies (by kind, or by property), or added to a policy already in force. */
+  const structure = ['package', 'separate', 'onto'].includes(String(fd.get('structure') ?? '')) ? String(fd.get('structure')) : 'same';
+  /* The policy's own properties and, for a combined offer, the other policies' properties: what the
+     offer is checked against. Read through the twin views, as the page reads them. */
+  const linesOf = async (ids: string[]) => {
+    if (!ids.length) return new Map<string, string[]>();
+    const { data } = await sb.from('policy_allocations_seen').select('policy_id, property_id, ended_date').in('policy_id', ids);
+    const m = new Map<string, string[]>();
+    for (const a of (data ?? []) as any[]) {
+      if (a.ended_date || !a.property_id) continue;
+      m.set(a.policy_id, [...new Set([...(m.get(a.policy_id) ?? []), a.property_id])]);
+    }
+    return m;
+  };
+  const { data: cyc } = await sb.from('renewal_cycles_seen').select('policy_id').eq('id', cycleId).maybeSingle();
+  const selfId: string | null = (cyc as any)?.policy_id ?? null;
   /* A separate offer's parts each have their own kind, premium and carrier (owner, Dec 10 2026: the
-     property can be with one carrier and the liability with another, through the same broker). */
+     property can be with one carrier and the liability with another, through the same broker), and,
+     when the policy is divided by its properties, their own properties (owner, Dec 14 2026). */
   let parts: StructurePart[] | null = null;
   if (structure === 'separate') {
+    const byProperty = fd.get('parts_by_property') === '1';
     const typed = Array.from({ length: MAX_PARTS }, (_, i) => ({
       type_code: str(fd.get(`part_${i}_type`)), premium: num(fd.get(`part_${i}_premium`)),
       carrier_id: str(fd.get(`part_${i}_carrier`)),
+      property_ids: byProperty ? fd.getAll(`part_${i}_props`).map(String).filter(Boolean) : null,
     }));
-    const checked = checkParts(typed);
+    const own = selfId ? (await linesOf([selfId])).get(selfId) ?? [] : [];
+    const checked = checkParts(typed, own.length ? own : undefined);
     if ('error' in checked) return { ok: false, error: checked.error } as any;
     const ids = [...new Set(checked.parts.map((x) => x.carrier_id).filter(Boolean))] as string[];
     const { data: named } = ids.length ? await sb.from('carriers').select('id, name').in('id', ids) : { data: [] as any[] };
     const nameOf = new Map((named ?? []).map((c: any) => [c.id, c.name]));
     parts = checked.parts.map((x) => ({ ...x, carrier_name: x.carrier_id ? nameOf.get(x.carrier_id) ?? null : null }));
   }
-  if (structure === 'package' && !str(fd.get('package_with_policy_id'))) {
-    return { ok: false, error: 'Say which policy the package also covers.', field: 'package_with_policy_id' } as any;
+  /* A combined offer: each other policy it takes in, whole or only some of its properties (Berkley's two GL
+     policies as one, owner Dec 14 2026), and the kind of the one policy. */
+  let combine: CombineWith[] | null = null;
+  if (structure === 'package') {
+    const typed: CombineWith[] = Array.from({ length: MAX_COMBINE }, (_, i) => ({
+      policy_id: str(fd.get(`combine_${i}_policy`)) ?? '',
+      property_ids: fd.get(`combine_${i}_scope`) === 'some' ? fd.getAll(`combine_${i}_props`).map(String).filter(Boolean) : null,
+    }));
+    const props = await linesOf(typed.map((e) => e.policy_id).filter(Boolean));
+    const checked = checkCombine(typed, selfId ?? '', (id) => props.get(id) ?? null);
+    if ('error' in checked) return { ok: false, error: checked.error, field: 'combine_0_policy' } as any;
+    combine = checked.entries;
+  }
+  if (structure === 'onto' && !str(fd.get('onto_policy_id'))) {
+    return { ok: false, error: 'Say which policy in force it is added to.', field: 'onto_policy_id' } as any;
   }
   const partsSum = parts && parts.every((x) => x.premium != null)
     ? parts.reduce((c, x) => c + Math.round(Number(x.premium) * 100), 0) / 100 : null;
@@ -2945,7 +2977,11 @@ export async function saveQuote(cycleId: string, id: string | null, fd: FormData
   const premium = structure === 'separate' ? partsSum : num(fd.get('premium'));
   const row: Record<string, any> = {
     structure,
-    package_with_policy_id: structure === 'package' ? str(fd.get('package_with_policy_id')) : null,
+    // The first policy taken in, for what still reads the single partner of an older package quote.
+    package_with_policy_id: combine?.[0]?.policy_id ?? null,
+    combine_with: combine,
+    combined_type_code: structure === 'package' ? str(fd.get('combined_type')) : null,
+    onto_policy_id: structure === 'onto' ? str(fd.get('onto_policy_id')) : null,
     structure_parts: parts,
     cycle_id: cycleId,
     brokerage_id: str(fd.get('brokerage_id')),
@@ -3052,8 +3088,34 @@ export async function chooseQuote(cycleId: string, quoteId: string, note: string
       + `${note?.trim() ? ` — ${note.trim()}` : ''}`,
     created_by: me?.user?.id ?? null,
   });
+  /* A quote that combines other policies into one touches their renewals too (owner, Dec 14 2026): each one
+     open is told on its history, and its page shows the offer, so nobody renews it on its own meanwhile. */
+  const told = await tellCombined(sb, cycleId, quoteId, me?.user?.id ?? null);
   revalidatePath('/renewals', 'layout');
-  return { ok: true, message: 'Decision recorded.' };
+  return { ok: true, message: `Decision recorded.${told ? ` ${told}` : ''}` };
+}
+
+/** Each other policy's open renewal is told that a chosen quote takes it in. Returns what to say, or ''. */
+async function tellCombined(sb: any, cycleId: string, quoteId: string, who: string | null): Promise<string> {
+  const { data: q } = await sb.from('renewal_quotes').select('structure, combine_with, package_with_policy_id').eq('id', quoteId).maybeSingle();
+  const with_ = combineOf((q ?? {}) as any);
+  if (!with_.length) return '';
+  const { data: c } = await sb.from('renewal_cycles_seen').select('policies:policies_seen(policy_number)').eq('id', cycleId).maybeSingle();
+  const mine = (c as any)?.policies?.policy_number ?? 'another policy';
+  const { data: open } = await sb.from('renewal_cycles_seen').select('id, policy_id')
+    .in('policy_id', with_.map((e) => e.policy_id)).is('closed_at', null).neq('stage', 'abandoned');
+  const propIds = with_.flatMap((e) => e.property_ids ?? []);
+  const { data: names } = propIds.length ? await sb.from('properties').select('id, name').in('id', propIds) : { data: [] as any[] };
+  const nameOf = new Map((names ?? []).map((n: any) => [n.id, n.name]));
+  for (const o of (open ?? []) as any[]) {
+    const e = with_.find((x) => x.policy_id === o.policy_id)!;
+    const what = e.property_ids == null ? 'this policy'
+      : `${e.property_ids.map((id) => nameOf.get(id) ?? 'a property').join(', ')} from this policy`;
+    await sb.from('renewal_events').insert({ cycle_id: o.id, kind: 'decision', created_by: who,
+      body: `Chosen on ${mine}’s renewal: a quote that takes ${what} into one policy with ${mine}. When that policy is entered, `
+        + (e.property_ids == null ? 'this renewal closes as renewed in it.' : 'this renewal goes on for the other properties only.') });
+  }
+  return open?.length ? `The other policy’s renewal${open.length === 1 ? ' is' : 's are'} told too.` : '';
 }
 
 export async function recordQuoteDocument(
