@@ -1036,7 +1036,14 @@ export type Stip = { obtained_on?: string | null; final_stay?: string | null; en
   close_out?: { amount?: number | null; on?: string | null; charge_id?: number | null; posted_on?: string | null } | null;
   /** The day Rent Manager's payments were last matched to it (once a day). */
   checked_on?: string | null;
-  payments?: StipPayment[]; doc_id?: string | null; total?: number | null };
+  payments?: StipPayment[]; doc_id?: string | null; total?: number | null;
+  /** The stipulation's PDF in the tenant's history in Rent Manager (owner, Dec 14 2026), so the property
+   *  managers see it there: which document was posted, as which history note, and when. Posted once per document. */
+  rm_note?: { doc_id: string; note_id?: number | null; on: string } | null };
+
+/** The stipulation's document still has to go into the tenant's history in Rent Manager: there is one, and it
+ *  is not the one already posted (a new stipulation's document is posted too). */
+export const stipNeedsRm = (st: Stip | null | undefined) => Boolean(st?.doc_id && st.rm_note?.doc_id !== st.doc_id);
 
 /** The next payment the tenant owes under the stipulation (the first not paid). */
 /** A final stay of execution: the tenant agreed to move out by the end date, and cannot ask for more time. */

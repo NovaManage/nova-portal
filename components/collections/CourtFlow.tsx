@@ -6,7 +6,7 @@ import { useReason } from '@/components/collections/useReason';
 import { caseAction } from '@/lib/collections-actions';
 import { StipForm, draftOf, draftReady, stipFromDraft, type StipDraft } from '@/components/collections/Stipulation';
 import { followUp, todayNY, closeReason } from '@/lib/collections';
-import { courtStep, applyCourtStep, fileMotion, closeLabel, type CourtChoice } from '@/lib/collections-court';
+import { courtStep, applyCourtStep, fileMotion, closeLabel, holdBackOn, type CourtChoice } from '@/lib/collections-court';
 import { Alert, Badge, Button, Confirm, Field, fmtDate } from '@/components/ui';
 
 /** A Connecticut docket number, e.g. HFH-CV26-6040026-S. */
@@ -165,11 +165,12 @@ export default function CourtFlow({ c, canEdit, onDone, quick }: { c: any; canEd
     if (ch?.hold) {
       // A promise to pay holds the case: nothing goes to the attorney until the date.
       const promise = ch.v === 'promise';
-      const r = await ask(`Hold until ${fmtDate(date)}`, promise
-        ? 'What did the tenant promise (how much, how)? It goes into the activity. If it is not paid by then, the case comes back to file the non-compliance.'
+      const back = holdBackOn(ch.v, date);
+      const r = await ask(promise ? `Hold through ${fmtDate(date)}` : `Hold until ${fmtDate(date)}`, promise
+        ? `What did the tenant promise (how much, how)? It goes into the activity. If it is not paid by then, the case comes back on ${fmtDate(back)} to file the non-compliance.`
         : 'The case stays open and comes back on that day. Anything to add goes into the activity.', { cta: 'Hold the case', optional: !promise });
       if (!r) return;
-      const ok = await run(() => caseAction(c.id, { a: 'hold', until: date }, promise ? `Promised to pay by ${fmtDate(date)}: ${r.note}`
+      const ok = await run(() => caseAction(c.id, { a: 'hold', until: back }, promise ? `Promised to pay by ${fmtDate(date)}: ${r.note}`
         : `Nothing owed at ${fmtDate(today)}; back on ${fmtDate(date)} to look at the balance${r.note?.trim() ? ` — ${r.note.trim()}` : ''}`));
       if (ok) { reset(); onDone?.(); }
       return;

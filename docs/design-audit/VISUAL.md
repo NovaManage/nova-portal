@@ -845,6 +845,7 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | The same SSN and date of birth line at the return date |
 | A case `/collections/cases/[id]` | good (g g g g g g g g) | Dec 14 2026: the SSN line now shows the whole number, read from Rent Manager's unmasked route; the layout is unchanged from the review above. Only when that read fails does the note under it say "Only the last 4 digits — Rent Manager didn’t give the whole SSN this time. Reload the page to try again, or see it in Rent Manager.", which wraps under the line on a phone at 160% text like the old note |
 | A legal case `/collections/court/[id]` | good (g g g g g g g g) | Dec 14 2026: the same whole SSN at the return date |
+| A legal case `/collections/court/[id]` | good (g g g g g g g g) | Dec 14 2026: "Behind, but promised to pay — hold off" asks "Hold through Dec 14" and says the case comes back the day after; the same dialog as before, only its words changed. Saving a stipulation now also says whether it went into the tenant's history in Rent Manager, in the same saved message |
 
 ## Compliance: open tasks on the make-ready board; a date range on move-outs (Dec 10, 2026)
 

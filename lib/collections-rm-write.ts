@@ -306,9 +306,11 @@ export class CaseWriter {
    * A letter the portal made, into the tenant's history the way Rent Manager
    * keeps a printed letter: a note with the PDF attached.
    */
-  async postLetter(step: string, bytes: Uint8Array, fileName: string, note: string): Promise<StepResult & { noteId?: number }> {
+  async postLetter(step: string, bytes: Uint8Array, fileName: string, note: string,
+    /** History categories to file it under, first found wins (looked up in this location). */
+    categories = ['letters', 'letter', 'notice to quit', 'eviction', 'legal', 'note']): Promise<StepResult & { noteId?: number }> {
     const c = await codes(this.rm, this.loc);
-    const cat = ['letters', 'letter', 'notice to quit', 'eviction', 'legal', 'note'].map((n) => c.categories.get(n)).find((x) => x != null);
+    const cat = categories.map((n) => c.categories.get(n)).find((x) => x != null);
     const made = await this.send(`${step}_note`, 'POST', `Tenants/${this.tid}/HistoryNotes`, [{
       HistoryCategoryID: need(cat, 'History category "Note"', this.loc), HistoryDate: nowNY(), Note: note }]);
     const noteId = Number((Array.isArray(made) ? made[0] : made)?.HistoryID);
