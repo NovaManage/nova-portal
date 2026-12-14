@@ -228,8 +228,20 @@ async function seed() {
     if (closedOn) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(closedOn, 16), by: r.pick(staff), kind: 'closed', text: `Closed ${closedOn}` });
   }
 
-  // Letters waiting: read and waiting for a person, one the reader could not read, one rental license.
+  // Letters waiting: read and waiting for a person, one the reader could not read, one rental license,
+  // and a failed re-inspection on an open Section 8 case, with things the reader was unsure of: on it
+  // each open item must be answered and each doubt checked off before it is filed.
+  const s8open = cases.find((c) => c.kind === 'section8' && !c.closed_on && c.ref_no
+    && items.filter((i) => i.case_id === c.id && i.state === 'open' && !i.paperwork).length >= 2);
+  const s8items = s8open ? items.filter((i) => i.case_id === s8open.id && i.state === 'open' && !i.paperwork) : [];
+  const failedAgain = s8open ? [{ doc_type: 's8_reinspect_fail', kind: 'section8', category: s8open.category, issuer_name: 'Hartford Housing Authority',
+    ref_no: s8open.ref_no, address: s8open.address, unit: s8open.unit_name, tenant_name: s8open.tenant_name, inspector_name: personName(r),
+    inspection_date: addDays(today, -3), letter_date: addDays(today, -2), reinspect_on: addDays(today, 26), contract_ends: addDays(today, 40),
+    items: [{ description: s8items[0].description, action: s8items[0].action, location: s8items[0].location, responsible: s8items[0].responsible }],
+    summary: 'Re-inspection failed: one item still not fixed; payment may stop if not fixed by the next one.',
+    unsure: ['The second page is cut off at the bottom, so there may be more items.', 'The inspector’s signature date differs from the letter’s date.'], pages: '1-2' }] : [];
   const waiting = [
+    ...failedAgain,
     { doc_type: 'notice_of_violation', kind: 'city', category: 'housing', issuer_name: 'City of Hartford', issuer_department: 'Housing Code Enforcement',
       ref_no: 'HAR-26-7741', address: units[3].street, unit: null, inspector_name: personName(r), letter_date: addDays(today, -4), inspection_date: addDays(today, -6),
       due_from: 'receipt', items: [{ description: 'Smoke detector missing', action: 'Install a working smoke detector', location: 'Bedroom', responsible: 'owner', comply_text: '24 HRS' },

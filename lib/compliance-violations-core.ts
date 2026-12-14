@@ -94,9 +94,11 @@ export function itemDue(item: { comply_days?: number | null; comply_hours?: numb
 /** The day the clock starts, as the letter says it. */
 export function baseDay(from: 'receipt' | 'letter' | 'inspection' | null | undefined,
   c: { received_on?: string | null; letter_date?: string | null; inspection_date?: string | null }): string | null {
-  const order = from === 'letter' ? [c.letter_date, c.inspection_date, c.received_on]
+  // When the letter doesn't say, time counts from the letter's date (owner, Dec 14 2026); then the
+  // inspection, then the day it came, for a letter with no date printed.
+  const order = from === 'receipt' ? [c.received_on, c.letter_date, c.inspection_date]
     : from === 'inspection' ? [c.inspection_date, c.letter_date, c.received_on]
-      : [c.received_on, c.letter_date, c.inspection_date];
+      : [c.letter_date, c.inspection_date, c.received_on];
   return order.find(isDay) ?? null;
 }
 

@@ -10,7 +10,7 @@ import {
 } from '@/lib/compliance-violations-core';
 import { ItemFields } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Detail, Dialog, Disclosure, Field, Footnote, Page, PageHead, Seg, TextButton,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Footnote, Page, PageHead, Seg, TextButton,
   fmtDate, fmtMoney, plural,
 } from '@/components/ui';
 
@@ -44,7 +44,9 @@ export default function FileView({ doc, index, x, today, me, units, properties, 
   const [busy, setBusy] = useState(false);
   const [aside, setAside] = useState<string | null>(null);
   const newCaseType = !x || DOC_TYPES.find((d) => d.key === x.doc_type)?.newCase !== false;
-  const [mode, setMode] = useState<'new' | 'add'>(into ? 'add' : 'new');
+  // A letter that follows a case (a pass, a citation, a failed re-inspection) starts on "Add to an open
+  // case", with the case asked for in red until it is chosen (owner, Dec 14 2026).
+  const [mode, setMode] = useState<'new' | 'add'>(into || (!newCaseType && openCases.length) ? 'add' : 'new');
   const here = `/compliance/violations/letters/${doc?.id ?? 'new'}?n=${index ?? -1}`;
 
   const openLetter = async () => {
@@ -88,8 +90,8 @@ export default function FileView({ doc, index, x, today, me, units, properties, 
         <div className="n-stack">
           <Seg label="New or existing" value={mode} onChange={(m) => setMode(m)} items={[{ key: 'new', label: 'Open a new case' }, { key: 'add', label: 'Add to an open case' }]} />
           {mode === 'add' && (
-            <Field label="The case" htmlFor="into-case">
-              <select id="into-case" className="n-select" value={into?.row.id ?? ''} onChange={(e) => router.replace(`${here}&case=${e.target.value || 'none'}`)}>
+            <Field label="The case" htmlFor="into-case" error={!into ? `Required: choose the case this ${x ? docTypeLabel(x.doc_type).toLowerCase() : 'letter'} follows, or open a new case.` : undefined}>
+              <select id="into-case" className="n-select" aria-invalid={!into} aria-required value={into?.row.id ?? ''} onChange={(e) => router.replace(`${here}&case=${e.target.value || 'none'}`)}>
                 <option value="">Choose the case</option>
                 {[...openCases].sort((a, b) => Number(offered.includes(b.id)) - Number(offered.includes(a.id)) || Number(b.sameRef) - Number(a.sameRef) || a.label.localeCompare(b.label))
                   .filter((c) => !x?.kind || c.kind === x.kind)
@@ -141,19 +143,26 @@ export default function FileView({ doc, index, x, today, me, units, properties, 
  * The side of the form: what the reader was unsure of (in its own words), then the letter in one line
  * and the buttons, the same on every letter: file it (gold), set it aside, open the letter.
  */
-function FileCard({ f0, label, disabled, missing, onFile, extra }: { f0: Frame; label: string; disabled?: boolean; missing: string[]; onFile: () => void;
-  extra?: { title: string; line: string; tone: 'warn' | 'stop' }[] }) {
+function FileCard({ f0, label, disabled, missing: missing0, onFile }: { f0: Frame; label: string; disabled?: boolean; missing: string[]; onFile: () => void }) {
   const { x } = f0;
-  const checks = [...(x?.unsure ?? []).map((u) => ({ title: u, tone: 'warn' as const })), ...(extra ?? [])];
+  // Each thing the reader was unsure of is fixed on the form and then checked off here; the letter is
+  // not filed while one is left (owner, Dec 14 2026: it was filed with them still open).
+  const unsure = x?.unsure ?? [];
+  const [done, setDone] = useState<number[]>([]);
+  const left = unsure.map((u, n) => ({ u, n })).filter(({ n }) => !done.includes(n));
+  const checks = left.map(({ u, n }) => ({ title: u, tone: 'warn' as const,
+    line: <TextButton onClick={() => setDone([...done, n])}>Fixed or checked on the form</TextButton> }));
+  const missing = [...(left.length ? [`check off ${left.length === 1 ? 'the one thing' : `the ${left.length} things`} the reader was unsure of`] : []), ...missing0];
   return <>
     {checks.length > 0 && <Attention items={checks} />}
+    {done.length > 0 && <p className="n-sub">{plural(done.length, 'thing')} checked off. <TextButton onClick={() => setDone([])}>Show {done.length === 1 ? 'it' : 'them'} again</TextButton></p>}
     <Card aria-label="File the letter">
       <CardHead title={x ? docTypeLabel(x.doc_type) : 'The case'} level={3}
         sub={x ? [x.kind && KIND_LABEL[x.kind], x.items.length ? plural(x.items.length, 'item') : null].filter(Boolean).join(SEP) : undefined} />
       <CardBody>
         <div className="n-stack">
           {x?.summary && <p>{x.summary}</p>}
-          <Button variant="primary" block busy={f0.busy} disabled={disabled} onClick={onFile}>{label}</Button>
+          <Button variant="primary" block busy={f0.busy} disabled={disabled || left.length > 0} onClick={onFile}>{label}</Button>
           {missing.length > 0 && <p className="n-sub">Still needed: {missing.join(', ')}.</p>}
           {f0.onAside && <Button block onClick={f0.onAside}>Set it aside</Button>}
           {f0.onOpen && <Button block variant="ghost" onClick={f0.onOpen}>Open the letter</Button>}
@@ -178,7 +187,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
     ref_no: x?.ref_no ?? '', address: x?.address ?? '', unit_name: x?.unit ?? (firstUnit ? tailOf(firstUnit.name) : ''),
     property_id: firstUnit?.property_id ?? unitMatch?.property_id ?? '', unit_key: firstUnit ? `${firstUnit.rm_location_id}-${firstUnit.rm_unit_id}` : '',
     contact_name: x?.contact_name ?? '', contact_phone: x?.contact_phone ?? '', contact_email: x?.contact_email ?? '', inspector_name: x?.inspector_name ?? '',
-    letter_date: x?.letter_date ?? '', inspection_date: x?.inspection_date ?? '', received_on: today, due_from: x?.due_from ?? 'receipt',
+    letter_date: x?.letter_date ?? '', inspection_date: x?.inspection_date ?? '', received_on: today, due_from: x?.due_from ?? 'letter',
     reinspect_on: x?.reinspect_on ?? '', reinspect_window: x?.reinspect_window ?? '',
     fine_assessed: x?.fine_cents != null, fine: x?.fine_cents != null ? String(x.fine_cents / 100) : '', fine_threat: x?.fine_threat ?? '',
     tenant_name: x?.tenant_name ?? '', tenant_phone: '', tenant_email: '', rm_tenant_id: null as number | null,
@@ -333,7 +342,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
             {text('inspection_date', 'Inspected', { type: 'date' })}
             <Field label="Time to comply counts from" htmlFor="nc-from">
               <select id="nc-from" className="n-select" value={f.due_from} onChange={(e) => set({ due_from: e.target.value as any })}>
-                <option value="receipt">The day it was received</option><option value="letter">The letter’s date</option><option value="inspection">The inspection</option>
+                <option value="letter">The letter’s date</option><option value="receipt">The day it was received</option><option value="inspection">The inspection</option>
               </select>
             </Field>
             {text('reinspect_on', 'Re-inspection', { type: 'date' })}
@@ -400,13 +409,22 @@ function ItemsCard({ rows, setRows, dueOf, adding }: { rows: Row[]; setRows: Rea
             <li key={r.key}>
               <div className="n-stack tight n-grow">
                 <div className="n-row tight">
-                  <span className="n-strong">{n + 1}. {r.location || 'Item'}</span>
+                  <span className={r.add === false ? 'n-strong n-sub n-prewrap' : 'n-strong n-prewrap'}>{n + 1}. {r.description || 'Say what is wrong.'}</span>
                   {r.responsible !== 'owner' && <Badge tone={r.responsible === 'tenant' ? 'slate' : 'plum'}>{WHO[r.responsible]}</Badge>}
                   {r.paperwork && <Badge tone="slate">Paperwork</Badge>}
                 </div>
-                <div className={r.add === false ? 'n-prewrap n-sub' : 'n-prewrap'}>{r.description || 'Say what is wrong.'}</div>
-                <div className="n-sub">{[r.code, due && `Due ${fmtDate(due)}`, r.comply_text && `Letter says ${r.comply_text}`].filter(Boolean).join(SEP)}</div>
-                {r.editing && <div className="n-boxed"><ItemFields idPrefix={`row${r.key}`} i={{ ...r, due_on: due }} set={(p) => set(r.key, p)} /></div>}
+                {/* Every detail as read, in words, so a wrong one is seen without opening the item
+                    (owner, Dec 14 2026); Change opens them to edit. */}
+                {r.editing
+                  ? <div className="n-boxed"><ItemFields idPrefix={`row${r.key}`} i={{ ...r, due_on: due }} set={(p) => set(r.key, p)} /></div>
+                  : <DL items={[
+                      { label: 'Where', value: r.location || 'Not said' },
+                      { label: 'Whose', value: WHO[r.responsible] },
+                      { label: 'What it is', value: r.paperwork ? 'Paperwork for the office' : 'A repair' },
+                      { label: 'Due', value: due ? `${fmtDate(due)}${r.comply_text ? ` (${r.comply_text})` : ''}` : 'No date' },
+                      { label: 'Code', value: r.code || 'None' },
+                      { label: 'What to do', value: r.action || 'Not said' },
+                    ]} />}
                 <div className="n-row between">
                   {adding ? <Seg label={`Item ${n + 1}`} value={r.add === false ? 'skip' : 'add'} onChange={(k) => set(r.key, { add: k === 'add' })}
                     items={[{ key: 'add', label: 'Add it' }, { key: 'skip', label: 'Skip' }]} /> : <span />}
@@ -436,8 +454,11 @@ function AddToCase({ f0, into, defDays }: { f0: Frame; into: CaseDetail; defDays
   const openItems = into.items.filter(isOpen);
   // A failed re-inspection names what is still wrong: those of the case's items whose words it repeats.
   const failing = x && ['citation', 's8_reinspect_fail'].includes(x.doc_type);
-  const [states, setStates] = useState<Record<string, ItemState>>(() => Object.fromEntries(openItems.map((i) => [i.id,
-    failing && (x?.items ?? []).some((n) => plain(n.description) === plain(i.description)) ? 'not_fixed' : i.state])));
+  // On a failed letter each open item must be answered: one the letter repeats starts as not fixed, the
+  // rest are asked for, in red, before the letter can be filed (owner, Dec 14 2026).
+  const [states, setStates] = useState<Record<string, ItemState | null>>(() => Object.fromEntries(openItems.map((i) => [i.id,
+    failing ? ((x?.items ?? []).some((n) => plain(n.description) === plain(i.description)) ? 'not_fixed' : null) : i.state])));
+  const unanswered = openItems.filter((i) => !states[i.id]);
   const closes = x?.doc_type === 'compliance_letter' ? 'complied' : x?.doc_type === 's8_pass' ? 'passed' : null;
   const proposals = [
     x?.reinspect_on && x.reinspect_on !== r.reinspect_on && { key: 'reinspect', label: `Re-inspection ${fmtDate(x.reinspect_on)}${x.reinspect_window ? `, ${x.reinspect_window}` : ''}`,
@@ -453,12 +474,13 @@ function AddToCase({ f0, into, defDays }: { f0: Frame; into: CaseDetail; defDays
   const [take, setTake] = useState<string[]>(proposals.map((p) => p.key));
   const dueOf = (row: Row) => (row.due_set ? row.due_on ?? null
     : itemDue({ comply_days: row.comply_days, comply_hours: row.comply_hours }, baseDay(x?.due_from, { received_on: today, letter_date: x?.letter_date, inspection_date: x?.inspection_date }), defDays));
-  const missing = rows.some((row) => row.add !== false && !row.description.trim()) ? ['what is wrong, on every item added'] : [];
+  const missing = [unanswered.length > 0 && `what the inspector found on ${plural(unanswered.length, 'open item')}`,
+    rows.some((row) => row.add !== false && !row.description.trim()) && 'what is wrong, on every item added'].filter(Boolean) as string[];
 
   const submit = () => {
     const fields = Object.assign({}, ...proposals.filter((p) => take.includes(p.key)).map((p) => p.fields)) as Partial<CaseInput>;
     const items: ItemInput[] = rows.filter((row) => row.add !== false).map(({ key: _k, due_set: _d, add: _a, editing: _e, ...row }) => ({ ...row, due_on: dueOf({ ...row, key: 0, due_set: _d }) }));
-    const itemStates = openItems.filter((i) => states[i.id] !== i.state).map((i) => ({ id: i.id, state: states[i.id], fixed_on: today }));
+    const itemStates = openItems.filter((i) => states[i.id] && states[i.id] !== i.state).map((i) => ({ id: i.id, state: states[i.id] as ItemState, fixed_on: today }));
     f0.onSubmit({ docId: doc?.id ?? null, index, caseId: r.id, fields, items, itemStates });
   };
 
@@ -479,13 +501,17 @@ function AddToCase({ f0, into, defDays }: { f0: Frame; into: CaseDetail; defDays
         </CardBody>
       </Card>
       {openItems.length > 0 && <Card aria-label="The case’s open items">
-        <CardHead title="The case’s open items" sub="As this letter leaves them." />
+        <CardHead title="The case’s open items" sub={failing ? 'The inspection failed: say what the inspector found on each one.' : 'As this letter leaves them.'} />
         <CardBody>
           <ul className="n-list">{openItems.map((i) => (
             <li key={i.id}>
-              <span className="n-grow">{i.seq}. {i.location ? `${i.location}: ` : ''}{i.description}</span>
-              <Seg label={`Item ${i.seq}`} value={states[i.id]} onChange={(k) => setStates({ ...states, [i.id]: k })}
-                items={(Object.keys(STATE_LABEL) as ItemState[]).map((s) => ({ key: s, label: STATE_LABEL[s] }))} />
+              <div className="n-stack tight n-grow">
+                <span>{i.seq}. {i.location ? `${i.location}: ` : ''}{i.description}</span>
+                <Field label={`What the inspector found on item ${i.seq}`} error={failing && !states[i.id] ? 'Required: the inspection failed, so say whether this one was fixed.' : undefined}>
+                  <Seg label={`Item ${i.seq}`} value={states[i.id]} onChange={(k) => setStates({ ...states, [i.id]: k })}
+                    items={(Object.keys(STATE_LABEL) as ItemState[]).map((s) => ({ key: s, label: STATE_LABEL[s] }))} />
+                </Field>
+              </div>
             </li>))}
           </ul>
         </CardBody>
