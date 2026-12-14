@@ -46,12 +46,15 @@ export default async function ComplianceToday() {
     // Open violation and Section 8 cases (row level security keeps them to the person's properties).
     vioOn ? loadCases(sb, today, { open: true }).catch(() => null) : Promise.resolve(null),
   ]);
-  // Late first (most late on top), then due soon, then repairs waiting for a work order.
+  // A citation to appeal first (its days are few), then late (most late on top), due soon, repairs waiting
+  // for a work order, and a call for the re-inspection (owner, Dec 14 2026).
   const vioRows = vio ? [
+    ...vio.filter((c) => c.appeal?.state === 'to_file').sort((a, b) => (a.appeal!.due ?? '').localeCompare(b.appeal!.due ?? '')),
     ...vio.filter((c) => c.late).sort((a, b) => b.daysLate - a.daysLate),
     ...vio.filter((c) => !c.late && c.dueSoon).sort((a, b) => (a.due ?? '').localeCompare(b.due ?? '')),
     ...vio.filter((c) => !c.late && !c.dueSoon && c.stage === 'needs_order'),
-  ] : [];
+    ...vio.filter((c) => !c.late && !c.dueSoon && c.stage !== 'needs_order' && c.call),
+  ].filter((c, i, all) => all.indexOf(c) === i) : [];
   const abated = vio ? vio.filter((c) => c.kind === 'section8' && c.abated_from) : [];
   const mr = board ? boardNeeds(board.units) : null;
   const mrRows = mr ? [
@@ -150,16 +153,18 @@ export default async function ComplianceToday() {
 
           {vio && <Card aria-label="Violations and Section 8">
             <CardHead title={vioRows.length ? `${plural(vioRows.length, 'violation case')} need${vioRows.length === 1 ? 's' : ''} someone` : 'No violation case needs someone'}
-              sub={`${plural(vio.length, 'open case')}: city violations and Section 8 failed inspections. Late, due soon, or waiting for a work order.`}
+              sub={`${plural(vio.length, 'open case')}: city violations and Section 8 failed inspections. Late, due soon, waiting for a work order, a call for the re-inspection, or a citation to appeal.`}
               actions={<LinkButton href="/compliance/violations" size="sm">Open Violations</LinkButton>} />
             {vioRows.length === 0
-              ? <Empty ok title="Every case is on track">{vio.length ? 'No case is late, due soon or waiting for a work order.' : 'No open cases.'}</Empty>
+              ? <Empty ok title="Every case is on track">{vio.length ? 'No case is late, due soon, waiting for a work order or a call, and no citation needs an appeal.' : 'No open cases.'}</Empty>
               : vioRows.slice(0, SHOW).map((c) => (
-                <QueueRow key={c.id} state={c.late ? 'blocked' : 'attention'} title={c.place}
-                  line={<>{stageLabel(c.stage)}{c.assigned ? ` (${c.assigned})` : ''}</>}
+                <QueueRow key={c.id} state={c.late || c.appeal?.state === 'to_file' ? 'blocked' : 'attention'} title={c.place}
+                  line={<>{c.appeal?.state === 'to_file' ? `Cited, work not finished: appeal by ${fmtDate(c.appeal.due, { year: false })}`
+                    : c.call ? (c.call.why === 'again' ? 'Called, no date yet: call again' : c.kind === 'section8' ? 'Call the agency for the re-inspection' : 'Call the inspector for the re-inspection')
+                    : <>{stageLabel(c.stage)}{c.assigned ? ` (${c.assigned})` : ''}</>}</>}
                   where={[c.title]}
-                  badge={c.late ? <Badge tone="stop">{plural(c.daysLate, 'day')} late</Badge>
-                    : c.due ? <Badge tone="warn">due {fmtDate(c.due, { year: false })}</Badge> : <Badge tone="warn">No work order</Badge>}
+                  badge={c.appeal?.state === 'to_file' ? <Badge tone="stop">Appeal</Badge> : c.late ? <Badge tone="stop">{plural(c.daysLate, 'day')} late</Badge>
+                    : c.dueSoon && c.due ? <Badge tone="warn">due {fmtDate(c.due, { year: false })}</Badge> : c.stage === 'needs_order' ? <Badge tone="warn">No work order</Badge> : <Badge tone="warn">Call</Badge>}
                   href={`/compliance/violations/${c.id}`} go="Open" />
               ))}
             {vioRows.length > SHOW && <CardFoot><span className="n-sub">{vioRows.length - SHOW} more not shown here.</span>

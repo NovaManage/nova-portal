@@ -186,7 +186,10 @@ export async function sendMorningEmail(db: Db, today = todayNY()): Promise<strin
   const base = portalUrl();
   const line = (x: DigestCase) => {
     const c = byId.get(x.id)!;
-    const note = [stageLabel(c.stage), c.follow_name, c.kind === 'section8' && c.hap_lost_cents ? `${fmtMoney(c.hap_lost_cents / 100)} lost so far` : null].filter(Boolean).join(SEP);
+    // A citation still to appeal, or a call for the re-inspection, is said first: it is what to do today.
+    const act = c.appeal?.state === 'to_file' ? `Appeal the citation by ${dayWords(c.appeal.due!, { today })}`
+      : c.call ? (c.call.why === 'again' ? 'Call again for the re-inspection' : `Call ${c.kind === 'section8' ? 'the agency' : 'the inspector'} for the re-inspection`) : null;
+    const note = [act, stageLabel(c.stage), c.follow_name, c.kind === 'section8' && c.hap_lost_cents ? `${fmtMoney(c.hap_lost_cents / 100)} lost so far` : null].filter(Boolean).join(SEP);
     return { title: c.title, place: c.place, due: c.late ? (c.daysLate ? `${c.daysLate} days late` : 'Re-inspection result to record') : c.due ? `Due ${dayWords(c.due, { today })}` : 'Abated',
       note, href: `${base}/compliance/violations/${c.id}` };
   };
