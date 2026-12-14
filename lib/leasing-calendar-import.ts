@@ -200,7 +200,7 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       const others = sh.title.units.filter((c) => c !== unit?.name.toUpperCase());
       const note = [others.length ? `Also asked to see ${others.join(', ')}.` : '', mine ? 'From the leasing calendar.' : 'From the agent’s own calendar.'].filter(Boolean).join(' ');
       const { data: show, error } = await db.from('leasing_showings').insert({
-        lead_id: lead.id, agent_id: agentId, unit_id: unit?.id ?? null, starts_at: sh.start, ends_at: sh.end, status: 'booked', note,
+        lead_id: lead.id, agent_id: agentId, unit_id: unit?.id ?? null, unit_ids: unit ? [unit.id] : [], starts_at: sh.start, ends_at: sh.end, status: 'booked', note,
         google_event_id: ev.id, created_by: null, updated_by: null,
       }).select('id').single();
       if (error || !show) continue;

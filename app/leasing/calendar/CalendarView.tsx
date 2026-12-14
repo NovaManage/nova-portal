@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import type { Showing } from '@/lib/leasing-data';
 import type { OtherEvent } from '@/lib/leasing-calendar-core';
-import { SHOWING_LABEL } from '@/components/leasing/Showings';
+import { SHOWING_LABEL, unitsText } from '@/components/leasing/Showings';
 import { freeRanges, freeSlots, hoursSummary, weekdayOf, type Hours, type Slot } from '@/lib/leasing-contacts-core';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Empty, Figures, MonthGrid, Page, PageHead, Seg, TimeGrid, Toolbar,
@@ -76,11 +76,11 @@ export default function CalendarView({ view, today, agentId, free, month, nav, d
     { minutes, step: 15, now: new Date() })));
 
   const showingLabel = (s: Showing) => [`${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}`, s.lead_name ?? 'A renter', s.agent_name ? `with ${s.agent_name}` : 'no agent yet',
-    s.unit_name ? `${s.unit_name}${s.property_name ? `, ${s.property_name}` : ''}` : s.property_name, SHOWING_LABEL[s.status]].filter(Boolean).join('\u00a0· ');
+    unitsText(s), SHOWING_LABEL[s.status]].filter(Boolean).join('\u00a0· ');
   // Not marked yet only while the lead is still at the showing: one who applied since is past it (owner, Dec 8 2026).
   const late = (s: Showing) => s.status === 'booked' && s.ends_at < nowIso && (!s.lead_stage || ['new', 'contacted', 'booked'].includes(s.lead_stage));
   // In the block: the agent (with every agent shown) and a result still missing; the unit is in its hover and the lead's page.
-  const showingSub = (s: Showing) => [!agent ? (s.agent_name ? first(s.agent_name) : 'No agent yet') : null, agent ? s.unit_name : null,
+  const showingSub = (s: Showing) => [!agent ? (s.agent_name ? first(s.agent_name) : 'No agent yet') : null, agent ? (s.units.length > 1 ? `${s.unit_name} and ${s.units.length - 1} more` : s.unit_name) : null,
     s.status === 'booked' ? (late(s) ? 'Not marked yet' : null) : SHOWING_LABEL[s.status]].filter(Boolean).join('\n');
   // Always the agent's own color, a renter who didn't come too (crossed out and saying so), so a block always
   // matches its agent in the key above (owner, Dec 8 2026: "the calendar tiles do not match their agent color").
