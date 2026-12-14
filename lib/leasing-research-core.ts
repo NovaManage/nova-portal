@@ -163,6 +163,7 @@ For each conversation, answer in the schema:
 - prospect: true only when someone is looking to rent (or their case worker or relative is). False for tenants, vendors, agencies, owners, spam, internal mail.
 - For a prospect, what they asked (topics), and how the team answered: whether it answered at all, the tone, how it greets and signs off, what it offered when the unit asked for was gone, how it set up a showing, how it asked for an application, which requirements it stated and how (generic wording, e.g. "income 3x the rent", "no evictions in 5 years"), what the conversation ended with, and one short line on what seemed to work or not.
 - paraphrase_renter and paraphrase_team: one invented sentence each in the spirit of what was written. Empty when there is nothing.
+- buildings and general: only for a prospect (someone looking to rent); empty lists for a tenant, vendor or anyone else, whatever the team told them (rent due dates, repairs, outages are not what a renter is told).
 - buildings: what the TEAM stated as fact about a particular building, by its street and city as written (no unit number): what is included or how it works (heat, hot water, cooking gas, electricity, water and sewer, trash, parking, laundry, appliances, air conditioning, storage, outdoor space, elevator, internet, smoking), each as one short generic sentence ("Heat and hot water are included", "Off-street parking, one space per unit", "Coin laundry in the basement"). A ZILLOW listing's address is a building too.
 - general: what the TEAM stated about renting with Nova at any building: how to apply (keep the link exactly if the team sent one), the application fee, the security deposit, the money to move in, documents to bring, lease length, how showings work, office hours.
 Only what the team wrote, never what the renter asked or guessed. Never income, credit, vouchers, background checks or pets in buildings or general. Empty lists when the team stated nothing.`;
@@ -231,12 +232,13 @@ export function keepFacts(x: any, names: string[] = []): Record<string, unknown>
       .map((r: any) => ({ kind: pick(r?.kind, ['income', 'credit', 'voucher', 'pets', 'deposit', 'fees', 'documents', 'background', 'occupancy', 'other']), stated: s(r?.stated, 80) })),
     spanish: x?.spanish === true, outcome: String(x?.outcome ?? 'unknown'),
     lesson: s(x?.lesson, 140), paraphrase_renter: s(x?.paraphrase_renter, 160), paraphrase_team: s(x?.paraphrase_team, 200),
-    buildings: (Array.isArray(x?.buildings) ? x.buildings : []).slice(0, 6).map((b: any) => ({
+    // What the team told a tenant (rent due dates, an outage, a repair) isn't what a renter is told (Dec 14 2026).
+    buildings: (x?.prospect === true && Array.isArray(x?.buildings) ? x.buildings : []).slice(0, 6).map((b: any) => ({
       street: redact(String(b?.street ?? ''), names, { keepStreets: true }).replace(/\[(name|email|phone|number)\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
       city: String(b?.city ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60),
       facts: saidFacts(b?.facts, names),
     })).filter((b: any) => /^\d/.test(b.street) && b.facts.length),
-    general: saidFacts(x?.general, names),
+    general: x?.prospect === true ? saidFacts(x?.general, names) : [],
   };
 }
 
@@ -254,7 +256,7 @@ export type Statement = { said: string; month: string };
 export type Gathered = { place_id: string | null; property_id: string | null; street: string | null; topic: string; said: Statement[] };
 
 /**
- * Every statement the reading kept, by building and topic: a building's street matched to a place in the same
+ * Every statement the reading kept from a renter's conversation, by building and topic: a building's street matched to a place in the same
  * city (never another city's street of the same name), the general ones together. A street that matches no
  * building is dropped: there is nothing to attach it to. Newest first, at most `max` a topic.
  */
@@ -272,6 +274,8 @@ export function gatherKnowledge(threads: { month: string; facts: any }[], places
   };
   for (const t of threads) {
     const f = t.facts ?? {};
+    // Only conversations with someone looking to rent: what a tenant was told is about living there, not renting.
+    if (f.prospect !== true) continue;
     for (const g of Array.isArray(f.general) ? f.general : []) add(null, g.topic, { said: g.said, month: t.month });
     for (const b of Array.isArray(f.buildings) ? f.buildings : []) {
       const place = find(String(b.street ?? ''), String(b.city ?? ''));

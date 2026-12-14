@@ -92,14 +92,20 @@ check('what the team said about buildings is kept: known topics only, no phone, 
     general: [{ topic: 'application', said: 'Apply online at https://apply.example.test' }, { topic: 'pets', said: 'no' }] }, ['Jordan']);
   assert.deepEqual(f.buildings, [{ street: '12 Example Street', city: 'Hartford', facts: [{ topic: 'heat', said: 'Heat included, ask at' }] }]);
   assert.deepEqual(f.general, [{ topic: 'application', said: 'Apply online at https://apply.example.test' }]);
+  const tenant: any = keepFacts({ prospect: false, general: [{ topic: 'other', said: 'Rent is due by the 10th' }],
+    buildings: [{ street: '12 Example St', city: 'Hartford', facts: [{ topic: 'heat', said: 'Heat is out' }] }] });
+  assert.deepEqual([tenant.buildings, tenant.general], [[], []], 'what a tenant was told is not kept');
 });
 check('statements gathered by building and topic, matched by street in the same city, newest first', () => {
   const places = [{ id: 'p1', property_id: 'prop1', street: '12 Example St', city: 'Hartford' }, { id: 'p2', property_id: 'prop2', street: '12 Example St', city: 'New Britain' }];
   const g = gatherKnowledge([
-    { month: '2025-03-01', facts: { buildings: [{ street: '12 Example Street', city: 'Hartford', facts: [{ topic: 'heat', said: 'Tenant pays heat' }] }], general: [] } },
-    { month: '2026-10-01', facts: { buildings: [{ street: '12 example st', city: 'hartford', facts: [{ topic: 'heat', said: 'Heat included' }] }],
+    { month: '2025-03-01', facts: { prospect: true, buildings: [{ street: '12 Example Street', city: 'Hartford', facts: [{ topic: 'heat', said: 'Tenant pays heat' }] }], general: [] } },
+    { month: '2026-10-01', facts: { prospect: true, buildings: [{ street: '12 example st', city: 'hartford', facts: [{ topic: 'heat', said: 'Heat included' }] }],
       general: [{ topic: 'application_fee', said: '$50 per adult' }] } },
-    { month: '2026-11-01', facts: { buildings: [{ street: '99 Nowhere Rd', city: 'Hartford', facts: [{ topic: 'heat', said: 'x' }] }] } },
+    { month: '2026-11-01', facts: { prospect: true, buildings: [{ street: '99 Nowhere Rd', city: 'Hartford', facts: [{ topic: 'heat', said: 'x' }] }] } },
+    // A tenant's conversation: what they were told is about living there, never kept for renters.
+    { month: '2026-11-01', facts: { prospect: false, buildings: [{ street: '12 Example St', city: 'Hartford', facts: [{ topic: 'heat', said: 'Heat is out, a fix is coming' }] }],
+      general: [{ topic: 'other', said: 'Rent is due by the 10th' }] } },
   ], places) as any[];
   assert.equal(g.length, 2);
   const heat = g.find((x) => x.topic === 'heat');
