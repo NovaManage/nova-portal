@@ -26,6 +26,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CALENDAR_SCOPE, gapi, googleConfigured, GoogleError } from '@/lib/google-workspace';
+import { retryShowingEvents } from '@/lib/leasing-showing-calendar';
 import { normPhone } from '@/lib/leasing-core';
 import { advance } from '@/lib/leasing-sync-core';
 import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, showingOf, unitFor, type CalendarEvent, type UnitPick } from '@/lib/leasing-calendar-core';
@@ -103,6 +104,8 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       }
     }
     counts.events = list.length;
+    // Showings the portal couldn't write to the calendar when they changed (Google down for a moment): written now.
+    counts.rewritten = (await retryShowingEvents(db)).written;
     if (!list.length) { await finish('done', null); return { ok: true, counts }; }
 
     const had: any[] = [];

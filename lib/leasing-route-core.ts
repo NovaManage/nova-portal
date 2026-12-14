@@ -5,7 +5,9 @@
  * different agent that is in that area or a different date").
  *
  * The units are seen in the order they are listed. The showing lasts the time at each unit times the number of units,
- * plus the drive between buildings. The drive is estimated from where each building is (leasing_places, located from
+ * plus the time between units, which the person chooses, from none to an hour (owner, Dec 14 2026: "I don't want so
+ * much time in between showings, give the user the option to choose the time between"). The drive is still estimated,
+ * to flag units too far apart and to say when the time chosen is shorter than the drive. The drive is estimated from where each building is (leasing_places, located from
  * Rent Manager's addresses): straight-line miles times 1.3 for the roads, at 25 mph in town, plus 5 minutes to park.
  * Units in one building, or in buildings a short walk apart, add a few minutes' walk instead. Pure, so it is tested
  * (scripts/test-leasing-route.mts).
@@ -14,7 +16,20 @@ import { milesBetween } from '@/lib/leasing-places-core';
 
 export type Stop = { id: string; name: string; property_id: string; property_name?: string | null; place_id?: string | null; lat?: number | null; lng?: number | null };
 export type Leg = { from: Stop; to: Stop; miles: number | null; minutes: number; far: boolean };
-export type Plan = { units: number; perUnit: number; travel: number; minutes: number; legs: Leg[]; far: Leg[]; unknown: number };
+export type Plan = { units: number; perUnit: number; gap: number | null; travel: number; drive: number; minutes: number; legs: Leg[]; far: Leg[];
+  short: Leg[]; unknown: number };
+
+/** The choices for the time between one unit and the next, in minutes. */
+export const GAPS = [0, 5, 10, 15, 20, 30, 45, 60];
+
+/** "None", "5 minutes", "1 hour". */
+export const gapLabel = (m: number) => (m === 0 ? 'None' : m === 60 ? '1 hour' : `${m} minutes`);
+
+/** The time between units as sent: a whole number of minutes from 0 to 60, else null. */
+export function cleanGap(v: unknown): number | null {
+  const n = Number(v);
+  return v !== null && v !== '' && v !== undefined && Number.isInteger(n) && n >= 0 && n <= 60 ? n : null;
+}
 
 /** Most units one showing can hold: an afternoon of looking, not a tour of every building. */
 export const MAX_UNITS = 6;
@@ -35,8 +50,11 @@ export function legMinutes(miles: number | null, samePlace: boolean): number {
   return up5((miles * 1.3 / 25) * 60 + 5);
 }
 
-/** The showing's legs, its length, and the legs too far to drive within one showing. */
-export function planShowing(stops: Stop[], perUnit: number): Plan {
+/**
+ * The showing's legs, its length, and the legs too far to drive within one showing. `gap` is the time chosen between
+ * units; without one (a showing booked before the choice existed) the estimated drive is used.
+ */
+export function planShowing(stops: Stop[], perUnit: number, gap: number | null = null): Plan {
   const legs: Leg[] = [];
   let unknown = 0;
   for (let i = 1; i < stops.length; i++) {
@@ -48,9 +66,11 @@ export function planShowing(stops: Stop[], perUnit: number): Plan {
     const minutes = legMinutes(miles, same);
     legs.push({ from: a, to: b, miles, minutes, far: minutes > FAR_MINUTES });
   }
-  const travel = legs.reduce((s, l) => s + l.minutes, 0);
+  const drive = legs.reduce((s, l) => s + l.minutes, 0);
+  const travel = gap == null ? drive : gap * legs.length;
   const units = stops.length;
-  return { units, perUnit, travel, minutes: Math.max(perUnit, perUnit * units + travel), legs, far: legs.filter((l) => l.far), unknown };
+  const short = gap == null ? [] : legs.filter((l) => !l.far && l.minutes > gap);
+  return { units, perUnit, gap, travel, drive, minutes: Math.max(perUnit, perUnit * units + travel), legs, far: legs.filter((l) => l.far), short, unknown };
 }
 
 /** "1 h 45 min", "40 min", "2 h". */
@@ -62,8 +82,18 @@ export function fmtMinutes(m: number): string {
 /** "3 units, 30 min each, and 15 min driving: 1 h 45 min." */
 export function planLine(p: Plan): string {
   const each = `${p.units === 1 ? '1 unit' : `${p.units} units`}, ${fmtMinutes(p.perUnit)}${p.units > 1 ? ' each' : ''}`;
+  if (p.gap != null && p.units > 1) {
+    const between = p.gap ? ` and ${fmtMinutes(p.gap)} between units` : ', back to back';
+    return `${each}${between}: ${fmtMinutes(p.minutes)}.`;
+  }
   const drive = p.travel ? ` and ${fmtMinutes(p.travel)} ${p.legs.every((l) => l.minutes <= 5) ? 'walking' : 'between them'}` : '';
   return `${each}${drive}: ${fmtMinutes(p.minutes)}.`;
+}
+
+/** "Getting from #1 to #4 takes about 15 min." when the time chosen between units is less than that. */
+export function shortLine(p: Plan): string | null {
+  const l = p.short.reduce<Leg | null>((a, b) => (!a || b.minutes > a.minutes ? b : a), null);
+  return l ? `Getting from ${l.from.name} to ${l.to.name} takes about ${fmtMinutes(l.minutes)}.` : null;
 }
 
 /** "Not recommended: 12 Example St and 40 Sample Ave are about 9 miles apart, about 30 min driving." */

@@ -31,16 +31,23 @@ export async function createShowingEvent(calendar: string, e: ShowingEvent): Pro
   return String(r.id);
 }
 
-export async function updateShowingEvent(calendar: string, id: string, e: ShowingEvent): Promise<void> {
-  await gapi(calendar, CALENDAR_SCOPE, `${CAL}/calendars/${encodeURIComponent(calendar)}/events/${encodeURIComponent(id)}?sendUpdates=all`, { method: 'PATCH', body: body(e) });
+/**
+ * The event rewritten to match the showing. `notify` emails the agent (a new time, a new agent); a change only to what
+ * the event says (the renter's phone, a note, shown or not) is written without an email.
+ */
+export async function updateShowingEvent(calendar: string, id: string, e: ShowingEvent, notify = true): Promise<void> {
+  await gapi(calendar, CALENDAR_SCOPE, `${CAL}/calendars/${encodeURIComponent(calendar)}/events/${encodeURIComponent(id)}?sendUpdates=${notify ? 'all' : 'none'}`, { method: 'PATCH', body: { ...body(e), status: 'confirmed' } });
 }
+
+/** Google's answer for an event that is gone (deleted from the calendar by hand). */
+export const eventGone = (e: any) => /not found|deleted|HTTP 410|HTTP 404/i.test(String(e?.message ?? e));
 
 /** The event taken off the calendar; one already gone is no error. */
 export async function deleteShowingEvent(calendar: string, id: string): Promise<void> {
   try {
     await gapi(calendar, CALENDAR_SCOPE, `${CAL}/calendars/${encodeURIComponent(calendar)}/events/${encodeURIComponent(id)}?sendUpdates=all`, { method: 'DELETE' });
   } catch (e: any) {
-    if (!/not found|deleted|HTTP 410|HTTP 404/i.test(String(e?.message))) throw e;
+    if (!eventGone(e)) throw e;
   }
 }
 

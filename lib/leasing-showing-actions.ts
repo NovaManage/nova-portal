@@ -5,8 +5,9 @@
  * level security and their property limit decide; each action checks Edit on Leads first.
  *
  * A showing is also an event on the leasing Google Calendar with the agent invited
- * (lib/leasing-calendar.ts). If Google can't be reached the showing is still booked in the portal and
- * says the calendar wasn't written, so nothing is lost; booking again writes it.
+ * (lib/leasing-calendar.ts), written in the same request by lib/leasing-showing-calendar.ts. If Google can't be
+ * reached the showing is still booked in the portal and says the calendar wasn't written, so nothing is lost; the
+ * calendar read tries again every few minutes.
  */
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -15,8 +16,9 @@ import { refusalAll } from '@/lib/permissions/server';
 import { portalUrl } from '@/lib/payroll-notify';
 import { fmtPhone, type Stage } from '@/lib/leasing-core';
 import { advance, callTitle, nyToIso, overlaps, spoke } from '@/lib/leasing-sync-core';
-import { busyTimes, calendarConfigured, createShowingEvent, deleteShowingEvent, updateShowingEvent, type ShowingEvent } from '@/lib/leasing-calendar';
-import { cleanUnitIds, farLine, planShowing, type Plan, type Stop } from '@/lib/leasing-route-core';
+import { busyTimes, calendarConfigured } from '@/lib/leasing-calendar';
+import { calendarOf, stopsOf, writeShowingEvent } from '@/lib/leasing-showing-calendar';
+import { cleanGap, cleanUnitIds, farLine, planShowing, type Plan, type Stop } from '@/lib/leasing-route-core';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; clash?: string };
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
@@ -30,49 +32,18 @@ async function me(): Promise<{ sb: any; id: string } | { error: string }> {
   return refused ? { error: refused } : { sb, id: who.id };
 }
 
-async function calendarOf(sb: any): Promise<string | null> {
-  const { data } = await sb.from('leasing_settings').select('calendar, mailbox').eq('id', 1).maybeSingle();
-  return (data?.calendar || data?.mailbox || null) as string | null;
-}
-
 const when = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-/** The units of a showing with where their buildings are, in the order given. Units not seen are left out. */
-async function stopsOf(sb: any, ids: string[]): Promise<(Stop & { street: string | null })[]> {
-  if (!ids.length) return [];
-  const { data } = await sb.from('leasing_units').select('id, name, street, property_id, place_id, property:properties(name), place:leasing_places(lat, lng)').in('id', ids);
-  const by = new Map(((data ?? []) as any[]).map((u) => [u.id, u]));
-  return ids.map((id) => by.get(id)).filter(Boolean).map((u: any) => ({ id: u.id, name: u.name, street: u.street ?? null, property_id: u.property_id,
-    property_name: u.property?.name ?? null, place_id: u.place_id ?? null, lat: u.place?.lat == null ? null : Number(u.place.lat), lng: u.place?.lng == null ? null : Number(u.place.lng) }));
-}
-
-/** What the calendar event says: who, where (every unit, in order), how to reach them, and the lead's page. */
-async function eventFor(sb: any, s: { lead_id: string; agent_id: string | null; unit_ids: string[]; starts_at: string; ends_at: string; note: string | null }): Promise<ShowingEvent> {
-  const [{ data: lead }, { data: agent }, stops] = await Promise.all([
-    sb.from('leasing_leads').select('name, phone, email, property:properties(name)').eq('id', s.lead_id).maybeSingle(),
-    s.agent_id ? sb.from('leasing_agents').select('name, email').eq('id', s.agent_id).maybeSingle() : Promise.resolve({ data: null }),
-    stopsOf(sb, s.unit_ids),
-  ]);
-  const label = (u: { name: string; property_name?: string | null }) => `${u.name}, ${u.property_name ?? ''}`.replace(/, $/, '');
-  const where = stops.length ? stops.length > 1 ? `${label(stops[0])} and ${stops.length - 1} more` : label(stops[0]) : lead?.property?.name ?? 'the property';
-  return {
-    title: `Showing: ${lead?.name ?? 'a renter'}, ${where}`,
-    description: [agent?.name && `Agent: ${agent.name}`, lead?.phone && `Phone: ${fmtPhone(lead.phone)}`, lead?.email && `Email: ${lead.email}`,
-      stops.length > 1 && `Units, in order:\n${stops.map((u, i) => `${i + 1}. ${label(u)}${u.street ? ` (${u.street})` : ''}`).join('\n')}`,
-      s.note && `Note: ${s.note}`, `In the portal: ${portalUrl()}/leasing/leads/${s.lead_id}`].filter(Boolean).join('\n'),
-    location: stops[0]?.street ?? null, start: s.starts_at, end: s.ends_at, agentEmail: agent?.email ?? null,
-  };
-}
 
 /**
  * A showing as the drawer sends it. The agent and at least one unit are required (owner, Dec 14 2026). `minutes` is the
- * time at each unit; the showing lasts that for every unit plus the drive between them (lib/leasing-route-core.ts).
+ * time at each unit and `between` the time chosen between units (none to an hour); the showing lasts the time at each
+ * unit for every unit plus the time between them (lib/leasing-route-core.ts).
  * `unit_id` alone is still read, for a caller that sends one unit.
  */
 export type ShowingInput = { lead_id: string; agent_id?: string | null; unit_id?: string | null; unit_ids?: string[]; date: string; time: string; minutes?: number;
-  note?: string | null; anyway?: boolean };
+  between?: number | null; note?: string | null; anyway?: boolean };
 
-function check(x: ShowingInput, now: Date): { ok: true; start: string; perUnit: number; note: string | null; unitIds: string[] } | { ok: false; error: string } {
+function check(x: ShowingInput, now: Date): { ok: true; start: string; perUnit: number; gap: number; note: string | null; unitIds: string[] } | { ok: false; error: string } {
   if (!isId(x.lead_id)) return { ok: false, error: 'No such lead.' };
   if (!isId(x.agent_id)) return { ok: false, error: 'Choose the agent who will show it.' };
   const unitIds = cleanUnitIds(x.unit_ids?.length ? x.unit_ids : [x.unit_id]);
@@ -82,15 +53,17 @@ function check(x: ShowingInput, now: Date): { ok: true; start: string; perUnit: 
   if (Date.parse(start) < +now - 60 * 60_000) return { ok: false, error: 'That time has passed. Choose a time ahead.' };
   const perUnit = Math.round(Number(x.minutes ?? 30));
   if (!Number.isFinite(perUnit) || perUnit < 10 || perUnit > 180) return { ok: false, error: 'The time at a unit is 10 minutes to 3 hours.' };
+  const gap = cleanGap(x.between ?? 0);
+  if (gap == null) return { ok: false, error: 'The time between units is none to an hour.' };
   const note = String(x.note ?? '').trim().slice(0, 500) || null;
-  return { ok: true, start, perUnit, note, unitIds };
+  return { ok: true, start, perUnit, gap, note, unitIds };
 }
 
 /** The units, their order and the showing's length; refused when a unit isn't one the person can see. */
-async function planOf(sb: any, unitIds: string[], perUnit: number, start: string): Promise<{ ok: true; plan: Plan; end: string } | { ok: false; error: string }> {
+async function planOf(sb: any, unitIds: string[], perUnit: number, gap: number, start: string): Promise<{ ok: true; plan: Plan; end: string } | { ok: false; error: string }> {
   const stops = await stopsOf(sb, unitIds);
   if (stops.length !== unitIds.length) return { ok: false, error: 'A unit chosen isn’t in the list any more. Choose it again.' };
-  const plan = planShowing(stops, perUnit);
+  const plan = planShowing(stops, perUnit, gap);
   if (plan.minutes > 8 * 60) return { ok: false, error: 'That showing would last more than 8 hours. Show fewer units at a time.' };
   return { ok: true, plan, end: new Date(Date.parse(start) + plan.minutes * 60_000).toISOString() };
 }
@@ -129,31 +102,19 @@ export async function bookShowing(x: ShowingInput): Promise<Result> {
   const { data: lead } = await m.sb.from('leasing_leads').select('id, stage, first_contact_at, agent_id').eq('id', x.lead_id).maybeSingle();
   if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
   const agentId = x.agent_id!;
-  const p = await planOf(m.sb, c.unitIds, c.perUnit, c.start);
+  const p = await planOf(m.sb, c.unitIds, c.perUnit, c.gap, c.start);
   if (p.ok === false) return p;
   if (!x.anyway) {
     const clash = farWarning(p.plan) ?? await clashes(m.sb, agentId, c.start, p.end, null);
     if (clash) return { ok: false, error: `${clash} Choose another time, or book it anyway.`, clash };
   }
-  const row = { lead_id: x.lead_id, agent_id: agentId, unit_id: c.unitIds[0], unit_ids: c.unitIds, starts_at: c.start, ends_at: p.end, note: c.note,
+  const row = { lead_id: x.lead_id, agent_id: agentId, unit_id: c.unitIds[0], unit_ids: c.unitIds, gap_minutes: c.gap, starts_at: c.start, ends_at: p.end, note: c.note,
     created_by: m.id, updated_by: m.id };
   const { data: s, error } = await m.sb.from('leasing_showings').insert(row).select('id').single();
   if (error || !s) return { ok: false, error: `The showing wasn’t booked: ${error?.message ?? 'no answer'}.` };
 
-  let calNote = '';
-  const cal = await calendarOf(m.sb);
-  if (!cal || !calendarConfigured()) {
-    calNote = ' It isn’t on the leasing calendar: Google isn’t connected yet.';
-    await m.sb.from('leasing_showings').update({ calendar_error: 'Google isn’t connected, so the leasing calendar wasn’t written.' }).eq('id', s.id);
-  } else {
-    try {
-      const id = await createShowingEvent(cal, await eventFor(m.sb, row));
-      await m.sb.from('leasing_showings').update({ google_event_id: id, calendar_error: null }).eq('id', s.id);
-    } catch (e: any) {
-      calNote = ' The leasing calendar couldn’t be written; the showing is kept here.';
-      await m.sb.from('leasing_showings').update({ calendar_error: String(e?.message ?? e).slice(0, 300) }).eq('id', s.id);
-    }
-  }
+  // On the leasing calendar before the person is answered (lib/leasing-showing-calendar.ts).
+  const calNote = await writeShowingEvent(m.sb, s.id);
 
   const iso = new Date().toISOString();
   await m.sb.from('leasing_events').insert({ lead_id: x.lead_id, at: iso, kind: 'showing', source: 'person', by: m.id, body: c.note,
@@ -181,28 +142,16 @@ export async function changeShowing(id: string, x: ShowingInput): Promise<Result
   const { data: old } = await m.sb.from('leasing_showings').select('id, lead_id, status, google_event_id').eq('id', id).maybeSingle();
   if (!old) return { ok: false, error: 'No such showing, or it isn’t yours to see.' };
   if (old.status !== 'booked') return { ok: false, error: 'Only a booked showing can be moved. Book a new one.' };
-  const p = await planOf(m.sb, c.unitIds, c.perUnit, c.start);
+  const p = await planOf(m.sb, c.unitIds, c.perUnit, c.gap, c.start);
   if (p.ok === false) return p;
   if (!x.anyway) {
     const clash = farWarning(p.plan) ?? await clashes(m.sb, x.agent_id!, c.start, p.end, id);
     if (clash) return { ok: false, error: `${clash} Choose another time, or move it anyway.`, clash };
   }
-  const row = { lead_id: old.lead_id, agent_id: x.agent_id!, unit_id: c.unitIds[0], unit_ids: c.unitIds, starts_at: c.start, ends_at: p.end, note: c.note };
+  const row = { lead_id: old.lead_id, agent_id: x.agent_id!, unit_id: c.unitIds[0], unit_ids: c.unitIds, gap_minutes: c.gap, starts_at: c.start, ends_at: p.end, note: c.note };
   const up = await m.sb.from('leasing_showings').update({ ...row, updated_at: new Date().toISOString(), updated_by: m.id }).eq('id', id).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: 'The showing wasn’t changed.' };
-  let calNote = '';
-  const cal = await calendarOf(m.sb);
-  if (cal && calendarConfigured()) {
-    try {
-      const ev = await eventFor(m.sb, row);
-      if (old.google_event_id) await updateShowingEvent(cal, old.google_event_id, ev);
-      else await m.sb.from('leasing_showings').update({ google_event_id: await createShowingEvent(cal, ev) }).eq('id', id);
-      await m.sb.from('leasing_showings').update({ calendar_error: null }).eq('id', id);
-    } catch (e: any) {
-      calNote = ' The leasing calendar couldn’t be changed.';
-      await m.sb.from('leasing_showings').update({ calendar_error: String(e?.message ?? e).slice(0, 300) }).eq('id', id);
-    }
-  }
+  const calNote = await writeShowingEvent(m.sb, id);
   await m.sb.from('leasing_events').insert({ lead_id: old.lead_id, at: new Date().toISOString(), kind: 'showing', source: 'person', by: m.id,
     detail: { title: `Showing moved to ${when.format(new Date(c.start))}`, showing_id: id } });
   touch();
@@ -220,10 +169,8 @@ export async function setShowingStatus(id: string, status: 'showed' | 'no_show' 
   const iso = new Date().toISOString();
   const up = await m.sb.from('leasing_showings').update({ status, updated_at: iso, updated_by: m.id }).eq('id', id).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: 'The showing wasn’t changed.' };
-  if (status === 'cancelled' && s.google_event_id) {
-    const cal = await calendarOf(m.sb);
-    if (cal && calendarConfigured()) await deleteShowingEvent(cal, s.google_event_id).catch(() => null);
-  }
+  // Cancelled: off the calendar, and the agent is told. Shown or a no-show: the event says so, quietly.
+  const calNote = await writeShowingEvent(m.sb, id, status === 'cancelled');
   const title = status === 'showed' ? 'Shown the unit' : status === 'no_show' ? 'Didn’t come to the showing' : 'Showing cancelled';
   await m.sb.from('leasing_events').insert({ lead_id: s.lead_id, at: iso, kind: 'showing', source: 'person', by: m.id, detail: { title, showing_id: id } });
   const { data: lead } = await m.sb.from('leasing_leads').select('stage').eq('id', s.lead_id).maybeSingle();
@@ -245,7 +192,7 @@ export async function setShowingStatus(id: string, status: 'showed' | 'no_show' 
   }
   await m.sb.from('leasing_leads').update(patch).eq('id', s.lead_id);
   touch();
-  return { ok: true, message: `${title}.` };
+  return { ok: true, message: `${title}.${calNote}` };
 }
 
 /** A day's busy times for booking: the leasing calendar's busy blocks and the portal's booked showings, with their agents. */
