@@ -16,8 +16,10 @@ import { noteSchedule } from '@/lib/accrual';
 const num = (v: string) => { const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return Number.isNaN(n) ? 0 : n; };
 
 /** The properties on the policy, ticked to renew; an unticked one is left off the new policy. */
-export function RenewingProperties({ lines }: { lines: { key: string; name: string; premium: number | null }[] }) {
-  const [off, setOff] = useState<string[]>([]);
+export function RenewingProperties({ lines, startOff = [] }: { lines: { key: string; name: string; premium: number | null }[];
+  /** Lines already renewed on another policy (combined there): unticked to start (owner, Dec 14 2026). */
+  startOff?: string[] }) {
+  const [off, setOff] = useState<string[]>(startOff.filter((k) => lines.some((l) => l.key === k)));
   if (lines.length < 2) return null;
   return (
     <fieldset className="n-fieldset n-stack tight">
@@ -31,7 +33,7 @@ export function RenewingProperties({ lines }: { lines: { key: string; name: stri
       ))}
       {off.map((k) => <input key={k} type="hidden" name="drop_key" value={k} />)}
       <div className="n-hint">Untick one that was sold or is moving to another policy: the new policy starts without it,
-        and the premium is shared over the ones that renew.</div>
+        and the premium is shared over the ones that renew.{startOff.length > 0 ? ' Those already renewed on another policy are unticked.' : ''}</div>
     </fieldset>
   );
 }

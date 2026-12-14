@@ -25,14 +25,17 @@ export type OntoTarget = {
 const label = (p: { policy_number: string; type?: string | null; carrier?: string | null }) =>
   [p.policy_number, p.type, p.carrier].filter(Boolean).join(' · ');
 
-export function OntoPolicyForm({ olds, targets, finCos = [], seesMoney, onDone, onCancel }: {
+export function OntoPolicyForm({ olds, targets, finCos = [], seesMoney, onDone, onCancel, defaultTargetId }: {
   olds: OntoOld[]; targets: OntoTarget[]; finCos?: { id: string; name: string }[];
   seesMoney: boolean; onDone: () => void; onCancel: () => void;
+  /** The policy a chosen quote offered to add this one to (owner, Dec 14 2026). */
+  defaultTargetId?: string | null;
 }) {
   const { run, busy } = useRun();
   // With more than one to choose from nothing is picked for you: the wrong policy would take the premium.
   const [oldId, setOldId] = useState(olds.length === 1 ? olds[0].id : '');
-  const [targetId, setTargetId] = useState(targets.length === 1 ? targets[0].id : '');
+  const [targetId, setTargetId] = useState(targets.some((t) => t.id === defaultTargetId) ? defaultTargetId!
+    : targets.length === 1 ? targets[0].id : '');
   const old = olds.find((o) => o.id === oldId) ?? null;
   const target = targets.find((t) => t.id === targetId) ?? null;
   const [from, setFrom] = useState(olds.length === 1 ? olds[0].expiration_date : '');

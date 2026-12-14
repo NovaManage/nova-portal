@@ -13,7 +13,7 @@
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAll } from '@/lib/permissions/server';
-import { planLines, MAX_PARTS, type Line } from '@/lib/renewal-package';
+import { planLines, checkParts, MAX_PARTS, type Line } from '@/lib/renewal-package';
 import type { BindItem } from '@/lib/renewal-bind-check';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
 import { savePlanFromForm, addPropertyMidTerm } from '@/lib/actions';
@@ -175,15 +175,27 @@ async function closeOtherRenewals(sb: any, policyIds: string[], into: string, wh
 const NEEDS: Array<[string, 'edit']> = [['insurance.policies.details', 'edit'], ['insurance.policies.money', 'edit']];
 
 /**
- * Two or more policies on the same property renew as one package (a businessowners policy, or
- * a property and liability package). The new draft carries every property either covered, its
- * premium spread in the old proportions, and each old policy links to it as a consolidation.
+ * Policies renew as one (owner, Nov 25 2026; any policies, any properties, since Dec 14 2026: Berkley's two
+ * GL policies with nothing in common became one GL policy). This policy, every other policy taken in whole,
+ * and the properties brought in from a policy taken in part, go on one new draft, its premium spread in the
+ * old proportions. Each policy taken in whole links to it as a consolidation and its open renewal closes as
+ * renewed in it; a policy that gives only some properties links as a property move and its renewal goes on
+ * for the rest (its new policy is entered without them).
+ *
+ * The other policies come from the form (with_<i>_policy, with_<i>_props for some properties only), or, from
+ * an older caller, as the rest of policyIds, taken whole.
  */
 export async function renewAsPackage(cycleId: string | null, policyIds: string[], fd: FormData): Promise<Result> {
   const sb = await supabaseServer();
   const refused = await refusalAll(sb, cycleId ? [...NEEDS, ['insurance.renewals.work', 'edit']] : NEEDS);
   if (refused) return { ok: false, error: refused };
-  const ids = [...new Set(policyIds.filter(Boolean))];
+  const selfId = policyIds[0];
+  const typed: { policy_id: string; property_ids: string[] | null }[] = fd.has('with_0_policy')
+    ? Array.from({ length: 5 }, (_, i) => ({ policy_id: str(fd.get(`with_${i}_policy`)) ?? '',
+      property_ids: fd.getAll(`with_${i}_props`).map(String).filter(Boolean) })).filter((e) => e.policy_id)
+      .map((e) => ({ ...e, property_ids: e.property_ids.length ? e.property_ids : null }))
+    : policyIds.slice(1).filter(Boolean).map((id) => ({ policy_id: id, property_ids: null }));
+  const ids = [...new Set([selfId, ...typed.map((e) => e.policy_id)].filter(Boolean))];
   if (ids.length < 2) return { ok: false, error: 'Pick the other policy it renews together with.' };
   const typeId = str(fd.get('policy_type_id'));
   const eff = str(fd.get('effective_date')); const exp = str(fd.get('expiration_date'));
@@ -193,15 +205,28 @@ export async function renewAsPackage(cycleId: string | null, policyIds: string[]
   let olds: any[];
   try { olds = await oldPolicies(sb, ids); } catch (e: any) { return fail(e); }
   if (olds.length !== ids.length) return { ok: false, error: 'One of the policies could not be read.' };
+  const partOf = new Map(typed.filter((e) => e.property_ids).map((e) => [e.policy_id, e.property_ids!]));
+  // A policy giving only some properties: each named one has to be on it, and naming them all takes it whole.
+  for (const [pid, props] of [...partOf]) {
+    const o = olds.find((x) => x.id === pid);
+    const own = new Set(current(o).map((l) => l.property_id).filter(Boolean));
+    if (props.some((x) => !own.has(x))) return { ok: false, error: `A property named is not on ${o.policy_number}.` };
+    if (props.length >= own.size) partOf.delete(pid);
+  }
+  const whole = olds.filter((p) => !partOf.has(p.id));
+  const partial = olds.filter((p) => partOf.has(p.id));
   const { count } = await sb.from('policy_links').select('id', { count: 'exact', head: true })
-    .in('predecessor_id', ids).neq('kind', 'property_move');
+    .in('predecessor_id', whole.map((p) => p.id)).neq('kind', 'property_move');
   if (count) return { ok: false, error: 'One of these policies is already renewed — open its new policy instead.' };
 
   const ch = await chosenOf(sb, cycleId);
-  const lead = olds.find((p) => p.id === ch?.cycle?.policy_id) ?? olds[0];
+  const lead = olds.find((p) => p.id === (ch?.cycle?.policy_id ?? selfId)) ?? olds[0];
   const premium = num(fd.get('total_premium')) ?? (ch?.quote?.premium != null ? Number(ch.quote.premium) : null);
-  const lines = planLines(olds.flatMap(current), premium);
+  const taken = (p: any) => (partOf.has(p.id) ? current(p).filter((l) => partOf.get(p.id)!.includes(l.property_id ?? '')) : current(p));
+  const lines = planLines(olds.flatMap(taken), premium);
   const who = await me(sb);
+  const nameOf = (p: any, id: string) => (p.policy_allocations ?? []).find((a: any) => a.property_id === id)?.properties?.name ?? 'a property';
+  const movedWords = (p: any) => partOf.get(p.id)!.map((id) => nameOf(p, id)).join(', ');
   const made = await draftPolicy(sb, {
     policy_number: number,
     carrier_id: str(fd.get('carrier_id')) ?? ch?.quote?.carrier_id ?? lead.carrier_id,
@@ -210,33 +235,56 @@ export async function renewAsPackage(cycleId: string | null, policyIds: string[]
     policy_type_id: typeId, effective_date: eff, expiration_date: exp,
     total_premium: premium, taxes_and_fees: num(fd.get('taxes_and_fees')),
     pay_type: str(fd.get('pay_type')) ?? lead.pay_type,
-    notes: `Renews ${olds.map((p) => `${p.policy_number} (${p.policy_types?.code ?? ''})`).join(' and ')} as one policy.`,
+    notes: `Renews ${whole.map((p) => `${p.policy_number} (${p.policy_types?.code ?? ''})`).join(' and ')} as one policy`
+      + (partial.length ? `, with ${partial.map((p) => `${movedWords(p)} from ${p.policy_number}`).join(' and ')}.` : '.'),
   }, lines);
   if ('error' in made) return { ok: false, error: made.error };
 
-  const { error: eLink } = await sb.from('policy_links').insert(olds.map((p) => ({
-    predecessor_id: p.id, successor_id: made.id, kind: 'consolidation', effective_date: eff,
-    note: `Renewed together as one policy with ${olds.filter((x) => x.id !== p.id).map((x) => x.policy_number).join(', ')}`,
-    created_by: who,
-  })));
+  const { error: eLink } = await sb.from('policy_links').insert([
+    ...whole.map((p) => ({
+      predecessor_id: p.id, successor_id: made.id, kind: 'consolidation', effective_date: eff,
+      note: `Renewed together as one policy with ${olds.filter((x) => x.id !== p.id).map((x) => x.policy_number).join(', ')}`,
+      created_by: who,
+    })),
+    // Some properties only: a move, not a renewal, so that policy's own chain and renewal go on.
+    ...partial.map((p) => ({
+      predecessor_id: p.id, successor_id: made.id, kind: 'property_move', effective_date: eff,
+      note: `${movedWords(p)} moved onto this policy, renewed together with ${lead.policy_number}`, created_by: who,
+    })),
+  ]);
   if (eLink) { await dropDrafts(sb, [made.id]); return fail(eLink); }
   await markBound(sb, ch?.cycle);
   // The binder and what was agreed go onto the new policy (owner, Dec 2 2026).
   const carried = ch?.cycle?.id ? [await fileBinders(sb, ch.cycle.id), await recordAgreed(sb, ch.cycle.id)].filter(Boolean).join(' ') : '';
-  await closeOtherRenewals(sb, olds.filter((p) => p.id !== ch?.cycle?.policy_id).map((p) => p.id), `${number}, together with ${lead.policy_number}`, who);
+  await closeOtherRenewals(sb, whole.filter((p) => p.id !== lead.id).map((p) => p.id), `${number}, together with ${lead.policy_number}`, who);
+  /* A policy that gave some properties: its renewal is told, and its new policy is entered without them
+     (the renewal page leaves them unticked). One still running past the new start still insures them:
+     say so, since taking them off mid-term is money (a return premium) and is done on its own page. */
+  const overlap: string[] = [];
+  for (const p of partial) {
+    const { data: open } = await sb.from('renewal_cycles_seen').select('id').eq('policy_id', p.id).is('closed_at', null).neq('stage', 'abandoned');
+    for (const c of (open ?? []) as any[]) {
+      await sb.from('renewal_events').insert({ cycle_id: c.id, kind: 'decision', created_by: who,
+        body: `${movedWords(p)} renewed on ${number} from ${fmtDate(eff)}, together with ${lead.policy_number}; this renewal goes on for the other properties.` });
+    }
+    if (p.expiration_date > eff) overlap.push(`${p.policy_number} runs to ${fmtDate(p.expiration_date)}: take ${movedWords(p)} off it from ${fmtDate(eff)} on its page, so they are not insured twice.`);
+  }
 
   for (const p of olds) revalidatePath(`/policies/${p.id}`);
   revalidatePath('/policies'); revalidatePath('/renewals', 'layout'); revalidatePath('/insurance');
   const planned = await savePlanFromForm(made.id, fd);
   return { ok: true, id: made.id, message: `${number} entered as a draft, linked to ${olds.length} policies.`
-    + (planned ? ` But ${planned}` : ' Finish it on its own page.') + (carried ? ` ${carried}` : '') };
+    + (planned ? ` But ${planned}` : ' Finish it on its own page.') + (carried ? ` ${carried}` : '')
+    + (overlap.length ? ` ${overlap.join(' ')}` : '') };
 }
 
 /**
  * A package renews as separate policies: a property and a liability policy as a rule, each with its
  * own carrier (owner, Dec 10 2026), and a third or fourth kind when the offer has one. Each new draft
  * carries the package's properties, with its own premium spread in the package's proportions, and
- * links back to the package as a split.
+ * links back to the package as a split. Any policy can also be divided by its properties (owner, Dec 14
+ * 2026: kept apart so a loss at one location is not charged to the others): each new policy, of the
+ * same kind or not, carries the properties ticked for it, and two of one kind never share one.
  */
 export async function renewAsSeparate(cycleId: string | null, policyId: string, fd: FormData): Promise<Result> {
   const sb = await supabaseServer();
@@ -253,32 +301,40 @@ export async function renewAsSeparate(cycleId: string | null, policyId: string, 
   if (count) return { ok: false, error: 'This policy is already renewed — open its new policy instead.' };
 
   const n = Math.min(Math.max(Number(fd.get('part_count')) || 2, 2), MAX_PARTS);
+  // Divided by its properties (owner, Dec 14 2026), each new policy carries the ones ticked for it.
+  const byProperty = fd.get('parts_by_property') === '1';
   const parts = Array.from({ length: n }, (_, i) => ({
     typeId: str(fd.get(`p${i}_policy_type_id`)), number: str(fd.get(`p${i}_policy_number`)),
     carrier: str(fd.get(`p${i}_carrier_id`)), premium: num(fd.get(`p${i}_total_premium`)),
+    props: byProperty ? fd.getAll(`p${i}_props`).map(String).filter(Boolean) : null,
   }));
   if (parts.some((p) => !p.typeId || !p.number)) return { ok: false, error: 'Each new policy needs its kind and policy number.' };
-  // Each carries every property of the package, so two of one kind would insure the same thing twice.
-  if (new Set(parts.map((p) => p.typeId)).size !== parts.length) return { ok: false, error: 'Each new policy should be a different kind.' };
+  // Two of one kind must not carry the same property, and every property goes on one of them.
+  const own = [...new Set(current(old).map((l) => l.property_id).filter(Boolean))] as string[];
+  const checked = checkParts(parts.map((p) => ({ type_code: p.typeId, premium: p.premium ?? 0, property_ids: p.props })),
+    own.length ? own : undefined);
+  if ('error' in checked) return { ok: false, error: checked.error };
+  const carries = (i: number) => checked.parts[i].property_ids;
 
   const ch = await chosenOf(sb, cycleId);
   const who = await me(sb);
   const ids: string[] = [];
-  for (const p of parts) {
+  for (const [i, p] of parts.entries()) {
+    const mine = carries(i);
     const made = await draftPolicy(sb, {
       policy_number: p.number!, carrier_id: p.carrier ?? ch?.quote?.carrier_id ?? old.carrier_id,
       brokerage_id: ch?.quote?.brokerage_id ?? old.brokerage_id,
       broker_contact_id: ch?.quote ? ch.quote.broker_contact_id : old.broker_contact_id,
       policy_type_id: p.typeId!, effective_date: eff, expiration_date: exp,
       total_premium: p.premium, taxes_and_fees: null, pay_type: str(fd.get('pay_type')) ?? old.pay_type,
-      notes: `Renewing package ${old.policy_number} as separate policies.`,
-    }, planLines(current(old), p.premium));
+      notes: `Renewing ${old.policy_number} as separate policies${byProperty ? ', divided by property' : ''}.`,
+    }, planLines(current(old).filter((l) => !mine || mine.includes(l.property_id ?? '')), p.premium));
     if ('error' in made) { await dropDrafts(sb, ids); return { ok: false, error: made.error }; }
     ids.push(made.id);
   }
   const { error: eLink } = await sb.from('policy_links').insert(ids.map((id, i) => ({
     predecessor_id: policyId, successor_id: id, kind: 'split', effective_date: eff,
-    note: `Package renewed as separate policies: ${parts.map((p) => p.number).join(' and ')}`, created_by: who,
+    note: `Renewed as separate policies${byProperty ? ' divided by property' : ''}: ${parts.map((p) => p.number).join(' and ')}`, created_by: who,
   })));
   if (eLink) { await dropDrafts(sb, ids); return fail(eLink); }
   await markBound(sb, ch?.cycle);
