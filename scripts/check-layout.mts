@@ -110,7 +110,7 @@ export const SIGNED_IN_PAGES: { path: string; working: boolean }[] = [
   ['/collections/review', 1], ['/collections/review/preview', 1], ['/collections/letters', 1], ['/collections/court', 1],
   ['{first:/collections/court:^/collections/court/[^/]+$}', 1], ['/collections/payments', 1], ['/collections/setup', 0],
   ['/compliance', 1], ['/compliance/move-outs', 1], ['/compliance/violations', 1],
-  ['{first:/compliance/violations:^/compliance/violations/[0-9a-f-]{36}$}', 1], ['/compliance/violations/letters', 1], ['/compliance/make-ready', 1], ['/compliance/technicians', 1], ['/compliance/setup', 0],
+  ['{first:/compliance/violations:^/compliance/violations/[0-9a-f-]{36}$}', 1], ['/compliance/violations/letters', 1], ['{first:/compliance/violations/letters:^/compliance/violations/letters/[0-9a-f-]{36}$}', 1], ['/compliance/make-ready', 1], ['/compliance/technicians', 1], ['/compliance/setup', 0],
   ['/leasing', 1], ['/leasing/leads', 1], ['{first:/leasing/leads:^/leasing/leads/[^/]+$}', 1], ['/leasing/units', 1], ['/leasing/calendar', 1], ['/leasing/calendar?view=month', 1], ['/leasing/reports', 1], ['/leasing/setup', 0],
   /* Inventory (Dec 10 2026: it had no page here, so no layout check ever measured it). Setup's catalog is a
      register (a table); its billing switches, Rent Manager and Places tabs are forms. The field pages are the

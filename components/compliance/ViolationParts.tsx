@@ -2,7 +2,7 @@
 
 import type { ItemInput } from '@/lib/compliance-violations-actions';
 import type { Stage } from '@/lib/compliance-violations-core';
-import { Field, type Tone } from '@/components/ui';
+import { Field, Seg, type Tone } from '@/components/ui';
 
 /** Compliance › Violations and Section 8: parts the case, the list and the filing screen share. */
 
@@ -22,15 +22,16 @@ export function ItemFields({ i, set, idPrefix }: { i: ItemInput; set: (p: Partia
     </div>
     <Field label="What to do" htmlFor={`${idPrefix}-act`} optional><input id={`${idPrefix}-act`} className="n-input" maxLength={1000} value={i.action ?? ''} onChange={(e) => set({ action: e.target.value })} /></Field>
     <div className="n-form-grid">
-      <Field label="Whose" htmlFor={`${idPrefix}-who`}>
-        <select id={`${idPrefix}-who`} className="n-select" value={i.responsible} onChange={(e) => set({ responsible: e.target.value as ItemInput['responsible'] })}>
-          <option value="owner">Ours</option><option value="tenant">The tenant’s</option><option value="both">Both</option>
-        </select>
+      <Field label="Whose">
+        <Seg label="Whose" value={i.responsible} onChange={(k) => set({ responsible: k })}
+          items={[{ key: 'owner', label: 'Ours' }, { key: 'tenant', label: 'The tenant’s' }, { key: 'both', label: 'Both' }]} />
       </Field>
       <Field label="Due" htmlFor={`${idPrefix}-due`} optional><input id={`${idPrefix}-due`} type="date" className="n-input" value={i.due_on ?? ''} onChange={(e) => set({ due_on: e.target.value || null })} /></Field>
     </div>
-    <label className="n-check"><input type="checkbox" checked={!!i.paperwork} onChange={(e) => set({ paperwork: e.target.checked })} />
-      <span>Paperwork for the office (a certificate or form to send), not a repair</span></label>
+    <Field label="A repair, or paperwork for the office" hint="Paperwork is a certificate or form to send; it goes on no work order.">
+      <Seg label="A repair, or paperwork" value={i.paperwork ? 'paper' : 'repair'} onChange={(k) => set({ paperwork: k === 'paper' })}
+        items={[{ key: 'repair', label: 'A repair' }, { key: 'paper', label: 'Paperwork' }]} />
+    </Field>
   </div>;
 }
 

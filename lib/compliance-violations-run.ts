@@ -9,7 +9,8 @@ import { awOrder, appworkConfigured } from '@/lib/appwork';
 import { normalizeOrder } from '@/lib/compliance-core';
 import { withRm, rmConfigured, type RmClient } from '@/lib/rm-client';
 import { dayWords, todayNY } from '@/lib/dates';
-import { digest, emailList, stageLabel, SEP, type DigestCase } from '@/lib/compliance-violations-core';
+import { contactOf, digest, emailList, forTechnician, orderNotes, stageLabel, wordsFromOrder, SEP, type DigestCase } from '@/lib/compliance-violations-core';
+import { readOrderNotes } from '@/lib/compliance-violations-ai';
 import { loadCases, loadVioSettings, type CaseRow } from '@/lib/compliance-violations-data';
 import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
 import { portalUrl } from '@/lib/payroll-notify';
@@ -17,29 +18,74 @@ import { fmtMoney } from '@/components/ui/format';
 
 type Db = { from: (t: string) => any };
 
+type OrderRow = { case_id: string; order_id: number; status: string | null; state: string | null; assigned_to: string | null;
+  completed_at: string | null; items_read_at: string | null };
+export const ORDER_ROW = 'case_id, order_id, status, state, assigned_to, completed_at, items_read_at';
+
+/**
+ * Keep what AppWork says of one order on the case, and when the order is newly completed, read its notes
+ * once for each repair (owner, Dec 14 2026): fixed ones are marked fixed; one the notes say was not done,
+ * or that they do not settle, stays open with the order's word on it, and the person following the case
+ * is asked to set it (the case's Attention card and Today). Shared by the morning read, a person's
+ * Refresh and AppWork's webhook. Returns whether anything changed.
+ */
+export async function applyOrder(db: Db, r: OrderRow, raw: any): Promise<boolean> {
+  const o = normalizeOrder(raw);
+  const patch: Record<string, unknown> = { status: o.status || null, state: o.state, assigned_to: o.assignedTo, assigned_at: o.assignedAt,
+    completed_at: o.completedAt, seen_at: new Date().toISOString() };
+  const changed = patch.status !== r.status || patch.state !== r.state || patch.assigned_to !== r.assigned_to || patch.completed_at !== r.completed_at;
+  if (patch.state !== r.state) {
+    await db.from('compliance_vio_events').insert({ case_id: r.case_id, kind: 'order',
+      text: `Work order #${r.order_id} ${patch.state === 'completed' ? 'completed' : patch.state === 'cancelled' ? 'cancelled' : 'reopened'} in AppWork${o.assignedTo ? ` (${o.assignedTo})` : ''}` });
+  }
+  if (o.state === 'completed' && !r.items_read_at) {
+    await readOrderItems(db, r.case_id, Number(r.order_id), raw?.events ?? [], o.completedAt);
+    patch.items_read_at = new Date().toISOString();
+  }
+  await db.from('compliance_vio_orders').update(patch).eq('case_id', r.case_id).eq('order_id', r.order_id);
+  return changed;
+}
+
+/** Each open repair of the case, set from what a completed order says. */
+async function readOrderItems(db: Db, caseId: string, orderId: number, events: any[], completedAt: string | null) {
+  const { data } = await db.from('compliance_vio_items').select('id, description, location, responsible, paperwork, state, due_on').eq('case_id', caseId).order('seq');
+  const items = ((data ?? []) as any[]).filter((i) => forTechnician(i));
+  if (!items.length) return;
+  const notes = orderNotes(events);
+  let reading: { n: string; word: string; note: string }[] | null = null;
+  let failed = '';
+  if (notes.length) {
+    try { reading = await readOrderNotes(db as any, caseId, items, notes); } catch (e: any) { failed = String(e?.message ?? e).slice(0, 160); }
+  }
+  const words = wordsFromOrder(items.map((i) => i.id), notes, reading);
+  const day = completedAt ? todayNY(new Date(completedAt)) : todayNY();
+  const n = { fixed: 0, not_done: 0, unclear: 0 };
+  for (const it of items) {
+    const w = words.get(it.id)!;
+    n[w.word]++;
+    const patch: Record<string, unknown> = { order_word: w.word, order_note: w.note, order_id: orderId, order_checked_at: null };
+    if (w.word === 'fixed') { patch.state = 'fixed'; patch.fixed_on = day; }
+    await db.from('compliance_vio_items').update(patch).eq('id', it.id);
+  }
+  const parts = [n.fixed && `${n.fixed} fixed`, n.not_done && `${n.not_done} not done`, n.unclear && `${n.unclear} to check`].filter(Boolean).join(', ');
+  await db.from('compliance_vio_events').insert({ case_id: caseId, kind: 'order',
+    text: `Work order #${orderId} read: ${parts}${notes.length ? '' : ' (no notes on the order: all done)'}${failed ? ` (the notes could not be read: ${failed})` : ''}` });
+}
+
 /** AppWork's word on each live order of these cases. Returns how many changed. */
 export async function refreshOrders(db: Db, caseIds: string[] | null): Promise<{ read: number; changed: number; errors: string[] }> {
   if (!appworkConfigured()) return { read: 0, changed: 0, errors: ['AppWork is not connected (APPWORK_* settings in Vercel).'] };
-  let q = db.from('compliance_vio_orders').select('case_id, order_id, status, state, assigned_to, completed_at').neq('state', 'cancelled');
+  let q = db.from('compliance_vio_orders').select(ORDER_ROW).neq('state', 'cancelled');
   if (caseIds) q = q.in('case_id', caseIds);
   const { data: rows } = await q;
-  // Done orders stay done; the morning only asks about open ones (a person's Refresh asks about all of its case's).
-  const want = (rows ?? []).filter((r: any) => caseIds || r.state !== 'completed');
+  // Done orders stay done; the morning only asks about open ones, and a done one whose notes were not
+  // read yet (a person's Refresh asks about all of its case's).
+  const want = ((rows ?? []) as OrderRow[]).filter((r) => caseIds || r.state !== 'completed' || !r.items_read_at);
   let changed = 0;
   const errors: string[] = [];
   for (const r of want) {
     try {
-      const o = normalizeOrder(await awOrder(Number(r.order_id)));
-      const patch = { status: o.status || null, state: o.state, assigned_to: o.assignedTo, assigned_at: o.assignedAt, completed_at: o.completedAt,
-        seen_at: new Date().toISOString() };
-      if (patch.status !== r.status || patch.state !== r.state || patch.assigned_to !== r.assigned_to || patch.completed_at !== r.completed_at) {
-        changed++;
-        if (patch.state !== r.state) {
-          await db.from('compliance_vio_events').insert({ case_id: r.case_id, kind: 'order',
-            text: `Work order #${r.order_id} ${patch.state === 'completed' ? 'completed' : patch.state === 'cancelled' ? 'cancelled' : 'reopened'} in AppWork${o.assignedTo ? ` (${o.assignedTo})` : ''}` });
-        }
-      }
-      await db.from('compliance_vio_orders').update(patch).eq('case_id', r.case_id).eq('order_id', r.order_id);
+      if (await applyOrder(db, r, await awOrder(Number(r.order_id)))) changed++;
     } catch (e: any) {
       errors.push(`Order #${r.order_id}: ${String(e?.message ?? e).slice(0, 160)}`);
     }
@@ -65,25 +111,27 @@ export function section8Cents(recurring: any[], sec8Ids: Set<number>, today: str
  * database).
  */
 export async function readHap(rm: RmClient, loc: number, unitId: number, today: string):
-  Promise<{ tenant_id: number; tenant_name: string; hap_cents: number } | null> {
+  Promise<{ tenant_id: number; tenant_name: string; hap_cents: number; phone: string | null; email: string | null } | null> {
   const leases = await rm.getAll('Leases', loc, { filters: `UnitID,eq,${unitId}`, fields: 'LeaseID,TenantID,UnitID,MoveInDate,MoveOutDate' });
   const now = leases.filter((l: any) => (!l.MoveInDate || d10(l.MoveInDate)! <= today) && (!l.MoveOutDate || d10(l.MoveOutDate)! >= today))
     .sort((a: any, b: any) => String(b.MoveInDate ?? '').localeCompare(String(a.MoveInDate ?? '')))[0];
   if (!now) return null;
   const [types, tenants] = await Promise.all([
     rm.getAll('ChargeTypes', loc, { fields: 'ChargeTypeID,Name' }),
-    rm.getAll('Tenants', loc, { filters: `TenantID,eq,${Number(now.TenantID)}`, fields: 'TenantID,Name,RecurringCharges', embeds: 'RecurringCharges' }),
+    rm.getAll('Tenants', loc, { filters: `TenantID,eq,${Number(now.TenantID)}`, fields: 'TenantID,Name,RecurringCharges,Contacts',
+      embeds: 'RecurringCharges,Contacts.PhoneNumbers' }),
   ]);
   const t = tenants[0];
   if (!t) return null;
   const sec8 = new Set<number>(types.filter((x: any) => String(x.Name ?? '').trim().toUpperCase() === 'SEC8').map((x: any) => Number(x.ChargeTypeID)));
-  return { tenant_id: Number(t.TenantID), tenant_name: String(t.Name ?? '').trim(), hap_cents: section8Cents(t.RecurringCharges ?? [], sec8, today) };
+  return { tenant_id: Number(t.TenantID), tenant_name: String(t.Name ?? '').trim(), hap_cents: section8Cents(t.RecurringCharges ?? [], sec8, today),
+    ...contactOf(t.Contacts) };
 }
 
 /** Each open Section 8 case's tenant and payment, read again. */
 export async function refreshHap(db: Db, caseIds: string[] | null, today = todayNY()): Promise<{ read: number; errors: string[] }> {
   if (!rmConfigured()) return { read: 0, errors: ['Rent Manager is not connected (RM_* settings in Vercel).'] };
-  let q = db.from('compliance_vio_cases').select('id, rm_location_id, rm_unit_id, hap_cents, tenant_name').eq('kind', 'section8').is('closed_on', null)
+  let q = db.from('compliance_vio_cases').select('id, rm_location_id, rm_unit_id, hap_cents, tenant_name, tenant_phone, tenant_email').eq('kind', 'section8').is('closed_on', null)
     .not('rm_unit_id', 'is', null).not('rm_location_id', 'is', null);
   if (caseIds) q = q.in('id', caseIds);
   const { data: cases } = await q;
@@ -99,6 +147,8 @@ export async function refreshHap(db: Db, caseIds: string[] | null, today = today
           patch.rm_tenant_id = r.tenant_id; patch.hap_cents = r.hap_cents;
           // A tenant typed from the letter is kept; Rent Manager's name fills it when empty.
           if (!c.tenant_name) patch.tenant_name = r.tenant_name;
+          if (!c.tenant_phone && r.phone) patch.tenant_phone = r.phone;
+          if (!c.tenant_email && r.email) patch.tenant_email = r.email;
         }
         await db.from('compliance_vio_cases').update(patch).eq('id', c.id);
         read++;

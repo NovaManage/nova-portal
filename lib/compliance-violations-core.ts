@@ -147,24 +147,124 @@ export const stageNext = (s: Stage, k: Kind) => STAGES.find((x) => x.key === s)!
 /**
  * Where a case stands, from its dates, items and orders:
  *   closed when it has a closed day;
- *   a re-inspection date decides next: set (today or later) or its result to record (it has passed);
- *   asked for and not yet set;
- *   a repair of ours with no live work order needs one (a cancelled order is no order);
+ *   a repair of ours with no live work order needs one (a cancelled order is no order), even when the
+ *   letter already names a re-inspection day: a Section 8 letter always does, and its repairs were
+ *   never ordered while the date came first (owner, Dec 14 2026);
+ *   after every order was done, an item the inspector found not fixed wants a new one;
+ *   a re-inspection day that has passed wants its result;
  *   an open order is with the technician;
+ *   a re-inspection set (today or later), or asked for and not yet set;
  *   otherwise the work is done and the next step is the re-inspection.
  */
 export function stageOf(c: CaseLike, items: Item[], orders: Order[], today: string): Stage {
   if (c.closed_on) return 'closed';
-  if (isDay(c.reinspect_on)) return c.reinspect_on < today ? 'result_due' : 'reinspect_scheduled';
-  if (isDay(c.reinspect_requested_on)) return 'reinspect_requested';
   const live = orders.filter((o) => o.state !== 'cancelled');
   const repairs = items.filter(forTechnician);
-  if (live.some((o) => o.state === 'open' || o.state == null)) return 'work_ordered';
-  // Items still open after every order was done want a new order: the technician missed some.
+  const open = live.some((o) => o.state === 'open' || o.state == null);
   if (repairs.length && !live.length) return 'needs_order';
-  if (repairs.length && live.every((o) => o.state === 'completed') && repairs.some((i) => i.state === 'not_fixed')) return 'needs_order';
+  if (repairs.length && !open && repairs.some((i) => i.state === 'not_fixed')) return 'needs_order';
+  if (isDay(c.reinspect_on) && c.reinspect_on < today) return 'result_due';
+  if (open) return 'work_ordered';
+  if (isDay(c.reinspect_on)) return 'reinspect_scheduled';
+  if (isDay(c.reinspect_requested_on)) return 'reinspect_requested';
   return 'work_done';
 }
+
+/* ------------------------------------------------------------------ the tenant on a letter */
+
+const nameWords = (s: string | null | undefined) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z\s,'-]/g, ' ').replace(/[,'-]/g, ' ').split(/\s+/)
+  .filter((w) => w.length > 1 && !['jr', 'sr', 'ii', 'iii', 'mr', 'mrs', 'ms', 'and'].includes(w));
+
+/**
+ * Whether the tenant the letter names is the tenant Rent Manager has in the unit. Rent Manager writes
+ * "Last, First" or "First Last", a letter either, sometimes with a middle name: the words are compared,
+ * not their order. Two words in common (or every word of a one-word name) is the same person; one word
+ * is "partly" (a shared surname, or a first name), shown for a person to judge; none differs.
+ */
+export function tenantMatch(onLetter: string | null | undefined, inRm: string | null | undefined): 'same' | 'partly' | 'differs' | 'no_name' {
+  const a = [...new Set(nameWords(onLetter))], b = new Set(nameWords(inRm));
+  if (!a.length || !b.size) return 'no_name';
+  const common = a.filter((w) => b.has(w)).length;
+  if (common >= 2 || (common === 1 && (a.length === 1 || b.size === 1))) return 'same';
+  return common ? 'partly' : 'differs';
+}
+
+/**
+ * A Rent Manager tenant's phone and email: the primary contact's first, else any contact's. A phone is
+ * written (860) 555-0101 when it is a ten-digit number, else as Rent Manager has it.
+ */
+export function contactOf(contacts: any[] | null | undefined): { phone: string | null; email: string | null } {
+  const list = (Array.isArray(contacts) ? contacts : []).slice().sort((a, b) => Number(!!b?.IsPrimary) - Number(!!a?.IsPrimary));
+  let phone: string | null = null, email: string | null = null;
+  for (const c of list) {
+    const e = String(c?.Email ?? '').trim().toLowerCase();
+    if (!email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) email = e;
+    for (const n of Array.isArray(c?.PhoneNumbers) ? c.PhoneNumbers : []) {
+      if (phone) break;
+      const raw = String(n?.PhoneNumber ?? n?.StrippedPhoneNumber ?? '').trim();
+      const d = String(n?.StrippedPhoneNumber ?? raw).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+      if (d.length === 10) phone = `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+      else if (raw) phone = raw;
+    }
+  }
+  return { phone, email };
+}
+
+/* ------------------------------------------------------------------ what a finished order says */
+
+export type OrderWord = 'fixed' | 'not_done' | 'unclear';
+export const ORDER_WORD_LABEL: Record<OrderWord, string> = { fixed: 'Fixed, by the order', not_done: 'Not done, by the order', unclear: 'The order does not say' };
+export type OrderNote = { at: string | null; by: string | null; text: string };
+
+/**
+ * What people wrote on a work order: its comments and completion notes, never AppWork's own AI and never
+ * the order's description (that is our request, not the work done).
+ */
+export function orderNotes(events: any[]): OrderNote[] {
+  const said = new Set(['comment', 'completed', 'note', 'notes', 'complete']);
+  return (Array.isArray(events) ? events : [])
+    .filter((e) => said.has(String(e?.event_name ?? '').trim().toLowerCase()) && String(e?.description ?? '').trim()
+      && !/appwork\s*ai/i.test(String(e?.created_by ?? '')))
+    .map((e) => ({ at: e?.datetime ? String(e.datetime) : null, by: e?.created_by ? String(e.created_by).trim() : null, text: String(e.description).trim().slice(0, 1500) }));
+}
+
+/** The answer's shape for reading an order's notes against the case's items: text and choices only (no unions). */
+export const ORDER_ITEMS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: {
+    items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'word', 'note'],
+      properties: { n: { type: 'string' }, word: { type: 'string', enum: ['fixed', 'not_done', 'unclear'] }, note: { type: 'string' } } } },
+  },
+} as const;
+
+/**
+ * Each repair's state from a completed order. With no note at all, the technician closed the order with
+ * the work done: every repair on it is fixed. With notes, the reading decides each item, and an item it
+ * leaves out, or anything it cannot settle, is "unclear": a person is asked, never guessed for.
+ */
+export function wordsFromOrder(itemIds: string[], notes: OrderNote[], reading: { n?: unknown; word?: unknown; note?: unknown }[] | null):
+  Map<string, { word: OrderWord; note: string | null }> {
+  const out = new Map<string, { word: OrderWord; note: string | null }>();
+  if (!notes.length) {
+    for (const id of itemIds) out.set(id, { word: 'fixed', note: null });
+    return out;
+  }
+  for (const id of itemIds) out.set(id, { word: 'unclear', note: null });
+  for (const r of reading ?? []) {
+    const i = Number(String(r?.n ?? '').replace(/[^\d]/g, '')) - 1;
+    const id = itemIds[i];
+    if (!id) continue;
+    const word: OrderWord = r?.word === 'fixed' || r?.word === 'not_done' ? r.word : 'unclear';
+    const note = String(r?.note ?? '').trim().slice(0, 300) || null;
+    out.set(id, { word, note });
+  }
+  return out;
+}
+
+/** An item a person must settle: the order left it not done or unclear, and nobody has set it since. */
+export const needsSetting = (i: { state: ItemState; order_word?: string | null; order_checked_at?: string | null }) =>
+  isOpen(i) && (i.order_word === 'not_done' || i.order_word === 'unclear') && !i.order_checked_at;
 
 /** Late, due soon, and how late: what the list, Today, Home and the email show. */
 export function timing(c: CaseLike, items: Item[], today: string, dueSoonDays: number, stage?: Stage) {

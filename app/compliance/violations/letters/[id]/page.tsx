@@ -3,7 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import { signedIn } from '@/lib/compliance-data';
 import {
-  loadCase, loadCases, loadDoc, loadIssuers, loadOpenForMatch, loadPeople, loadProperties, loadUnits, loadVioSettings,
+  loadCase, loadCases, loadDoc, loadInbox, loadIssuers, loadOpenForMatch, loadPeople, loadProperties, loadUnits, loadVioSettings,
 } from '@/lib/compliance-violations-data';
 import { followUpOf, matchUnit, normRef, type Kind, type LetterDoc } from '@/lib/compliance-violations-core';
 import { todayNY } from '@/lib/dates';
@@ -30,10 +30,16 @@ export default async function FileLetter({ params, searchParams }: { params: Pro
   const index = doc && Number.isInteger(n) && n >= 0 && n < doc.documents.length ? n : null;
   const x: LetterDoc | null = index != null ? doc!.documents[index] : null;
   const today = todayNY();
-  const [me, units, properties, issuers, people, open, settings, openRows] = await Promise.all([
+  const [me, units, properties, issuers, people, open, settings, openRows, inbox] = await Promise.all([
     signedIn(sb), loadUnits(sb), loadProperties(sb), loadIssuers(sb), loadPeople(sb), loadOpenForMatch(sb), loadVioSettings(sb),
-    loadCases(sb, today, { open: true }),
+    loadCases(sb, today, { open: true }), loadInbox(sb),
   ]);
+  // The letters still waiting after this one, oldest first: filing or setting this one aside opens the next,
+  // so a letter read is never left unfiled (owner, Dec 14 2026).
+  const waiting = inbox.filter((d) => d.status === 'read').sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .flatMap((d) => d.documents.map((y, i) => ({ id: d.id, i, done: !!(y.filed_case_id || y.set_aside) })))
+    .filter((w) => !w.done && !(w.id === doc?.id && w.i === index));
+  const next = waiting.length ? { href: `/compliance/violations/letters/${waiting[0].id}?n=${waiting[0].i}`, left: waiting.length } : null;
 
   // The authority by its name as the letter gives it (one per name and kind).
   const kind: Kind = x?.kind ?? 'city';
@@ -52,6 +58,6 @@ export default async function FileLetter({ params, searchParams }: { params: Pro
       issuerId={issuer?.id ?? null} unitMatch={unit} offered={follow.offer.map((c) => c.id)}
       openCases={openRows.map((c) => ({ id: c.id, kind: c.kind, label: `${c.place}${c.ref_no ? ` (${c.ref_no})` : ''}`, title: c.title,
         sameRef: !!x?.ref_no && normRef(c.ref_no) === normRef(x.ref_no) }))}
-      into={into} chose={wanted != null || q.case === 'none'} />
+      into={into} chose={wanted != null || q.case === 'none'} next={next} />
   );
 }

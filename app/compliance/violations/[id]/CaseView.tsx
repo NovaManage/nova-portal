@@ -9,16 +9,19 @@ import {
   removeItem, reopenCase, saveItem, setItemStates, unlinkOrder, updateCase,
 } from '@/lib/compliance-violations-actions';
 import {
-  categoriesOf, docTypeLabel, forTechnician, isOpen, orderText, stageLabel, stageNext, CLOSED_HOW, KIND_LABEL, SEP, type ItemState,
+  categoriesOf, docTypeLabel, forTechnician, isOpen, needsSetting, orderText, stageLabel, stageNext, CLOSED_HOW, KIND_LABEL, ORDER_WORD_LABEL, SEP, type ItemState,
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
-  Attention, Badge, Button, Card, CardBody, CardHead, Confirm, DataTable, DL, Detail, Dialog, Field, Footnote, LinkButton, Money, Page, PageHead,
-  Seg, TextButton, Timeline, fmtDate, fmtDateTime, fmtMoney, plural, type Column,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Confirm, DL, Detail, Dialog, Field, Footnote, LinkButton, Money, Page, PageHead,
+  Seg, TextButton, Timeline, fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
 
 const STATE_LABEL: Record<ItemState, string> = { open: 'Open', fixed: 'Fixed', accepted: 'Accepted', not_fixed: 'Not fixed' };
-const STATE_TONE = { open: 'warn', fixed: 'teal', accepted: 'ok', not_fixed: 'stop' } as const;
+const STATE_TONE = { open: 'warn', fixed: 'ok', accepted: 'ok', not_fixed: 'stop' } as const;
+const STATE_HINT: Record<ItemState, string> = { open: 'Still to do', fixed: 'We fixed it', accepted: 'The inspector accepted it', not_fixed: 'The inspector found it not fixed' };
+/** A quoted note without its own full stop, so the sentence around it ends once. */
+const bare = (t: string) => t.replace(/[.\s]+$/, '');
 const WHO_LABEL = { owner: 'Ours', tenant: 'Tenant’s', both: 'Ours and the tenant’s' } as const;
 
 type Ask = null | 'order' | 'link' | 'close' | 'result' | 'requested' | 'date' | 'details' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
@@ -45,10 +48,13 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   const openItems = c.items.filter(isOpen);
   const madeHere = c.orders.some((o) => o.made_here);
   const s8 = r.kind === 'section8';
+  const toSet = c.items.filter(needsSetting);
 
   const attention = [
     r.late && { title: `Late ${plural(r.daysLate, 'day')}`, line: `Due ${fmtDate(r.due)}; ${plural(r.lateItems, 'item')} past due.`, tone: 'stop' as const },
     !r.late && r.dueSoon && { title: `Due ${fmtDate(r.due)}`, line: 'Within the days set on Setup.', tone: 'warn' as const },
+    toSet.length > 0 && !r.closed_on && { title: `${plural(toSet.length, 'repair needs', 'repairs need')} your word`,
+      line: `Work order #${toSet[0].order_id} is done, and the technician’s notes did not say whether ${toSet.length === 1 ? 'it was' : 'these were'} fixed. Set ${toSet.length === 1 ? 'it' : 'each'} under Items.`, tone: 'warn' as const },
     !r.closed_on && r.stage === 'needs_order' && repairs.length > 0 && { title: 'No work order for the repairs', line: `${plural(repairs.length, 'repair')} with no technician on it.`, tone: 'warn' as const },
     s8 && r.abated_from && !r.closed_on && { title: 'Payment abated', line: `Since ${fmtDate(r.abated_from)}: ${fmtMoney(r.hap_lost_cents / 100)} not paid so far.${r.contract_ends ? ` The contract ends ${fmtDate(r.contract_ends)} if it still fails.` : ''}`, tone: 'stop' as const },
     !r.rm_unit_id && !r.closed_on && { title: 'No unit chosen', line: 'A work order needs the unit: choose it in the details.', tone: 'warn' as const },
@@ -66,7 +72,8 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       <PageHead crumbs={[{ label: 'Violations and Section 8', href: `/compliance/violations${s8 ? '?kind=section8' : ''}` }, { label: r.place }]}
         title={r.place}
         badge={<Badge tone={r.late ? 'stop' : STAGE_TONE[r.stage]}>{r.late ? `Late ${plural(r.daysLate, 'day')}` : stageLabel(r.stage)}</Badge>}
-        lede={[r.title, [r.ref_no && `Their number ${r.ref_no}`, `Received ${fmtDate(r.received_on)}`, r.due && !r.closed_on && `Due by ${fmtDate(r.due)}`].filter(Boolean).join(SEP)]} />
+        lede={[r.title, [r.ref_no && `Their number ${r.ref_no}`, `Received ${fmtDate(r.received_on)}`, r.due && !r.closed_on && `Due by ${fmtDate(r.due)}`].filter(Boolean).join(SEP)]}
+        actions={canEdit && !madeHere ? <Button variant="danger" size="sm" onClick={() => setAsk('delete')}>Delete this case</Button> : null} />
 
       <Detail
         main={<>
@@ -91,12 +98,13 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
           </Card>
 
           <Card aria-label="Items">
-            <CardHead title="Items" sub={`${plural(openItems.length, 'open item')}${c.items.length !== openItems.length ? ` of ${c.items.length}` : ''}. A tenant’s item is checked on the work order, never repaired.`}
+            <CardHead title="Items" sub={`${plural(openItems.length, 'open item')}${c.items.length !== openItems.length ? ` of ${c.items.length}` : ''}. A finished work order sets them; a tenant’s item is checked on the order, never repaired.`}
               actions={canEdit && !r.closed_on ? <Button size="sm" onClick={() => setAsk({ item: 'new' })}>Add an item</Button> : null} />
-            <DataTable caption="Items" stickyKey="cm.vio.items" rows={c.items} rowKey={(i) => i.id} columns={itemColumns(canEdit && !r.closed_on, busy,
-              (i, st) => run(() => setItemStates(r.id, [{ id: i.id, state: st }], today)), (i) => setAsk({ item: i }), (i) => setAsk({ remove: i }))}
-              rowClass={(i) => (isOpen(i) ? undefined : 'dim')} attention={(i) => isOpen(i) && !!i.due_on && i.due_on < today && i.responsible !== 'tenant'}
-              empty={<p className="n-sub">No items yet. Add them from the letter.</p>} />
+            <CardBody>
+              <ItemList items={c.items} today={today} edit={canEdit && !r.closed_on} busy={busy}
+                onState={(i, st) => run(() => setItemStates(r.id, [{ id: i.id, state: st }], today))}
+                onChange={(i) => setAsk({ item: i })} onRemove={(i) => setAsk({ remove: i })} />
+            </CardBody>
           </Card>
 
           <Card aria-label="Timeline">
@@ -133,10 +141,10 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 </li>))}
               </ul>
             </CardBody>}
-            {canEdit && live.length > 0 && !r.closed_on && <CardBody>
+            {canEdit && !r.closed_on && <CardBody>
               <div className="n-row">
-                <Button size="sm" busy={busy} onClick={() => run(() => refreshCase(r.id))}>Check AppWork now</Button>
-                <Button size="sm" variant="ghost" onClick={() => setAsk('link')}>Link another order</Button>
+                {live.length > 0 && <Button size="sm" busy={busy} onClick={() => run(() => refreshCase(r.id))}>Check AppWork now</Button>}
+                <Button size="sm" onClick={() => setAsk('link')}>{live.length ? 'Link another order' : 'Link an order made in AppWork'}</Button>
               </div>
             </CardBody>}
           </Card>
@@ -160,10 +168,11 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
             <CardBody>
               <DL items={[
                 { label: 'Tenant', value: r.tenant_name ?? '' },
+                (r.tenant_phone || r.tenant_email) && { label: 'Tenant’s phone and email', value: [r.tenant_phone, r.tenant_email].filter(Boolean).join(SEP) },
                 { label: 'Monthly housing payment', value: r.hap_cents != null ? <Money value={r.hap_cents / 100} /> : 'Not read yet' },
                 { label: 'Abated from', value: r.abated_from ? fmtDate(r.abated_from) : 'Not abated' },
                 r.abated_from && { label: 'Not paid so far', value: <Money value={r.hap_lost_cents / 100} /> },
-                r.contract_ends && { label: 'Contract ends', value: fmtDate(r.contract_ends) },
+                r.contract_ends && { label: 'Payment stops or contract ends if not fixed by', value: fmtDate(r.contract_ends) },
               ]} />
             </CardBody>
           </Card>}
@@ -173,8 +182,9 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
             <CardBody>
               <DL items={[
                 { label: 'Kind', value: KIND_LABEL[r.kind] },
-                { label: s8 ? 'Housing authority' : 'Sent by', value: r.issuer ?? '' },
+                { label: s8 ? 'Agency' : 'Sent by', value: r.issuer ?? '' },
                 { label: s8 ? 'Caseworker' : 'Inspector', value: (s8 ? r.contact_name : r.inspector_name ?? r.contact_name) ?? '' },
+                s8 && r.inspector_name && { label: 'Inspector', value: r.inspector_name },
                 (r.contact_phone || r.contact_email) && { label: 'Contact', value: [r.contact_phone, r.contact_email].filter(Boolean).join(SEP) },
                 { label: 'Their number', value: r.ref_no ?? '', mono: true },
                 { label: 'Property', value: r.property },
@@ -191,7 +201,6 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
             </CardBody>
           </Card>
 
-          {canEdit && !madeHere && <Button variant="ghost" onClick={() => setAsk('delete')}>Delete this case</Button>}
           {c.writes.some((w) => !w.ok) && <Footnote>A write to AppWork did not go through on {fmtDateTime(c.writes.find((w) => !w.ok)!.at)}. Check AppWork before making the order again.</Footnote>}
         </>} />
 
@@ -213,7 +222,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       {ask === 'details' && <DetailsDialog c={c} people={people} issuers={issuers} properties={properties} busy={busy} onClose={close}
         onSave={(f) => run(() => updateCase(r.id, f)).then(done)} />}
       {ask === 'delete' && (
-        <Confirm danger title="Delete this case?" confirmLabel="Delete the case" busy={busy} onClose={close}
+        <Confirm danger title="Delete this case?" confirmLabel="Delete the case for good" busy={busy} onClose={close}
           onConfirm={() => run(() => deleteCase(r.id)).then((ok) => { if (ok) window.location.assign('/compliance/violations'); })}>
           <p>Only for a case opened by mistake: its items and timeline go, and its letters go back to Letters to check. A real case is closed instead, so its history stays.</p>
         </Confirm>
@@ -242,28 +251,50 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   );
 }
 
-function itemColumns(edit: boolean, busy: boolean, setState: (i: CaseItem, s: ItemState) => void, change: (i: CaseItem) => void, remove: (i: CaseItem) => void): Column<CaseItem>[] {
-  return [
-    { key: 'seq', label: '#', kind: 'num', sortValue: (i) => i.seq, width: 48 },
-    { key: 'description', label: 'Item', sortValue: (i) => i.description,
-      render: (i) => <>
-        <span className="n-prewrap">{i.location ? `${i.location}: ` : ''}{i.description}</span>
-        <span className="n-sub">{[i.code, i.action, i.paperwork ? 'Paperwork for the office' : null].filter(Boolean).join(SEP)}</span>
-      </> },
-    { key: 'who', label: 'Whose', sortValue: (i) => i.responsible, render: (i) => WHO_LABEL[i.responsible] },
-    { key: 'due', label: 'Due', kind: 'date', sortValue: (i) => i.due_on ?? '9999',
-      render: (i) => <>{i.due_on ? fmtDate(i.due_on) : ''}{i.comply_text && <span className="n-sub">{i.comply_text}</span>}</> },
-    { key: 'state', label: 'State', sortValue: (i) => i.state,
-      render: (i) => edit
-        ? <select className="n-select" aria-label={`State of item ${i.seq}`} value={i.state} disabled={busy} onChange={(e) => setState(i, e.target.value as ItemState)}>
-            {(Object.keys(STATE_LABEL) as ItemState[]).map((s) => <option key={s} value={s}>{STATE_LABEL[s]}</option>)}
-          </select>
-        : <Badge tone={STATE_TONE[i.state]}>{STATE_LABEL[i.state]}</Badge> },
-    ...(edit ? [{ key: 'edit', label: '', noSort: true, render: (i: CaseItem) => <div className="n-row">
-      <Button size="sm" variant="ghost" onClick={() => change(i)}>Change</Button>
-      <Button size="sm" variant="ghost" onClick={() => remove(i)}>Take off</Button>
-    </div> }] : []),
-  ];
+/**
+ * The case's items as rows (owner, Dec 14 2026: the state was a cramped select in a table column and got
+ * cut off). Each row says what is wrong and where, whose it is, when it is due and what the work order
+ * said of it, with its state as a switch the person can always see and press.
+ */
+function ItemList({ items, today, edit, busy, onState, onChange, onRemove }: { items: CaseItem[]; today: string; edit: boolean; busy: boolean;
+  onState: (i: CaseItem, s: ItemState) => void; onChange: (i: CaseItem) => void; onRemove: (i: CaseItem) => void }) {
+  if (!items.length) return <p className="n-sub">No items yet. Add them from the letter.</p>;
+  return (
+    <ul className="n-list">{items.map((i) => {
+      const late = isOpen(i) && !!i.due_on && i.due_on < today && i.responsible !== 'tenant';
+      const ask = needsSetting(i);
+      return (
+        <li key={i.id}>
+          <div className="n-stack tight n-grow">
+            <div className="n-row tight">
+              <span className="n-strong">{i.seq}. {i.location ?? 'Item'}</span>
+              {i.responsible !== 'owner' && <Badge tone={i.responsible === 'tenant' ? 'slate' : 'plum'}>{WHO_LABEL[i.responsible]}</Badge>}
+              {i.paperwork && <Badge tone="slate">Paperwork</Badge>}
+              {late && <Badge tone="stop">Late</Badge>}
+            </div>
+            <div className={isOpen(i) ? 'n-prewrap' : 'n-prewrap n-sub'}>{i.description}</div>
+            <div className="n-sub">{[i.code, i.action, i.due_on && `Due ${fmtDate(i.due_on)}`, i.comply_text,
+              !isOpen(i) && i.fixed_on && `${STATE_LABEL[i.state]} ${fmtDate(i.fixed_on)}`].filter(Boolean).join(SEP)}</div>
+            {i.order_word && !ask && <div className="n-sub">Work order #{i.order_id}: {ORDER_WORD_LABEL[i.order_word]}{i.order_note ? `: “${bare(i.order_note)}”` : ''}</div>}
+            {ask && <Alert slim tone="warn" title={i.order_word === 'not_done'
+              ? `Work order #${i.order_id} says it was not done${i.order_note ? `: “${bare(i.order_note)}”` : ''}. Set it once you know.`
+              : `Work order #${i.order_id} is done but its notes do not say whether this was fixed${i.order_note ? ` (“${bare(i.order_note)}”)` : ''}. Set it.`} />}
+
+            <div className="n-row between">
+              {edit
+                ? <Seg label={`State of item ${i.seq}`} value={i.state} disabled={busy} onChange={(st) => onState(i, st)}
+                    items={(Object.keys(STATE_LABEL) as ItemState[]).map((k) => ({ key: k, label: STATE_LABEL[k], title: STATE_HINT[k] }))} />
+                : <Badge tone={STATE_TONE[i.state]}>{STATE_LABEL[i.state]}</Badge>}
+              {edit && <div className="n-row end">
+                <TextButton onClick={() => onChange(i)}>Change</TextButton>
+                <TextButton onClick={() => onRemove(i)}>Take off</TextButton>
+              </div>}
+            </div>
+          </div>
+        </li>
+      );
+    })}</ul>
+  );
 }
 
 /* ------------------------------------------------------------------ dialogs */
@@ -315,19 +346,20 @@ function ResultDialog({ s8, items, today, initial, busy, onClose, onSave }: { s8
       <Seg label="Result" value={result} onChange={setResult} items={[{ key: 'passed', label: 'Passed' }, { key: 'failed', label: 'Failed' }]} />
       {result === 'failed' && <>
         <fieldset className="n-fieldset">
-          <legend>Items still not fixed</legend>
-          <div className="n-checklist">{items.map((i) => (
-            <label key={i.id} className="n-check">
-              <input type="checkbox" checked={nf.includes(i.id)} onChange={(e) => setNf(e.target.checked ? [...nf, i.id] : nf.filter((x) => x !== i.id))} />
-              <span>{i.seq}. {i.description}</span>
-            </label>))}
-          </div>
+          <legend>What the inspector found, item by item</legend>
+          <ul className="n-list">{items.map((i) => (
+            <li key={i.id}>
+              <span className="n-grow">{i.seq}. {i.location ? `${i.location}: ` : ''}{i.description}</span>
+              <Seg label={`Item ${i.seq}`} value={nf.includes(i.id) ? 'nf' : 'ok'} onChange={(k) => setNf(k === 'nf' ? [...nf.filter((x) => x !== i.id), i.id] : nf.filter((x) => x !== i.id))}
+                items={[{ key: 'nf', label: 'Not fixed' }, { key: 'ok', label: 'Accepted' }]} />
+            </li>))}
+          </ul>
         </fieldset>
         {s8 && <div className="n-form-grid">
           <Field label="Payment abated from" htmlFor="res-ab" optional><input id="res-ab" type="date" className="n-input" value={abated} onChange={(e) => setAbated(e.target.value)} /></Field>
-          <Field label="Contract ends" htmlFor="res-end" optional><input id="res-end" type="date" className="n-input" value={ends} onChange={(e) => setEnds(e.target.value)} /></Field>
+          <Field label="Payment stops or contract ends if not fixed by" htmlFor="res-end" optional><input id="res-end" type="date" className="n-input" value={ends} onChange={(e) => setEnds(e.target.value)} /></Field>
         </div>}
-        <p className="n-sub">The items not marked are recorded as accepted. Put in the next re-inspection date when they set it.</p>
+        <p className="n-sub">Put in the next re-inspection date when they set it.</p>
       </>}
     </div>
   </Dialog>;
@@ -365,12 +397,13 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
   properties: PropertyPick[]; busy: boolean; onClose: () => void; onSave: (f: Record<string, any>) => void }) {
   const r = c.row;
   const s8 = r.kind === 'section8';
+  const toSet = c.items.filter(needsSetting);
   const [f, setF] = useState({
     category: r.category, issuer_id: r.issuer_id ?? '', ref_no: r.ref_no ?? '', address: r.address ?? '', unit_name: r.unit_name ?? '',
     property_id: r.property_id, contact_name: r.contact_name ?? '', contact_phone: r.contact_phone ?? '', contact_email: r.contact_email ?? '',
     inspector_name: r.inspector_name ?? '', letter_date: r.letter_date ?? '', inspection_date: r.inspection_date ?? '', received_on: r.received_on,
     fine_assessed: r.fine_assessed, fine: r.fine_cents != null ? String(r.fine_cents / 100) : '', fine_paid_on: r.fine_paid_on ?? '',
-    tenant_name: r.tenant_name ?? '', abated_from: r.abated_from ?? '', contract_ends: r.contract_ends ?? '', follow_by: r.follow_by ?? '',
+    tenant_name: r.tenant_name ?? '', tenant_phone: r.tenant_phone ?? '', tenant_email: r.tenant_email ?? '', abated_from: r.abated_from ?? '', contract_ends: r.contract_ends ?? '', follow_by: r.follow_by ?? '',
     summary: r.summary ?? '', notes: r.notes ?? '',
   });
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
@@ -380,7 +413,7 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
     const out: Record<string, any> = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v === '' ? null : v]));
     out.received_on = f.received_on;
     if (s8) { delete out.fine_assessed; delete out.fine_paid_on; } else out.fine_cents = f.fine_assessed ? cents : null;
-    if (!s8) { delete out.abated_from; delete out.contract_ends; }
+    if (!s8) { delete out.abated_from; delete out.contract_ends; delete out.tenant_phone; delete out.tenant_email; }
     onSave(out);
   };
   const text = (k: keyof typeof f, label: string, opts: { max?: number; type?: string } = {}) => (
@@ -397,7 +430,7 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
             {categoriesOf(r.kind).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
           </select>
         </Field>
-        <Field label={s8 ? 'Housing authority' : 'Sent by'} htmlFor="cd-iss" optional>
+        <Field label={s8 ? 'Agency' : 'Sent by'} htmlFor="cd-iss" optional>
           <select id="cd-iss" className="n-select" value={f.issuer_id} onChange={(e) => set({ issuer_id: e.target.value })}>
             <option value="">Not chosen</option>
             {issuers.map((x) => <option key={x.id} value={x.id}>{x.name}{x.department ? ` (${x.department})` : ''}</option>)}
@@ -412,7 +445,7 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
         {text('address', 'Address', { max: 240 })}
         {text('unit_name', 'Unit', { max: 40 })}
         {s8 ? text('contact_name', 'Caseworker') : text('inspector_name', 'Inspector')}
-        {!s8 && text('contact_name', 'Contact named on the letter')}
+        {s8 ? text('inspector_name', 'Inspector') : text('contact_name', 'Contact named on the letter')}
         {text('contact_phone', 'Contact phone', { max: 60 })}
         {text('contact_email', 'Contact email')}
         {text('letter_date', 'Letter dated', { type: 'date' })}
@@ -425,12 +458,15 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
           </select>
         </Field>
         {s8 && text('tenant_name', 'Tenant')}
+        {s8 && text('tenant_phone', 'Tenant’s phone', { max: 60 })}
+        {s8 && text('tenant_email', 'Tenant’s email')}
         {s8 && text('abated_from', 'Payment abated from', { type: 'date' })}
-        {s8 && text('contract_ends', 'Contract ends', { type: 'date' })}
+        {s8 && text('contract_ends', 'Payment stops or contract ends if not fixed by', { type: 'date' })}
       </div>
       {!s8 && <fieldset className="n-fieldset">
         <legend>Fine</legend>
-        <label className="n-check"><input type="checkbox" checked={f.fine_assessed} onChange={(e) => set({ fine_assessed: e.target.checked })} /><span>A fine was assessed</span></label>
+        <Seg label="Was a fine assessed?" value={f.fine_assessed ? 'yes' : 'no'} onChange={(k) => set({ fine_assessed: k === 'yes' })}
+          items={[{ key: 'no', label: 'No fine assessed' }, { key: 'yes', label: 'A fine was assessed' }]} />
         {f.fine_assessed && <div className="n-form-grid">
           <Field label="Amount" htmlFor="cd-fine" error={cents != null && (!Number.isFinite(cents) || cents < 0) ? 'Not an amount.' : undefined}>
             <input id="cd-fine" className="n-input" inputMode="decimal" value={f.fine} onChange={(e) => set({ fine: e.target.value })} />
