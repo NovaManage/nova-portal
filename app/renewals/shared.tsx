@@ -17,7 +17,7 @@ import { template, EMAIL_LABEL, OFFICE_MAILBOX, type EmailKind } from '@/lib/bro
 import { signatureSummary } from '@/lib/signature';
 import { deriveCoverage, SEVERITY_LABEL } from '@/lib/renewal';
 import { followUpDue, replyTo } from '@/lib/renewal-flow';
-import { isPackage, MAX_PARTS, PROPERTY_CODES, LIABILITY_CODES } from '@/lib/renewal-package';
+import { isPackage, MAX_PARTS, MAX_COMBINE, PROPERTY_CODES, LIABILITY_CODES, combinedKinds, combineOf } from '@/lib/renewal-package';
 import {
   saveQuote, deleteQuote, recordQuoteDocument, sendBrokerEmail, addRenewalEvent,
   updateRenewalEvent, deleteRenewalEvent,
@@ -234,28 +234,52 @@ export function Brief({ b }: { b: any }) {
 /* ------------------------------------------------------- the quote dialog */
 
 /** One policy of a separate offer, as typed in the quote dialog. */
-type PartDraft = { key: number; type: string; carrier: string; premium: string };
+type PartDraft = { key: number; type: string; carrier: string; premium: string; props: string[] };
+
+/** One other policy of a combined offer, as typed: the whole of it, or some of its properties. */
+type WithDraft = { key: number; policy: string; scope: 'all' | 'some'; props: string[] };
 
 const nextKey = (ps: PartDraft[]) => ps.reduce((m, p) => Math.max(m, p.key), 0) + 1;
 
-/** A saved split's parts, or property and liability at the quote's carrier to start. */
-function startParts(row: any, types: any[]): PartDraft[] {
+/**
+ * A saved split's parts; or, for a package, property and liability at the quote's carrier; or, for a policy
+ * with two or more properties, the policy divided by property: its own kind on each, the last property apart.
+ */
+function startParts(row: any, types: any[], own: { code: string | null; propertyIds: string[] }): PartDraft[] {
   const saved: any[] = row?.structure === 'separate' ? row.structure_parts ?? [] : [];
+  const all = own.propertyIds;
   if (saved.length >= 2) {
     return saved.map((p, i) => ({ key: i + 1, type: p.type_code ?? '', carrier: p.carrier_id ?? row?.carrier_id ?? '',
-      premium: p.premium == null ? '' : String(p.premium) }));
+      premium: p.premium == null ? '' : String(p.premium), props: p.property_ids ?? all }));
   }
   const code = (codes: string[]) => types.find((t: any) => codes.includes(String(t.code).toUpperCase()))?.code
     ?? codes[0];
+  if (!isPackage(own.code) && all.length >= 2) {
+    return [
+      { key: 1, type: own.code ?? '', carrier: row?.carrier_id ?? '', premium: '', props: all.slice(0, -1) },
+      { key: 2, type: own.code ?? '', carrier: row?.carrier_id ?? '', premium: '', props: all.slice(-1) },
+    ];
+  }
   return [
-    { key: 1, type: code(PROPERTY_CODES), carrier: row?.carrier_id ?? '', premium: '' },
-    { key: 2, type: code(LIABILITY_CODES), carrier: row?.carrier_id ?? '', premium: '' },
+    { key: 1, type: code(PROPERTY_CODES), carrier: row?.carrier_id ?? '', premium: '', props: all },
+    { key: 2, type: code(LIABILITY_CODES), carrier: row?.carrier_id ?? '', premium: '', props: all },
   ];
 }
 
-/** The kinds a separate policy can be: any policy type but a package (the offer replaces the package). */
-function partKinds(types: any[], current: string) {
-  const list = types.filter((t: any) => !isPackage(t.code));
+/** A saved combined offer's other policies, or the likeliest one, whole, to start. */
+function startWith(row: any, partners: any[]): WithDraft[] {
+  const saved = combineOf(row ?? {});
+  if (saved.length) {
+    return saved.map((e, i) => ({ key: i + 1, policy: e.policy_id, scope: e.property_ids == null ? 'all' : 'some',
+      props: e.property_ids ?? [] }));
+  }
+  return [{ key: 1, policy: partners[0]?.id ?? '', scope: 'all', props: [] }];
+}
+
+/** The kinds a separate policy can be: any policy type but a package when it replaces a package; any at all
+    when a policy is divided by its properties (two GL policies in place of one). */
+function partKinds(types: any[], current: string, ownIsPackage = true) {
+  const list = ownIsPackage ? types.filter((t: any) => !isPackage(t.code)) : types;
   // A saved kind that is no longer offered still shows, so the form does not drop it.
   return current && !list.some((t: any) => t.code === current) ? [...list, { code: current, name: current }] : list;
 }
@@ -275,9 +299,11 @@ export function QuoteDialog({
   defaultIncumbent?: boolean;
   /** A further quote from a broker already on the renewal (the current broker on another carrier). */
   defaultBrokerageId?: string;
-  /** The other ways this policy can be quoted: as one package with a policy on the same property,
-      or (a package) as separate policies. Absent: only as it is. */
-  modes?: { partners: any[]; separate: boolean };
+  /** The other ways this policy can be quoted (owner, Dec 14 2026): combined with other policies into one
+      (partners: any in force when it ends, each with its lines), divided into separate policies, or added to
+      a policy already in force (onto). own is this policy's kind and properties. Absent: only as it is. */
+  modes?: { partners: any[]; separate: boolean; onto?: any[];
+    own?: { code: string | null; propertyIds: string[]; names: Record<string, string> } };
   /** Policy types, for the kind of each separate policy. */
   types?: any[];
   onClose: () => void;
@@ -296,9 +322,20 @@ export function QuoteDialog({
   const [structure, setStructure] = useState<string>(row?.structure ?? 'same');
   /* A separate offer's policies, each with its own kind, carrier and premium (owner, Dec 10 2026: the
      property can be with one carrier and the liability with another). Property and liability to start. */
-  const [parts, setParts] = useState<PartDraft[]>(() => startParts(row, types));
+  const own = modes?.own ?? { code: null, propertyIds: [], names: {} };
+  const [parts, setParts] = useState<PartDraft[]>(() => startParts(row, types, own));
   const setPart = (i: number, patch: Partial<PartDraft>) => setParts((ps) => ps.map((p, j) => (j === i ? { ...p, ...patch } : p)));
-  const offersOther = !!modes && (modes.partners.length > 0 || modes.separate);
+  /* A combined offer's other policies (owner, Dec 14 2026: Berkley's two GL policies as one), each whole or
+     only some of its properties, and the kind of the one policy. */
+  const partners: any[] = modes?.partners ?? [];
+  const [withs, setWiths] = useState<WithDraft[]>(() => startWith(row, partners));
+  const setWith = (key: number, patch: Partial<WithDraft>) => setWiths((ws) => ws.map((w) => (w.key === key ? { ...w, ...patch } : w)));
+  const partnerById = (id: string) => partners.find((p: any) => p.id === id) ?? null;
+  const { kinds: oneKinds, preferred: oneKind } = combinedKinds(types.map((t: any) => ({ ...t, id: t.code })),
+    [own.code, ...withs.map((w) => partnerById(w.policy)?.code ?? null)]);
+  const byProperty = own.propertyIds.length >= 2;
+  const ontoTargets: any[] = modes?.onto ?? [];
+  const offersOther = !!modes && (partners.length > 0 || modes.separate || ontoTargets.length > 0);
   const cents = (v: string) => Math.round(parseFloat(String(v).replace(/[$,\s]/g, '')) * 100);
   const partsTotal = structure === 'separate' && parts.every((p) => p.premium !== '' && !Number.isNaN(cents(p.premium)))
     ? (parts.reduce((t, p) => t + cents(p.premium), 0) / 100).toFixed(2) : null;
@@ -526,24 +563,82 @@ export function QuoteDialog({
               <select id="rnw-structure" className="n-select" name="structure" value={structure}
                 onChange={(e) => setStructure(e.target.value)}>
                 <option value="same">As the policy is today</option>
-                {modes!.partners.length > 0 && <option value="package">As one package with another policy on the property</option>}
-                {modes!.separate && <option value="separate">As separate policies (property and liability, each with its own carrier)</option>}
+                {partners.length > 0 && <option value="package">Combined with other policies into one</option>}
+                {modes!.separate && <option value="separate">{byProperty
+                  ? 'Divided into separate policies (by kind or by property)' : 'As separate policies (property and liability)'}</option>}
+                {(ontoTargets.length > 0 || row?.structure === 'onto') && <option value="onto">Added to a policy already in force, instead of renewing</option>}
               </select>
-              <div className="n-hint">A quote offered differently from today is still compared fairly: a package against what both
-                policies cost today, separate policies by their total.</div>
+              <div className="n-hint">A quote offered differently from today is still compared fairly: combined, against what the
+                policies or properties it takes in cost today; separate policies by their total; added to a policy in force, by the
+                yearly premium it adds.</div>
             </div>
             {structure === 'package' && (
-              <div className="n-field">
-                <label htmlFor="rnw-package-with">The package also covers</label>
-                <select id="rnw-package-with" className="n-select" name="package_with_policy_id" required
-                  defaultValue={row?.package_with_policy_id ?? modes!.partners[0]?.id ?? ''}>
-                  {modes!.partners.map((p: any) => <option key={p.id} value={p.id}>{p.policy_number} · {p.type ?? p.code}
-                    {p.premium != null ? ` · ${fmtMoney(p.premium)} today` : ''}</option>)}
-                </select>
+              <div className="n-stack tight">
+                {withs.map((w, i) => {
+                  const p = partnerById(w.policy);
+                  const lines: any[] = [...new Map((p?.lines ?? []).filter((l: any) => l.property_id)
+                    .map((l: any) => [l.property_id, l])).values()];
+                  return (
+                    <fieldset key={w.key} className="n-fieldset n-stack tight">
+                      <legend className="n-strong">{i === 0 ? 'It also takes in' : 'And'}</legend>
+                      <div className="n-field">
+                        <label htmlFor={`rnw-with-${i}`}>Policy</label>
+                        <select id={`rnw-with-${i}`} className="n-select" name={`combine_${i}_policy`} value={w.policy} required
+                          onChange={(e) => setWith(w.key, { policy: e.target.value, scope: 'all', props: [] })}>
+                          <option value="">Choose…</option>
+                          {partners.map((x: any) => <option key={x.id} value={x.id}>{[x.policy_number, x.type ?? x.code, x.carrier,
+                            x.propertyIds?.length === 1 ? (x.lines ?? []).find((l: any) => l.name)?.name : `${x.propertyIds?.length ?? 0} properties`,
+                            x.premium != null ? `${fmtMoney(x.premium)} today` : null].filter(Boolean).join(' · ')}</option>)}
+                        </select>
+                      </div>
+                      {p && lines.length >= 2 && (
+                        <div className="n-stack tight">
+                          <div className="n-choices" role="radiogroup" aria-label={`How much of ${p.policy_number}`}>
+                            <label className="n-choice"><span><input type="radio" name={`combine_${i}_scope`} value="all"
+                              checked={w.scope === 'all'} onChange={() => setWith(w.key, { scope: 'all' })} />All of it</span>
+                              <small>That policy ends at renewal; its renewal closes once this is entered.</small></label>
+                            <label className="n-choice"><span><input type="radio" name={`combine_${i}_scope`} value="some"
+                              checked={w.scope === 'some'} onChange={() => setWith(w.key, { scope: 'some' })} />Some of its properties</span>
+                              <small>They come onto this one; the rest stay and renew on their own.</small></label>
+                          </div>
+                          {w.scope === 'some' && (
+                            <div className="n-checkcols">
+                              {lines.map((l: any) => (
+                                <label key={l.property_id} className="n-check">
+                                  <input type="checkbox" name={`combine_${i}_props`} value={l.property_id} checked={w.props.includes(l.property_id)}
+                                    onChange={() => setWith(w.key, { props: w.props.includes(l.property_id)
+                                      ? w.props.filter((x) => x !== l.property_id) : [...w.props, l.property_id] })} />
+                                  <span>{l.name ?? 'A property'}{l.premium != null && <span className="n-sub"> · {fmtMoney(l.premium)} today</span>}</span>
+                                </label>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {withs.length > 1 && <TextButton className="n-small" onClick={() => setWiths((ws) => ws.filter((x) => x.key !== w.key))}>
+                        Leave {p?.policy_number ?? 'this one'} out</TextButton>}
+                    </fieldset>
+                  );
+                })}
+                {withs.length < MAX_COMBINE && (
+                  <TextButton className="n-small" onClick={() => setWiths((ws) => [...ws,
+                    { key: ws.reduce((m, x) => Math.max(m, x.key), 0) + 1, policy: '', scope: 'all', props: [] }])}>
+                    Add another policy to the offer</TextButton>
+                )}
+                <div className="n-field">
+                  <label htmlFor="rnw-combined-type">Kind of the one policy</label>
+                  <select className="n-select" id="rnw-combined-type" key={withs.map((w) => w.policy).join()} name="combined_type"
+                    defaultValue={row?.combined_type_code ?? oneKind ?? ''}>
+                    {oneKinds.map((t: any) => <option key={t.code} value={t.code}>{t.name}</option>)}
+                  </select>
+                </div>
+                <div className="n-hint">Its premium above is for everything it covers. When this quote is chosen, the renewals of the
+                  policies it takes in are told; when it is entered, each policy taken in whole closes as renewed in it.</div>
               </div>
             )}
             {structure === 'separate' && (
               <div className="n-stack tight">
+                {byProperty && <input type="hidden" name="parts_by_property" value="1" />}
                 {parts.map((p, i) => (
                   <fieldset key={p.key} className="n-fieldset n-stack tight">
                     <legend className="n-strong">Policy {i + 1}</legend>
@@ -552,7 +647,7 @@ export function QuoteDialog({
                         <select id={`rnw-part-${i}-type`} className="n-select" name={`part_${i}_type`} value={p.type} required
                           onChange={(e) => setPart(i, { type: e.target.value })}>
                           <option value="">Choose…</option>
-                          {partKinds(types, p.type).map((t: any) => <option key={t.code} value={t.code}>{t.name}</option>)}
+                          {partKinds(types, p.type, isPackage(own.code)).map((t: any) => <option key={t.code} value={t.code}>{t.name}</option>)}
                         </select></div>
                       <div className="n-field"><label htmlFor={`rnw-part-${i}-carrier`}>Carrier</label>
                         <select id={`rnw-part-${i}-carrier`} className="n-select" name={`part_${i}_carrier`} value={p.carrier}
@@ -564,6 +659,20 @@ export function QuoteDialog({
                         <input id={`rnw-part-${i}-premium`} className="n-input money" name={`part_${i}_premium`} value={p.premium}
                           onChange={(e) => setPart(i, { premium: e.target.value })} /></div>
                     </div>
+                    {byProperty && (
+                      <fieldset className="n-fieldset n-stack tight">
+                        <legend className="n-label">Properties it covers</legend>
+                        <div className="n-checkcols">
+                          {own.propertyIds.map((id) => (
+                            <label key={id} className="n-check">
+                              <input type="checkbox" name={`part_${i}_props`} value={id} checked={p.props.includes(id)}
+                                onChange={() => setPart(i, { props: p.props.includes(id) ? p.props.filter((x) => x !== id) : [...p.props, id] })} />
+                              {own.names[id] ?? 'A property'}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
                     {parts.length > 2 && (
                       <TextButton className="n-small" onClick={() => setParts((ps) => ps.filter((_, j) => j !== i))}>
                         Remove policy {i + 1}</TextButton>
@@ -572,11 +681,24 @@ export function QuoteDialog({
                 ))}
                 {parts.length < MAX_PARTS && (
                   <TextButton className="n-small" onClick={() => setParts((ps) => [...ps,
-                    { key: nextKey(ps), type: '', carrier: ps[ps.length - 1]?.carrier ?? '', premium: '' }])}>
+                    { key: nextKey(ps), type: isPackage(own.code) ? '' : own.code ?? '', carrier: ps[ps.length - 1]?.carrier ?? '',
+                      premium: '', props: isPackage(own.code) ? own.propertyIds : [] }])}>
                     Add another policy to the offer</TextButton>
                 )}
-                <div className="n-hint">Each policy can be with a different carrier. The new policies are entered this way when
-                  the quote is chosen.</div>
+                <div className="n-hint">Each policy can be with a different carrier.{byProperty ? ' Every property goes on one of them; two of the same kind can’t share a property.' : ''} The
+                  new policies are entered this way when the quote is chosen.</div>
+              </div>
+            )}
+            {structure === 'onto' && (
+              <div className="n-field">
+                <label htmlFor="rnw-onto">The policy it is added to</label>
+                <select id="rnw-onto" className="n-select" name="onto_policy_id" required defaultValue={row?.onto_policy_id ?? ontoTargets[0]?.id ?? ''}>
+                  {!ontoTargets.some((t: any) => t.id === row?.onto_policy_id) && row?.onto_policy_id && <option value={row.onto_policy_id}>The policy saved on the quote</option>}
+                  {ontoTargets.map((t: any) => <option key={t.id} value={t.id}>{[t.policy_number, t.type, t.carrier,
+                    `to ${fmtDate(t.expiration_date)}`].filter(Boolean).join(' · ')}</option>)}
+                </select>
+                <div className="n-hint">Give the premium above as a year’s added premium, even when the broker quotes it pro-rated, so it
+                  is compared with a renewal. When it is chosen, Bind and finish adds the properties to that policy.</div>
               </div>
             )}
           </div>

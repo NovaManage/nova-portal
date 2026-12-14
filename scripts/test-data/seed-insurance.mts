@@ -477,6 +477,70 @@ async function seed() {
       kind: r.pick(['note', 'call', 'email_out', 'email_in', 'email_out'] as const), occurred_at: nyAt(addDays(opened < TODAY ? opened : TODAY, e * 3), 10 + e),
       body: prose(r, NOTE_BODY, 60, e === 0 ? 1000 : 320), indicated_premium: null });
   });
+  /* Every shape a quote has been offered in (owner, Dec 14 2026), one each on renewals already shopping: two
+     policies with nothing in common combined into one, some properties of another policy brought in, a policy
+     divided by its properties, and the policy added to one already in force. Fixed figures, no draws, so the
+     rest of the seed is unchanged. */
+  {
+    const propsOf = (x: any) => x.allocs.map((a: any) => a.property_id);
+    const shares = (x: any, y: any) => propsOf(x).some((id: string) => propsOf(y).includes(id));
+    const open = [4, 5, 6, 13].map((i) => ({ i, p: soon[i] })).filter((x) => x.p && STAGES[x.i] !== 'abandoned');
+    const others = live.filter((l) => l.row.status === 'active');
+    let n = 0;
+    const offer = (cycleIdx: number, p: any, extra: any, premium: number, note: string) => {
+      n += 1;
+      quotes.push({ id: sid(T.quote, 900 + n), cycle_id: sid(T.cycle, cycleIdx + 1),
+        brokerage_id: brokerages.find((b) => b.id !== p.row.brokerage_id)!.id, carrier_id: carriers[(n * 7) % 33].id, is_incumbent: false,
+        status: 'received', premium, taxes_and_fees: null, coverage: 'equivalent', additional_insured: true, requires_bor: false,
+        quoted_at: addDays(TODAY, -n), valid_until: addDays(p.row.expiration_date, -1), notes: note, ...extra });
+    };
+    const used = new Set<string>();
+    for (const { i, p } of open) {
+      const exp = p.row.expiration_date;
+      if (!used.has('whole')) {
+        const b = others.find((o) => o.row.id !== p.row.id && o.code === p.code && !shares(o, p) && o.row.expiration_date >= exp)
+          ?? others.find((o) => o.row.id !== p.row.id && !shares(o, p) && o.row.expiration_date >= exp);
+        if (b) {
+          used.add('whole');
+          offer(i, p, { structure: 'package', combine_with: [{ policy_id: b.row.id, property_ids: null }], package_with_policy_id: b.row.id,
+            combined_type_code: p.code }, Number(((p.row.total_premium + b.row.total_premium) * 0.93).toFixed(2)),
+            `Offered to write this policy and ${b.row.policy_number} as one ${p.code} policy at renewal; the two have no property in common.`);
+          continue;
+        }
+      }
+      if (!used.has('some')) {
+        const d = others.find((o) => o.row.id !== p.row.id && o.allocs.length >= 2 && !shares(o, p) && o.row.expiration_date >= exp);
+        if (d) {
+          used.add('some');
+          const a = d.allocs[0];
+          offer(i, p, { structure: 'package', combine_with: [{ policy_id: d.row.id, property_ids: [a.property_id] }], package_with_policy_id: d.row.id,
+            combined_type_code: p.code }, Number((p.row.total_premium + Number(a.premium ?? 0) * 0.9).toFixed(2)),
+            `Offered to bring one property of ${d.row.policy_number} onto this policy; the rest of that policy renews on its own.`);
+          continue;
+        }
+      }
+      if (!used.has('divide') && p.allocs.length >= 2) {
+        used.add('divide');
+        const ids = propsOf(p);
+        const half = Math.ceil(ids.length / 2);
+        const a = Number((p.row.total_premium * 0.55).toFixed(2)), b = Number((p.row.total_premium * 0.5).toFixed(2));
+        offer(i, p, { structure: 'separate', structure_parts: [
+          { type_code: p.code, premium: a, carrier_id: carriers[3].id, carrier_name: carriers[3].name, property_ids: ids.slice(0, half) },
+          { type_code: p.code, premium: b, carrier_id: carriers[3].id, carrier_name: carriers[3].name, property_ids: ids.slice(half) }],
+          carrier_id: carriers[3].id }, Number((a + b).toFixed(2)),
+          'Broker suggests keeping the locations apart so a loss at one is not charged against the others.');
+        continue;
+      }
+      if (!used.has('onto')) {
+        const t = others.find((o) => o.row.id !== p.row.id && o.row.effective_date <= exp && o.row.expiration_date > exp && o.allocs.length >= 2);
+        if (t) {
+          used.add('onto');
+          offer(i, p, { structure: 'onto', onto_policy_id: t.row.id }, Number((p.row.total_premium * 0.88).toFixed(2)),
+            `Offered to add this policy's properties to ${t.row.policy_number} from renewal, pro-rated to its expiry.`);
+        }
+      }
+    }
+  }
   counts.renewal_cycles = await insertAll(db, 'renewal_cycles', cycles); // the trigger adds the 14 standard tasks to each
   counts.renewal_quotes = await insertAll(db, 'renewal_quotes', quotes);
   counts.renewal_events = await insertAll(db, 'renewal_events', revents);

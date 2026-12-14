@@ -9,7 +9,8 @@ import { buildFlow, currentBrokerQuotes, followUpDue, replyTo, STEP_KEYS } from 
 import { reviewPoints, toReview, reviewed, pastKey, pastLine, answeredKeys, type ReviewInput } from '@/lib/renewal-review';
 import { answersFromRaw, askable, scrubMoney, learningText, suggestionsFromRaw } from '@/lib/renewal-ai-prompts';
 import { pastAnswers, learnFacts, ruleSuggestions, mergeSuggestions, type LearnCycle } from '@/lib/renewal-learning';
-import { comparablePremium, partsTotal, structureNote, quoteCarriers, quoteCarrierLabel, checkParts, partKind, MAX_PARTS } from '@/lib/renewal-package';
+import { comparablePremium, partsTotal, structureNote, quoteCarriers, quoteCarrierLabel, checkParts, partKind, MAX_PARTS,
+  checkCombine, combineOf, takenCost, combineCandidates, type OtherPolicy } from '@/lib/renewal-package';
 import { quoteTitle } from '@/lib/renewal-flow';
 import { assess, DEFAULTS, exclusionQuestions, exclusionsWarning, type QuoteInput } from '@/lib/renewal';
 import { compareBound, bindProblems, manualItems, sameCarrier, partFor, type QuotedTerms } from '@/lib/renewal-bind-check';
@@ -377,6 +378,94 @@ t('the parts of a split are checked: two to four, each a kind, none twice', () =
   assert.ok('parts' in ok && ok.parts.length === 3);        // a blank row is left out
   assert.equal(MAX_PARTS, 4);
   assert.equal(partsTotal([{ type_code: 'PROP', premium: 5000.01 }, { type_code: 'GL', premium: 2000.02 }, { type_code: 'UMB', premium: 999.99 }]), 8000.02);
+});
+
+/* Every shape a quote has been offered in (owner, Dec 14 2026). Invented policies: two GL policies with no
+   property in common, one with two properties and one with three. */
+const glA: OtherPolicy = { id: 'gl-a', policy_number: 'GL-A', premium: 3000, lines: [
+  { property_id: 'p1', premium: 1800, name: '1 Elm Street' }, { property_id: 'p2', premium: 1200, name: '2 Elm Street' }] };
+const glB: OtherPolicy = { id: 'gl-b', policy_number: 'GL-B', premium: 4500, lines: [
+  { property_id: 'p3', premium: 1500, name: '3 Oak Street' }, { property_id: 'p4', premium: 2000, name: '4 Oak Street' },
+  { property_id: 'p5', premium: null, name: '5 Oak Street' }] };
+const others = (id: string) => ({ 'gl-a': glA, 'gl-b': glB } as Record<string, OtherPolicy>)[id] ?? null;
+
+t('two policies with nothing in common combined into one are compared for this policy alone', () => {
+  const whole = { premium: 6900, structure: 'package', combine_with: [{ policy_id: 'gl-b', property_ids: null }] };
+  assert.equal(comparablePremium(whole, (id) => others(id)?.premium ?? null, others), 2400);   // 6,900 less GL-B's 4,500
+  assert.match(structureNote(whole, null, others)!, /also covers GL-B \(\$4,500\.00 today\): compared as \$2,400\.00 for this policy/);
+  // Without its lines read, a whole policy is still priced by its premium.
+  assert.equal(comparablePremium(whole, (id) => others(id)?.premium ?? null), 2400);
+});
+
+t('properties brought in from another policy are priced at their shares today; an unknown share is not guessed', () => {
+  const some = { premium: 5000, structure: 'package', combine_with: [{ policy_id: 'gl-b', property_ids: ['p3', 'p4'] }] };
+  assert.equal(takenCost(some.combine_with[0], glB), 3500);
+  assert.equal(comparablePremium(some, () => null, others), 1500);
+  assert.match(structureNote(some, null, others)!, /3 Oak Street, 4 Oak Street from GL-B \(\$3,500\.00 of it today\)/);
+  const unknown = { ...some, combine_with: [{ policy_id: 'gl-b', property_ids: ['p5'] }] };
+  assert.equal(comparablePremium(unknown, () => null, others), null);
+  assert.match(structureNote(unknown, null, others)!, /can’t be compared/);
+  // Without the other policy's lines, some of its properties can't be priced at all.
+  assert.equal(comparablePremium(some, (id) => others(id)?.premium ?? null), null);
+  // Two others at once: each taken off.
+  const two = { premium: 9000, structure: 'package', combine_with: [{ policy_id: 'gl-a', property_ids: null }, { policy_id: 'gl-b', property_ids: ['p4'] }] };
+  assert.equal(comparablePremium(two, () => null, others), 4000);
+});
+
+t('an older package quote with one partner still reads as before', () => {
+  const old = { premium: 9500, structure: 'package', package_with_policy_id: 'gl' };
+  assert.deepEqual(combineOf(old), [{ policy_id: 'gl', property_ids: null }]);
+  assert.equal(comparablePremium(old, (id) => (id === 'gl' ? 2000 : null)), 7500);
+  assert.deepEqual(combineOf({ structure: 'same', package_with_policy_id: 'gl' }), []);
+});
+
+t('the policies a combined offer takes in are checked', () => {
+  const props = (id: string) => (others(id)?.lines ?? []).map((l) => l.property_id!) ;
+  assert.ok('error' in checkCombine([], 'me', props));
+  assert.ok('error' in checkCombine([{ policy_id: 'me', property_ids: null }], 'me', props));
+  assert.ok('error' in checkCombine([{ policy_id: 'gl-a', property_ids: null }, { policy_id: 'gl-a', property_ids: ['p1'] }], 'me', props));
+  assert.ok('error' in checkCombine([{ policy_id: 'gl-b', property_ids: [] }], 'me', props));
+  const all = checkCombine([{ policy_id: 'gl-b', property_ids: ['p3', 'p4', 'p5'] }], 'me', props);
+  assert.ok('entries' in all && all.entries[0].property_ids === null);      // every property ticked is the whole policy
+  const some = checkCombine([{ policy_id: 'gl-b', property_ids: ['p4', 'p4', 'zz'] }], 'me', props);
+  assert.ok('entries' in some && some.entries[0].property_ids!.join() === 'p4');   // once each, only its own
+  assert.ok('error' in checkCombine(['a', 'b', 'c', 'd'].map((id) => ({ policy_id: id, property_ids: null })), 'me', props));
+});
+
+t('a policy divided by its properties: one kind, properties apart, every property somewhere', () => {
+  const own = ['p1', 'p2', 'p3'];
+  const part = (props: string[] | null, type_code = 'GL') => ({ type_code, premium: 1000, property_ids: props });
+  const ok = checkParts([part(['p1']), part(['p2', 'p3'])], own);
+  assert.ok('parts' in ok && ok.parts[1].property_ids!.join() === 'p2,p3');
+  assert.ok('error' in checkParts([part(['p1', 'p2']), part(['p2', 'p3'])], own));      // p2 twice on one kind
+  assert.ok('error' in checkParts([part(['p1']), part(['p2'])], own));                  // p3 goes nowhere
+  assert.ok('error' in checkParts([part([]), part(own)], own));                         // a part with nothing
+  // A package as property and liability still carries every property on each.
+  const pkg = checkParts([part(null, 'PROP'), part(own, 'GL')], own);
+  assert.ok('parts' in pkg && pkg.parts.every((p) => p.property_ids === null));
+  // Different kinds may share a property; the same kind may not, even with every property.
+  assert.ok('parts' in checkParts([part(['p1'], 'PROP'), part(own, 'GL'), part(['p2', 'p3'], 'PROP')], own));
+  const note = structureNote({ premium: 2000, structure: 'separate', structure_parts: [part(['p1']), part(['p2', 'p3'])] }, null, undefined,
+    (id) => ({ p1: '1 Elm Street', p2: '2 Elm Street', p3: '3 Oak Street' } as any)[id]);
+  assert.match(note!, /GL for 1 Elm Street \$1,000\.00 and GL for 2 Elm Street, 3 Oak Street \$1,000\.00\) in place of this one, divided by property/);
+});
+
+t('an offer onto a policy in force is its yearly added premium', () => {
+  const onto = { premium: 5538.32, structure: 'onto', onto_policy_id: 'gl-a' };
+  assert.equal(comparablePremium(onto, () => null), 5538.32);
+  assert.match(structureNote(onto, null, others)!, /added to GL-A instead of renewing: \$5,538\.32 a year added/);
+});
+
+t('the policies to combine with: any in force when it ends, most likely first', () => {
+  const self = { id: 'me', propertyIds: ['p1'], expiration_date: '2026-12-16', carrier: 'Berkley' };
+  const c = (id: string, over: any) => ({ id, policy_number: id, propertyIds: [], expiration_date: '2027-03-01', carrier: 'X', ...over });
+  const got = combineCandidates(self, [
+    c('Z-other', {}), c('A-same-day', { expiration_date: '2026-12-16' }), c('B-carrier', { carrier: 'Berkley' }),
+    c('C-shares', { propertyIds: ['p1'] }), c('D-ended', { expiration_date: '2026-11-01' }), c('E-cancelled', { status: 'cancelled' }),
+    c('G-shares-ended', { propertyIds: ['p1'], expiration_date: '2026-11-01' }),
+    c('me', {}), c('F-same-day-carrier', { expiration_date: '2026-12-16', carrier: 'Berkley' }),
+  ]).map((x) => x.id);
+  assert.deepEqual(got, ['C-shares', 'G-shares-ended', 'F-same-day-carrier', 'A-same-day', 'B-carrier', 'Z-other']);
 });
 
 t('each binder of a split is checked against its own part', () => {
