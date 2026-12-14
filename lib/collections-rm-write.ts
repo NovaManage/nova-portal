@@ -273,6 +273,14 @@ export class CaseWriter {
       : { step, ok: false, text: `Print “${name}” from the tenant in RM; the portal checks for it` };
   }
 
+  /** A note in the tenant's history, on or after `since`, whose words match and that has a file attached
+   *  (one the portal posted, or one a person added by hand), so the same document is not posted twice. */
+  async noteWithFile(since: string, seen: RegExp): Promise<number | null> {
+    const notes = await this.rm.getAll(`Tenants/${this.tid}/HistoryNotes`, this.loc, {});
+    const hit = notes.find((n) => d10(n.HistoryDate)! >= since && seen.test(String(n.Note ?? '')) && Number(n.FileID) > 0);
+    return hit ? Number(hit.HistoryID) || 0 : null;
+  }
+
   /**
    * The served NTQ (signed, with the marshal's return) into the tenant's history:
    * a note under Notice to Quit, with the PDF attached through Rent Manager's

@@ -791,6 +791,9 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
     // Stipulation payments that came due yesterday or before: checked in Rent Manager, missed ones flagged.
     try { const { checkStipPayments } = await import('@/lib/collections-stip'); out.stip = await checkStipPayments(db, { today }); }
     catch (e: any) { out.stipError = String(e?.message ?? e); }
+    // Stipulations not yet in the tenant's history in Rent Manager (saved before Dec 14 2026, or a post that failed).
+    try { const { postMissingStipulations } = await import('@/lib/collections-stip-rm'); out.stipRm = await postMissingStipulations(db); }
+    catch (e: any) { out.stipRmError = String(e?.message ?? e); }
     // Phone calls first, so the case read and its audit see them.
     try { out.calls = await syncDueCalls(db, today, s.calls_per_run ?? 60); } catch (e: any) { out.callsError = String(e?.message ?? e); }
     try { out.cases = await refreshCases(db, today); } catch (e: any) { out.casesError = String(e?.message ?? e); }

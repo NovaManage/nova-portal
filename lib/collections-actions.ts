@@ -22,6 +22,7 @@ import { CaseWriter, type StepResult } from '@/lib/collections-rm-write';
 import { escalation, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { scanAll, fixRows, tenantLedger, tenantTransactions, type FixOutcome } from '@/lib/collections-alloc';
 import type { RmLedger } from '@/lib/collections-ledger';
+import { postStipulationDoc } from '@/lib/collections-stip-rm';
 import { readCourtDoc, readSignedNtq, readStipulation, type StipReading } from '@/lib/collections-ai';
 import { proposeBatch, cutPages, type BatchProposal } from '@/lib/collections-batch';
 import { servedFileOn } from '@/lib/collections-batch-parts';
@@ -336,37 +337,16 @@ async function makeReinstatementFor(sb: any, c: any, s: any, by: string, on: str
   return { inRm, rmError, letter: { source: 'portal', path: m.path, at: new Date().toISOString(), facts: m.facts, note_id: noteId, printed_at: null } };
 }
 
-/**
- * The stipulation's PDF into the tenant's history in Rent Manager, a note with the file attached, the way the
- * served NTQ goes (owner, Dec 14 2026: "I like when the property managers can access it"). Kept on the case
- * as stip.rm_note so the same document is never posted twice. Says what happened, for the activity and the
- * person; it never stops the stipulation from being saved.
- */
+/** The stipulation's PDF into the tenant's history in Rent Manager (lib/collections-stip-rm.ts), for someone with
+ *  Write to Rent Manager. Says what happened; never stops the stipulation from being saved. */
 async function postStipulation(sb: any, c: any, by: string, next: Stip, earlier: any[]): Promise<string> {
-  let text: string;
   const refused = await refusal(sb, 'collections.write_rm', 'allow');
-  if (refused) text = `⚠ The stipulation was not added to Rent Manager: ${refused}`;
-  else {
-    try {
-      const { data: doc } = await sb.from('collections_court_docs').select('storage_path, title')
-        .eq('id', next.doc_id).eq('case_id', c.id).maybeSingle();
-      if (!doc?.storage_path) throw new Error('the stipulation’s file is not on the case');
-      const dl = await sb.storage.from('collections-docs').download(doc.storage_path);
-      if (dl.error || !dl.data) throw new Error(dl.error?.message ?? 'the file could not be read');
-      const bytes = new Uint8Array(await dl.data.arrayBuffer());
-      const pays = (next.payments ?? []).length;
-      const note = `Stipulation${next.obtained_on ? ` of ${fmtDay(next.obtained_on)}` : ''}${c.docket_no ? `, docket ${c.docket_no}` : ''}: `
-        + `${pays} payment${pays === 1 ? '' : 's'}${next.end_on ? `, ends ${fmtDay(next.end_on)}` : ''}. Uploaded from the Nova portal.`;
-      const r = await withWriter(sb, c, by, null, (w) => w.postLetter('stipulation', bytes, `${doc.title || 'Stipulation'}.pdf`, note,
-        ['eviction', 'legal', 'notice to quit', 'note']));
-      next.rm_note = { doc_id: next.doc_id!, note_id: r.noteId ?? null, on: todayNY() };
-      const { error } = await sb.from('collections_cases').update({ stip: { ...next, earlier } }).eq('id', c.id);
-      text = error ? `The stipulation is in Rent Manager, but the case could not note it: ${error.message}`
-        : 'Stipulation added to the tenant’s history in Rent Manager';
-    } catch (e: any) { text = `⚠ The stipulation was not added to Rent Manager: ${plainRmError(String(e?.message ?? e)).slice(0, 200)}`; }
+  if (refused) {
+    const text = `⚠ The stipulation was not added to Rent Manager: ${refused}`;
+    await event(sb, { case_id: c.id, by, kind: 'rm', text });
+    return text;
   }
-  await event(sb, { case_id: c.id, by, kind: 'rm', text });
-  return text;
+  return (await postStipulationDoc(sb, c, by, next, earlier)).text;
 }
 
 async function withWriter<T>(sb: any, c: any, by: string, note: string | null,
