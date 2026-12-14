@@ -50,7 +50,7 @@ export async function postStipulationDoc(db: any, c: any, by: string | null, nex
 
 /** Every open case's stipulation not yet in Rent Manager, posted one after another (the morning run, and the catch-up). */
 export async function postMissingStipulations(db: Db, opts: { cap?: number } = {}) {
-  const { data } = await db.from('collections_cases').select('id, location_id, tenant_id, docket_no, stip, is_test, status')
+  const { data } = await db.from('collections_cases_seen').select('id, location_id, tenant_id, docket_no, stip, is_test, status')
     .eq('status', 'open').not('stip', 'is', null);
   const due = (data ?? []).filter((c: any) => !c.is_test && stipNeedsRm(c.stip)).slice(0, opts.cap ?? 40);
   let posted = 0, already = 0; const failed: string[] = [];
