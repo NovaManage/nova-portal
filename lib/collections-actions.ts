@@ -27,7 +27,7 @@ import { proposeBatch, cutPages, type BatchProposal } from '@/lib/collections-ba
 import { servedFileOn } from '@/lib/collections-batch-parts';
 import { issueCase, issueIntake, issuePending, letterFor } from '@/lib/collections-issue';
 import {
-  todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
+  todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
   INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
@@ -334,6 +334,39 @@ async function makeReinstatementFor(sb: any, c: any, s: any, by: string, on: str
     } catch (e: any) { rmError = plainRmError(String(e?.message ?? e)).slice(0, 200); }
   } else rmError = 'writing to Rent Manager is switched off (RM_ENABLE_POSTING)';
   return { inRm, rmError, letter: { source: 'portal', path: m.path, at: new Date().toISOString(), facts: m.facts, note_id: noteId, printed_at: null } };
+}
+
+/**
+ * The stipulation's PDF into the tenant's history in Rent Manager, a note with the file attached, the way the
+ * served NTQ goes (owner, Dec 14 2026: "I like when the property managers can access it"). Kept on the case
+ * as stip.rm_note so the same document is never posted twice. Says what happened, for the activity and the
+ * person; it never stops the stipulation from being saved.
+ */
+async function postStipulation(sb: any, c: any, by: string, next: Stip, earlier: any[]): Promise<string> {
+  let text: string;
+  const refused = await refusal(sb, 'collections.write_rm', 'allow');
+  if (refused) text = `⚠ The stipulation was not added to Rent Manager: ${refused}`;
+  else {
+    try {
+      const { data: doc } = await sb.from('collections_court_docs').select('storage_path, title')
+        .eq('id', next.doc_id).eq('case_id', c.id).maybeSingle();
+      if (!doc?.storage_path) throw new Error('the stipulation’s file is not on the case');
+      const dl = await sb.storage.from('collections-docs').download(doc.storage_path);
+      if (dl.error || !dl.data) throw new Error(dl.error?.message ?? 'the file could not be read');
+      const bytes = new Uint8Array(await dl.data.arrayBuffer());
+      const pays = (next.payments ?? []).length;
+      const note = `Stipulation${next.obtained_on ? ` of ${fmtDay(next.obtained_on)}` : ''}${c.docket_no ? `, docket ${c.docket_no}` : ''}: `
+        + `${pays} payment${pays === 1 ? '' : 's'}${next.end_on ? `, ends ${fmtDay(next.end_on)}` : ''}. Uploaded from the Nova portal.`;
+      const r = await withWriter(sb, c, by, null, (w) => w.postLetter('stipulation', bytes, `${doc.title || 'Stipulation'}.pdf`, note,
+        ['eviction', 'legal', 'notice to quit', 'note']));
+      next.rm_note = { doc_id: next.doc_id!, note_id: r.noteId ?? null, on: todayNY() };
+      const { error } = await sb.from('collections_cases').update({ stip: { ...next, earlier } }).eq('id', c.id);
+      text = error ? `The stipulation is in Rent Manager, but the case could not note it: ${error.message}`
+        : 'Stipulation added to the tenant’s history in Rent Manager';
+    } catch (e: any) { text = `⚠ The stipulation was not added to Rent Manager: ${plainRmError(String(e?.message ?? e)).slice(0, 200)}`; }
+  }
+  await event(sb, { case_id: c.id, by, kind: 'rm', text });
+  return text;
 }
 
 async function withWriter<T>(sb: any, c: any, by: string, note: string | null,
@@ -685,11 +718,15 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
         if (coAmount > 0 && !next.end_on) return { ok: false, error: 'Enter when the stipulation ends: the close-out invoice is charged on that day.' };
         await set({ stip: { ...next, earlier } }, act.say ? String(act.say).slice(0, 200)
           : `${fresh ? 'New stipulation' : 'Stipulation'}: ${pays.length} payment${pays.length === 1 ? '' : 's'}${next.end_on ? `, ends ${fmtDay(next.end_on)}` : ''}${coAmount > 0 ? `, close-out invoice ${money(coAmount)}` : ''}${fresh ? ' (the earlier one is kept on the case)' : ''}`);
+        /* The stipulation itself into the tenant's history in Rent Manager, with its PDF attached, so the
+           property managers can open it there (owner, Dec 14 2026). Once per document: a new stipulation's
+           document is posted too, an edit of the schedule posts nothing. */
+        const stipRm = stipNeedsRm(next) ? await postStipulation(sb, c, id, next, earlier) : '';
         // On the ledger when the amount or the end date is new: posted once, then edited, never added twice.
         const due = coAmount > 0 && (!had?.charge_id || Math.round(Number(had.amount ?? 0) * 100) !== Math.round(coAmount * 100) || had.on !== next.end_on);
-        if (!due) break;
+        if (!due) { if (stipRm) { revalidatePath('/collections', 'layout'); return done(`Saved. ${stipRm}.`); } break; }
         const refusedRm = await refusal(sb, 'collections.write_rm', 'allow') ?? await refusal(sb, 'collections.cases.balances', 'view');
-        if (refusedRm) return done(`Saved. The close-out invoice was not put on the ledger: ${refusedRm}`);
+        if (refusedRm) return done(`Saved.${stipRm ? ` ${stipRm}.` : ''} The close-out invoice was not put on the ledger: ${refusedRm}`);
         // Looked for from the first stipulation on the case, so a charge a person entered by hand is found, not doubled.
         const since = addDays(([...earlier.map((x: any) => x.obtained_on), next.obtained_on].filter(Boolean).sort()[0] ?? today) as string, -3);
         const r = await withWriter(sb, c, id, null, (w) => w.closeOutCharge(coAmount, next.end_on, { chargeId: had?.charge_id ?? null, since }))
@@ -700,7 +737,7 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
         }
         await event(sb, { case_id: caseId, by: id, kind: 'rm', text: `${r.ok ? '' : '⚠ '}${r.text}` });
         revalidatePath('/collections', 'layout');
-        return done(`Saved. ${r.ok ? '' : '⚠ '}${r.text}.`);
+        return done(`Saved.${stipRm ? ` ${stipRm}.` : ''} ${r.ok ? '' : '⚠ '}${r.text}.`);
       }
       case 'stip_paid': {
         // A payment confirmed (or un-confirmed) by a person, with a reason.

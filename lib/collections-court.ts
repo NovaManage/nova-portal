@@ -179,6 +179,14 @@ export function courtStep(c: { sent_attorney_on?: string | null; court?: Record<
     ] };
 }
 
+/**
+ * The day a held case comes back. A promise to pay "by" a date gives the tenant that whole day, so the
+ * case stays held through it and comes back the day after (owner, Dec 14 2026: a promise to pay by
+ * today was held "until" today, which had already ended, and the missed payment still showed overdue).
+ * Any other hold comes back on the day picked.
+ */
+export const holdBackOn = (choice: string, date: string) => (choice === 'promise' ? addDays(date, 1) : date);
+
 /** Why the court denies a default judgment, as the office sees it (owner, Nov 2026). */
 export const DENIAL_REASONS = ['The marshal’s affidavit was not accepted', 'Filed wrong or documents missing', 'Wrong names', 'Other'];
 

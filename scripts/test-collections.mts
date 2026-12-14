@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
+import { stipNeedsRm } from '@/lib/collections';
 import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, unmaskedSsn, unmaskedSsnPath } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
@@ -20,7 +21,7 @@ import {
 } from '@/lib/collections';
 import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
-import { courtStep, applyCourtStep, fileMotion } from '@/lib/collections-court';
+import { courtStep, applyCourtStep, fileMotion, holdBackOn } from '@/lib/collections-court';
 import { escalation, keepsLateFee, NTQ_STAGE, leaseFilesFor, pickLeaseFiles, rmUndoPlan, rmUndoNeeded } from '@/lib/collections-stages';
 import { partsOf, joinParts, PART_PAGES, servedFileOn, caseMatchesSearch } from '@/lib/collections-batch-parts';
 import { rmLedger, rmDate, rmAmount } from '@/lib/collections-ledger';
@@ -1350,6 +1351,26 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   // Copy both only works, and only shows, while the numbers are revealed: no copying from a hidden card.
   assert.match(card, /if \(!shown \|\| !got\) return;/);
   assert.match(card, /\{shown && <Button size="sm" variant="ghost"[\s\S]*?copyBoth/);
+});
+
+t('a promise to pay by a day holds the case through that day', () => {
+  // Owner, Dec 14 2026: "promised to pay by" today was held until today, already over, so it still showed overdue.
+  assert.equal(holdBackOn('promise', '2026-12-14'), '2026-12-15');
+  assert.equal(holdBackOn('paid_wait', '2027-01-11'), '2027-01-11', 'any other hold comes back on the day picked');
+  const flow = readFileSync('components/collections/CourtFlow.tsx', 'utf8');
+  assert.match(flow, /a: 'hold', until: back \}/);
+});
+
+t('the stipulation goes into the tenant’s history in Rent Manager once per document', () => {
+  // Owner, Dec 14 2026: the property managers open it in Rent Manager.
+  assert.equal(stipNeedsRm({ doc_id: 'd1' }), true);
+  assert.equal(stipNeedsRm({ doc_id: 'd1', rm_note: { doc_id: 'd1', note_id: 5, on: '2026-12-14' } }), false, 'posted already');
+  assert.equal(stipNeedsRm({ doc_id: 'd2', rm_note: { doc_id: 'd1', note_id: 5, on: '2026-12-14' } }), true, 'a new stipulation’s document');
+  assert.equal(stipNeedsRm({ payments: [] }), false, 'no document');
+  assert.equal(stipNeedsRm(null), false);
+  const acts = readFileSync('lib/collections-actions.ts', 'utf8');
+  assert.match(acts, /stipNeedsRm\(next\) \? await postStipulation\(/);
+  assert.match(acts, /refusal\(sb, 'collections\.write_rm', 'allow'\)[\s\S]{0,80}not added to Rent Manager/);
 });
 
 console.log(`\n${n} collections checks passed`);
