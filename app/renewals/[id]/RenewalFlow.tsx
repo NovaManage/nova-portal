@@ -26,7 +26,7 @@ import { recordLossRuns, saveBindCheck, renewalCoveredBy, matchAnswered } from '
 import { RenewModePicker, PackageForm, SeparateForm, renewModes, type RenewMode } from '../PackageForms';
 import { RenewingProperties, PayPlanFields } from '../NewTermFields';
 import { OntoPolicyForm } from '../OntoPolicyForm';
-import { comparablePremium, structureNote, quoteCarriers, quoteCarrierLabel, partKind } from '@/lib/renewal-package';
+import { comparablePremium, structureNote, quoteCarriers, quoteCarrierLabel, partKind, combineOf, type OtherPolicy } from '@/lib/renewal-package';
 import { reviewPoints, toReview, answeredKeys, REVIEW_AREAS, OUTCOME_WORDS, type ReviewPoint, type ReviewOutcome } from '@/lib/renewal-review';
 import { answerReviewPoints, undoReviewAnswer, suggestReviewAnswers, type AnswerInput } from '@/lib/renewal-answers';
 import { askable } from '@/lib/renewal-ai-prompts';
@@ -75,6 +75,7 @@ export default function RenewalFlow(props: any) {
     exclusions, allExclusions,
     sublimits, standards, brokerages, contacts, carriers, block, budget, startStep,
     lossRuns = [], emails = [], people = {}, neighbours = [], policyTypes = [], ontoTargets = [], finCos = [],
+    offersIn = [], movedOut = [],
   } = props as { [k: string]: any; settings: Settings };
 
   const router = useRouter();
@@ -100,15 +101,24 @@ export default function RenewalFlow(props: any) {
 
   /* Other ways this policy can be quoted (one package, or a package as separate policies), and what
      each policy it could be packaged with costs today, so a package quote is compared fairly. */
-  const modes = renewModes({ id: policy.id, code: policy.policy_types?.code ?? null,
-    propertyIds: (policy.policy_allocations ?? []).filter((a: any) => !a.ended_date).map((a: any) => a.property_id).filter(Boolean) },
-    neighbours);
+  const ownLines = (policy.policy_allocations ?? []).filter((a: any) => !a.ended_date && a.property_id);
+  const ownIds: string[] = [...new Set(ownLines.map((a: any) => a.property_id))] as string[];
+  const modes = renewModes({ id: policy.id, code: policy.policy_types?.code ?? null, propertyIds: ownIds,
+    expiration_date: policy.expiration_date ?? c.expiration_date, carrier: policy.carriers?.name ?? null }, neighbours);
   const partnerOf = (id: string | null | undefined) => (neighbours as any[]).find((n) => n.id === id) ?? null;
   const partnerPremium = (id: string) => { const p = partnerOf(id); return p?.premium == null ? null : Number(p.premium); };
-  /** The quote's price for this policy alone: a package less what the other policy costs today. */
-  const priceFor = (q: any) => comparablePremium(q, partnerPremium);
-  const offeredNote = (q: any) => structureNote(q, q.structure === 'package' && partnerOf(q.package_with_policy_id)
-    ? { policy_number: partnerOf(q.package_with_policy_id).policy_number, premium: partnerPremium(q.package_with_policy_id) } : null);
+  /* Every other policy as a quote reads it: its premium and its properties' shares today, so a quote that takes in a
+     whole policy or some of its properties is compared for this policy alone (owner, Dec 14 2026). The policy an
+     offer adds to may be one in force that is not a partner. */
+  const otherOf = (id: string): OtherPolicy | null => {
+    const n = partnerOf(id) ?? (ontoTargets as any[]).find((t) => t.id === id);
+    return n ? { id: n.id, policy_number: n.policy_number, premium: n.premium == null ? null : Number(n.premium), lines: n.lines ?? [] } : null;
+  };
+  const ownName = (id: string) => ownLines.find((a: any) => a.property_id === id)?.properties?.name ?? 'a property';
+  /** The quote's price for this policy alone: a combined offer less what it takes in costs today. */
+  const priceFor = (q: any) => comparablePremium(q, partnerPremium, otherOf);
+  const offeredNote = (q: any) => structureNote(q, null, otherOf, ownName);
+  const offeredBadge = (q: any) => ({ package: 'Combined', separate: 'Separate policies', onto: 'Onto a policy in force' } as any)[q.structure] ?? null;
 
   const baseInput = (q: any) => ({
     isIncumbent: q.is_incumbent, sameBroker: sameBroker(q), status: q.status,
@@ -310,6 +320,20 @@ export default function RenewalFlow(props: any) {
       {block && !flow.closed && (
         <Alert tone="stop" title="The carrier won’t quote until its inspection items are done." action={{ href: '/recs', label: 'See them' }} />
       )}
+      {/* A quote on another policy's renewal that takes this one in, whole or some of its properties (owner,
+          Dec 14 2026): shown here, so this renewal is not worked on its own while that is decided. */}
+      {!flow.closed && (offersIn as any[]).filter((o) => !o.closed || o.chosen).map((o) => (
+        <Alert key={o.quoteId} tone={o.chosen ? 'warn' : 'neutral'}
+          title={`${o.chosen ? 'Chosen' : 'Offered'} on ${o.policyNumber}’s renewal: ${o.properties ? o.properties.join(', ') : 'this policy'} combined into one policy with it.`}
+          action={{ href: `/renewals/${o.cycleId}`, label: `Open ${o.policyNumber}’s renewal` }}>
+          {[o.carrier, o.broker ? `via ${o.broker}` : null, seesMoney && o.premium != null ? `${fmtMoney(o.premium)} for everything it covers` : null]
+            .filter(Boolean).join(' · ')}.{' '}
+          {o.chosen
+            ? o.properties ? 'When it is entered there, this renewal goes on for the other properties only.'
+              : 'When it is entered there, this renewal closes as renewed in it.'
+            : 'If it is chosen there, this renewal is told.'}
+        </Alert>
+      ))}
 
       <div className="n-flow">
         <div className="n-flow-map">
@@ -483,7 +507,9 @@ export default function RenewalFlow(props: any) {
           exclusions={exclusions} sublimits={sublimits} standards={standards}
           brokerages={brokerages} contacts={contacts} carriers={carriers}
           defaultIncumbent={quoteDlg.incumbent} defaultBrokerageId={quoteDlg.brokerageId}
-          modes={{ partners: modes.package ? modes.partners : [], separate: modes.separate }} types={policyTypes}
+          modes={{ partners: modes.package ? modes.partners : [], separate: modes.separate, onto: ontoTargets,
+            own: { code: policy.policy_types?.code ?? null, propertyIds: ownIds, names: Object.fromEntries(ownIds.map((id) => [id, ownName(id)])) } }}
+          types={policyTypes}
           onClose={() => setQuoteDlg(null)}
           onSaved={() => { /* the side-by-side notices the new quote by itself */ }} />
       )}
@@ -521,6 +547,7 @@ export default function RenewalFlow(props: any) {
       {joinDlg === 'onto' && (
         <Drawer title="Added to a policy already in force" context={policy.policy_number} onClose={() => setJoinDlg(null)}>
           <OntoPolicyForm seesMoney={seesMoney} finCos={finCos} targets={ontoTargets}
+            defaultTargetId={flow.chosen?.structure === 'onto' ? flow.chosen.onto_policy_id ?? null : null}
             olds={[{ id: policy.id, policy_number: policy.policy_number, type: policy.policy_types?.name ?? null,
               carrier: policy.carriers?.name ?? null, expiration_date: c.expiration_date, renewalOpen: !c.closed_at,
               premium: policy.total_premium == null ? null : Number(policy.total_premium),
@@ -537,7 +564,8 @@ export default function RenewalFlow(props: any) {
         onClose={() => setEventDlg(null)} />}
       {bindDlg && flow.chosen && (
         <BindDialog cycle={c} policy={policy} chosen={flow.chosen} onClose={() => setBindDlg(false)}
-          neighbours={neighbours} types={policyTypes} carriers={carriers} modes={modes} />
+          neighbours={neighbours} types={policyTypes} carriers={carriers} modes={modes}
+          movedOut={movedOut} onto={() => { setBindDlg(false); setJoinDlg('onto'); }} />
       )}
       {checkDlg && flow.chosen && (
         <BindCheckDialog cycle={c} chosen={flow.chosen} terms={quotedTerms(flow.chosen)} budget={budget} which={checkDlg}
@@ -754,7 +782,7 @@ export default function RenewalFlow(props: any) {
         const gap = flow.mineBest ? (priceFor(flow.mineBest) ?? 0) - (priceFor(beat) ?? 0) : null;
         return (
           <>
-            <p><strong>{quoteTitle(beat)}</strong> is {fmtMoney(priceFor(beat))}{beat.structure === 'package' ? ' for this policy (it is offered as one package)' : ''}
+            <p><strong>{quoteTitle(beat)}</strong> is {fmtMoney(priceFor(beat))}{beat.structure === 'package' ? ' for this policy (it is offered as one policy with others)' : ''}
               {gap != null ? <>, {fmtMoney(gap)} less than {quoteTitle(flow.mineBest)}</> : ''}. Before choosing,
               give {inc?.brokerages?.name ?? 'the current broker'} the chance to beat it.</p>
             <div>
@@ -858,7 +886,7 @@ export default function RenewalFlow(props: any) {
                       <div className="n-hint">{a.warnings.length === 1 ? a.warnings[0]
                         : `${a.warnings.length} things to confirm with the broker`}</div>
                     )}
-                    {q.structure && q.structure !== 'same' && <span><Badge tone="info">{q.structure === 'package' ? 'One package' : 'Separate policies'}</Badge></span>}
+                    {offeredBadge(q) && <span><Badge tone="info">{offeredBadge(q)}</Badge></span>}
                     {editable && (toReview(reviewOf(q)).length > 0 || exclOpen(q)) && <TextButton onClick={() => setExclDlg(q)}>
                       Review it ({toReview(reviewOf(q)).length} to check)</TextButton>}
                     <TextButton
@@ -1119,7 +1147,7 @@ export default function RenewalFlow(props: any) {
           return (
             <Row key={q.id} done={got} muted={said}
               title={<>{quoteTitle(q)}{q.is_incumbent && <> <Badge>Current</Badge></>}
-                {q.structure && q.structure !== 'same' && <> <Badge tone="info">{q.structure === 'package' ? 'One package' : 'Separate policies'}</Badge></>}
+                {offeredBadge(q) && <> <Badge tone="info">{offeredBadge(q)}</Badge></>}
                 {flow.chosen && flow.chosen.id !== q.id && got && <> <Badge>Not chosen</Badge></>}
                 {exclOpen(q) && !(flow.chosen && flow.chosen.id !== q.id) && <> <Badge tone="warn">{plural(toReview(reviewOf(q)).length, 'point')} to answer</Badge></>}</>}
               sub={got ? `${fmtMoney(q.premium)}${seesMoney && policy.total_premium != null
@@ -1188,12 +1216,12 @@ export default function RenewalFlow(props: any) {
                 <td>{seesMoney ? fmtMoney(policy.total_premium) : <Hidden />}</td>
                 {cols.map((q) => {
                   if (!seesMoney) return <td key={q.id}>{fmtMoney(q.premium)}</td>;
-                  // A package is compared for this policy alone: its price less the other policy's today.
+                  // A combined offer is compared for this policy alone: its price less what it takes in costs today.
                   const own = priceFor(q);
                   if (own == null) return <td key={q.id}>{fmtMoney(q.premium)}<span className="n-sub n-block">not comparable</span></td>;
                   const d = own - Number(policy.total_premium);
                   return <td key={q.id} className={d < 0 ? 'better' : d > 0 ? 'worse' : 'same'}>
-                    {fmtMoney(q.premium)}<span className="n-sub n-block">{q.structure === 'package' ? `${fmtMoney(own)} for this policy, ` : ''}{d === 0 ? 'same' : `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`}</span></td>;
+                    {fmtMoney(q.premium)}<span className="n-sub n-block">{q.structure === 'package' ? `${fmtMoney(own)} for this policy, ` : q.structure === 'onto' ? 'a year added, ' : ''}{d === 0 ? 'same' : `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`}</span></td>;
                 })}
               </tr>
               {cols.some((q) => q.structure && q.structure !== 'same') && (
@@ -1371,15 +1399,16 @@ function Menu({ items, label }: { items: [string, () => void][]; label?: string 
   return <SysMenu label={label ?? 'More actions'} text={label} items={items.map(([l, fn]) => ({ label: l, onSelect: fn }))} />;
 }
 
-/** The new policy, filled in from the chosen quote: as it is, as one package with another
-    policy on the same property, or a package as separate policies (owner, Nov 25 2026). */
-function BindDialog({ cycle, policy, chosen, onClose, types, carriers, modes }: {
+/** The new policy, filled in from the chosen quote, the way it was offered (owner, Nov 25 2026; every shape since
+    Dec 14 2026): as it is, combined with other policies into one, divided into separate policies, or (onto) added
+    to a policy already in force, which has its own form. */
+function BindDialog({ cycle, policy, chosen, onClose, types, carriers, modes, movedOut = [], onto }: {
   cycle: any; policy: any; chosen: any; onClose: () => void; neighbours: any[]; types: any[]; carriers: any[];
-  modes: ReturnType<typeof renewModes>;
+  modes: ReturnType<typeof renewModes>; movedOut?: string[]; onto: () => void;
 }) {
   const { run, busy } = useRun();
   const router = useRouter();
-  // Entered the way the chosen quote was offered: as it is, one package, or separate policies.
+  // Entered the way the chosen quote was offered: as it is, combined, or separate policies.
   const [mode, setMode] = useState<RenewMode>(chosen.structure === 'package' && modes.package ? 'package'
     : chosen.structure === 'separate' && modes.separate ? 'separate' : 'same');
   const eff = cycle.expiration_date;
@@ -1395,14 +1424,29 @@ function BindDialog({ cycle, policy, chosen, onClose, types, carriers, modes }: 
       </Drawer>
     );
   }
+  // Added to a policy in force: not a new policy, the properties go onto that one (lib/renewal-onto).
+  if (chosen.structure === 'onto') {
+    return (
+      <Drawer title="Enter the new policy" onClose={onClose}>
+        <p>The chosen quote adds this policy’s properties to a policy already in force instead of renewing it. Add them to that
+          policy with the endorsement’s premium; the renewal then closes as not renewed and the two policies are linked.</p>
+        <div className="n-row end">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={onto}>Add them to that policy</Button>
+        </div>
+      </Drawer>
+    );
+  }
   const done = (id: string) => { onClose(); router.push(`/policies/${id}`); };
   if (mode !== 'same') {
+    const asQuoted = chosen.structure === 'package';
     return (
       <Drawer title="Enter the new policy" onClose={onClose}>
         <RenewModePicker value={mode} onChange={setMode} modes={modes} />
         {mode === 'package'
           ? <PackageForm cycleId={cycle.id} policy={policy} partners={modes.partners} types={types} carriers={carriers}
               defaultOther={chosen.package_with_policy_id ?? null}
+              combine={asQuoted ? combineOf(chosen) : null} typeCode={asQuoted ? chosen.combined_type_code ?? null : null}
               premium={chosen.premium == null ? null : Number(chosen.premium)} carrierId={chosen.carrier_id ?? null}
               start={cycle.expiration_date} onDone={done} onCancel={onClose} />
           : <SeparateForm cycleId={cycle.id} policy={policy} types={types} carriers={carriers}
@@ -1429,7 +1473,8 @@ function BindDialog({ cycle, policy, chosen, onClose, types, carriers, modes }: 
         </div>
         <RenewingProperties lines={(policy.policy_allocations ?? []).filter((a: any) => !a.ended_date).map((a: any) => ({
           key: a.id, name: a.properties?.name ?? a.entities?.name ?? 'Entity level',
-          premium: a.premium == null ? null : Number(a.premium) }))} />
+          premium: a.premium == null ? null : Number(a.premium) }))}
+          startOff={(policy.policy_allocations ?? []).filter((a: any) => !a.ended_date && movedOut.includes(a.property_id)).map((a: any) => a.id)} />
         <PayPlanFields premium={chosen.premium == null ? null : Number(chosen.premium)} start={eff} payType={policy.pay_type ?? null} />
         <input type="hidden" name="taxes_and_fees" defaultValue={chosen.taxes_and_fees ?? ''} />
         <div className="n-row end">

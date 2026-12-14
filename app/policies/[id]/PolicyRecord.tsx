@@ -330,9 +330,11 @@ export default function PolicyRecord(props: any) {
     { k: 'activity', label: 'Activity',  n: actions.filter((a: any) => !a.undone_at).length || undefined },
   ];
 
-  /* Renewing as one package with another policy on the same property, or a package as two. */
+  /* Renewing as one with other policies (any policy, owner Dec 14 2026), or as separate policies: a package by
+     kind, or any policy with two or more properties divided by them. */
   const pkgModes = renewModes({ id: policy.id, code: ptypes.find((t: any) => t.id === policy.policy_type_id)?.code ?? null,
-    propertyIds: allocRows.filter((a: any) => !a.ended_date).map((a: any) => a.property_id).filter(Boolean) }, livePolicies);
+    propertyIds: allocRows.filter((a: any) => !a.ended_date).map((a: any) => a.property_id).filter(Boolean),
+    expiration_date: policy.expiration_date, carrier: carriers.find((c: any) => c.id === policy.carrier_id)?.name ?? null }, livePolicies);
 
   /* Properties taken off whose return premium is still to record (owner, Nov 26 2026): each removal
      not undone, less those a recorded return premium settled. */
@@ -382,7 +384,7 @@ export default function PolicyRecord(props: any) {
     { heading: 'Change the cover', items: [
       ...(editsMoney ? [{ label: 'Renew', onSelect: pick('renew') }] : []),
       ...(editsMoney && pkgModes.package ? [{ label: 'Renew together with another policy, as one', onSelect: pick('renewpkg') }] : []),
-      ...(editsMoney && pkgModes.separate ? [{ label: 'Renew as separate policies (each with its own carrier)', onSelect: pick('renewsep') }] : []),
+      ...(editsMoney && pkgModes.separate ? [{ label: 'Renew as separate policies (by kind or by property)', onSelect: pick('renewsep') }] : []),
       { label: 'Record an endorsement', onSelect: pick('endorse') },
       { label: 'Add a property mid-term', onSelect: pick('addprop') },
       // An expired policy's properties added here instead of renewing it, its renewal closed too (owner, Dec 2 2026).
@@ -1233,7 +1235,7 @@ export default function PolicyRecord(props: any) {
           hasBreakdown={allocRows.some((a: any) => a.premium !== null)} />
       )}
       {dlg === 'renewpkg' && (
-        <Drawer title={`Renew ${policy.policy_number} as one package`} onClose={() => setDlg(null)}>
+        <Drawer title={`Renew ${policy.policy_number} together with other policies`} onClose={() => setDlg(null)}>
           <PackageForm cycleId={null} policy={policy} partners={pkgModes.partners} types={ptypes} carriers={carriers}
             premium={null} carrierId={policy.carrier_id ?? null} start={policy.expiration_date}
             onDone={(id) => { setDlg(null); router.push(`/policies/${id}`); }} onCancel={() => setDlg(null)} />
@@ -1241,7 +1243,9 @@ export default function PolicyRecord(props: any) {
       )}
       {dlg === 'renewsep' && (
         <Drawer title={`Renew ${policy.policy_number} as separate policies`} onClose={() => setDlg(null)}>
-          <SeparateForm cycleId={null} policy={policy} types={ptypes} carriers={carriers}
+          <SeparateForm cycleId={null} types={ptypes} carriers={carriers}
+            policy={{ ...policy, policy_allocations: allocRows,
+              policy_types: { code: ptypes.find((t: any) => t.id === policy.policy_type_id)?.code ?? null } }}
             carrierId={policy.carrier_id ?? null} start={policy.expiration_date}
             onDone={(id) => { setDlg(null); router.push(`/policies/${id}`); }} onCancel={() => setDlg(null)} />
         </Drawer>

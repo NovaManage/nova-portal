@@ -111,19 +111,50 @@ export default async function RenewalPage(
   const { data: names } = senders.length
     ? await sb.from('profiles').select('id, full_name').in('id', senders) : { data: [] as any[] };
 
-  /* Policies that could go into one package with this one (same property, property or liability),
-     and the kinds of policy, for renewing as a package or as separate policies. */
+  /* Policies a quote can combine with this one: any policy in force during this term, not only one sharing a
+     property (owner, Dec 14 2026: Berkley's two GL policies had nothing in common), each with its properties and
+     their shares, so a quote taking in some of them is compared fairly; and the kinds of policy. */
   const propIds = (pol.policy_allocations ?? []).filter((a: any) => !a.ended_date).map((a: any) => a.property_id).filter(Boolean);
   const [{ data: neighbours }, { data: types }] = await Promise.all([
-    propIds.length
-      ? sb.from('policies_seen').select(`id, policy_number, expiration_date, is_draft, status, total_premium, policy_types(code, name),
-          carriers(name), policy_allocations:policy_allocations_seen!inner(property_id, ended_date)`)
-          .in('policy_allocations.property_id', propIds).neq('id', pol.id)
-          // A past policy, for the record, is never a partner to renew with (lib/past-policy).
-          .eq('record_only', false)
-      : Promise.resolve({ data: [] as any[] }),
+    sb.from('policies_seen').select(`id, policy_number, expiration_date, is_draft, status, total_premium, policy_types(code, name),
+        carriers(name), policy_allocations:policy_allocations_seen(property_id, ended_date, premium, properties(name))`)
+      .neq('id', pol.id).gte('expiration_date', pol.effective_date).not('status', 'in', '(cancelled,rewritten)')
+      // A past policy, for the record, is never a partner to renew with (lib/past-policy).
+      .eq('record_only', false).order('policy_number'),
     sb.from('policy_types').select('id, code, name').eq('active', true).order('sort_order').order('code'),
   ]);
+
+  /* Quotes on other renewals that take this policy in, whole or some of its properties (owner, Dec 14 2026):
+     shown here, so this renewal is not worked on its own while one of them is being decided. */
+  const [{ data: inByList }, { data: inByOld }] = await Promise.all([
+    sb.from('renewal_quotes').select('id, cycle_id, status, premium, structure, combine_with, carriers(name), brokerages(name)')
+      .eq('structure', 'package').contains('combine_with', JSON.stringify([{ policy_id: pol.id }])),
+    sb.from('renewal_quotes').select('id, cycle_id, status, premium, structure, combine_with, carriers(name), brokerages(name)')
+      .eq('structure', 'package').eq('package_with_policy_id', pol.id).is('combine_with', null),
+  ]);
+  const incoming = [...(inByList ?? []), ...(inByOld ?? [])].filter((q: any) => q.cycle_id !== id);
+  const { data: inCycles } = incoming.length
+    ? await sb.from('renewal_cycles_seen').select('id, chosen_quote_id, closed_at, stage, policies:policies_seen(id, policy_number)')
+        .in('id', [...new Set(incoming.map((q: any) => q.cycle_id))])
+    : { data: [] as any[] };
+  const offersIn = incoming.map((q: any) => {
+    const c = (inCycles ?? []).find((x: any) => x.id === q.cycle_id);
+    const e = (q.combine_with ?? []).find((x: any) => x.policy_id === pol.id) ?? { policy_id: pol.id, property_ids: null };
+    return c && c.stage !== 'abandoned' ? { quoteId: q.id, cycleId: c.id, policyNumber: c.policies?.policy_number ?? 'another policy',
+      chosen: c.chosen_quote_id === q.id, closed: !!c.closed_at, status: q.status,
+      premium: q.premium == null ? null : Number(q.premium), carrier: q.carriers?.name ?? null, broker: q.brokerages?.name ?? null,
+      properties: e.property_ids == null ? null : e.property_ids.map((pid: string) =>
+        (pol.policy_allocations ?? []).find((a: any) => a.property_id === pid)?.properties?.name ?? 'a property') } : null;
+  }).filter(Boolean);
+
+  /* Properties already renewed on another policy, combined there (a property move at this renewal): the new
+     policy here is entered without them. */
+  const { data: moves } = await sb.from('policy_links').select('successor_id, effective_date')
+    .eq('predecessor_id', pol.id).eq('kind', 'property_move').gte('effective_date', pol.effective_date);
+  const { data: movedLines } = (moves ?? []).length
+    ? await sb.from('policy_allocations_seen').select('property_id').in('policy_id', (moves ?? []).map((m: any) => m.successor_id))
+    : { data: [] as any[] };
+  const movedOut = [...new Set((movedLines ?? []).map((l: any) => l.property_id).filter((x: any) => propIds.includes(x)))];
 
   /* Policies in force on the day this one ends, any property: the carrier may add this policy's
      properties to one of them instead of renewing it (owner, Dec 2 2026; lib/renewal-onto). */
@@ -156,12 +187,19 @@ export default async function RenewalPage(
       emails={emails ?? []}
       people={Object.fromEntries((names ?? []).map((n: any) => [n.id, n.full_name]))}
       // Only policies in force during this term: an older term of a neighbour is not a partner.
-      neighbours={(neighbours ?? []).filter((n: any) => n.expiration_date >= pol.effective_date).map((n: any) => ({ id: n.id, policy_number: n.policy_number, status: n.status,
-        is_draft: n.is_draft, code: n.policy_types?.code ?? null, type: n.policy_types?.name ?? null,
-        // Read through the twin view: null without Money and accruals, and a package is then not compared.
-        premium: n.total_premium == null ? null : Number(n.total_premium),
-        carrier: n.carriers?.name ?? null, expiration_date: n.expiration_date,
-        propertyIds: (n.policy_allocations ?? []).map((a: any) => a.property_id) }))}
+      neighbours={(neighbours ?? []).map((n: any) => {
+        const live = (n.policy_allocations ?? []).filter((a: any) => !a.ended_date);
+        return { id: n.id, policy_number: n.policy_number, status: n.status,
+          is_draft: n.is_draft, code: n.policy_types?.code ?? null, type: n.policy_types?.name ?? null,
+          // Read through the twin view: null without Money and accruals, and a combined offer is then not compared.
+          premium: n.total_premium == null ? null : Number(n.total_premium),
+          carrier: n.carriers?.name ?? null, expiration_date: n.expiration_date,
+          propertyIds: [...new Set(live.map((a: any) => a.property_id).filter(Boolean))],
+          lines: live.map((a: any) => ({ property_id: a.property_id, premium: a.premium == null ? null : Number(a.premium),
+            name: a.properties?.name ?? null })) };
+      })}
+      offersIn={offersIn as any[]}
+      movedOut={movedOut as string[]}
       policyTypes={types ?? []}
       ontoTargets={ontoTargets({ id: pol.id, code: pol.policy_types?.code ?? null, effective_date: pol.effective_date,
         expiration_date: pol.expiration_date }, (inForce ?? []).map((n: any) => ({ ...n, code: n.policy_types?.code ?? null })))
