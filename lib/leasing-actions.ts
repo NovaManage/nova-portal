@@ -30,8 +30,9 @@ import { loadLeasingSettings } from '@/lib/leasing-data';
 import { sendSms, TelebroadError } from '@/lib/telebroad';
 import { googleConfigured } from '@/lib/google-workspace';
 import { checkEmail, checkText } from '@/lib/leasing-mail';
-import { sendFromInbox } from '@/lib/leasing-mail-send';
-import { phoneWords, signatureText, signed } from '@/lib/leasing-autoreply-core';
+import { LEASING_LOGO_CID, sendFromInbox } from '@/lib/leasing-mail-send';
+import { emailHtml, signatureText, signed } from '@/lib/leasing-autoreply-core';
+import { signerFor } from '@/lib/leasing-autoreply';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
 
@@ -349,7 +350,7 @@ export async function tieListing(listingId: string, propertyId: string | null): 
   return { ok: true, message: moved ? `Tied, with ${moved} lead${moved === 1 ? '' : 's'}.` : 'Tied.' };
 }
 
-export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; active?: boolean; property_ids?: string[]; hours?: Hours }): Promise<Result> {
+export async function saveAgent(x: { id?: string | null; name: string; email?: string; phone?: string; title?: string; phone_ext?: string; active?: boolean; property_ids?: string[]; hours?: Hours }): Promise<Result> {
   const me = await who([['leasing.settings.agents', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   const name = cleanName(x.name);
@@ -360,6 +361,14 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const phoneTyped = String(x.phone ?? '').trim();
   const phone = normPhone(phoneTyped);
   if (phoneTyped && !phone) return { ok: false, error: 'The phone number needs ten digits.' };
+  // Their title and extension, for the signature on what they send (owner, Dec 14 2026). Left out, unchanged.
+  const sig: Record<string, unknown> = {};
+  if (x.title !== undefined) sig.title = String(x.title).replace(/\s+/g, ' ').trim().slice(0, 80) || null;
+  if (x.phone_ext !== undefined) {
+    const ext = String(x.phone_ext).replace(/\D/g, '');
+    if (String(x.phone_ext).trim() && !/^\d{1,6}$/.test(ext)) return { ok: false, error: 'The extension is up to six digits.' };
+    sig.phone_ext = ext || null;
+  }
   const props = [...new Set(x.property_ids ?? [])];
   if (props.some((p) => !isId(p))) return { ok: false, error: 'Choose properties from the list.' };
   if (x.id && !isId(x.id)) return { ok: false, error: 'No such agent.' };
@@ -374,11 +383,11 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
 
   let id = x.id ?? null;
   if (id) {
-    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false, ...withHours }).eq('id', id).select('id');
+    const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false, ...withHours, ...sig }).eq('id', id).select('id');
     if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t saved.' };
   } else {
     const { data: last } = await me.sb.from('leasing_agents').select('sort').order('sort', { ascending: false }).limit(1);
-    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, ...withHours, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
+    const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, ...withHours, ...sig, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
     if (ins.error || !ins.data) return { ok: false, error: `The agent wasn’t added${ins.error ? `: ${ins.error.message}` : ''}.` };
     id = ins.data.id;
   }
@@ -564,10 +573,11 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   const settings = await loadLeasingSettings(me.sb);
   if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
   // Signed by the person sending (owner, Dec 10 2026: the agent's name from the portal's data, never typed in code).
-  const text = signed(c.text, signatureText({ ...settings, signature_phone: phoneWords(settings.signature_phone) }, await senderName(me.sb, me.id)));
+  const signer = await signerFor(me.sb, { userId: me.id });
+  const text = signed(c.text, signatureText(settings, signer));
   let sent: { gmailId: string | null; messageId: string };
   try {
-    sent = await sendFromInbox(settings.mailbox, { to, subject: c.subject, text });
+    sent = await sendFromInbox(settings.mailbox, { to, subject: c.subject, text, html: emailHtml(c.text, settings, signer, `cid:${LEASING_LOGO_CID}`) });
   } catch (e) {
     return { ok: false, error: `The email wasn’t sent: ${(e as Error).message}` };
   }
@@ -580,20 +590,6 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   await afterContact(me.sb, me.id, lead, iso);
   touch();
   return { ok: true, message: 'Email sent.' };
-}
-
-/**
- * The name an email is signed with: the person's own agent name when they are a leasing agent (matched by
- * their sign-in email), else their name in the portal. Null signs it as the leasing team.
- */
-async function senderName(sb: any, userId: string): Promise<string | null> {
-  const { data: p } = await sb.from('profiles').select('full_name, email').eq('id', userId).maybeSingle();
-  const email = String(p?.email ?? '').toLowerCase();
-  if (email) {
-    const { data: a } = await sb.from('leasing_agents').select('name').ilike('email', email).is('removed_at', null).limit(1);
-    if (a?.[0]?.name) return a[0].name;
-  }
-  return p?.full_name ?? null;
 }
 
 /* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */

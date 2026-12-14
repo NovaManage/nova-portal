@@ -32,10 +32,10 @@ import { buildingStreet, placeKey } from '@/lib/leasing-places-core';
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21 } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21, knowledge: 0x0e22 } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
   'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers',
-  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads'];
+  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads', 'leasing_knowledge'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -48,6 +48,7 @@ async function remove() {
   out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.actEvent));
   out.leasing_events += await removeWhere(db, 'leasing_events', bySid(T.replyEvent));
   out.leasing_autoreplies = await removeWhere(db, 'leasing_autoreplies', bySid(T.reply));
+  out.leasing_knowledge = await removeWhere(db, 'leasing_knowledge', bySid(T.knowledge));
   out.leasing_research_threads = await removeWhere(db, 'leasing_research_threads', bySid(T.readThread));
   out.leasing_research_runs = await removeWhere(db, 'leasing_research_runs', bySid(T.reading));
   out.leasing_leads = await removeWhere(db, 'leasing_leads', bySid(T.lead));
@@ -65,7 +66,7 @@ async function remove() {
   const { error } = await db.from('leasing_settings').update({ mailbox: null, import_label: 'Portal/Imported', first_contact_minutes: 60, follow_up_days: 2,
     lost_reasons: DEFAULT_LOST_REASONS, not_renter_senders: [], autoreply_draft: false, autoreply_send: false, autoreply_since: null,
     autoreply_sources: ['zillow', 'website', 'email'], signature_closing: 'Best regards,', signature_company: 'Nova Realty Management',
-    signature_phone: null, signature_website: null, signature_email: null }).eq('id', 1);
+    signature_phone: null, signature_website: null, signature_email: null, signature_address: null, signature_fax: null }).eq('id', 1);
   if (error) throw new Error(error.message);
   out.leasing_settings = 1;
   out.change_log = await removeChangeLog(db, TABLES);
@@ -103,6 +104,8 @@ async function seed() {
     const name = personName(r).split(' & ')[0];
     return { id: sid(T.agent, i + 1), name, email: at(name.toLowerCase().replace(/[^a-z]+/g, '.'), 'example.com'),
       phone: `555${String(2000100 + i * 37).slice(0, 7)}`, active: i < 5, sort: i + 1, hours: HOURS[i % HOURS.length],
+      // Their signature: a title, and an extension on the leasing line for most.
+      title: i % 3 === 2 ? 'Leasing Agent' : 'Leasing Coordinator', phone_ext: i % 4 === 3 ? null : String(110 + i),
       removed_at: i === 6 ? new Date(Date.now() - 20 * 86_400_000).toISOString() : null };
   });
   const covers: any[] = [];
@@ -246,10 +249,12 @@ async function seed() {
   Object.assign(out, await seedActivity(leads, agents, now));
   out.leasing_autoreplies = await seedReplies(leads, now);
   Object.assign(out, await seedReading(now));
+  out.leasing_knowledge = await seedKnowledge();
   // Drafting on for the last three days (a person approves each); the signature filled in with invented details.
   const { error: e2 } = await db.from('leasing_settings').update({ mailbox: at('leasing', 'example.com'), not_renter_senders: ['agents.example.net'],
     autoreply_draft: true, autoreply_send: false, autoreply_since: new Date(now - 3 * 86_400_000).toISOString(),
-    signature_phone: '(860) 555-0142', signature_website: 'novarealty.example.com' }).eq('id', 1);
+    signature_phone: '(860) 555-0142', signature_website: 'novarealty.example.com', signature_address: '100 Example Street Hartford CT 06100',
+    signature_fax: '(860) 555-0143', signature_company: 'Nova Realty Management LLC' }).eq('id', 1);
   if (e2) throw new Error(e2.message);
   out.leasing_settings = 1;
   return out;
@@ -606,11 +611,13 @@ async function seedReplies(leads: any[], now: number) {
   const slot = (n: number, h: number) => { const d = day(n); d.setUTCHours(h + 5, 0, 0, 0); return d.toISOString(); };
   const words = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).replace(/, (\d+:\d+)/, ' at $1');
   const slots = [slot(weekdays[0], 11), slot(weekdays[1], 15), slot(weekdays[2], 10)].map((s) => ({ start: s, words: words(s) }));
-  const states = ['draft', 'held', 'sent', 'discarded'] as const;
+  const states = ['draft', 'held', 'sent', 'discarded', 'text'] as const;
   const rows: any[] = [];
   const evs: any[] = [];
   recent.slice(0, states.length).forEach((l, i) => {
-    const st = states[i];
+    // The fifth is a text to a lead who texted (owner, Dec 14 2026: "a reply to text via text"), ready to send.
+    const text = states[i] === 'text';
+    const st = text ? 'draft' : states[i];
     const asked = offered[i] ?? null;
     // Others like it: the same bedrooms, as the drafting picks them.
     const alts = offered.filter((u: any) => u.id !== asked?.id && (asked === null || u.bedrooms === asked.bedrooms)).slice(0, 2);
@@ -623,21 +630,72 @@ async function seedReplies(leads: any[], now: number) {
       '', 'Reply to this email or call us with any questions.'].join('\n');
     const drafted = new Date(Date.parse(l.received_at) + 2 * 60_000).toISOString();
     const id = sid(T.reply, i + 1);
-    rows.push({ id, lead_id: l.id, status: st, to_email: l.email, subject: 'Re: your apartment inquiry', body,
+    const textBody = `Hi ${first}, thanks for texting. ${asked ? `The ${asked.bedrooms ?? 1}-bedroom is ${asked.status === 'vacant' ? 'available now' : 'available from January 1'} at ${money(asked.rent_cents)} a month.` : 'We have a few like it open now.'} Could you come by ${slots[0].words} or ${slots[1].words}?`;
+    rows.push({ id, lead_id: l.id, status: st, channel: text ? 'text' : 'email', to_email: text ? null : l.email, to_phone: text ? (l.phone ?? '8605550177') : null,
+      subject: text ? '' : 'Re: your apartment inquiry', body: text ? textBody : body,
       flags: st === 'held' ? ['For a person: they asked whether a co-signer can be added, which the portal doesn’t hold.'] : [],
       facts: { asked: { unit: asked ? fact(asked, 'asked', null) : null, status: asked ? (asked.status === 'vacant' ? 'available now' : 'available from January 1') : 'unknown',
         street: asked?.place?.street ?? null, city: asked?.place?.city ?? null, bedrooms: asked?.bedrooms ?? null },
-        alternatives: alts.map((u: any, k: number) => fact(u, k ? 'same city' : 'nearby', k ? 2.6 : 0.4)), slots, amounts: [], agent_name: null },
+        alternatives: alts.map((u: any, k: number) => fact(u, k ? 'same city' : 'nearby', k ? 2.6 : 0.4)), slots, amounts: [], agent_name: null,
+        known: { every_building: { 'How to apply': 'Apply online at https://apply.example.test/nova after the showing.', 'Application fee': 'The application fee is $50 per adult.' },
+          buildings: asked?.place?.street ? [{ street: asked.place.street, city: asked.place.city, facts: { Heat: 'Heat and hot water are included.' } }] : [] } },
       model: 'claude-sonnet-5', drafted_at: drafted, sent_at: st === 'sent' ? new Date(Date.parse(drafted) + 9 * 60_000).toISOString() : null,
       sent_auto: false, updated_at: drafted });
     evs.push({ id: sid(T.replyEvent, i * 2 + 1), lead_id: l.id, at: drafted, kind: 'autoreply', source: 'portal',
-      detail: { title: st === 'held' ? 'Automatic reply drafted, held for a person' : 'Automatic reply drafted', autoreply: id } });
+      detail: { title: text ? 'Text reply drafted' : st === 'held' ? 'Automatic reply drafted, held for a person' : 'Automatic reply drafted', autoreply: id, channel: text ? 'text' : 'email' } });
     if (st === 'discarded') evs.push({ id: sid(T.replyEvent, i * 2 + 2), lead_id: l.id, at: new Date(Date.parse(drafted) + 30 * 60_000).toISOString(), kind: 'autoreply', source: 'person',
       detail: { title: 'Automatic reply set aside', autoreply: id } });
   });
   const n = await insertAll(db, 'leasing_autoreplies', rows);
   await insertAll(db, 'leasing_events', evs);
   return n;
+}
+
+/**
+ * What renters are told (owner, Dec 14 2026): what the inbox reading suggested about the buildings with the most
+ * units and about renting in general, some confirmed, some waiting, one with the team saying two things, one set
+ * aside. Invented wording, in the shape the reading keeps.
+ */
+async function seedKnowledge() {
+  const { data: places } = await db.from('leasing_places').select('id, property_id, street').gte('id', sid(T.place, 0)).lte('id', sid(T.place, 999_999_999_999)).order('street').limit(60);
+  const month = (n: number) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n); return d.toISOString().slice(0, 10); };
+  const say: Record<string, string[]> = {
+    heat: ['Heat and hot water are included.', 'Heat is included; the tenant pays electricity.', 'Tenant pays heat (gas).'],
+    parking: ['One off-street space per unit.', 'Street parking only.', 'Parking lot behind the building, first come first served.'],
+    laundry: ['Coin laundry in the basement.', 'Washer and dryer hookups in the unit.', 'No laundry on site; a laundromat is a block away.'],
+    appliances: ['Stove and refrigerator included.', 'Stove, refrigerator and dishwasher included.'],
+    cooking_gas: ['Gas stove; tenant pays cooking gas.', 'Electric stove.'],
+    trash: ['Trash pickup is included.'],
+  };
+  const rows: any[] = [];
+  let n = 0;
+  (places ?? []).forEach((p: any, i: number) => {
+    for (const topic of Object.keys(say).slice(0, 3 + (i % 4))) {
+      const opts = say[topic];
+      const value = opts[(i + topic.length) % opts.length];
+      const status = i % 5 === 0 ? 'confirmed' : i % 11 === 3 && topic === 'parking' ? 'dismissed' : i % 2 ? 'confirmed' : 'suggested';
+      const conflict = topic === 'heat' && i % 7 === 1 ? 'In 2025 the team said the tenant pays heat.' : null;
+      const count = 1 + ((i * 7 + topic.length) % 9);
+      rows.push({ id: sid(T.knowledge, ++n), place_id: p.id, property_id: p.property_id, topic, suggested: value, answer: status === 'confirmed' ? value : null, status,
+        said_count: count, said_first: month(20 - (i % 12)), said_last: month(i % 6), conflict,
+        evidence: Array.from({ length: Math.min(count, 4) }, (_, k) => ({ month: month(k * 3 + (i % 6)), said: k === 3 && conflict ? 'Tenant pays heat.' : value })) });
+    }
+  });
+  const general: [string, string, string][] = [
+    ['application', 'Apply online at https://apply.example.test/nova after the showing; each adult applies.', 'confirmed'],
+    ['application_fee', 'The application fee is $50 per adult.', 'confirmed'],
+    ['security_deposit', 'The security deposit is one month’s rent.', 'suggested'],
+    ['move_in_costs', 'First month’s rent and the security deposit are due before move-in.', 'suggested'],
+    ['documents', 'Bring a photo ID and your last two pay stubs to the showing.', 'suggested'],
+    ['showings', 'Showings are with an agent, weekdays and Saturday mornings.', 'confirmed'],
+    ['office_hours', 'The leasing office is open weekdays 9 to 5.', 'suggested'],
+    ['lease_length', 'Leases are for 12 months.', 'confirmed'],
+  ];
+  general.forEach(([topic, value, status], k) => rows.push({ id: sid(T.knowledge, ++n), place_id: null, property_id: null, topic, suggested: value,
+    answer: status === 'confirmed' ? value : null, status, said_count: 40 - k * 4, said_first: month(23), said_last: month(k % 2),
+    conflict: topic === 'security_deposit' ? 'Some older emails said one and a half month’s rent.' : null,
+    evidence: [0, 2, 5].map((m) => ({ month: month(m), said: value })) }));
+  return insertAll(db, 'leasing_knowledge', rows);
 }
 
 /**

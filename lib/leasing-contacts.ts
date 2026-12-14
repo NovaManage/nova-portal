@@ -25,7 +25,7 @@ import { htmlToLines } from '@/lib/leasing-zillow';
 import { smsConversation, smsConversations, smsSendCheck, telebroadConfigured } from '@/lib/telebroad';
 import { normPhone } from '@/lib/leasing-core';
 import { leadForCall, OUT_OF_RUN_TIME, textsBackOff } from '@/lib/leasing-sync-core';
-import { leadForEmail, ownWords, parseVoicemailEmail, smsOf, type Sms } from '@/lib/leasing-contacts-core';
+import { leadForEmail, leavesWaiting, ownWords, parseVoicemailEmail, smsOf, type Sms } from '@/lib/leasing-contacts-core';
 
 export type ContactResult = { ok: true; counts: Record<string, any> } | { ok: false; error: string; setup?: boolean };
 
@@ -74,6 +74,7 @@ async function allLeads(db: SupabaseClient): Promise<Lead[]> {
  */
 async function touch(db: SupabaseClient, lead: Lead, at: string, ours: boolean, o: { history: boolean; source: string; ext: string }) {
   const patch: Record<string, unknown> = {};
+  const newest = leavesWaiting(lead, at);
   if (at > lead.last_activity_at) patch.last_activity_at = at;
   const open = lead.stage !== 'moved' && lead.stage !== 'lost';
   if (ours && at >= lead.received_at) {
@@ -85,7 +86,7 @@ async function touch(db: SupabaseClient, lead: Lead, at: string, ours: boolean, 
     } else if (lead.first_contact_at && at < lead.first_contact_at) {
       patch.first_contact_at = at;
     }
-  } else if (!ours && !o.history && open && lead.stage !== 'new' && !lead.waiting_since) {
+  } else if (!ours && !o.history && newest && open && lead.stage !== 'new' && !lead.waiting_since) {
     patch.waiting_since = at;
   }
   if (Object.keys(patch).length) {

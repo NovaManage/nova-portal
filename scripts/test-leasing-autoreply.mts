@@ -8,9 +8,12 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, factAmounts, fairHousingFlags, forAPerson,
-  listingAddress, phoneWords, pickSlots, signatureText, signed, slotWords, unitFact, type Place, type Unit,
+  alternatives, amountsIn, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, signatureHtml, signatureText, signed, slotWords,
+  textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
+import { leavesWaiting } from '../lib/leasing-contacts-core.ts';
+import { mimeMessage } from '../lib/leasing-mail.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -284,10 +287,50 @@ check('no pets, said with assistance animals welcome, is not held; without them 
 
 const SIG = { signature_closing: 'Best regards,', signature_company: 'Nova Realty Management', signature_phone: '(860) 555-0100',
   signature_website: 'example.com', signature_email: null, mailbox: 'leasing@example.com' };
-check('the signature: sign-off, the agent’s name, the company, phone and website, the leasing email', () => {
-  assert.equal(signatureText(SIG, 'Avery Example'), 'Best regards,\nAvery Example\nNova Realty Management\n(860) 555-0100 | example.com\nleasing@example.com');
+const AGENT = { name: 'Avery Example', title: 'Leasing Coordinator', phone_ext: '115' };
+const FULL = { ...SIG, signature_company: 'Nova Realty Management LLC', signature_address: '10 Example Street Hartford CT 06100', signature_fax: '8605550199' };
+check('the signature: sign-off, the agent’s name, title and company, the address, phone with extension and fax, email and website', () => {
+  assert.equal(signatureText(SIG, 'Avery Example'), 'Best regards,\nAvery Example\nNova Realty Management\n860.555.0100\nleasing@example.com | example.com');
+  assert.equal(signatureText(FULL, AGENT), 'Best regards,\nAvery Example\nLeasing Coordinator, Nova Realty Management LLC\n10 Example Street Hartford CT 06100\n'
+    + '860.555.0100 #115 | Fax: 860.555.0199\nleasing@example.com | example.com');
   assert.equal(signatureText({ ...SIG, signature_phone: null, signature_website: null, signature_email: 'team@example.com' }, '  '),
     'Best regards,\nThe leasing team\nNova Realty Management\nteam@example.com');
+});
+check('the HTML signature is laid out like the team’s: name, title, a map link, the extension to dial, links, the logo inside the email', () => {
+  const h = signatureHtml(FULL, AGENT, 'cid:leasingmark');
+  assert.match(h, />Avery Example</);
+  assert.match(h, />Leasing Coordinator, Nova Realty Management LLC</);
+  assert.match(h, /href="https:\/\/maps\.google\.com\/\?q=10%20Example%20Street%20Hartford%20CT%2006100"/);
+  assert.match(h, /href="tel:860\.555\.0100,115"[^>]*>860\.555\.0100 #115</);
+  assert.match(h, /Fax: 860\.555\.0199/);
+  assert.match(h, /href="mailto:leasing@example\.com"/);
+  assert.match(h, /href="https:\/\/example\.com"/);
+  assert.match(h, /src="cid:leasingmark"/);
+  assert.doesNotMatch(signatureHtml(FULL, AGENT), /<img/, 'no logo when none is given');
+  assert.doesNotMatch(signatureHtml(FULL, { name: '<b>x</b>' }), /<b>x/, 'what is typed is escaped');
+});
+check('the email as HTML: paragraphs, a list for "- " lines, then the signature', () => {
+  const h = emailHtml('Hi Jordan,\n\nWe have:\n\n- 1 bed at 12 Sample Ave\n- Studio at 9 Model Pl\n\nTalk soon', FULL, AGENT);
+  assert.match(h, /<p[^>]*>Hi Jordan,<\/p>/);
+  assert.match(h, /<ul[^>]*><li>1 bed at 12 Sample Ave<\/li><li>Studio at 9 Model Pl<\/li><\/ul>/);
+  assert.match(h, /Avery Example/);
+});
+check('a text ends with the first name and the company; phones as the team writes them', () => {
+  assert.equal(textSignOff(AGENT, 'Nova Realty Management'), 'Avery, Nova Realty Management');
+  assert.equal(textSignOff(null, 'Nova Realty Management'), 'Nova Realty Management');
+  assert.equal(phoneDots('(860) 555-0100'), '860.555.0100');
+  assert.equal(phoneDots(''), null);
+});
+check('an HTML email carries its text, its HTML and the logo inside it', () => {
+  const raw = Buffer.from(mimeMessage({ from: 'leasing@example.com', to: 'renter@example.test', subject: 'Re: your inquiry', text: 'Hi', messageId: 'abc@example.com',
+    html: '<p>Hi</p><img src="cid:leasingmark">', inline: [{ cid: 'leasingmark', type: 'image/png', base64: Buffer.from('png').toString('base64'), name: 'nova.png' }] }), 'base64url').toString('utf8');
+  assert.match(raw, /Content-Type: multipart\/related; boundary="rel_/);
+  assert.match(raw, /Content-Type: multipart\/alternative; boundary="alt_/);
+  assert.match(raw, /Content-Type: text\/plain; charset=UTF-8/);
+  assert.match(raw, /Content-Type: text\/html; charset=UTF-8/);
+  assert.match(raw, /Content-ID: <leasingmark>/);
+  const plain = Buffer.from(mimeMessage({ from: 'a@example.com', to: 'b@example.test', subject: 's', text: 'Hi', messageId: 'x@example.com' }), 'base64url').toString('utf8');
+  assert.doesNotMatch(plain, /multipart/);
 });
 check('an email is signed once', () => {
   const sig = signatureText(SIG, 'Avery Example');
@@ -300,6 +343,82 @@ check('phones are written as people write them', () => {
   assert.equal(phoneWords('+1 860.555.0100'), '(860) 555-0100');
   assert.equal(phoneWords(''), null);
   assert.equal(phoneWords('ext 12'), 'ext 12');
+});
+
+/* ------------------------------------------------------------------ Dec 14 2026: community listings, the conversation, texts */
+
+const COMMUNITY = 'Zillow Rentals inquiry New contact Jordan Sample says: “Could you send me the application?” Your listing FOR RENT $995+ Studio to 2 bedrooms, 1 bathroom 36 Example St, Hartford, CT See all listing details';
+check('a community listing (from a rent, a range of sizes) is told apart from one unit’s listing', () => {
+  assert.deepEqual(listingRange(COMMUNITY), { community: true, rent_from_cents: 99500, beds_min: 0, beds_max: 2 });
+  assert.deepEqual(listingRange('Your listing FOR RENT $1,250 2 bedrooms, 1 bathroom 2-8 Testing Street Apt 3B, New Britain, CT'),
+    { community: false, rent_from_cents: 125000, beds_min: 2, beds_max: 2 });
+  assert.equal(listingRange('no listing here'), null);
+});
+check('alternatives for a community: one line per size first, the cheapest of each, alike units counted on one line', () => {
+  const many = [...units, U('A-4', 'pA', 1, 99500), U('A-5', 'pA', 1, 99500), U('B-0', 'pB', 0, 89500)];
+  const range = listingRange(COMMUNITY);
+  const alts = alternatives({ asked: { unit: null, place: null, property_id: null, bedrooms: null }, units: many, places, today: TODAY, max: 5, range });
+  assert.deepEqual(alts.slice(0, 3).map((a) => a.bedrooms), [0, 1, 2]);
+  const ones = alts.filter((a) => a.bedrooms === 1);
+  assert.equal(ones.length, 1, 'three alike one-bedrooms at one address are one line');
+  assert.equal(ones[0].count, 3);
+  // A size they named wins over the listing's range.
+  assert.ok(alternatives({ asked: { unit: null, place: null, property_id: null, bedrooms: 0 }, units: many, places, today: TODAY, range }).every((a) => a.bedrooms === 0));
+});
+check('a unit’s heat and parking travel with it', () => {
+  const f = unitFact(U('H', 'pA', 1, 1, { heat_included: true, parking: 'parking included (Off-street lot)' }), places[0], TODAY, 'nearby');
+  assert.equal(f.heat_included, true);
+  assert.equal(f.parking, 'parking included (Off-street lot)');
+});
+check('the conversation: their inquiry, emails and texts each way, calls by what they were about; oldest first', () => {
+  const said = conversationOf([
+    { at: '2026-12-10T19:46:00Z', kind: 'email', body: 'The studio apartment.\n\nOn Thu someone wrote:\n> Which property?', detail: { direction: 'in' } },
+    { at: '2026-12-10T19:08:00Z', kind: 'zillow', body: 'Could you send me the application?', detail: {} },
+    { at: '2026-12-10T19:10:00Z', kind: 'email', body: 'Which property are you interested in?', detail: { direction: 'out' } },
+    { at: '2026-12-10T19:50:00Z', kind: 'note', body: 'called twice', detail: {} },
+    { at: '2026-12-10T20:00:00Z', kind: 'call', body: null, detail: { direction: 'incoming', title: 'Called; missed', bullets: ['Asked about a studio.'] } },
+  ]);
+  assert.deepEqual(said.map((x) => [x.who, x.how]), [['them', 'zillow'], ['us', 'email'], ['them', 'email'], ['them', 'call']]);
+  assert.equal(said[2].words, 'The studio apartment.');
+  assert.equal(lastInbound(said), 'call');
+  assert.equal(bedroomsAsked(null, said.filter((x) => x.who === 'them').reverse().map((x) => x.words).join('\n')), 0);
+});
+check('they are answered the way they reached us: a text for a text or a call, else an email; whichever we have', () => {
+  assert.equal(replyChannel({ source: 'zillow', email: 'a@example.test', phone: '8605550100' }, 'text'), 'text');
+  assert.equal(replyChannel({ source: 'zillow', email: 'a@example.test', phone: '8605550100' }, 'zillow'), 'email');
+  assert.equal(replyChannel({ source: 'text', email: null, phone: '8605550100' }, null), 'text');
+  assert.equal(replyChannel({ source: 'phone', email: 'a@example.test', phone: null }, 'call'), 'email');
+  assert.equal(replyChannel({ source: 'zillow', email: null, phone: null }, null), null);
+  const due = autoReplyDue({ ...LEAD, email: null, phone: '8605550100' }, SETTINGS, NOW, false);
+  assert.equal(due.due, true, 'a lead with only a phone is answered by text');
+});
+check('a text draft is held when it is too long, and needs no subject', () => {
+  const f = { asked: { unit: null, status: 'unknown', street: null, city: null, bedrooms: null }, alternatives: [], slots: [], amounts: [] };
+  assert.deepEqual(checkDraft({ subject: '', body: 'Hi Jordan, when can you come by?' }, f, 'text'), []);
+  assert.ok(checkDraft({ subject: '', body: 'x'.repeat(TEXT_MAX + 1) }, f, 'text').some((x) => /longer/.test(x)));
+  assert.ok(checkDraft({ subject: '', body: 'Hi' }, f, 'email').includes('The draft is empty.'));
+});
+check('only confirmed facts reach a reply; a fee in one may be written', () => {
+  const k = knownFacts([
+    { place_id: null, topic: 'application', answer: 'Apply at https://apply.example.test', status: 'confirmed' },
+    { place_id: null, topic: 'application_fee', answer: 'The application fee is $50 per adult.', status: 'confirmed' },
+    { place_id: 'pA', topic: 'heat', answer: 'Heat and hot water are included.', status: 'confirmed' },
+    { place_id: 'pA', topic: 'parking', answer: 'Street parking only.', status: 'suggested' },
+    { place_id: 'pB', topic: 'laundry', answer: 'Laundry in the basement.', status: 'dismissed' },
+  ], [places[0], places[1]]);
+  assert.deepEqual(k.every_building, { 'How to apply': 'Apply at https://apply.example.test', 'Application fee': 'The application fee is $50 per adult.' });
+  assert.deepEqual(k.buildings, [{ street: '36 Example St', city: 'Hartford', facts: { Heat: 'Heat and hot water are included.' } }]);
+  const amounts = factAmounts([], k, { rent_from_cents: 99500 });
+  const f = { asked: { unit: null, status: 'unknown', street: null, city: null, bedrooms: null }, alternatives: [], slots: [], amounts };
+  assert.deepEqual(checkDraft({ subject: 'Re: your inquiry', body: 'The fee is $50 per adult; rents from $995.' }, f), []);
+  assert.ok(checkDraft({ subject: 'Re: your inquiry', body: 'The fee is $75.' }, f).some((x) => /\$75/.test(x)));
+});
+check('a call or message older than what is on the lead doesn’t leave it waiting (Dec 14 2026: "contacted again" with nothing new)', () => {
+  const lead = { received_at: '2026-12-10T20:38:00Z', last_activity_at: '2026-12-10T20:39:19Z' };
+  assert.equal(leavesWaiting(lead, '2026-12-10T20:34:09Z'), false, 'the call that made the lead, read in after it was added by hand');
+  assert.equal(leavesWaiting(lead, '2026-12-10T20:39:00Z'), false, 'before the showing was booked');
+  assert.equal(leavesWaiting(lead, '2026-12-11T09:00:00Z'), true, 'a new call the next morning');
+  assert.equal(leavesWaiting({ last_activity_at: '2026-12-10T20:00:00+00:00' }, '2026-12-10T20:00:00Z'), true, 'the same moment, written two ways');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

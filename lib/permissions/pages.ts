@@ -431,7 +431,8 @@ export const PAGES: Page[] = [
     parts: [
       part('leasing.leads.leads', 'Leads', 'Each lead, its stage, agent and timeline.',
         { tables: ['leasing_leads', 'leasing_events', 'leasing_lead_rm', 'leasing_calls', 'leasing_showings', 'leasing_autoreplies'],
-          reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped', 'leasing_units', 'properties', 'leasing_offers', 'leasing_places'],
+          reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped', 'leasing_units', 'properties', 'leasing_offers', 'leasing_places',
+            'leasing_knowledge', 'profiles'],
           alsoWrites: ['leasing_inbox_skipped'] }),
     ] },
   /* Units (owner, Dec 7 2026): every property's units read from Rent Manager (GET only), each placed in its
@@ -441,8 +442,8 @@ export const PAGES: Page[] = [
     paths: ['/leasing/units'],
     routes: ['/api/cron/leasing-units'],
     parts: [
-      part('leasing.units.units', 'Units', 'Each unit’s status, type and rent from Rent Manager, and its floor, elevator, step-free access and whether to offer it.',
-        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
+      part('leasing.units.units', 'Units', 'Each unit’s status, type and rent from Rent Manager, its floor, elevator, step-free access and whether to offer it, and what renters may be told about each building.',
+        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
       act('leasing.read_units', 'Read units now', 'Reads every property’s units from Rent Manager now (it never writes there).', 'edit'),
     ] },
   /* Calendar (owner, Dec 7 2026: "I don't see the Calendar page"): the week's showings by agent and day,

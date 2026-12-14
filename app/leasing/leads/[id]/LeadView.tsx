@@ -26,9 +26,9 @@ import {
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = '' }: {
-  /** The lead's automatic reply, and the signature an email from the portal ends with (Leasing setup). */
-  reply?: AutoReply | null; signature?: string;
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' } }: {
+  /** The lead's reply draft, and the signature an email (HTML) or a text (a line) from the portal ends with (Leasing setup). */
+  reply?: AutoReply | null; signature?: { html: string; text: string };
   /** A first-month offer on their unit or property, in words ("First month $99 until Jan 31"). */
   offer?: string | null;
   telebroadLink: string | null;
@@ -77,7 +77,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
           <AutoReplyCard leadId={lead.id} reply={reply} canEdit={canEdit} signature={signature}
-            canDraft={Boolean(lead.email) && (lead.stage === 'new' || lead.stage === 'contacted')} />
+            channels={[lead.email ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
+            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} />
           {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}

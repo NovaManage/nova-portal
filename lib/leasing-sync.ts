@@ -17,6 +17,7 @@ import { tb, telebroadConfigured } from '@/lib/telebroad';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
 import { chargeOf, closingStage, leaseFromPackets, offerFor, packetOf, paymentsFrom, withCovers, type Offer } from '@/lib/leasing-closing-core';
 import { todayNY } from '@/lib/dates';
+import { leavesWaiting } from '@/lib/leasing-contacts-core';
 import {
   advance, callOf, callTitle, fillFromRm, leadForCall, PROSPECT_FIELDS, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
@@ -312,6 +313,7 @@ export async function saveCall(db: SupabaseClient, c: Call, lead: CallLead | nul
   await db.from('leasing_events').insert({ lead_id: lead.id, at: c.at, kind: 'call', source: 'telebroad', ext_id: `tb:${c.tb_call_id}`,
     detail: { title: callTitle(c), direction: c.direction, status: c.status, talk_sec: c.talk_sec, agent: c.agent_name, leasing_queue: onQueue } });
   const patch: Record<string, unknown> = {};
+  const newest = leavesWaiting(lead, c.at);
   if (c.at > lead.last_activity_at) patch.last_activity_at = c.at;
   const open = lead.stage !== 'moved' && lead.stage !== 'lost';
   const talked = spoke(c);
@@ -325,7 +327,7 @@ export async function saveCall(db: SupabaseClient, c: Call, lead: CallLead | nul
     } else if (lead.first_contact_at && c.at < lead.first_contact_at) {
       patch.first_contact_at = c.at;   // history: an earlier answer than the one stamped
     }
-  } else if (!o.history && c.direction === 'incoming' && open && !lead.waiting_since && lead.stage !== 'new') {
+  } else if (!o.history && newest && c.direction === 'incoming' && open && !lead.waiting_since && lead.stage !== 'new') {
     // A lead who called and wasn't answered is waiting for a call back, like one who wrote again.
     patch.waiting_since = c.at;
   }

@@ -23,9 +23,10 @@ export default async function LeasingSetup() {
     myPermissions(), loadLeasingSettings(sb), loadListings(sb), loadAgents(sb), loadPropertyChoices(sb), loadInboxRuns(sb, 12), loadJobRuns(sb, 20),
     sb.from('leasing_research_runs').select('status, from_month, to_month, cursor, counts, error, started_at, updated_at, finished_at').order('started_at', { ascending: false }).limit(1).maybeSingle(),
     // What the reading has cost: the server's ledger, read as the server (no signed-in person reads ai_usage).
-    (supabaseAdmin() ?? sb).from('ai_usage').select('cost_usd').eq('purpose', 'leasing_research'),
+    (supabaseAdmin() ?? sb).from('ai_usage').select('cost_usd, at').eq('purpose', 'leasing_research'),
   ]);
-  const research = reading ? { ...reading, spent: (costs ?? []).reduce((t: number, r: any) => t + Number(r.cost_usd ?? 0), 0) } : null;
+  // This reading's own spending: what earlier readings spent isn't counted against it.
+  const research = reading ? { ...reading, spent: (costs ?? []).filter((r: any) => r.at >= reading.started_at).reduce((t: number, r: any) => t + Number(r.cost_usd ?? 0), 0) } : null;
   return (
     <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs}
       can={{

@@ -280,7 +280,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
         </PageSection>
 
         <AutoReplySetup settings={settings} canEdit={can.general} edit={edit} setEdit={setEdit} google={google} ai={ai}
-          sampleAgent={agents.find((a) => a.active)?.name ?? null} />
+          sampleAgent={agents.find((a) => a.active) ?? null} />
 
         <PageSection id="agents" title="Agents and their hours"
           sub="A new Zillow lead goes to the first agent taking leads who covers its property. Their hours are the free showing times on the calendar and when booking."
@@ -404,7 +404,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; properties: Choice[]; onClose: () => void }) {
   const { run, busy } = useAct();
   const [a, setA] = useState({ name: agent.name ?? '', email: agent.email ?? '', phone: agent.phone ? fmtPhone(agent.phone) : '', active: agent.active !== false,
-    property_ids: agent.property_ids ?? [], hours: (agent.hours ?? {}) as Hours });
+    title: agent.title ?? '', phone_ext: agent.phone_ext ?? '', property_ids: agent.property_ids ?? [], hours: (agent.hours ?? {}) as Hours });
   // A day holds one or more times (say 10 to 12 and 2 to 5); none is a day off.
   const setDay = (k: Weekday, v: Range[] | null) => {
     const hours = { ...a.hours };
@@ -432,7 +432,9 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
         <Field label="Name" htmlFor="a-name"><input id="a-name" className="n-input" value={a.name} onChange={(e) => setA({ ...a, name: e.target.value })} /></Field>
         <div className="n-form-grid">
           <Field label="Phone" htmlFor="a-phone" optional><input id="a-phone" className="n-input" type="tel" value={a.phone} onChange={(e) => setA({ ...a, phone: e.target.value })} /></Field>
-          <Field label="Email" htmlFor="a-email" optional><input id="a-email" className="n-input" type="email" value={a.email} onChange={(e) => setA({ ...a, email: e.target.value })} /></Field>
+          <Field label="Email" htmlFor="a-email" optional hint="Their sign-in email: what they send from the portal is signed with their name."><input id="a-email" className="n-input" type="email" value={a.email} onChange={(e) => setA({ ...a, email: e.target.value })} /></Field>
+          <Field label="Title" htmlFor="a-title" optional hint="On their email signature, before the company."><input id="a-title" className="n-input" value={a.title} maxLength={80} placeholder="Leasing Coordinator" onChange={(e) => setA({ ...a, title: e.target.value })} /></Field>
+          <Field label="Extension" htmlFor="a-ext" optional hint="After the leasing phone on their signature."><input id="a-ext" className="n-input" inputMode="numeric" value={a.phone_ext} maxLength={6} onChange={(e) => setA({ ...a, phone_ext: e.target.value })} /></Field>
         </div>
         <fieldset className="n-fieldset">
           <legend>Working hours, New York time</legend>

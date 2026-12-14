@@ -4,7 +4,9 @@ import { holds, myPermissions, refusal } from '@/lib/permissions/server';
 import { loadAgents, loadEvents, loadLead, loadLeadRm, loadLeadShowings, loadLeasingSettings, loadOffers, loadPropertyChoices, loadUnitChoices } from '@/lib/leasing-data';
 import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import { todayNY, dayWords } from '@/lib/dates';
-import { phoneWords, signatureText } from '@/lib/leasing-autoreply-core';
+import { signatureHtml, textSignOff } from '@/lib/leasing-autoreply-core';
+import { signerFor } from '@/lib/leasing-autoreply';
+import { signedIn } from '@/lib/supabase/who';
 import LeadView from './LeadView';
 
 export const dynamic = 'force-dynamic';
@@ -22,10 +24,13 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   const [p, events, agents, properties, settings, showings, rm, units, offers, { data: reply }] = await Promise.all([
     myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb), loadLeasingSettings(sb),
     loadLeadShowings(sb, id), loadLeadRm(sb, id), loadUnitChoices(sb), loadOffers(sb, today),
-    sb.from('leasing_autoreplies').select('id, status, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
+    sb.from('leasing_autoreplies').select('id, status, channel, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
   ]);
-  // An automatic reply is signed by the lead's agent (owner, Dec 10 2026).
-  const signature = signatureText({ ...settings, signature_phone: phoneWords(settings.signature_phone) }, lead.agent_name ?? reply?.facts?.agent_name ?? null);
+  // A reply a person sends is signed by them (owner, Dec 14 2026: "with the user's info"): their agent name, title
+  // and extension when they are on the leasing team. Shown as the renter will see it.
+  const me = await signedIn(sb);
+  const signer = await signerFor(sb as any, { userId: me?.id ?? null, agentId: lead.agent_id, agentName: lead.agent_name ?? reply?.facts?.agent_name ?? null });
+  const signature = { html: signatureHtml(settings, signer, '/nova-mark.png'), text: textSignOff(signer, settings.signature_company) };
   // A first-month offer on the unit they saw last, else on their property (owner, Dec 8 2026).
   const lastUnit = [...showings].filter((s) => s.unit_id).sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0]?.unit_id ?? null;
   const { data: lastUnitRow } = lastUnit ? await sb.from('leasing_units').select('property_id').eq('id', lastUnit).maybeSingle() : { data: null };
