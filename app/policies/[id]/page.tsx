@@ -177,15 +177,18 @@ export default async function PolicyDetail(
   const propIds = allocRows.map((a: any) => a.property_id).filter(Boolean);
   const { data: sibRows } = propIds.length
     ? await sb.from('policy_allocations_seen')
-        .select('policy_id, policies:policies_seen(id, policy_number, effective_date, is_draft, carriers(name))')
+        .select('policy_id, policies:policies_seen(id, policy_number, effective_date, expiration_date, is_draft, record_only, carriers(name))')
         .in('property_id', propIds)
     : { data: [] as any[] };
+  /* Live policies, and past policies kept for the record (they are drafts that never go live, and
+     are linked as the term before a live one: lib/past-policy). Not drafts still to finish. */
   const siblings = Object.values(
     Object.fromEntries((sibRows ?? [])
       .map((r: any) => r.policies)
-      .filter((p: any) => p && p.id !== pol.id && !p.is_draft)
+      .filter((p: any) => p && p.id !== pol.id && (!p.is_draft || p.record_only))
       .map((p: any) => [p.id, { id: p.id, policy_number: p.policy_number,
-        effective_date: p.effective_date, carrier: p.carriers?.name }]))
+        effective_date: p.effective_date, expiration_date: p.expiration_date, record_only: !!p.record_only,
+        carrier: p.carriers?.name }]))
   );
 
   // Every term of this coverage, oldest first.
@@ -198,7 +201,7 @@ export default async function PolicyDetail(
          { data: renewalBlocks }] = await Promise.all([
     sb.from('v_policy_chain').select('root_id').eq('policy_id', id),
     sb.from('policy_links')
-      .select('predecessor_id, kind, effective_date, note, policies:policies_seen!policy_links_predecessor_id_fkey(policy_number, total_premium, carriers(name), policy_types(code))')
+      .select('predecessor_id, kind, effective_date, note, policies:policies_seen!policy_links_predecessor_id_fkey(policy_number, total_premium, record_only, carriers(name), policy_types(code))')
       .eq('successor_id', id),
     sb.from('properties').select('id, name').eq('active', true).order('name'),
     // Policies a note could also finance, with enough detail to tell them apart
@@ -256,7 +259,7 @@ export default async function PolicyDetail(
   const predecessors = (predRows ?? []).map((r: any) => ({
     predecessor_id: r.predecessor_id, kind: r.kind, effective_date: r.effective_date, note: r.note,
     policy_number: r.policies?.policy_number,
-    total_premium: r.policies?.total_premium,
+    total_premium: r.policies?.total_premium, record_only: !!r.policies?.record_only,
     carrier: r.policies?.carriers?.name, type: r.policies?.policy_types?.code ?? null,
   }));
 
@@ -266,11 +269,12 @@ export default async function PolicyDetail(
   // What was agreed for this term at its renewal (policy_coverage_terms), shown on its History.
   const { data: agreed } = await sb.from('policy_coverage_terms').select('*').eq('policy_id', id).maybeSingle();
   const { data: succRows } = await sb.from('policy_links')
-    .select('successor_id, kind, effective_date, note, policies:policies_seen!policy_links_successor_id_fkey(policy_number, is_draft, carriers(name), policy_types(code))')
+    .select('successor_id, kind, effective_date, note, policies:policies_seen!policy_links_successor_id_fkey(policy_number, is_draft, record_only, effective_date, carriers(name), policy_types(code))')
     .eq('predecessor_id', id);
   const successors = (succRows ?? []).map((r: any) => ({
     successor_id: r.successor_id, kind: r.kind, effective_date: r.effective_date, note: r.note,
-    policy_number: r.policies?.policy_number, is_draft: r.policies?.is_draft,
+    policy_number: r.policies?.policy_number, is_draft: r.policies?.is_draft, record_only: !!r.policies?.record_only,
+    starts: r.policies?.effective_date ?? null,
     carrier: r.policies?.carriers?.name, type: r.policies?.policy_types?.code ?? null,
   }));
 
@@ -292,7 +296,9 @@ export default async function PolicyDetail(
     .not('status', 'in', '(cancelled,rewritten)')
     // Drafts too (owner, Nov 26 2026: not only bound policies). In force at some point of this policy's term, not only today: an expired policy can still be
     // the one this renews together with (Willard's umbrella and excess, owner Nov 26 2026).
-    .gte('expiration_date', [todayNY(), pol.effective_date].sort()[0]).neq('id', id);
+    .gte('expiration_date', [todayNY(), pol.effective_date].sort()[0]).neq('id', id)
+    // A past policy, for the record, is never a partner to renew with.
+    .eq('record_only', false);
   const livePolicies = (liveRows ?? []).map((n: any) => ({ id: n.id, policy_number: n.policy_number, status: n.status,
     is_draft: n.is_draft, code: n.policy_types?.code ?? null, type: n.policy_types?.name ?? null, carrier: n.carriers?.name ?? null,
     expiration_date: n.expiration_date,
@@ -327,7 +333,8 @@ export default async function PolicyDetail(
     .filter((c: any) => c.kind !== 'fee' && c.kind !== 'billing_fee').length;
 
   const today = todayNY();
-  const status = pol.is_draft ? { label: 'Draft', tone: 'warn' as const }
+  const status = pol.record_only ? { label: 'Past policy, for the record', tone: 'neutral' as const }
+    : pol.is_draft ? { label: 'Draft', tone: 'warn' as const }
     : pol.status === 'rewritten' ? { label: 'Rewritten', tone: 'neutral' as const }
     : pol.status === 'cancelled' ? { label: 'Cancelled', tone: 'stop' as const }
     : pol.expiration_date < today ? { label: 'Expired', tone: 'neutral' as const }
@@ -398,10 +405,18 @@ export default async function PolicyDetail(
               pol.brokerages?.name, pol.broker_contacts?.name]} />,
             <span key="covers">Covers {covers.length ? covers.join(', ') : 'no property attached'}</span>,
           ],
-          value: seesMoney ? <Money value={pol.total_premium} /> : <Hidden />,
+          // A past policy's premium is optional (kept for the record only); none entered is not a $0 premium.
+          value: !seesMoney ? <Hidden /> : pol.record_only && !Number(pol.total_premium) ? <span className="n-muted">Premium not recorded</span>
+            : <Money value={pol.total_premium} />,
           term: `${fmtDate(pol.effective_date)} – ${fmtDate(pol.expiration_date)}`,
         }}
-        figures={<Figures label="Key figures" items={[
+        figures={<Figures label="Key figures" items={pol.record_only ? [
+            // A past policy, for the record: nothing accrues or is paid, so no accrual, pay type or cash.
+            { label: 'Term', value: `${pol.effective_date.slice(0, 4)}–${pol.expiration_date.slice(0, 4)}`, sub: 'ended before the portal tracked it' },
+            { label: 'Claims', value: String((policyClaims ?? []).length), sub: (policyClaims ?? []).some((c: any) => c.is_open) ? 'one or more open' : 'none open' },
+            { label: 'Properties', value: String(allocRows.length), sub: covers.length ? covers.slice(0, 2).join(', ') : 'none attached' },
+            { label: 'Documents', value: String(docCount), sub: docCount ? 'attached' : 'none attached' },
+          ] : [
             { label: 'Monthly accrual', value: seesMoney ? <Money value={monthly} /> : <Hidden />, sub: 'even twelfths' },
             { label: 'Pay type', value: pol.pay_type ? PAY_TYPE_LABEL[pol.pay_type] : 'Not set', word: true,
               tone: pol.pay_type ? undefined : 'warn', sub: pol.pay_type === 'escrow' ? 'no direct cash' : 'paid by Nova' },

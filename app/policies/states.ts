@@ -8,7 +8,8 @@
 export const STATES = [
   { key: 'current', label: 'Current', match: (s: string) => s === 'in force' || s === 'upcoming' },
   { key: 'draft', label: 'Drafts', match: (s: string) => s === 'draft' },
-  { key: 'ended', label: 'Ended', match: (s: string) => ['expired', 'cancelled', 'rewritten'].includes(s) },
+  // A past policy, for the record (lib/past-policy), ended before the portal tracked it: with the ended ones.
+  { key: 'ended', label: 'Ended', match: (s: string) => ['expired', 'cancelled', 'rewritten', 'past'].includes(s) },
   { key: 'all', label: 'All', match: () => true },
 ] as const;
 export type StateKey = typeof STATES[number]['key'];

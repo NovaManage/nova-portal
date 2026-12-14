@@ -1772,6 +1772,8 @@ button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-sh
 /* A note under a short cell that should wrap at a short width. */
 .n-measure-sm { max-width: var(--measure-sm); white-space: normal; }
 .n-picklist.n-scroll { max-height: 260px; }
+/* In a scrolling list the rows keep their height and the list scrolls; shrunk, they overlapped. */
+.n-picklist.n-scroll > * { flex-shrink: 0; }
 .n-table td.n-flush-cell { padding: 0; }
 .n-pad-cell { padding: var(--space-4) var(--space-5); }
 

@@ -30,6 +30,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 |---|---|
 | Insurance accruals | `npm run test:accrual` |
 | Insurance renewals (steps, exclusions, binder check, package/split) | `npm run test:renewal` |
+| Insurance past policies (for the record; link and date rules) | `npm run test:past-policy` |
 | Payroll engine / GL | `npm run test:engine`, `npm run test:gl` |
 | Payroll approval page (pay types, time cards) | `npm run test:approval-paytypes` |
 | Fingercheck | `npm run test:fingercheck` |

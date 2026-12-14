@@ -7,6 +7,7 @@ import { useToast } from '@/components/Toast';
 import { PAY_TYPE_LABEL, CATEGORY_LABEL, groupTypes } from '@/lib/format';
 import { createPolicy, renewPolicy } from '@/lib/actions';
 import { useCan } from '@/components/Session';
+import { todayNY } from '@/lib/dates';
 
 const addYear = (iso: string) => {
   if (!iso) return '';
@@ -26,6 +27,8 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
   useEffect(() => { if (params.get('new') === '1') setOpen(true); }, [params]);
   const [busy, setBusy] = useState(false);
   const [eff, setEff] = useState('');
+  // A policy to track (a draft that goes live), or a past policy kept for the record (lib/past-policy).
+  const [past, setPast] = useState(false);
   const [brokerageId, setBrokerageId] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [search, setSearch] = useState('');
@@ -45,6 +48,7 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     picked.forEach((id) => fd.append('property_ids', id));
+    if (past) fd.set('record_only', '1');
     setBusy(true);
     const r: any = await createPolicy(fd);
     setBusy(false);
@@ -56,13 +60,27 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
     <>
       <Button variant="primary" onClick={() => setOpen(true)}>New policy</Button>
       {open && (
-        <Drawer title="New policy" context="Starts as a draft: nothing posts until it goes live" onClose={() => setOpen(false)}
-          note="A draft generates no accruals."
+        <Drawer title="New policy"
+          context={past ? 'Kept for the record: it never goes live' : 'Starts as a draft: nothing posts until it goes live'}
+          onClose={() => setOpen(false)}
+          note={past ? 'A past policy posts nothing and is never paid through the portal.' : 'A draft generates no accruals.'}
           footer={<>
             <Button onClick={() => setOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit" form="new-policy" disabled={busy}>{busy ? 'Creating…' : 'Create draft'}</Button>
+            <Button variant="primary" type="submit" form="new-policy" disabled={busy}>
+              {busy ? 'Creating…' : past ? 'Record the past policy' : 'Create draft'}</Button>
           </>}>
           <form id="new-policy" onSubmit={submit} className="n-stack">
+            <fieldset className="n-choices">
+              <legend>What you are entering</legend>
+              <label className="n-choice">
+                <span><input type="radio" name="kind" checked={!past} onChange={() => setPast(false)} />A policy to track</span>
+                <small>Starts as a draft and posts its schedule once it goes live.</small>
+              </label>
+              <label className="n-choice">
+                <span><input type="radio" name="kind" checked={past} onChange={() => setPast(true)} />A past policy, for the record</span>
+                <small>Ended before the portal tracked it. For its claims and its place before a later policy.</small>
+              </label>
+            </fieldset>
             <div className="n-form-grid">
               <div className="n-field">
                 <label htmlFor="pdlg-policy-number">Policy number</label>
@@ -82,7 +100,8 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
               </div>
             </div>
 
-            <div className="n-form-grid">
+            {/* Without a pay type (a past policy) the carrier has the row to itself, not half of it. */}
+            <div className={past ? 'n-stack' : 'n-form-grid'}>
               <div className="n-field">
                 <label htmlFor="pdlg-carrier-id">Carrier</label>
                 <select id="pdlg-carrier-id" className="n-select" name="carrier_id">
@@ -90,14 +109,15 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
                   {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
-              <div className="n-field">
+              {/* A past policy is never paid through the portal, so it has no pay type. */}
+              {!past && <div className="n-field">
                 <label htmlFor="pdlg-pay-type">Pay type</label>
                 <select id="pdlg-pay-type" className="n-select" name="pay_type">
                   <option value="">—</option>
                   {Object.entries(PAY_TYPE_LABEL).map(([k, v]) =>
                     <option key={k} value={k}>{v}</option>)}
                 </select>
-              </div>
+              </div>}
             </div>
 
             <div className="n-form-grid">
@@ -128,8 +148,10 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
               <div className="n-field">
                 <label htmlFor="pdlg-expiration-date">Expires</label>
                 <input id="pdlg-expiration-date" type="date" name="expiration_date" required
-                  key={eff} defaultValue={addYear(eff)} />
-                <div className="n-hint">Defaults to a year out.</div>
+                  key={eff} defaultValue={addYear(eff)} max={past ? todayNY() : undefined} />
+                <div className="n-hint">{past
+                  ? 'By today, and by the start of the policy that came after it.'
+                  : 'Defaults to a year out.'}</div>
               </div>
             </div>
 
@@ -137,8 +159,10 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
             {editsMoney && <div className="n-form-grid">
               <div className="n-field">
                 <label htmlFor="pdlg-total-premium">Total premium</label>
-                <input id="pdlg-total-premium" className="n-input money" name="total_premium" required placeholder="0.00" />
-                <div className="n-hint">Everything invoiced, taxes and fees included.</div>
+                <input id="pdlg-total-premium" className="n-input money" name="total_premium" required={!past} placeholder="0.00" />
+                <div className="n-hint">{past
+                  ? 'If you know it, from the declarations page. Kept for the record; counted nowhere.'
+                  : 'Everything invoiced, taxes and fees included.'}</div>
               </div>
               <div className="n-field">
                 <label htmlFor="pdlg-taxes-and-fees">Of which taxes &amp; fees</label>
@@ -166,8 +190,9 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
                 })}
               </div>
               <div className="n-hint">
-                One property means the breakdown ties automatically. Several means the
-                broker split is needed before it can go live.
+                {past
+                  ? 'The properties it covered. A later policy on the same property can then be linked as coming after it.'
+                  : 'One property means the breakdown ties automatically. Several means the broker split is needed before it can go live.'}
               </div>
             </div>
 

@@ -31,6 +31,8 @@ type Row = {
 // States only: green is in force, amber needs finishing, brick ended badly; the rest are quiet.
 export const STATUS_TONE: Record<string, Tone> = {
   'in force': 'ok', upcoming: 'outline', draft: 'warn', expired: 'neutral', cancelled: 'stop', rewritten: 'neutral',
+  // A past policy, for the record (lib/past-policy): ended before the portal tracked it.
+  past: 'neutral',
 };
 
 /** Days from today to an ISO date, in New York. */

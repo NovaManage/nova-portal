@@ -34,10 +34,12 @@ async function insurancePanel(supabase: any, perms: Record<string, string>, gran
   const { insurancePart } = await import('@/lib/insurance-part');
   const insPart = granted.includes('insurance') && holds(perms, 'insurance.policies') ? await insurancePart(supabase, 'insurance.policies') : null;
   if (insPart) {
-    const drafts = insPart.policies.filter((p) => p.is_draft).length;
+    // A past policy, for the record, is neither a draft to finish nor live (lib/past-policy).
+    const tracked = insPart.policies.filter((p) => !p.record_only);
+    const drafts = tracked.filter((p) => p.is_draft).length;
     return ['insurance', {
-      status: { title: `${insPart.policies.length} polic${insPart.policies.length === 1 ? 'y' : 'ies'} at your properties`,
-        sub: drafts ? `${drafts} still a draft` : `${insPart.policies.length - drafts} live` },
+      status: { title: `${tracked.length} polic${tracked.length === 1 ? 'y' : 'ies'} at your properties`,
+        sub: drafts ? `${drafts} still a draft` : `${tracked.length - drafts} live` },
       badge: 0, action: null,
     }];
   }
@@ -47,8 +49,9 @@ async function insurancePanel(supabase: any, perms: Record<string, string>, gran
      rows: 660 ms at the middle and over a second at the slow end, on every page. The table has the
      same row rules as the view (which reads it with the person's own rights), and is_draft is a
      column everyone who may see the policies may read. */
-  const { data: rows } = await supabase.from('policies_seen').select('is_draft');
-  const all = (rows ?? []) as { is_draft: boolean }[];
+  const { data: rows } = await supabase.from('policies_seen').select('is_draft, record_only');
+  // A past policy, for the record, is neither a draft to finish nor live (lib/past-policy).
+  const all = ((rows ?? []) as { is_draft: boolean; record_only: boolean }[]).filter((p) => !p.record_only);
   const drafts = all.filter((p) => p.is_draft).length;
   return ['insurance', {
     status: {
