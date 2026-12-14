@@ -1045,6 +1045,13 @@ export type Stip = { obtained_on?: string | null; final_stay?: string | null; en
  *  is not the one already posted (a new stipulation's document is posted too). */
 export const stipNeedsRm = (st: Stip | null | undefined) => Boolean(st?.doc_id && st.rm_note?.doc_id !== st.doc_id);
 
+/** What the stipulation's note in the tenant's Rent Manager history says. */
+export function stipNoteText(st: Stip, docket: string | null | undefined): string {
+  const pays = (st.payments ?? []).length;
+  return `Stipulation${st.obtained_on ? ` of ${fmtDay(st.obtained_on)}` : ''}${docket ? `, docket ${docket}` : ''}: `
+    + `${pays} payment${pays === 1 ? '' : 's'}${st.end_on ? `, ends ${fmtDay(st.end_on)}` : ''}. Uploaded from the Nova portal.`;
+}
+
 /** The next payment the tenant owes under the stipulation (the first not paid). */
 /** A final stay of execution: the tenant agreed to move out by the end date, and cannot ask for more time. */
 export const isFinalStay = (st: { final_stay?: string | null } | null | undefined) => String(st?.final_stay ?? '').trim().toLowerCase() === 'yes';

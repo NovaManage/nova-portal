@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
-import { stipNeedsRm } from '@/lib/collections';
+import { stipNeedsRm, stipNoteText } from '@/lib/collections';
 import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, unmaskedSsn, unmaskedSsnPath } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
@@ -1371,6 +1371,19 @@ t('the stipulation goes into the tenant’s history in Rent Manager once per doc
   const acts = readFileSync('lib/collections-actions.ts', 'utf8');
   assert.match(acts, /stipNeedsRm\(next\) \? await postStipulation\(/);
   assert.match(acts, /refusal\(sb, 'collections\.write_rm', 'allow'\)[\s\S]{0,80}not added to Rent Manager/);
+});
+
+t('stipulations still missing from Rent Manager are posted by the morning run and the catch-up, once each', () => {
+  const st: any = { obtained_on: '2025-11-24', end_on: '2027-02-28', payments: [{ due: '2026-11-30' }, { due: '2026-12-10' }], doc_id: 'd1' };
+  assert.equal(stipNoteText(st, 'HFH-CV00-0000000-S'), 'Stipulation of Nov 24, 2025, docket HFH-CV00-0000000-S: 2 payments, ends Feb 28, 2027. Uploaded from the Nova portal.');
+  const lib = readFileSync('lib/collections-stip-rm.ts', 'utf8');
+  // Never doubled: one already in the tenant's history with its file counts as posted.
+  assert.match(lib, /noteWithFile\(since, \/stipulat\/i\)/);
+  assert.match(lib, /!c\.is_test && stipNeedsRm\(c\.stip\)/);
+  assert.match(readFileSync('lib/collections-run.ts', 'utf8'), /postMissingStipulations\(db\)/);
+  const route = readFileSync('app/api/cron/collections-stipulations/route.ts', 'utf8');
+  assert.match(route, /CRON_SECRET/);
+  assert.match(readFileSync('scripts/sql/2027-01-19-collections-stipulations-cron.sql', 'utf8'), /'\/api\/cron\/collections-stipulations'/);
 });
 
 console.log(`\n${n} collections checks passed`);
