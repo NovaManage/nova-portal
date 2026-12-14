@@ -442,7 +442,7 @@ export const PAGES: Page[] = [
     paths: ['/leasing/units'],
     routes: ['/api/cron/leasing-units'],
     parts: [
-      part('leasing.units.units', 'Units', 'Each unit’s status, type and rent from Rent Manager, its floor, elevator, step-free access and whether to offer it, and what renters may be told about each building.',
+      part('leasing.units.units', 'Units', 'Each unit’s status, type and rent, its access and whether to offer it, and what renters are told about each building.',
         { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
       act('leasing.read_units', 'Read units now', 'Reads every property’s units from Rent Manager now (it never writes there).', 'edit'),
     ] },
