@@ -74,7 +74,7 @@ export default function IdentityReveal({ caseId, name }: { caseId: string; name:
 
   const note = error ? error
     : shown ? `Hides again in ${left} second${left === 1 ? '' : 's'}.${got && ssnMasked(got.ssn)
-      ? ' Only the last 4 digits — Rent Manager’s Web API doesn’t give out the whole SSN; the full number is in Rent Manager itself.' : ''}`
+      ? ' Only the last 4 digits — Rent Manager didn’t give the whole SSN this time. Reload the page to try again, or see it in Rent Manager.' : ''}`
     : !got ? 'Reading from Rent Manager…' : null;
 
   return (
