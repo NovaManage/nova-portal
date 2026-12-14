@@ -46,7 +46,8 @@ t('the clock starts where the letter says, falling back in order', () => {
   assert.equal(baseDay('receipt', c), '2026-12-05');
   assert.equal(baseDay('letter', c), '2026-12-01');
   assert.equal(baseDay('inspection', c), '2026-11-28');
-  assert.equal(baseDay(null, c), '2026-12-05');
+  assert.equal(baseDay(null, c), '2026-12-01'); // unsaid: the letter's date (owner, Dec 14 2026)
+  assert.equal(baseDay(null, { received_on: '2026-12-05', inspection_date: '2026-11-28' }), '2026-11-28');
   assert.equal(baseDay('letter', { received_on: '2026-12-05' }), '2026-12-05');
 });
 

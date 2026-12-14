@@ -25,6 +25,7 @@ const bare = (t: string) => t.replace(/[.\s]+$/, '');
 const WHO_LABEL = { owner: 'Ours', tenant: 'Tenant’s', both: 'Ours and the tenant’s' } as const;
 
 type Ask = null | 'order' | 'link' | 'close' | 'result' | 'requested' | 'date' | 'details' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
+  | { state: CaseItem }
   | { unlink: number } | { attach: number };
 
 /**
@@ -102,7 +103,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
               actions={canEdit && !r.closed_on ? <Button size="sm" onClick={() => setAsk({ item: 'new' })}>Add an item</Button> : null} />
             <CardBody>
               <ItemList items={c.items} today={today} edit={canEdit && !r.closed_on} busy={busy}
-                onState={(i, st) => run(() => setItemStates(r.id, [{ id: i.id, state: st }], today))}
+                onState={(i) => setAsk({ state: i })}
                 onChange={(i) => setAsk({ item: i })} onRemove={(i) => setAsk({ remove: i })} />
             </CardBody>
           </Card>
@@ -229,6 +230,8 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       )}
       {ask && typeof ask === 'object' && 'item' in ask && <ItemDialog item={ask.item === 'new' ? null : ask.item} busy={busy} onClose={close}
         onSave={(i) => run(() => saveItem(r.id, i)).then(done)} />}
+      {ask && typeof ask === 'object' && 'state' in ask && <StateDialog item={ask.state} today={today} busy={busy} onClose={close}
+        onSave={(st, on) => run(() => setItemStates(r.id, [{ id: ask.state.id, state: st }], on)).then(done)} />}
       {ask && typeof ask === 'object' && 'remove' in ask && (
         <Confirm danger title="Take this item off?" confirmLabel="Take it off" busy={busy} onClose={close}
           onConfirm={() => run(() => removeItem(r.id, ask.remove.id)).then(done)}>
@@ -254,10 +257,11 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
 /**
  * The case's items as rows (owner, Dec 14 2026: the state was a cramped select in a table column and got
  * cut off). Each row says what is wrong and where, whose it is, when it is due and what the work order
- * said of it, with its state as a switch the person can always see and press.
+ * said of it, with its state always shown in full. Changing the state takes a button, a choice and a
+ * confirmation (owner, Dec 14 2026: one click was too easy to press by mistake).
  */
-function ItemList({ items, today, edit, busy, onState, onChange, onRemove }: { items: CaseItem[]; today: string; edit: boolean; busy: boolean;
-  onState: (i: CaseItem, s: ItemState) => void; onChange: (i: CaseItem) => void; onRemove: (i: CaseItem) => void }) {
+function ItemList({ items, today, edit, onState, onChange, onRemove }: { items: CaseItem[]; today: string; edit: boolean; busy: boolean;
+  onState: (i: CaseItem) => void; onChange: (i: CaseItem) => void; onRemove: (i: CaseItem) => void }) {
   if (!items.length) return <p className="n-sub">No items yet. Add them from the letter.</p>;
   return (
     <ul className="n-list">{items.map((i) => {
@@ -281,10 +285,10 @@ function ItemList({ items, today, edit, busy, onState, onChange, onRemove }: { i
               : `Work order #${i.order_id} is done but its notes do not say whether this was fixed${i.order_note ? ` (“${bare(i.order_note)}”)` : ''}. Set it.`} />}
 
             <div className="n-row between">
-              {edit
-                ? <Seg label={`State of item ${i.seq}`} value={i.state} disabled={busy} onChange={(st) => onState(i, st)}
-                    items={(Object.keys(STATE_LABEL) as ItemState[]).map((k) => ({ key: k, label: STATE_LABEL[k], title: STATE_HINT[k] }))} />
-                : <Badge tone={STATE_TONE[i.state]}>{STATE_LABEL[i.state]}</Badge>}
+              <div className="n-row tight">
+                <Badge tone={STATE_TONE[i.state]}>{STATE_LABEL[i.state]}</Badge>
+                {edit && <Button size="sm" variant={ask ? 'primary' : 'secondary'} onClick={() => onState(i)}>Set the state</Button>}
+              </div>
               {edit && <div className="n-row end">
                 <TextButton onClick={() => onChange(i)}>Change</TextButton>
                 <TextButton onClick={() => onRemove(i)}>Take off</TextButton>
@@ -294,6 +298,36 @@ function ItemList({ items, today, edit, busy, onState, onChange, onRemove }: { i
         </li>
       );
     })}</ul>
+  );
+}
+
+/** One item's state, chosen and then confirmed: nothing changes until the button that names the new state. */
+function StateDialog({ item, today, busy, onClose, onSave }: { item: CaseItem; today: string; busy: boolean; onClose: () => void;
+  onSave: (s: ItemState, on: string) => void }) {
+  const [st, setSt] = useState<ItemState | null>(null);
+  const [on, setOn] = useState(today);
+  const dated = st === 'fixed' || st === 'accepted';
+  return (
+    <Dialog title={`The state of item ${item.seq}`} onClose={onClose}
+      footer={<div className="n-row">
+        <Button variant="primary" busy={busy} disabled={!st || st === item.state || (dated && !on)} onClick={() => st && onSave(st, on)}>
+          {st && st !== item.state ? `Mark it ${STATE_LABEL[st].toLowerCase()}` : 'Choose the new state'}
+        </Button>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+      </div>}>
+      <div className="n-stack">
+        <p>{item.location ? `${item.location}: ` : ''}{item.description}</p>
+        <p className="n-sub">It is {STATE_LABEL[item.state].toLowerCase()} now.</p>
+        <Field label="The new state">
+          <Seg label="The new state" value={st ?? ''} onChange={(k) => setSt(k as ItemState)}
+            items={(Object.keys(STATE_LABEL) as ItemState[]).filter((k) => k !== item.state).map((k) => ({ key: k, label: STATE_LABEL[k], title: STATE_HINT[k] }))} />
+        </Field>
+        {st && <p className="n-sub">{STATE_HINT[st]}.</p>}
+        {dated && <Field label={st === 'fixed' ? 'Fixed on' : 'Accepted on'} htmlFor="state-on">
+          <input id="state-on" type="date" className="n-input" value={on} max={today} onChange={(e) => setOn(e.target.value)} />
+        </Field>}
+      </div>
+    </Dialog>
   );
 }
 
