@@ -3,11 +3,15 @@
  * "Use the portal job to read the leasing inbox"). Pure, so it is tested (scripts/test-leasing-research.mts).
  *
  * Code works out what can be counted: who wrote when, how long the first answer took, whether it came in out of
- * hours. Claude (lib/leasing-research.ts, the light model) reads each conversation, with every address, phone,
- * email and the people's own names taken out first, and answers in categories and invented paraphrases only.
- * What is kept holds no name, address, phone, email or message text (leasing_research_threads).
+ * hours. Claude (lib/leasing-research.ts, the light model) reads each conversation, with every phone, email and the
+ * people's own names taken out first, and a renter's address and links too (the team's building streets and links
+ * stay: they are what is learned), and answers in categories, invented paraphrases and the facts the team stated
+ * about buildings (owner, Dec 14 2026: "learn more about the properties and what is included"). What is kept holds
+ * no name, phone, email, unit number or message text (leasing_research_threads).
  */
 import { addressesIn, cleanEmail } from '@/lib/leasing-contacts-core';
+import { normStreet } from '@/lib/leasing-units-core';
+import { KNOWLEDGE_TOPICS } from '@/lib/leasing-autoreply-core';
 
 /** The first day of each month from `n - 1` months before `today`'s month to `today`'s month, oldest first. */
 export function monthsBack(today: string, n = 24): string[] {
@@ -102,12 +106,14 @@ export function namesIn(headers: string[]): string[] {
  * The words with what identifies anyone taken out: email addresses, web links, phone numbers, long numbers,
  * street addresses and the names in the headers. Rents ($1,250) stay: they are the business's, not a person's.
  */
-export function redact(text: string, names: string[] = []): string {
+export function redact(text: string, names: string[] = [], o: { keepStreets?: boolean; keepLinks?: boolean } = {}): string {
   let t = String(text ?? '');
   t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]');
-  t = t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, '[link]');
+  if (!o.keepLinks) t = t.replace(/\bhttps?:\/\/\S+|\bwww\.\S+/gi, '[link]');
   t = t.replace(/(\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[phone]');
-  t = t.replace(/\b\d{1,5}(-\d{1,5})?\s+([A-Z][a-z]+\.?\s){1,3}(St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Ct|Court|Pl|Place|Way|Ter|Terrace)\b\.?(\s*(#|Apt\.?|Unit)\s*[\w-]+)?/g, '[address]');
+  const street = /\b\d{1,5}(-\d{1,5})?\s+([A-Z][a-z]+\.?\s){1,3}(St|Street|Ave|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Ct|Court|Pl|Place|Way|Ter|Terrace)\b\.?(\s*(#|Apt\.?|Unit)\s*[\w-]+)?/g;
+  // A building's street is the business's (what it comes with is what is being learned); its unit number is a tenant's.
+  t = o.keepStreets ? t.replace(/\s*(#|\bApt\.?|\bUnit)\s*[\w-]+/g, '') : t.replace(street, '[address]');
   t = t.replace(/\b\d{6,}\b/g, '[number]');
   for (const n of names) t = t.replace(new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), '[name]');
   return t;
@@ -127,7 +133,10 @@ export function threadForModel(mails: Mail[], ownDomain: string, o: { perMessage
     const side = sideOf(m, ownDomain);
     const who = side === 'team' ? 'TEAM' : side === 'zillow' ? 'ZILLOW' : side === 'outside' ? 'RENTER' : 'OTHER';
     const gap = prev ? `+${gapWords(+m.at - +prev)}` : outOfHours(m.at) ? 'out of hours' : 'office hours';
-    const words = redact(cleanEmail(m.text ?? '', 8000), names).slice(0, o.perMessage ?? 1500);
+    // The team's and Zillow's words keep the building's street and the team's links (an application link): they are
+    // what is learned about the buildings. A renter's keep neither: their street may be their home.
+    const business = side === 'team' || side === 'zillow';
+    const words = redact(cleanEmail(m.text ?? '', 8000), names, { keepStreets: business, keepLinks: side === 'team' }).slice(0, o.perMessage ?? 1500);
     out.push(`${who} (${gap}): ${words}`);
     prev = m.at;
   }
@@ -153,7 +162,15 @@ export const RESEARCH_SYSTEM = `You help a property manager learn how its leasin
 For each conversation, answer in the schema:
 - prospect: true only when someone is looking to rent (or their case worker or relative is). False for tenants, vendors, agencies, owners, spam, internal mail.
 - For a prospect, what they asked (topics), and how the team answered: whether it answered at all, the tone, how it greets and signs off, what it offered when the unit asked for was gone, how it set up a showing, how it asked for an application, which requirements it stated and how (generic wording, e.g. "income 3x the rent", "no evictions in 5 years"), what the conversation ended with, and one short line on what seemed to work or not.
-- paraphrase_renter and paraphrase_team: one invented sentence each in the spirit of what was written. Empty when there is nothing.`;
+- paraphrase_renter and paraphrase_team: one invented sentence each in the spirit of what was written. Empty when there is nothing.
+- buildings: what the TEAM stated as fact about a particular building, by its street and city as written (no unit number): what is included or how it works (heat, hot water, cooking gas, electricity, water and sewer, trash, parking, laundry, appliances, air conditioning, storage, outdoor space, elevator, internet, smoking), each as one short generic sentence ("Heat and hot water are included", "Off-street parking, one space per unit", "Coin laundry in the basement"). A ZILLOW listing's address is a building too.
+- general: what the TEAM stated about renting with Nova at any building: how to apply (keep the link exactly if the team sent one), the application fee, the security deposit, the money to move in, documents to bring, lease length, how showings work, office hours.
+Only what the team wrote, never what the renter asked or guessed. Never income, credit, vouchers, background checks or pets in buildings or general. Empty lists when the team stated nothing.`;
+
+/** What a reading may learn about a building or about renting with Nova: the replies' own topics (leasing_knowledge). */
+const LEARNED_TOPICS = KNOWLEDGE_TOPICS.map((t) => t.key) as string[];
+const FACTS = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['topic', 'said'],
+  properties: { topic: { type: 'string', enum: LEARNED_TOPICS }, said: { type: 'string', description: 'What the team stated, one generic sentence under 140 characters.' } } } } as const;
 
 export const RESEARCH_SCHEMA = {
   type: 'object', additionalProperties: false, required: ['threads'],
@@ -163,7 +180,7 @@ export const RESEARCH_SCHEMA = {
       items: {
         type: 'object', additionalProperties: false,
         required: ['n', 'prospect', 'channel_hint', 'topics', 'team_answered', 'tone', 'greeting', 'sign_off', 'unit_gone', 'offered_instead', 'showing',
-          'application', 'requirements', 'spanish', 'outcome', 'lesson', 'paraphrase_renter', 'paraphrase_team'],
+          'application', 'requirements', 'spanish', 'outcome', 'lesson', 'paraphrase_renter', 'paraphrase_team', 'buildings', 'general'],
         properties: {
           n: { type: 'integer', description: 'The conversation number given.' },
           prospect: { type: 'boolean' },
@@ -185,6 +202,9 @@ export const RESEARCH_SCHEMA = {
           lesson: { type: 'string', description: 'One short line on what worked or did not, under 140 characters. Empty when nothing stands out.' },
           paraphrase_renter: { type: 'string', description: 'An invented sentence in the spirit of the renter, under 160 characters.' },
           paraphrase_team: { type: 'string', description: 'An invented sentence in the spirit of the team, under 200 characters.' },
+          buildings: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['street', 'city', 'facts'],
+            properties: { street: { type: 'string' }, city: { type: 'string' }, facts: FACTS } } },
+          general: FACTS,
         },
       },
     },
@@ -211,8 +231,68 @@ export function keepFacts(x: any, names: string[] = []): Record<string, unknown>
       .map((r: any) => ({ kind: pick(r?.kind, ['income', 'credit', 'voucher', 'pets', 'deposit', 'fees', 'documents', 'background', 'occupancy', 'other']), stated: s(r?.stated, 80) })),
     spanish: x?.spanish === true, outcome: String(x?.outcome ?? 'unknown'),
     lesson: s(x?.lesson, 140), paraphrase_renter: s(x?.paraphrase_renter, 160), paraphrase_team: s(x?.paraphrase_team, 200),
+    buildings: (Array.isArray(x?.buildings) ? x.buildings : []).slice(0, 6).map((b: any) => ({
+      street: redact(String(b?.street ?? ''), names, { keepStreets: true }).replace(/\[(name|email|phone|number)\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      city: String(b?.city ?? '').replace(/[^A-Za-z .'-]/g, '').trim().slice(0, 60),
+      facts: saidFacts(b?.facts, names),
+    })).filter((b: any) => /^\d/.test(b.street) && b.facts.length),
+    general: saidFacts(x?.general, names),
   };
 }
 
-/** What the research may spend on Claude in all, in dollars: well inside the monthly cap. */
-export const RESEARCH_BUDGET_USD = 15;
+/** The team's statements as kept: a known topic, each statement without a phone, email, name or unit number (a link stays). */
+function saidFacts(list: unknown, names: string[]): { topic: string; said: string }[] {
+  return (Array.isArray(list) ? list : []).slice(0, 12)
+    .filter((f: any) => LEARNED_TOPICS.includes(String(f?.topic)))
+    .map((f: any) => ({ topic: String(f.topic), said: redact(String(f?.said ?? ''), names, { keepStreets: true, keepLinks: true }).replace(/\[(name|email|phone|number)\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 140) }))
+    .filter((f) => f.said.length > 3);
+}
+
+/* ------------------------------------------------------------------ what was learned, building by building */
+
+export type Statement = { said: string; month: string };
+export type Gathered = { place_id: string | null; property_id: string | null; street: string | null; topic: string; said: Statement[] };
+
+/**
+ * Every statement the reading kept, by building and topic: a building's street matched to a place in the same
+ * city (never another city's street of the same name), the general ones together. A street that matches no
+ * building is dropped: there is nothing to attach it to. Newest first, at most `max` a topic.
+ */
+export function gatherKnowledge(threads: { month: string; facts: any }[], places: { id: string; property_id: string; street: string; city: string | null }[], max = 12): Gathered[] {
+  const byKey = new Map<string, Gathered>();
+  const add = (place: (typeof places)[number] | null, topic: string, st: Statement) => {
+    const k = `${place?.id ?? ''}|${topic}`;
+    const g = byKey.get(k) ?? { place_id: place?.id ?? null, property_id: place?.property_id ?? null, street: place?.street ?? null, topic, said: [] };
+    g.said.push(st);
+    byKey.set(k, g);
+  };
+  const find = (street: string, city: string) => {
+    const s = normStreet(street), c = city.toLowerCase().trim();
+    return places.find((p) => normStreet(p.street) === s && (!c || !p.city || p.city.toLowerCase().trim() === c)) ?? null;
+  };
+  for (const t of threads) {
+    const f = t.facts ?? {};
+    for (const g of Array.isArray(f.general) ? f.general : []) add(null, g.topic, { said: g.said, month: t.month });
+    for (const b of Array.isArray(f.buildings) ? f.buildings : []) {
+      const place = find(String(b.street ?? ''), String(b.city ?? ''));
+      if (!place) continue;
+      for (const x of Array.isArray(b.facts) ? b.facts : []) add(place, x.topic, { said: x.said, month: t.month });
+    }
+  }
+  return [...byKey.values()].map((g) => ({ ...g, said: g.said.sort((a, b) => b.month.localeCompare(a.month)) }))
+    .map((g) => ({ ...g, count: g.said.length, said: g.said.slice(0, max) }) as Gathered & { count: number })
+    .sort((a, b) => (a.place_id ?? '').localeCompare(b.place_id ?? '') || a.topic.localeCompare(b.topic));
+}
+
+export const KNOWLEDGE_SYSTEM = `You help a property manager turn what its leasing team told renters, over two years of emails, into short facts the team can confirm. For each building and topic you get the team's statements, newest first, with the month each was said.
+
+For each, write the one sentence a renter may be told now, in plain words ("Heat and hot water are included.", "One off-street space per unit."), keeping any link or amount exactly as the team wrote it. Prefer the newest statements when they differ, and then say in "conflict" what older statements said differently (one short sentence); else leave conflict empty. Never add anything the statements don't say. Never mention income, credit, vouchers, background checks or pets.`;
+
+export const KNOWLEDGE_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['facts'],
+  properties: { facts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['n', 'value', 'conflict'],
+    properties: { n: { type: 'integer', description: 'The number given.' }, value: { type: 'string' }, conflict: { type: 'string' } } } } },
+} as const;
+
+/** What one reading may spend on Claude in all, in dollars: well inside the monthly cap. */
+export const RESEARCH_BUDGET_USD = 20;

@@ -13,7 +13,7 @@
  */
 import { normStreet } from '@/lib/leasing-units-core';
 import { buildingStreet, milesBetween } from '@/lib/leasing-places-core';
-import { freeSlots, nyDay, type Hours, type Slot } from '@/lib/leasing-contacts-core';
+import { cleanEmail, freeSlots, nyDay, type Hours, type Slot } from '@/lib/leasing-contacts-core';
 
 /* ------------------------------------------------------------------ is a lead due a reply */
 
@@ -22,13 +22,15 @@ export const AUTOREPLY_SOURCES = [
   { key: 'website', label: 'Website form' },
   { key: 'email', label: 'Email' },
   { key: 'other_site', label: 'Another site' },
+  { key: 'text', label: 'Texts' },
+  { key: 'phone', label: 'Calls (answered by text)' },
 ] as const;
 export type AutoSource = (typeof AUTOREPLY_SOURCES)[number]['key'];
 
 /** A lead is answered automatically only this long after it came in: an older one is a person's to answer. */
 export const AUTOREPLY_WINDOW_HOURS = 24;
 
-export type DueLead = { source: string; stage: string; email: string | null; received_at: string; first_contact_at: string | null };
+export type DueLead = { source: string; stage: string; email: string | null; phone?: string | null; received_at: string; first_contact_at: string | null };
 export type AutoSettings = { autoreply_draft: boolean; autoreply_send: boolean; autoreply_since: string | null; autoreply_sources: string[] };
 
 /**
@@ -42,14 +44,93 @@ export function autoReplyDue(l: DueLead, s: AutoSettings, now: Date, hasDraft: b
   if (hasDraft) return { due: false, why: 'This lead already has its automatic reply.' };
   if (!s.autoreply_sources.includes(l.source)) return { due: false, why: 'Leads from this source aren’t answered automatically.' };
   if (l.stage !== 'new' || l.first_contact_at) return { due: false, why: 'Someone has already answered this lead.' };
-  if (!l.email) return { due: false, why: 'The lead has no email address.' };
+  if (!replyChannel(l, null)) return { due: false, why: 'The lead has no email address or phone number.' };
   const at = Date.parse(l.received_at);
   if (s.autoreply_since && at < Date.parse(s.autoreply_since)) return { due: false, why: 'The lead came in before automatic replies were turned on.' };
   if (+now - at > AUTOREPLY_WINDOW_HOURS * 3_600_000) return { due: false, why: `The lead came in more than ${AUTOREPLY_WINDOW_HOURS} hours ago.` };
   return { due: true };
 }
 
+/**
+ * How to answer them (owner, Dec 14 2026: "when drafting a reply to a text it gives it to me as an email, should
+ * be a reply to text via text"): the way they last reached us when we can answer that way, a text for a lead
+ * who texted or called, an email for one who wrote; else whichever we have. Null when we have neither.
+ */
+export function replyChannel(l: { source: string; email: string | null; phone?: string | null }, lastIn: 'email' | 'text' | 'call' | 'zillow' | null): Channel | null {
+  const can = { email: Boolean(l.email), text: Boolean(l.phone) };
+  const want: Channel = lastIn === 'text' || lastIn === 'call' ? 'text' : lastIn ? 'email' : l.source === 'text' || l.source === 'phone' ? 'text' : 'email';
+  if (can[want]) return want;
+  const other: Channel = want === 'email' ? 'text' : 'email';
+  return can[other] ? other : null;
+}
+export type Channel = 'email' | 'text';
+
+/* ------------------------------------------------------------------ the conversation so far */
+
+export type TimelineEvent = { at: string; kind: string; body: string | null; detail: any; email?: any };
+export type Said = { at: string; who: 'them' | 'us'; how: 'email' | 'text' | 'call' | 'zillow'; words: string };
+
+/**
+ * The conversation so far, oldest first, the last `max` messages (Dec 14 2026: a reply drafted after the renter
+ * had already answered "The studio apartment" asked them nothing new and offered the wrong size): their Zillow
+ * inquiry, emails and texts each way with only the writer's own words (quoted mail and signatures cut), and
+ * what each call was about. Notes, stages and drafts aren't conversation.
+ */
+export function conversationOf(events: TimelineEvent[], max = 10): Said[] {
+  const out: Said[] = [];
+  for (const e of [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const d = e.detail ?? {};
+    const dir = String(d.direction ?? '');
+    const ours = dir === 'out' || dir === 'outgoing';
+    let how: Said['how'] | null = null, words = '';
+    if (e.kind === 'zillow' || e.kind === 'zillow_reply') { how = 'zillow'; words = String(e.body ?? ''); }
+    else if (e.kind === 'email') { how = 'email'; words = cleanEmail(e.body ?? e.email?.text ?? '', 3000); }
+    else if (e.kind === 'text') { how = 'text'; words = String(e.body ?? ''); }
+    else if (e.kind === 'call') {
+      how = 'call';
+      const bullets = Array.isArray(d.bullets) ? d.bullets.join(' ') : '';
+      words = [d.title, bullets].filter(Boolean).join(': ');
+    }
+    if (!how) continue;
+    words = words.replace(/\s+/g, ' ').trim().slice(0, 700);
+    if (!words) continue;
+    out.push({ at: e.at, who: e.kind === 'zillow' || e.kind === 'zillow_reply' ? 'them' : how === 'call' ? (dir === 'outgoing' ? 'us' : 'them') : ours ? 'us' : 'them', how, words });
+  }
+  return out.slice(-max);
+}
+
+/** How they last reached us, for the channel to answer on. */
+export function lastInbound(said: Said[]): Said['how'] | null {
+  for (let i = said.length - 1; i >= 0; i--) if (said[i].who === 'them') return said[i].how;
+  return null;
+}
+
 /* ------------------------------------------------------------------ what they asked about */
+
+/**
+ * What a Zillow listing offers, from "Your listing": a community listing covers several buildings, with a
+ * starting rent and a range of sizes ("$995+", "Studio to 2 bedrooms"), and its address is the office's, not a
+ * unit's (Dec 14 2026: a draft told a renter it couldn't say whether the leasing office was available). Null
+ * when the inquiry carries no listing.
+ */
+export function listingRange(text: string | null | undefined): { community: boolean; rent_from_cents: number | null; beds_min: number | null; beds_max: number | null } | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ');
+  const at = t.search(/your listing/i);
+  if (at < 0) return null;
+  const seg = t.slice(at, at + 400);
+  const price = /\$\s?(\d{1,3}(?:,\d{3})+|\d+)(\+)?/.exec(seg);
+  const bed = (w: string) => (/studio/i.test(w) ? 0 : Number(w));
+  const range = /(studio|\d+)\s*(?:bedrooms?|beds?|bd)?\s*(?:to|-|–)\s*(\d+)\s*(?:bedrooms?|beds?|bd)/i.exec(seg);
+  const one = /(\d+)\s*(?:bedrooms?|beds?|bd)\b|\b(studio)\b/i.exec(seg);
+  const beds_min = range ? bed(range[1]) : one ? bed(one[1] ?? one[2]) : null;
+  const beds_max = range ? bed(range[2]) : beds_min;
+  return {
+    community: Boolean(price?.[2] || (range && beds_max !== beds_min)),
+    rent_from_cents: price ? Number(price[1].replace(/,/g, '')) * 100 : null,
+    beds_min, beds_max,
+  };
+}
+
 
 /**
  * The listing's address in a Zillow inquiry: Zillow writes it under "Your listing", after the price and the
@@ -90,11 +171,13 @@ export type Place = { id: string; street: string; city: string | null; state: st
 export type Unit = {
   id: string; name: string; property_id: string; place_id: string | null; kind: string; bedrooms: number | null; bathrooms: number | null;
   den: boolean | null; rent_cents: number | null; status: string; move_out_date: string | null; offer: boolean; first_month_cents?: number | null;
+  heat_included?: boolean | null; parking?: string | null;
 };
-/** A unit as the reply may name it: only what a renter may be told. */
+/** A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there. */
 export type UnitFact = {
   id: string; name: string; bedrooms: number | null; bathrooms: number | null; rent_cents: number | null; first_month_cents: number | null;
   street: string | null; city: string | null; neighbourhood: string | null; available: string; miles: number | null; where: Tier | 'asked';
+  heat_included?: boolean | null; parking?: string | null; count?: number;
 };
 export type Tier = 'same building' | 'nearby' | 'same city' | 'another city';
 
@@ -145,16 +228,19 @@ export const PRICE_ROOM = 0.15;
  * building, within two miles, the same city, then another city), nearest and closest in price first. At most `max`.
  */
 export function alternatives(o: { asked: { unit: Unit | null; place: Place | null; property_id: string | null; bedrooms: number | null };
-  units: Unit[]; places: Place[]; today: string; max?: number }): UnitFact[] {
+  units: Unit[]; places: Place[]; today: string; max?: number; range?: ReturnType<typeof listingRange> }): UnitFact[] {
   const max = o.max ?? 3;
   const byId = new Map(o.places.map((p) => [p.id, p]));
   const origin = o.asked.place ?? (o.asked.unit?.place_id ? byId.get(o.asked.unit.place_id) ?? null : null)
     ?? (o.asked.property_id ? o.units.filter((u) => u.property_id === o.asked.property_id).map((u) => (u.place_id ? byId.get(u.place_id) : null)).find(Boolean) ?? null : null);
   const beds = o.asked.bedrooms ?? o.asked.unit?.bedrooms ?? null;
   const cap = o.asked.unit?.rent_cents ? Math.round(o.asked.unit.rent_cents * (1 + PRICE_ROOM)) : null;
+  // A community listing ("Studio to 2 bedrooms") offers its own range of sizes when they didn't name one.
+  const r = o.range?.community && o.range.beds_min !== null ? o.range : null;
   const open = o.units.filter((u) => isOpen(u) && u.id !== o.asked.unit?.id && (cap === null || u.rent_cents === null || u.rent_cents <= cap));
   const withBeds = (d: number) => open.filter((u) => beds === null || (u.bedrooms !== null && Math.abs(u.bedrooms - beds) === d));
-  const pool = beds === null ? open : withBeds(0).length ? withBeds(0) : withBeds(1);
+  const inRange = r ? open.filter((u) => u.bedrooms !== null && u.bedrooms >= r.beds_min! && u.bedrooms <= (r.beds_max ?? r.beds_min!)) : [];
+  const pool = beds === null ? (inRange.length ? inRange : open) : withBeds(0).length ? withBeds(0) : withBeds(1);
 
   const scored = pool.map((u) => {
     const p = u.place_id ? byId.get(u.place_id) ?? null : null;
@@ -170,16 +256,30 @@ export function alternatives(o: { asked: { unit: Unit | null; place: Place | nul
     || (a.miles ?? 1e9) - (b.miles ?? 1e9)
     || (ref === null ? 0 : Math.abs((a.u.rent_cents ?? ref) - ref) - Math.abs((b.u.rent_cents ?? ref) - ref))
     || (a.u.rent_cents ?? 0) - (b.u.rent_cents ?? 0) || a.u.name.localeCompare(b.u.name));
-  // The nearest ring that has any, and the next one only to fill up to `max`: never another city when the
-  // same city has enough.
-  const out = scored.slice(0, max);
-  return out.map(({ u, p, miles, tier }) => unitFact(u, p, o.today, tier, miles));
+  // Units alike in one building (same size, rent and move-in) are one line with a count (Dec 14 2026: a draft
+  // listed three identical one-bedrooms at one address). The nearest ring first, the next only to fill up to `max`.
+  const lines: { key: string; f: UnitFact; tier: Tier; beds: number | null; rent: number }[] = [];
+  for (const x of scored) {
+    const f = unitFact(x.u, x.p, o.today, x.tier, x.miles);
+    const key = [x.p?.id ?? x.u.id, f.bedrooms, f.bathrooms, f.rent_cents, f.first_month_cents, f.available].join('|');
+    const had = lines.find((l) => l.key === key);
+    if (had) { had.f.count = (had.f.count ?? 1) + 1; continue; }
+    lines.push({ key, f: { ...f, count: 1 }, tier: x.tier, beds: f.bedrooms, rent: f.rent_cents ?? 0 });
+  }
+  // A community's reply covers each size it offers before a second line of one size: the cheapest of each first.
+  if (r && beds === null) {
+    const seen = new Set<number | null>();
+    const first = lines.filter((l) => (seen.has(l.beds) ? false : (seen.add(l.beds), true))).sort((a, b) => (a.beds ?? 0) - (b.beds ?? 0) || a.rent - b.rent);
+    const rest = lines.filter((l) => !first.includes(l));
+    return [...first, ...rest].slice(0, max).map((l) => l.f);
+  }
+  return lines.slice(0, max).map((l) => l.f);
 }
 
 export function unitFact(u: Unit, p: Place | null, todayIso: string, where: UnitFact['where'], miles: number | null = null): UnitFact {
   return { id: u.id, name: u.name, bedrooms: u.bedrooms, bathrooms: u.bathrooms, rent_cents: u.rent_cents, first_month_cents: u.first_month_cents ?? null,
     street: p?.street ?? null, city: p?.city ?? null, neighbourhood: p?.neighbourhood ?? null, available: availableWords(u, todayIso),
-    miles: miles === null ? null : Math.round(miles * 10) / 10, where };
+    miles: miles === null ? null : Math.round(miles * 10) / 10, where, heat_included: u.heat_included ?? null, parking: u.parking ?? null };
 }
 
 /** What the reply may say about the unit asked for: open (and when), or not available. Never why (a tenant, an applicant). */
@@ -276,23 +376,83 @@ export function amountsIn(text: string): number[] {
 }
 
 export type ReplyFacts = {
-  asked: { unit: UnitFact | null; status: string; street: string | null; city: string | null; bedrooms: number | null };
+  asked: { unit: UnitFact | null; status: string; street: string | null; city: string | null; bedrooms: number | null;
+    listing?: { community: boolean; rent_from_cents: number | null; beds_min: number | null; beds_max: number | null; name: string | null } | null };
   alternatives: UnitFact[];
   slots: { start: string; words: string }[];
-  /** Amounts the reply may write, in cents: rents and first-month offers above, and any setup lists (fees). */
+  /** What the team confirmed renters may be told, for every building and for the buildings above (leasing_knowledge). */
+  known?: KnownFacts;
+  /** Amounts the reply may write, in cents: rents and first-month offers above, and amounts in what the team confirmed (fees). */
   amounts: number[];
 };
+
+/* ------------------------------------------------------------------ what each building comes with */
+
+/**
+ * What a renter may be told about a building or about renting with Nova (owner, Dec 14 2026: "learn more about
+ * the properties and what is included"). The inbox reading suggests each from what the team wrote; a person
+ * confirms it on Units, and only a confirmed one reaches a reply. Income, credit, vouchers, background checks
+ * and pets aren't here: a person answers those (owner, Dec 10 2026).
+ */
+export const KNOWLEDGE_TOPICS = [
+  { key: 'heat', label: 'Heat', group: 'included' },
+  { key: 'hot_water', label: 'Hot water', group: 'included' },
+  { key: 'cooking_gas', label: 'Cooking gas', group: 'included' },
+  { key: 'electricity', label: 'Electricity', group: 'included' },
+  { key: 'water_sewer', label: 'Water and sewer', group: 'included' },
+  { key: 'trash', label: 'Trash', group: 'included' },
+  { key: 'parking', label: 'Parking', group: 'included' },
+  { key: 'laundry', label: 'Laundry', group: 'included' },
+  { key: 'appliances', label: 'Appliances', group: 'included' },
+  { key: 'air_conditioning', label: 'Air conditioning', group: 'included' },
+  { key: 'storage', label: 'Storage', group: 'included' },
+  { key: 'outdoor_space', label: 'Outdoor space', group: 'included' },
+  { key: 'elevator', label: 'Elevator', group: 'included' },
+  { key: 'internet', label: 'Internet and cable', group: 'included' },
+  { key: 'smoking', label: 'Smoking', group: 'included' },
+  { key: 'application', label: 'How to apply', group: 'renting' },
+  { key: 'application_fee', label: 'Application fee', group: 'renting' },
+  { key: 'security_deposit', label: 'Security deposit', group: 'renting' },
+  { key: 'move_in_costs', label: 'Money to move in', group: 'renting' },
+  { key: 'documents', label: 'Documents to bring', group: 'renting' },
+  { key: 'lease_length', label: 'Lease length', group: 'renting' },
+  { key: 'showings', label: 'How showings work', group: 'renting' },
+  { key: 'office_hours', label: 'Office hours', group: 'renting' },
+  { key: 'other', label: 'Other', group: 'renting' },
+] as const;
+export type KnowledgeTopic = (typeof KNOWLEDGE_TOPICS)[number]['key'];
+export const topicLabel = (k: string) => KNOWLEDGE_TOPICS.find((t) => t.key === k)?.label ?? k;
+
+export type KnowledgeRow = { place_id: string | null; topic: string; answer: string | null; status: string };
+export type KnownFacts = { every_building: Record<string, string>; buildings: { street: string; city: string | null; facts: Record<string, string> }[] };
+
+/**
+ * The confirmed facts a reply may use: those true of every building, and those of each building named in the
+ * reply (the one asked about and the alternatives'), by topic label. A building's own answer is listed with it;
+ * the general one still stands for the rest.
+ */
+export function knownFacts(rows: KnowledgeRow[], places: { id: string; street: string; city: string | null }[]): KnownFacts {
+  const ok = rows.filter((r) => r.status === 'confirmed' && r.answer?.trim());
+  const every: Record<string, string> = {};
+  for (const r of ok.filter((r) => !r.place_id)) every[topicLabel(r.topic)] = r.answer!.trim();
+  const buildings = places.map((p) => {
+    const facts: Record<string, string> = {};
+    for (const r of ok.filter((r) => r.place_id === p.id)) facts[topicLabel(r.topic)] = r.answer!.trim();
+    return { street: p.street, city: p.city, facts };
+  }).filter((b) => Object.keys(b.facts).length);
+  return { every_building: every, buildings };
+}
 
 /**
  * Checks a draft against what it was made from, before anyone can send it: every dollar amount is a rent or
  * offer in the facts, it says nothing the Fair Housing rules forbid, it is not empty or too long, and it has no
  * place-holder left unfilled. Each problem is a reason to hold it for a person.
  */
-export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts): string[] {
+export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, channel: Channel = 'email'): string[] {
   const flags: string[] = [];
   const text = `${d.subject}\n${d.body}`;
-  if (!d.subject.trim() || !d.body.trim()) flags.push('The draft is empty.');
-  if (d.body.length > 4000) flags.push('The draft is longer than a first answer should be.');
+  if ((channel === 'email' && !d.subject.trim()) || !d.body.trim()) flags.push('The draft is empty.');
+  if (d.body.length > (channel === 'text' ? TEXT_MAX : 4000)) flags.push(channel === 'text' ? `The text is longer than ${TEXT_MAX} characters.` : 'The draft is longer than a first answer should be.');
   if (/[{[]\s*[a-z_ ]+\s*[}\]]/i.test(text)) flags.push('A place-holder was left in the draft.');
   const allowed = new Set(f.amounts);
   const stray = amountsIn(text).filter((a) => !allowed.has(a));
@@ -301,9 +461,14 @@ export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts):
   return flags;
 }
 
-/** Amounts in the facts, in cents: each unit's rent and first-month offer. */
-export function factAmounts(units: (UnitFact | null)[]): number[] {
+/** A text reply is at most this long: about four text messages. */
+export const TEXT_MAX = 640;
+
+/** Amounts in the facts, in cents: each unit's rent and first-month offer, and any amount in a confirmed answer (a fee). */
+export function factAmounts(units: (UnitFact | null)[], known?: KnownFacts | null, range?: { rent_from_cents: number | null } | null): number[] {
   const out = new Set<number>();
+  if (known) for (const t of [...Object.values(known.every_building), ...known.buildings.flatMap((b) => Object.values(b.facts))]) for (const a of amountsIn(t)) out.add(a);
+  if (range?.rent_from_cents) out.add(range.rent_from_cents);
   for (const u of units) {
     if (!u) continue;
     if (u.rent_cents) out.add(u.rent_cents);
@@ -314,19 +479,109 @@ export function factAmounts(units: (UnitFact | null)[]): number[] {
 
 /* ------------------------------------------------------------------ the signature */
 
-export type SignatureSettings = { signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null; signature_email: string | null; mailbox: string | null };
+export type SignatureSettings = { signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null;
+  signature_email: string | null; mailbox: string | null; signature_address?: string | null; signature_fax?: string | null };
+/** Who signs: the agent's name, title and extension from the portal (Leasing setup › Agents), never typed into a template. */
+export type Signer = { name: string | null; title?: string | null; phone_ext?: string | null };
+
+const signerOf = (x: Signer | string | null | undefined): Signer => (x == null ? { name: null } : typeof x === 'string' ? { name: x } : x);
+const clean = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+
+/** A phone the way the team's signature writes it: 860.555.0100. Anything else is kept as typed. */
+export function phoneDots(p: string | null | undefined): string | null {
+  const d = String(p ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  if (!d) return null;
+  return d.length === 10 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}` : String(p).trim();
+}
+
+/** The signature's lines, the same in the plain text and the HTML: a part left empty in setup is left out. */
+export function signatureParts(s: SignatureSettings, who: Signer | string | null | undefined) {
+  const a = signerOf(who);
+  const company = clean(s.signature_company);
+  const title = clean(a.title);
+  const phone = phoneDots(s.signature_phone);
+  const ext = clean(a.phone_ext).replace(/\D/g, '');
+  const site = clean(s.signature_website);
+  return {
+    closing: clean(s.signature_closing),
+    name: clean(a.name) || 'The leasing team',
+    role: [title, company].filter(Boolean).join(', '),
+    address: clean(s.signature_address),
+    phone: phone ? `${phone}${ext ? ` #${ext}` : ''}` : '',
+    phoneHref: phone ? `tel:${phone}${ext ? `,${ext}` : ''}` : '',
+    fax: phoneDots(s.signature_fax) ?? '',
+    email: clean(s.signature_email ?? s.mailbox),
+    website: site.replace(/^https?:\/\//i, ''),
+    websiteHref: site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : '',
+  };
+}
 
 /**
- * The email signature (owner, Dec 10 2026: "the agent's name (from the portal's data, never hard-coded),
- * Nova Realty Management, phone, website and the leasing email"): the sign-off, the agent's name (else "The
- * leasing team"), the company, the phone and website on one line, and the leasing email. A part left empty
- * in setup is left out.
+ * The email signature as plain text (owner, Dec 14 2026: "like the attached, obviously with the user's info"):
+ * the sign-off, the name, the title with the company, the office's address, the phone with the person's
+ * extension and the fax, the email and the website.
  */
-export function signatureText(s: SignatureSettings, agentName: string | null | undefined): string {
-  const name = String(agentName ?? '').replace(/\s+/g, ' ').trim() || 'The leasing team';
-  const contact = [s.signature_phone, s.signature_website].map((x) => String(x ?? '').trim()).filter(Boolean).join(' | ');
-  const email = String(s.signature_email ?? s.mailbox ?? '').trim();
-  return [String(s.signature_closing ?? '').trim(), name, String(s.signature_company ?? '').trim(), contact, email].filter(Boolean).join('\n');
+export function signatureText(s: SignatureSettings, who: Signer | string | null | undefined): string {
+  const p = signatureParts(s, who);
+  return [p.closing, p.name, p.role, p.address, [p.phone, p.fax && `Fax: ${p.fax}`].filter(Boolean).join(' | '),
+    [p.email, p.website].filter(Boolean).join(' | ')].filter(Boolean).join('\n');
+}
+
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/*
+ * The signature's colours are the team's own email signature's (gold and grey), written into the email itself:
+ * an email carries its styles inline, so the portal's design tokens can't reach it.
+ */
+const GOLD = '#D4AF60', RULE = '#CAA932', GREY = '#646464', INK = '#212121';
+
+/**
+ * The same signature as HTML, laid out like the team's own (Dec 14 2026): a thin gold rule, the logo (sent inside
+ * the email, `logoSrc` "cid:…", so no mail client blocks it), a gold line beside it, then the name in gold, the title and company in grey, and the address, phone
+ * and fax, email and website, each a link.
+ */
+export function signatureHtml(s: SignatureSettings, who: Signer | string | null | undefined, logoSrc: string | null = null): string {
+  const p = { ...signatureParts(s, who), logo: logoSrc ?? '' };
+  const small = (inner: string, top: number) => `<tr><td style="padding-top:${top}px;white-space:nowrap;font-family:Arial,sans-serif;font-size:11px;line-height:1.2;color:${INK};">${inner}</td></tr>`;
+  const link = (href: string, text: string, color = INK) => `<a href="${esc(href)}" style="color:${color};text-decoration:none;">${esc(text)}</a>`;
+  const sep = '&nbsp;|&nbsp;';
+  const rows = [
+    `<tr><td style="font-family:Arial,sans-serif;line-height:1.2;"><span style="font-weight:bold;font-size:18px;color:${GOLD};">${esc(p.name)}</span>${p.role ? `<br><span style="font-weight:bold;font-size:13px;line-height:1.6;color:${GREY};">${esc(p.role)}</span>` : ''}</td></tr>`,
+    p.address ? small(link(`https://maps.google.com/?q=${encodeURIComponent(p.address)}`, p.address), 14) : '',
+    p.phone || p.fax ? small([p.phone && link(p.phoneHref, p.phone), p.fax && `Fax: ${esc(p.fax)}`].filter(Boolean).join(sep), p.address ? 7 : 14) : '',
+    p.email || p.website ? small([p.email && link(`mailto:${p.email}`, p.email, GOLD), p.website && link(p.websiteHref, p.website, GOLD)].filter(Boolean).join(sep), 3) : '',
+  ].join('');
+  const logo = p.logo ? `<td style="vertical-align:middle;padding:0 14px 0 1px;width:94px;text-align:center;"><img src="${esc(p.logo)}" width="94" height="94" alt="${esc(clean(s.signature_company) || 'Logo')}" style="display:block;width:94px;height:94px;border:0;"></td>` : '';
+  return [
+    p.closing ? `<p style="margin:0 0 12px;font-family:Arial,sans-serif;font-size:14px;color:${INK};">${esc(p.closing)}</p>` : '',
+    `<table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width:560px;"><tr><td style="height:2px;line-height:2px;font-size:0;background:${GOLD};background:linear-gradient(90deg,${GOLD},#F0F0F0);">&nbsp;</td></tr><tr><td style="height:10px;line-height:10px;font-size:0;">&nbsp;</td></tr></table>`,
+    `<table border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;color:#000;"><tr>${logo}`,
+    `<td style="vertical-align:top;padding:0 0 0 14px;${p.logo ? `border-left:1px solid ${RULE};` : ''}"><table border="0" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${rows}</table></td>`,
+    '</tr></table>',
+  ].join('');
+}
+
+/** The body of an email as HTML: each paragraph a paragraph, each "- " line a list item, links left as written. */
+export function bodyHtml(text: string): string {
+  const paras = text.replace(/\r\n?/g, '\n').trim().split(/\n{2,}/);
+  return paras.map((para) => {
+    const lines = para.split('\n');
+    if (lines.every((l) => /^\s*[-•*]\s+/.test(l))) {
+      return `<ul style="margin:0 0 12px;padding-left:20px;">${lines.map((l) => `<li>${esc(l.replace(/^\s*[-•*]\s+/, ''))}</li>`).join('')}</ul>`;
+    }
+    return `<p style="margin:0 0 12px;">${lines.map(esc).join('<br>')}</p>`;
+  }).join('');
+}
+
+/** The whole email as HTML: the body, then the signature. */
+export function emailHtml(body: string, s: SignatureSettings, who: Signer | string | null | undefined, logoSrc: string | null = null): string {
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45;color:${INK};">${bodyHtml(body)}${signatureHtml(s, who, logoSrc)}</div>`;
+}
+
+/** How a text ends: the agent's first name and the company, short ("Jordan, Nova Realty Management"). */
+export function textSignOff(who: Signer | string | null | undefined, company: string): string {
+  const first = clean(signerOf(who).name).split(' ')[0];
+  return [first, clean(company)].filter(Boolean).join(', ');
 }
 
 /** The body and its signature, once: a body that already ends with the signature isn't signed twice. */

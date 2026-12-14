@@ -3,7 +3,7 @@
  * Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { countThread, gapWords, keepFacts, monthQuery, monthsBack, namesIn, nextMonth, outOfHours, redact, sideOf, threadForModel, type Mail } from '../lib/leasing-research-core.ts';
+import { countThread, gapWords, gatherKnowledge, keepFacts, monthQuery, monthsBack, namesIn, nextMonth, outOfHours, redact, sideOf, threadForModel, type Mail } from '../lib/leasing-research-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -72,6 +72,42 @@ check('only the schema’s fields are kept, redacted again and cut to length', (
   assert.equal(f.paraphrase_team, 'Hi [name], call about');
   assert.equal((f as any).extra, undefined);
   assert.deepEqual(f.requirements, [{ kind: 'income', stated: 'income 3x the rent' }, { kind: 'other', stated: 'x' }]);
+});
+
+/* ------------------------------------------------------------------ Dec 14 2026: what each building comes with */
+
+check('the team’s words keep the building’s street (not its unit) and its links; a renter’s keep neither', () => {
+  const t = threadForModel([
+    M('"Jordan Sample" <jordan@mail.test>', '2026-12-10T15:00:00Z', 'I live at 4 Home Street Apt 2, is heat included? See www.mine.test'),
+    M('Avery <avery@nova.test>', '2026-12-10T16:00:00Z', 'Hi Jordan, at 12 Example Street Apt 3 heat is included. Apply at https://apply.example.test/nova'),
+  ], OWN);
+  assert.match(t, /RENTER[^\n]*\[address\][^\n]*\[link\]/);
+  assert.match(t, /TEAM[^\n]*at 12 Example Street heat is included\. Apply at https:\/\/apply\.example\.test\/nova/);
+  assert.doesNotMatch(t, /Apt 3|Home Street/);
+});
+check('what the team said about buildings is kept: known topics only, no phone, email or name; a link stays', () => {
+  const f: any = keepFacts({ prospect: true,
+    buildings: [{ street: '12 Example Street #3', city: 'Hartford', facts: [{ topic: 'heat', said: 'Heat included, ask Jordan at 860-555-0100' }, { topic: 'income', said: '3x rent' }] },
+      { street: 'the big building', city: 'Hartford', facts: [{ topic: 'parking', said: 'Lot' }] }],
+    general: [{ topic: 'application', said: 'Apply online at https://apply.example.test' }, { topic: 'pets', said: 'no' }] }, ['Jordan']);
+  assert.deepEqual(f.buildings, [{ street: '12 Example Street', city: 'Hartford', facts: [{ topic: 'heat', said: 'Heat included, ask at' }] }]);
+  assert.deepEqual(f.general, [{ topic: 'application', said: 'Apply online at https://apply.example.test' }]);
+});
+check('statements gathered by building and topic, matched by street in the same city, newest first', () => {
+  const places = [{ id: 'p1', property_id: 'prop1', street: '12 Example St', city: 'Hartford' }, { id: 'p2', property_id: 'prop2', street: '12 Example St', city: 'New Britain' }];
+  const g = gatherKnowledge([
+    { month: '2025-03-01', facts: { buildings: [{ street: '12 Example Street', city: 'Hartford', facts: [{ topic: 'heat', said: 'Tenant pays heat' }] }], general: [] } },
+    { month: '2026-10-01', facts: { buildings: [{ street: '12 example st', city: 'hartford', facts: [{ topic: 'heat', said: 'Heat included' }] }],
+      general: [{ topic: 'application_fee', said: '$50 per adult' }] } },
+    { month: '2026-11-01', facts: { buildings: [{ street: '99 Nowhere Rd', city: 'Hartford', facts: [{ topic: 'heat', said: 'x' }] }] } },
+  ], places) as any[];
+  assert.equal(g.length, 2);
+  const heat = g.find((x) => x.topic === 'heat');
+  assert.equal(heat.place_id, 'p1', 'never the same street in another city');
+  assert.equal(heat.property_id, 'prop1');
+  assert.deepEqual(heat.said.map((x: any) => x.said), ['Heat included', 'Tenant pays heat']);
+  assert.equal(heat.count, 2);
+  assert.equal(g.find((x) => x.topic === 'application_fee').place_id, null);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

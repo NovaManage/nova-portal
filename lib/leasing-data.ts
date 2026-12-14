@@ -28,6 +28,8 @@ export type LeasingSettings = {
   autoreply_draft: boolean; autoreply_send: boolean; autoreply_since: string | null; autoreply_sources: string[];
   /** The email signature's parts; the agent's name comes from the lead's agent (owner, Dec 10 2026). */
   signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null; signature_email: string | null;
+  /** The office's address and fax on the signature (owner, Dec 14 2026: "like the attached"). */
+  signature_address: string | null; signature_fax: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
@@ -36,11 +38,15 @@ export const DEFAULT_SETTINGS: LeasingSettings = {
   text_line: null, hidden_property_ids: [], not_renter_senders: [],
   autoreply_draft: false, autoreply_send: false, autoreply_since: null, autoreply_sources: ['zillow', 'website', 'email'],
   signature_closing: 'Best regards,', signature_company: 'Nova Realty Management', signature_phone: null, signature_website: null, signature_email: null,
+  signature_address: null, signature_fax: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
   const BASE = 'mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, parking_types, showing_minutes, calendar, telebroad_link, telebroad_text_link, voicemail_mailbox, text_line, hidden_property_ids, not_renter_senders';
-  let { data, error } = await sb.from('leasing_settings').select(`${BASE}, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email`).eq('id', 1).maybeSingle();
+  const REPLIES = 'autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email';
+  let { data, error } = await sb.from('leasing_settings').select(`${BASE}, ${REPLIES}, signature_address, signature_fax`).eq('id', 1).maybeSingle();
+  // Before 2027-01-14-leasing-knowledge-texts-signature.sql: everything but the signature's address and fax.
+  if (error) ({ data, error } = await sb.from('leasing_settings').select(`${BASE}, ${REPLIES}`).eq('id', 1).maybeSingle());
   // A database without the automatic replies' columns yet (2027-01-12-leasing-places-autoreply.sql not applied) still
   // reads its inbox and the rest: replies stay off rather than every setting falling back to empty.
   if (error) ({ data } = await sb.from('leasing_settings').select(BASE).eq('id', 1).maybeSingle());
@@ -59,6 +65,7 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
     autoreply_sources: Array.isArray((data as any).autoreply_sources) ? (data as any).autoreply_sources : DEFAULT_SETTINGS.autoreply_sources,
     signature_closing: (data as any).signature_closing ?? DEFAULT_SETTINGS.signature_closing, signature_company: (data as any).signature_company ?? DEFAULT_SETTINGS.signature_company,
     signature_phone: (data as any).signature_phone ?? null, signature_website: (data as any).signature_website ?? null, signature_email: (data as any).signature_email ?? null,
+    signature_address: (data as any).signature_address ?? null, signature_fax: (data as any).signature_fax ?? null,
   };
 }
 
@@ -141,15 +148,22 @@ export type Agent = { id: string; name: string; email: string | null; phone: str
   /** Taken off the team: kept only for the leads and showings that name them (2027-01-03 migration). */
   removed?: boolean;
   /** Working hours by weekday; a day left out is a day off (lib/leasing-contacts-core.ts cleanHours). */
-  hours: Hours };
+  hours: Hours;
+  /** On their email signature: "Leasing Coordinator", and their extension on the leasing line (2027-01-14 migration). */
+  title?: string | null; phone_ext?: string | null };
 /** The team's agents; with `removed`, also the ones taken off it (a lead or showing may still name one). */
 export async function loadAgents(sb: SupabaseClient, o: { removed?: boolean } = {}): Promise<Agent[]> {
-  let q = sb.from('leasing_agents').select('id, name, email, phone, active, sort, hours, removed_at').order('sort').order('name');
-  if (!o.removed) q = q.is('removed_at', null);
-  const [{ data: agents }, { data: links }] = await Promise.all([
-    q,
+  const q = (cols: string) => {
+    let x = sb.from('leasing_agents').select(cols).order('sort').order('name');
+    if (!o.removed) x = x.is('removed_at', null);
+    return x;
+  };
+  const [first, { data: links }] = await Promise.all([
+    q('id, name, email, phone, active, sort, hours, removed_at, title, phone_ext'),
     sb.from('leasing_agent_properties').select('agent_id, property_id'),
   ]);
+  // Before the title and extension columns, the agents without them.
+  const agents = first.error ? (await q('id, name, email, phone, active, sort, hours, removed_at')).data : first.data;
   return (agents ?? []).map(({ removed_at, ...a }: any) => ({ ...a, removed: !!removed_at, hours: cleanHours(a.hours), property_ids: (links ?? []).filter((l) => l.agent_id === a.id).map((l) => l.property_id) }));
 }
 
@@ -427,4 +441,18 @@ export async function loadPlaces(sb: SupabaseClient): Promise<PlaceView[]> {
     lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng), located_by: p.located_by, locate_error: p.locate_error,
     neighbourhood: p.neighbourhood, units: count.get(p.id)?.units ?? 0, offered: count.get(p.id)?.offered ?? 0,
   }));
+}
+
+/** What renters may be told about each building and about renting in general (Units › What renters are told). */
+export type KnowledgeView = {
+  id: string; place_id: string | null; street: string | null; city: string | null; topic: string; answer: string | null; suggested: string | null;
+  status: 'suggested' | 'confirmed' | 'dismissed'; said_count: number; said_first: string | null; said_last: string | null; conflict: string | null;
+  evidence: { said: string; month: string }[]; updated_at: string;
+};
+export async function loadKnowledge(sb: SupabaseClient): Promise<KnowledgeView[]> {
+  const { data, error } = await sb.from('leasing_knowledge')
+    .select('id, place_id, topic, answer, suggested, status, said_count, said_first, said_last, conflict, evidence, updated_at, place:leasing_places(street, city)');
+  // Before 2027-01-14-leasing-knowledge-texts-signature.sql there is nothing to show.
+  if (error) return [];
+  return ((data ?? []) as any[]).map((r) => ({ ...r, street: r.place?.street ?? null, city: r.place?.city ?? null, evidence: Array.isArray(r.evidence) ? r.evidence : [], place: undefined }));
 }

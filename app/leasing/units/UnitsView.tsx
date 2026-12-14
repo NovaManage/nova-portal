@@ -1,11 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { OfferView, PlaceView, PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
+import type { OfferView, KnowledgeView, PlaceView, PropertyGroup, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
 import Offers, { OfferDrawer } from './Offers';
 import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import UnitTypes from './UnitTypes';
 import Places from './Places';
+import RentersTold from './RentersTold';
 import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
 import { useAct } from '@/components/leasing/useAct';
@@ -57,8 +58,10 @@ function when(u: UnitView, today: string): string {
  * on-notice ones first. A row opens the unit, where someone with Edit keeps the facts Rent Manager
  * doesn't hold: floor, elevator, step-free access, a note, and whether to offer it or hold it back.
  */
-export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0, offers = [], places = [] }: {
+export default function UnitsView({ units, groups, types, parkingTypes, lastRead, today, rm, can, hidden = 0, offers = [], places = [], knowledge = [] }: {
   places?: PlaceView[];
+  /** What renters may be told about each building (the inbox reading's suggestions and what the team confirmed). */
+  knowledge?: KnowledgeView[];
   offers?: OfferView[];
   /** Properties left out of showings in Leasing setup: their units aren't listed. */
   hidden?: number;
@@ -212,6 +215,7 @@ export default function UnitsView({ units, groups, types, parkingTypes, lastRead
           empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
+      <RentersTold rows={knowledge} places={places} canEdit={can.edit} />
       <Places places={places} canEdit={can.edit} />
       <UnitTypes types={types} canEdit={can.types} />
       {open && <UnitDrawer offer={offerFor(offers, open, today)} unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)}

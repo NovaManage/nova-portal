@@ -348,6 +348,17 @@ export function freeRanges(slots: Slot[]): Slot[] {
   return out;
 }
 
+/**
+ * Whether a call or message from them leaves a lead waiting on us: only one newer than everything already on
+ * the lead. The readers bring calls and texts in after the fact, and a missed call from before the team called
+ * back, booked a showing or added the lead by hand is already answered (Dec 14 2026: a lead added by hand at
+ * 3:38 PM showed "wrote again" for the 3:34 PM call that made it).
+ */
+export function leavesWaiting(lead: { last_activity_at: string; received_at?: string | null }, at: string): boolean {
+  if (lead.received_at && Date.parse(at) < Date.parse(lead.received_at)) return false;
+  return Date.parse(at) >= Date.parse(lead.last_activity_at);
+}
+
 /* ------------------------------------------------------------------ what's next on a lead */
 
 export type NextKey = 'answer' | 'reply' | 'call_back' | 'book' | 'result' | 'apply' | 'wait_rm' | 'done' | 'lost' | 'lease' | 'sign' | 'pay';

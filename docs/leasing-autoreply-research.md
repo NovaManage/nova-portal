@@ -463,3 +463,23 @@ The questions below are kept as they were asked.
 14. **Tenants on the leasing line:** should the auto-reply route them to maintenance or property
     management, and with what message?
 15. **Lost leads:** how many follow-ups before a lead is closed as "no answer", and over how many days?
+
+## 13. What the first reading left out, and the second (Dec 14 2026)
+
+The owner's aim for the reading was wider than §11: "see how and what we answer and learn more about the properties and what is included." The first reading took every street address out before Claude read a conversation, so it could count how the team answers but could learn nothing about a building. The second reading:
+
+- keeps the building's street in the team's and Zillow's words (never a unit number, never a renter's own street) and keeps the links the team sends (an application link), so it can learn what each building comes with;
+- reads only conversations a renter wrote in and the team answered: what the team said is what is learned;
+- keeps, for each, the facts the team stated about a building (heat, hot water, parking, laundry, appliances and the rest) and about renting with Nova (how to apply, the fee, the deposit, money to move in, documents, lease length, showings, office hours), never income, credit, vouchers, background checks or pets;
+- puts them together, building by building and topic by topic, newest first, into one sentence each, saying when older emails said something else;
+- shows them on Units › What renters are told, where a person confirms each, rewrites it or sets it aside. A reply says only what is confirmed.
+
+What a draft got wrong on Dec 14 2026, and what changed:
+
+| The draft said | Why | Now |
+|---|---|---|
+| It couldn't confirm whether the office's street address was available | Zillow's community listing (113 of the last 121 Zillow leads) lists several buildings under the office's address | A community listing is read as one: what is open in its sizes, one line per size first |
+| "I don't have the application in front of me" | Nothing in the portal said how to apply | How to apply and the fee are facts a person confirms once; the draft gives them |
+| Offered a one-bedroom when the renter had already said "the studio" | The draft read only their first message | Every draft reads the conversation so far and answers their latest message |
+| Listed three identical one-bedrooms at one address | One line per unit | Alike units at a building are one line with a count |
+| An email to someone who texted | Replies were email only | A reply goes the way they last reached us; a text goes through Telebroad |

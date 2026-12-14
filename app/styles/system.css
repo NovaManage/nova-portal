@@ -1558,6 +1558,8 @@ button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-sh
 /* A document shown in a drawer: a letter, an email as it will arrive. */
 .n-docframe { display: block; width: 100%; height: 62vh; min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .n-docframe.short { height: 44vh; }
+/* An email signature: a few lines, not a page. */
+.n-docframe.sig { height: 260px; min-height: 0; }
 /* An email shown in the page as it will arrive: built for a mail window about 600px wide, so on a phone it
    moves sideways inside its own box (as a wide table does) instead of pushing the page wider than the screen. */
 .n-mailview { overflow-x: auto; overscroll-behavior-x: contain; max-width: 100%; min-width: 0; }
