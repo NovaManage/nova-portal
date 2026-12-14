@@ -21,7 +21,9 @@ export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers
   const { run, busy } = useAct();
   const start = { email_on: settings.email_on, email_to: settings.email_to.join(', '), email_cc: settings.email_cc.join(', '),
     due_soon_days: String(settings.due_soon_days), city_default_days: String(settings.city_default_days), s8_default_days: String(settings.s8_default_days),
-    order_priority_id: settings.order_priority_id == null ? '' : String(settings.order_priority_id) };
+    order_priority_id: settings.order_priority_id == null ? '' : String(settings.order_priority_id),
+    appeal_days: String(settings.appeal_days), call_again_days: String(settings.call_again_days),
+    telebroad_call_link: settings.telebroad_call_link ?? '', telebroad_number_link: settings.telebroad_number_link ?? '' };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
@@ -33,9 +35,11 @@ export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers
     email_on: v.email_on, email_to: v.email_to, email_cc: v.email_cc, due_soon_days: Number(v.due_soon_days),
     city_default_days: Number(v.city_default_days), s8_default_days: Number(v.s8_default_days),
     order_priority_id: v.order_priority_id.trim() === '' ? null : Number(v.order_priority_id),
+    appeal_days: Number(v.appeal_days), call_again_days: Number(v.call_again_days),
+    telebroad_call_link: v.telebroad_call_link.trim() || null, telebroad_number_link: v.telebroad_number_link.trim() || null,
   })).then((ok) => { if (ok) setInitial(v); });
 
-  const days = (k: 'due_soon_days' | 'city_default_days' | 's8_default_days', id: string, unit: string) => (
+  const days = (k: 'due_soon_days' | 'city_default_days' | 's8_default_days' | 'appeal_days' | 'call_again_days', id: string, unit: string) => (
     <span className="n-with-unit">
       <input id={id} className="n-input" type="number" inputMode="numeric" min={1} max={365} value={v[k]} disabled={!canEdit} onChange={(e) => set({ [k]: e.target.value } as any)} />
       <span>{unit}</span>
@@ -69,7 +73,15 @@ export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers
             <Field label="Work order priority" htmlFor="vs-prio" optional hint="AppWork’s priority number for these work orders; empty uses AppWork’s default.">
               <input id="vs-prio" className="n-input" inputMode="numeric" value={v.order_priority_id} disabled={!canEdit} onChange={(e) => set({ order_priority_id: e.target.value })} />
             </Field>
+            <Field label="Call again after" htmlFor="vs-again" hint="When a call for the re-inspection brings no date in this many days, the case asks for another call.">{days('call_again_days', 'vs-again', 'days')}</Field>
+            <Field label="Days to appeal a citation" htmlFor="vs-appeal" hint="Counted from the citation’s date. A cited case whose work isn’t finished asks for the appeal until then.">{days('appeal_days', 'vs-appeal', 'days')}</Field>
           </div>
+          <Field label="Telebroad link to a call" htmlFor="vs-tbcall" optional hint="Where a call in a case’s call history opens; put {id} where the call’s number goes.">
+            <input id="vs-tbcall" className="n-input" placeholder="https://…{id}" value={v.telebroad_call_link} disabled={!canEdit} onChange={(e) => set({ telebroad_call_link: e.target.value })} />
+          </Field>
+          <Field label="Telebroad link to a phone number" htmlFor="vs-tbnum" optional hint="A page in Telebroad with all calls with a number; put {phone} where its ten digits go. Empty: the portal’s own call list only.">
+            <input id="vs-tbnum" className="n-input" placeholder="https://…{phone}" value={v.telebroad_number_link} disabled={!canEdit} onChange={(e) => set({ telebroad_number_link: e.target.value })} />
+          </Field>
           {canEdit && <div className="n-row">
             <Button busy={busy} disabled={!dirty} onClick={save}>Save these</Button>
             {dirty && <Button variant="ghost" onClick={() => setV(initial)}>Undo</Button>}
@@ -121,6 +133,9 @@ function IssuerDialog({ issuer, busy, onClose, onSave }: { issuer: Partial<Issue
       {i.kind === 'section8' && text('inspection_firm', 'Inspection firm')}
       {text('phone', 'Phone')}
       {text('email', 'Email')}
+      <Field label="Link to their records" htmlFor="is-lookup" optional hint="A search of their online records; put {address} or {ref} where the case’s street or reference goes.">
+        <input id="is-lookup" className="n-input" maxLength={400} placeholder="https://…{address}" value={i.lookup_link ?? ''} onChange={(e) => set({ lookup_link: e.target.value })} />
+      </Field>
       <Field label="Notes" htmlFor="is-notes" optional><textarea id="is-notes" className="n-textarea" rows={2} maxLength={1000} value={i.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
       <label className="n-check"><input type="checkbox" checked={i.active !== false} onChange={(e) => set({ active: e.target.checked })} /><span>Still in use</span></label>
     </div>

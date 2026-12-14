@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * City violations and Section 8 failed inspections: every case, open first, with the columns the old
- * sheet kept (owner, Dec 9 2026). ?kind=section8 opens on the Section 8 tab; ?show=late|soon|order|toset|abated
+ * sheet kept (owner, Dec 9 2026). ?kind=section8 opens on the Section 8 tab; ?show=late|soon|order|tocall|appeal|toset|abated
  * opens on those cases (Today and the morning email link here).
  */
 export default async function ViolationsPage({ searchParams }: { searchParams: Promise<{ kind?: string; show?: string }> }) {
@@ -20,7 +20,7 @@ export default async function ViolationsPage({ searchParams }: { searchParams: P
     loadCases(sb, today), loadVioSettings(sb), loadInbox(sb), loadPeople(sb), myPermissions(),
   ]);
   const scope = await loadCaseScope(sb, cases);
-  const shows = ['open', 'late', 'soon', 'order', 'toset', 'abated', 'closed', 'all'] as const;
+  const shows = ['open', 'late', 'soon', 'order', 'tocall', 'appeal', 'toset', 'abated', 'closed', 'all'] as const;
   return (
     <ViolationsView cases={cases} today={today} dueSoonDays={settings.due_soon_days}
       waiting={inbox.filter((d) => d.status === 'read').length} reading={inbox.filter((d) => d.status === 'uploading').length}

@@ -20,8 +20,10 @@ import {
 } from '@/lib/appwork';
 import { normalizeOrder } from '@/lib/compliance-core';
 import {
-  categoriesOf, docTypeLabel, emailList, isDay, KIND_LABEL, orderDue, orderText, tenantMatch, CLOSED_HOW, type Item, type Kind, type LetterDoc,
+  addDays, categoriesOf, docTypeLabel, emailList, isDay, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
+  type AppealResult, type Item, type Kind, type LetterDoc,
 } from '@/lib/compliance-violations-core';
+import { callsForNumber, telebroadConfigured, TelebroadError } from '@/lib/telebroad';
 import { readLetterFile, sniff } from '@/lib/compliance-violations-ai';
 import { readHap, refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
 import { rmConfigured, withRm } from '@/lib/rm-client';
@@ -370,7 +372,7 @@ export async function fileLetter(input: { docId: string | null; index: number | 
 
 const FIELD_WORDS: Record<string, string> = {
   ref_no: 'their number', unit_name: 'unit', address: 'address', contact_name: 'contact', contact_email: 'contact email', contact_phone: 'contact phone',
-  inspector_name: 'inspector', letter_date: 'letter date', inspection_date: 'inspection date', received_on: 'received', reinspect_requested_on: 're-inspection asked for',
+  inspector_name: 'inspector', letter_date: 'letter date', inspection_date: 'inspection date', received_on: 'received', reinspect_requested_on: 'called for re-inspection',
   reinspect_on: 're-inspection', reinspect_window: 're-inspection time', cited_on: 'cited', fine_assessed: 'fine', fine_cents: 'fine amount', fine_paid_on: 'fine paid',
   fine_threat: 'fine threatened', tenant_name: 'tenant', abated_from: 'abated from', contract_ends: 'contract ends', follow_by: 'followed by', summary: 'summary',
   notes: 'notes', category: 'kind', property_id: 'property', rm_unit_id: 'unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
@@ -775,10 +777,112 @@ export async function refreshCase(caseId: string): Promise<Result> {
   return notes.length ? { ok: false, error: `Read again, with a problem: ${notes.join('; ')}` } : { ok: true, message: 'Read again.' };
 }
 
+/* ================================================================== calling for the re-inspection */
+
+/**
+ * We called the inspector (city) or the agency (Section 8) to come re-inspect (owner, Dec 14 2026). The
+ * day goes on the case as its last call, which the stage shows as "Called for re-inspection" until a
+ * date is set, and each call is a line on the timeline with what was said.
+ */
+export async function calledForReinspection(caseId: string, input: { on: string; who?: string | null; note?: string | null }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const today = todayNY();
+  if (!isDay(input.on) || input.on > today || input.on < addDays(today, -365)) return { ok: false, error: 'Give the day of the call (today or before).' };
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, closed_on, reinspect_requested_on').eq('id', caseId).maybeSingle();
+  if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+  if (c.closed_on) return { ok: false, error: 'The case is closed.' };
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  // The latest call is the one kept on the case; an earlier day entered late only goes on the timeline.
+  if (!c.reinspect_requested_on || input.on >= c.reinspect_requested_on) patch.reinspect_requested_on = input.on;
+  const { data: upd, error } = await me.sb.from('compliance_vio_cases').update(patch).eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+  const whom = clip(input.who, 160) ?? (c.kind === 'section8' ? 'the agency' : 'the inspector');
+  const note = clip(input.note, 600);
+  await event(me.sb, caseId, me.id, 'call', `Called ${whom} for the re-inspection on ${input.on}${note ? `: ${note}` : ''}`);
+  touch(caseId);
+  return { ok: true, message: 'Saved: called for the re-inspection.' };
+}
+
+export type CallRow = { id: string; time: string; direction: string; with: string; status: string; talkSec: number; link: string | null };
+
+/**
+ * The calls between Nova's phones and the case's contact, inspector or agency over the last year, read from
+ * Telebroad (read only) by the number on the case or its sender, so a person sees when they last called and
+ * whether anyone answered. The number is the case's own, never one sent from the page.
+ */
+export async function callsWith(caseId: string, whose: 'contact' | 'issuer'): Promise<Result<{ phone: string; calls: CallRow[]; numberLink: string | null }>> {
+  const me = await who(VIEW);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('id, contact_phone, issuer_id').eq('id', caseId).maybeSingle();
+  if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+  let raw: string | null = c.contact_phone;
+  if (whose === 'issuer') {
+    const { data: iss } = c.issuer_id ? await me.sb.from('compliance_vio_issuers').select('phone').eq('id', c.issuer_id).maybeSingle() : { data: null };
+    raw = iss?.phone ?? null;
+  }
+  const phone = phoneDigits(raw);
+  if (!phone) return { ok: false, error: 'There is no ten-digit phone number to look up.' };
+  if (!telebroadConfigured()) return { ok: false, error: 'Telebroad is not connected to the portal (its API key is not set).' };
+  const { data: st } = await me.sb.from('compliance_vio_settings').select('telebroad_call_link, telebroad_number_link').eq('id', 1).maybeSingle();
+  const today = todayNY();
+  try {
+    const calls = await callsForNumber(phone, addDays(today, -365), today);
+    const rows: CallRow[] = calls.slice().reverse().slice(0, 100).map((x) => {
+      const out = /out/i.test(x.direction);
+      return { id: String(x.id), time: x.time, direction: out ? 'out' : 'in', with: (out ? x.fromName || x.from : x.toName || x.to) || '',
+        status: x.status, talkSec: Number(x.talkSec ?? 0), link: st?.telebroad_call_link ? st.telebroad_call_link.replace('{id}', encodeURIComponent(String(x.id))) : null };
+    });
+    return { ok: true, message: '', phone, calls: rows, numberLink: st?.telebroad_number_link ? st.telebroad_number_link.replace('{phone}', phone) : null };
+  } catch (e) {
+    return { ok: false, error: e instanceof TelebroadError ? e.message : `Telebroad could not be read: ${String((e as any)?.message ?? e).slice(0, 200)}` };
+  }
+}
+
+/* ================================================================== appealing a citation */
+
+/**
+ * A citation's appeal (owner, Dec 14 2026: "we get 10 days to appeal ... the portal should track the appeal
+ * process"): when it was filed, the hearing, the decision and the fine after it. Only city cases are cited.
+ */
+export async function saveAppeal(caseId: string, input: { filed_on: string | null; hearing_on: string | null; result: AppealResult | null;
+  decided_on: string | null; fine_cents: number | null; note: string | null }): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const today = todayNY();
+  const day = (v: string | null, future = false) => (v == null || v === '' ? null : isDay(v) && (future || v <= today) ? v : undefined);
+  const filed = day(input.filed_on), hearing = day(input.hearing_on, true), decided = day(input.decided_on);
+  if (filed === undefined || hearing === undefined || decided === undefined) return { ok: false, error: 'Give real days; filed and decided can’t be after today.' };
+  if (input.result != null && !(input.result in APPEAL_RESULT_LABEL)) return { ok: false, error: 'Choose how the appeal ended.' };
+  if ((hearing || input.result) && !filed) return { ok: false, error: 'Put in the day the appeal was filed first.' };
+  const fine = input.result === 'reduced' ? input.fine_cents : input.result === 'won' || input.result === 'withdrawn' ? null : input.fine_cents;
+  if (input.result === 'reduced' && (fine == null || !Number.isInteger(fine) || fine < 0)) return { ok: false, error: 'Give the fine after the appeal.' };
+  if (fine != null && (!Number.isInteger(fine) || fine < 0)) return { ok: false, error: 'The fine is not an amount.' };
+  const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, cited_on').eq('id', caseId).maybeSingle();
+  if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+  if (c.kind !== 'city') return { ok: false, error: 'Only a city citation is appealed.' };
+  const patch = { appeal_filed_on: filed, appeal_hearing_on: hearing, appeal_result: input.result ?? null,
+    appeal_decided_on: input.result ? decided ?? today : null, appeal_fine_cents: input.result === 'reduced' || input.result === 'lost' ? fine : null,
+    appeal_note: clip(input.note, 2000), updated_at: new Date().toISOString() };
+  const { data: upd, error } = await me.sb.from('compliance_vio_cases').update(patch).eq('id', caseId).select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
+  const said = input.result ? `Appeal decided: ${APPEAL_RESULT_LABEL[input.result]}${patch.appeal_fine_cents != null ? ` ($${(patch.appeal_fine_cents / 100).toFixed(2)})` : ''}`
+    : hearing ? `Appeal hearing ${hearing}` : filed ? `Appeal filed ${filed}` : 'Appeal cleared';
+  await event(me.sb, caseId, me.id, 'appeal', said);
+  touch(caseId);
+  return { ok: true, message: 'Saved.' };
+}
+
 /* ================================================================== setup */
 
 export async function saveVioSettings(input: { email_on: boolean; email_to: string; email_cc: string; due_soon_days: number;
-  city_default_days: number; s8_default_days: number; order_priority_id: number | null }): Promise<Result> {
+  city_default_days: number; s8_default_days: number; order_priority_id: number | null;
+  appeal_days: number; call_again_days: number; telebroad_call_link: string | null; telebroad_number_link: string | null }): Promise<Result> {
   const me = await who(SETUP);
   if ('error' in me) return { ok: false, error: me.error };
   const to = emailList(input.email_to), cc = emailList(input.email_cc);
@@ -787,9 +891,16 @@ export async function saveVioSettings(input: { email_on: boolean; email_to: stri
   const n = (v: unknown, lo: number, hi: number) => (Number.isInteger(Number(v)) && Number(v) >= lo && Number(v) <= hi ? Number(v) : null);
   const soon = n(input.due_soon_days, 1, 60), city = n(input.city_default_days, 1, 365), s8 = n(input.s8_default_days, 1, 365);
   if (soon == null || city == null || s8 == null) return { ok: false, error: 'Days must be whole numbers (due soon 1 to 60; times to comply 1 to 365).' };
+  const appealDays = n(input.appeal_days, 1, 90), againDays = n(input.call_again_days, 1, 60);
+  if (appealDays == null || againDays == null) return { ok: false, error: 'Days to appeal must be 1 to 90, and days before calling again 1 to 60.' };
+  const callLink = clip(input.telebroad_call_link, 400), numberLink = clip(input.telebroad_number_link, 400);
+  if ((callLink && !/^https:\/\/\S+\{id\}/.test(callLink)) || (numberLink && !/^https:\/\/\S+\{phone\}/.test(numberLink))) {
+    return { ok: false, error: 'A Telebroad link starts with https:// and has {id} (a call) or {phone} (a number) where it goes.' };
+  }
   const prio = input.order_priority_id == null || String(input.order_priority_id) === '' ? null : n(input.order_priority_id, 1, 1_000_000);
   const { data, error } = await me.sb.from('compliance_vio_settings').update({ email_on: input.email_on === true, email_to: to.ok, email_cc: cc.ok, due_soon_days: soon,
-    city_default_days: city, s8_default_days: s8, order_priority_id: prio, updated_at: new Date().toISOString(), updated_by: me.id }).eq('id', 1).select('id');
+    city_default_days: city, s8_default_days: s8, order_priority_id: prio,
+    appeal_days: appealDays, call_again_days: againDays, telebroad_call_link: callLink, telebroad_number_link: numberLink, updated_at: new Date().toISOString(), updated_by: me.id }).eq('id', 1).select('id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'Setup could not be saved (no access).' };
   revalidatePath('/compliance', 'layout');
@@ -797,7 +908,7 @@ export async function saveVioSettings(input: { email_on: boolean; email_to: stri
 }
 
 export async function saveIssuer(input: { id?: string | null; kind: Kind; name: string; department?: string | null; inspection_firm?: string | null;
-  phone?: string | null; email?: string | null; notes?: string | null; active?: boolean }): Promise<Result> {
+  phone?: string | null; email?: string | null; notes?: string | null; active?: boolean; lookup_link?: string | null }): Promise<Result> {
   const me = await who(EDIT);
   if ('error' in me) return { ok: false, error: me.error };
   const name = clip(input.name, 160);
@@ -805,8 +916,10 @@ export async function saveIssuer(input: { id?: string | null; kind: Kind; name: 
   if (input.kind !== 'city' && input.kind !== 'section8') return { ok: false, error: 'Say whether it sends city letters or Section 8 letters.' };
   const email = clip(input.email, 160);
   if (email && emailList(email).bad.length) return { ok: false, error: 'That email address is not one.' };
+  const lookup = clip(input.lookup_link, 400);
+  if (lookup && !/^https:\/\/\S+$/.test(lookup)) return { ok: false, error: 'The records link starts with https:// (put {address} or {ref} where the case’s goes).' };
   const row = { kind: input.kind, name, department: clip(input.department, 160), inspection_firm: clip(input.inspection_firm, 160), phone: clip(input.phone, 60),
-    email, notes: clip(input.notes, 1000), active: input.active !== false };
+    email, notes: clip(input.notes, 1000), active: input.active !== false, lookup_link: lookup };
   const q = input.id && isUuid(input.id)
     ? me.sb.from('compliance_vio_issuers').update(row).eq('id', input.id).select('id')
     : me.sb.from('compliance_vio_issuers').insert({ ...row, created_by: me.id }).select('id');

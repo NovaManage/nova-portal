@@ -130,6 +130,7 @@ export type CaseLike = {
   kind: Kind; received_on: string; closed_on?: string | null; closed_how?: string | null;
   reinspect_requested_on?: string | null; reinspect_on?: string | null; cited_on?: string | null;
   fine_assessed?: boolean | null; fine_cents?: number | null; abated_from?: string | null; contract_ends?: string | null;
+  appeal_filed_on?: string | null; appeal_hearing_on?: string | null; appeal_result?: AppealResult | null; appeal_decided_on?: string | null;
 };
 
 export type Stage = 'needs_order' | 'work_ordered' | 'work_done' | 'reinspect_requested' | 'reinspect_scheduled' | 'result_due' | 'closed';
@@ -137,8 +138,8 @@ export const STAGES: { key: Stage; label: string; next: (k: Kind) => string }[] 
   { key: 'needs_order', label: 'Needs a work order', next: () => 'Make the work order in AppWork.' },
   { key: 'work_ordered', label: 'With the technician', next: () => 'Wait for the technician to finish; chase if it is close to due.' },
   { key: 'work_done', label: 'Work done', next: (k) => (k === 'section8'
-    ? 'Ask the housing authority for the re-inspection.' : 'Ask the inspector to re-inspect, or wait for their visit.') },
-  { key: 'reinspect_requested', label: 'Re-inspection asked for', next: () => 'Put in the date when they set it.' },
+    ? 'Call the agency to set the re-inspection.' : 'Call the inspector to come re-inspect: many don’t come back on the due date by themselves.') },
+  { key: 'reinspect_requested', label: 'Called for re-inspection', next: () => 'Put in the date when they set it; call again if they don’t.' },
   { key: 'reinspect_scheduled', label: 'Re-inspection set', next: () => 'Have the unit ready and someone there.' },
   { key: 'result_due', label: 'Result to record', next: () => 'Record what the re-inspection found.' },
   { key: 'closed', label: 'Closed', next: () => '' },
@@ -170,6 +171,70 @@ export function stageOf(c: CaseLike, items: Item[], orders: Order[], today: stri
   if (isDay(c.reinspect_on)) return 'reinspect_scheduled';
   if (isDay(c.reinspect_requested_on)) return 'reinspect_requested';
   return 'work_done';
+}
+
+/* ------------------------------------------------------------------ calling for the re-inspection */
+
+export type CallWhy = 'done' | 'missed' | 'again';
+/**
+ * Whether someone should call for the re-inspection (owner, Dec 14 2026: "some inspectors do not return,
+ * then we have to call them up to have them come out and reinspect it to avoid fines"; Section 8: call the
+ * agency). The work is done and nobody has called ('done'); the re-inspection day passed with no result,
+ * so they may not have come ('missed'); or we called and no date came within the days set on Setup ('again').
+ */
+export function callFor(stage: Stage, c: CaseLike, today: string, againDays: number, workLeft = false): { why: CallWhy; since: string | null } | null {
+  // Called out only once the work is complete: an item of ours still open (a certificate to send) comes first.
+  if (stage === 'work_done') return workLeft ? null : { why: 'done', since: null };
+  if (stage === 'result_due') return { why: 'missed', since: c.reinspect_on ?? null };
+  if (stage === 'reinspect_requested' && isDay(c.reinspect_requested_on) && addDays(c.reinspect_requested_on, againDays) <= today) {
+    return { why: 'again', since: c.reinspect_requested_on };
+  }
+  return null;
+}
+export const CALL_WHY: Record<CallWhy, (k: Kind) => string> = {
+  done: (k) => (k === 'section8' ? 'The work is done: call the agency to set the re-inspection.' : 'The work is done: call the inspector to come re-inspect.'),
+  missed: (k) => (k === 'section8' ? 'The re-inspection day has passed with no result. If the inspector didn’t come, call the agency.' : 'The re-inspection day has passed with no result. If the inspector didn’t come, call them.'),
+  again: () => 'Called, and no re-inspection date yet: call again.',
+};
+
+/* ------------------------------------------------------------------ appealing a citation */
+
+export type AppealResult = 'won' | 'reduced' | 'lost' | 'withdrawn';
+export const APPEAL_RESULT_LABEL: Record<AppealResult, string> = { won: 'Won: no fine', reduced: 'Fine reduced', lost: 'Lost: the fine stands', withdrawn: 'Withdrawn' };
+export type AppealState = 'to_file' | 'filed' | 'hearing' | 'decided';
+/**
+ * A citation for a missed due date can be appealed within the days set on Setup (10, owner Dec 14 2026),
+ * counted from the citation's date. While our work isn't complete the case asks for the appeal ('to_file',
+ * late once the last day has passed); once filed it is tracked to the hearing and the decision. A city
+ * case with no citation, or one whose work was complete when it came and no appeal was filed, has none.
+ */
+export function appealOf(c: CaseLike, items: Item[], appealDays: number, today: string):
+  { state: AppealState; due: string | null; late: boolean } | null {
+  if (c.kind !== 'city' || !isDay(c.cited_on)) return null;
+  const due = addDays(c.cited_on, appealDays);
+  if (c.appeal_result) return { state: 'decided', due, late: false };
+  if (isDay(c.appeal_hearing_on)) return { state: 'hearing', due, late: false };
+  if (isDay(c.appeal_filed_on)) return { state: 'filed', due, late: false };
+  if (c.closed_on) return null;
+  const workLeft = items.some((i) => isOpen(i) && isOurs(i));
+  if (!workLeft) return null;
+  return { state: 'to_file', due, late: due < today };
+}
+
+/** A sender's own records search, with the case's street address and number filled in. */
+export function lookupUrl(template: string | null | undefined, c: { address?: string | null; ref_no?: string | null }): string | null {
+  if (!template || !/^https:\/\//.test(template)) return null;
+  // The street alone: "100 Park Avenue Unit 4A, Hartford" is searched as "100 Park Avenue".
+  const street = String(c.address ?? '').split(/,|\s+(?:unit|apt|apartment|fl|floor|#)\b|#/i)[0].trim();
+  if (/\{address\}/.test(template) && !street) return null;
+  if (/\{ref\}/.test(template) && !c.ref_no) return null;
+  return template.replace(/\{address\}/g, encodeURIComponent(street)).replace(/\{ref\}/g, encodeURIComponent(String(c.ref_no ?? '')));
+}
+
+/** A phone's ten digits (a leading 1 dropped), or null: what Telebroad is searched with. */
+export function phoneDigits(phone: string | null | undefined): string | null {
+  const d = String(phone ?? '').split(/\s*(?:x|ext\.?)\s*\d/i)[0].replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return d.length === 10 ? d : null;
 }
 
 /* ------------------------------------------------------------------ the tenant on a letter */

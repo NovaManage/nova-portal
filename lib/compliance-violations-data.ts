@@ -5,7 +5,7 @@
  * (lib/compliance-violations-core.ts), never stored.
  */
 import {
-  caseDue, categoryLabel, hapLost, stageOf, timing, KIND_SHORT, SEP,
+  appealOf, callFor, caseDue, categoryLabel, hapLost, lookupUrl, stageOf, timing, KIND_SHORT, SEP, type AppealResult, type AppealState, type CallWhy,
   type Item, type Kind, type LetterDoc, type Order, type Stage,
   needsSetting, type OrderWord,
 } from '@/lib/compliance-violations-core';
@@ -14,26 +14,27 @@ import { unitScope, type ScopeGroup, type ScopeProperty } from '@/lib/compliance
 type Db = { from: (t: string) => any };
 
 export type VioSettings = { email_on: boolean; email_to: string[]; email_cc: string[]; email_last_on: string | null; due_soon_days: number;
-  city_default_days: number; s8_default_days: number; order_priority_id: number | null };
+  city_default_days: number; s8_default_days: number; order_priority_id: number | null;
+  appeal_days: number; call_again_days: number; telebroad_call_link: string | null; telebroad_number_link: string | null };
 export const DEFAULT_SETTINGS: VioSettings = { email_on: false, email_to: [], email_cc: [], email_last_on: null, due_soon_days: 7,
-  city_default_days: 21, s8_default_days: 30, order_priority_id: null };
+  city_default_days: 21, s8_default_days: 30, order_priority_id: null, appeal_days: 10, call_again_days: 7, telebroad_call_link: null, telebroad_number_link: null };
 
 export async function loadVioSettings(sb: Db): Promise<VioSettings> {
-  const { data } = await sb.from('compliance_vio_settings').select('email_on, email_to, email_cc, email_last_on, due_soon_days, city_default_days, s8_default_days, order_priority_id').eq('id', 1).maybeSingle();
+  const { data } = await sb.from('compliance_vio_settings').select('email_on, email_to, email_cc, email_last_on, due_soon_days, city_default_days, s8_default_days, order_priority_id, appeal_days, call_again_days, telebroad_call_link, telebroad_number_link').eq('id', 1).maybeSingle();
   return data ? { ...DEFAULT_SETTINGS, ...data, email_to: data.email_to ?? [], email_cc: data.email_cc ?? [] } : DEFAULT_SETTINGS;
 }
 
 export type Issuer = { id: string; kind: Kind; name: string; department: string | null; inspection_firm: string | null; phone: string | null;
-  email: string | null; notes: string | null; active: boolean };
+  email: string | null; notes: string | null; active: boolean; lookup_link: string | null };
 export async function loadIssuers(sb: Db): Promise<Issuer[]> {
-  const { data } = await sb.from('compliance_vio_issuers').select('id, kind, name, department, inspection_firm, phone, email, notes, active').order('kind').order('name');
+  const { data } = await sb.from('compliance_vio_issuers').select('id, kind, name, department, inspection_firm, phone, email, notes, active, lookup_link').order('kind').order('name');
   return (data ?? []) as Issuer[];
 }
 
 const CASE_COLS = 'id, kind, category, issuer_id, ref_no, property_id, rm_location_id, rm_unit_id, unit_name, address, contact_name, contact_email, contact_phone, '
   + 'inspector_name, letter_date, inspection_date, received_on, reinspect_requested_on, reinspect_on, reinspect_window, cited_on, closed_on, closed_how, '
   + 'fine_assessed, fine_cents, fine_paid_on, fine_threat, rm_tenant_id, tenant_name, tenant_phone, tenant_email, hap_cents, hap_read_at, abated_from, contract_ends, follow_by, '
-  + 'summary, notes, created_at, created_by, updated_at';
+  + 'summary, notes, created_at, created_by, updated_at, appeal_filed_on, appeal_hearing_on, appeal_result, appeal_decided_on, appeal_fine_cents, appeal_note';
 
 export type CaseRecord = {
   id: string; kind: Kind; category: string; issuer_id: string | null; ref_no: string | null; property_id: string; rm_location_id: number | null;
@@ -44,6 +45,8 @@ export type CaseRecord = {
   fine_threat: string | null; rm_tenant_id: number | null; tenant_name: string | null; tenant_phone: string | null; tenant_email: string | null; hap_cents: number | null; hap_read_at: string | null;
   abated_from: string | null; contract_ends: string | null; follow_by: string | null; summary: string | null; notes: string | null;
   created_at: string; created_by: string | null; updated_at: string;
+  appeal_filed_on: string | null; appeal_hearing_on: string | null; appeal_result: AppealResult | null; appeal_decided_on: string | null;
+  appeal_fine_cents: number | null; appeal_note: string | null;
 };
 
 /** A case as the list, Today and the email show it. */
@@ -51,6 +54,12 @@ export type CaseRow = CaseRecord & {
   issuer: string | null; property: string; follow_name: string | null; due: string | null; stage: Stage; late: boolean; dueSoon: boolean;
   daysLate: number; lateItems: number; openItems: number; tenantItems: number; toSet: number; assigned: string | null; tickets: string[];
   hap_lost_cents: number; place: string; title: string;
+  /** Whether to call for the re-inspection, and why. */
+  call: { why: CallWhy; since: string | null } | null;
+  /** A citation's appeal: to file (by when), filed, at a hearing, decided. */
+  appeal: { state: AppealState; due: string | null; late: boolean } | null;
+  /** The sender's phone, and its records search for this case (Hartford: Accela). */
+  issuer_phone: string | null; lookup: string | null;
 };
 
 /** Where a case is, in words: the address and unit, else the property. */
@@ -99,11 +108,12 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
     orders.push(...await all(() => sb.from('compliance_vio_orders').select('case_id, order_id, ticket, state, status, assigned_to, completed_at').in('case_id', part).order('order_id')));
   }
   const [{ data: issuers }, { data: props }, who] = await Promise.all([
-    sb.from('compliance_vio_issuers').select('id, name'),
+    sb.from('compliance_vio_issuers').select('id, name, phone, lookup_link'),
     sb.from('properties').select('id, name'),
     names(sb, cases.map((c) => c.follow_by)),
   ]);
   const issuer = new Map((issuers ?? []).map((x: any) => [x.id, x.name]));
+  const issuerRow = new Map<string, any>((issuers ?? []).map((x: any) => [x.id, x]));
   const prop = new Map((props ?? []).map((x: any) => [x.id, x.name]));
   const itemsOf = new Map<string, Item[]>(), ordersOf = new Map<string, Order[]>();
   for (const i of items) itemsOf.set(i.case_id, [...(itemsOf.get(i.case_id) ?? []), i]);
@@ -126,6 +136,10 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
       hap_lost_cents: c.kind === 'section8' ? hapLost(c.hap_cents, c.abated_from, c.closed_on, today) : 0,
       place: placeOf(c, property),
       title: [KIND_SHORT[c.kind], categoryLabel(c.kind, c.category), iss].filter(Boolean).join(SEP),
+      call: c.closed_on ? null : callFor(stage, c, today, settings.call_again_days, its.some((i) => (i.state === 'open' || i.state === 'not_fixed') && i.responsible !== 'tenant')),
+      appeal: appealOf(c, its, settings.appeal_days, today),
+      issuer_phone: c.issuer_id ? issuerRow.get(c.issuer_id)?.phone ?? null : null,
+      lookup: c.issuer_id ? lookupUrl(issuerRow.get(c.issuer_id)?.lookup_link, c) : null,
     };
   });
 }

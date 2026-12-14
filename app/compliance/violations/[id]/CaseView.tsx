@@ -1,15 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAct } from '@/components/collections/useAct';
 import type { CaseDetail, CaseItem, Issuer, PropertyPick } from '@/lib/compliance-violations-data';
-import type { ItemInput } from '@/lib/compliance-violations-actions';
+import type { CallRow, ItemInput } from '@/lib/compliance-violations-actions';
 import {
-  addCaseNote, attachLettersAgain, closeCase, createWorkOrder, deleteCase, letterLink, linkOrder, recordReinspection, refreshCase,
+  addCaseNote, attachLettersAgain, calledForReinspection, callsWith, closeCase, saveAppeal, createWorkOrder, deleteCase, letterLink, linkOrder, recordReinspection, refreshCase,
   removeItem, reopenCase, saveItem, setItemStates, unlinkOrder, updateCase,
 } from '@/lib/compliance-violations-actions';
 import {
-  categoriesOf, docTypeLabel, forTechnician, isOpen, needsSetting, orderText, stageLabel, stageNext, CLOSED_HOW, KIND_LABEL, ORDER_WORD_LABEL, SEP, type ItemState,
+  categoriesOf, docTypeLabel, forTechnician, isOpen, needsSetting, orderText, phoneDigits, stageLabel, stageNext, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
+  ORDER_WORD_LABEL, SEP, type AppealResult, type ItemState,
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
@@ -24,7 +25,7 @@ const STATE_HINT: Record<ItemState, string> = { open: 'Still to do', fixed: 'We 
 const bare = (t: string) => t.replace(/[.\s]+$/, '');
 const WHO_LABEL = { owner: 'Ours', tenant: 'Tenant’s', both: 'Ours and the tenant’s' } as const;
 
-type Ask = null | 'order' | 'link' | 'close' | 'result' | 'requested' | 'date' | 'details' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
+type Ask = null | 'order' | 'link' | 'close' | 'result' | 'called' | 'appeal' | { calls: 'contact' | 'issuer' } | 'date' | 'details' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
   | { state: CaseItem }
   | { unlink: number } | { attach: number };
 
@@ -50,8 +51,17 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   const madeHere = c.orders.some((o) => o.made_here);
   const s8 = r.kind === 'section8';
   const toSet = c.items.filter(needsSetting);
+  // Who is called for the re-inspection, and at which number: the case's contact, else the sender's office.
+  const callWho = s8 ? 'the agency' : 'the inspector';
+  const callPhone = r.contact_phone ?? r.issuer_phone;
+  const ap = r.appeal;
 
   const attention = [
+    ap?.state === 'to_file' && { title: ap.late ? `The appeal was due ${fmtDate(ap.due)}` : `File the appeal by ${fmtDate(ap.due)}`,
+      line: ap.late ? 'The days to appeal the citation have passed and the work isn’t finished. File it if they still take it, and put it in under Appeal.'
+        : `Cited ${fmtDate(r.cited_on)} for the missed due date, and the work isn’t finished: appeal the fine, then put it in under Appeal.`, tone: 'stop' as const },
+    r.call && { title: r.call.why === 'again' ? 'Call again for the re-inspection' : `Call ${callWho} for the re-inspection`,
+      line: `${CALL_WHY[r.call.why](r.kind)}${r.call.why === 'again' ? ` Last called ${fmtDate(r.call.since)}.` : ''}${callPhone ? ` ${callPhone}.` : ''}`, tone: 'warn' as const },
     r.late && { title: `Late ${plural(r.daysLate, 'day')}`, line: `Due ${fmtDate(r.due)}; ${plural(r.lateItems, 'item')} past due.`, tone: 'stop' as const },
     !r.late && r.dueSoon && { title: `Due ${fmtDate(r.due)}`, line: 'Within the days set on Setup.', tone: 'warn' as const },
     toSet.length > 0 && !r.closed_on && { title: `${plural(toSet.length, 'repair needs', 'repairs need')} your word`,
@@ -87,13 +97,15 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                   {r.stage === 'needs_order' && canOrder && <Button variant="primary" disabled={!ordersOn} onClick={() => setAsk('order')}>Make the work order</Button>}
                   {r.stage === 'needs_order' && <Button onClick={() => setAsk('link')}>Link an order made in AppWork</Button>}
                   {r.stage === 'work_ordered' && <Button busy={busy} onClick={() => run(() => refreshCase(r.id))}>Check AppWork now</Button>}
-                  {r.stage === 'work_done' && <Button variant="primary" onClick={() => setAsk('requested')}>Re-inspection asked for</Button>}
-                  {['work_done', 'reinspect_requested', 'work_ordered'].includes(r.stage) && <Button variant={r.stage === 'reinspect_requested' ? 'primary' : undefined} onClick={() => setAsk('date')}>Put in the re-inspection date</Button>}
-                  {['reinspect_scheduled', 'result_due'].includes(r.stage) && <Button variant={r.stage === 'result_due' ? 'primary' : undefined} onClick={() => setAsk('result')}>Record the result</Button>}
+                  {r.call && <Button variant="primary" onClick={() => setAsk('called')}>{r.call.why === 'again' ? 'Called again' : `Called ${callWho}`}</Button>}
+                  {r.stage === 'reinspect_requested' && !r.call && <Button onClick={() => setAsk('called')}>Called again</Button>}
+                  {['work_done', 'reinspect_requested', 'work_ordered'].includes(r.stage) && <Button variant={r.stage === 'reinspect_requested' && !r.call ? 'primary' : undefined} onClick={() => setAsk('date')}>Put in the re-inspection date</Button>}
+                  {['reinspect_scheduled', 'result_due'].includes(r.stage) && <Button variant={r.stage === 'result_due' && !r.call ? 'primary' : undefined} onClick={() => setAsk('result')}>Record the result</Button>}
                   {r.stage === 'reinspect_scheduled' && <Button onClick={() => setAsk('date')}>Change the date</Button>}
                   <Button variant="ghost" onClick={() => setAsk('close')}>Close the case</Button>
                 </>}
               </div>
+              {r.call && callPhone && <p className="n-sub">{s8 ? 'The agency' : 'The inspector'}: <a className="n-link" href={`tel:${phoneDigits(callPhone) ?? callPhone}`}>{callPhone}</a>{phoneDigits(callPhone) && <>{SEP}<TextButton onClick={() => setAsk({ calls: r.contact_phone ? 'contact' : 'issuer' })}>Calls with this number</TextButton></>}</p>}
               {r.stage === 'needs_order' && canOrder && !ordersOn && <p className="n-sub">Making work orders from the portal is switched off. Make it in AppWork, then link it here by its number.</p>}
             </CardBody>}
           </Card>
@@ -126,6 +138,23 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
         </>}
         side={<>
           <Attention items={attention} />
+
+          {!s8 && (ap || r.cited_on) && <Card aria-label="Appeal">
+            <CardHead title="Appeal" level={3} sub={!ap ? 'Cited; no appeal filed.' : ap.state === 'to_file' ? `To file by ${fmtDate(ap.due)}` : ap.state === 'filed' ? 'Filed; waiting for a hearing date.'
+              : ap.state === 'hearing' ? `Hearing ${fmtDate(r.appeal_hearing_on)}` : APPEAL_RESULT_LABEL[r.appeal_result!]}
+              actions={canEdit ? <Button size="sm" variant={ap?.state === 'to_file' ? 'primary' : undefined} onClick={() => setAsk('appeal')}>{r.appeal_filed_on ? 'Update' : 'Filed it'}</Button> : null} />
+            <CardBody>
+              <DL items={[
+                { label: 'Cited', value: fmtDate(r.cited_on) },
+                ap?.due && { label: 'Last day to appeal', value: fmtDate(ap.due) },
+                r.appeal_filed_on && { label: 'Filed', value: fmtDate(r.appeal_filed_on) },
+                r.appeal_hearing_on && { label: 'Hearing', value: fmtDate(r.appeal_hearing_on) },
+                r.appeal_result && { label: 'Decided', value: `${APPEAL_RESULT_LABEL[r.appeal_result]}${r.appeal_decided_on ? `, ${fmtDate(r.appeal_decided_on)}` : ''}` },
+                r.appeal_fine_cents != null && { label: 'Fine after the appeal', value: <Money value={r.appeal_fine_cents / 100} /> },
+                r.appeal_note && { label: 'Notes', value: <span className="n-prewrap">{r.appeal_note}</span> },
+              ]} />
+            </CardBody>
+          </Card>}
 
           <Card aria-label="Work orders">
             <CardHead title="Work orders" level={3} sub={live.length ? undefined : 'None yet.'} />
@@ -186,14 +215,16 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 { label: s8 ? 'Agency' : 'Sent by', value: r.issuer ?? '' },
                 { label: s8 ? 'Caseworker' : 'Inspector', value: (s8 ? r.contact_name : r.inspector_name ?? r.contact_name) ?? '' },
                 s8 && r.inspector_name && { label: 'Inspector', value: r.inspector_name },
-                (r.contact_phone || r.contact_email) && { label: 'Contact', value: [r.contact_phone, r.contact_email].filter(Boolean).join(SEP) },
+                (r.contact_phone || r.contact_email) && { label: 'Contact', value: <>{r.contact_phone && <Phone phone={r.contact_phone} onCalls={() => setAsk({ calls: 'contact' })} />}{r.contact_phone && r.contact_email && SEP}{r.contact_email}</> },
+                r.issuer_phone && r.issuer_phone !== r.contact_phone && { label: s8 ? 'Agency’s phone' : 'Office phone', value: <Phone phone={r.issuer_phone} onCalls={() => setAsk({ calls: 'issuer' })} /> },
                 { label: 'Their number', value: r.ref_no ?? '', mono: true },
+                r.lookup && { label: 'Their records', value: <a className="n-link" href={r.lookup} target="_blank" rel="noreferrer">Look this address up</a> },
                 { label: 'Property', value: r.property },
                 { label: 'Unit', value: r.unit_name ?? (r.rm_unit_id ? 'Chosen' : 'Not chosen') },
                 r.letter_date && { label: 'Letter dated', value: fmtDate(r.letter_date) },
                 r.inspection_date && { label: 'Inspected', value: fmtDate(r.inspection_date) },
                 { label: 'Received', value: fmtDate(r.received_on) },
-                r.reinspect_requested_on && { label: 'Re-inspection asked for', value: fmtDate(r.reinspect_requested_on) },
+                r.reinspect_requested_on && { label: 'Called for re-inspection', value: fmtDate(r.reinspect_requested_on) },
                 r.reinspect_on && { label: 'Re-inspection', value: `${fmtDate(r.reinspect_on)}${r.reinspect_window ? `, ${r.reinspect_window}` : ''}` },
                 !s8 && { label: 'Fine', value: r.fine_assessed ? <><Money value={(r.fine_cents ?? 0) / 100} />{r.fine_paid_on ? ` paid ${fmtDate(r.fine_paid_on)}` : ''}</> : r.fine_threat ? `None yet; threatened: ${r.fine_threat}` : 'None assessed' },
                 { label: 'Followed by', value: r.follow_name ?? 'Nobody' },
@@ -213,8 +244,12 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
         </Confirm>
       )}
       {ask === 'link' && <LinkDialog busy={busy} onClose={close} onSave={(n) => run(() => linkOrder(r.id, n)).then(done)} />}
-      {ask === 'requested' && <DayDialog title="When was the re-inspection asked for?" label="Asked for on" today={today} busy={busy} onClose={close}
-        onSave={(d) => run(() => updateCase(r.id, { reinspect_requested_on: d })).then(done)} />}
+      {ask === 'called' && <CalledDialog who={callWho} phone={callPhone} last={r.reinspect_requested_on} today={today} busy={busy} onClose={close}
+        onSave={(input) => run(() => calledForReinspection(r.id, input)).then(done)} />}
+      {ask && typeof ask === 'object' && 'calls' in ask && <CallsDialog caseId={r.id} whose={ask.calls}
+        canMark={canEdit && !r.closed_on && (!!r.call || r.stage === 'reinspect_requested')}
+        busy={busy} onClose={close} onMark={(on) => run(() => calledForReinspection(r.id, { on })).then(done)} />}
+      {ask === 'appeal' && <AppealDialog r={r} today={today} busy={busy} onClose={close} onSave={(input) => run(() => saveAppeal(r.id, input)).then(done)} />}
       {ask === 'date' && <ReinspectDate initial={r.reinspect_on} window={r.reinspect_window} busy={busy} onClose={close}
         onSave={(d, w) => run(() => updateCase(r.id, { reinspect_on: d, reinspect_window: w })).then(done)} />}
       {ask === 'result' && <ResultDialog s8={s8} items={openItems} today={today} initial={r.reinspect_on} busy={busy} onClose={close}
@@ -346,10 +381,116 @@ function LinkDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () => v
   </Dialog>;
 }
 
-function DayDialog({ title, label, today, busy, onClose, onSave }: { title: string; label: string; today: string; busy: boolean; onClose: () => void; onSave: (d: string) => void }) {
-  const [d, setD] = useState(today);
-  return <Dialog title={title} onClose={onClose} footer={<Foot busy={busy} label="Save" disabled={!d} onClose={onClose} onSave={() => onSave(d)} />}>
-    <Field label={label} htmlFor="day-dlg"><input id="day-dlg" type="date" className="n-input" value={d} max={today} onChange={(e) => setD(e.target.value)} /></Field>
+/** A phone number that dials on a phone, with the calls with it from Telebroad a click away. */
+function Phone({ phone, onCalls }: { phone: string; onCalls: () => void }) {
+  const d = phoneDigits(phone);
+  if (!d) return <>{phone}</>;
+  return <><a className="n-link" href={`tel:${d}`}>{phone}</a> <TextButton size="sm" onClick={onCalls}>Calls</TextButton></>;
+}
+
+/**
+ * We called for the re-inspection (owner, Dec 14 2026: "add a state for called the inspector and date it").
+ * The day is today unless changed; what was said goes on the timeline.
+ */
+function CalledDialog({ who, phone, last, today, busy, onClose, onSave }: { who: string; phone: string | null; last: string | null; today: string; busy: boolean;
+  onClose: () => void; onSave: (i: { on: string; note: string | null }) => void }) {
+  const [on, setOn] = useState(today);
+  const [note, setNote] = useState('');
+  return <Dialog title={`Called ${who} for the re-inspection`} onClose={onClose}
+    footer={<Foot busy={busy} label="Save the call" disabled={!on} onClose={onClose} onSave={() => onSave({ on, note: note.trim() || null })} />}>
+    <div className="n-stack">
+      {phone && <p>Their number: <a className="n-link" href={`tel:${phoneDigits(phone) ?? phone}`}>{phone}</a></p>}
+      {last && <p className="n-sub">Last called {fmtDate(last)}.</p>}
+      <Field label="Called on" htmlFor="call-on"><input id="call-on" type="date" className="n-input" value={on} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
+      <Field label="What they said" htmlFor="call-note" optional hint="Left a message, will call back, coming next week. A day they set goes in with Put in the re-inspection date.">
+        <textarea id="call-note" className="n-textarea" rows={2} maxLength={600} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+    </div>
+  </Dialog>;
+}
+
+const talk = (sec: number) => (sec >= 60 ? `${Math.floor(sec / 60)} min${sec % 60 ? ` ${sec % 60} s` : ''}` : `${sec} s`);
+const callTime = (iso: string) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const callDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const dashed = (d: string) => d.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3');
+
+/**
+ * The calls with the inspector's or agency's number over the last year, from Telebroad (owner, Dec 14 2026:
+ * "make the inspector's phone number a link to Telebroad that will show you all the call history").
+ * Read when opened, never stored. An outgoing call can be saved as the call for the re-inspection.
+ */
+function CallsDialog({ caseId, whose, canMark, busy, onClose, onMark }: { caseId: string; whose: 'contact' | 'issuer'; canMark: boolean; busy: boolean;
+  onClose: () => void; onMark: (on: string) => void }) {
+  const [res, setRes] = useState<Awaited<ReturnType<typeof callsWith>> | null>(null);
+  useEffect(() => { let live = true; callsWith(caseId, whose).then((x) => { if (live) setRes(x); }); return () => { live = false; }; }, [caseId, whose]);
+  const ok = res && 'phone' in res ? res : null;
+  return <Dialog wide title={ok ? `Calls with ${dashed(ok.phone)}` : 'Calls with this number'} onClose={onClose}
+    footer={<div className="n-row">
+      {ok && <a className="n-btn" href={`tel:${ok.phone}`}>Call {dashed(ok.phone)}</a>}
+      {ok?.numberLink && <a className="n-btn" href={ok.numberLink} target="_blank" rel="noreferrer">Open in Telebroad</a>}
+      <Button variant="ghost" onClick={onClose}>Close</Button>
+    </div>}>
+    {!res ? <p className="n-sub">Reading Telebroad…</p>
+      : 'error' in res ? <Alert slim tone="warn" title={res.error} />
+      : !ok.calls.length ? <p className="n-sub">No calls with this number in the last year.</p>
+      : <div className="n-stack">
+        <p className="n-sub">{plural(ok.calls.length, 'call')} in the last year, newest first, from Telebroad.</p>
+        <ul className="n-list">{ok.calls.map((x: CallRow) => (
+          <li key={x.id}>
+            <div className="n-stack tight n-grow">
+              <div className="n-row tight">
+                <span className="n-strong">{callTime(x.time)}</span>
+                <Badge tone={x.direction === 'out' ? 'slate' : 'plum'}>{x.direction === 'out' ? 'We called' : 'They called'}</Badge>
+                {x.talkSec === 0 && <Badge tone="warn">No answer</Badge>}
+              </div>
+              <div className="n-sub">{[x.with && (x.direction === 'out' ? `From ${x.with}` : `To ${x.with}`), x.status, x.talkSec > 0 && `Talked ${talk(x.talkSec)}`].filter(Boolean).join(SEP)}</div>
+            </div>
+            <div className="n-row end">
+              {x.link && <a className="n-link" href={x.link} target="_blank" rel="noreferrer">In Telebroad</a>}
+              {canMark && x.direction === 'out' && <Button size="sm" busy={busy} onClick={() => onMark(callDay(x.time))}>Save as the call for the re-inspection</Button>}
+            </div>
+          </li>))}
+        </ul>
+      </div>}
+  </Dialog>;
+}
+
+/**
+ * A citation's appeal (owner, Dec 14 2026: "we get 10 days to appeal ... the portal should track the appeal
+ * process"): filed, the hearing, and how it ended with the fine after it.
+ */
+function AppealDialog({ r, today, busy, onClose, onSave }: { r: CaseDetail['row']; today: string; busy: boolean; onClose: () => void;
+  onSave: (i: { filed_on: string | null; hearing_on: string | null; result: AppealResult | null; decided_on: string | null; fine_cents: number | null; note: string | null }) => void }) {
+  const [filed, setFiled] = useState(r.appeal_filed_on ?? today);
+  const [hearing, setHearing] = useState(r.appeal_hearing_on ?? '');
+  const [result, setResult] = useState<AppealResult | null>(r.appeal_result);
+  const [decided, setDecided] = useState(r.appeal_decided_on ?? today);
+  const [fine, setFine] = useState(r.appeal_fine_cents != null ? String(r.appeal_fine_cents / 100) : r.fine_cents != null ? String(r.fine_cents / 100) : '');
+  const [note, setNote] = useState(r.appeal_note ?? '');
+  const needsFine = result === 'reduced' || result === 'lost';
+  const cents = fine.trim() === '' ? null : Math.round(Number(fine.replace(/[$,\s]/g, '')) * 100);
+  const badFine = needsFine && (cents == null || !Number.isFinite(cents) || cents < 0);
+  return <Dialog wide title="The appeal" onClose={onClose}
+    footer={<Foot busy={busy} label="Save the appeal" disabled={!filed || badFine || (!!result && !decided)} onClose={onClose}
+      onSave={() => onSave({ filed_on: filed, hearing_on: hearing || null, result, decided_on: result ? decided : null, fine_cents: needsFine ? cents : null, note: note.trim() || null })} />}>
+    <div className="n-stack">
+      {r.appeal?.due && <p className="n-sub">Cited {fmtDate(r.cited_on)}; the last day to appeal is {fmtDate(r.appeal.due)}.</p>}
+      <div className="n-form-grid">
+        <Field label="Filed on" htmlFor="ap-filed"><input id="ap-filed" type="date" className="n-input" value={filed} max={today} onChange={(e) => setFiled(e.target.value)} /></Field>
+        <Field label="Hearing" htmlFor="ap-hear" optional hint="When they set one."><input id="ap-hear" type="date" className="n-input" value={hearing} onChange={(e) => setHearing(e.target.value)} /></Field>
+      </div>
+      <Field label="How it ended">
+        <Seg label="How it ended" value={result ?? 'open'} onChange={(k) => setResult(k === 'open' ? null : k as AppealResult)}
+          items={[{ key: 'open', label: 'Not decided yet' }, ...(Object.keys(APPEAL_RESULT_LABEL) as AppealResult[]).map((k) => ({ key: k, label: APPEAL_RESULT_LABEL[k] }))]} />
+      </Field>
+      {result && <div className="n-form-grid">
+        <Field label="Decided on" htmlFor="ap-dec"><input id="ap-dec" type="date" className="n-input" value={decided} max={today} onChange={(e) => setDecided(e.target.value)} /></Field>
+        {needsFine && <Field label="Fine after the appeal" htmlFor="ap-fine" error={badFine ? 'Give the amount.' : undefined}>
+          <input id="ap-fine" className="n-input" inputMode="decimal" aria-invalid={badFine || undefined} value={fine} onChange={(e) => setFine(e.target.value)} />
+        </Field>}
+      </div>}
+      <Field label="Notes" htmlFor="ap-note" optional><textarea id="ap-note" className="n-textarea" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+    </div>
   </Dialog>;
 }
 
@@ -431,7 +572,6 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
   properties: PropertyPick[]; busy: boolean; onClose: () => void; onSave: (f: Record<string, any>) => void }) {
   const r = c.row;
   const s8 = r.kind === 'section8';
-  const toSet = c.items.filter(needsSetting);
   const [f, setF] = useState({
     category: r.category, issuer_id: r.issuer_id ?? '', ref_no: r.ref_no ?? '', address: r.address ?? '', unit_name: r.unit_name ?? '',
     property_id: r.property_id, contact_name: r.contact_name ?? '', contact_phone: r.contact_phone ?? '', contact_email: r.contact_email ?? '',
