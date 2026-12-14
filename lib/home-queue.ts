@@ -247,6 +247,19 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         title: `${plural(toSet, 'repair needs', 'repairs need')} your word after the work order`,
         line: `The technician’s notes did not settle ${toSet === 1 ? 'it' : 'them'}, on ${plural(mine.length, 'case')}`, tone: 'warn', state: 'attention',
         href: mine.length === 1 ? `/compliance/violations/${mine[0].id}` : '/compliance/violations?show=toset', go: 'Set them' });
+      /* A citation for a missed due date while the work isn't finished: appeal within the days set on Setup;
+         and a case to call the inspector or agency about (owner, Dec 14 2026). */
+      const appeal = open.filter((c) => c.appeal?.state === 'to_file' && (!c.follow_by || c.follow_by === u?.user?.id));
+      if (appeal.length) {
+        const first = appeal.map((c) => c.appeal!.due!).sort()[0];
+        items.push({ module: 'compliance', late: appeal.some((c) => c.appeal!.late) ? 1 : 0, count: appeal.length,
+          title: `${plural(appeal.length, 'citation')} to appeal`, line: `The work isn’t finished; the first is due ${new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`, tone: 'stop', state: 'blocked',
+          href: appeal.length === 1 ? `/compliance/violations/${appeal[0].id}` : '/compliance/violations?show=appeal', go: 'See them' });
+      }
+      const call = open.filter((c) => c.call && (!c.follow_by || c.follow_by === u?.user?.id));
+      if (call.length) items.push({ module: 'compliance', late: null, count: call.length,
+        title: `${plural(call.length, 'violation case')} to call for the re-inspection`, line: 'The work is done, or the inspector hasn’t come or set a date', tone: 'warn', state: 'attention',
+        href: call.length === 1 ? `/compliance/violations/${call[0].id}` : '/compliance/violations?show=tocall', go: 'See them' });
     })().catch(() => {}));
   }
 

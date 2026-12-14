@@ -27,6 +27,7 @@ const db = client();
 const r = rng(9090);
 const T = { issuer: 0x0f20, case: 0x0f21, item: 0x0f22, doc: 0x0f23, event: 0x0f24 } as const;
 const ORDER0 = 98_000_000;
+const HARTFORD_LOOKUP = 'https://aca-prod.accela.com/HARTFORD/Cap/GlobalSearchResults.aspx?isNewQuery=yes&QueryText={address}';
 const TABLES = ['compliance_vio_issuers', 'compliance_vio_cases', 'compliance_vio_items', 'compliance_vio_docs', 'compliance_vio_orders', 'compliance_vio_events'];
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
 
@@ -99,7 +100,9 @@ async function seed() {
   if (!staff.length) throw new Error('No test logins found to follow cases.');
 
   const issuers = ISSUERS.map((x, i) => ({ id: sid(T.issuer, i + 1), kind: x.kind, name: x.name, department: x.department,
-    inspection_firm: (x as any).inspection_firm ?? null, phone: x.phone, email: null, notes: null, active: true }));
+    inspection_firm: (x as any).inspection_firm ?? null, phone: x.phone, email: null, notes: null, active: true,
+    // Hartford's public records search (Accela Citizen Access), by street address, as on live.
+    lookup_link: x.name === 'City of Hartford' ? HARTFORD_LOOKUP : null }));
   // One authority per name and kind in the table: the departments of a city are told apart by department.
   const seen = new Set<string>();
   for (const i of issuers) { const k = `${i.kind}:${i.name}`; if (seen.has(k)) i.name = `${i.name} (${i.department})`; seen.add(k); }
@@ -151,7 +154,9 @@ async function seed() {
     // A Section 8 letter names its re-inspection day, so a Section 8 case waiting for its work order has one.
     const reinspectOn = stage === 'reinspect_scheduled' ? addDays(today, r.int(1, 20)) : stage === 'result_due' ? addDays(today, -r.int(1, 6))
       : stage === 'needs_order' && kind === 'section8' ? addDays(inspected, 30) : !open ? closedOn : null;
-    const requested = ['reinspect_requested', 'reinspect_scheduled', 'result_due'].includes(stage) || !open ? addDays(received, r.int(8, 16)) : null;
+    // The call for the re-inspection: never after today (a recent case can draw one past it).
+    const drawn = ['reinspect_requested', 'reinspect_scheduled', 'result_due'].includes(stage) || !open ? addDays(received, r.int(8, 16)) : null;
+    const requested = drawn && drawn > today ? today : drawn;
     const fineAssessed = kind === 'city' && !open ? r.chance(0.08) : kind === 'city' && r.chance(0.1);
     const abated = kind === 'section8' && (open ? r.chance(0.25) : r.chance(0.06));
     const hap = kind === 'section8' ? r.int(55, 170) * 1000 + r.pick([0, 500]) : null;
@@ -222,11 +227,39 @@ async function seed() {
       mime: 'application/pdf', size_bytes: r.int(180_000, 4_800_000), pages: r.int(1, 6), status: 'filed', reading: null,
       read_at: nyAt(received, 9, 30), uploaded_by: r.pick(staff), created_at: nyAt(received, 9, 20), filed_by: r.pick(staff), filed_at: nyAt(received, 9, 45) });
     events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(received, 9, 45), by: r.pick(staff), kind: 'opened', text: `Case opened from ${docs.at(-1).file_name}: ${list.length} item${list.length === 1 ? '' : 's'}` });
-    if (requested) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(requested, 14), by: r.pick(staff), kind: 'change', text: 'Re-inspection asked for' });
+    if (requested) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(requested, 14), by: r.pick(staff), kind: 'call',
+      text: `Called ${kind === 'section8' ? 'the agency' : 'the inspector'} for the re-inspection on ${requested}${n % 3 === 0 ? ': left a message' : ''}` });
     if (r.chance(0.3)) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(addDays(received, 2), 13), by: r.pick(staff), kind: 'note',
       text: r.pick(['Called the inspector to confirm the items.', 'Tenant says the detector was working last week; checking.', 'Left a message about the re-inspection date.']) });
     if (closedOn) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(closedOn, 16), by: r.pick(staff), kind: 'closed', text: `Closed ${closedOn}` });
   }
+
+  /* Citations (owner, Dec 14 2026: 10 days to appeal a citation for a missed due date while the work isn't
+     finished). A citation dated after today is dropped. Six open city cases with work left are cited, in each
+     state: to appeal (in time, and late), filed, a hearing set; closed cited cases have decided appeals. Chosen
+     by their place in the list, not by the random draws, so the cases above stay as they were. */
+  const withWork = (c: any) => items.some((i) => i.case_id === c.id && i.state === 'open' && i.responsible !== 'tenant');
+  for (const c of cases) if (c.cited_on && c.cited_on > today) c.cited_on = null;
+  const cite = cases.filter((c) => c.kind === 'city' && !c.closed_on && withWork(c)).slice(0, 6);
+  cite.forEach((c, i) => {
+    const plan = [{ cited: -3 }, { cited: -14 }, { cited: -12, filed: -8 }, { cited: -20, filed: -15, hearing: 9 }, { cited: -6 }, { cited: -9, filed: -2 }][i];
+    c.cited_on = addDays(today, plan.cited);
+    c.appeal_filed_on = plan.filed != null ? addDays(today, plan.filed) : null;
+    c.appeal_hearing_on = plan.hearing != null ? addDays(today, plan.hearing) : null;
+    c.fine_assessed = true; c.fine_cents = c.fine_cents ?? [25000, 50000, 75000, 10000, 25000, 50000][i]; c.fine_threat = null;
+    events.push({ id: sid(T.event, ++nEvent), case_id: c.id, at: nyAt(c.cited_on, 10), by: null, kind: 'change', text: `Cited ${c.cited_on} for the missed due date` });
+    if (c.appeal_filed_on) events.push({ id: sid(T.event, ++nEvent), case_id: c.id, at: nyAt(c.appeal_filed_on, 15), by: staff[i % staff.length], kind: 'appeal', text: `Appeal filed ${c.appeal_filed_on}` });
+    if (c.appeal_hearing_on) events.push({ id: sid(T.event, ++nEvent), case_id: c.id, at: nyAt(addDays(c.appeal_filed_on, 4), 11), by: staff[i % staff.length], kind: 'appeal', text: `Appeal hearing ${c.appeal_hearing_on}` });
+  });
+  cases.filter((c) => c.kind === 'city' && c.closed_on && c.cited_on).forEach((c, i) => {
+    const result = (['reduced', 'won', 'lost'] as const)[i % 3];
+    c.appeal_filed_on = addDays(c.cited_on, 5);
+    c.appeal_decided_on = addDays(c.cited_on, 30) < today ? addDays(c.cited_on, 30) : today;
+    c.appeal_result = result;
+    c.fine_assessed = true; c.fine_cents = c.fine_cents ?? 50000;
+    c.appeal_fine_cents = result === 'won' ? null : result === 'reduced' ? Math.round(c.fine_cents / 4) : c.fine_cents;
+    events.push({ id: sid(T.event, ++nEvent), case_id: c.id, at: nyAt(c.appeal_decided_on, 14), by: null, kind: 'appeal', text: `Appeal decided: ${result}` });
+  });
 
   // Letters waiting: read and waiting for a person, one the reader could not read, one rental license,
   // and a failed re-inspection on an open Section 8 case, with things the reader was unsure of: on it

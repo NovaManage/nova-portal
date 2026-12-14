@@ -10,10 +10,10 @@ import {
   fmtDate, fmtMoney, plural, useSticky, type Column,
 } from '@/components/ui';
 
-type Show = 'open' | 'late' | 'soon' | 'order' | 'toset' | 'abated' | 'closed' | 'all';
+type Show = 'open' | 'late' | 'soon' | 'order' | 'tocall' | 'appeal' | 'toset' | 'abated' | 'closed' | 'all';
 const SHOW_LABEL: Record<Show, string> = {
   open: 'Open', late: 'Late', soon: 'Due soon', order: 'Needs a work order', toset: 'Repairs to set after the work order', abated: 'Payment abated',
-  closed: 'Closed', all: 'Every case',
+  tocall: 'To call for the re-inspection', appeal: 'Citations to appeal', closed: 'Closed', all: 'Every case',
 };
 
 
@@ -59,9 +59,11 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
   const needsOrder = open.filter((c) => c.stage === 'needs_order');
   const abated = open.filter((c) => c.kind === 'section8' && c.abated_from);
   const toSet = open.filter((c) => c.toSet > 0);
+  const toCall = open.filter((c) => c.call);
+  const toAppeal = scoped.filter((c) => c.appeal?.state === 'to_file');
   const lost = scoped.reduce((s, c) => s + c.hap_lost_cents, 0);
   const pick: Record<Show, CaseRow[]> = {
-    open, late, soon, order: needsOrder, toset: toSet, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
+    open, late, soon, order: needsOrder, tocall: toCall, appeal: toAppeal, toset: toSet, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
   };
   const rows = [...(pick[show] ?? open)].sort((a, b) => rank(a).localeCompare(rank(b)));
   const toggle = (s: Show) => setShow(show === s ? 'open' : s);
@@ -124,6 +126,13 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
           {filtering && <TextButton onClick={clear}>Clear</TextButton>}
         </Toolbar>
 
+        {toAppeal.length > 0 && show !== 'appeal' && (
+          <Alert tone="stop" title={`${plural(toAppeal.length, 'citation')} to appeal: the work isn’t finished`}
+            action={{ onClick: () => setShow('appeal'), label: 'Show those cases' }}>
+            {(() => { const first = toAppeal.map((c) => c.appeal!.due).sort()[0]; return `A citation for a missed due date can be appealed for a few days only; the first is due ${fmtDate(first)}. File the appeal, then put it in on the case.`; })()}
+          </Alert>
+        )}
+
         {toSet.length > 0 && show !== 'toset' && (
           <Alert tone="warn" title={`${plural(toSet.reduce((t, c) => t + c.toSet, 0), 'repair needs', 'repairs need')} your word after the work order`}
             action={{ onClick: () => setShow('toset'), label: 'Show those cases' }}>
@@ -140,6 +149,8 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             sub: 'Not late yet' },
           { label: 'Needs a work order', value: needsOrder.length, tone: needsOrder.length ? 'warn' : undefined, onClick: () => toggle('order'), pressed: show === 'order',
             sub: 'Repairs with no technician' },
+          { label: 'To call for re-inspection', value: toCall.length, tone: toCall.length ? 'warn' : undefined, onClick: () => toggle('tocall'), pressed: show === 'tocall',
+            sub: kind === 'section8' ? 'Work done or no date: call the agency' : 'Work done or no date: call the inspector' },
           kind === 'section8'
             ? { label: 'Payment abated', value: abated.length, onClick: () => toggle('abated'), pressed: show === 'abated',
                 sub: lost ? `${fmtMoney(lost / 100)} not paid so far` : 'The housing authority stopped paying' }
@@ -158,7 +169,8 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             empty={cases.length === 0
               ? <Empty title="No cases yet" action={canEdit ? <LinkButton href="/compliance/violations/letters">Add letters</LinkButton> : undefined}>
                   Upload a letter from the city or the housing authority; the portal reads it and fills in the case for you to check.</Empty>
-              : <Empty ok={show === 'late' || show === 'order'} title={show === 'late' ? 'Nothing is late' : show === 'order' ? 'Every repair has a work order' : 'No cases here'}>
+              : <Empty ok={show === 'late' || show === 'order' || show === 'tocall' || show === 'appeal'} title={show === 'late' ? 'Nothing is late' : show === 'order' ? 'Every repair has a work order'
+                : show === 'tocall' ? 'Nobody to call' : show === 'appeal' ? 'No citation to appeal' : 'No cases here'}>
                   {filtering ? 'Nothing matches the search or filters.' : show === 'open' ? 'Every case is closed.' : 'Try another figure above.'}</Empty>} />
         </Card>
         <Footnote>Due By is the earliest day an item of ours is due; a tenant’s items are tracked, never late against us.
@@ -181,6 +193,8 @@ function columns(kind: Kind, today: string, anyLost: boolean): Column<CaseRow>[]
       render: (r) => <>
         <Badge tone={r.late ? 'stop' : STAGE_TONE[r.stage]}>{r.late ? `Late ${plural(r.daysLate, 'day')}` : stageLabel(r.stage)}</Badge>
         {r.late && <span className="n-sub">{stageLabel(r.stage)}</span>}
+        {r.appeal?.state === 'to_file' ? <span className="n-sub">Appeal by {fmtDate(r.appeal.due)}</span>
+          : r.call ? <span className="n-sub">{r.call.why === 'again' ? 'Call again' : r.kind === 'section8' ? 'Call the agency' : 'Call the inspector'}</span> : null}
       </> },
     kind === 'city'
       ? { key: 'inspector', label: 'Inspector', sortValue: (r) => r.inspector_name ?? r.issuer ?? '',

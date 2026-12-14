@@ -7,6 +7,7 @@ import {
   addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
+  appealOf, callFor, lookupUrl, phoneDigits,
 } from '@/lib/compliance-violations-core';
 
 let n = 0;
@@ -417,6 +418,44 @@ t('a finished order sets each repair: no note means done, an item the notes skip
   assert.equal(needsSetting({ state: 'open', order_word: 'fixed' }), false);
   const shape = JSON.stringify(ORDER_ITEMS_SCHEMA);
   assert.equal(/"type":\[/.test(shape) || /anyOf|oneOf/.test(shape), false, 'no union types in the answer shape');
+});
+
+t('a case asks for a call to re-inspect once the work is done, when the day passed, and again after a quiet week', () => {
+  const c = { kind: 'city' as const, received_on: '2026-11-01' };
+  assert.deepEqual(callFor('work_done', c, '2026-12-14', 7), { why: 'done', since: null });
+  assert.deepEqual(callFor('result_due', { ...c, reinspect_on: '2026-12-10' }, '2026-12-14', 7), { why: 'missed', since: '2026-12-10' });
+  assert.equal(callFor('reinspect_requested', { ...c, reinspect_requested_on: '2026-12-10' }, '2026-12-14', 7), null, 'called four days ago: wait');
+  assert.deepEqual(callFor('reinspect_requested', { ...c, reinspect_requested_on: '2026-12-07' }, '2026-12-14', 7), { why: 'again', since: '2026-12-07' });
+  assert.equal(callFor('work_ordered', c, '2026-12-14', 7), null);
+  assert.equal(callFor('work_done', c, '2026-12-14', 7, true), null, 'an item of ours still open (paperwork): not complete, no call yet');
+  assert.equal(callFor('reinspect_scheduled', { ...c, reinspect_on: '2026-12-20' }, '2026-12-14', 7), null);
+});
+
+t('an appeal is asked for while the work is not complete, counted from the citation, and tracked once filed', () => {
+  const open = [{ state: 'open', responsible: 'owner', due_on: '2026-12-01' }] as any;
+  const done = [{ state: 'fixed', responsible: 'owner', due_on: '2026-12-01' }] as any;
+  const c = { kind: 'city' as const, received_on: '2026-11-01', cited_on: '2026-12-08' };
+  assert.deepEqual(appealOf(c, open, 10, '2026-12-14'), { state: 'to_file', due: '2026-12-18', late: false });
+  assert.deepEqual(appealOf(c, open, 10, '2026-12-19'), { state: 'to_file', due: '2026-12-18', late: true });
+  assert.equal(appealOf(c, done, 10, '2026-12-14'), null, 'work complete: nothing to appeal');
+  assert.equal(appealOf({ ...c, cited_on: null }, open, 10, '2026-12-14'), null, 'no citation');
+  assert.equal(appealOf({ ...c, kind: 'section8' }, open, 10, '2026-12-14'), null, 'Section 8 has no citations');
+  assert.equal(appealOf({ ...c, appeal_filed_on: '2026-12-10' }, done, 10, '2026-12-14')?.state, 'filed', 'a filed appeal is tracked even once the work is done');
+  assert.equal(appealOf({ ...c, appeal_filed_on: '2026-12-10', appeal_hearing_on: '2027-01-05' }, open, 10, '2026-12-14')?.state, 'hearing');
+  assert.equal(appealOf({ ...c, appeal_filed_on: '2026-12-10', appeal_result: 'reduced' }, open, 10, '2026-12-14')?.state, 'decided');
+  assert.equal(appealOf({ ...c, closed_on: '2026-12-12' }, open, 10, '2026-12-14'), null);
+});
+
+t('a sender’s records link takes the street alone, and a phone its ten digits', () => {
+  const tpl = 'https://example.invalid/search?q={address}';
+  assert.equal(lookupUrl(tpl, { address: '100 Park Avenue Unit 4A, Hartford' }), 'https://example.invalid/search?q=100%20Park%20Avenue');
+  assert.equal(lookupUrl(tpl, { address: '36 Forest St #2' }), 'https://example.invalid/search?q=36%20Forest%20St');
+  assert.equal(lookupUrl(tpl, { address: null }), null);
+  assert.equal(lookupUrl('https://example.invalid/r/{ref}', { ref_no: 'HCE 26/1' }), 'https://example.invalid/r/HCE%2026%2F1');
+  assert.equal(lookupUrl('http://example.invalid/{address}', { address: '1 Main St' }), null, 'https only');
+  assert.equal(phoneDigits('(860) 555-0101'), '8605550101');
+  assert.equal(phoneDigits('1-860-555-0101 ext. 204'), '8605550101');
+  assert.equal(phoneDigits('555-0101'), null);
 });
 
 console.log(`\nall passed (${n})`);
