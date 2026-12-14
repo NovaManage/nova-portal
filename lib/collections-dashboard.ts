@@ -268,7 +268,11 @@ const MONEY: [keyof CollectionsRow, keyof Money6][] = [
  *  - collections: SBM and Nova one row per property, Carriage one row per
  *    manager (by the unit's Property Manager, as the PM Collections pages do).
  */
-export function buildDashboard(locs: RawLocation[], asOf: string): Dashboard {
+export function buildDashboard(locs: RawLocation[], asOf: string,
+  /** "location:PropertyID" keys left out in Setup (Collections setup › Left out of Performance, owner Dec 14 2026):
+   *  off every figure, and never reported as a problem. */
+  leftOut: Iterable<string> = []): Dashboard {
+  const skip = new Set([...leftOut].map(String));
   const issues: Issues = { problems: [], investigate: [], left_out: [] };
   const ms = monthStartOf(asOf);
   const month = new Date(asOf + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -295,7 +299,7 @@ export function buildDashboard(locs: RawLocation[], asOf: string): Dashboard {
       // Collections by property / by PM: every tenant's leases, as the property reports loop over units.
       for (const [uid, m] of calc.perUnit) {
         const u = units.get(uid)!; const p = props.get(u.property);
-        if (!p || excludedProperty(p.name)) continue;
+        if (!p || excludedProperty(p.name) || skip.has(`${L.id}:${p.id}`)) continue;
         if (Object.values(m).every((v) => Math.abs(v) < 0.005)) continue;
         let key: string, row: Omit<CollectionsRow, keyof Money6 | 'rent_charged' | 's8_charged' | 'other_charged' | 'rent_open' | 's8_open' | 'other_open'>;
         if (L.key === 'carriage') {
@@ -323,12 +327,12 @@ export function buildDashboard(locs: RawLocation[], asOf: string): Dashboard {
 
       const leases = t.leases.filter((l) => units.has(l.unit)).map((l) => {
         const u = units.get(l.unit)!; const p = props.get(u.property);
-        return { u, prop: p?.name ?? '', pm: unitManager(u, props), mi: l.moveIn, mo: l.moveOut,
+        return { u, prop: p?.name ?? '', off: !!p && (excludedProperty(p.name) || skip.has(`${L.id}:${p.id}`)), pm: unitManager(u, props), mi: l.moveIn, mo: l.moveOut,
           now: !!l.moveIn && l.moveIn <= asOf && (!l.moveOut || l.moveOut > asOf),
           month: !!l.moveIn && l.moveIn <= asOf && (!l.moveOut || l.moveOut >= ms) };
       });
-      if (leases.length && leases.every((l) => excludedProperty(l.prop))) continue;
-      const ok = leases.filter((l) => !excludedProperty(l.prop));
+      if (leases.length && leases.every((l) => l.off)) continue;
+      const ok = leases.filter((l) => !l.off);
       const now = ok.filter((l) => l.now), inMonth = ok.filter((l) => l.month);
       let act = now;
       if (!act.length && inMonth.length) act = [...inMonth].sort((a, b) => String(b.mo ?? asOf).localeCompare(String(a.mo ?? asOf)));

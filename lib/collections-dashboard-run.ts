@@ -49,7 +49,11 @@ export async function runDashboard(db: Db, opts: { asOf?: string; trigger: 'sche
       for (const loc of DASH_LOCATIONS) out.push(await pullLocation(rm, loc, asOf));
       return out;
     }, { patient: opts.trigger === 'schedule' });
-    const dash = buildDashboard(raws, asOf);
+    // Properties left out in Setup (owner, Dec 14 2026). Read with the column named, so a database
+    // without it yet (before its migration) fails loudly rather than quietly counting everything.
+    const { data: setup, error: setupErr } = await db.from('collections_settings').select('performance_excluded_properties').maybeSingle();
+    if (setupErr) throw new Error(`Could not read Collections setup: ${setupErr.message}`);
+    const dash = buildDashboard(raws, asOf, (setup?.performance_excluded_properties ?? []) as string[]);
     const { error } = await db.from('collections_dashboard_runs').update({
       status: 'done', finished_at: new Date().toISOString(),
       data: { as_of: dash.as_of, month: dash.month, through: dash.through,

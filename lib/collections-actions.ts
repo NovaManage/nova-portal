@@ -955,6 +955,7 @@ export async function saveSettings(fd: FormData): Promise<Result> {
         if (v && !/^https:\/\/[^\s]+$/.test(v)) throw new Error('The Rent Manager link must start with https://');
         return v || null; })(),
       excluded_properties: String(fd.get('excluded_properties') ?? '').split(',').map((x) => x.trim()).filter((x) => /^\d+:\d+$/.test(x)),
+      performance_excluded_properties: String(fd.get('performance_excluded_properties') ?? '').split(',').map((x) => x.trim()).filter((x) => /^\d+:\d+$/.test(x)),
       letter_profiles: (() => {
         const raw = String(fd.get('letter_profiles') ?? '');
         if (!raw) return undefined;

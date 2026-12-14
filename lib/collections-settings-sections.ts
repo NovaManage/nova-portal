@@ -7,7 +7,8 @@
  */
 export const SETTING_SECTIONS: Readonly<Record<string, readonly string[]>> = {
   'collections.settings.timeline': ['review_day', 'review_friday_to_monday', 'min_balance', 'quit_days', 'validity_days',
-    'reinstatement_wait_days', 'prequit_days', 'quit_from', 'excluded_codes', 'location_ids', 'excluded_properties', 'paid_threshold'],
+    'reinstatement_wait_days', 'prequit_days', 'quit_from', 'excluded_codes', 'location_ids', 'excluded_properties', 'performance_excluded_properties',
+    'paid_threshold'],
   'collections.settings.people': ['lead_email', 'supervisor_email', 'attorney_email', 'marshal_email', 'email_cc'],
   'collections.settings.letters': ['ntq_template_name', 'reinstatement_template_name', 'ntq_fee', 'letter_merge_path', 'letter_profiles',
     'right_to_counsel_path'],
