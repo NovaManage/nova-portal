@@ -20,12 +20,12 @@ import { myScope, refusal } from '@/lib/permissions/server';
 import { partByProperty, partPolicies, seesAll, type Scope } from '@/lib/permissions/scope-part';
 
 /** The words that describe a policy: nothing here is an amount. */
-const POLICY_WORDS = 'id, policy_number, effective_date, expiration_date, pay_type, status, is_draft, source_row, '
+const POLICY_WORDS = 'id, policy_number, effective_date, expiration_date, pay_type, status, is_draft, record_only, source_row, '
   + 'policy_type, category, carrier, brokerage, effective_status, has_successor';
 
 export type PartPolicy = {
   id: string; policy_number: string; effective_date: string; expiration_date: string; pay_type: string | null;
-  status: string; is_draft: boolean; source_row: number | null; policy_type: string; category: string;
+  status: string; is_draft: boolean; record_only: boolean; source_row: number | null; policy_type: string; category: string;
   carrier: string | null; brokerage: string | null; effective_status: string; has_successor: boolean;
   /** Their allocations' premium added up, to the cent (dollars, as text, like the list view). */
   total_premium: string; premium_missing: boolean;

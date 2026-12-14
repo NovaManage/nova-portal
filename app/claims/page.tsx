@@ -16,7 +16,7 @@ export default async function Claims() {
   const [claims, policies, properties, carriers] = await Promise.all([
     reader.db.from('v_claims').select('*').order('date_of_loss', { ascending: false }),
     sb.from('policies_seen')
-      .select('id, policy_number, effective_date, expiration_date, carriers(name), policy_types(code)')
+      .select('id, policy_number, effective_date, expiration_date, record_only, carriers(name), policy_types(code)')
       .order('expiration_date', { ascending: false }),
     sb.from('properties').select('id, name').eq('active', true).order('name'),
     sb.from('carriers').select('id, name').eq('active', true).order('name'),

@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Drawer, Field } from '@/components/ui';
+import { Button, Drawer, Field, fmtDate } from '@/components/ui';
 import { useId, useState } from 'react';
 import { useRun } from '@/lib/useRun';
 import { saveClaim } from '@/lib/actions';
@@ -59,12 +59,16 @@ export default function ClaimForm({ claim, policyId, policies, properties, carri
       }}>
         {!policyId && policies && (
           <Field label="Which policy" htmlFor={id('policy')}
-            hint={<>The policy in force on the date of loss, not today&rsquo;s renewal of it.</>}>
+            hint={<>The policy in force on the date of loss, not today&rsquo;s renewal of it. One that ended before the
+              portal tracked it is added first as a past policy (New policy › A past policy, for the record).</>}>
             <select id={id('policy')} className="n-select" value={policy} onChange={(e) => setPolicy(e.target.value)}>
               {policies.map((p: any) => (
                 <option key={p.id} value={p.id}>
                   {p.policy_number}&nbsp;· {p.policy_types?.code}
                   {p.carriers?.name ? `\u00a0· ${p.carriers.name}` : ''}
+                  {/* The term, so a past policy and its later renewal (often the same number) are told apart. */}
+                  {p.effective_date ? `\u00a0· ${fmtDate(p.effective_date)} to ${fmtDate(p.expiration_date)}` : ''}
+                  {p.record_only ? '\u00a0· past policy' : ''}
                 </option>
               ))}
             </select>

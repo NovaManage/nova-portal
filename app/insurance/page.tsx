@@ -55,7 +55,9 @@ export default async function Overview() {
   const months = cashMonths();
   const [policies, accrual, cash, gapRows, renewalCash, coverage, renewals, gaps, refunds,
          notices, cashDetail, renewalBlocks, posted, allocs] = await Promise.all([
-    sb.from('v_policy_list').select('id, policy_number, policy_type, is_draft, effective_status, total_premium, status'),
+    sb.from('v_policy_list').select('id, policy_number, policy_type, is_draft, effective_status, total_premium, status')
+      // A past policy, for the record, is no draft to finish and was never live (lib/past-policy).
+      .eq('record_only', false),
     // The journals' expense by month is on Reports now (owner, Nov 27 2026: Today is cash).
     Promise.resolve({ data: [] as any[] }),
     // Scheduled payments per policy, by the rule Analytics uses too (it narrows them to a property).

@@ -23,7 +23,7 @@ import { PartAllocations, PartCost, PartMonths, PartRenewals, type CostRow, type
 
 // The list's colours, repeated here: a server component can't read a constant from a client file.
 const STATUS_TONE: Record<string, 'ok' | 'outline' | 'warn' | 'neutral' | 'stop'> = {
-  'in force': 'ok', upcoming: 'outline', draft: 'warn', expired: 'neutral', cancelled: 'stop', rewritten: 'neutral',
+  'in force': 'ok', upcoming: 'outline', draft: 'warn', expired: 'neutral', cancelled: 'stop', rewritten: 'neutral', past: 'neutral',
 };
 
 const LIMIT_LINE = 'You are limited to certain properties: this shows only your properties’ part of each policy.';
@@ -112,7 +112,8 @@ export function OverviewPart({ part, notices }: { part: InsurancePart; notices: 
   const mrows = monthRows(part, months);
   const inForce = part.policies.filter((p) => !p.is_draft && p.effective_status === 'in force');
   const activeCents = sumCents(inForce, (p) => p.total_premium);
-  const drafts = part.policies.filter((p) => p.is_draft);
+  // A past policy, for the record, is a draft that never goes live: not one to finish (lib/past-policy).
+  const drafts = part.policies.filter((p) => p.is_draft && !p.record_only);
   const renewals = part.policies.filter((p) => !p.is_draft && live(p) && !p.has_successor)
     .map((p) => ({ p, d: daysTo(p.expiration_date) })).filter((x) => x.d >= 0 && x.d <= 60).sort((a, b) => a.d - b.d);
   const open = notices.map((n) => ({ ...n, u: noticeUrgency(noticeDeadline(n)) }))
@@ -147,7 +148,7 @@ export function OverviewPart({ part, notices }: { part: InsurancePart; notices: 
           <h2 id="fig-h" className="n-h3">Your properties</h2>
           <Kpi label="Premium in force" value={part.money ? <Money value={fromCents(activeCents)} whole /> : <Hidden />} sub={`${plural(inForce.length, 'policy', 'policies')} in force\u00a0· your share`} />
           <Kpi label="Expense, next twelve months" value={part.money ? <Money value={fromCents(sumCents(mrows, (r) => r.total))} whole /> : <Hidden />} sub="Accrued at your properties" />
-          <Kpi label="Live policies" value={String(part.policies.filter((p) => !p.is_draft).length)} sub={`${plural(drafts.length, 'draft')}\u00a0· ${plural(part.policies.length, 'policy', 'policies')} in all`} />
+          <Kpi label="Live policies" value={String(part.policies.filter((p) => !p.is_draft).length)} sub={`${plural(drafts.length, 'draft')}\u00a0· ${plural(part.policies.filter((p) => !p.record_only).length, 'policy', 'policies')} in all`} />
         </aside>
       </div>
       <Card clip aria-labelledby="months-h">

@@ -48,7 +48,7 @@ export async function findRecords(raw: string): Promise<{ q: string; hits: Hit[]
   const groups: Array<Promise<Hit[]>> = [];
 
   if (holds(perms, 'insurance.policies')) groups.push((async () => {
-    const cols = 'id, policy_number, status, is_draft, effective_date, expiration_date, carriers(name), policy_types(name)';
+    const cols = 'id, policy_number, status, is_draft, record_only, effective_date, expiration_date, carriers(name), policy_types(name)';
     // By number, by carrier, and by a property the policy covers (its allocations): people
     // think of a policy as "the Maple Court flood policy" as often as by its number.
     const [byNumber, carriers, props] = await Promise.all([
@@ -89,7 +89,7 @@ export async function findRecords(raw: string): Promise<{ q: string; hits: Hit[]
       group: 'Policies',
       title: p.policy_number || 'Policy with no number',
       sub: join(covers.get(p.id)?.length ? `covers ${covers.get(p.id)!.join(', ')}` : null,
-        p.carriers?.name, p.policy_types?.name, p.is_draft ? 'Draft'
+        p.carriers?.name, p.policy_types?.name, p.record_only ? 'Past policy' : p.is_draft ? 'Draft'
           : ['cancelled', 'rewritten'].includes(p.status) ? cap(p.status)
           : p.expiration_date && p.expiration_date < todayNY() ? 'Expired' : 'Active',
         p.expiration_date && `ends ${day(p.expiration_date)}`),

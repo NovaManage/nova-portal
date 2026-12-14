@@ -9,6 +9,7 @@ const shortDate = (iso: string | null) => fmtDate(iso);
 import { refusal, refusalAll } from '@/lib/permissions/server';
 import { tableReader } from '@/lib/permissions/pay-reader';
 import { todayNY } from '@/lib/dates';
+import { pastPolicyDatesProblem, pastLinkProblem } from '@/lib/past-policy';
 import {
   generatePremiumAccrual, generateFinanceChargeAccrual, generateCashEvents,
   generateCancellation, spreadFromMonth, allocationsTie, scheduleTies,
@@ -98,6 +99,13 @@ export async function savePolicy(policyId: string, fd: FormData): Promise<Result
   const { data: before } = 'total_premium' in patch
     ? await sb.from('policies_seen').select('total_premium, is_draft').eq('id', policyId).maybeSingle()
     : { data: null };
+  // A past policy stays past, and never takes a pay type: it is never paid through the portal.
+  const { data: kind } = await sb.from('policies_seen').select('record_only').eq('id', policyId).maybeSingle();
+  if (kind?.record_only) {
+    patch.pay_type = null;
+    const why = pastPolicyDatesProblem(patch as any, todayNY());
+    if (why) return { ok: false, error: why };
+  }
   const { error } = await sb.from('policies').update(patch).eq('id', policyId);
   if (error) return fail(error);
   revalidatePath(`/policies/${policyId}`);
@@ -549,6 +557,7 @@ export async function goLive(policyId: string): Promise<Result> {
     .select('*, policy_types(code)').eq('id', policyId).single();
   if (e1) return fail(e1);
   if (!pol.is_draft) return { ok: false, error: 'This policy is already live.' };
+  if (pol.record_only) return { ok: false, error: 'A past policy is kept for the record only and never goes live.' };
   if (!pol.pay_type) return { ok: false, error: 'Set the pay type first.' };
   if (!pol.carrier_id) return { ok: false, error: 'Set the carrier first.' };
 
@@ -1234,9 +1243,15 @@ export async function signedDocumentUrl(path: string): Promise<string | null> {
 
 /* ------------------------------------------------------------- new policies */
 
-/** Creates a draft. Everything else is filled in on the policy page. */
+/**
+ * Creates a draft. Everything else is filled in on the policy page.
+ *
+ * With record_only it is a past policy, for the record (lib/past-policy): ended before the portal
+ * tracked it, kept so a claim on it has a term to sit on. It stays a draft for good and never goes live.
+ */
 export async function createPolicy(fd: FormData): Promise<Result> {
   const sb = await supabaseServer();
+  const past = fd.get('record_only') === '1';
 
   const row = {
     policy_number: str(fd.get('policy_number')),
@@ -1248,13 +1263,19 @@ export async function createPolicy(fd: FormData): Promise<Result> {
     expiration_date: str(fd.get('expiration_date')),
     total_premium: num(fd.get('total_premium')) ?? 0,
     taxes_and_fees: num(fd.get('taxes_and_fees')),
-    pay_type: str(fd.get('pay_type')),
+    // A past policy is never paid through the portal, so it has no pay type.
+    pay_type: past ? null : str(fd.get('pay_type')),
     is_draft: true,
-    status: 'active',
+    record_only: past,
+    status: past ? 'expired' : 'active',
     notes: str(fd.get('notes')),
   };
   if (!row.policy_number || !row.policy_type_id || !row.effective_date || !row.expiration_date) {
     return { ok: false, error: 'Policy number, type and both dates are required.' };
+  }
+  if (past) {
+    const why = pastPolicyDatesProblem(row as any, todayNY());
+    if (why) return { ok: false, error: why };
   }
   // Without Edit on Money and accruals the premium and taxes are left for someone who has it (review H5).
   const moneyRefused = await keepWritableColumns(sb, 'policies', row, sentIn(fd));
@@ -1281,7 +1302,9 @@ export async function createPolicy(fd: FormData): Promise<Result> {
     if (e2) return fail(e2);
   }
 
-  revalidatePath('/policies'); revalidatePath('/insurance'); revalidatePath('/worklist');
+  revalidatePath('/policies'); revalidatePath('/insurance'); revalidatePath('/worklist'); revalidatePath('/claims');
+  if (past) return { ok: true, message: `Past policy recorded. ${props.length} propert${props.length === 1 ? 'y' : 'ies'} attached.`,
+    id: created.id } as any;
   return { ok: true, message: `Draft created. ${props.length} propert${props.length === 1 ? 'y' : 'ies'} attached.`,
     id: created.id } as any;
 }
@@ -1495,12 +1518,23 @@ export async function linkPolicies(
   if (!predecessorIds.length || !successorId) {
     return { ok: false, error: 'Pick at least one policy on each side.' };
   }
+  // A past policy has to end by the next one's start (lib/past-policy; the database checks it too).
+  const { data: sides } = await sb.from('policies_seen')
+    .select('id, policy_number, effective_date, expiration_date, record_only')
+    .in('id', [...predecessorIds, successorId]);
+  const byId = new Map((sides ?? []).map((p: any) => [p.id, p]));
+  const succ = byId.get(successorId);
+  for (const id of predecessorIds) {
+    const why = succ && byId.get(id) ? pastLinkProblem(byId.get(id), succ) : null;
+    if (why) return { ok: false, error: why };
+  }
   const { error } = await sb.from('policy_links').upsert(
     predecessorIds.map((p) => ({
       predecessor_id: p, successor_id: successorId, kind, note: note ?? null,
     })), { onConflict: 'predecessor_id,successor_id' });
   if (error) return fail(error);
   revalidatePath(`/policies/${successorId}`);
+  for (const id of predecessorIds) revalidatePath(`/policies/${id}`);
   return { ok: true, message: `Linked ${predecessorIds.length} policy record(s).` };
 }
 
@@ -1509,7 +1543,7 @@ export async function unlinkPolicies(predecessorId: string, successorId: string)
   const { error } = await sb.from('policy_links').delete()
     .eq('predecessor_id', predecessorId).eq('successor_id', successorId);
   if (error) return fail(error);
-  revalidatePath(`/policies/${successorId}`);
+  revalidatePath(`/policies/${successorId}`); revalidatePath(`/policies/${predecessorId}`);
   return { ok: true, message: 'Link removed.' };
 }
 

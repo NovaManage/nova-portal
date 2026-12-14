@@ -2,6 +2,7 @@
 
 import { Alert, Attention, Badge, Card, CardBody, CardFoot, Seg, Timeline, CardHead, DataTable, Drawer, Empty, LinkButton, Mark, Menu, PageHead, Tabs, fmtDateTime, fmtMoney, Button, TextButton, fmtDate, type MenuItem } from '@/components/ui';
 import { todayNY } from '@/lib/dates';
+import { pastLinkProblem, latestEnd } from '@/lib/past-policy';
 import { Hidden } from '@/components/Hidden';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -115,7 +116,7 @@ export default function PolicyRecord(props: any) {
   const [basis, setBasis] = useState('pro_rata');
   const [dlg, setDlg] = useState<
     null | 'details' | 'terms' | 'cancel' | 'delete' | 'rewrite'
-    | 'link' | 'addprop' | 'removeprop' | 'reassign'
+    | 'link' | 'linknext' | 'addprop' | 'removeprop' | 'reassign'
     | 'draftadd' | 'draftremove' | 'endorse' | 'renew' | 'renewpkg' | 'renewsep' | 'return' | 'onto'>(null);
   const [rewriteNew, setRewriteNew] = useState(false);
   const [movedProp, setMovedProp] = useState('');
@@ -124,6 +125,13 @@ export default function PolicyRecord(props: any) {
   // How the payments change, asked when a property comes off or the policy is cancelled (owner, Nov 26 2026).
   const [payHow, setPayHow] = useState<'unknown' | 'check' | 'credited' | 'reset'>('unknown');
   const [linkPicks, setLinkPicks] = useState<string[]>([]);
+  // A past policy, for the record (lib/past-policy): a draft for good, linked as the term before another.
+  const isPast = !!policy.record_only;
+  const [nextPick, setNextPick] = useState<string>('');
+  /* Who may be linked as coming before this policy: an earlier past policy only, on a past one; on any
+     other, live policies and past ones, a past one only if it ends by the time this one starts. */
+  const linkable = (siblings as any[]).filter((sb: any) => !isPast || sb.record_only);
+  const latestEndDay = isPast ? latestEnd(successors.map((x: any) => ({ effective_date: x.starts })).filter((x: any) => x.effective_date)) : null;
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
   const [editAlloc, setEditAlloc] = useState(false);
   const [agreement, setAgreement] = useState<any | null>(null);
@@ -304,8 +312,9 @@ export default function PolicyRecord(props: any) {
                 alertTitle?: string }[] = [
     { k: 'record',   label: 'Record' },
     // The schedule and the journal are Money and accruals: without it they never reach the page.
-    ...(seesMoney ? [{ k: 'schedule', label: 'Schedule',  n: cash.length || undefined }] : []),
-    ...(seesMoney ? [
+    // A past policy, for the record, has neither: it is never paid or posted through the portal.
+    ...(seesMoney && !isPast ? [{ k: 'schedule', label: 'Schedule',  n: cash.length || undefined }] : []),
+    ...(seesMoney && !isPast ? [
     { k: 'journal',  label: 'Journal',   n: journal.length || undefined,
       alert: seesMoney && !policy.is_draft && Math.abs(postedPremium - allocSum) > 0.005,
       alertTitle: 'The journals need rebuilding' },
@@ -356,7 +365,15 @@ export default function PolicyRecord(props: any) {
      sight. Grouped as the card grouped them; the windows they open are the same. */
   const pick = (d: typeof dlg) => () => setDlg(d);
   // Each group under its name, as the card had them; names say what happens, with no "…".
-  const groups: { heading: string; items: MenuItem[] }[] = !canEdit ? [] : policy.is_draft ? [{
+  const groups: { heading: string; items: MenuItem[] }[] = !canEdit ? [] : isPast ? [{
+    heading: 'Properties', items: [
+      { label: 'Add a property', onSelect: pick('draftadd') },
+      ...(allocRows.length > 1 ? [{ label: 'Remove a property', onSelect: pick('draftremove') }] : []),
+      { label: 'Correct a property', onSelect: pick('reassign') },
+    ] }, { heading: 'Links', items: [
+      { label: 'Link the policy that came after it', onSelect: () => { setNextPick(''); setDlg('linknext'); } },
+      { label: 'Link an earlier past policy', onSelect: () => { setLinkPicks([]); setDlg('link'); } },
+    ] }] : policy.is_draft ? [{
     heading: 'Properties', items: [
       { label: 'Add a property', onSelect: pick('draftadd') },
       ...(allocRows.length > 1 ? [{ label: 'Remove a property', onSelect: pick('draftremove') }] : []),
@@ -444,7 +461,8 @@ export default function PolicyRecord(props: any) {
                       ?? none('none')}
                   </Row>
                   <Row label="Pay type">
-                    {payType ? PAY_TYPE_LABEL[payType] : <span className="n-badge warn">not set</span>}
+                    {isPast ? none('never paid through the portal')
+                      : payType ? PAY_TYPE_LABEL[payType] : <span className="n-badge warn">not set</span>}
                   </Row>
                   <Row label="Of which taxes &amp; fees">
                     {policy.taxes_and_fees ? fmtMoney(policy.taxes_and_fees) : none('not recorded')}
@@ -789,8 +807,13 @@ export default function PolicyRecord(props: any) {
                   <div key={`s-${p.successor_id}`} className="n-row n-small">
                     <span className="n-badge">{LINK_TO[p.kind] ?? p.kind}</span>
                     <Link href={`/policies/${p.successor_id}`}>{p.policy_number}</Link>
-                    <span className="n-sub">{[p.type, p.carrier, p.is_draft ? 'draft' : null, p.effective_date ? `from ${fmtDate(p.effective_date)}` : null]
+                    <span className="n-sub">{[p.type, p.carrier, p.record_only ? 'past policy' : p.is_draft ? 'draft' : null, p.effective_date ? `from ${fmtDate(p.effective_date)}` : null]
                       .filter(Boolean).join('\u00a0· ')}{p.note ? ` — ${p.note}` : ''}</span>
+                    {/* A past policy's link to what came after it is undone from here: it is the one that was linked. */}
+                    {canEdit && isPast && (
+                      <Button size="sm" className="n-push"
+                        onClick={() => run(() => unlinkPolicies(policy.id, p.successor_id))}>Unlink</Button>
+                    )}
                   </div>
                 ))}
                 {predecessors.map((p: any) => (
@@ -798,7 +821,7 @@ export default function PolicyRecord(props: any) {
                     <span className="n-badge">{LINK_FROM[p.kind] ?? p.kind}</span>
                     <Link href={`/policies/${p.predecessor_id}`}>{p.policy_number}</Link>
                     <span className="n-sub">
-                      {[p.type, p.carrier].filter(Boolean).join('\u00a0· ')}
+                      {[p.type, p.carrier, p.record_only ? 'past policy' : null].filter(Boolean).join('\u00a0· ')}
                       {p.kind !== 'property_move' && <>&nbsp;· {seesMoney ? fmtMoney(p.total_premium) : <Hidden />}</>}
                       {p.note ? ` — ${p.note}` : ''}
                     </span>
@@ -809,7 +832,13 @@ export default function PolicyRecord(props: any) {
                     )}
                   </div>
                 ))}
-                {canEdit && (
+                {canEdit && isPast && (
+                  <Button size="sm"
+                    onClick={() => { setNextPick(''); setDlg('linknext'); }}>
+                    Link the policy that came after it
+                  </Button>
+                )}
+                {canEdit && !isPast && (
                   <Button size="sm"
                     onClick={() => { setLinkPicks([]); setDlg('link'); }}>
                     Link a policy this one replaced
@@ -865,8 +894,8 @@ export default function PolicyRecord(props: any) {
                 {successors.filter((x: any) => x.kind !== 'property_move').map((x: any) => (
                   <div key={x.successor_id} className="n-small">
                     {LINK_TO[x.kind] ?? x.kind} <Link className="n-strong" href={`/policies/${x.successor_id}`}>{x.policy_number}</Link>
-                    <span className="n-sub">{[x.type, x.carrier, x.is_draft ? 'draft' : null].filter(Boolean).length
-                      ? `\u00a0· ${[x.type, x.carrier, x.is_draft ? 'draft' : null].filter(Boolean).join('\u00a0· ')}` : ''}</span>
+                    <span className="n-sub">{[x.type, x.carrier, x.record_only ? 'past policy' : x.is_draft ? 'draft' : null].filter(Boolean).length
+                      ? `\u00a0· ${[x.type, x.carrier, x.record_only ? 'past policy' : x.is_draft ? 'draft' : null].filter(Boolean).join('\u00a0· ')}` : ''}</span>
                   </div>
                 ))}
               </div>
@@ -970,7 +999,30 @@ export default function PolicyRecord(props: any) {
               </div>
             );
           })()}
-          {policy.is_draft && (
+          {isPast && (
+          <div className="n-card">
+            <div className="n-card-head">
+              <h2>Past policy, for the record</h2>
+            </div>
+            <div className="n-card-body n-stack">
+              <p className="n-m0">
+                It ended before the portal tracked it. It posts nothing, is never paid through the portal
+                and never goes live. Its claims are recorded on it like any other policy&rsquo;s.
+              </p>
+              <p className="n-sub n-m0">
+                {latestEndDay
+                  ? <>It has to end by {fmtDate(latestEndDay)}, when the policy that came after it starts.</>
+                  : <>Link the policy that came after it, and this one shows as its earlier term.</>}
+              </p>
+              {canEdit && (
+                <Button size="sm" onClick={() => { setNextPick(''); setDlg('linknext'); }}>
+                  Link the policy that came after it
+                </Button>
+              )}
+            </div>
+          </div>
+          )}
+          {policy.is_draft && !isPast && (
           <div className="n-card">
             <div className="n-card-head">
               <h2>Before it can go live</h2>
@@ -1220,13 +1272,14 @@ export default function PolicyRecord(props: any) {
                   <option value="">— not set —</option>
                   {carriers.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select></div>
-              <div className="n-field"><label htmlFor="prec-pay-type">Pay type</label>
+              {/* A past policy is never paid through the portal, so it has no pay type (savePolicy clears it). */}
+              {!isPast && <div className="n-field"><label htmlFor="prec-pay-type">Pay type</label>
                 <select id="prec-pay-type" className="n-select" name="pay_type" value={payType}
                   onChange={(e) => setPayType(e.target.value)}>
                   <option value="">— not set —</option>
                   {Object.entries(PAY_TYPE_LABEL).map(([k, v]) =>
                     <option key={k} value={k}>{v}</option>)}
-                </select></div>
+                </select></div>}
             </div>
             <div className="n-form-grid">
               <div className="n-field"><label htmlFor="prec-brokerage-id">Brokerage</label>
@@ -1806,39 +1859,46 @@ export default function PolicyRecord(props: any) {
 
 
       {dlg === 'link' && (
-        <Drawer title="What does this policy replace?" onClose={() => setDlg(null)}>
+        <Drawer title={isPast ? 'Which earlier past policy came before it?' : 'What does this policy replace?'} onClose={() => setDlg(null)}>
           <p className="n-sub">
-            Tick every policy this one took over. Several at once is the normal case when
-            separate policies are consolidated — a Flood and an Excess Flood rewritten as a
-            single Flood policy, for instance. The premium history then reads as one line
-            rather than two that vanish.
+            {isPast
+              ? <>Tick the past policy that came before this one, on the same property. Only past policies
+                  can come before a past policy.</>
+              : <>Tick every policy this one took over. Several at once is the normal case when
+                  separate policies are consolidated — a Flood and an Excess Flood rewritten as a
+                  single Flood policy, for instance. The premium history then reads as one line
+                  rather than two that vanish. A past policy, for the record, has to end by the
+                  time this one starts.</>}
           </p>
           <div className="n-picklist n-scroll">
-            {siblings.length === 0 && (
+            {linkable.length === 0 && (
               <div className="n-empty">
-                No other policies cover these properties.
+                {isPast ? 'No other past policy covers these properties.' : 'No other policies cover these properties.'}
               </div>
             )}
-            {siblings.map((sb: any) => {
+            {linkable.map((sb: any) => {
               const on = linkPicks.includes(sb.id);
+              // A past policy that ends after this one starts can't come before it (lib/past-policy).
+              const why = pastLinkProblem(sb, policy);
               return (
                 <label key={sb.id} className="n-check">
-                  <input type="checkbox" checked={on}
+                  <input type="checkbox" checked={on} disabled={!!why && !on}
                     onChange={() => setLinkPicks(on
                       ? linkPicks.filter((x) => x !== sb.id) : [...linkPicks, sb.id])} />
                   <span>
-                    <strong>{sb.policy_number}</strong>
+                    <strong>{sb.policy_number}</strong>{sb.record_only && <>{' '}<Badge tone="neutral">past policy</Badge></>}
                     <span className="n-sub n-block">
-                      {sb.policy_type}&nbsp;· {sb.carrier ?? 'no carrier'}&nbsp;· {fmtDate(sb.effective_date)}
+                      {sb.carrier ?? 'no carrier'}&nbsp;· {fmtDate(sb.effective_date)} to {fmtDate(sb.expiration_date)}
                     </span>
+                    {why && <span className="n-sub n-block">{why}</span>}
                   </span>
                 </label>
               );
             })}
           </div>
           <div className="n-field">
-            <label>Relationship</label>
-            <select className="n-select" id="linkkind" defaultValue="consolidation">
+            <label htmlFor="linkkind">Relationship</label>
+            <select className="n-select" id="linkkind" defaultValue={isPast || linkable.some((x: any) => x.record_only) ? 'renewal' : 'consolidation'}>
               <option value="renewal">Renewal — same coverage, next term</option>
               <option value="rewrite">Rewrite — new carrier, mid-term, no lapse</option>
               <option value="consolidation">Consolidation — several policies became this one</option>
@@ -1853,6 +1913,59 @@ export default function PolicyRecord(props: any) {
                 runAndClose(() => linkPolicies(linkPicks, policy.id, kind));
               }}>
               Link {linkPicks.length || ''} polic{linkPicks.length === 1 ? 'y' : 'ies'}
+            </Button>
+          </div>
+        </Drawer>
+      )}
+
+      {dlg === 'linknext' && (
+        <Drawer title="Which policy came after it?" context={policy.policy_number} onClose={() => setDlg(null)}>
+          <p className="n-sub">
+            Pick the policy that took over this cover when it ended, on the same property. It has to start
+            on or after {fmtDate(policy.expiration_date)}, the day this one ended. This policy then shows as its
+            earlier term, and it as this one&rsquo;s next.
+          </p>
+          <div className="n-picklist n-scroll" role="radiogroup" aria-label="The policy that came after it">
+            {siblings.length === 0 && (
+              <div className="n-empty">
+                No other policy covers these properties. Add the property to this policy first
+                (Actions › Add a property), the one the later policy covers.
+              </div>
+            )}
+            {(siblings as any[]).map((sb: any) => {
+              const why = pastLinkProblem(policy, sb);
+              return (
+                <label key={sb.id} className="n-check">
+                  <input type="radio" name="next-policy" checked={nextPick === sb.id} disabled={!!why}
+                    onChange={() => setNextPick(sb.id)} />
+                  <span>
+                    <strong>{sb.policy_number}</strong>{sb.record_only && <>{' '}<Badge tone="neutral">past policy</Badge></>}
+                    <span className="n-sub n-block">
+                      {sb.carrier ?? 'no carrier'}&nbsp;· {fmtDate(sb.effective_date)} to {fmtDate(sb.expiration_date)}
+                    </span>
+                    {why && <span className="n-sub n-block">{why}</span>}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="n-field">
+            <label htmlFor="nextkind">Relationship</label>
+            <select className="n-select" id="nextkind" defaultValue="renewal">
+              <option value="renewal">Renewal — same coverage, next term</option>
+              <option value="rewrite">Rewrite — new carrier, no lapse</option>
+              <option value="consolidation">Consolidation — it and others became that policy</option>
+              <option value="split">Split — it was divided, and that policy is one part</option>
+            </select>
+          </div>
+          <div className="n-row end">
+            <Button onClick={() => setDlg(null)}>Cancel</Button>
+            <Button variant="primary" disabled={busy || !nextPick}
+              onClick={() => {
+                const kind = (document.getElementById('nextkind') as HTMLSelectElement).value;
+                runAndClose(() => linkPolicies([policy.id], nextPick, kind));
+              }}>
+              Link it
             </Button>
           </div>
         </Drawer>
@@ -2376,7 +2489,10 @@ export default function PolicyRecord(props: any) {
       {dlg === 'delete' && (
         <Drawer title={`Delete ${policy.policy_number}`} onClose={() => setDlg(null)}>
           <p className="n-sub">
-            {policy.is_draft ? (
+            {isPast ? (
+              <>This past policy has posted nothing. Deleting it loses only what was typed in. It can&rsquo;t be
+                deleted while a claim is recorded on it.</>
+            ) : policy.is_draft ? (
               <>This draft has posted nothing — no accruals, no journal entries. Deleting it
                 loses only what was typed in.</>
             ) : (
