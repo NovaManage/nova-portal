@@ -36,6 +36,9 @@ export default function LettersView({ inbox, canRead, forCase }: {
     const list: Progress[] = files.map((f) => ({ name: f.name, state: 'uploading' }));
     const show = () => setProgress([...list]);
     show();
+    // The first letter read goes straight to checking (owner, Dec 14 2026: no separate click, so no
+    // letter is left read and never filed); the check form then opens each next letter in turn.
+    let first: string | null = null;
     try {
       const made = await startLetters(files.map((f) => ({ name: f.name, size: f.size, type: f.type })));
       if ('error' in made) { list.forEach((p) => { p.state = 'failed'; p.note = made.error; }); show(); return; }
@@ -49,13 +52,14 @@ export default function LettersView({ inbox, canRead, forCase }: {
         const r = await readLetter(d.id);
         list[i].state = r.ok ? 'done' : 'failed';
         list[i].note = 'error' in r ? r.error : r.copyOf ? 'The same file was uploaded before: set aside as a copy.' : r.message;
+        if (!first && !('error' in r) && !r.copyOf && (r.documents ?? 0) > 0) first = d.id;
         show();
       }
     } catch (e: any) {
       list.forEach((p) => { if (p.state !== 'done') { p.state = 'failed'; p.note = String(e?.message ?? e); } }); show();
     } finally {
       setWorking(false);
-      router.refresh();
+      if (first) router.push(`/compliance/violations/letters/${first}?n=0${caseQ}`); else router.refresh();
     }
   };
 
@@ -141,25 +145,31 @@ export default function LettersView({ inbox, canRead, forCase }: {
   );
 }
 
-/** One letter found in a file: what it is, where, and its one next step. */
+/**
+ * One letter found in a file: what it is and where on the left, its buttons on the right, the same two
+ * on every letter (owner, Dec 14 2026: they sat under one letter and beside the next, in two styles).
+ */
 function DocLine({ doc, x, i, caseQ, onAside }: { doc: InboxDoc; x: LetterDoc; i: number; caseQ: string; onAside: () => void }) {
   const dealt = x.filed_case_id || x.set_aside;
+  const href = `/compliance/violations/letters/${doc.id}?n=${i}${caseQ}`;
+  const notTracked = setAsideType(x.doc_type);
   return (
     <li>
-      <div className="n-row">
-        <span className="n-strong">{docTypeLabel(x.doc_type)}</span>
-        {x.kind && <Badge tone={x.kind === 'city' ? 'slate' : 'plum'}>{KIND_SHORT[x.kind]}</Badge>}
-        {x.filed_case_id && <Badge tone="ok">Filed</Badge>}
-        {x.set_aside && <Badge>Set aside</Badge>}
-        {!dealt && x.unsure.length > 0 && <Badge tone="warn">{plural(x.unsure.length, 'thing')} to check</Badge>}
+      <div className="n-stack tight n-grow">
+        <div className="n-row tight">
+          <span className="n-strong">{docTypeLabel(x.doc_type)}</span>
+          {x.kind && <Badge tone={x.kind === 'city' ? 'slate' : 'plum'}>{KIND_SHORT[x.kind]}</Badge>}
+          {x.filed_case_id && <Badge tone="ok">Filed</Badge>}
+          {x.set_aside && <Badge>Set aside</Badge>}
+          {!dealt && x.unsure.length > 0 && <Badge tone="warn">{plural(x.unsure.length, 'thing')} to check</Badge>}
+        </div>
+        <div className="n-sub">{[x.address && `${x.address}${x.unit ? `, ${x.unit}` : ''}`, x.issuer_name, x.ref_no, x.pages && `pages ${x.pages}`, x.items.length ? plural(x.items.length, 'item') : null].filter(Boolean).join(SEP)}</div>
+        {x.summary && <div>{x.summary}</div>}
+        {x.set_aside && <div className="n-sub">{x.set_aside}</div>}
       </div>
-      <div className="n-sub">{[x.address && `${x.address}${x.unit ? `, ${x.unit}` : ''}`, x.issuer_name, x.ref_no, x.pages && `pages ${x.pages}`, x.items.length ? plural(x.items.length, 'item') : null].filter(Boolean).join(SEP)}</div>
-      {x.summary && <div>{x.summary}</div>}
-      {x.set_aside && <div className="n-sub">{x.set_aside}</div>}
-      {!dealt && <div className="n-row">
-        {setAsideType(x.doc_type)
-          ? <><Button size="sm" onClick={onAside}>Set it aside</Button><LinkButton size="sm" href={`/compliance/violations/letters/${doc.id}?n=${i}${caseQ}`}>File it anyway</LinkButton></>
-          : <><LinkButton size="sm" href={`/compliance/violations/letters/${doc.id}?n=${i}${caseQ}`}>Check and file</LinkButton><Button size="sm" variant="ghost" onClick={onAside}>Set aside</Button></>}
+      {!dealt && <div className="n-row tight end">
+        <LinkButton size="sm" href={href}>{notTracked ? 'File it anyway' : 'Check and file'}</LinkButton>
+        <Button size="sm" onClick={onAside}>Set it aside</Button>
       </div>}
     </li>
   );

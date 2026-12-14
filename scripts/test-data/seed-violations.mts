@@ -148,8 +148,9 @@ async function seed() {
     const stage = open ? r.weighted([['needs_order', 3], ['work_ordered', 6], ['work_done', 3], ['reinspect_requested', 2], ['reinspect_scheduled', 3], ['result_due', 1]] as const) : 'closed';
     const closedOn = open ? null : addDays(received, r.int(18, 75));
     const closedHow = open ? null : kind === 'section8' ? r.weighted([['passed', 12], ['moved_out', 1], ['withdrawn', 1]] as const) : r.weighted([['complied', 14], ['withdrawn', 1], ['other', 1]] as const);
+    // A Section 8 letter names its re-inspection day, so a Section 8 case waiting for its work order has one.
     const reinspectOn = stage === 'reinspect_scheduled' ? addDays(today, r.int(1, 20)) : stage === 'result_due' ? addDays(today, -r.int(1, 6))
-      : !open ? closedOn : null;
+      : stage === 'needs_order' && kind === 'section8' ? addDays(inspected, 30) : !open ? closedOn : null;
     const requested = ['reinspect_requested', 'reinspect_scheduled', 'result_due'].includes(stage) || !open ? addDays(received, r.int(8, 16)) : null;
     const fineAssessed = kind === 'city' && !open ? r.chance(0.08) : kind === 'city' && r.chance(0.1);
     const abated = kind === 'section8' && (open ? r.chance(0.25) : r.chance(0.06));
@@ -159,7 +160,7 @@ async function seed() {
       id, kind, category, issuer_id: iss.id, ref_no: kind === 'city' ? `${iss.name.slice(8, 11).toUpperCase() || 'CT'}-${received.slice(2, 4)}-${String(1000 + n * 7).slice(-4)}` : r.chance(0.5) ? `T${r.int(100000, 999999)}` : null,
       property_id: u.property_id, rm_location_id: u.rm_location_id, rm_unit_id: u.rm_unit_id, unit_name: unitNo, address: u.street,
       contact_name: kind === 'section8' ? personName(r) : r.chance(0.3) ? inspector : null,
-      contact_phone: iss.phone, contact_email: null, inspector_name: kind === 'city' ? inspector : null,
+      contact_phone: iss.phone, contact_email: null, inspector_name: kind === 'city' || r.chance(0.6) ? inspector : null,
       letter_date: letter, inspection_date: inspected, received_on: received, reinspect_requested_on: requested, reinspect_on: reinspectOn,
       reinspect_window: reinspectOn && r.chance(0.6) ? r.pick(['9:00 AM to 12:00 PM', '12:00 PM to 3:00 PM', '10:30 AM']) : null,
       cited_on: kind === 'city' && r.chance(0.08) ? addDays(received, 25) : null,
@@ -168,6 +169,8 @@ async function seed() {
       fine_paid_on: fineAssessed && !open && r.chance(0.7) ? addDays(closedOn!, -r.int(1, 10)) : null,
       fine_threat: kind === 'city' && !fineAssessed && r.chance(0.3) ? r.pick(['$100 a day after the due date', 'A citation of $250 per violation', '$500 per day per violation']) : null,
       rm_tenant_id: kind === 'section8' ? 960000 + n : null, tenant_name: kind === 'section8' ? tenant : null,
+      tenant_phone: kind === 'section8' && r.chance(0.85) ? `(860) 555-${String(2000 + n).slice(-4)}` : null,
+      tenant_email: kind === 'section8' && r.chance(0.6) ? `${tenant.toLowerCase().replace(/[^a-z]+/g, '.')}@tenant.test.novaportal.invalid` : null,
       hap_cents: hap, hap_read_at: hap ? nyAt(today, 6, 5) : null,
       abated_from: abated ? addDays(inspected, r.int(30, 45)) : null,
       contract_ends: abated && r.chance(0.5) ? addDays(inspected, 90) : null,
@@ -176,25 +179,41 @@ async function seed() {
       created_at: nyAt(received, r.int(9, 16), r.int(0, 59)), created_by: r.pick(staff), updated_at: nyAt(received, 17),
     });
 
+    // The work order: none yet when it waits for one; otherwise made here or linked.
+    const hasOrder = stage !== 'needs_order' && list.some((x) => x.resp !== 'tenant' && !x.paper);
+    const oid = hasOrder ? ORDER0 + (++nOrder) : null;
+    const orderDone = hasOrder && stage !== 'work_ordered';
+    // A finished order's notes set its repairs; now and then they leave one unsettled, for the person
+    // following the case to set (owner, Dec 14 2026).
+    const unsettled = orderDone && open && stage === 'work_done' && r.chance(0.7);
+    let leftOne = false;
     list.forEach((x, j) => {
       const dueOn = due(x.ct);
       const state = !open ? (r.chance(0.9) ? 'accepted' : 'fixed')
         : stage === 'needs_order' || stage === 'work_ordered' ? (r.chance(0.15) ? 'fixed' : 'open')
           : stage === 'result_due' || stage === 'reinspect_scheduled' || stage === 'reinspect_requested' || stage === 'work_done' ? (x.resp === 'tenant' ? 'open' : 'fixed') : 'open';
+      const repair = x.resp !== 'tenant' && !x.paper;
+      const ask = unsettled && repair && !leftOne;
+      if (ask) leftOne = true;
+      const word = orderDone && repair ? (ask ? r.pick(['unclear', 'not_done'] as const) : 'fixed') : null;
+      const st = ask ? 'open' : state;
       items.push({ id: sid(T.item, ++nItem), case_id: id, seq: j + 1, code: x.c, description: x.d, action: x.a, location: x.l, responsible: x.resp, paperwork: x.paper,
-        comply_text: x.ct, comply_days: null, comply_hours: null, due_on: dueOn, state, fixed_on: state === 'fixed' || state === 'accepted' ? addDays(received, r.int(3, 20)) : null });
+        comply_text: x.ct, comply_days: null, comply_hours: null, due_on: dueOn, state: st, fixed_on: st === 'fixed' || st === 'accepted' ? addDays(received, r.int(3, 20)) : null,
+        order_word: word, order_id: word ? oid : null,
+        order_note: word === 'not_done' ? r.pick(['No access, tenant not home.', 'Part on order, coming back next week.']) : word === 'unclear' ? r.pick(['Checked the unit.', 'Worked on the kitchen.']) : null });
     });
 
-    // The work order: none yet when it waits for one; otherwise made here or linked.
-    if (stage !== 'needs_order' && list.some((x) => x.resp !== 'tenant' && !x.paper)) {
-      const oid = ORDER0 + (++nOrder);
-      const done = stage !== 'work_ordered';
+    if (oid) {
+      const done = orderDone;
       const tech = r.chance(0.92) || done ? r.pick(TECHS) : null;
       orders.push({ case_id: id, order_id: oid, ticket: `WO-${oid - ORDER0 + 41000}`, made_here: r.chance(0.7), status: done ? 'Completed' : tech ? 'Assigned' : 'New',
         state: done ? 'completed' : 'open', assigned_to: tech, assigned_at: tech ? nyAt(addDays(received, 1), 10) : null,
-        completed_at: done ? nyAt(addDays(received, r.int(4, 14)), 15) : null, seen_at: nyAt(today, 6, 10), linked_at: nyAt(received, 11), linked_by: r.pick(staff) });
+        completed_at: done ? nyAt(addDays(received, r.int(4, 14)), 15) : null, seen_at: nyAt(today, 6, 10), linked_at: nyAt(received, 11), linked_by: r.pick(staff),
+        items_read_at: done ? nyAt(today, 6, 10) : null });
       events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(received, 11), by: r.pick(staff), kind: 'order', text: `Work order #${oid} made in AppWork` });
       if (done) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: orders.at(-1).completed_at, by: null, kind: 'appwork', text: `Work order #${oid}: Completed${tech ? ` by ${tech}` : ''}` });
+      if (done) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: orders.at(-1).completed_at, by: null, kind: 'order',
+        text: `Work order #${oid} read: ${leftOne ? 'some fixed, 1 to check' : 'all fixed'}` });
     }
 
     // The letter it came on (a row only; no file is stored for the seed).

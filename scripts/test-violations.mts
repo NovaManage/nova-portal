@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {
   addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
-  matchUnit, normRef, orderDue, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
+  contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
 } from '@/lib/compliance-violations-core';
 
@@ -88,9 +88,16 @@ t('a case’s stage follows its dates, items and orders', () => {
   assert.equal(stageOf(c, [item({ state: 'not_fixed' })], [{ order_id: 1, state: 'completed' }], TODAY), 'needs_order',
     'the inspector found it not fixed after the order was done: a new order');
   assert.equal(stageOf(c, [item({ paperwork: true })], [], TODAY), 'work_done', 'only paperwork: nothing for a technician');
-  assert.equal(stageOf({ ...c, reinspect_requested_on: '2026-12-08' }, repair, [], TODAY), 'reinspect_requested');
-  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-09' }, repair, [], TODAY), 'reinspect_scheduled', 'today is not yet past');
-  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-08' }, repair, [], TODAY), 'result_due');
+  const done = [{ order_id: 1, state: 'completed' as const }];
+  assert.equal(stageOf({ ...c, reinspect_requested_on: '2026-12-08' }, repair, done, TODAY), 'reinspect_requested');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-09' }, repair, done, TODAY), 'reinspect_scheduled', 'today is not yet past');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-08' }, repair, done, TODAY), 'result_due');
+  assert.equal(stageOf({ ...c, kind: 'section8' as const, reinspect_on: '2026-12-20' }, repair, [], TODAY), 'needs_order',
+    'a Section 8 letter names its re-inspection day, and its repairs still want a work order');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-01' }, repair, [], TODAY), 'needs_order', 'no order at all comes before a passed day');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-20' }, repair, [{ order_id: 1, state: 'open' }], TODAY), 'work_ordered',
+    'with the technician until the re-inspection day passes');
+  assert.equal(stageOf({ ...c, reinspect_on: '2026-12-01' }, repair, [{ order_id: 1, state: 'open' }], TODAY), 'result_due');
   assert.equal(stageOf({ ...c, closed_on: '2026-12-08', reinspect_on: '2026-12-08' }, repair, [], TODAY), 'closed');
 });
 
@@ -358,6 +365,57 @@ t('email lists from Setup are checked, lower-cased and kept once', () => {
     { ok: ['office@example.com', 'second@example.com'], bad: [] });
   assert.deepEqual(emailList('not-an-email, someone@example.com').bad, ['not-an-email']);
   assert.deepEqual(emailList(''), { ok: [], bad: [] });
+});
+
+t('the tenant on the letter is matched to Rent Manager’s by words, not their order', () => {
+  assert.equal(tenantMatch('Dana Q. Example', 'Example, Dana'), 'same');
+  assert.equal(tenantMatch('DANA EXAMPLE', 'Dana Example-Sample'), 'same', 'case and a double surname');
+  assert.equal(tenantMatch('José Ejemplo', 'Jose Ejemplo'), 'same', 'accents');
+  assert.equal(tenantMatch('Robin Example', 'Example, Casey'), 'partly', 'a shared surname is for a person to judge');
+  assert.equal(tenantMatch('Robin Sample', 'Casey Example'), 'differs');
+  assert.equal(tenantMatch('', 'Casey Example'), 'no_name');
+  assert.equal(tenantMatch('Example', 'Casey Example'), 'same', 'a one-word name on the letter');
+});
+
+t('a tenant’s phone and email come from the primary contact first', () => {
+  const c = contactOf([
+    { IsPrimary: false, Email: 'other@example.com', PhoneNumbers: [{ StrippedPhoneNumber: '8605550199' }] },
+    { IsPrimary: true, Email: ' Tenant@Example.com ', PhoneNumbers: [{ PhoneNumber: '1 (860) 555-0101', StrippedPhoneNumber: '18605550101' }] },
+  ]);
+  assert.deepEqual(c, { phone: '(860) 555-0101', email: 'tenant@example.com' });
+  assert.deepEqual(contactOf([{ Email: 'not an email', PhoneNumbers: [{ PhoneNumber: 'ext 12' }] }]), { phone: 'ext 12', email: null });
+  assert.deepEqual(contactOf(null), { phone: null, email: null });
+});
+
+t('a finished order’s notes are what people wrote, never AppWork’s AI or blank events', () => {
+  const notes = orderNotes([
+    { event_name: 'created', description: 'Fix the smoke detector', datetime: '2026-12-01' },
+    { event_name: 'comment', description: '  Replaced detector in bedroom 2  ', created_by: 'A Technician', datetime: '2026-12-02' },
+    { event_name: 'comment', description: 'Summary of the job', created_by: 'AppWork AI' },
+    { event_name: 'completed', description: '' },
+    { event_name: 'Completed', description: 'Could not get into the basement' },
+  ]);
+  assert.deepEqual(notes.map((x) => x.text), ['Replaced detector in bedroom 2', 'Could not get into the basement']);
+  assert.equal(orderNotes(null as any).length, 0);
+});
+
+t('a finished order sets each repair: no note means done, an item the notes skip is asked about', () => {
+  const ids = ['a', 'b', 'c'];
+  const none = wordsFromOrder(ids, [], null);
+  assert.deepEqual([...none.values()].map((x) => x.word), ['fixed', 'fixed', 'fixed']);
+  const notes = [{ at: null, by: null, text: 'Fixed the outlet. No access to the basement.' }];
+  const read = wordsFromOrder(ids, notes, [{ n: '1', word: 'fixed', note: 'Fixed the outlet' }, { n: '2', word: 'not_done', note: 'No access' },
+    { n: '9', word: 'fixed', note: 'no such item' }, { n: '3', word: 'maybe', note: '' }]);
+  assert.equal(read.get('a')!.word, 'fixed');
+  assert.equal(read.get('b')!.word, 'not_done'); assert.equal(read.get('b')!.note, 'No access');
+  assert.equal(read.get('c')!.word, 'unclear', 'a word the reader made up is unclear');
+  assert.equal(wordsFromOrder(ids, notes, null).get('a')!.word, 'unclear', 'no reading: ask');
+  assert.equal(needsSetting({ state: 'open', order_word: 'not_done' }), true);
+  assert.equal(needsSetting({ state: 'open', order_word: 'unclear', order_checked_at: '2026-12-10T10:00:00Z' }), false, 'a person settled it');
+  assert.equal(needsSetting({ state: 'fixed', order_word: 'unclear' }), false);
+  assert.equal(needsSetting({ state: 'open', order_word: 'fixed' }), false);
+  const shape = JSON.stringify(ORDER_ITEMS_SCHEMA);
+  assert.equal(/"type":\[/.test(shape) || /anyOf|oneOf/.test(shape), false, 'no union types in the answer shape');
 });
 
 console.log(`\nall passed (${n})`);

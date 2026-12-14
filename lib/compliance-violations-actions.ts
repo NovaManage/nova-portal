@@ -20,10 +20,11 @@ import {
 } from '@/lib/appwork';
 import { normalizeOrder } from '@/lib/compliance-core';
 import {
-  categoriesOf, docTypeLabel, emailList, isDay, KIND_LABEL, orderDue, orderText, CLOSED_HOW, type Item, type Kind, type LetterDoc,
+  categoriesOf, docTypeLabel, emailList, isDay, KIND_LABEL, orderDue, orderText, tenantMatch, CLOSED_HOW, type Item, type Kind, type LetterDoc,
 } from '@/lib/compliance-violations-core';
 import { readLetterFile, sniff } from '@/lib/compliance-violations-ai';
-import { refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
+import { readHap, refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
+import { rmConfigured, withRm } from '@/lib/rm-client';
 import { portalUrl } from '@/lib/payroll-notify';
 
 type Result<T = object> = ({ ok: true; message: string } & T) | { ok: false; error: string };
@@ -203,13 +204,13 @@ export type CaseInput = {
   letter_date?: string | null; inspection_date?: string | null; received_on: string;
   reinspect_requested_on?: string | null; reinspect_on?: string | null; reinspect_window?: string | null; cited_on?: string | null;
   fine_assessed?: boolean; fine_cents?: number | null; fine_paid_on?: string | null; fine_threat?: string | null;
-  tenant_name?: string | null; abated_from?: string | null; contract_ends?: string | null; follow_by?: string | null;
+  tenant_name?: string | null; tenant_phone?: string | null; tenant_email?: string | null; rm_tenant_id?: number | null; abated_from?: string | null; contract_ends?: string | null; follow_by?: string | null;
   summary?: string | null; notes?: string | null; closed_on?: string | null; closed_how?: string | null;
 };
 
 const DAY_FIELDS = ['letter_date', 'inspection_date', 'received_on', 'reinspect_requested_on', 'reinspect_on', 'cited_on', 'fine_paid_on', 'abated_from', 'contract_ends', 'closed_on'] as const;
 const TEXT_FIELDS: [keyof CaseInput, number][] = [['ref_no', 80], ['unit_name', 40], ['address', 240], ['contact_name', 160], ['contact_email', 160],
-  ['contact_phone', 60], ['inspector_name', 160], ['reinspect_window', 80], ['fine_threat', 300], ['tenant_name', 160], ['summary', 600], ['notes', 4000]];
+  ['contact_phone', 60], ['inspector_name', 160], ['reinspect_window', 80], ['fine_threat', 300], ['tenant_name', 160], ['tenant_phone', 60], ['tenant_email', 160], ['summary', 600], ['notes', 4000]];
 
 /** A case's fields as a person sent them, checked: only known fields, real days, money in whole cents, no fine on Section 8. */
 function caseFields(input: Partial<CaseInput>, whole: boolean): { patch: Record<string, unknown> } | { error: string } {
@@ -237,6 +238,7 @@ function caseFields(input: Partial<CaseInput>, whole: boolean): { patch: Record<
   for (const [f, max] of TEXT_FIELDS) if (input[f] !== undefined) p[f] = clip(input[f], max);
   if (input.rm_location_id !== undefined) p.rm_location_id = Number.isInteger(input.rm_location_id) ? input.rm_location_id : null;
   if (input.rm_unit_id !== undefined) p.rm_unit_id = Number.isInteger(input.rm_unit_id) ? input.rm_unit_id : null;
+  if (input.rm_tenant_id !== undefined) p.rm_tenant_id = Number.isInteger(input.rm_tenant_id) ? input.rm_tenant_id : null;
   if (input.issuer_id !== undefined) p.issuer_id = isUuid(input.issuer_id) ? input.issuer_id : null;
   if (input.follow_by !== undefined) p.follow_by = isUuid(input.follow_by) ? input.follow_by : null;
   if (input.closed_how !== undefined) p.closed_how = CLOSED_HOW.some((c) => c.key === input.closed_how) ? input.closed_how : null;
@@ -440,7 +442,9 @@ export async function setItemStates(caseId: string, states: { id: string; state:
   let n = 0;
   for (const s of states ?? []) {
     if (!isUuid(s.id) || !['open', 'fixed', 'accepted', 'not_fixed'].includes(s.state)) continue;
-    const { data } = await me.sb.from('compliance_vio_items').update({ state: s.state, fixed_on: s.state === 'fixed' || s.state === 'accepted' ? day : null })
+    // A person's choice settles what a work order left unclear: it is no longer asked about.
+    const { data } = await me.sb.from('compliance_vio_items').update({ state: s.state, fixed_on: s.state === 'fixed' || s.state === 'accepted' ? day : null,
+      order_checked_at: new Date().toISOString() })
       .eq('id', s.id).eq('case_id', caseId).select('id');
     n += data?.length ?? 0;
   }
@@ -565,6 +569,33 @@ export async function letterLink(docId: string): Promise<Result<{ url: string }>
   const { data, error } = await me.sb.storage.from('compliance-docs').createSignedUrl(doc.storage_path, 600);
   if (error || !data?.signedUrl) return { ok: false, error: 'The file could not be opened.' };
   return { ok: true, message: 'Opened.', url: data.signedUrl };
+}
+
+/* ================================================================== Rent Manager */
+
+export type RmTenant = { tenant_id: number; name: string; phone: string | null; email: string | null; hap_cents: number;
+  match: 'same' | 'partly' | 'differs' | 'no_name' };
+
+/**
+ * The tenant living in a unit today, from Rent Manager, to fill a Section 8 letter's form (owner, Dec 14
+ * 2026): their name, phone and email, and the housing authority's monthly payment, with how the name
+ * compares to the one on the letter. Read only, in the unit's own location; the unit must be one the
+ * person can see.
+ */
+export async function tenantInUnit(rmLocationId: number, rmUnitId: number, letterName: string | null): Promise<Result<{ tenant: RmTenant | null }>> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Number.isInteger(rmLocationId) || !Number.isInteger(rmUnitId)) return { ok: false, error: 'Choose the unit first.' };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).' };
+  const { data: unit } = await me.sb.from('leasing_units').select('rm_unit_id').eq('rm_location_id', rmLocationId).eq('rm_unit_id', rmUnitId).maybeSingle();
+  if (!unit) return { ok: false, error: 'That unit is not one of your properties.' };
+  try {
+    const r = await withRm((rm) => readHap(rm, rmLocationId, rmUnitId, todayNY()));
+    if (!r) return { ok: true, message: 'Rent Manager has no one living in this unit today.', tenant: null };
+    const match = tenantMatch(letterName, r.tenant_name);
+    return { ok: true, message: `${r.tenant_name}, from Rent Manager.`,
+      tenant: { tenant_id: r.tenant_id, name: r.tenant_name, phone: r.phone, email: r.email, hap_cents: r.hap_cents, match } };
+  } catch (e) { return fail(e); }
 }
 
 /* ================================================================== AppWork */

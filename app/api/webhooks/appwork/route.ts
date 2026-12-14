@@ -2,10 +2,10 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { awOrder } from '@/lib/appwork';
-import { normalizeOrder } from '@/lib/compliance-core';
+import { applyOrder, ORDER_ROW } from '@/lib/compliance-violations-run';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /**
  * AppWork's order webhook (Compliance › Violations and Section 8): AppWork posts here when a work order
@@ -30,18 +30,11 @@ export async function POST(req: NextRequest) {
   const ids = [...new Set(events.slice(0, 20).map((e) => Number(e?.order_id ?? e?.order?.id ?? e?.data?.order_id ?? e?.data?.id ?? e?.id))
     .filter((n) => Number.isInteger(n) && n > 0))];
   if (!ids.length) return NextResponse.json({ ok: true, orders: 0 });
-  const { data: rows } = await db.from('compliance_vio_orders').select('case_id, order_id, state').in('order_id', ids);
+  const { data: rows } = await db.from('compliance_vio_orders').select(ORDER_ROW).in('order_id', ids);
   let changed = 0;
   for (const r of rows ?? []) {
     try {
-      const o = normalizeOrder(await awOrder(Number(r.order_id)));
-      await db.from('compliance_vio_orders').update({ status: o.status || null, state: o.state, assigned_to: o.assignedTo, assigned_at: o.assignedAt,
-        completed_at: o.completedAt, seen_at: new Date().toISOString() }).eq('case_id', r.case_id).eq('order_id', r.order_id);
-      if (o.state !== r.state) {
-        changed++;
-        await db.from('compliance_vio_events').insert({ case_id: r.case_id, kind: 'order',
-          text: `Work order #${r.order_id} ${o.state === 'completed' ? 'completed' : o.state === 'cancelled' ? 'cancelled' : 'reopened'} in AppWork${o.assignedTo ? ` (${o.assignedTo})` : ''}` });
-      }
+      if (await applyOrder(db, r, await awOrder(Number(r.order_id)))) changed++;
     } catch { /* AppWork will post again on the next change; the morning read catches anything missed. */ }
   }
   return NextResponse.json({ ok: true, orders: (rows ?? []).length, changed });

@@ -2,17 +2,18 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import type { CaseRow } from '@/lib/compliance-violations-data';
+import type { CaseRow, CaseScope } from '@/lib/compliance-violations-data';
 import { stageLabel, type Kind } from '@/lib/compliance-violations-core';
 import { STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, Tabs, Toolbar,
+  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, Tabs, TextButton, Toolbar,
   fmtDate, fmtMoney, plural, useSticky, type Column,
 } from '@/components/ui';
 
-type Show = 'open' | 'late' | 'soon' | 'order' | 'abated' | 'closed' | 'all';
+type Show = 'open' | 'late' | 'soon' | 'order' | 'toset' | 'abated' | 'closed' | 'all';
 const SHOW_LABEL: Record<Show, string> = {
-  open: 'Open', late: 'Late', soon: 'Due soon', order: 'Needs a work order', abated: 'Payment abated', closed: 'Closed', all: 'Every case',
+  open: 'Open', late: 'Late', soon: 'Due soon', order: 'Needs a work order', toset: 'Repairs to set after the work order', abated: 'Payment abated',
+  closed: 'Closed', all: 'Every case',
 };
 
 
@@ -23,8 +24,8 @@ const SHOW_LABEL: Record<Show, string> = {
  * and a Section 8 case what the abated payment has cost so far. Open cases show first, the latest due on
  * top; a click opens the case.
  */
-export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, canEdit, initialKind, initialShow }: {
-  cases: CaseRow[]; today: string; dueSoonDays: number; waiting: number; reading: number; people: { id: string; name: string }[];
+export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, scope, canEdit, initialKind, initialShow }: {
+  cases: CaseRow[]; today: string; dueSoonDays: number; waiting: number; reading: number; people: { id: string; name: string }[]; scope: CaseScope;
   canEdit: boolean; initialKind: Kind; initialShow: Show;
 }) {
   const [kind, setKind] = useSticky<Kind>('cm.vio.kind', initialKind);
@@ -32,30 +33,41 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
   const [q, setQ] = useSticky('cm.vio.q', '');
   const [prop, setProp] = useSticky('cm.vio.prop', '');
   const [follow, setFollow] = useSticky('cm.vio.follow', '');
+  const [portfolio, setPortfolio] = useSticky('cm.vio.portfolio', '');
+  const [group, setGroup] = useSticky('cm.vio.group', '');
+  const [inspector, setInspector] = useSticky('cm.vio.inspector', '');
 
   const ofKind = useMemo(() => cases.filter((c) => c.kind === kind), [cases, kind]);
   const props = useMemo(() => [...new Set(ofKind.map((c) => c.property))].sort(), [ofKind]);
   const followers = useMemo(() => people.filter((p) => ofKind.some((c) => c.follow_by === p.id)), [people, ofKind]);
+  // The inspector for a city case; for Section 8 the inspector the letter names (the caseworker is a column of its own).
+  const inspectors = useMemo(() => [...new Set(ofKind.map((c) => inspectorOf(c)).filter(Boolean) as string[])].sort(), [ofKind]);
+  const has = (list: { id: string }[], id: string) => !!id && list.some((x) => x.id === id);
+  const pf = has(scope.portfolios, portfolio) ? portfolio : '', gr = has(scope.groups, group) ? group : '';
+  const insp = inspectors.includes(inspector) ? inspector : '';
   const scoped = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return ofKind.filter((c) => (!prop || c.property === prop) && (!follow || c.follow_by === follow)
+      && (!pf || (scope.ofCase[c.id] ?? []).includes(pf)) && (!gr || (scope.ofCase[c.id] ?? []).includes(gr)) && (!insp || inspectorOf(c) === insp)
       && words.every((w) => [c.place, c.property, c.ref_no, c.inspector_name, c.contact_name, c.tenant_name, c.summary, c.issuer, c.assigned, c.unit_name, ...c.tickets]
         .some((x) => String(x ?? '').toLowerCase().includes(w))));
-  }, [ofKind, q, prop, follow]);
+  }, [ofKind, q, prop, follow, pf, gr, insp, scope]);
 
   const open = scoped.filter((c) => !c.closed_on);
   const late = open.filter((c) => c.late);
   const soon = open.filter((c) => !c.late && c.dueSoon);
   const needsOrder = open.filter((c) => c.stage === 'needs_order');
   const abated = open.filter((c) => c.kind === 'section8' && c.abated_from);
+  const toSet = open.filter((c) => c.toSet > 0);
   const lost = scoped.reduce((s, c) => s + c.hap_lost_cents, 0);
   const pick: Record<Show, CaseRow[]> = {
-    open, late, soon, order: needsOrder, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
+    open, late, soon, order: needsOrder, toset: toSet, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
   };
   const rows = [...(pick[show] ?? open)].sort((a, b) => rank(a).localeCompare(rank(b)));
   const toggle = (s: Show) => setShow(show === s ? 'open' : s);
   const openOf = (k: Kind) => cases.filter((c) => c.kind === k && !c.closed_on).length;
-  const filtering = Boolean(q.trim() || prop || follow);
+  const filtering = Boolean(q.trim() || prop || follow || pf || gr || insp);
+  const clear = () => { setQ(''); setProp(''); setFollow(''); setPortfolio(''); setGroup(''); setInspector(''); };
 
   return (
     <Page template="list">
@@ -81,17 +93,43 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             <input className="n-input" type="search" placeholder="Address, number, inspector, tenant, work order" value={q}
               onChange={(e) => setQ(e.target.value)} aria-label="Search cases" />
           </div>
+          {scope.portfolios.length > 0 && (
+            <select className="n-select" value={pf} onChange={(e) => setPortfolio(e.target.value)} aria-label="Portfolio">
+              <option value="">Every portfolio</option>
+              {scope.portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          )}
           <select className="n-select" value={prop} onChange={(e) => setProp(e.target.value)} aria-label="Property">
             <option value="">Every property</option>
             {props.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
+          {scope.groups.length > 0 && (
+            <select className="n-select" value={gr} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
+              <option value="">Every group</option>
+              {scope.groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          )}
+          {inspectors.length > 0 && (
+            <select className="n-select" value={insp} onChange={(e) => setInspector(e.target.value)} aria-label="Inspector">
+              <option value="">Every inspector</option>
+              {inspectors.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          )}
           {followers.length > 0 && (
             <select className="n-select" value={follow} onChange={(e) => setFollow(e.target.value)} aria-label="Followed by">
               <option value="">Followed by anyone</option>
               {followers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
+          {filtering && <TextButton onClick={clear}>Clear</TextButton>}
         </Toolbar>
+
+        {toSet.length > 0 && show !== 'toset' && (
+          <Alert tone="warn" title={`${plural(toSet.reduce((t, c) => t + c.toSet, 0), 'repair needs', 'repairs need')} your word after the work order`}
+            action={{ onClick: () => setShow('toset'), label: 'Show those cases' }}>
+            The technician finished the work order, and their notes did not say whether these were fixed. Open the case and set each one.
+          </Alert>
+        )}
 
         <Figures label="Cases" items={[
           { label: 'Open', value: open.length, onClick: () => setShow('open'), pressed: show === 'open',
@@ -100,7 +138,8 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             sub: 'Past Due By, not closed' },
           { label: `Due within ${plural(dueSoonDays, 'day')}`, value: soon.length, tone: soon.length ? 'warn' : undefined, onClick: () => toggle('soon'), pressed: show === 'soon',
             sub: 'Not late yet' },
-          { label: 'Needs a work order', value: needsOrder.length, onClick: () => toggle('order'), pressed: show === 'order', sub: 'Repairs with no technician' },
+          { label: 'Needs a work order', value: needsOrder.length, tone: needsOrder.length ? 'warn' : undefined, onClick: () => toggle('order'), pressed: show === 'order',
+            sub: 'Repairs with no technician' },
           kind === 'section8'
             ? { label: 'Payment abated', value: abated.length, onClick: () => toggle('abated'), pressed: show === 'abated',
                 sub: lost ? `${fmtMoney(lost / 100)} not paid so far` : 'The housing authority stopped paying' }
@@ -129,6 +168,9 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
   );
 }
 
+/** Who inspected: the city's inspector (or its contact), or the inspector a Section 8 letter names. */
+const inspectorOf = (c: CaseRow) => (c.kind === 'city' ? c.inspector_name ?? c.contact_name : c.inspector_name)?.trim() || null;
+
 /** Open cases first, late on top (the most late first), then by Due By; closed ones after, newest first. */
 const rank = (r: CaseRow) => (r.closed_on ? `9${String(99999999 - Number(r.closed_on.replaceAll('-', ''))).padStart(8, '0')}`
   : r.late ? `0${String(99999 - r.daysLate).padStart(5, '0')}` : `1${r.due ?? '9999-99-99'}`);
@@ -144,7 +186,7 @@ function columns(kind: Kind, today: string, anyLost: boolean): Column<CaseRow>[]
       ? { key: 'inspector', label: 'Inspector', sortValue: (r) => r.inspector_name ?? r.issuer ?? '',
           render: (r) => <>{r.inspector_name ?? r.contact_name ?? ''}{r.issuer && <span className="n-sub">{r.issuer}</span>}</> }
       : { key: 'caseworker', label: 'Caseworker', sortValue: (r) => r.contact_name ?? r.issuer ?? '',
-          render: (r) => <>{r.contact_name ?? ''}{r.issuer && <span className="n-sub">{r.issuer}</span>}</> },
+          render: (r) => <>{r.contact_name ?? ''}{(r.issuer || r.inspector_name) && <span className="n-sub">{[r.issuer, r.inspector_name && `Inspected by ${r.inspector_name}`].filter(Boolean).join(' · ')}</span>}</> },
     { key: 'created', label: 'Created', kind: 'date', sortValue: (r) => r.letter_date ?? r.inspection_date ?? r.received_on,
       render: (r) => <>{fmtDate(r.letter_date ?? r.inspection_date ?? r.received_on)}{r.ref_no && <span className="n-sub">{r.ref_no}</span>}</> },
     { key: 'due', label: 'Due by', kind: 'date', sortValue: (r) => r.due ?? '9999',

@@ -7,7 +7,9 @@
 import {
   caseDue, categoryLabel, hapLost, stageOf, timing, KIND_SHORT, SEP,
   type Item, type Kind, type LetterDoc, type Order, type Stage,
+  needsSetting, type OrderWord,
 } from '@/lib/compliance-violations-core';
+import { unitScope, type ScopeGroup, type ScopeProperty } from '@/lib/compliance-make-ready-core';
 
 type Db = { from: (t: string) => any };
 
@@ -30,7 +32,7 @@ export async function loadIssuers(sb: Db): Promise<Issuer[]> {
 
 const CASE_COLS = 'id, kind, category, issuer_id, ref_no, property_id, rm_location_id, rm_unit_id, unit_name, address, contact_name, contact_email, contact_phone, '
   + 'inspector_name, letter_date, inspection_date, received_on, reinspect_requested_on, reinspect_on, reinspect_window, cited_on, closed_on, closed_how, '
-  + 'fine_assessed, fine_cents, fine_paid_on, fine_threat, rm_tenant_id, tenant_name, hap_cents, hap_read_at, abated_from, contract_ends, follow_by, '
+  + 'fine_assessed, fine_cents, fine_paid_on, fine_threat, rm_tenant_id, tenant_name, tenant_phone, tenant_email, hap_cents, hap_read_at, abated_from, contract_ends, follow_by, '
   + 'summary, notes, created_at, created_by, updated_at';
 
 export type CaseRecord = {
@@ -39,7 +41,7 @@ export type CaseRecord = {
   contact_phone: string | null; inspector_name: string | null; letter_date: string | null; inspection_date: string | null; received_on: string;
   reinspect_requested_on: string | null; reinspect_on: string | null; reinspect_window: string | null; cited_on: string | null;
   closed_on: string | null; closed_how: string | null; fine_assessed: boolean; fine_cents: number | null; fine_paid_on: string | null;
-  fine_threat: string | null; rm_tenant_id: number | null; tenant_name: string | null; hap_cents: number | null; hap_read_at: string | null;
+  fine_threat: string | null; rm_tenant_id: number | null; tenant_name: string | null; tenant_phone: string | null; tenant_email: string | null; hap_cents: number | null; hap_read_at: string | null;
   abated_from: string | null; contract_ends: string | null; follow_by: string | null; summary: string | null; notes: string | null;
   created_at: string; created_by: string | null; updated_at: string;
 };
@@ -47,7 +49,7 @@ export type CaseRecord = {
 /** A case as the list, Today and the email show it. */
 export type CaseRow = CaseRecord & {
   issuer: string | null; property: string; follow_name: string | null; due: string | null; stage: Stage; late: boolean; dueSoon: boolean;
-  daysLate: number; lateItems: number; openItems: number; tenantItems: number; assigned: string | null; tickets: string[];
+  daysLate: number; lateItems: number; openItems: number; tenantItems: number; toSet: number; assigned: string | null; tickets: string[];
   hap_lost_cents: number; place: string; title: string;
 };
 
@@ -93,7 +95,7 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
   const orders: (Order & { case_id: string })[] = [];
   for (let i = 0; i < ids.length; i += 300) {
     const part = ids.slice(i, i + 300);
-    items.push(...await all(() => sb.from('compliance_vio_items').select('id, case_id, responsible, paperwork, due_on, state').in('case_id', part).order('id')));
+    items.push(...await all(() => sb.from('compliance_vio_items').select('id, case_id, responsible, paperwork, due_on, state, order_word, order_checked_at').in('case_id', part).order('id')));
     orders.push(...await all(() => sb.from('compliance_vio_orders').select('case_id, order_id, ticket, state, status, assigned_to, completed_at').in('case_id', part).order('order_id')));
   }
   const [{ data: issuers }, { data: props }, who] = await Promise.all([
@@ -118,6 +120,7 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
       due: tm.due ?? caseDue(its), stage, late: tm.late, dueSoon: tm.dueSoon, daysLate: tm.daysLate, lateItems: tm.lateItems,
       openItems: its.filter((i) => (i.state === 'open' || i.state === 'not_fixed') && i.responsible !== 'tenant').length,
       tenantItems: its.filter((i) => (i.state === 'open' || i.state === 'not_fixed') && i.responsible === 'tenant').length,
+      toSet: its.filter((i: any) => needsSetting(i)).length,
       assigned: live.map((o) => o.assigned_to).filter(Boolean).at(-1) ?? null,
       tickets: live.map((o) => o.ticket || `#${o.order_id}`),
       hap_lost_cents: c.kind === 'section8' ? hapLost(c.hap_cents, c.abated_from, c.closed_on, today) : 0,
@@ -130,7 +133,8 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
 /* ------------------------------------------------------------------ one case */
 
 export type CaseItem = Item & { id: string; seq: number; code: string | null; action: string | null; location: string | null;
-  comply_text: string | null; comply_days: number | null; comply_hours: number | null; fixed_on: string | null };
+  comply_text: string | null; comply_days: number | null; comply_hours: number | null; fixed_on: string | null;
+  order_word: OrderWord | null; order_note: string | null; order_id: number | null; order_checked_at: string | null };
 export type CaseOrder = Order & { ticket: string | null; made_here: boolean; assigned_at: string | null; seen_at: string | null; linked_at: string };
 export type CaseDoc = { id: string; file_name: string; mime: string | null; pages: number | null; status: string; created_at: string;
   reading: { documents?: LetterDoc[] } | null; uploaded_by: string | null };
@@ -143,7 +147,7 @@ export async function loadCase(sb: Db, id: string, today: string): Promise<CaseD
   const [row] = await loadCases(sb, today, { ids: [id] });
   if (!row) return null;
   const [{ data: items }, { data: orders }, { data: docs }, { data: events }, { data: writes }] = await Promise.all([
-    sb.from('compliance_vio_items').select('id, seq, code, description, action, location, responsible, paperwork, comply_text, comply_days, comply_hours, due_on, state, fixed_on')
+    sb.from('compliance_vio_items').select('id, seq, code, description, action, location, responsible, paperwork, comply_text, comply_days, comply_hours, due_on, state, fixed_on, order_word, order_note, order_id, order_checked_at')
       .eq('case_id', id).order('seq').order('id'),
     sb.from('compliance_vio_orders').select('order_id, ticket, made_here, status, state, assigned_to, assigned_at, completed_at, seen_at, linked_at').eq('case_id', id).order('linked_at'),
     sb.from('compliance_vio_docs').select('id, file_name, mime, pages, status, created_at, reading, uploaded_by').eq('case_id', id).order('created_at'),
@@ -206,4 +210,34 @@ export async function loadOpenForMatch(sb: Db) {
   const { data } = await sb.from('compliance_vio_cases').select('id, kind, issuer_id, ref_no, rm_unit_id, rm_location_id, property_id, address, inspection_date, tenant_name, closed_on, received_on')
     .or(`closed_on.is.null,received_on.gte.${new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10)}`).limit(5000);
   return (data ?? []) as any[];
+}
+
+/* ------------------------------------------------------------------ portfolios and groups */
+
+export type CaseScope = { portfolios: { id: string; name: string }[]; groups: { id: string; name: string }[]; ofCase: Record<string, string[]> };
+
+/**
+ * The portfolios and other groups the list filters by (owner, Dec 14 2026), as the make-ready board has
+ * them: a case is in every group that holds its property or that property's parent. Only groups that
+ * hold a case are offered.
+ */
+export async function loadCaseScope(sb: Db, cases: { id: string; property_id: string }[]): Promise<CaseScope> {
+  const [propRows, groupRows] = await Promise.all([
+    all(() => sb.from('properties').select('id, name, parent_property_id').order('id')),
+    all(() => sb.from('property_groups').select('id, name, kind, active, property_group_members(property_id)').order('id')),
+  ]);
+  const props = new Map<string, ScopeProperty>(propRows.map((p: any) => [p.id, { id: p.id, name: p.name, parent_property_id: p.parent_property_id ?? null }]));
+  const groups: ScopeGroup[] = groupRows.filter((g: any) => g.active !== false).map((g: any) => ({ id: g.id, name: g.name, kind: g.kind ?? null,
+    members: (g.property_group_members ?? []).map((m: any) => m.property_id).filter(Boolean) }));
+  const ofCase: Record<string, string[]> = {};
+  const used = new Set<string>();
+  for (const c of cases) {
+    const ids = unitScope(c.property_id, props, groups).groupIds;
+    ofCase[c.id] = ids;
+    ids.forEach((id) => used.add(id));
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  const pick = (portfolio: boolean) => groups.filter((g) => used.has(g.id) && (g.kind === 'portfolio') === portfolio)
+    .map((g) => ({ id: g.id, name: g.name })).sort(byName);
+  return { portfolios: pick(true), groups: pick(false), ofCase };
 }

@@ -238,6 +238,15 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
       if (letters) items.push({ module: 'compliance', late: null, count: letters,
         title: `${plural(letters, 'violation letter')} read and waiting to be checked`, tone: 'neutral', state: 'todo',
         href: '/compliance/violations/letters', go: 'Check them' });
+      /* A finished work order that did not settle every repair (owner, Dec 14 2026): the person who follows
+         the case is asked, and so is everyone when nobody follows it. */
+      const { data: u } = await sb.auth.getUser();
+      const mine = open.filter((c) => c.toSet > 0 && (!c.follow_by || c.follow_by === u?.user?.id));
+      const toSet = mine.reduce((t, c) => t + c.toSet, 0);
+      if (toSet) items.push({ module: 'compliance', late: null, count: toSet,
+        title: `${plural(toSet, 'repair needs', 'repairs need')} your word after the work order`,
+        line: `The technician’s notes did not settle ${toSet === 1 ? 'it' : 'them'}, on ${plural(mine.length, 'case')}`, tone: 'warn', state: 'attention',
+        href: mine.length === 1 ? `/compliance/violations/${mine[0].id}` : '/compliance/violations?show=toset', go: 'Set them' });
     })().catch(() => {}));
   }
 

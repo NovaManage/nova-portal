@@ -10,7 +10,7 @@
  * document in the file; a person checks each before it becomes a case (nothing is filed unseen).
  */
 import { ask, type Db } from '@/lib/ai';
-import { cleanDocument, LETTER_SCHEMA, type LetterDoc } from '@/lib/compliance-violations-core';
+import { cleanDocument, LETTER_SCHEMA, ORDER_ITEMS_SCHEMA, type LetterDoc } from '@/lib/compliance-violations-core';
 
 const SYSTEM = `You read letters a property manager in Connecticut receives about its rental units, so each can be tracked until
 the work is done: city and state violation notices, and Section 8 (Housing Choice Voucher) inspection results.
@@ -47,9 +47,13 @@ category for city: housing (housing code / code enforcement / licenses and inspe
 blight task force), building (building department), boiler (state boiler or elevator inspector), sanitation (public works, trash,
 snow, sidewalk), other. For section8: annual, initial (new lease / move-in), reinspection, complaint, quality_control, special.
 
-issuer_name: the city or town ("Hartford") or state agency for city letters; the housing authority for Section 8 ("Hartford Housing
-Authority"), never the inspection firm. issuer_department: the department ("Housing Code Enforcement", "Fire Marshal").
-inspection_firm: for Section 8, the company that inspects for the authority when the letter names one; else empty.
+issuer_name: the city or town ("Hartford") or state agency for city letters. For Section 8, the agency that runs the voucher and sent
+the letter, as printed on its letterhead: a housing authority ("Hartford Housing Authority") or the company that administers the
+state's voucher program for it, which is often the only agency on the letter. When the letterhead names only such a company, that
+company is the issuer: write its name and do not call it missing. Only when the letter names both a housing authority and a separate
+firm that only inspected for it is the authority the issuer. issuer_department: the department ("Housing Code Enforcement", "Fire
+Marshal"). inspection_firm: for Section 8, a separate company that inspected for the issuer, when the letter names one; else empty
+(never the issuer itself again).
 
 ref_no: the case, complaint, notice or inspection number exactly as printed (e.g. "HCE-UC-2026-000123", a 10-digit blight case number,
 an Energov number, an inspection ID). For a citation or fine, the case number it is about. A Section 8 letter's inspection ID if any.
@@ -89,12 +93,16 @@ Money (city letters only): fine_amount: the fine actually assessed, in dollars, 
 (the total owed; "$1,400.00"), else empty. fine_threat: the words of a fine that MAY be imposed ("up to $100 per day ... not to exceed
 $7,500"), copied briefly, else empty. A threat is never an amount owed.
 
-Section 8 only: abated_from: the day the housing assistance payment stops (abatement begins), if stated; contract_ends: the day the
-HAP contract will end or terminate if the unit does not pass, if stated.
+Section 8 only: abated_from: the day the housing assistance payment stops (abatement begins), when the letter says it has stopped or
+will stop on a day. contract_ends: the deadline after which the payment stops or the HAP contract ends if the unit is not fixed: a
+letter that says the payment "may be abated" or the contract "may be terminated" on or after a day gives that day here (it is the
+deadline that matters, even though the letter says "may"). Never leave a printed deadline out because it is only a warning.
 
 summary: one plain sentence a property manager would want: what the letter is, for which unit, and what it needs.
-unsure: anything you could not read or are unsure of (a date, a unit, an amount, the case number), one short line each. Never guess a
-number or date you cannot read: leave it empty and say so in unsure.
+unsure: only what a person must check on the letter because you could not read it or it is truly unclear (a date, a unit, an
+amount, the case number), one short line each, in plain words a property manager would use, naming what is on the form ("the
+re-inspection date", "the unit", "the case number"), never a field name such as contract_ends or issuer_name, and never a note about
+a choice the rules above already make. Never guess a number or date you cannot read: leave it empty and say so in unsure.
 
 Every field is text, a choice or a list: "empty" above means the empty string "", never a made-up value.`;
 
@@ -128,4 +136,28 @@ export async function readLetterFile(db: Db, bytes: Uint8Array, mime: LetterMime
     ref: { table: 'compliance_vio_docs', id: docId }, db,
   });
   return (res.data?.documents ?? []).map(cleanDocument);
+}
+
+const ORDER_SYSTEM = `A technician finished a work order for repairs a city inspector or a Section 8 inspection ordered at a rental unit.
+You get the numbered list of repairs that were on the order and what people wrote on the order (the technician's notes and
+comments). For each repair, say what the notes show:
+- "fixed": the notes say this repair, or all the work, was done ("done", "replaced", "installed", "completed all items").
+- "not_done": the notes say this repair was not done or could not be done (no access, parts on order, tenant refused, needs a
+  contractor, "will come back").
+- "unclear": the notes do not say, or say it only partly, or you cannot tell which repair they mean.
+Never guess: a repair the notes do not speak to is "unclear", unless a note plainly covers every repair ("all items done").
+n is the repair's number from the list. note: the technician's own words about that repair, briefly, or "" if none.
+Return one entry for every repair on the list.`;
+
+/** Read a completed order's notes against the repairs on it (lib/compliance-violations-core.ts wordsFromOrder applies the answer). */
+export async function readOrderNotes(db: Db, caseId: string, items: { description: string; location?: string | null }[],
+  notes: { at: string | null; by: string | null; text: string }[]): Promise<{ n: string; word: string; note: string }[]> {
+  const list = items.map((it, i) => `${i + 1}. ${it.description}${it.location ? ` (${it.location})` : ''}`).join('\n');
+  const said = notes.map((x) => `- ${x.at ? `${x.at.slice(0, 10)} ` : ''}${x.by ? `${x.by}: ` : ''}${x.text}`).join('\n');
+  const res = await ask<{ items: { n: string; word: string; note: string }[] }>({
+    purpose: 'compliance_violation_order', system: ORDER_SYSTEM, schema: ORDER_ITEMS_SCHEMA, maxTokens: 2000, effort: 'low',
+    content: [{ type: 'text', text: `Repairs on the order:\n${list}\n\nWhat was written on the order:\n${said}` }],
+    ref: { table: 'compliance_vio_cases', id: caseId }, db,
+  });
+  return res.data?.items ?? [];
 }
