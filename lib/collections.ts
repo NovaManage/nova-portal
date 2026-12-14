@@ -201,6 +201,8 @@ export type CollectionsSettings = {
   right_to_counsel_path: string | null;
   /** "location:propertyId" never reviewed (e.g. "3:9", the management company). */
   excluded_properties: string[];
+  /** "location:propertyId" left out of Collections › Performance: off its figures and never reported (owner, Dec 14 2026). */
+  performance_excluded_properties: string[];
   /** Paid this month but still owing more than this: NTQ. This much or less: wait. */
   paid_threshold: number;
   /** A tenant's page in Rent Manager, with {tenantId}, {displayId} and {locationId} in it. */
@@ -226,6 +228,7 @@ export const DEFAULT_SETTINGS: CollectionsSettings = {
   },
   right_to_counsel_path: null,
   excluded_properties: [],
+  performance_excluded_properties: [],
   paid_threshold: 1000,
   rm_tenant_url: null,
   email_cc: {},

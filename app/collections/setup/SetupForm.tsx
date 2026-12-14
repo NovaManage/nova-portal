@@ -24,7 +24,7 @@ const Pulling = () => <span className="n-sub" role="status">Reading the names fr
 /** The settings each card shows: the card can be changed by someone who may change any of them. */
 const CARD_FIELDS: Record<string, (keyof CollectionsSettings)[]> = {
   timeline: ['review_day', 'review_friday_to_monday', 'quit_days', 'prequit_days', 'validity_days', 'reinstatement_wait_days'],
-  review: ['min_balance', 'paid_threshold', 'excluded_codes', 'excluded_properties', 'location_ids'],
+  review: ['min_balance', 'paid_threshold', 'excluded_codes', 'excluded_properties', 'performance_excluded_properties', 'location_ids'],
   people: ['lead_email', 'supervisor_email', 'attorney_email'],
   cc: ['email_cc'],
   payments: ['online_refs', 'alloc_lookback_days', 'alloc_auto_fix'],
@@ -206,25 +206,32 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                     const loc = locations.find((l) => String(l.id) === k.split(':')[0])?.name;
                     return `${p?.name ?? `Property ${k.split(':')[1]}`}${loc ? ` · ${loc}` : ''}`;
                   };
-                  return locked('review') ? <DL items={[
-                    { label: 'Properties left out', value: (v.excluded_properties ?? []).length ? <Joined items={v.excluded_properties.map(name)} /> : shown(null, 'None left out') },
-                    { label: 'Locations read', value: locations.filter((l) => v.location_ids.includes(l.id)).map((l) => l.name).join(', ') || shown(null, 'None') },
-                  ]} /> : <>
-                    <Field label="Properties left out" hint="Never listed on the review day, such as the management company’s own property.">
+                  /** A list of Rent Manager properties as chips, with a picker to add one ("location:PropertyID" keys). */
+                  const pick = (k: 'excluded_properties' | 'performance_excluded_properties', label: string, hint: string) => {
+                    const list = v[k] ?? [];
+                    return <Field label={label} hint={hint}>
                       <div className="n-stack tight">
                         <div className="n-chips">
-                          {(v.excluded_properties ?? []).map((k) => <Chip key={k} removeLabel={`Stop leaving out ${name(k)}`}
-                            onRemove={may('excluded_properties') ? () => set('excluded_properties', v.excluded_properties.filter((x) => x !== k)) : undefined}>{name(k)}</Chip>)}
-                          {!(v.excluded_properties ?? []).length && <span className="n-sub">None left out.</span>}
+                          {list.map((x) => <Chip key={x} removeLabel={`Stop leaving out ${name(x)}`}
+                            onRemove={may(k) ? () => set(k, list.filter((y) => y !== x)) : undefined}>{name(x)}</Chip>)}
+                          {!list.length && <span className="n-sub">None left out.</span>}
                         </div>
-                        {may('excluded_properties') && <select className="n-select" value="" aria-label="Leave out a property" onChange={(e) => e.target.value && set('excluded_properties', [...(v.excluded_properties ?? []), e.target.value])}>
+                        {may(k) && <select className="n-select" value="" aria-label={`${label}: add a property`} onChange={(e) => e.target.value && set(k, [...list, e.target.value])}>
                           <option value="">Leave out a property…</option>
                           {locations.map((l) => <optgroup key={l.id} label={l.name}>
-                            {properties.filter((p) => p.loc === l.id && !(v.excluded_properties ?? []).includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                            {properties.filter((p) => p.loc === l.id && !list.includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                           </optgroup>)}
                         </select>}
                       </div>
-                    </Field>
+                    </Field>;
+                  };
+                  return locked('review') ? <DL items={[
+                    { label: 'Properties left out', value: (v.excluded_properties ?? []).length ? <Joined items={v.excluded_properties.map(name)} /> : shown(null, 'None left out') },
+                    { label: 'Left out of Performance', value: (v.performance_excluded_properties ?? []).length ? <Joined items={v.performance_excluded_properties.map(name)} /> : shown(null, 'None left out') },
+                    { label: 'Locations read', value: locations.filter((l) => v.location_ids.includes(l.id)).map((l) => l.name).join(', ') || shown(null, 'None') },
+                  ]} /> : <>
+                    {pick('excluded_properties', 'Properties left out', 'Never listed on the review day, such as the management company’s own property.')}
+                    {pick('performance_excluded_properties', 'Left out of Performance', 'Not on Collections › Performance and never in its morning email, such as a test property.')}
                     <Field label="Locations" hint="The Rent Manager locations collections reads.">
                       <div className="n-grid c2">{locations.map((l) => (
                         <label key={l.id} className="n-check">

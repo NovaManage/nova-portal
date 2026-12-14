@@ -162,6 +162,29 @@ t('the dashboard: portfolios, managers, moved-out tenants and Carriage by the un
   assert.equal(d.owes[0].balance >= d.owes[d.owes.length - 1].balance, true);
 });
 
+t('a property left out in Setup is off every figure and never reported (a test property with a manager)', () => {
+  const nova: RawLocation = {
+    key: 'nova', id: 3, asOf: '2026-11-08', types: SBM, agencies: {},
+    properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }, { id: 27, name: 'test property phones', manager: 'Delia Penhale' }],
+    units: [{ id: 1, name: '217-A6', property: 10, pm: '' }, { id: 2, name: 'T-1', property: 27, pm: '' }],
+    tenants: [
+      { id: 7, name: 'Stanton, Tobias', status: 'Current', balance: 400, leases: [{ unit: 1, moveIn: '2024-01-01', moveOut: null }] },
+      { id: 8, name: 'Test, Tenant', status: 'Current', balance: 50, leases: [{ unit: 2, moveIn: '2024-01-01', moveOut: null }] },
+    ],
+    charges: [ch(1, 7, 1, '2026-11-01', 400, 'RC'), ch(2, 8, 2, '2026-11-01', 50, 'RC')],
+  };
+  const flagged = (d: ReturnType<typeof buildDashboard>) => d.issues.problems.filter((p) => p.includes('test property phones'));
+  // Not left out: no portfolio, so it is off the figures but reported every morning (what the owner kept getting).
+  const before = buildDashboard([nova], '2026-11-08');
+  assert.equal(flagged(before).length, 1);
+  // Left out in Setup: not reported, and nothing of it on the dashboard; another location's same id is untouched.
+  const after = buildDashboard([nova], '2026-11-08', ['3:27', '17:10']);
+  assert.deepEqual(flagged(after), []);
+  assert.equal(after.owes.some((o) => o.tenant === 'Test, Tenant'), false);
+  assert.deepEqual(after.collections.map((r) => r.property), ['Wethersfield Apartments']);
+  assert.equal(after.owes.find((o) => o.tenant === 'Stanton, Tobias')!.balance, 400);
+});
+
 // A fake Rent Manager: 2,500 records, a thousand a page, the total on the first answer.
 // `sorted: false` is what happened on 11/9 with SBM's charges: the answer was not in ID order.
 const fakeRm = (ids: number[], { sorted = true, total = ids.length } = {}) => {
