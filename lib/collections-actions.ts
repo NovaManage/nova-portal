@@ -12,7 +12,7 @@ import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { SETTING_SECTIONS } from '@/lib/collections-settings-sections';
 import { ccFor, cleanCc } from '@/lib/collections-cc';
-import { identityFrom, identityOpen } from '@/lib/collections-identity';
+import { identityFrom, unmaskedSsn, unmaskedSsnPath, identityOpen } from '@/lib/collections-identity';
 import { rmConfigured, rmPostingEnabled, withRm } from '@/lib/rm-client';
 import { pullReview, previewReview, refreshCases, sendPrequit, event, loadSettings, syncDueCalls } from '@/lib/collections-run';
 import { setCallsClient } from '@/lib/collections-calls';
@@ -847,11 +847,24 @@ export async function loadIdentity(caseId: string): Promise<Result & { ssn?: str
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected, so the SSN and date of birth can’t be read.' };
   try {
     const { c } = got;
-    const contacts = await withRm((rm) => rm.getAll('Contacts', c.location_id, {
-      fields: 'ContactID,ParentID,ParentType,IsPrimary,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
-    }));
-    const r = identityFrom(contacts, c.tenant_id);
-    return { ok: true, ssn: r.ssn, dob: r.dob };
+    return await withRm(async (rm) => {
+      const contacts = await rm.getAll('Contacts', c.location_id, {
+        fields: 'ContactID,ParentID,ParentType,IsPrimary,DateOfBirth,FederalTaxID', filters: `ParentID,eq,${Number(c.tenant_id)}`,
+      });
+      const r = identityFrom(contacts, c.tenant_id);
+      /* FederalTaxID above is always masked to the last four, for every login. The whole number comes only
+         from GET Contacts/{ContactID}/RetrieveUnmaskedSSN — not in Rent Manager's API documentation; Rent
+         Manager API Support gave it (ticket 2762642, Dec 14 2026). Asked only when the contact has an SSN
+         at all; if it fails, the last four still show and the card says so. Never logged or stored. */
+      let ssn = r.ssn;
+      if (r.ssn && r.contactId) {
+        try {
+          const full = unmaskedSsn((await rm.request('GET', unmaskedSsnPath(r.contactId), { locationId: c.location_id })).data);
+          if (full) ssn = full;
+        } catch { /* keep the last four */ }
+      }
+      return { ok: true, ssn, dob: r.dob };
+    });
   } catch (e) { return fail(e) as any; }
 }
 

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
-import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText } from '@/lib/collections-identity';
+import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, unmaskedSsn, unmaskedSsnPath } from '@/lib/collections-identity';
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
@@ -1320,12 +1320,24 @@ t('the SSN and date of birth show only on an open legal case at its return date,
   assert.equal(fmtDob(''), null);
   const contacts = [
     { ParentID: 77, ParentType: 'Tenant', IsPrimary: false, FederalTaxID: '000-99-9999', DateOfBirth: '1990-01-01T00:00:00' },
-    { ParentID: 77, ParentType: 'Tenant', IsPrimary: true, FederalTaxID: '000-12-3456', DateOfBirth: '1980-04-03T00:00:00' },
+    { ContactID: 501, ParentID: 77, ParentType: 'Tenant', IsPrimary: true, FederalTaxID: '000-12-3456', DateOfBirth: '1980-04-03T00:00:00' },
     { ParentID: 77, ParentType: 'Prospect', IsPrimary: true, FederalTaxID: '000-11-1111' },
     { ParentID: 78, ParentType: 'Tenant', IsPrimary: true, FederalTaxID: '000-22-2222' },
   ];
-  assert.deepEqual(identityFrom(contacts, 77), { ssn: '000-12-3456', dob: '04/03/1980' });
-  assert.deepEqual(identityFrom([], 77), { ssn: null, dob: null });
+  assert.deepEqual(identityFrom(contacts, 77), { ssn: '000-12-3456', dob: '04/03/1980', contactId: 501 });
+  assert.deepEqual(identityFrom([], 77), { ssn: null, dob: null, contactId: null });
+  // The whole SSN: Rent Manager's undocumented unmasked route (API Support, ticket 2762642, Dec 14 2026).
+  // FederalTaxID is masked for every login, so loadIdentity must keep asking this route.
+  assert.equal(unmaskedSsnPath(501), 'Contacts/501/RetrieveUnmaskedSSN');
+  assert.equal(unmaskedSsn('000-12-3456'), '000-12-3456');
+  assert.equal(unmaskedSsn('000123456'), '000-12-3456');
+  assert.equal(unmaskedSsn({ value: '000-12-3456' }), '000-12-3456');
+  assert.equal(unmaskedSsn(''), null, 'no SSN on the contact');
+  assert.equal(unmaskedSsn('XXX-XX-3456'), null, 'a masked answer is never taken as the whole number');
+  assert.equal(unmaskedSsn(null), null);
+  assert.equal(unmaskedSsn({ Message: 'error' }), null);
+  const actsSrc = readFileSync('lib/collections-actions.ts', 'utf8');
+  assert.match(actsSrc, /rm\.request\('GET', unmaskedSsnPath\(r\.contactId\)/, 'loadIdentity reads the unmasked route');
   // The value never sits in the case row: what the morning read keeps stays a yes or no.
   const src = readFileSync('lib/collections-rm.ts', 'utf8');
   assert.match(src, /ssn: Boolean\(/);
