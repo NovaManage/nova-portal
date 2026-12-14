@@ -3,7 +3,7 @@
  * Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { agentsNear, cleanUnitIds, farLine, legMinutes, planLine, planShowing, MAX_UNITS, type Stop } from '../lib/leasing-route-core.ts';
+import { agentsNear, cleanGap, cleanUnitIds, farLine, legMinutes, planLine, planShowing, shortLine, MAX_UNITS, type Stop } from '../lib/leasing-route-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -67,6 +67,46 @@ check('legs round up to 5 minutes and include parking', () => {
   assert.equal(legMinutes(0.1, false), 5);
   assert.equal(legMinutes(1, false), 10);
   assert.equal(legMinutes(10, false), 40);
+});
+
+check('time between chosen: it replaces the drive in the length', () => {
+  const p = planShowing([hA, hAcross, hA2], 30, 5);
+  assert.equal(p.travel, 10);
+  assert.equal(p.minutes, 100);
+  assert.equal(planLine(p), '3 units, 30 min each and 5 min between units: 1 h 40 min.');
+});
+
+check('no time between: back to back', () => {
+  const p = planShowing([hA, hA2, hNext], 20, 0);
+  assert.equal(p.minutes, 60);
+  assert.equal(planLine(p), '3 units, 20 min each, back to back: 1 h.');
+});
+
+check('time between shorter than the drive: said, not refused; far is still flagged', () => {
+  const p = planShowing([hA, hAcross], 30, 5);
+  assert.equal(p.short.length, 1);
+  assert.match(shortLine(p)!, /^Getting from #1 to #4 takes about 1\d min\.$/);
+  assert.equal(planShowing([hA, hAcross], 30, 30).short.length, 0);
+  const far = planShowing([hA, nh], 30, 0);
+  assert.equal(far.far.length, 1);
+  assert.equal(far.short.length, 0);
+  assert.equal(shortLine(planShowing([hA, hA2], 30, 0)), null);
+});
+
+check('one unit: the time between does not count', () => {
+  assert.equal(planShowing([hA], 45, 30).minutes, 45);
+  assert.equal(planLine(planShowing([hA], 45, 30)), '1 unit, 45 min: 45 min.');
+});
+
+check('time between as sent: 0 to 60 whole minutes', () => {
+  assert.equal(cleanGap(0), 0);
+  assert.equal(cleanGap('15'), 15);
+  assert.equal(cleanGap(60), 60);
+  assert.equal(cleanGap(61), null);
+  assert.equal(cleanGap(-5), null);
+  assert.equal(cleanGap(2.5), null);
+  assert.equal(cleanGap(null), null);
+  assert.equal(cleanGap(undefined), null);
 });
 
 check('agents near the far unit: those covering its property, not the one chosen', () => {

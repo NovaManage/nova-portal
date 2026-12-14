@@ -30,6 +30,7 @@ import { gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, googleCo
 import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
 import { inboxOther, addressesIn, looksLikeRenter, parseWebsiteMessage, senderIgnored } from '@/lib/leasing-contacts-core';
 import { rmConfigured, withRm } from '@/lib/rm-client';
+import { rewriteShowingEvents } from '@/lib/leasing-showing-calendar';
 
 export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true';
 
@@ -162,6 +163,8 @@ export async function saveZillowEmail(db: SupabaseClient, z: ZillowLead, key: st
     if (about && !lead.about) patch.about = about;
     if (lead.stage !== 'new' && lead.stage !== 'lost' && lead.stage !== 'moved') patch.waiting_since = at;
     await db.from('leasing_leads').update(patch).eq('id', lead.id);
+    // A name, phone or email filled in: their showings' calendar events say it too.
+    if (patch.name || patch.email || patch.phone) await rewriteShowingEvents(db, { lead_id: lead.id });
   }
   return made ? 'lead' : 'message';
 }

@@ -35,6 +35,7 @@ import { emailHtml, signatureText, signed } from '@/lib/leasing-autoreply-core';
 import { signerFor } from '@/lib/leasing-autoreply';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
+import { rewriteShowingEvents } from '@/lib/leasing-showing-calendar';
 
 type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
 
@@ -227,8 +228,10 @@ export async function saveLeadDetails(leadId: string, x: { name?: string; phone?
     name: cleanName(x.name), phone, email, property_id: x.property_id || null, updated_at: iso, updated_by: me.id,
   }).eq('id', leadId).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: `The details weren’t saved${up.error ? `: ${up.error.message}` : ''}.` };
+  // Their showings' calendar events name them and how to reach them: rewritten now, without emailing the agent.
+  const calNote = await rewriteShowingEvents(me.sb, { lead_id: leadId });
   touch();
-  return { ok: true, message: 'Saved.' };
+  return { ok: true, message: `Saved.${calNote}` };
 }
 
 /** An email from Zillow the reader couldn't read, dealt with by a person: off Today's list. */
@@ -382,9 +385,15 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
   const withHours = hours === undefined ? {} : { hours };
 
   let id = x.id ?? null;
+  let calNote = '';
   if (id) {
+    const { data: was } = await me.sb.from('leasing_agents').select('name, email').eq('id', id).maybeSingle();
     const up = await me.sb.from('leasing_agents').update({ name, email, phone, active: x.active !== false, ...withHours, ...sig }).eq('id', id).select('id');
     if (up.error || !up.data?.length) return { ok: false, error: 'The agent wasn’t saved.' };
+    // Their showings' events name them and invite their email: rewritten now; a new email is invited (and told).
+    if (was && (was.name !== name || (was.email ?? null) !== (email ?? null))) {
+      calNote = await rewriteShowingEvents(me.sb, { agent_id: id }, (was.email ?? null) !== (email ?? null));
+    }
   } else {
     const { data: last } = await me.sb.from('leasing_agents').select('sort').order('sort', { ascending: false }).limit(1);
     const ins = await me.sb.from('leasing_agents').insert({ name, email, phone, active: x.active !== false, ...withHours, ...sig, sort: (last?.[0]?.sort ?? 0) + 1 }).select('id').single();
@@ -405,7 +414,7 @@ export async function saveAgent(x: { id?: string | null; name: string; email?: s
     if (ins.error) return { ok: false, error: `The properties weren’t saved: ${ins.error.message}.` };
   }
   touch();
-  return { ok: true, id: id!, message: x.id ? 'Saved.' : `Added ${name}.` };
+  return { ok: true, id: id!, message: x.id ? `Saved.${calNote}` : `Added ${name}.` };
 }
 
 /**

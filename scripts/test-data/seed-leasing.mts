@@ -334,7 +334,7 @@ async function seedActivity(leads: any[], agents: any[], now: number) {
       const u1 = unitFor(l.property_id);
       const u2 = u1 && status === 'booked' && (sh + 1) % 7 === 0 ? open.find((u: any) => u.property_id === l.property_id && u.id !== u1)?.id ?? null : null;
       const ids = u1 ? (u2 ? [u1, u2] : [u1]) : [];
-      showings.push({ id: sid(T.showing, ++sh), lead_id: l.id, agent_id: l.agent_id, unit_id: u1, unit_ids: ids, starts_at: new Date(start).toISOString(),
+      showings.push({ id: sid(T.showing, ++sh), lead_id: l.id, agent_id: l.agent_id, unit_id: u1, unit_ids: ids, gap_minutes: ids.length > 1 ? 0 : null, starts_at: new Date(start).toISOString(),
         ends_at: new Date(start + len * Math.max(1, ids.length) * 60_000).toISOString(), status, note: r.chance(0.2) ? r.pick(['Bring the key to the side door.', 'They are coming with a co-signer.', 'Ask about the parking spot.']) : null,
         google_event_id: r.chance(0.95) ? `seed${sh}` : null, calendar_error: null, created_at: new Date(first).toISOString(), updated_at: new Date(first).toISOString() });
       if (showings.at(-1).google_event_id === null) showings.at(-1).calendar_error = 'The leasing calendar could not be reached; book it there by hand.';

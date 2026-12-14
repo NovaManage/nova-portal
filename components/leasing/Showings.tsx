@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { Showing, UnitChoice } from '@/lib/leasing-data';
 import { bookShowing, changeShowing, dayForBooking, daysForBooking, setShowingStatus, type BusyTime } from '@/lib/leasing-showing-actions';
-import { agentsNear, farLine, fmtMinutes, planLine, planShowing, MAX_UNITS, type Stop } from '@/lib/leasing-route-core';
+import { agentsNear, farLine, fmtMinutes, gapLabel, planLine, planShowing, shortLine, GAPS, MAX_UNITS, type Stop } from '@/lib/leasing-route-core';
 import { freeSlots, hoursLabel, weekdayOf, type Hours, type Slot } from '@/lib/leasing-contacts-core';
 import { useAct } from '@/components/leasing/useAct';
 import { Alert, Badge, Button, Drawer, Field, fmtDate, fmtTime, type Tone } from '@/components/ui';
@@ -73,18 +73,27 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
     const u = unitOf(id);
     return u ? { id: u.id, name: u.name, property_id: u.property_id, property_name: u.property_name, place_id: u.place_id, lat: u.lat, lng: u.lng } : null;
   };
-  // Moving a showing keeps its time at each unit: its length less the drive, shared by its units.
+  // Moving a showing keeps its time at each unit and between units: its length less the time between, shared by its
+  // units. One booked before the time between was chosen used the estimated drive, so that is taken off instead.
   const firstIds = showing?.unit_ids?.length ? showing.unit_ids : showing?.unit_id ? [showing.unit_id] : [];
+  const gapOf = () => {
+    if (showing?.gap_minutes != null) return showing.gap_minutes;
+    if (!showing || firstIds.length < 2) return 0;
+    const stops = firstIds.map(stopOf).filter(Boolean) as Stop[];
+    const each = planShowing(stops, 0).travel / Math.max(1, stops.length - 1);
+    return GAPS.reduce((best, m) => (Math.abs(m - each) < Math.abs(best - each) ? m : best), GAPS[0]);
+  };
   const perUnitOf = () => {
     if (!showing) return minutes;
     const total = Math.round((Date.parse(showing.ends_at) - Date.parse(showing.starts_at)) / 60_000);
     const stops = firstIds.map(stopOf).filter(Boolean) as Stop[];
-    const each = Math.round((total - planShowing(stops, 0).travel) / Math.max(1, stops.length || 1));
+    const between = showing.gap_minutes != null ? showing.gap_minutes * Math.max(0, stops.length - 1) : planShowing(stops, 0).travel;
+    const each = Math.round((total - between) / Math.max(1, stops.length || 1));
     return PER_UNIT.reduce((best, m) => (Math.abs(m - each) < Math.abs(best - each) ? m : best), PER_UNIT[0]);
   };
   const [f, setF] = useState({
     date: showing ? nyDay(showing.starts_at) : today, time: showing ? nyTime(showing.starts_at) : '',
-    perUnit: perUnitOf(), agent_id: showing?.agent_id ?? defaultAgent ?? '',
+    perUnit: perUnitOf(), gap: gapOf(), agent_id: showing?.agent_id ?? defaultAgent ?? '',
     unit_ids: firstIds.length ? firstIds : [''], note: showing?.note ?? '',
   });
   const [error, setError] = useState<string | null>(null);
@@ -105,7 +114,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
 
   const chosen = f.unit_ids.filter(Boolean);
   const stops = chosen.map(stopOf).filter(Boolean) as Stop[];
-  const plan = stops.length ? planShowing(stops, f.perUnit) : null;
+  const plan = stops.length ? planShowing(stops, f.perUnit, f.gap) : null;
   const length = plan?.minutes ?? f.perUnit;
   const far = plan?.far ?? [];
   const agent = agents.find((x) => x.id === f.agent_id);
@@ -129,7 +138,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
   })();
   const save = async (anyway = false) => {
     setError(null);
-    const x = { lead_id: leadId, date: f.date, time: f.time, minutes: f.perUnit, note: f.note, agent_id: f.agent_id || null, unit_ids: chosen, anyway };
+    const x = { lead_id: leadId, date: f.date, time: f.time, minutes: f.perUnit, between: f.gap, note: f.note, agent_id: f.agent_id || null, unit_ids: chosen, anyway };
     const r = await run(() => (showing ? changeShowing(showing.id, x) : bookShowing(x)), { quiet: true });
     if (r?.ok && then) {
       // The unit left out is booked next, with the agent who covers it, on a fresh form.
@@ -192,7 +201,14 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
               <div><Button size="sm" onClick={() => edit({ unit_ids: [...f.unit_ids, ''] })}>Add another unit</Button></div>}
           </div>
         </fieldset>
-        {plan && <p className="n-sub">How long: {planLine(plan)}{plan.unknown ? ' Where a building is isn’t known yet, so its drive is a guess.' : ''}</p>}
+        {f.unit_ids.length > 1 && (
+          <Field label="Time between units" htmlFor="sh-gap" hint="To walk or drive from one unit to the next.">
+            <select id="sh-gap" className="n-select" value={String(f.gap)} onChange={(e) => edit({ gap: Number(e.target.value) })}>
+              {GAPS.map((m) => <option key={m} value={m}>{gapLabel(m)}</option>)}
+            </select>
+          </Field>
+        )}
+        {plan && <p className="n-sub">How long: {planLine(plan)}{(() => { const s = shortLine(plan); return s ? ` ${s}` : ''; })()}{plan.unknown && plan.short.length ? ' Where a building is isn’t known yet, so its drive is a guess.' : ''}</p>}
         {far.length > 0 && (() => {
           const leg = far[0];
           const near = agentsNear(agents, f.agent_id || null, far.map((l) => l.to));
@@ -279,6 +295,7 @@ export function ShowingLine({ s, withLead }: { s: Showing; withLead?: boolean })
         s.agent_name ? `with ${s.agent_name}` : 'no agent yet'].filter(Boolean).join(' · ')}</div>
       {s.note && <div className="n-sub">{s.note}</div>}
       {s.status === 'booked' && !s.on_calendar && <div className="n-sub">Not on the leasing calendar{s.calendar_error ? `: ${s.calendar_error}` : ''}</div>}
+      {s.on_calendar && s.calendar_error && <div className="n-sub">The leasing calendar doesn’t match this yet; it is tried again in a few minutes. {s.calendar_error}</div>}
     </div>
   );
 }
