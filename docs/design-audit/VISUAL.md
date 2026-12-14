@@ -930,3 +930,15 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Page | Score | Notes |
 |---|---|---|
 | Setup `/inventory/setup` | good (g g g g g g g g) | Now one page of sections like the other setups (form template, section list on the left) instead of tabs: Catalog and prices, Billing switches, Rent Manager accounts, Billed to their own account, Places Inventory serves. Every card reads as words until its Edit (Add, Change) is pressed, one card at a time, then Cancel and Save. Each location's Rent Manager accounts read as names (an account's number and name) with a Ready or Not ready badge and what it still needs; Edit reads that location's own vendors, banks, accounts, charge types and properties from Rent Manager to pick from (number boxes where Rent Manager can't be read, as on the test project). The billing location has its own card. Places lists inactive properties with a badge, and folds the Rent Manager entries marked “not a real building”, with the way to bring one in. Same at 1440 and 2752; on a phone the catalog folds to cards and each card's button sits under its title. |
+
+## Insurance: a past policy, for the record (Dec 14 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the insurance seed (which now carries four past policies and a lawsuit claim on one). A past policy was created, linked and given a claim through the pages, then removed.
+
+| Page | Score | Notes |
+|---|---|---|
+| A policy `/policies/[id]` | good (g g g g g g g g) | A past policy has a neutral "Past policy, for the record" badge; its figures are Term, Claims, Properties and Documents (no accrual, pay type or schedule); "Premium not recorded" when none was entered; no Schedule or Journal tab and no go-live card. A card says what it is and the date it has to end by, with "Link the policy that came after it", a drawer that lists the later policies with their terms and greys out, with the reason, any that start before it ends. A live policy's link list marks past policies. In a scrolling pick list the rows no longer shrink and overlap when the list overflows (a system fix). Same at 2752; on a phone the figures go two by two. |
+| Policies `/policies` | good (g g g g g g g g) | New policy asks first what is being entered: a policy to track or a past policy, for the record. For a past policy the pay type goes, the premium is optional and the end date can't pass today. Past policies sit under Ended with a neutral "past" status and are not counted as drafts. |
+| Claims `/claims` | good (g g g g g g g g) | The policy picker shows each policy's term and marks a past policy; the hint says how to add one. |
+| Insurance today `/insurance` | good (g g g g g g g g) | No visible change: the drafts to finish leave past policies out (25 drafts, as before the seed added four past policies). Same at 2752 and on a phone at 160%. |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | No visible change: the policies around a renewal leave past policies out, so a past term is never offered as a renewal's neighbour. Same at 2752 and on a phone at 160%. |

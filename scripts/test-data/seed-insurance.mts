@@ -5,7 +5,8 @@
  *   under them), buildings, carriers, brokerages, broker contacts, finance companies, policies
  *   with their allocations, finance agreements, cash events and accrual schedule (worked out by
  *   lib/accrual.ts, so every split ties to the penny), go-live and cancel manifests, documents,
- *   renewal cycles with quotes, tasks and events, claims with their communications,
+ *   renewal cycles with quotes, tasks and events, claims with their communications (one on a past
+ *   policy, for the record, linked as the term before a live one: lib/past-policy),
  *   recommendations and notices.
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-insurance.mts
@@ -392,6 +393,34 @@ async function seed() {
   const supersededBy = live.filter((l) => l.row.status === 'active' && l.code === 'GL').slice(0, 2);
   if (supersededBy.length === 2) links.push({ id: sid(T.link, links.length + 1), predecessor_id: supersededBy[1].row.id, successor_id: supersededBy[0].row.id,
     kind: 'consolidation', effective_date: supersededBy[0].row.effective_date, note: 'Two GL policies folded into one at renewal; the carrier would only write the pair together.' });
+  /* Past policies, for the record (lib/past-policy): the terms before three live policies, entered so a
+     claim on an old term has a policy (a lawsuit filed years later). Drafts for good, no pay type, never
+     live; each ends the day its next term starts. The first goes back two terms. */
+  const pastOf = live.filter((l) => l.row.status === 'active' && ['BOP', 'PKG', 'GL'].includes(l.code)
+    && !links.some((x) => x.successor_id === l.row.id)).slice(0, 3);
+  const pastRows: any[] = []; const pastAllocs: any[] = [];
+  const addPast = (next: { id: string; effective_date: string; policy_type_id: string; policy_number: string }, cover: any[], n: number, code: string) => {
+    const id = sid(T.policy, 900 + n);
+    // Fixed, not drawn: a draw here would shift every random value after it and reshuffle the rest of the seed.
+    const premiumCents = (8_400 + n * 7_310) * 100;
+    pastRows.push({ id, policy_number: `${code}-${String(5_100_000 + n * 6007).slice(-7)}-0${n}`, carrier_id: carriers[(n * 5) % 33].id,
+      brokerage_id: brokerages[n % brokerages.length].id, broker_contact_id: null, policy_type_id: next.policy_type_id,
+      effective_date: addMonths(next.effective_date, -12), expiration_date: next.effective_date, total_premium: dollars(premiumCents),
+      pay_type: null, status: 'expired', is_draft: true, record_only: true, taxes_and_fees: null,
+      notes: n === 1 ? 'Entered for the record when the lawsuit about the fall on the rear stairs arrived; the term ended before the portal.' : null,
+      created_at: nyAt(addDays(TODAY, -n * 3), 11) });
+    const shares = splitCents(premiumCents, cover.map(() => 1));
+    cover.forEach((a, k) => pastAllocs.push({ id: sid(T.alloc, 9000 + n * 10 + k), policy_id: id, entity_id: a.entity_id, property_id: a.property_id,
+      premium: dollars(shares[k]), effective_date: addMonths(next.effective_date, -12), ended_date: null, endorsement_note: null }));
+    links.push({ id: sid(T.link, 900 + n), predecessor_id: id, successor_id: next.id, kind: 'renewal', effective_date: next.effective_date, note: null });
+    return pastRows[pastRows.length - 1];
+  };
+  pastOf.forEach((l, i) => {
+    const a = addPast(l.row, l.allocs, i + 1, l.code);
+    if (i === 0) addPast(a, l.allocs, 4, l.code); // the term before that, too
+  });
+  counts['policies (past, for the record)'] = await insertAll(db, 'policies', pastRows);
+  await insertAll(db, 'policy_allocations', pastAllocs);
   counts.policy_links = await insertAll(db, 'policy_links', links);
   if (supersededBy.length === 2) await db.from('policies').update({ status: 'superseded' }).eq('id', supersededBy[1].row.id);
 
@@ -490,6 +519,21 @@ async function seed() {
       party: r.pick(['adjuster', 'broker', 'carrier', 'adjuster', 'tenant', 'contractor', 'attorney', 'other'] as const), who: r.pick(['Mark Iannucci', 'Deborah Kaczmarek', 'ServPro of Hartford', 'Tenant in 2B']),
       channel: r.pick(['email', 'phone', 'portal', 'letter']), summary: prose(r, CLAIM_TEXT, 120, c === 0 ? 1200 : 420) });
   });
+  // A lawsuit on a past policy, for the record: the fall happened in its term, the suit came years later.
+  if (pastRows[0]) {
+    const pp = pastRows[0]; const pa = pastAllocs.find((a) => a.policy_id === pp.id);
+    const loss = addDays(pp.effective_date, 140);
+    const id = sid(T.claim, 900);
+    claims.push({ id, policy_id: pp.id, property_id: pa.property_id, carrier_id: pp.carrier_id, claim_number: `CLM-${pp.effective_date.slice(2, 4)}-61${String(4407).padStart(4, '0')}-002`,
+      date_of_loss: loss, reported_date: addDays(TODAY, -6), status: 'open', cause: 'Lawsuit: slip and fall',
+      description: 'A former tenant sued the owner over a fall on the rear stairs during the term. The carrier appointed defense counsel, who filed an appearance for the owner only and asked that documents be kept (litigation hold).',
+      reserve_amount: 25000, paid_amount: 0, deductible: 2500, adjuster_name: 'Mark Iannucci', adjuster_email: 'adjuster@carrier.test.novaportal.invalid',
+      adjuster_phone: '(800) 555-0142', closed_date: null, outcome: null, created_at: nyAt(addDays(TODAY, -5), 9), updated_at: nyAt(addDays(TODAY, -5), 9) });
+    [['attorney', 'Defense counsel', 'letter', 'Engagement letter: retained by the carrier to defend the owner; appearance filed. Do not give statements to anyone else; keep every document about the stairs and the tenant.'],
+     ['carrier', 'Mark Iannucci', 'email', 'Claim acknowledged under the policy in force on the date of loss; the deductible applies to defense costs first.'],
+     ['broker', 'Deborah Kaczmarek', 'phone', 'Asked whether the umbrella of that year should be told as well; the broker will send notice to the umbrella carrier.']]
+      .forEach(([party, who, channel, summary], c) => comms.push({ id: sid(T.comm, 9000 + c), claim_id: id, occurred_on: addDays(TODAY, -5 + c), party, who, channel, summary }));
+  }
   counts.claims = await insertAll(db, 'claims', claims);
   counts.claim_communications = await insertAll(db, 'claim_communications', comms);
 

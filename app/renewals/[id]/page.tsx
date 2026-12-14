@@ -119,6 +119,8 @@ export default async function RenewalPage(
       ? sb.from('policies_seen').select(`id, policy_number, expiration_date, is_draft, status, total_premium, policy_types(code, name),
           carriers(name), policy_allocations:policy_allocations_seen!inner(property_id, ended_date)`)
           .in('policy_allocations.property_id', propIds).neq('id', pol.id)
+          // A past policy, for the record, is never a partner to renew with (lib/past-policy).
+          .eq('record_only', false)
       : Promise.resolve({ data: [] as any[] }),
     sb.from('policy_types').select('id, code, name').eq('active', true).order('sort_order').order('code'),
   ]);

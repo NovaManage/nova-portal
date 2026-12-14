@@ -32,7 +32,7 @@ export const TABLE_COLUMNS: Readonly<Record<string, Readonly<Record<string, stri
     auto: 'collections.cases.balances',
   },
   policies: {
-    ...owned('insurance.policies.details', ['id', 'policy_number', 'carrier_id', 'brokerage_id', 'broker_contact_id', 'policy_type_id', 'effective_date', 'expiration_date', 'pay_type', 'status', 'cancellation_date', 'cancellation_basis', 'refund_received_date', 'notes', 'created_at', 'created_by', 'updated_at', 'updated_by', 'is_draft', 'source_row']),
+    ...owned('insurance.policies.details', ['id', 'policy_number', 'carrier_id', 'brokerage_id', 'broker_contact_id', 'policy_type_id', 'effective_date', 'expiration_date', 'pay_type', 'status', 'cancellation_date', 'cancellation_basis', 'refund_received_date', 'notes', 'created_at', 'created_by', 'updated_at', 'updated_by', 'is_draft', 'source_row', 'record_only']),
     total_premium: 'insurance.policies.money',
     taxes_and_fees: 'insurance.policies.money',
     expected_refund: 'insurance.policies.money',

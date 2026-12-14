@@ -51,7 +51,8 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         sb.from('v_open_notices').select('policy_id, policy_number, policy_type, property, kind, due_on, deadline_date').order('due_on', { nullsFirst: false }),
         holds(perms, 'insurance.overview.queue') ? sb.from('v_coverage_gaps').select('policy_id, policy_number, being_shopped, days_lapsed') : Promise.resolve({ data: [] }),
         holds(perms, 'insurance.overview.queue') ? sb.from('v_renewal_calendar').select('policy_id, policy_number, days_to_expiry, renewal_recorded, expiration_date') : Promise.resolve({ data: [] }),
-        sb.from('policies_seen').select('id', { count: 'exact', head: true }).eq('is_draft', true),
+        // A past policy, for the record, is a draft that never goes live: not one to finish (lib/past-policy).
+        sb.from('policies_seen').select('id', { count: 'exact', head: true }).eq('is_draft', true).eq('record_only', false),
         sb.from('v_policy_list').select('total_premium, effective_status, is_draft'),
       ]);
       for (const n of (notices.data ?? []) as any[]) {
