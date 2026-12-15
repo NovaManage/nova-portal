@@ -8,6 +8,7 @@ import { reasonWords } from '@/lib/inventory-words';
 import { setIntendedUnit, writeOffAppliance } from '@/lib/inventory-office';
 import { fileLink, findUnits } from '@/lib/inventory-actions';
 import { STATUS } from '../AppliancesView';
+import { plainError } from '@/lib/plain-error';
 
 type Piece = { id: string; kind: string; serial: string | null; brand: string | null; model: string | null; status: string; current: string;
   intended: { id: string; name: string } | null; cost: number; received: string | null; installed: string | null };
@@ -24,7 +25,7 @@ export default function ApplianceView({ piece, purchase, history, canEdit }: {
   const [picking, setPicking] = useState(false);
   const [off, setOff] = useState<'damaged' | 'returned' | null>(null);
   const [why, setWhy] = useState('');
-  const done = (r: { ok: boolean; error?: string }) => { if (!r.ok) setError(r.error ?? 'It didn’t work.'); else { setError(null); router.refresh(); } };
+  const done = (r: { ok: boolean; error?: string }) => { if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setError(null); router.refresh(); } };
   const open = async (path: string) => { const r = await fileLink(path); if (r.ok) window.open(r.url, '_blank', 'noopener'); };
   const waiting = ['ordered', 'in_stock'].includes(piece.status);
 

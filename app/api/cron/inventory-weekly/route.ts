@@ -4,8 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { prepareRun } from '@/lib/inventory-run';
 import { postRun } from '@/lib/inventory-rm';
 import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
-import { portalUrl } from '@/lib/payroll-notify';
-import { dtf } from '@/lib/dates';
+import { portalUrl } from '@/lib/portal-url';
+import { dayWords, dtf } from '@/lib/dates';
 import { fmtMoney } from '@/components/ui/format';
 
 export const dynamic = 'force-dynamic';
@@ -50,10 +50,16 @@ async function tell(db: any, run: Awaited<ReturnType<typeof prepareRun>>, posted
       ...(run.blocked ? [`${run.blocked} held back until Setup is fixed (see the run).`] : []),
       ...(posted ? [`Posted by itself: ${posted.posted} document(s).`, ...posted.stopped] : ['Waiting for you to look at it and press Post.']),
     ];
-    const mail = emails.inventoryRun({ subject: `Inventory: the week of ${run.weekStart} is ${posted ? 'posted' : 'ready to post'}`,
+    const mail = emails.inventoryRun({ subject: `Inventory: the week of ${dayWords(run.weekStart)} is ${posted ? 'posted' : 'ready to post'}`,
       heading: posted ? 'The week’s inventory billing was posted' : 'The week’s inventory billing is ready', lines }, `${portalUrl()}/inventory/billing/${run.runId}`);
-    for (const t of list) await sendMail(t, mail.subject, mail.html);
-    return `sent to ${list.length}`;
+    /* Each recipient on their own (sweep, Dec 15 2026): one address the server refused used to stop the rest,
+       and the answer said "not sent" even when some had gone out. */
+    const sent: string[] = [], failed: string[] = [];
+    for (const t of list) {
+      try { await sendMail(t, mail.subject, mail.html); sent.push(t); }
+      catch (e: any) { failed.push(`${t}: ${String(e?.message ?? e).slice(0, 200)}`); }
+    }
+    return failed.length ? `sent to ${sent.length} of ${list.length}; not sent to ${failed.join('; ')}` : `sent to ${sent.length}`;
   } catch (e: any) {
     return `not sent: ${String(e?.message ?? e)}`;
   }

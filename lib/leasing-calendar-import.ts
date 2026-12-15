@@ -31,13 +31,15 @@ import { normPhone } from '@/lib/leasing-core';
 import { advance } from '@/lib/leasing-sync-core';
 import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, showingOf, unitFor, type CalendarEvent, type UnitPick } from '@/lib/leasing-calendar-core';
 import type { Stage } from '@/lib/leasing-core';
+import type { Result as Done } from '@/lib/actions';
 
 const CAL = 'https://www.googleapis.com/calendar/v3';
 /** The first read looks this far back and ahead; later reads ask Google for what changed since the last. */
 const BACK_DAYS = 120, AHEAD_DAYS = 180;
 const OVERLAP_MS = 10 * 60_000;
 
-export type CalendarResult = { ok: true; counts: Record<string, number> } | { ok: false; error: string; setup?: boolean };
+/** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet. */
+export type CalendarResult = (Done & { ok: true; counts: Record<string, number> }) | (Done & { ok: false; setup?: boolean });
 
 async function events(calendar: string, q: Record<string, string>): Promise<CalendarEvent[]> {
   const out: CalendarEvent[] = [];

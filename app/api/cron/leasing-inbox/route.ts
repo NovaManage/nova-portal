@@ -23,11 +23,15 @@ export async function GET(req: NextRequest) {
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const t0 = Date.now();
-  const out = await readLeasingInbox(db, { trigger: 'schedule' });
-  // A reply that can't be drafted waits for the next run; it never fails the inbox read.
-  const replies = await draftAutoReplies(db, { until: t0 + 95_000 }).catch((e) => ({ ok: false, error: String(e?.message ?? e).slice(0, 300) }));
-  // The reading of 24 months of the inbox (lib/leasing-research.ts), while one is running, in what time is left.
-  const research = await researchStep(db, { until: t0 + 230_000 }).catch((e) => ({ ok: false, error: String(e?.message ?? e).slice(0, 300) }));
+  /* The automatic replies to the leads that just came in, then the 24-month reading while one is running, each in
+     the time left; inside the inbox run, so one run at a time does all three (lib/leasing-inbox.ts). A reply that
+     can't be drafted waits for the next run; it never fails the inbox read. */
+  const out = await readLeasingInbox(db, { trigger: 'schedule', after: async () => ({
+    replies: await draftAutoReplies(db, { until: t0 + 95_000 }).catch((e) => ({ ok: false, error: String(e?.message ?? e).slice(0, 300) })),
+    research: await researchStep(db, { until: t0 + 230_000 }).catch((e) => ({ ok: false, error: String(e?.message ?? e).slice(0, 300) })),
+  }) });
+  // Another run still going: this one stops quietly and the next five-minute run carries on.
+  if (!out.ok && 'busy' in out && out.busy) return NextResponse.json({ ok: true, skipped: 'A run is already reading the inbox.' });
   // Not set up yet is not a failure of the job: it says so and waits.
-  return NextResponse.json({ ...out, replies, research }, { status: out.ok || ('setup' in out && out.setup) ? 200 : 500 });
+  return NextResponse.json(out.ok ? { ...out, ...out.after } : out, { status: out.ok || ('setup' in out && out.setup) ? 200 : 500 });
 }

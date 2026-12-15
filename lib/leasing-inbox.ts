@@ -33,6 +33,7 @@ import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/l
 import { inboxOther, addressesIn, looksLikeRenter, parseWebsiteMessage, senderIgnored } from '@/lib/leasing-contacts-core';
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { rewriteShowingEvents } from '@/lib/leasing-showing-calendar';
+import type { Result as Done } from '@/lib/actions';
 
 export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true';
 
@@ -40,20 +41,38 @@ export const archiveEnabled = () => process.env.LEASING_ARCHIVE_EMAILS === 'true
 const ZILLOW_FROM = 'from:(zillow.com OR zillowrentals.com OR zillowgroup.com OR hotpads.com OR trulia.com)';
 
 export type InboxCounts = { read: number; leads: number; messages: number; skipped: number; unreadable: number; archived: number; archiveFailed: number; other?: number };
-export type InboxResult = { ok: true; counts: InboxCounts; archiving: boolean } | { ok: false; error: string; setup?: boolean };
+/** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet, `busy` while another run reads. */
+export type InboxResult = (Done & { ok: true; counts: InboxCounts; archiving: boolean; after?: Record<string, unknown> })
+  | (Done & { ok: false; setup?: boolean; busy?: boolean });
+
+/** A run still marked running after this long was ended by the server's time limit (the route may take 300 s). */
+const STALE_MS = 10 * 60_000;
 
 /** The kinds of Zillow email that are not a lead at all (a receipt, a listing notice): left alone. */
 const NOT_A_LEAD = 'not_a_lead';
 
-export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; by?: string | null; now?: Date } ): Promise<InboxResult> {
+/**
+ * Reads the inbox, one run at a time (sweep, Dec 15 2026): the schedule starts a run every five minutes and
+ * one may take up to 300 seconds, so two could overlap and read, archive and answer the same emails twice. A
+ * unique index on the running row (2027-01-26-leasing-inbox-one-run.sql) lets only one start; another
+ * finds it `busy` and stops quietly. `after` runs inside the same run, before it is marked done: the
+ * schedule's automatic replies and the 24-month reading, which must not overlap either.
+ */
+export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedule' | 'person'; by?: string | null; now?: Date;
+  after?: () => Promise<Record<string, unknown>> }): Promise<InboxResult> {
   const now = o.now ?? new Date();
   const { data: settings } = await db.from('leasing_settings').select('mailbox, import_label').eq('id', 1).maybeSingle();
   const mailbox = (settings?.mailbox ?? '').trim();
   if (!mailbox) return { ok: false, error: 'No leasing inbox is set. Add its address in Leasing setup.', setup: true };
   if (!googleConfigured()) return { ok: false, error: 'Google Workspace is not connected yet: GOOGLE_SERVICE_ACCOUNT_JSON is not set in Vercel.', setup: true };
 
-  const { data: run } = await db.from('leasing_inbox_runs')
+  // A run left marked running by a server that stopped it would otherwise hold every later run off.
+  await db.from('leasing_inbox_runs').update({ status: 'failed', error: 'The server stopped this run before it finished.', finished_at: now.toISOString() })
+    .eq('status', 'running').lt('started_at', new Date(+now - STALE_MS).toISOString());
+  const { data: run, error: claim } = await db.from('leasing_inbox_runs')
     .insert({ trigger: o.trigger, by: o.by ?? null, status: 'running', started_at: now.toISOString() }).select('id').single();
+  if (claim && /leasing_inbox_runs_one|duplicate key|23505/.test(`${claim.message} ${claim.code ?? ''}`))
+    return { ok: false, busy: true, error: 'The inbox is being read right now. Try again in a few minutes.' };
   const counts: InboxCounts = { read: 0, leads: 0, messages: 0, skipped: 0, unreadable: 0, archived: 0, archiveFailed: 0 };
   const finish = async (status: 'done' | 'failed', error: string | null) => {
     if (run) await db.from('leasing_inbox_runs').update({ status, error, counts, finished_at: new Date().toISOString() }).eq('id', run.id);
@@ -105,8 +124,10 @@ export async function readLeasingInbox(db: SupabaseClient, o: { trigger: 'schedu
       await archive(id);
     }
     await listOthers(db, mailbox, counts);
+    // Inside the run, so the next five-minute run can't start them a second time alongside.
+    const after = o.after ? await o.after().catch((e: any) => ({ error: String(e?.message ?? e).slice(0, 300) })) : undefined;
     await finish('done', null);
-    return { ok: true, counts, archiving };
+    return { ok: true, counts, archiving, after };
   } catch (e: any) {
     const msg = e instanceof GoogleError ? e.message : `The inbox read stopped: ${e?.message ?? e}`;
     await finish('failed', msg);
@@ -268,8 +289,8 @@ async function listOthers(db: SupabaseClient, mailbox: string, counts: InboxCoun
 async function tenantEmails(db: SupabaseClient, emails: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   if (!emails.length || !rmConfigured()) return out;
-  const { data: props } = await db.from('properties').select('rm_location_id').not('rm_location_id', 'is', null);
-  const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
+  // The locations the portal's properties are in, from the one property foundation.
+  const locations = [...new Set((await loadPropertyFoundation(db)).properties.map((n) => n.locationId).filter((x): x is number => x != null))];
   try {
     await withRm(async (rm) => {
       for (const loc of locations) {

@@ -4,7 +4,6 @@
       "app/analytics/page.tsx": 1,
       "app/claims/[id]/page.tsx": 1,
       "app/claims/page.tsx": 1,
-      "app/inventory/setup/page.tsx": 1,
       "app/manage/page.tsx": 1,
       "app/payroll/page.tsx": 1,
       "app/policies/[id]/page.tsx": 1,
@@ -16,15 +15,6 @@
       "lib/compliance-violations-actions.ts": 1,
       "lib/compliance-violations-data.ts": 2,
       "lib/insurance-setup-actions.ts": 1,
-      "lib/inventory-data.ts": 1,
-      "lib/inventory-rm.ts": 1,
-      "lib/inventory-scope.ts": 1,
-      "lib/inventory-watch.ts": 1,
-      "lib/leasing-autoreply.ts": 1,
-      "lib/leasing-data.ts": 1,
-      "lib/leasing-inbox.ts": 1,
-      "lib/leasing-sync.ts": 3,
-      "lib/leasing-units.ts": 1,
       "lib/search-actions.ts": 1
     },
     "groups-read": {
@@ -32,17 +22,6 @@
       "app/manage/page.tsx": 1,
       "app/policies/[id]/page.tsx": 1,
       "app/policies/page.tsx": 1
-    },
-    "hardcoded-places": {
-      "lib/collections-dashboard.ts": 4,
-      "lib/collections-import.ts": 1,
-      "lib/collections-performance-data.ts": 1,
-      "lib/collections.ts": 1,
-      "lib/compliance-core.ts": 3
-    },
-    "part-walk": {
-      "lib/compliance-violations-actions.ts": 1,
-      "lib/leasing-sync.ts": 1
     },
     "own-filter": {
       "app/claims/ClaimsView.tsx": 1,
@@ -59,6 +38,16 @@
       "app/worklist/WorklistView.tsx": 1,
       "components/collections/ReviewList.tsx": 2,
       "components/payroll/ExceptionsBoard.tsx": 1
+    },
+    "hardcoded-places": {
+      "lib/collections-dashboard.ts": 4,
+      "lib/collections-import.ts": 1,
+      "lib/collections-performance-data.ts": 1,
+      "lib/collections.ts": 1,
+      "lib/compliance-core.ts": 3
+    },
+    "part-walk": {
+      "lib/compliance-violations-actions.ts": 1
     }
   }
 }

@@ -15,6 +15,7 @@ import { refusalAll } from '@/lib/permissions/server';
 import { gapi, GoogleError, SHEETS_SCOPE } from '@/lib/google-workspace';
 import { readTab, sheetId, SHEET_DETAIL } from '@/lib/leasing-sheet-core';
 import { STAGE_LABEL, type Stage } from '@/lib/leasing-core';
+import type { Result as Done } from '@/lib/actions';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets';
 type Fail = { ok: false; error: string };
@@ -44,7 +45,7 @@ export async function sheetTabs(link: string): Promise<{ ok: true; id: string; t
   } catch (e) { return { ok: false, error: why(e) }; }
 }
 
-export type TabResult = { ok: true; tab: string; read: number; added: number; already: number; matched: number; duplicate: number; noDate: number } | Fail;
+export type TabResult = (Done & { ok: true; tab: string; read: number; added: number; already: number; matched: number; duplicate: number; noDate: number }) | Fail;
 
 /** One tab into leads for one property (or none, for a tab whose property the portal doesn't manage). */
 export async function importSheetTab(x: { id: string; tab: string; property_id: string | null }): Promise<TabResult> {

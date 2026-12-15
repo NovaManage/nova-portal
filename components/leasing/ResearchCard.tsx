@@ -1,9 +1,11 @@
 'use client';
 
 import { startInboxResearch, stopInboxResearch } from '@/lib/leasing-research-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Badge, Button, Card, CardBody, CardHead, DL, LinkButton, PageSection, fmtDateTime, plural } from '@/components/ui';
 import { RESEARCH_BUDGET_USD } from '@/lib/leasing-research-core';
+import { plainError } from '@/lib/plain-error';
+import { fmtMoney } from '@/components/ui/format';
 
 export type ResearchRun = {
   status: 'running' | 'done' | 'stopped' | 'failed'; from_month: string; to_month: string; cursor: { month?: string; phase?: string; k?: number } | null;
@@ -20,7 +22,7 @@ const monthWords = (d: string | undefined) => (d ? new Date(`${d}T12:00:00Z`).to
  * on Units for a person to confirm. Start and stop need Edit and "Read everything now".
  */
 export default function ResearchCard({ run, canRun }: { run: ResearchRun | null; canRun: boolean }) {
-  const { run: act, busy } = useAct();
+  const { run: act, busy } = useRun();
   const tone = !run ? 'neutral' : run.status === 'running' ? 'info' : run.status === 'done' ? 'ok' : 'warn';
   const label = !run ? 'Not read yet' : run.status === 'running' ? 'Reading' : run.status === 'done' ? 'Done' : 'Stopped';
   const c = run?.counts ?? {};
@@ -33,15 +35,15 @@ export default function ResearchCard({ run, canRun }: { run: ResearchRun | null;
             ? <Button size="sm" busy={busy} onClick={() => act(() => stopInboxResearch())}>Stop</Button>
             : <Button size="sm" busy={busy} onClick={() => act(() => startInboxResearch())}>{run ? 'Read again' : 'Start reading'}</Button>} />
         <CardBody>
-          {!run ? <p className="n-sub">Not started. It takes a few hours to read two years, a little at a time, and costs at most ${`$${RESEARCH_BUDGET_USD}`} of Claude.</p> : <div className="n-stack">
-            {run.error && run.status !== 'done' && <Alert tone="warn" title={run.error} />}
+          {!run ? <p className="n-sub">Not started. It takes a few hours to read two years, a little at a time, and costs at most {fmtMoney(RESEARCH_BUDGET_USD, { whole: true })} of Claude.</p> : <div className="n-stack">
+            {run.error && run.status !== 'done' && <Alert tone="warn" title={plainError(run.error)} />}
             <DL items={[
               { label: 'Months', value: `${monthWords(run.from_month)} to ${monthWords(run.to_month)}` },
               { label: 'Read so far', value: run.status === 'done' ? 'Every month' : run.cursor?.phase === 'knowledge' ? `Every month; now putting together what was said about each building (${run.cursor.k ?? 0} of ${c.facts ?? '…'})`
                 : `${plural(c.months ?? 0, 'month')}${run.status === 'running' && run.cursor?.month ? `; now ${monthWords(run.cursor.month)}` : ''}` },
               { label: 'Conversations', value: `${(c.threads ?? 0).toLocaleString('en-US')} looked at; ${(c.read ?? 0).toLocaleString('en-US')} the team answered read; ${(c.prospects ?? 0).toLocaleString('en-US')} were renters` },
               c.facts ? { label: 'Learned', value: <>{plural(c.facts, 'fact')} about the buildings and renting with Nova. <LinkButton size="sm" href="/leasing/units#renters-told">Confirm them on Units</LinkButton></> } : null,
-              { label: 'Claude', value: `$${run.spent.toFixed(2)} of $${RESEARCH_BUDGET_USD}` },
+              { label: 'Claude', value: `${fmtMoney(run.spent)} of ${fmtMoney(RESEARCH_BUDGET_USD, { whole: true })}` },
               { label: run.status === 'running' ? 'Last read' : 'Finished', value: fmtDateTime(run.finished_at ?? run.updated_at) },
             ]} />
           </div>}
