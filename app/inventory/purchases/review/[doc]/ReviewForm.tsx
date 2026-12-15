@@ -8,6 +8,7 @@ import { fmtMoney } from '@/components/ui/format';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { toCents } from '@/lib/inventory-classify';
 import { discardDocument, findUnits, savePurchase } from '@/lib/inventory-actions';
+import { plainError } from '@/lib/plain-error';
 
 type Line = { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
   stock: boolean; how: 'learned' | 'class' | 'fee' | 'none'; serials: string[]; brand: string | null };
@@ -67,7 +68,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
         intendedUnitId: tracked(l.itemId) ? d.intendedUnit?.id ?? null : null })),
     });
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(plainError(r.error)); return; }
     router.push(`/inventory/purchases/${r.id}`);
   }
 
@@ -204,7 +205,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
         onClose={() => setDiscard(false)} onConfirm={async () => {
           const r = await discardDocument(d.documentId);
           setDiscard(false);
-          if (!r.ok) setError(r.error); else router.push('/inventory/purchases');
+          if (!r.ok) setError(plainError(r.error)); else router.push('/inventory/purchases');
         }} />}
     </Page>
   );

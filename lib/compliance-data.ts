@@ -3,6 +3,7 @@
  * security applies).
  */
 import { todayNY } from '@/lib/dates';
+import { readAll } from '@/lib/supabase/read-all';
 import { holds, isLimited, myPermissions } from '@/lib/permissions/server';
 import { actionCounts, addDays, moveOutStatus, tenancyMonths, PROBLEM_REASONS, type MoveOutStatus, type Reason, type Feed, type OrderState, type Span, type WorkOrder } from '@/lib/compliance-core';
 import { SETTINGS_DEFAULT, type ComplianceSettings } from '@/lib/compliance-run';
@@ -22,7 +23,10 @@ export type InspLite = {
 
 export type MoveOut = {
   key: string; location_id: number; lease_id: number; loc: string; tenant_id: number; tenant: string;
-  portfolio: string; property: string; unit: string | null; unit_type: string | null; manager: string | null;
+  portfolio: string; property: string;
+  /** Its portal property (filled from Rent Manager's PropertyID by the database), for the shared property filter. */
+  property_id: string | null;
+  unit: string | null; unit_type: string | null; manager: string | null;
   move_in: string | null; move_out: string; notice_date: string | null; months: number | null;
   eviction: 'eviction' | 'during_case' | 'no'; eviction_detail: string | null; transfer: boolean;
   reason: Reason; reason_auto: Reason; reason_evidence: string | null; reason_set: Reason | null; reason_note: string | null;
@@ -68,22 +72,19 @@ export const inspLite = (r: any): InspLite => ({
   cost_cents: r.total_cost_cents ?? null, has_charges: !!r.has_charges, approved: !!r.is_approved, completed_by: r.completed_by ?? null,
 });
 
-const MO_COLS = 'location_id, lease_id, loc, tenant_id, tenant, portfolio, property, unit, unit_type, manager, move_in, move_out, notice_date, '
+const MO_COLS = 'location_id, lease_id, loc, tenant_id, tenant, portfolio, property, property_id, unit, unit_type, manager, move_in, move_out, notice_date, '
   + 'eviction, eviction_detail, transfer, reason_auto, reason_evidence, notes, inspection, unit_inspections, reoccupied_on, reason_set, reason_note, inspection_id, set_at';
 
 export type RawMoveOuts = { rows: any[]; insps: Map<number, InspLite> };
 
 /** The move-outs as kept, and the inspections a person linked (read fresh). One read, no settings needed. */
 export async function readMoveOuts(db: Db, opts: { since?: string } = {}): Promise<RawMoveOuts> {
-  const rows: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    let q = db.from('compliance_move_outs').select(MO_COLS).order('move_out', { ascending: false });
+  const { data: rows, error } = await readAll<any>(() => {
+    let q = db.from('compliance_move_outs').select(MO_COLS).order('move_out', { ascending: false }).order('location_id').order('lease_id');
     if (opts.since) q = q.gte('move_out', opts.since);
-    const { data, error } = await q.range(from, from + 999);
-    if (error) throw new Error(error.message);
-    rows.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-  }
+    return q;
+  });
+  if (error) throw new Error(error.message);
   const linked = [...new Set(rows.map((r) => r.inspection_id).filter((x) => x != null))];
   const insps = new Map<number, InspLite>();
   if (linked.length) {
@@ -103,7 +104,7 @@ export function toMoveOuts(raw: RawMoveOuts, today: string, inspectDays: number)
     const reason: Reason = r.reason_set ?? r.reason_auto;
     return {
       key: `${r.location_id}-${r.lease_id}`, location_id: r.location_id, lease_id: r.lease_id, loc: r.loc, tenant_id: r.tenant_id,
-      tenant: r.tenant, portfolio: r.portfolio, property: r.property, unit: r.unit, unit_type: r.unit_type, manager: r.manager,
+      tenant: r.tenant, portfolio: r.portfolio, property: r.property, property_id: r.property_id ?? null, unit: r.unit, unit_type: r.unit_type, manager: r.manager,
       move_in: r.move_in, move_out: r.move_out, notice_date: r.notice_date, months: tenancyMonths(r.move_in, r.move_out),
       eviction: r.eviction, eviction_detail: r.eviction_detail, transfer: r.transfer,
       reason, reason_auto: r.reason_auto, reason_evidence: r.reason_evidence, reason_set: r.reason_set, reason_note: r.reason_note,

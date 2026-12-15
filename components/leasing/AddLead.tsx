@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { addLead } from '@/lib/leasing-actions';
 import { MANUAL_SOURCES, SOURCE_IS_CONTACT, type Source } from '@/lib/leasing-core';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Button, Drawer, Field } from '@/components/ui';
 
 export type Choice = { id: string; name: string; /** From the Rent Manager property down to this one (lib/property-foundation.ts). */ path?: string[] };
@@ -28,7 +28,7 @@ const HINT: Partial<Record<Source, string>> = {
 export default function AddLead({ agents, properties, onClose, onAdded }: {
   agents: AgentChoice[]; properties: Choice[]; onClose: () => void; onAdded: (id: string) => void;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [source, setSource] = useState<Source>('phone');
   const [detail, setDetail] = useState('');
   const [name, setName] = useState('');
@@ -47,12 +47,16 @@ export default function AddLead({ agents, properties, onClose, onAdded }: {
 
   const save = async (anyway = false) => {
     setError(null);
-    const r = await run(() => addLead({
-      source, source_detail: detail, name, phone, email, property_id: property || null, agent_id: agent || null,
-      message, received_at: when ? new Date(when).toISOString() : null, anyway,
-    }), { quiet: true });
-    if (!r) return;
-    if (r.ok === false) { setError(r.error); setSame(r.same ?? null); return; }
+    // A lead like it already: said here, with "Add this one anyway", not in a toast (a `field` error); any other
+    // refusal is the toast's, in plain words (lib/useRun).
+    const r = await run(async () => {
+      const a = await addLead({
+        source, source_detail: detail, name, phone, email, property_id: property || null, agent_id: agent || null,
+        message, received_at: when ? new Date(when).toISOString() : null, anyway,
+      });
+      return a.ok === false && a.same ? { ...a, field: 'same' } : a;
+    }) as Awaited<ReturnType<typeof addLead>>;
+    if (r.ok === false) { if (r.same) { setError(r.error); setSame(r.same); } return; }
     if (r.id) onAdded(r.id);
   };
 

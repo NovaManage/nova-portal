@@ -18,6 +18,7 @@
  *
  * Nothing here writes to Gmail or Telebroad.
  */
+import { readAll } from '@/lib/supabase/read-all';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { summarizeEmails } from '@/lib/leasing-summaries';
 import { gmailContent, gmailGet, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
@@ -26,8 +27,10 @@ import { smsConversation, smsConversations, smsSendCheck, telebroadConfigured } 
 import { normPhone } from '@/lib/leasing-core';
 import { leadForCall, OUT_OF_RUN_TIME, textsBackOff } from '@/lib/leasing-sync-core';
 import { leadForEmail, leavesWaiting, ownWords, parseVoicemailEmail, smsOf, type Sms } from '@/lib/leasing-contacts-core';
+import type { Result as Done } from '@/lib/actions';
 
-export type ContactResult = { ok: true; counts: Record<string, any> } | { ok: false; error: string; setup?: boolean };
+/** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet. */
+export type ContactResult = (Done & { ok: true; counts: Record<string, any> }) | (Done & { ok: false; setup?: boolean });
 
 /** Zillow's mail is the inbox reader's; the reader here leaves it. */
 const ZILLOW = /@(.+\.)?(zillow\.com|zillowrentals\.com|zillowgroup\.com|hotpads\.com|trulia\.com)\b/i;
@@ -333,7 +336,7 @@ export async function readTextHistory(db: SupabaseClient, o: { trigger: 'schedul
   let shape: Record<string, unknown> | null = null;
   try {
     const leads = (await allLeads(db)).filter((l) => l.phone);
-    const { data: due } = await db.from('leasing_leads').select('id, phone').is('history_texts_at', null).neq('stage', 'moved').not('phone', 'is', null).limit(2000);
+    const { data: due } = await readAll(() => db.from('leasing_leads').select('id, phone').is('history_texts_at', null).neq('stage', 'moved').not('phone', 'is', null).order('id'));
     const fresh = new Set((due ?? []).map((d: any) => d.phone));
     const open = new Set(leads.filter((l) => l.stage !== 'moved' && l.stage !== 'lost').map((l) => l.phone));
     const all = new Set(leads.map((l) => l.phone));

@@ -13,9 +13,10 @@
 import { withRm, type RmClient } from '@/lib/rm-client';
 import { appworkConfigured, awInspections, awInspectionTemplates, awOrder, awOrders, awProperties, inBatches, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
-  LOCATIONS, addDays, classifyEviction, clean, d10, excludedProperty, findInspection, fold, isMoveOutTemplate, isTransfer,
-  normalizeOrder, portfolioOf, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
+  addDays, classifyEviction, clean, d10, findInspection, fold, isMoveOutTemplate, isTransfer,
+  moveOutPlaces, normalizeOrder, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
   type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
 } from '@/lib/compliance-core';
 
@@ -43,15 +44,17 @@ export type ComplianceSettings = {
   /** AppWork's templates as last read, for the picker on Setup. */
   aw_templates: { id: number; name: string; active: boolean }[];
   open_limit: number; stale_days: number; min_to_rank: number; exclude_techs: string[]; since: string;
+  /** Rent Manager properties ("location:PropertyID") whose move-outs are not read: the management company's own, and the like. */
+  excluded_properties: string[];
 };
 export const SETTINGS_DEFAULT: ComplianceSettings = {
-  inspect_days: 3, move_out_templates: [], aw_templates: [],
+  inspect_days: 3, move_out_templates: [], aw_templates: [], excluded_properties: [],
   open_limit: 10, stale_days: 7, min_to_rank: 3, exclude_techs: [], since: '2026-01-01',
 };
 export async function loadSettings(db: Db): Promise<ComplianceSettings> {
   const { data } = await db.from('compliance_settings').select('*').eq('id', true).maybeSingle();
   return { ...SETTINGS_DEFAULT, ...(data ?? {}), since: String(data?.since ?? SETTINGS_DEFAULT.since).slice(0, 10),
-    move_out_templates: (data?.move_out_templates ?? []).map(Number), aw_templates: Array.isArray(data?.aw_templates) ? data.aw_templates : [] };
+    move_out_templates: (data?.move_out_templates ?? []).map(Number), excluded_properties: (data?.excluded_properties ?? []).map(String), aw_templates: Array.isArray(data?.aw_templates) ? data.aw_templates : [] };
 }
 
 export type RunResult =
@@ -295,13 +298,15 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
 export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'schedule' | 'refresh'; by?: string | null }): Promise<RunResult> {
   const today = todayNY();
   const asOf = opts.asOf ?? addDays(today, -1);
-  const { data: busy } = await db.from('compliance_runs').select('id, started_at')
-    .eq('status', 'running').order('started_at', { ascending: false }).limit(1).maybeSingle();
-  if (busy && Date.now() - new Date(busy.started_at).getTime() < STALE_MS) {
-    return { ok: false, skipped: true, error: 'Compliance is already being read; it will show here in a minute or two.' };
-  }
+  // A run still "running" after STALE_MS died without finishing (the function timed out): close it, so it
+  // doesn't hold the door shut.
+  await db.from('compliance_runs').update({ status: 'failed', finished_at: new Date().toISOString(), error: 'It stopped before it finished.' })
+    .eq('status', 'running').lt('started_at', new Date(Date.now() - STALE_MS).toISOString());
+  // One run at a time: the database holds at most one running row (compliance_runs_one_running), so two
+  // calls at once can't both start. Checking first and then inserting let both through.
   const { data: run, error: insErr } = await db.from('compliance_runs')
     .insert({ as_of: asOf, trigger: opts.trigger, started_by: opts.by ?? null, status: 'running' }).select('id').single();
+  if (insErr?.code === '23505') return { ok: false, skipped: true, error: 'Compliance is already being read; it will show here in a minute or two.' };
   if (insErr || !run) return { ok: false, error: `Could not start the run: ${insErr?.message ?? 'no row'}` };
 
   const issues: string[] = [];
@@ -320,9 +325,12 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       throw new Error(e instanceof AppworkError ? e.message : `AppWork could not be read: ${String(e?.message ?? e)}`);
     });
 
+    // Which locations and properties count come from Administration › Properties, not a list here.
+    const places = moveOutPlaces(await loadPropertyFoundation(db), settings.excluded_properties);
+    if (!places.locations.length) throw new Error('No managed Rent Manager property is tied on Administration › Properties, so there is nowhere to read move-outs from.');
     const locs: LocRead[] = await withRm(async (rm) => {
       const out: LocRead[] = [];
-      for (const l of LOCATIONS) out.push(await readLocation(rm, l, from, to));
+      for (const l of places.locations) out.push(await readLocation(rm, { key: String(l.id), id: l.id, name: l.name }, from, to));
       return out;
     }, { patient: opts.trigger === 'schedule' });
 
@@ -333,12 +341,15 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     for (const o of live) { const k = unitKey(o.unit); if (k) (unitProps.get(k) ?? unitProps.set(k, new Set()).get(k)!).add(fold(o.property)); }
 
     const rows: any[] = [];
-    let skipped = 0;
+    let skipped = 0, notManaged = 0;
     for (const L of locs) {
       for (const m of L.moveOuts) {
         const p = L.props.get(m.propertyId);
         const t = L.tenants.get(m.tenantId);
-        if (!p || excludedProperty(p.name) || !t) { skipped++; continue; }
+        if (!p || !t) { skipped++; continue; }
+        // Only at a property Nova manages (Administration › Properties) that Setup doesn't leave out (the office's own).
+        const at = places.property(L.id, m.propertyId);
+        if (!at) { notManaged++; continue; }
         // Not a tenant: the office's own accounts ("Nova Office").
         if (/\b(nova office|office|model unit|vacant)\b/.test(fold(`${t.first} ${t.last}`)) && !/\s/.test(t.last)) { skipped++; continue; }
         // A lease with no unit in Rent Manager (UnitID -1: a property-level account) has no unit to
@@ -368,8 +379,8 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
         const unitInsps = unitName ? live.filter((i) => samePlace(i, place, once) && (i.createdAt ?? '') >= addDays(m.moveOut, -60)
           && (i.createdAt ?? '') <= addDays(m.moveOut, 150)).sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).slice(0, 8) : [];
         rows.push({
-          location_id: L.id, lease_id: m.leaseId, loc: L.key, tenant_id: m.tenantId,
-          tenant: t.first ? `${t.last}, ${t.first}` : t.last, portfolio: portfolioOf(L.key, p.name), property: p.name,
+          location_id: L.id, lease_id: m.leaseId, loc: L.name, tenant_id: m.tenantId,
+          tenant: t.first ? `${t.last}, ${t.first}` : t.last, portfolio: at.portfolio, property: p.name,
           // Rent Manager's own ids, so the portal property is found by id (the database fills property_id
           // from them, 2027-01-23-property-foundation.sql); the name alone broke when Rent Manager renamed it.
           rm_property_id: Number.isFinite(m.propertyId) && m.propertyId > 0 ? m.propertyId : null,
@@ -398,7 +409,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       }
     }
 
-    const counts = { ...aw.counts, move_outs: rows.length, skipped, from_day: Number(from.replaceAll('-', '')),
+    // Said, never dropped silently: move-outs at a Rent Manager property that isn't a managed one on Administration › Properties.
+    if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (left out on Setup, no longer managed, or not tied yet) and were left out.`);
+    const counts = { ...aw.counts, move_outs: rows.length, skipped, not_managed: notManaged, from_day: Number(from.replaceAll('-', '')),
       with_inspection: rows.filter((r) => r.inspection).length };
     await db.from('compliance_runs').update({ status: 'done', finished_at: new Date().toISOString(), counts, issues }).eq('id', run.id);
     await db.from('compliance_runs').delete().eq('status', 'done').eq('as_of', asOf).neq('id', run.id);

@@ -3,6 +3,7 @@
  * numbers and names are invented; the shapes are the letters' own (docs/violations-plan.md).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
@@ -456,6 +457,16 @@ t('a sender’s records link takes the street alone, and a phone its ten digits'
   assert.equal(phoneDigits('(860) 555-0101'), '8605550101');
   assert.equal(phoneDigits('1-860-555-0101 ext. 204'), '8605550101');
   assert.equal(phoneDigits('555-0101'), null);
+});
+
+t('a case’s notes are its history’s notes: the notes field is no longer written, and what it held moved into note events', () => {
+  const src = readFileSync('lib/compliance-violations-actions.ts', 'utf8');
+  const fields = src.slice(src.indexOf('const TEXT_FIELDS'), src.indexOf('function caseFields'));
+  assert.ok(!/\['notes', /.test(fields), 'notes is not a field a person sets');
+  assert.ok(/kind: 'note', text: t/.test(src), 'Add a note writes a note event');
+  const sql = readFileSync('scripts/sql/2027-01-27-compliance-violation-notes.sql', 'utf8');
+  assert.ok(/insert into public\.compliance_vio_events \(case_id, at, by, kind, text\)\s+select c\.id, c\.created_at, c\.created_by, 'note'/.test(sql));
+  assert.ok(/update public\.compliance_vio_cases set notes = null where notes is not null;/.test(sql));
 });
 
 console.log(`\nall passed (${n})`);

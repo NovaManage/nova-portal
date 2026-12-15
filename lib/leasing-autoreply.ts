@@ -31,6 +31,7 @@ import {
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
+import { fmtMoney } from '@/components/ui/format';
 
 /** At most this many leads are drafted in one sync run: the rest wait five minutes. */
 const PER_RUN = 8;
@@ -91,19 +92,18 @@ const parkingWords = (f: any) => (f?.parking_included === true ? `parking includ
 export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings: LeasingSettings, now: Date):
   Promise<{ facts: FullFacts; agent: { id: string | null; name: string | null }; lastIn: Said['how'] | null }> {
   const today = nyDay(now.toISOString());
-  const [{ data: unitRows }, { data: placeRows }, { data: offers }, { data: props }, { data: events }, known] = await Promise.all([
+  const [{ data: unitRows }, { data: placeRows }, { data: offers }, foundation, { data: events }, known] = await Promise.all([
     db.from('leasing_units').select('id, name, property_id, place_id, kind, bedrooms, bathrooms, den, rent_cents, status, move_out_date, heat_included, facts:leasing_unit_facts(offer, parking_included, parking_type)').is('gone_at', null),
     db.from('leasing_places').select('id, street, city, state, zip, lat, lng, neighbourhood'),
     db.from('leasing_offers').select('property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today),
-    db.from('properties').select('id, parent_property_id'),
+    loadPropertyFoundation(db),
     db.from('leasing_events').select('at, kind, body, detail, email').eq('lead_id', lead.id).in('kind', ['zillow', 'zillow_reply', 'email', 'text', 'call'])
       .order('at', { ascending: false }).limit(40),
     db.from('leasing_knowledge').select('place_id, topic, answer, status').eq('status', 'confirmed'),
   ]);
-  const covered = withCovers((offers ?? []) as any[], (props ?? []) as any[]);
+  const covered = withCovers((offers ?? []) as any[], foundation);
   // A hidden property's parts are hidden too: a unit sits in a part of the Rent Manager property (it
   // used to be only the exact property, so a unit in a part of one could be offered; Dec 15 2026).
-  const foundation = await loadPropertyFoundation(db);
   const hidden = withParts(foundation, settings.hidden_property_ids);
   const units: Unit[] = ((unitRows ?? []) as any[]).filter((u) => !hidden.has(u.property_id)).map((u) => {
     const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
@@ -178,7 +178,7 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
 
 /** The facts as Claude reads them: rents in dollars, nothing it doesn't need (no ids, no coordinates). */
 function factsForModel(f: FullFacts) {
-  const money = (c: number | null | undefined) => (c == null ? null : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: c % 100 ? 2 : 0 })}`);
+  const money = (c: number | null | undefined) => (c == null ? null : fmtMoney(c / 100, { whole: c % 100 === 0 }));
   const unit = (u: ReturnType<typeof unitFact> | null) => u && {
     bedrooms: u.bedrooms === 0 ? 'studio' : u.bedrooms, bathrooms: u.bathrooms, rent: money(u.rent_cents), first_month_offer: money(u.first_month_cents),
     street: u.street, city: u.city, neighbourhood: u.neighbourhood, available: u.available, where: u.where, miles_away: u.miles,

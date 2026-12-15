@@ -3,7 +3,8 @@
  * (lib/leasing-contacts-core.ts), on invented people and numbers. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import {
+import { readFileSync } from 'node:fs';
+import { tallyTodos,
   addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
@@ -338,6 +339,37 @@ check('a website message becomes a lead only when it reads like someone looking 
   assert.equal(looksLikeRenter('hago entrega del apartamento'), false, 'a tenant moving out');
   assert.equal(looksLikeRenter('We make a travel catalogue and want to add your business'), false);
   assert.equal(looksLikeRenter(''), false);
+});
+
+
+check('what is waiting is counted one way: Today, the menu and Home all read leasingWaiting (sweep, Dec 15 2026)', () => {
+  const now = new Date('2027-01-05T15:00:00Z');
+  const ago = (min: number) => new Date(+now - min * 60_000).toISOString();
+  const lead = (id: string, stage: any, o: any = {}) => ({ id, stage, received_at: o.received ?? ago(30), waiting_since: o.waiting ?? null, last_activity_at: o.active ?? ago(10) });
+  const open = [
+    lead('a', 'new', { received: ago(30) }),           // to answer, not late
+    lead('b', 'new', { received: ago(200) }),          // to answer, late
+    lead('c', 'contacted', { waiting: ago(90) }),      // wrote again, late (home used to count this as well as a "new")
+    lead('d', 'booked'),                               // a showing gone past
+    lead('e', 'contacted', { active: ago(5 * 1440) }), // follow up
+    lead('f', 'contacted'),                            // nothing due yet
+  ];
+  const showings = [{ lead_id: 'd', status: 'booked', starts_at: ago(120), ends_at: ago(90) }];
+  const t = tallyTodos(open, showings, now, { targetMin: 60, followDays: 2 });
+  assert.equal(t.waiting, 5);
+  assert.equal(t.late, 3);
+  assert.deepEqual(t.byKind.get('answer'), { n: 2, late: 1 });
+  assert.deepEqual(t.byKind.get('reply'), { n: 1, late: 1 });
+  assert.deepEqual(t.byKind.get('result'), { n: 1, late: 1 });
+  assert.deepEqual(t.byKind.get('follow'), { n: 1, late: 0 });
+  // Each place that shows the count reads the one loader, and none counts leads by itself.
+  for (const f of ['app/leasing/page.tsx', 'lib/home-queue.ts', 'lib/module-status.ts']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.match(src, /leasingWaiting\(/, `${f} counts with leasingWaiting`);
+    assert.doesNotMatch(src, /from\('leasing_leads'\)/, `${f} does not read leads by itself`);
+  }
+  for (const f of ['app/inventory/page.tsx', 'lib/home-queue.ts', 'lib/module-status.ts'])
+    assert.match(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /inventoryNeeds\(/, `${f} counts Inventory with inventoryNeeds`);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

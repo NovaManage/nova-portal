@@ -7,7 +7,7 @@ import {
   EVENT_LABEL, NOTED, fmtPhone, fmtWait, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
 import { assignAgent, checkAgencyLetter, findSignedLease, logContact, markAnswered, markLeaseSent, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
 import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
@@ -18,6 +18,7 @@ import {
   type JourneyStep,
   fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
+import { plainError } from '@/lib/plain-error';
 
 /**
  * One lead, on the detail template: what they asked and the timeline on the left; on the right what
@@ -39,7 +40,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
 }) {
   const [booking, setBooking] = useState<Showing | 'new' | null>(null);
   const upcoming = showings.filter((s) => s.status === 'booked');
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
   const [kind, setKind] = useState<EventKind>('note');
   const [writing, setWriting] = useState<'text' | 'email' | null>(null);
@@ -271,7 +272,7 @@ function EmailToggle({ id }: { id: string }) {
     <div className="n-stack">
       <div><TextButton aria-expanded={open} onClick={toggle}>{open ? 'Hide the whole email' : 'Show the whole email'}</TextButton></div>
       {open && (loading ? <p className="n-sub">Opening the email…</p>
-        : mail && 'error' in mail ? <Alert tone="warn" title={mail.error} />
+        : mail && 'error' in mail ? <Alert tone="warn" title={plainError(mail.error)} />
         : mail ? <div className="n-stack">
           <DL items={[{ label: 'From', value: (mail as any).from }, ...((mail as any).to ? [{ label: 'To', value: (mail as any).to }] : []),
             { label: 'Subject', value: (mail as any).subject || '(no subject)' }]} />
@@ -297,7 +298,7 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
   lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean; rm: LeadRm | null;
   onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email') => void; onLose: () => void;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const now = new Date();
   const step = nextStep(lead, showings, now);
   const days = Math.max(0, Math.floor((+now - Date.parse(lead.received_at)) / 86_400_000));
@@ -382,21 +383,18 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
 
 /** A text through Telebroad or an email from the leasing inbox, written here and sent at once. */
 function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email'; offer: string | null; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [subject, setSubject] = useState(lead.listing_name || lead.property_name ? `About ${lead.listing_name ?? lead.property_name}` : '');
   const [body, setBody] = useState('');
-  const [error, setError] = useState<string | null>(null);
   const send = async () => {
-    setError(null);
     const r = await run(() => (how === 'text' ? sendLeadText(lead.id, body) : sendLeadEmail(lead.id, subject, body)));
-    if (r?.ok) onClose(); else if (r && r.ok === false) setError(r.error);
+    if (r?.ok) onClose();
   };
   const to = how === 'text' ? fmtPhone(lead.phone) : lead.email;
   return (
     <Dialog title={how === 'text' ? `Text ${to}` : `Email ${to}`} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : 'Send the email'}</Button></>}>
       <div className="n-stack">
-        {error && <Alert tone="stop" title={error} />}
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
         {offer && <Alert tone="info" title={`${offer} on this unit. Mention it if it helps.`} />}

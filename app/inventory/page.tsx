@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadDocuments, loadItems, loadOnHand, loadOpenFlags, loadRuns, loadSettings, loadOpenCount, CATEGORY_LABEL } from '@/lib/inventory-data';
+import { inventoryNeeds, CATEGORY_LABEL } from '@/lib/inventory-data';
 import { weekToBill } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
 import { Badge, Band, Card, CardHead, Empty, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, fmtMoney, plural } from '@/components/ui';
@@ -12,7 +12,6 @@ const FLAG: Record<string, string> = { unknown_appliance: 'An appliance the port
   other_unit: 'Installed in another unit than planned' };
 const DOC: Record<string, string> = { purchase_order: 'Purchase order', vendor_bill: 'Vendor bill', invoice: 'Invoice', location_bill: 'Location bill', attachment: 'Attachment' };
 const POSTING: Record<string, string> = { unknown: 'look for it in Rent Manager', failed: 'not posted', closed_period: 'period closed', waiting_check: 'check the first one' };
-const DAY = 86400000;
 
 /**
  * Inventory today (plan 3.1): what needs someone, each row with the one place that fixes it. Someone with
@@ -27,19 +26,12 @@ export default async function InventoryToday() {
   const p = await myPermissions();
   const sees = (part: string) => holds(p, part, 'view');
   const today = todayNY();
-  const [docs, flags, items, onHand, settings, runs, count, { data: posts }, { data: waiting }] = await Promise.all([
-    loadDocuments(sb, ['read', 'failed']), loadOpenFlags(sb), loadItems(sb), loadOnHand(sb), loadSettings(sb), loadRuns(sb), loadOpenCount(sb),
-    sb.from('inventory_rm_postings').select('id, kind, state, run_id, purchase_id, error').neq('state', 'posted').neq('state', 'posting').limit(100),
-    sb.from('inventory_pieces').select('id, item_id, status, serial, created_at, received_at').in('status', ['ordered', 'in_stock']).limit(1000),
-  ]);
+  // What needs someone, by the one rule the Inventory menu and Home count with (lib/inventory-data inventoryNeeds).
+  const { docs, flags, items, onHand, settings, runs, count, posts, waiting, low, stale, toPost, total } = await inventoryNeeds(sb, sees);
   const name = new Map(items.map((i) => [i.id, i.name]));
-  const low = items.filter((i) => !i.tracked && i.reorder_point != null && (onHand.get(i.id)?.on_hand ?? 0) <= i.reorder_point);
-  const stale = (waiting ?? []).filter((x: any) => Date.parse(x.received_at ?? x.created_at) < Date.now() - settings.stale_days * DAY);
   const due = weekToBill(today);
   const run = runs.find((r) => r.week_start === due.start);
-  const toPost = runs.filter((r) => ['prepared', 'stopped'].includes(r.status));
   const value = [...onHand.values()].reduce((s, v) => s + v.value_cents, 0);
-  const total = docs.length + flags.length + low.length + stale.length + (posts?.length ?? 0) + toPost.length;
 
   return (
     <Page template="dashboard">

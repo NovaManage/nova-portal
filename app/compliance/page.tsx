@@ -174,7 +174,7 @@ export default async function ComplianceToday() {
           {techs && <Card aria-label="Technicians yesterday">
             <CardHead title="Technicians yesterday"
               sub={<>{plural(done, 'job')} done{flagged.length && top.length ? `\u00a0· ${plural(flagged.length, 'technician')} with too much open work` : ''}</>}
-              actions={<LinkButton href="/compliance/technicians" size="sm">All technicians</LinkButton>} />
+              actions={<LinkButton href="/compliance/technicians" size="sm">Every technician</LinkButton>} />
             {top.length === 0 && <Empty title="Nobody ranked yesterday">Nobody completed {plural(settings.min_to_rank, 'job')} or more yesterday (work orders and inspections), the fewest to be ranked.</Empty>}
             {worst.length > 0 && <>
               <Band>{plural(flagged.length, 'technician')} with too much open work{flagged.length > worst.length ? `, the ${worst.length} with the most` : ''}</Band>

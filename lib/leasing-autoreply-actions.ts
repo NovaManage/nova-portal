@@ -18,8 +18,9 @@ import { draftFor, sendDraft } from '@/lib/leasing-autoreply';
 import { AUTOREPLY_SOURCES, KNOWLEDGE_TOPICS } from '@/lib/leasing-autoreply-core';
 import { readLatLng } from '@/lib/leasing-places-core';
 import { normEmail } from '@/lib/leasing-core';
+import type { Result as Done } from '@/lib/actions';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+type Result = Done;
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 const touch = () => revalidatePath('/leasing', 'layout');
 

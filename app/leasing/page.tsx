@@ -2,12 +2,12 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
-import { loadInboxRuns, loadJobRuns, loadLeasingSettings, loadLeads, loadLineCalls, loadBookedShowings, loadOpenLeads, loadShowingsBetween, loadUnreadable } from '@/lib/leasing-data';
+import { leasingWaiting, loadInboxRuns, loadJobRuns, loadLeads, loadLineCalls, loadShowingsBetween, loadUnreadable } from '@/lib/leasing-data';
 import { nyToIso } from '@/lib/leasing-sync-core';
 import { todayNY } from '@/lib/dates';
 import LineCalls from './LineCalls';
 import { fmtWait, median, minutesBetween } from '@/lib/leasing-core';
-import { leadTodo, TODO_KINDS, type TodoKey } from '@/lib/leasing-contacts-core';
+import { TODO_KINDS, type TodoKey } from '@/lib/leasing-contacts-core';
 import UnreadableList from './UnreadableList';
 import {
   Badge, Card, CardHead, Footnote, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDateTime, fmtTime, plural, TabLinks,
@@ -31,27 +31,18 @@ export default async function LeasingToday({ searchParams }: { searchParams: Pro
   const since = new Date(+now - 30 * 86_400_000).toISOString();
   const day = todayNY(now);
   const dayStart = nyToIso(day, '00:00')!;
-  const [p, settings, open, recent, runs, unreadable, showings, lineCalls, jobs, today] = await Promise.all([
-    myPermissions(), loadLeasingSettings(sb), loadOpenLeads(sb), loadLeads(sb, since), loadInboxRuns(sb, 1), loadUnreadable(sb),
-    loadBookedShowings(sb), loadLineCalls(sb), loadJobRuns(sb, 30),
+  const [p, todo, recent, runs, unreadable, lineCalls, jobs, today] = await Promise.all([
+    myPermissions(), leasingWaiting(sb, now), loadLeads(sb, since), loadInboxRuns(sb, 1), loadUnreadable(sb),
+    loadLineCalls(sb), loadJobRuns(sb, 30),
     loadShowingsBetween(sb, dayStart, new Date(Date.parse(dayStart) + 86_400_000).toISOString()),
   ]);
   const lastPhone = jobs.find((j) => j.job === 'phone') ?? null;
   const lastRm = jobs.find((j) => j.job === 'outcomes') ?? null;
   const canEdit = holds(p, 'leasing.leads.leads', 'edit');
 
-  // What is waiting on each open lead, counted by kind, with how many of them are late.
-  const booked = new Map<string, typeof showings>();
-  for (const s of showings) booked.set(s.lead_id, [...(booked.get(s.lead_id) ?? []), s]);
-  const tally = new Map<TodoKey, { n: number; late: number }>();
-  for (const l of open) {
-    const t = leadTodo(l, booked.get(l.id) ?? [], now, { targetMin: settings.first_contact_minutes, followDays: settings.follow_up_days });
-    if (!t?.due) continue;
-    const c = tally.get(t.key) ?? { n: 0, late: 0 };
-    c.n++; if (t.late) c.late++;
-    tally.set(t.key, c);
-  }
-  const waiting = [...tally.values()].reduce((a, c) => a + c.n, 0);
+  // What is waiting on each open lead, counted by kind, with how many of them are late: the one count the
+  // Leasing menu and Home use too (lib/leasing-data.ts leasingWaiting).
+  const { settings, byKind: tally, waiting } = todo;
   const todays = today.filter((s) => s.status !== 'cancelled');
   const nextUp = todays.find((s) => Date.parse(s.ends_at) > +now) ?? null;
 

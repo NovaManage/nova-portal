@@ -264,18 +264,44 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
   }
 
   /* -------------------------------------------------------------- Leasing */
+  /* What is waiting on the team, by the one count Leasing today and the menu use (lib/leasing-data
+     leasingWaiting): Home used to count leads at "new" plus every lead with a message waiting, so it
+     could disagree with Today (sweep, Dec 15 2026). One row per kind of work, each opening Leads filtered to it. */
   if (granted.includes('leasing') && holds(perms, 'leasing.today.queue')) {
     jobs.push((async () => {
-      // A new lead not answered yet: the answer target is Leasing setup's (an hour unless changed).
-      const { count } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true }).eq('stage', 'new');
-      const { count: waiting } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true })
-        .not('waiting_since', 'is', null).not('stage', 'in', '(moved,lost)');
-      if (count) items.push({ module: 'leasing', late: null, count,
-        title: `${plural(count, 'new lead')} to answer`, line: 'Not contacted yet.',
-        tone: 'warn', state: 'attention', href: '/leasing', go: 'Open Today' });
-      if (waiting) items.push({ module: 'leasing', late: null, count: waiting,
-        title: `${plural(waiting, 'renter')} wrote again`, line: 'A Zillow message no one has answered.',
-        tone: 'neutral', state: 'todo', href: '/leasing', go: 'Open Today' });
+      const { leasingWaiting } = await import('@/lib/leasing-data');
+      const { TODO_KINDS } = await import('@/lib/leasing-contacts-core');
+      const { byKind } = await leasingWaiting(sb);
+      for (const k of TODO_KINDS) {
+        const c = byKind.get(k.key);
+        if (!c?.n) continue;
+        items.push({ module: 'leasing', late: c.late ? 0 : null, count: c.n, title: k.title, line: k.line,
+          badge: c.late ? `${c.late} ${k.key === 'result' ? 'overdue' : 'late'}` : undefined,
+          tone: c.late ? 'stop' : 'warn', state: c.late ? 'blocked' : 'attention',
+          href: `/leasing/leads?todo=${k.key}`, go: 'See them' });
+      }
+    })().catch(() => {}));
+  }
+
+  /* ------------------------------------------------------------ Inventory */
+  /* What needs someone, by the one rule Inventory today and the menu use (lib/inventory-data inventoryNeeds). */
+  if (granted.includes('inventory') && holds(perms, 'inventory.today.queue')) {
+    jobs.push((async () => {
+      const { inventoryNeeds } = await import('@/lib/inventory-data');
+      const sees = (part: string) => holds(perms, part);
+      const n = await inventoryNeeds(sb, sees);
+      const stopped = sees('inventory.billing.runs') ? n.toPost.filter((r) => r.status === 'stopped').length : 0;
+      const failed = sees('inventory.billing.runs') ? n.posts.filter((x: any) => x.state !== 'waiting_check').length : 0;
+      if (n.total) items.push({ module: 'inventory', late: stopped || failed ? 0 : null, count: n.total,
+        title: `${plural(n.total, 'thing needs', 'things need')} someone in Inventory`,
+        line: [sees('inventory.billing.runs') && n.toPost.length && plural(n.toPost.length, 'run') + ' to post',
+          sees('inventory.billing.runs') && n.posts.length && plural(n.posts.length, 'Rent Manager posting') + ' to settle',
+          sees('inventory.purchases.purchases') && n.docs.length && plural(n.docs.length, 'document') + ' to check',
+          sees('inventory.appliances.appliances') && n.flags.length + n.stale.length && plural(n.flags.length + n.stale.length, 'appliance') + ' to sort out',
+          sees('inventory.stock.stock') && n.low.length && plural(n.low.length, 'item') + ' running low'].filter(Boolean).join(' · '),
+        badge: stopped || failed ? `${stopped + failed} blocked` : undefined,
+        tone: stopped || failed ? 'stop' : 'warn', state: stopped || failed ? 'blocked' : 'attention',
+        href: '/inventory', go: 'Open Inventory today' });
     })().catch(() => {}));
   }
 

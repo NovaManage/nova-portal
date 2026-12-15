@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import type { Issuer, VioSettings } from '@/lib/compliance-violations-data';
 import { connectAppworkUpdates, saveIssuer, saveVioSettings } from '@/lib/compliance-violations-actions';
 import { KIND_SHORT, type Kind } from '@/lib/compliance-violations-core';
@@ -18,7 +18,7 @@ import {
 export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers, canConnect }: {
   settings: VioSettings; issuers: Issuer[]; canEdit: boolean; canIssuers: boolean; canConnect: boolean;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const start = { email_on: settings.email_on, email_to: settings.email_to.join(', '), email_cc: settings.email_cc.join(', '),
     due_soon_days: String(settings.due_soon_days), city_default_days: String(settings.city_default_days), s8_default_days: String(settings.s8_default_days),
     order_priority_id: settings.order_priority_id == null ? '' : String(settings.order_priority_id),
@@ -37,7 +37,7 @@ export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers
     order_priority_id: v.order_priority_id.trim() === '' ? null : Number(v.order_priority_id),
     appeal_days: Number(v.appeal_days), call_again_days: Number(v.call_again_days),
     telebroad_call_link: v.telebroad_call_link.trim() || null, telebroad_number_link: v.telebroad_number_link.trim() || null,
-  })).then((ok) => { if (ok) setInitial(v); });
+  })).then(({ ok }) => { if (ok) setInitial(v); });
 
   const days = (k: 'due_soon_days' | 'city_default_days' | 's8_default_days' | 'appeal_days' | 'call_again_days', id: string, unit: string) => (
     <span className="n-with-unit">
@@ -104,9 +104,9 @@ export default function ViolationsSetup({ settings, issuers, canEdit, canIssuers
     </Card>
 
     {issuer && <IssuerDialog issuer={issuer} busy={busy} onClose={() => setIssuer(null)}
-      onSave={(i) => run(() => saveIssuer(i as any)).then((ok) => { if (ok) setIssuer(null); })} />}
+      onSave={(i) => run(() => saveIssuer(i as any)).then(({ ok }) => { if (ok) setIssuer(null); })} />}
     {connect && <Confirm title="Connect AppWork’s updates?" confirmLabel="Connect them" busy={busy} onClose={() => setConnect(false)}
-      onConfirm={() => run(() => connectAppworkUpdates()).then((ok) => { if (ok) setConnect(false); })}>
+      onConfirm={() => run(() => connectAppworkUpdates()).then(({ ok }) => { if (ok) setConnect(false); })}>
       <p>This asks AppWork to tell the portal whenever a work order changes. It adds one webhook in AppWork’s settings; nothing else changes there.</p>
     </Confirm>}
   </>;

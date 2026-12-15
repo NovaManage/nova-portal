@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import type { InboxDoc } from '@/lib/compliance-violations-data';
 import { discardLetter, letterLink, readLetter, setAsideLetter, startLetters } from '@/lib/compliance-violations-actions';
 import { docTypeLabel, setAsideType, KIND_SHORT, SEP, type LetterDoc } from '@/lib/compliance-violations-core';
@@ -24,7 +24,7 @@ export default function LettersView({ inbox, canRead, forCase }: {
   inbox: InboxDoc[]; canRead: boolean; forCase: { id: string; place: string; title: string } | null;
 }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [progress, setProgress] = useState<Progress[]>([]);
   const [working, setWorking] = useState(false);
   const [aside, setAside] = useState<{ doc: InboxDoc; index: number | null; why: string } | null>(null);
@@ -127,7 +127,7 @@ export default function LettersView({ inbox, canRead, forCase }: {
       {aside && (
         <Dialog title="Set this letter aside" onClose={() => setAside(null)}
           footer={<div className="n-row">
-            <Button variant="primary" busy={busy} disabled={!aside.why.trim()} onClick={() => run(() => setAsideLetter(aside.doc.id, aside.index, aside.why)).then((ok) => { if (ok) setAside(null); })}>Set it aside</Button>
+            <Button variant="primary" busy={busy} disabled={!aside.why.trim()} onClick={() => run(() => setAsideLetter(aside.doc.id, aside.index, aside.why)).then(({ ok }) => { if (ok) setAside(null); })}>Set it aside</Button>
             <Button variant="ghost" onClick={() => setAside(null)}>Cancel</Button>
           </div>}>
           <Field label="Why" htmlFor="aside-why" hint="It stays in the portal with this reason, on no case.">
@@ -137,7 +137,7 @@ export default function LettersView({ inbox, canRead, forCase }: {
       )}
       {discard && (
         <Confirm danger title={`Remove ${discard.file_name}?`} confirmLabel="Remove it" busy={busy} onClose={() => setDiscard(null)}
-          onConfirm={() => run(() => discardLetter(discard.id)).then((ok) => { if (ok) setDiscard(null); })}>
+          onConfirm={() => run(() => discardLetter(discard.id)).then(({ ok }) => { if (ok) setDiscard(null); })}>
           <p>For an upload that went wrong: the file and what was read from it go. A letter you mean to keep but not track is set aside instead.</p>
         </Confirm>
       )}

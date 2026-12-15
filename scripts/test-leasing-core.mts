@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  checkNewLead, likelySame, queue, median, fmtWait, stampFirstContact, normPhone, fmtPhone, cleanName, isStage, MANUAL_SOURCES,
+  checkNewLead, inboxAlertDue, likelySame, queue, median, fmtWait, stampFirstContact, normPhone, fmtPhone, cleanName, isStage, MANUAL_SOURCES,
 } from '../lib/leasing-core.ts';
 
 let failures = 0;
@@ -74,6 +74,17 @@ check('helpers: median, waits, phones, names, stages', () => {
   assert.equal(fmtWait(14), '14 min'); assert.equal(fmtWait(190), '3 h 10 min'); assert.equal(fmtWait(120), '2 h'); assert.equal(fmtWait(2880), '2 days');
   assert.equal(normPhone('+1 555 201 0147'), '5552010147'); assert.equal(fmtPhone('5552010147'), '(555) 201-0147');
   assert.equal(cleanName('N/A'), null); assert.ok(isStage('booked')); assert.ok(!isStage('nope'));
+});
+
+
+check('a failed scheduled inbox read emails the Overseer once a day; a busy or not-set-up read never does (owner, Dec 15 2026)', () => {
+  const failed = { ok: false };
+  assert.equal(inboxAlertDue(failed, null, '2027-01-05'), true, 'the first failure');
+  assert.equal(inboxAlertDue(failed, '2027-01-04', '2027-01-05'), true, 'a new day');
+  assert.equal(inboxAlertDue(failed, '2027-01-05', '2027-01-05'), false, 'already told today');
+  assert.equal(inboxAlertDue({ ok: false, busy: true }, null, '2027-01-05'), false, 'another run was reading');
+  assert.equal(inboxAlertDue({ ok: false, setup: true }, null, '2027-01-05'), false, 'not set up yet');
+  assert.equal(inboxAlertDue({ ok: true }, null, '2027-01-05'), false, 'it worked');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
