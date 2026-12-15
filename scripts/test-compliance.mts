@@ -434,8 +434,13 @@ check('move-outs are read where Administration › Properties says: managed Rent
   assert.deepEqual(places.property(17, 11), { id: 'p2', portfolio: '' });
   assert.equal(places.property(3, 99), null, 'a Rent Manager property not in the portal (the office’s own) is left out');
   assert.equal(places.property(14, 5), null, 'no longer managed is left out');
+  // The management company's own property is managed and tied (in its own portfolio group): Setup leaves it out.
+  const setup = moveOutPlaces(f, ['17:11']);
+  assert.equal(setup.property(17, 11), null, 'left out on Setup');
+  assert.deepEqual(setup.property(3, 11), { id: 'p1', portfolio: 'Elm Hill Holdings' }, 'the same PropertyID in another location still counts');
+  assert.deepEqual(setup.locations.map((l) => l.id), [3], 'a location whose only managed property is left out is not read');
   const run = readFileSync('lib/compliance-run.ts', 'utf8');
-  assert.ok(/moveOutPlaces\(await loadPropertyFoundation\(db\)\)/.test(run) && !/LOCATIONS|excludedProperty|portfolioOf/.test(run), 'the read keeps no list of its own');
+  assert.ok(/moveOutPlaces\(await loadPropertyFoundation\(db\), settings\.excluded_properties\)/.test(run) && !/LOCATIONS|excludedProperty|portfolioOf/.test(run), 'the read keeps no list of its own');
   assert.ok(/if \(notManaged\) issues\.push/.test(run), 'what is left out is said on the run');
 });
 

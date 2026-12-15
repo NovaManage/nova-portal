@@ -1031,3 +1031,4 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | A letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | No visible change: a property's units now include those of every part under it, at any depth. |
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | "Paints by what is left to do" is pills, not tabs: it narrows the list. |
 | Tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | "Jobs by what is left to do" is pills, not tabs. |
+| Compliance setup `/compliance/setup` (properties left out, Dec 15, 2026) | good (g g g g g g g g) | Move-out inspections has "Properties left out": chips with a picker of the managed Rent Manager properties by location, the same shape as "Leave out of the ranking" below it. Move-outs are otherwise read wherever Administration › Properties says. |

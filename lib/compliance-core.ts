@@ -59,20 +59,25 @@ export type LocKey = string;
 /**
  * Where the move-out read looks, from Administration › Properties (owner, Dec 15 2026): no list kept in the
  * code. A location is read when it has a managed Rent Manager property (tied, not "No longer managed");
- * a move-out counts only at such a property, so the office's own accounts ("Not a real property") and the
- * properties Nova no longer manages are left out, the same in every module. Its portfolio is the portfolio
+ * a move-out counts only at such a property, and not at one left out on Compliance setup (`leftOut`,
+ * "location:PropertyID": the management company's own property is a managed one, so it is left out there,
+ * as Collections does, until the shared exclusion model replaces both). Its portfolio is the portfolio
  * group its property is in. Rent Manager locations are separate databases: a property is found by its
  * location and PropertyID together, never across locations.
  */
-export function moveOutPlaces(f: Foundation): {
+export function moveOutPlaces(f: Foundation, leftOut: string[] = []): {
   locations: { id: number; name: string }[];
   property: (locationId: number, rmPropertyId: number) => { id: string; portfolio: string } | null;
 } {
-  const managed = f.properties.filter((n) => !n.isPart && n.active && n.locationId != null && n.rmPropertyId != null);
+  const out = new Set(leftOut);
+  const key = (loc: number, pid: number) => `${loc}:${pid}`;
+  const managed = f.properties.filter((n) => !n.isPart && n.active && n.locationId != null && n.rmPropertyId != null
+    && !out.has(key(n.locationId, n.rmPropertyId)));
   const locIds = new Set(managed.map((n) => n.locationId as number));
   return {
     locations: f.locations.filter((l) => locIds.has(l.id)).map((l) => ({ id: l.id, name: l.name })),
     property: (locationId, rmPropertyId) => {
+      if (out.has(key(locationId, rmPropertyId))) return null;
       const n = nodeOf(f, propertyForRm(f, locationId, { rmPropertyId }));
       if (!n || !n.active || n.isPart) return null;
       return { id: n.id, portfolio: groupNamesOf(f, n.id).portfolios[0] ?? '' };

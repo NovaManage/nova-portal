@@ -44,15 +44,17 @@ export type ComplianceSettings = {
   /** AppWork's templates as last read, for the picker on Setup. */
   aw_templates: { id: number; name: string; active: boolean }[];
   open_limit: number; stale_days: number; min_to_rank: number; exclude_techs: string[]; since: string;
+  /** Rent Manager properties ("location:PropertyID") whose move-outs are not read: the management company's own, and the like. */
+  excluded_properties: string[];
 };
 export const SETTINGS_DEFAULT: ComplianceSettings = {
-  inspect_days: 3, move_out_templates: [], aw_templates: [],
+  inspect_days: 3, move_out_templates: [], aw_templates: [], excluded_properties: [],
   open_limit: 10, stale_days: 7, min_to_rank: 3, exclude_techs: [], since: '2026-01-01',
 };
 export async function loadSettings(db: Db): Promise<ComplianceSettings> {
   const { data } = await db.from('compliance_settings').select('*').eq('id', true).maybeSingle();
   return { ...SETTINGS_DEFAULT, ...(data ?? {}), since: String(data?.since ?? SETTINGS_DEFAULT.since).slice(0, 10),
-    move_out_templates: (data?.move_out_templates ?? []).map(Number), aw_templates: Array.isArray(data?.aw_templates) ? data.aw_templates : [] };
+    move_out_templates: (data?.move_out_templates ?? []).map(Number), excluded_properties: (data?.excluded_properties ?? []).map(String), aw_templates: Array.isArray(data?.aw_templates) ? data.aw_templates : [] };
 }
 
 export type RunResult =
@@ -324,7 +326,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     });
 
     // Which locations and properties count come from Administration › Properties, not a list here.
-    const places = moveOutPlaces(await loadPropertyFoundation(db));
+    const places = moveOutPlaces(await loadPropertyFoundation(db), settings.excluded_properties);
     if (!places.locations.length) throw new Error('No managed Rent Manager property is tied on Administration › Properties, so there is nowhere to read move-outs from.');
     const locs: LocRead[] = await withRm(async (rm) => {
       const out: LocRead[] = [];
@@ -345,7 +347,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
         const p = L.props.get(m.propertyId);
         const t = L.tenants.get(m.tenantId);
         if (!p || !t) { skipped++; continue; }
-        // Only at a property Nova manages (Administration › Properties): not the office's own accounts, not one no longer managed.
+        // Only at a property Nova manages (Administration › Properties) that Setup doesn't leave out (the office's own).
         const at = places.property(L.id, m.propertyId);
         if (!at) { notManaged++; continue; }
         // Not a tenant: the office's own accounts ("Nova Office").
@@ -408,7 +410,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     }
 
     // Said, never dropped silently: move-outs at a Rent Manager property that isn't a managed one on Administration › Properties.
-    if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (the office's own, no longer managed, or not tied yet) and were left out.`);
+    if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (left out on Setup, no longer managed, or not tied yet) and were left out.`);
     const counts = { ...aw.counts, move_outs: rows.length, skipped, not_managed: notManaged, from_day: Number(from.replaceAll('-', '')),
       with_inspection: rows.filter((r) => r.inspection).length };
     await db.from('compliance_runs').update({ status: 'done', finished_at: new Date().toISOString(), counts, issues }).eq('id', run.id);
