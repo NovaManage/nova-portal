@@ -74,7 +74,9 @@ await check('Renewals: no premium today, and no difference per quote against it,
   const flow = src('app/renewals/[id]/RenewalFlow.tsx');
   assert.match(flow, /value=\{seesMoney \? <Money value=\{policy\.total_premium\} whole \/> : <Hidden \/>\} term="premium today"/);
   assert.match(flow, /!seesMoney \? null : c\.incumbent_premium/);
-  assert.match(flow, /if \(!seesMoney\) return <td key=\{q\.id\}>\{fmtMoney\(q\.premium\)\}<\/td>;/);
+  // The comparison is a DataTable: the Price row's today cell and each quote's cell, before any difference is worked out.
+  assert.match(flow, /key: 'price', item: 'Price', today: seesMoney \? fmtMoney\(policy\.total_premium\) : <Hidden \/>/);
+  assert.match(flow, /if \(!seesMoney\) return fmtMoney\(q\.premium\);/);
 });
 await check('someone limited to certain properties: their part shows no premium without Money and accruals', () => {
   assert.match(src('lib/insurance-part.ts'), /const money = !\(await refusal\(sb, 'insurance\.policies\.money', 'view'\)\)/);
