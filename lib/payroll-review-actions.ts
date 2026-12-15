@@ -31,7 +31,7 @@ import { RULE_NAMES, markHistoryText, personName } from '@/lib/payroll-words';
 import { SIGN_OFF_FIELDS, SIGN_OFF_LABEL, type SignOffField } from '@/lib/payroll-signoff';
 import { exactIlike } from '@/lib/like';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SETTINGS = new Set(['review_email', 'ctsavings_code', 'notify_email', 'tovi_email', 'tovi_name',

@@ -56,7 +56,7 @@ function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }
  * is each employee's defaults. They sit in two sections of the one setup page (owner, Nov 23 2026).
  */
 export default function EmployeesView({ people, positions, settings, reviewEmail, approverEmail = '', approverName = '',
-  notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
+  reviewerJob = null, approverJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
   // Every setting here, the run's and each employee's, is Change payroll settings.
   const canSettings = useCan('payroll.manage_settings', 'allow');
   const canGas = useCan('payroll.people.payroll_employee_settings.gas_eligible', 'edit');
@@ -112,8 +112,9 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
           <CardBody>
             <div className="n-stack loose">
               <div className="n-stack tight">
-                <Field label="Time-card reviewer" htmlFor="review-email"
-                  hint="The day’s exceptions and the sign-off go here; the morning pull sends them by itself. They sign in with a Payroll reviewer account (People, under Administration).">
+                <JobHolder job={reviewerJob} label="Exception reviewer" />
+                <Field label="Time-card reviewer, while nobody holds the job" htmlFor="review-email"
+                  hint="The day’s exceptions and the sign-off go to the exception reviewer; the morning pull sends them by itself. They sign in with a Payroll reviewer account (People, under Administration).">
                   <span className="n-row">
                     <input id="review-email" className="n-input" type="email" value={email} disabled={!canSettings} placeholder="name@example.com"
                       onChange={(e) => setEmail(e.target.value)} />
@@ -122,7 +123,8 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
                 </Field>
               </div>
               <div className="n-stack tight">
-                <Field label="Payroll approver" htmlFor="tovi-email"
+                <JobHolder job={approverJob} label="Approver" />
+                <Field label="Payroll approver, while nobody holds the job" htmlFor="tovi-email"
                   hint="Step 7 sends the approval link here. No account is needed: the link opens the run’s figures and has the Approve button, and stops if the figures change.">
                   <input id="tovi-email" className="n-input" type="email" value={tEmail} disabled={!canSettings} placeholder="name@example.com"
                     onChange={(e) => setTEmail(e.target.value)} />
@@ -257,4 +259,19 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
       </div>}
     </>
   );
+}
+
+/**
+ * Who holds a payroll job on Permissions › Jobs, said above the address that stands in for it. The emails go
+ * to the job's holder; the address typed here is used only while nobody holds the job (consistency plan B2).
+ */
+function JobHolder({ job, label }: { job: { email: string | null; name: string | null } | null; label: string }) {
+  const action = { href: '/users/permissions?tab=jobs', label: 'Permissions › Jobs' };
+  return job?.email
+    ? <Alert tone="info" title={`${job.name ?? job.email} is the ${label.toLowerCase()}`} action={action}>
+        The emails go to {job.email}. The address below is not used while someone holds the job.
+      </Alert>
+    : <Alert tone="warn" title={`Nobody is the ${label.toLowerCase()}`} action={action}>
+        Until someone holds the {label} job, the emails go to the address below.
+      </Alert>;
 }

@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { NOTICES } from '../lib/payroll-notify.ts';
 import { RULES, runExceptions } from '../lib/payroll-exceptions.ts';
 import { applyBillAs, inputsFromSnapshot } from '../lib/fingercheck-inputs.ts';
-import { withDeptNames, teamLabel, noteExplains } from '../lib/payroll-words.ts';
+import { withDeptNames, teamLabel, noteExplains, firstName, personName } from '../lib/payroll-words.ts';
+import { pickRecipient } from '../lib/payroll-jobs.ts';
 import { reviewState } from '../lib/payroll-review-notices.ts';
 import { buildReviewRows, seenOf, sameSeen } from '../lib/payroll-review-rows.ts';
 import { englishOf, needsEnglish } from '../lib/payroll-note-english.ts';
@@ -659,6 +660,36 @@ check('only someone shown the notes as written gets their English, and only an e
   assert.match(panels, /seesAllPay\(reader\.perms\)\)\s*\n?\s*x\.noteTrouble = await addNoteEnglish\(sb, id, x, holds\(reader\.perms, 'payroll\.runs\.hours', 'edit'\)\)/);
   // The reviewer's page is handed reviewerView() only, which names its fields: no English there.
   assert.ok(!/noteEnglish/.test(readFileSync('lib/payroll-exceptions-load.ts', 'utf8')));
+});
+
+check('firstName: "Last, First" gives the first name, not the last (consistency plan B2)', () => {
+  assert.equal(firstName('Pell, Rufus'), 'Rufus');
+  assert.equal(firstName('Rufus Pell'), 'Rufus');
+  assert.equal(firstName('  pell ,  rufus  james '), 'Rufus');
+  assert.equal(firstName('Rufus'), 'Rufus');
+  assert.equal(firstName(''), 'someone');
+  assert.equal(firstName(null), 'someone');
+  assert.equal(firstName(null, 'the office'), 'the office');
+  // The one helper: no screen keeps its own comma-splitting copy.
+  for (const f of ['components/payroll/ExceptionsBoard.tsx', 'components/payroll/ConfirmRows.tsx']) {
+    assert.ok(!/const firstName\s*=/.test(readFileSync(f, 'utf8')), f);
+  }
+  assert.equal(personName('pell, rufus'), 'Pell, Rufus');
+});
+
+check('Payroll emails the job holder on Permissions › Jobs; the old setting only while nobody holds it', () => {
+  assert.deepEqual(pickRecipient({ email: 'job@example.invalid', name: 'Job Holder' }, 'old@example.invalid', 'Old'),
+    { email: 'job@example.invalid', name: 'Job Holder', from: 'job' });
+  assert.deepEqual(pickRecipient(null, ' old@example.invalid ', 'Old'), { email: 'old@example.invalid', name: 'Old', from: 'setting' });
+  assert.deepEqual(pickRecipient({ email: '  ', name: 'x' }, 'old@example.invalid'), { email: 'old@example.invalid', name: null, from: 'setting' });
+  assert.deepEqual(pickRecipient(undefined, null), { email: null, name: null, from: 'none' });
+  // Every place that sent to review_email or tovi_email now asks lib/payroll-jobs.ts.
+  for (const f of ['lib/payroll-exceptions-load.ts', 'lib/payroll-setup-checks.ts', 'lib/payroll-guide.ts',
+    'lib/payroll-final-changes-send.ts', 'lib/payroll-commission-actions.ts', 'lib/payroll-approval-actions.ts']) {
+    const src = readFileSync(f, 'utf8');
+    assert.ok(!/'(review_email|tovi_email)'/.test(src), `${f} still reads the old setting itself`);
+    assert.match(src, /(reviewer|approver)Recipient/, f);
+  }
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

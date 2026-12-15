@@ -86,6 +86,18 @@ Splits:
 - A zero amount shown as a dash shows `$0` (`TimeCard`, `RunGuide`).
 - `payroll_settings` holds AppWork painters and the tub tech, which are Compliance's setup, plus Rent Manager bank caches. Each moves to the module that owns it.
 
+Done on `claude/sweep-payroll`: the reviewer and approver emails go to the job holders (`payroll_job_holders()`, `lib/payroll-jobs.ts`; the old setting answers only while a job has nobody), one `firstName`, the `own-money` and `own-result` findings, `<Empty>`, Insights' filters remembered. Left: the Exceptions location drop-down (Payroll billing locations, not properties, until phase 3 of the property plan) and the notice list (`notify_email`, several addresses; whether the Run preparer job joins it is the owner's call).
+
+The move of what `payroll_settings` holds for others (plan only; nothing moves until Compliance's and the shared session's work has merged, since both touch these keys):
+
+| Keys today | Read and written by | Moves to | How |
+|---|---|---|---|
+| `appwork_paint_painters`, `appwork_paint_since`, `appwork_paint_run_until` | `lib/appwork-paint.ts` (Compliance's AppWork paint; Payroll reads the paint pay off it) | `compliance_settings` (or one `appwork_settings` row owned by Compliance in `lib/permissions/pages.ts`) | 1. a dated migration creates the table with RLS (read: View on any part that shows paint; write: Edit on Compliance's AppWork setup) and copies the three rows; 2. `appwork-paint.ts` reads the new table first, `payroll_settings` second, for one release; 3. a second migration deletes the old rows once live has read the new ones. |
+| `appwork_tub_tech`, `appwork_tub_since`, `appwork_tub_pull`, `appwork_tub_history` | `lib/appwork-tubs.ts` | the same table | as above. `appwork_tub_pull` and `appwork_tub_history` are a job's run log, not setup: they go to the shared run log (B6, "one run log shape") rather than the settings table. |
+| `rm_bank:<location>` | `app/api/cron/payroll-watch` writes; `lib/payroll-guide.ts` reads | a Rent Manager cache owned by the shared Rent Manager service (B6), keyed by location and payee, with `checked_at` | Each location's row is a cache of Rent Manager's own answer, so nothing is copied: the new table starts empty and the watcher fills it within a week (it refreshes a row older than 7 days). Until then `payroll-guide` reads either. Kept per location, never carried across (each location is its own database). |
+
+After the move, `payroll_settings` holds only Payroll's own keys, and a line in `check:consistency` refuses a `payroll_settings` read of a key outside Payroll's list.
+
 **B3. Collections**
 
 Bugs:

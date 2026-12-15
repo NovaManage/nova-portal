@@ -6,14 +6,14 @@ import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { setPayrollSetting, addCtSavingsEntry } from '@/lib/payroll-review-actions';
 import { Hidden, WithHidden } from '@/components/Hidden';
-import { Button, Card, CardBody, CardFoot, CardHead, Count, DataTable, Empty, Field, fmtDate, fmtDateTime } from '@/components/ui';
+import { Button, Card, CardBody, CardFoot, CardHead, Count, DataTable, Empty, Field, fmtDate, fmtDateTime, fmtMoney } from '@/components/ui';
 
 /* The rate and the flat amount are fields of their own: one taken out for this person
    (lib/permissions/redact) says Hidden, never blank. */
 const contribution = (r: any) => {
   const h = (k: string) => r.__hidden?.includes(k);
   if (r.contribution_pct != null) return `${Number(r.contribution_pct)}%`;
-  if (r.flat_amount != null) return `$${Number(r.flat_amount).toFixed(2)}`;
+  if (r.flat_amount != null) return fmtMoney(r.flat_amount);
   return h('contribution_pct') || h('flat_amount') ? <Hidden /> : '';
 };
 

@@ -40,7 +40,10 @@ const clock = (v: string | null | undefined) => {
   const h = Number(m[1]);
   return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
 };
+/* Hours, not money: a day cell with no time stays blank, as on the Fingercheck card the office reads it
+   beside. A single figure said in words (the drawer) shows 0.00, since zero there is a value (`hrsSaid`). */
 const hrs = (n: number | null | undefined) => (n ? n.toFixed(2) : '');
+const hrsSaid = (n: number | null | undefined) => Number(n ?? 0).toFixed(2);
 /** "SP27 – 166 Collins St", or the code alone when its name says nothing more. */
 const withName = (code: string, name: string | null | undefined) => (name && name !== code ? `${code} – ${name}` : code);
 
@@ -234,7 +237,7 @@ function DetailWindow({ detail, card, flags, onClose, onEdit, onDelete }: {
   if (detail.kind === 'schedule') {
     return <Dialog title={`Schedule, ${when}`} onClose={onClose}>
       <DL items={d.schedule.map((s, i) => ({ label: d.schedule.length > 1 ? `Shift ${i + 1}` : 'Shift', value: `${clock(s.start)} – ${clock(s.end)}` }))
-        .concat([{ label: 'Scheduled time', value: hrs(d.scheduled) }])} />
+        .concat([{ label: 'Scheduled time', value: hrsSaid(d.scheduled) }])} />
     </Dialog>;
   }
   if (detail.kind === 'errors') {

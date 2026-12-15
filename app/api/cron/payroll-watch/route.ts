@@ -12,6 +12,7 @@ import { readBillPayments } from '@/lib/payroll-bill-payments';
 import { periodLabel, PAYMENTS_EVERY_H } from '@/lib/payroll';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { STEP_COUNT } from '@/lib/payroll-steps';
+import { fmtMoney } from '@/components/ui/format';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -421,7 +422,7 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
       }
       if (g.steps.every((s: any) => s.status === 'done')) {
         const f = g.steps.find((s: any) => s.key === 'close')?.data?.summary?.figures;
-        const money = (n: number) => `$${Number(n ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const money = (n: number) => fmtMoney(n ?? 0); // the portal's one money format: zero is $0.00
         await notify(db, 'notify_run_complete', `Payroll ${label}: complete`,
           `Every step is done and the bills are paid.\n\nTotal payroll ${money(f?.total)} · back-charged ${money(f?.charged)} · Nova’s remainder ${money(f?.remainder)}.`,
           `/payroll/runs/${run.id}`, { runId: run.id, event: 'run_complete' });

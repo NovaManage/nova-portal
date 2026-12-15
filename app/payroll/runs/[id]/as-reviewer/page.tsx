@@ -47,7 +47,7 @@ export default async function AsReviewer({ params, searchParams }: { params: Pro
   const perms = await myPermissions(sb);
   // The notes: everyone's with every pay figure, otherwise only the viewer's own (reviewerView).
   const v = reviewerViewFor(reviewerView(x, { id: auth.user.id, perms }), perms);
-  const to = x.reviewEmail ?? '(no reviewer address set)';
+  const to = x.reviewEmail ?? '(nobody is the exception reviewer)';
   /* Her email as a preview, for an office viewer: what it says goes through the same stripping as
      the review itself, so a flag's words without a money-free wording lose their amounts for
      anyone who does not see every pay figure. */
