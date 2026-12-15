@@ -65,6 +65,14 @@ export function withPlaces<R extends PerfRun | null>(run: R, f: Foundation): R {
 
 /** The Rent Manager location of each dashboard location key (owes and Section 8 rows of days before Dec 15 2026 carry only the key). */
 const LOC_BY_KEY: Record<string, number> = Object.fromEntries(DASH_LOCATIONS.map((l) => [l.key, l.id]));
+/*
+ * A day kept from before Dec 15 2026 names its portfolio by an old code and its collections rows carry no
+ * location: the location each code was read from, so a limited person still sees their share of those days.
+ * Nothing new is written with these codes (a row now carries `loc_id` and `by_manager`).
+ */
+const OLD_CODE_LOC: Record<string, keyof typeof LOC_BY_KEY> = { SBM: 'sbm', CRA: 'carriage', CT: 'nova', AD: 'nova', SD: 'nova', NB: 'nova' };
+const rowLoc = (r: any): number | undefined => r.loc_id ?? (OLD_CODE_LOC[r.portfolio] ? LOC_BY_KEY[OLD_CODE_LOC[r.portfolio]] : undefined);
+const byManager = (r: any): boolean => r.by_manager ?? (r.loc_id == null && r.portfolio === 'CRA');
 
 /**
  * One day's figures cut down to a limited person's properties (owner, Nov 2026): the
@@ -81,10 +89,12 @@ export function performancePart<R extends PerfRun | null>(run: R, s: Scope | nul
   if (!run || seesAll(s)) return run;
   const d = run.data ?? {};
   /* A collections row says its location since Dec 15 2026 (its portfolio is a property group, which
-     names no location). A row of an earlier day has none: it is left out, never guessed. A row by
-     manager across a whole property (Carriage-Regency) is only for whoever has the whole location. */
-  const collections = ((d.collections ?? []) as any[]).filter((r) => r.loc_id != null
-    && (r.by_manager ? hasRmLocation(s, r.loc_id) : hasRmName(s, r.loc_id, r.property)));
+     names no location); an earlier day's by its old code (rowLoc). A row by manager across a whole
+     property (Carriage-Regency) is only for whoever has the whole location. */
+  const collections = ((d.collections ?? []) as any[]).filter((r) => {
+    const loc = rowLoc(r);
+    return loc != null && (byManager(r) ? hasRmLocation(s, loc) : hasRmName(s, loc, r.property));
+  });
   const locOf = (r: any): number | undefined => r.loc_id ?? LOC_BY_KEY[r.loc];
   const mine = (r: any) => locOf(r) != null && hasRmName(s, locOf(r)!, r.property);
   const owes = ((d.owes ?? []) as any[]).filter(mine);
