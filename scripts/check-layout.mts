@@ -79,7 +79,7 @@ if (existsSync('.env.local')) {
 }
 
 /** Pages anyone can reach, checked on every pull request. */
-export const TEMPLATE_PAGES = ['list', 'detail', 'beside', 'dashboard', 'flow', 'form', 'reading'].map((t) => `/design/templates/${t}`);
+export const TEMPLATE_PAGES = ['list', 'detail', 'beside', 'dashboard', 'flow', 'form', 'setup', 'reading'].map((t) => `/design/templates/${t}`);
 // /design is behind sign-in: signed out it redirects to /login, so it is checked signed in only
 // (VER-05). The "not-a-real" links are meant to show their own expired or not-found page.
 export const PUBLIC_PAGES = ['/login', '/reset', '/join/not-a-real-invite', '/reset/not-a-real-link', '/approve/not-a-real-link', '/welcome', '/auth/complete'];
