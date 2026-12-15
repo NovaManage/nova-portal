@@ -48,8 +48,7 @@
       "lib/collections-dashboard.ts": 4,
       "lib/collections-import.ts": 1,
       "lib/collections-performance-data.ts": 1,
-      "lib/collections.ts": 1,
-      "lib/compliance-core.ts": 3
+      "lib/collections.ts": 1
     },
     "part-walk": {
       "lib/leasing-sync.ts": 1

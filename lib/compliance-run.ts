@@ -13,9 +13,10 @@
 import { withRm, type RmClient } from '@/lib/rm-client';
 import { appworkConfigured, awInspections, awInspectionTemplates, awOrder, awOrders, awProperties, inBatches, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
-  LOCATIONS, addDays, classifyEviction, clean, d10, excludedProperty, findInspection, fold, isMoveOutTemplate, isTransfer,
-  normalizeOrder, portfolioOf, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
+  addDays, classifyEviction, clean, d10, findInspection, fold, isMoveOutTemplate, isTransfer,
+  moveOutPlaces, normalizeOrder, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
   type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
 } from '@/lib/compliance-core';
 
@@ -322,9 +323,12 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       throw new Error(e instanceof AppworkError ? e.message : `AppWork could not be read: ${String(e?.message ?? e)}`);
     });
 
+    // Which locations and properties count come from Administration › Properties, not a list here.
+    const places = moveOutPlaces(await loadPropertyFoundation(db));
+    if (!places.locations.length) throw new Error('No managed Rent Manager property is tied on Administration › Properties, so there is nowhere to read move-outs from.');
     const locs: LocRead[] = await withRm(async (rm) => {
       const out: LocRead[] = [];
-      for (const l of LOCATIONS) out.push(await readLocation(rm, l, from, to));
+      for (const l of places.locations) out.push(await readLocation(rm, { key: String(l.id), id: l.id, name: l.name }, from, to));
       return out;
     }, { patient: opts.trigger === 'schedule' });
 
@@ -335,12 +339,15 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     for (const o of live) { const k = unitKey(o.unit); if (k) (unitProps.get(k) ?? unitProps.set(k, new Set()).get(k)!).add(fold(o.property)); }
 
     const rows: any[] = [];
-    let skipped = 0;
+    let skipped = 0, notManaged = 0;
     for (const L of locs) {
       for (const m of L.moveOuts) {
         const p = L.props.get(m.propertyId);
         const t = L.tenants.get(m.tenantId);
-        if (!p || excludedProperty(p.name) || !t) { skipped++; continue; }
+        if (!p || !t) { skipped++; continue; }
+        // Only at a property Nova manages (Administration › Properties): not the office's own accounts, not one no longer managed.
+        const at = places.property(L.id, m.propertyId);
+        if (!at) { notManaged++; continue; }
         // Not a tenant: the office's own accounts ("Nova Office").
         if (/\b(nova office|office|model unit|vacant)\b/.test(fold(`${t.first} ${t.last}`)) && !/\s/.test(t.last)) { skipped++; continue; }
         // A lease with no unit in Rent Manager (UnitID -1: a property-level account) has no unit to
@@ -370,8 +377,8 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
         const unitInsps = unitName ? live.filter((i) => samePlace(i, place, once) && (i.createdAt ?? '') >= addDays(m.moveOut, -60)
           && (i.createdAt ?? '') <= addDays(m.moveOut, 150)).sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).slice(0, 8) : [];
         rows.push({
-          location_id: L.id, lease_id: m.leaseId, loc: L.key, tenant_id: m.tenantId,
-          tenant: t.first ? `${t.last}, ${t.first}` : t.last, portfolio: portfolioOf(L.key, p.name), property: p.name,
+          location_id: L.id, lease_id: m.leaseId, loc: L.name, tenant_id: m.tenantId,
+          tenant: t.first ? `${t.last}, ${t.first}` : t.last, portfolio: at.portfolio, property: p.name,
           // Rent Manager's own ids, so the portal property is found by id (the database fills property_id
           // from them, 2027-01-23-property-foundation.sql); the name alone broke when Rent Manager renamed it.
           rm_property_id: Number.isFinite(m.propertyId) && m.propertyId > 0 ? m.propertyId : null,
@@ -400,7 +407,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       }
     }
 
-    const counts = { ...aw.counts, move_outs: rows.length, skipped, from_day: Number(from.replaceAll('-', '')),
+    // Said, never dropped silently: move-outs at a Rent Manager property that isn't a managed one on Administration › Properties.
+    if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (the office's own, no longer managed, or not tied yet) and were left out.`);
+    const counts = { ...aw.counts, move_outs: rows.length, skipped, not_managed: notManaged, from_day: Number(from.replaceAll('-', '')),
       with_inspection: rows.filter((r) => r.inspection).length };
     await db.from('compliance_runs').update({ status: 'done', finished_at: new Date().toISOString(), counts, issues }).eq('id', run.id);
     await db.from('compliance_runs').delete().eq('status', 'done').eq('as_of', asOf).neq('id', run.id);

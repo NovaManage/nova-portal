@@ -7,10 +7,11 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { buildFoundation } from '../lib/property-foundation.ts';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
   rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
-  portfolioOf, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+  moveOutPlaces, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
 let failures = 0;
@@ -340,10 +341,7 @@ check('day, week (Monday to Sunday) and month periods, and stepping through them
   assert.deepEqual(shiftPeriod('week', periodFor('week', '2026-11-12'), -1), { from: '2026-11-02', to: '2026-11-08' });
 });
 check('portfolios as the collections reports group them', () => {
-  assert.equal(portfolioOf('sbm', 'Anything'), 'SBM');
-  assert.equal(portfolioOf('carriage', 'Carriage'), 'CRA');
-  assert.equal(portfolioOf('nova', 'Silas Deane Apartments'), 'SD');
-  assert.equal(portfolioOf('nova', 'Somewhere new'), 'NS');
+  // The portfolio is now the property's portfolio group: see "move-outs are read where Administration › Properties says" below.
 });
 
 check('one rule for "needs action": an inspection linked by hand counts by its own state (CMP-02)', () => {
@@ -414,6 +412,31 @@ check('Compliance pages use the shared property filter and the shared action hoo
     assert.ok(/matchesPick\(foundation, /.test(src), `${f} filters with matchesPick`);
     assert.ok(!/components\/collections\/useAct/.test(src), `${f} uses useRun`);
   }
+});
+
+check('move-outs are read where Administration › Properties says: managed Rent Manager properties, their locations and portfolio groups', () => {
+  const f = buildFoundation([
+    { id: 'p1', name: 'Wethersfield Apartments', parent_property_id: null, rm_location_id: 3, rm_property_id: 11, active: true },
+    { id: 'p1a', name: 'North Wing', parent_property_id: 'p1', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'p2', name: '101 Benton Street', parent_property_id: null, rm_location_id: 17, rm_property_id: 11, active: true },
+    // "No longer managed": its location has nothing else, so it is not read at all.
+    { id: 'p3', name: 'Tower One', parent_property_id: null, rm_location_id: 14, rm_property_id: 5, active: false },
+  ], [{ id: 'g1', name: 'Elm Hill Holdings', kind: 'portfolio', members: ['p1'] }], [
+    { location_id: 3, property_id: 11, location_name: 'Nova South', short_name: 'WA', name: 'Wethersfield Apartments' },
+    { location_id: 3, property_id: 99, location_name: 'Nova South', short_name: 'OFF', name: 'Office account' },
+    { location_id: 17, property_id: 11, location_name: 'SBM', short_name: 'BEN', name: '101 Benton Street' },
+    { location_id: 14, property_id: 5, location_name: 'Hartford', short_name: 'T1', name: 'Tower One' },
+  ]);
+  const places = moveOutPlaces(f);
+  assert.deepEqual(places.locations.map((l) => l.id).sort((a, b) => a - b), [3, 17], 'only locations with a managed property');
+  assert.deepEqual(places.property(3, 11), { id: 'p1', portfolio: 'Elm Hill Holdings' });
+  // The same PropertyID in another location is another property: never carried across.
+  assert.deepEqual(places.property(17, 11), { id: 'p2', portfolio: '' });
+  assert.equal(places.property(3, 99), null, 'a Rent Manager property not in the portal (the office’s own) is left out');
+  assert.equal(places.property(14, 5), null, 'no longer managed is left out');
+  const run = readFileSync('lib/compliance-run.ts', 'utf8');
+  assert.ok(/moveOutPlaces\(await loadPropertyFoundation\(db\)\)/.test(run) && !/LOCATIONS|excludedProperty|portfolioOf/.test(run), 'the read keeps no list of its own');
+  assert.ok(/if \(notManaged\) issues\.push/.test(run), 'what is left out is said on the run');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

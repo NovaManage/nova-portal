@@ -1,4 +1,5 @@
 import { dtf } from '@/lib/dates';
+import { groupNamesOf, nodeOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
 /**
  * Compliance: every move-out held to its inspection, and every technician to his work orders.
  * Pure — no database, no Rent Manager, no AppWork — so the tests run it as is.
@@ -52,29 +53,31 @@ export const propKey = (s: unknown) => fold(clean(s)).replace(/\b(apartments?|ap
 
 /* ================================================================= locations */
 
-export type LocKey = 'sbm' | 'carriage' | 'nova';
-// Left as is for now: which locations the morning read covers moves to rm_properties with the shared exclusion model (docs/property-foundation-plan.md, phase 4).
-export const LOCATIONS: { key: LocKey; id: number; name: string }[] = [
-  { key: 'sbm', id: 17, name: 'SBM Portfolio' },
-  { key: 'carriage', id: 12, name: 'Carriage – Regency' },
-  { key: 'nova', id: 3, name: 'Nova South' },
-];
-/** The management company's own properties are not tenancies. */
-// Left as is for now: becomes rm_properties.is_property / the shared exclusion model (docs/property-foundation-plan.md, phase 4).
-const EXCLUDE_PROPS = ['nova realty management', 'south montgomery', 'sbm general'];
-export const excludedProperty = (prop: string) => EXCLUDE_PROPS.some((x) => prop.toLowerCase().includes(x));
-// Only fills the stored move-out's portfolio code; the move-outs page shows the portfolio group instead. Goes with the column (phase 4).
-const NOVA_PORTFOLIO: [string, string][] = [
-  ['acton', 'CT'], ['lisbon', 'CT'], ['wethersfield', 'CT'], ['whitmore', 'CT'],
-  ['alden', 'AD'], ['silas deane', 'SD'], ['west main', 'NB'],
-];
-/** The portfolio a property is in, as the collections reports group them. */
-export function portfolioOf(loc: LocKey, property: string): string {
-  if (loc === 'sbm') return 'SBM';
-  if (loc === 'carriage') return 'CRA';
-  const p = property.toLowerCase();
-  for (const [k, v] of NOVA_PORTFOLIO) if (p.includes(k)) return v;
-  return 'NS';
+/** A Rent Manager location, as a move-out names it: its LocationID, as text (transfers compare it). */
+export type LocKey = string;
+
+/**
+ * Where the move-out read looks, from Administration › Properties (owner, Dec 15 2026): no list kept in the
+ * code. A location is read when it has a managed Rent Manager property (tied, not "No longer managed");
+ * a move-out counts only at such a property, so the office's own accounts ("Not a real property") and the
+ * properties Nova no longer manages are left out, the same in every module. Its portfolio is the portfolio
+ * group its property is in. Rent Manager locations are separate databases: a property is found by its
+ * location and PropertyID together, never across locations.
+ */
+export function moveOutPlaces(f: Foundation): {
+  locations: { id: number; name: string }[];
+  property: (locationId: number, rmPropertyId: number) => { id: string; portfolio: string } | null;
+} {
+  const managed = f.properties.filter((n) => !n.isPart && n.active && n.locationId != null && n.rmPropertyId != null);
+  const locIds = new Set(managed.map((n) => n.locationId as number));
+  return {
+    locations: f.locations.filter((l) => locIds.has(l.id)).map((l) => ({ id: l.id, name: l.name })),
+    property: (locationId, rmPropertyId) => {
+      const n = nodeOf(f, propertyForRm(f, locationId, { rmPropertyId }));
+      if (!n || !n.active || n.isPart) return null;
+      return { id: n.id, portfolio: groupNamesOf(f, n.id).portfolios[0] ?? '' };
+    },
+  };
 }
 
 /* ================================================================== evictions */
