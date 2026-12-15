@@ -71,7 +71,7 @@ check('only the server runs it; it emails the Overseer job; only people who mana
   assert.match(MIGRATION, /where private\.can\('admin\.permissions', 'edit'\)/);
   assert.doesNotMatch(MIGRATION, /@[a-z0-9-]+\.(com|invalid|org)/i, 'no address in the migration');
   const route = fs.readFileSync('app/api/cron/security-check/route.ts', 'utf8');
-  assert.match(route, /process\.env\.CRON_SECRET/);
+  assert.match(route, /const refused = cronRefusal\(req\);\s*if \(refused\) return refused;/);   // the scheduler's shared check (lib/cron-auth.ts)
   assert.match(route, /security_check_recipients/);
   assert.doesNotMatch(route, /@[a-z0-9-]+\.(com|invalid|org)/i, 'no address in the route');
 });

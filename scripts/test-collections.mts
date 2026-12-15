@@ -1494,7 +1494,7 @@ t('stipulations still missing from Rent Manager are posted by the morning run an
   assert.match(lib, /!c\.is_test && stipNeedsRm\(c\.stip\)/);
   assert.match(readFileSync('lib/collections-run.ts', 'utf8'), /postMissingStipulations\(db\)/);
   const route = readFileSync('app/api/cron/collections-stipulations/route.ts', 'utf8');
-  assert.match(route, /CRON_SECRET/);
+  assert.match(route, /cronRefusal\(req\)/);
   assert.match(readFileSync('scripts/sql/2027-01-19-collections-stipulations-cron.sql', 'utf8'), /'\/api\/cron\/collections-stipulations'/);
 });
 
