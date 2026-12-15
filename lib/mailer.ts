@@ -1,5 +1,7 @@
 import nodemailer from 'nodemailer';
 import { dayWords } from '@/lib/dates';
+import { fmtMoney } from '@/components/ui/format';
+import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
 import { NOVA_LOGO_BASE64 } from './email-logo';
 import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from './signature';
 import { NOVA_MARK_BASE64 } from './signature-logo';
@@ -45,7 +47,7 @@ const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
  * background, and the reversed logo was then white on white (owner, Nov 23 2026).
  */
 function shell(heading: string, body: string, cta?: { label: string; href: string },
-               footnote?: string, module: 'portal' | 'insurance' | 'payroll' | 'collections' | 'compliance' = 'portal') {
+               footnote?: string, module: MailModule = 'portal') {
   return `
 <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#fbf9f6"
   style="background:#fbf9f6;padding:32px 0;font-family:'Source Sans 3',Segoe UI,Arial,sans-serif">
@@ -69,7 +71,7 @@ function shell(heading: string, body: string, cta?: { label: string; href: strin
       </td></tr>
       <tr><td bgcolor="#fbf9f6" style="background:#fbf9f6;border-top:1px solid #f2efe9;padding:14px 28px;
         font-size:11.5px;color:#7d6f66">
-        Nova Management &middot; ${module}
+        Nova Management &middot; ${mailModuleLabel(module)}
       </td></tr>
     </table>
   </td></tr>
@@ -190,6 +192,7 @@ export const emails = {
            scripts/sql/check-security.sql says what each rule means.</p>`,
       said.ok ? undefined : { label: 'Open the portal', href: url },
       'Sent every Monday morning by the portal itself, to whoever holds the Overseer job (Permissions › Jobs).',
+      'admin',
     ),
   }),
 
@@ -202,6 +205,7 @@ export const emails = {
       `<ul style="margin:0;padding-left:18px">${n.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`,
       { label: 'Open Inventory billing', href: url },
       'Sent by the portal each Monday after it prepares the week’s run, to whoever holds the Inventory lead job (Permissions › Jobs).',
+      'inventory',
     ),
   }),
 
@@ -321,7 +325,7 @@ export const emails = {
          </div>`,
         { label: 'Open the renewal', href: p.url },
         'Sent by the Nova portal (Insurance). Recipients and timing are set on the '
-        + 'Renewals page.'),
+        + 'Renewals page.', 'insurance'),
     };
   },
 
@@ -400,8 +404,8 @@ export const emails = {
          ${section('Coming up', soon.map((i) =>
              card(i, (i.businessDays ?? 99) <= 3 ? 'stop' : 'warn')).join(''))}`,
         { label: 'Open the portal', href: p.url },
-        'Closing a notice in the portal stops these. Sent by the Nova insurance '
-        + 'tracker on the same schedule as the renewal reminders.'),
+        'Closing a notice in the portal stops these. Sent by the Nova portal '
+        + 'on the same schedule as the renewal reminders.', 'insurance'),
     };
   },
 
@@ -463,8 +467,8 @@ export const emails = {
     source: 'estimate' | 'register' | 'checks';
     rows: { label: string; indent?: boolean; amount: number | null }[] }) => {
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const money = (n: number | null) => n == null ? '—'
-      : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    // The portal's one money format (brackets for a negative), as on every page.
+    const money = (n: number | null) => fmtMoney(n);
     const table = `<table style="border-collapse:collapse;width:100%;font-size:13px;color:#241408;margin:14px 0 0">
       ${p.rows.map((r) => `<tr>
         <td style="border-bottom:1px solid #f1ede6;padding:6px 6px;${r.indent ? 'padding-left:22px;color:#6b584c' : 'font-weight:600'}">${esc(r.label)}</td>
@@ -499,8 +503,7 @@ export const emails = {
     mix: { label: string; count: number; billedCents: number }[];
     agents: { name: string; cents: number }[]; byCheck: { name: string; cents: number }[]; notes: string[] }) => {
     const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const money = (c: number | null) => c == null ? '—'
-      : `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const money = (c: number | null) => (c == null ? fmtMoney(null) : fmtMoney(c / 100));
     const cell = 'border-bottom:1px solid #f1ede6;padding:6px 6px';
     const table = (rows: string) => `<table style="border-collapse:collapse;width:100%;font-size:13px;color:#241408;margin:14px 0 0">${rows}</table>`;
     const head = (a: string, b: string, c?: string) => `<tr><td style="${cell};color:#6b584c;font-size:12px">${a}</td>`
