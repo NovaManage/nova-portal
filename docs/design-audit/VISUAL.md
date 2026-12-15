@@ -1040,6 +1040,25 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Find (phone) `/inventory/field/find` | good (g g g g g g g g) | As Count. |
 | Take (phone) `/inventory/field/take` | good (g g g g g g g g) | As Count. |
 
+## Compliance on the shared foundation (consistency sweep, Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Buttons run through the shared `useRun` (the same toast, spinner and refresh as every module); property filters are the shared `PropertyFilter`; "Clear filters" and "Every …" everywhere; a choice that narrows a list is `Pills`; date ranges are the shared `DatePicker`.
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance today `/compliance` | good (g g g g g g g g) | "All technicians" reads "Every technician". |
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | Portfolio, property group and property are the shared filter (multi-selects with counts; a part counts under its property), on the one row with search, crew and open tasks at 1440; still kept in the address by name (several joined by "\|", and ?location= added). "All" pill reads "Every unit"; "Clear" reads "Clear filters". |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | The shared filter replaces the portfolio and property drop-downs; a move-out's portfolio is the portfolio group its property is in (the hard-coded codes are gone from the page). "All" reads "Every move-out" (range and pill). The date range is two calendars. At 1440 the filters wrap to a second row beside the date line, as Violations' do. |
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | No visible change: Save runs through `useRun`. |
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | "Go to" and the date range are calendar buttons ("Go to a day", "From …", "To …") at the toolbar's end, not browser date fields. |
+| Violations `/compliance/violations` | good (g g g g g g g g) | City violations / Section 8 are pills (they narrow the list); "Clear" reads "Clear filters". |
+| A case `/compliance/violations/[id]` | good (g g g g g g g g) | Notes are the timeline's notes only: The case's details no longer has a Notes box, and what the old field held shows in the timeline under whoever filed the case. |
+| Letters `/compliance/violations/letters` | good (g g g g g g g g) | No visible change: Read, Set aside and Remove run through `useRun`. |
+| A letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | No visible change: a property's units now include those of every part under it, at any depth. |
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | "Paints by what is left to do" is pills, not tabs: it narrows the list. |
+| Tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | "Jobs by what is left to do" is pills, not tabs. |
+| Compliance setup `/compliance/setup` (properties left out, Dec 15, 2026) | good (g g g g g g g g) | Move-out inspections has "Properties left out": chips with a picker of the managed Rent Manager properties by location, the same shape as "Leave out of the ranking" below it. Move-outs are otherwise read wherever Administration › Properties says. |
+
 ## Collections on the shared foundation (Dec 15, 2026)
 
 Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed (workstream B3 of `docs/portal-consistency-plan.md`). Every page loaded with no console errors and no sideways scroll at any size. Actions now run through the shared `useRun` (a toast for each answer, "Saved." when the action names nothing else).

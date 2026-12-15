@@ -18,7 +18,7 @@ import {
   includePaint, includeReadyPaints, leavePaint, acceptPaintFlag, reopenPaint, setPaintType, confirmPaintUnit, setPainters,
 } from '@/lib/appwork-paint-actions';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, Icon, LinkButton, Seg, Tabs, TextButton, Thumbs,
+  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, Icon, LinkButton, Seg, Pills, TextButton, Thumbs,
   fmtDate, fmtDateTime, fmtMoney, type Column, type Tone,
 } from '@/components/ui';
 
@@ -136,10 +136,10 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
           </Card>
         )}
 
-        <Tabs label="Paints by what is left to do" idPrefix="paint" value={pile} onChange={setPile}
+        <Pills label="Paints by what is left to do" value={pile} onChange={setPile}
           items={([['decide', 'To decide'], ['included', 'In this run'], ['other', 'Left out'], ['declined', 'Not unit paints'], ['earlier', 'Paid before']] as [Pile, string][])
             .map(([key, label]) => ({ key, label, count: piles[key].length }))} />
-        <div id={`paint-panel-${pile}`} role="tabpanel" aria-labelledby={`paint-${pile}`} className="n-stack">
+        <div className="n-stack">
           {pile === 'decide' && canEdit && t.ready > 0 && (
             <Alert tone="info" title={`${plural(t.ready, 'paint')} with nothing flagged.`}>
               The written unit type agrees with Rent Manager and the Cost is the rate. Include {t.ready === 1 ? 'it' : 'them'} in one go, or one by one below.

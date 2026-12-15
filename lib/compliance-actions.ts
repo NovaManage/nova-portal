@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import type { Result } from '@/lib/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusalAll, refusalAny, isLimited, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -12,17 +13,16 @@ import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { runCompliance } from '@/lib/compliance-run';
 import { dtf } from '@/lib/dates';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
 
 /** Who is asking, and whether they may: every check listed must pass. */
-async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+async function who(checks: Array<[string, Need]>): Promise<{ ok: true; sb: any; id: string } | { ok: false; error: string }> {
   const sb = await supabaseServer();
   // Checked locally against Supabase's published key: no round trip. Row level security still guards every read and write.
   const id = await signedIn(sb);
-  if (!id) return { error: 'Not signed in.' };
+  if (!id) return { ok: false, error: 'Not signed in.' };
   const refused = await refusalAll(sb, checks);
-  if (refused) return { error: refused };
-  return { sb, id };
+  if (refused) return { ok: false, error: refused };
+  return { ok: true, sb, id };
 }
 
 /* Setting why a tenant left, or linking an inspection: Edit on Move-out inspections' parts (owner, Nov 2026). */
@@ -191,6 +191,7 @@ export async function acceptTypedTime(input: { order_id: number; span_start: num
 
 export async function saveComplianceSettings(input: {
   inspect_days: number; move_out_templates: number[]; open_limit: number; stale_days: number; min_to_rank: number; exclude_techs: string[];
+  excluded_properties: string[];
 }): Promise<Result> {
   /* Each section is its own part (owner, Nov 2026): Move-out inspection settings and Technician
      settings. Only the sections the person can change are written; the rest keep what is stored. */
@@ -205,13 +206,15 @@ export async function saveComplianceSettings(input: {
   if ((!moveOuts && days == null) || (!techSet && (limit == null || stale == null || min == null))) return { ok: false, error: 'Each number must be a whole number in range.' };
   const templates = [...new Set((input.move_out_templates ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20);
   const techs = [...new Set((input.exclude_techs ?? []).map((x) => String(x).trim()).filter(Boolean))].slice(0, 100);
+  // Rent Manager properties as "location:PropertyID", as Collections keeps them: never a name.
+  const leftOut = [...new Set((input.excluded_properties ?? []).map((x) => String(x).trim()).filter((x) => /^\d+:\d+$/.test(x)))].slice(0, 200);
   const { data, error } = await me.sb.from('compliance_settings').update({
-    ...(moveOuts ? {} : { inspect_days: days, move_out_templates: templates }),
+    ...(moveOuts ? {} : { inspect_days: days, move_out_templates: templates, excluded_properties: leftOut }),
     ...(techSet ? {} : { open_limit: limit, stale_days: stale, min_to_rank: min, exclude_techs: techs }),
     updated_by: me.id, updated_at: new Date().toISOString(),
   }).eq('id', true).select('id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'Nothing was saved.' };
   touch();
-  return { ok: true, message: 'Saved. A change of template takes effect at the next read.' };
+  return { ok: true, message: 'Saved. A change of template or of the properties left out takes effect at the next read.' };
 }

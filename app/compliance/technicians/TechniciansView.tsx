@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { acceptTypedTime, periodOrders } from '@/lib/compliance-actions';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import {
   JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
 import type { TechOrder } from '@/lib/compliance-data';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
+  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
   CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
 } from '@/components/ui';
 import { dtf } from '@/lib/dates';
@@ -48,6 +48,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
   const [anchor, setAnchor] = useSticky('cm.tech.anchor', yesterday);
   const [range, setRange] = useSticky<Period>('cm.tech.range', { from: addDays(yesterday, -6), to: yesterday });
   const [open, setOpen] = useState<string | null>(null);
+  // The days the calendars offer: the last three years, to today.
+  const pickable = useMemo(() => { const out: string[] = []; for (let d = addDays(today, -1096); d <= today; d = addDays(d, 1)) out.push(d); return out; }, [today]);
   // Everyone is listed by default, those with nothing done in the period too (owner, Nov 26 2026): a
   // technician with no finished jobs still has open work worth seeing. The button hides them.
   const [showIdle, setShowIdle] = useState(true);
@@ -167,7 +169,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       : null) },
     { key: 'open', label: 'Open now', kind: 'num', total: 'sum', render: (r) => {
       const t = openTone(r, settings.openLimit);
-      return <Badge tone={t === 'mute' ? 'neutral' : t}>{r.open}</Badge>;
+      return <Badge tone={t}>{r.open}</Badge>;
     } },
     { key: 'oldestOpenDays', label: 'Oldest open', kind: 'num', render: (r) => (r.oldestOpenDays != null ? plural(r.oldestOpenDays, 'day') : 'none') },
     { key: 'trend', label: 'Last 12 weeks', sortValue: (r) => (r.trend ? r.trend.reduce((a, b) => a + b, 0) : 0), render: (r) => (r.trend ? <CountSpark values={r.trend} label="Jobs done per week, last 12 weeks" /> : 'none') },
@@ -182,11 +184,11 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
 
       <Toolbar end={mode === 'range' ? (
         <>
-          <label className="n-row nowrap">From <input className="n-input auto" type="date" value={range.from} max={yesterday} onChange={(e) => isDay(e.target.value) && setRange({ ...range, from: e.target.value })} /></label>
-          <label className="n-row nowrap">To <input className="n-input auto" type="date" value={range.to} max={today} onChange={(e) => isDay(e.target.value) && setRange({ ...range, to: e.target.value })} /></label>
+          <DatePicker label="From" value={range.from} available={pickable.filter((d) => d <= yesterday)} text={`From ${fmtDate(range.from)}`} onChange={(d) => setRange({ ...range, from: d })} />
+          <DatePicker label="To" value={range.to} available={pickable} text={`To ${fmtDate(range.to)}`} onChange={(d) => setRange({ ...range, to: d })} />
         </>
       ) : (
-        <label className="n-row nowrap">Go to <input className="n-input auto" type="date" value={anchor} max={today} onChange={(e) => isDay(e.target.value) && setAnchor(e.target.value)} /></label>
+        <DatePicker label="Go to a day" value={anchor} available={pickable} text="Go to a day" onChange={setAnchor} />
       )}>
         <Seg label="Period" value={mode} onChange={(g) => {
           if (g === 'range') setRange({ from: period.from, to: period.to });
@@ -269,7 +271,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
   r: TechRow; today: string; data: { open: TechOrder[]; done: TechOrder[] } | null; error: string | null; when: string;
   settings: TechSettings; periodLabel: string; period: Period; onClose: () => void; canAccept: boolean; onChanged: () => void;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   /* Time typed in by hand over the cap, on the days of the period: not counted unless someone with Edit
      accepts it as real time (owner, Dec 3 2026: "leave the typed in by hand hours as is, but add the
      option to accept that time as real time and include it"). */
@@ -278,7 +280,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
     .filter((sp) => sp.length === 3 && sp[1] > JOB_HOURS_CAP * 60)
     .map((sp) => ({ key: `${o.id}:${sp[0]}`, order: o, start: sp[0], minutes: sp[1], at: new Date((sp[0] + sp[1]) * 60_000).toISOString(), accepted: sp[2] === 2 }))
     .filter((t) => { const d = nyDay(Date.parse(t.at)); return d >= period.from && d <= period.to; })) : [];
-  const accept = (t: Typed, on: boolean) => void run(() => acceptTypedTime({ order_id: t.order.id, span_start: t.start, on })).then((ok) => ok && onChanged());
+  const accept = (t: Typed, on: boolean) => void run(() => acceptTypedTime({ order_id: t.order.id, span_start: t.start, on })).then(({ ok }) => ok && onChanged());
   // Minutes his timers ran on a job in the period, as Hours worked counts them.
   const timed = (o: TechOrder) => (o.spans?.length ? dayMinutes(o.spans, period).minutes : 0);
   // Calendar days in New York, as the "Oldest open" column counts them, so the two always agree.

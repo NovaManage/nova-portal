@@ -6,6 +6,7 @@
  */
 
 import { revalidatePath } from 'next/cache';
+import type { Result } from '@/lib/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -27,7 +28,6 @@ const loadTubs = async (sb: any, runId: string) =>
   loadTubsWith(await tubDb(sb), runId, { ratesDb: (await payReader(sb, 'payroll.tubs')).db });
 import { SCOPE_LABEL, tubIncludedText, tubRef, TubRef, isConcern, TUB_FLAG_PLAIN, type Scope } from '@/lib/appwork-tubs-core';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
 
 /**
  * Edit on Tubs and Decide tubs, on a run that is open (the decisions are logged on the run,
