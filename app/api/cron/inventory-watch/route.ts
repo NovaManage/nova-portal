@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { readPaid, readUnits } from '@/lib/inventory-watch';
@@ -12,10 +13,8 @@ export const maxDuration = 300;
  * Rent Manager. Same guard as the other jobs: CRON_SECRET. `?units=1` reads the units whatever the hour.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const hour = Number(dtf('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));

@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { prepareRun } from '@/lib/inventory-run';
@@ -18,10 +19,8 @@ export const maxDuration = 300;
  * `?force=1` skips the hour check; `?send=0` runs without emailing (for the test project).
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const hour = Number(dtf('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
   if (req.nextUrl.searchParams.get('force') !== '1' && hour !== 7) return NextResponse.json({ skipped: `It is ${hour}:00 in New York, not 7.` });
   const db = supabaseAdmin();

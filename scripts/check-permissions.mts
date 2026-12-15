@@ -178,9 +178,9 @@ function callsIn(n: ts.Node | undefined): Call[] {
   return out;
 }
 
-const BASE_GUARDS = new Set(['refusal', 'refusalAll', 'refusalAny', 'holds', 'reviewAccess', 'requireModule', 'pageOpen', 'can', 'useCan']);
+const BASE_GUARDS = new Set(['refusal', 'cronRefusal', 'refusalAll', 'refusalAny', 'holds', 'reviewAccess', 'requireModule', 'pageOpen', 'can', 'useCan']);
 const GUARD_RPCS = new Set(['can_manage_permissions', 'i_can', 'is_perm_admin', 'my_permissions']);
-const SECRETS = /process\.env\.(CRON_SECRET|REPORT_SEND_SECRET|TELEBROAD_WEBHOOK_SECRET|APPWORK_WEBHOOK_SECRET)\b/g;
+const SECRETS = /cronRefusal\(|process\.env\.(CRON_SECRET|REPORT_SEND_SECRET|TELEBROAD_WEBHOOK_SECRET|APPWORK_WEBHOOK_SECRET)\b/g;
 const firstArgText = (c: Call) => ts.isCallExpression(c.node) && c.node.arguments[0] && ts.isStringLiteral(c.node.arguments[0]) ? c.node.arguments[0].text : null;
 
 /** The function a call names, as seen from a file: one of its own, or one it imports. */

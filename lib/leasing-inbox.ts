@@ -25,6 +25,8 @@
  * Runs with the service-role client: the cron route checks CRON_SECRET, and the button's server
  * action checks the person's permission (leasing.read_inbox) before calling it.
  */
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, googleConfigured, GoogleError } from '@/lib/google-workspace';
 import { htmlToLines, parseZillowEmail, leadKey, type ZillowLead } from '@/lib/leasing-zillow';
@@ -186,10 +188,15 @@ async function listingFor(db: SupabaseClient, name: string, at: string): Promise
   return data?.[0]?.id ?? (await db.from('leasing_listings').select('id').eq('name', clean).maybeSingle()).data?.id ?? null;
 }
 
-/** The agent for a new lead: the first active agent who covers its property, in setup's order. */
+/**
+ * The agent for a new lead: the first active agent who covers its property, or a property it is part
+ * of, in setup's order. An agent taken off the team is never given a lead (the auto-reply already
+ * checked; this didn't).
+ */
 async function agentFor(db: SupabaseClient, propertyId: string): Promise<string | null> {
-  const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort)').eq('property_id', propertyId);
-  const live = (data ?? []).filter((r: any) => r.leasing_agents?.active).sort((a: any, b: any) => (a.leasing_agents.sort ?? 0) - (b.leasing_agents.sort ?? 0));
+  const path = nodeOf(await loadPropertyFoundation(db), propertyId)?.path ?? [propertyId];
+  const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort, removed_at)').in('property_id', path);
+  const live = (data ?? []).filter((r: any) => r.leasing_agents?.active && !r.leasing_agents?.removed_at).sort((a: any, b: any) => (a.leasing_agents.sort ?? 0) - (b.leasing_agents.sort ?? 0));
   return live[0]?.agent_id ?? null;
 }
 

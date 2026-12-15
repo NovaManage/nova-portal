@@ -6,7 +6,7 @@ import { MANUAL_SOURCES, SOURCE_IS_CONTACT, type Source } from '@/lib/leasing-co
 import { useAct } from '@/components/leasing/useAct';
 import { Alert, Button, Drawer, Field } from '@/components/ui';
 
-export type Choice = { id: string; name: string };
+export type Choice = { id: string; name: string; /** From the Rent Manager property down to this one (lib/property-foundation.ts). */ path?: string[] };
 export type AgentChoice = { id: string; name: string; property_ids: string[]; hours?: import('@/lib/leasing-contacts-core').Hours };
 
 /** What each way in means for the lead, said under its choice. */
@@ -41,8 +41,8 @@ export default function AddLead({ agents, properties, onClose, onAdded }: {
   const [error, setError] = useState<string | null>(null);
   const [same, setSame] = useState<{ id: string; name: string | null } | null>(null);
 
-  // The agents who cover the property first; anyone else after them.
-  const covering = property ? agents.filter((a) => a.property_ids.includes(property)) : [];
+  // The agents who cover the property, or a property it is part of, first; anyone else after them.
+  const covering = property ? agents.filter((a) => a.property_ids.some((x) => (properties.find((c) => c.id === property)?.path ?? [property!]).includes(x))) : [];
   const others = agents.filter((a) => !covering.includes(a));
 
   const save = async (anyway = false) => {

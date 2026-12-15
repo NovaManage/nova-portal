@@ -35,7 +35,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
   // A case with the attorney lives on Legal cases; this register is the NTQ up to that point.
   const COURT: StageKey[] = ['in_court', 'stipulation'];
   const p = await myPermissions();
-  const groupsOf = await groupingOf(sb);
+  const { foundation, of: groupsOf } = await groupingOf(sb);
   // Balances and Tenant identity come off on the server when those parts are None (lib/collections-parts).
   const rows = (data ?? []).map((raw: any) => caseAsSeen(raw, p)).map((c: any) => ntqRowOf(c, s, today, groupsOf))
     .filter((x) => !COURT.includes(x.stage))
@@ -57,7 +57,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
         lede={<>Every Notice to Quit and attorney intake, from approval until it goes to the attorney; after that it is on <Link href="/collections/court">Legal cases</Link>.</>}
         actions={<BatchServed />} />
       <NtqTabs current="cases" review={canReview} cases toDecide={{ regular: count('regular'), section8: count('section8') }} />
-      <CasesTable rows={rows} stage={stage ?? ''} stages={stages} owedHidden={!seesBalances(p)} canEdit={holds(p, 'collections.cases', 'edit')} />
+      <CasesTable rows={rows} foundation={foundation} stage={stage ?? ''} stages={stages} owedHidden={!seesBalances(p)} canEdit={holds(p, 'collections.cases', 'edit')} />
     </Page>
   );
 }

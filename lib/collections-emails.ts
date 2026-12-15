@@ -185,18 +185,12 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
 /* ------------------------------------------ files from the tenant's history in Rent Manager */
 
 
-import { filesOfNotes, type RmFile } from '@/lib/collections-stages';
+import { historyFiles, historyFileBytes, type RmFile } from '@/lib/rm-history-files';
 export type { RmFile };
 
 /** Files on the tenant's history notes, every attachment of every note; `pattern` marks the likely ones (a lease, the recission notice). */
 export async function rmHistoryFiles(c: any, pattern: RegExp, since?: string | null): Promise<RmFile[]> {
-  const { withRm } = await import('@/lib/rm-client');
-  return withRm(async (rm) => {
-    const notes = await rm.getAll('HistoryNotes', c.location_id, {
-      filters: `ParentID,eq,${c.tenant_id};EntityType,eq,Tenant`, fields: 'HistoryID,HistoryDate,Note,FileID,Attachment,HistoryAttachments',
-      embeds: 'Attachment,HistoryAttachments.File' });
-    return filesOfNotes(notes, pattern, since);
-  });
+  return historyFiles(Number(c.location_id), 'Tenant', Number(c.tenant_id), pattern, since);
 }
 
 /** The served NTQ found in the tenant's history in Rent Manager: by its note, or by its file. */
@@ -218,29 +212,5 @@ export { leaseFilesFor } from '@/lib/collections-stages';
  * tenant's and the file must be on that note, so a FileID sent from the browser reaches nothing else.
  */
 export async function rmFileBytes(c: any, noteId: number, fileId?: number | null): Promise<MailFile | null> {
-  const { withRm } = await import('@/lib/rm-client');
-  return withRm(async (rm) => {
-    const r = await rm.request('GET', `HistoryNotes/${noteId}`, { locationId: c.location_id, query: { embeds: 'Attachment,HistoryAttachments.File' } });
-    const n = Array.isArray(r.data) ? r.data[0] : r.data;
-    if (!n || Number(n.ParentID) !== Number(c.tenant_id) || (n.EntityType && n.EntityType !== 'Tenant')) return null;
-    const att = fileId ? (n.HistoryAttachments ?? []).find((a: any) => Number(a?.FileID) === Number(fileId))?.File
-      ?? (Number(n.FileID) === Number(fileId) ? n.Attachment : null) : n.Attachment;
-    const url = att?.DownloadURL;
-    if (!url) return null;
-    const f = await fetch(url, { cache: 'no-store' });
-    if (!f.ok) return null;
-    // Rent Manager keeps the file's type apart from its name; its own printed letters (.rmd) are RTF.
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    const ext0 = String(att.Extension ?? '').toLowerCase();
-    const isPdf = bytes[0] === 0x25 && bytes[1] === 0x50;
-    const isRtf = bytes[0] === 0x7b && bytes[1] === 0x5c;
-    const isJpg = bytes[0] === 0xff && bytes[1] === 0xd8;
-    const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
-    const ext = isPdf ? '.pdf' : isRtf ? '.rtf' : isJpg ? '.jpg' : isPng ? '.png' : ext0 && ext0 !== '.rmd' ? ext0 : '';
-    const raw = String(att.Name ?? '');
-    const coded = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(raw);
-    const base = (coded || !raw ? `document-${noteId}${fileId ? `-${fileId}` : ''}` : raw).replace(/\.(pdf|rmd|rtf|docx?|jpe?g|png)$/i, '');
-    return { filename: `${base}${ext}`, content: bytes,
-      contentType: isPdf ? 'application/pdf' : isRtf ? 'application/rtf' : isJpg ? 'image/jpeg' : isPng ? 'image/png' : 'application/octet-stream' };
-  });
+  return historyFileBytes(Number(c.location_id), 'Tenant', Number(c.tenant_id), noteId, fileId);
 }

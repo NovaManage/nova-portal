@@ -6,6 +6,8 @@
  */
 import { STAGES, stageOf, nextStep, OUTCOMES, type StageKey, type CollectionsSettings } from '@/lib/collections';
 import { dayWords } from '@/lib/dates';
+import { groupNamesOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 /**
  * The PM calls on a case, for the call review on the register (owner, Nov 2026): before the quit
@@ -24,29 +26,21 @@ export function callsOf(c: any, st: StageKey): { calls: string | null; callsTone
 }
 
 /**
- * The portfolios and other property groups a case's property is in, by their full names (owner, Nov 30
- * 2026), from the portal's own property groups (Lists › Property groups). A case names its property as
- * Rent Manager does; the portal's property is the one in the same location with the same name (every
- * property in the portal is a Rent Manager property, and locations are never mixed).
+ * Where a case's property sits, from the one property foundation (lib/property-foundation.ts): the
+ * case's own `property_id` (filled by the database from its Rent Manager short code,
+ * 2027-01-23-property-foundation.sql), else found the same way here for a row read before that. Its
+ * portfolios and other groups are the portal's own (Lists › Property groups), a part taking every
+ * group above it. Before Dec 15 2026 this matched the property by name, so a Rent Manager rename lost
+ * the case its groups and a group holding a part never got its cases.
  */
-export type Grouping = { portfolios: string[]; groups: string[] };
-export async function groupingOf(sb: any): Promise<(c: any) => Grouping> {
-  const [{ data: props }, { data: groups }, { data: members }] = await Promise.all([
-    sb.from('properties').select('id, name, rm_location_id'),
-    sb.from('property_groups').select('id, name, kind, active'),
-    sb.from('property_group_members').select('group_id, property_id'),
-  ]);
-  const byKey = new Map<string, string>();
-  for (const p of props ?? []) if (p.rm_location_id != null && p.name) byKey.set(`${p.rm_location_id}|${String(p.name).trim().toLowerCase()}`, p.id);
-  const group = new Map<string, any>((groups ?? []).filter((g: any) => g.active !== false).map((g: any) => [g.id, g]));
-  const of = new Map<string, Grouping>();
-  for (const m of members ?? []) {
-    const g = group.get(m.group_id); if (!g) continue;
-    const x = of.get(m.property_id) ?? { portfolios: [], groups: [] };
-    (g.kind === 'portfolio' ? x.portfolios : x.groups).push(g.name);
-    of.set(m.property_id, x);
-  }
-  return (c: any) => of.get(byKey.get(`${c.location_id}|${String(c.property_name ?? '').trim().toLowerCase()}`) ?? '') ?? { portfolios: [], groups: [] };
+export type Grouping = { propertyId: string | null; portfolios: string[]; groups: string[] };
+export async function groupingOf(sb: any): Promise<{ foundation: Foundation; of: (c: any) => Grouping }> {
+  const foundation = await loadPropertyFoundation(sb);
+  const of = (c: any): Grouping => {
+    const propertyId = c.property_id ?? propertyForRm(foundation, c.location_id, { short: c.property_short, name: c.property_name });
+    return { propertyId, ...groupNamesOf(foundation, propertyId) };
+  };
+  return { foundation, of };
 }
 
 const ORDER = new Map(STAGES.map((x, i) => [x.key, i]));

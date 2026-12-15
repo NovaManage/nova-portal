@@ -6,10 +6,9 @@
  * turned off on Payroll setup → Employees & notices.
  */
 
-/** The portal's own address, for links in an email. */
-export const portalUrl = () => process.env.PORTAL_URL
-  ?? (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : 'https://nova-realty-portal.vercel.app');
+// The portal's address is shared by every module (lib/portal-url.ts); kept here for Payroll's own imports.
+import { portalUrl } from '@/lib/portal-url';
+export { portalUrl };
 
 export async function logEvent(db: any, runId: string, userId: string | null, step: string | null,
   kind: string, text: string, data?: unknown) {

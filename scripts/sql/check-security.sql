@@ -18,7 +18,9 @@
        (a restrictive "<table>_scope" policy), unless named below with its reason;
     9. Rent Manager is the source of every property: every property_id column points at
        the portal's properties (each a Rent Manager property or a part under one) unless it
-       is another system's id named below, and every property in the portal is tied;
+       is another system's id named below, every property in the portal is tied, and a table
+       that names a property by another key (a short code, a name, AppWork's or Payroll's id)
+       has property_id beside it (docs/property-foundation-plan.md);
    10. pages and parts decide every rule (owner, Nov 2026): no policy checks an older area on its
        own (those are worked out from pages and parts, and kept only for older code), no policy
        reads the old role or module switch, and the old role decides no function.
@@ -154,6 +156,30 @@ begin
         where f.conrelid = k.oid and f.contype = 'f' and f.confrelid = 'public.properties'::regclass
           and f.conkey = array[(select attnum from pg_attribute where attrelid = k.oid and attname = 'property_id')]);
   if bad is not null then raise exception '9. property_id columns that don''t point at the property list: %', bad; end if;
+
+  -- One property foundation (docs/property-foundation-plan.md, owner Dec 15 2026): a table that names a
+  -- property by another key (Rent Manager's short code or name, AppWork's id, Payroll's short name) also
+  -- carries property_id -> properties, filled from that key (private.property_for_rm, property_for_appwork),
+  -- so every module filters, groups and limits by the same id. The tables named below move in the plan's
+  -- later phases; this list only shrinks.
+  select string_agg(distinct k.relname, ', ') into bad
+    from pg_class k join pg_attribute a on a.attrelid = k.oid and a.attnum > 0 and not a.attisdropped
+   where k.relnamespace = 'public'::regnamespace and k.relkind in ('r', 'p')
+     and a.attname in ('property_short', 'property_name', 'property', 'aw_property_id', 'aw_property_name', 'short_name', 'short_names', 'rm_property')
+     and k.relname not in (
+       'rm_properties',                                                         -- Rent Manager's own list: the source itself
+       -- phase 2: their property_id is AppWork's id, renamed aw_property_id beside a new property_id
+       'compliance_work_orders', 'compliance_inspections', 'compliance_tech_inspections', 'compliance_make_readies',
+       'appwork_tub_orders', 'appwork_rm_units', 'appwork_paint_jobs',
+       'compliance_mr_items', 'compliance_mr_item_crews', 'compliance_mr_writes',
+       -- phase 3: Payroll's own short names, moved onto properties with the pay runs replayed
+       'payroll_properties', 'payroll_units', 'payroll_invoice_targets', 'payroll_manager_assignments')
+     and not exists (
+       select 1 from pg_constraint f join pg_attribute fa on fa.attrelid = f.conrelid and fa.attnum = any (f.conkey)
+        where f.conrelid = k.oid and f.contype = 'f' and f.confrelid = 'public.properties'::regclass and fa.attname = 'property_id');
+  if bad is not null then
+    raise exception '9. Tables that name a property by another key without property_id beside it (docs/property-foundation-plan.md): %', bad;
+  end if;
 
   if not exists (select 1 from pg_trigger where tgname = 'properties_source' and tgrelid = 'public.properties'::regclass) then
     raise exception '9. The property list no longer keeps Rent Manager as its source (trigger properties_source is missing).';

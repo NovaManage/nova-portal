@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { changeGuideState } from '@/lib/payroll-guide-state';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -32,10 +33,8 @@ const PAYMENT_EVERY = PAYMENTS_EVERY_H * HOUR;
  * CRON_SECRET.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service role key' }, { status: 500 });
   /* The scheduler calls every two minutes and waits up to five for an answer, so a slow watcher

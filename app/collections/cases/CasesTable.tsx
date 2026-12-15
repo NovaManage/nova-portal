@@ -7,8 +7,9 @@ import { useAct } from '@/components/collections/useAct';
 import { useReason } from '@/components/collections/useReason';
 import { bulkCaseAction, sendPrequitNow } from '@/lib/collections-actions';
 import { BULK_STEPS, todayNY, type StageKey } from '@/lib/collections';
-import { Badge, Button, Card, Confirm, DataTable, Empty, Icon, MultiSelect, Toolbar, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import { Badge, Button, Card, Confirm, DataTable, Empty, Icon, MultiSelect, PropertyFilter, Toolbar, fmtDate, fmtMoney, type Column } from '@/components/ui';
 import type { NtqRow } from '@/lib/collections-registers';
+import type { Foundation } from '@/lib/property-foundation';
 import { useNtqFilters } from './useNtqFilters';
 
 type Row = NtqRow;
@@ -21,7 +22,7 @@ let refreshSeen = false;
  * case. The stage is kept in the address (Today links to a stage) and, like the search,
  * for the rest of the session. Every column sorts; each row opens the case.
  */
-export default function CasesTable({ rows: all, stage, stages, owedHidden = false, canEdit = false }: { rows: Row[]; stage: string; stages: Array<{ key: string; label: string; count: number }>;
+export default function CasesTable({ rows: all, foundation, stage, stages, owedHidden = false, canEdit = false }: { rows: Row[]; foundation: Foundation; stage: string; stages: Array<{ key: string; label: string; count: number }>;
   /** NTQ and legal cases › Balances and ledger is None for them: the column goes (the figures never came). */
   owedHidden?: boolean;
   /** May change cases: the bulk step is offered. */
@@ -37,7 +38,7 @@ export default function CasesTable({ rows: all, stage, stages, owedHidden = fals
   const bulk = canEdit ? BULK_STEPS[one as StageKey] : undefined;
   const [sel, setSel] = useState<Set<string>>(new Set());
   useEffect(() => { setSel(new Set()); }, [stage]);
-  const { q, setQ, kept, setKept, ports, setPorts, grps, setGrps, props, setProps, byStage, match, stageItems, portItems, grpItems, propItems, filtered, clearOthers } = useNtqFilters(all, stage, stages);
+  const { q, setQ, kept, setKept, pick: place, setPick: setPlace, placeRows, byStage, match, stageItems, filtered, clearOthers } = useNtqFilters(all, stage, stages, foundation);
   /* A refresh starts clean (owner, Nov 30 2026). The search, portfolio and property are kept in memory
      only, so a refresh clears them already; the stage is in the address (Today links to one), so a
      refresh of the register takes it out. Only the load that was a refresh, and only once. */
@@ -110,10 +111,7 @@ export default function CasesTable({ rows: all, stage, stages, owedHidden = fals
         <div className="n-search"><Icon name="search" />
           <input className="n-input sm" placeholder="Tenant, property, unit or PM" aria-label="Find a case" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <MultiSelect label="Stage" all="Every open stage" noun="stages" value={chosen} onChange={(v) => pick(v.join(','))} items={stageItems} />
-        <MultiSelect label="Portfolio" all="Every portfolio" noun="portfolios" value={ports} onChange={setPorts} items={portItems} />
-        {/* Groups other than portfolios (a location group, say); offered only when some case is in one. */}
-        {(grpItems.length > 0 || grps.length > 0) && <MultiSelect label="Property group" all="Every property group" noun="groups" value={grps} onChange={setGrps} items={grpItems} />}
-        <MultiSelect label="Property" all="Every property" noun="properties" value={props} onChange={setProps} items={propItems} />
+        <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
         {filtered && <Button size="sm" variant="ghost" onClick={() => { clearOthers(); pick(''); }}>Clear filters</Button>}
       </Toolbar>
       {dialog}

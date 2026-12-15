@@ -1,3 +1,5 @@
+import { cronRefusal } from '@/lib/cron-auth';
+import { portalUrl } from '@/lib/portal-url';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { runDaily } from '@/lib/collections-run';
@@ -11,14 +13,13 @@ export const maxDuration = 300;
  * out what would be sent and sends nothing.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const url = new URL(req.url);
-  const origin = process.env.PORTAL_URL ?? url.origin;
+  // Links in the email go to the portal's own address, never the caller's (Dec 15 2026).
+  const origin = portalUrl();
   const out = await runDaily(db, { origin, dryRun: url.searchParams.get('dry') === '1' });
   /* A step that failed makes the whole answer a failure. It used to be 200 whatever
      happened, so the scheduler's record read "healthy" over a morning that did not run. */

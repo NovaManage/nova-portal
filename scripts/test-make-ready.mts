@@ -3,6 +3,7 @@
  * sign-in's pure parts (lib/appwork-board-core.ts). The card below has the shape AppWork's board
  * page answered with on Nov 18 2026 (ids and words changed).
  */
+import { buildFoundation } from '@/lib/property-foundation';
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
@@ -325,20 +326,19 @@ t('a card off the board read is read again from the public API, only for the sam
 });
 
 t('portfolio, property and group: a part counts as its parent, and every group holding either', () => {
-  const props = new Map([
-    ['p1', { id: 'p1', name: 'Wethersfield Apartments', parent_property_id: null }],
-    ['p1a', { id: 'p1a', name: 'Wethersfield Apartments (Building A)', parent_property_id: 'p1' }],
-    ['p2', { id: 'p2', name: '101 Benton Street', parent_property_id: null }],
-  ]);
-  const groups = [
+  const P = (id: string, name: string, parent: string | null) => ({ id, name, parent_property_id: parent, rm_location_id: parent ? null : 900, rm_property_id: parent ? null : id.length });
+  const f = buildFoundation([P('p1', 'Wethersfield Apartments', null), P('p1a', 'Wethersfield Apartments (Building A)', 'p1'),
+    P('p1a1', 'Stair 1', 'p1a'), P('p2', '101 Benton Street', null)], [
     { id: 'g1', name: 'Nova Realty', kind: 'portfolio', members: ['p1'] },
     { id: 'g2', name: 'Nova South', kind: 'location', members: ['p1a', 'p2'] },
     { id: 'g3', name: 'SBM Portfolio', kind: 'portfolio', members: ['p2'] },
-  ];
-  assert.deepEqual(unitScope('p1a', props, groups), { propertyId: 'p1', propertyName: 'Wethersfield Apartments', groupIds: ['g1', 'g2'] });
-  assert.deepEqual(unitScope('p2', props, groups), { propertyId: 'p2', propertyName: '101 Benton Street', groupIds: ['g2', 'g3'] });
-  assert.deepEqual(unitScope(null, props, groups), { propertyId: null, propertyName: null, groupIds: [] }, 'no tied property: in none');
-  assert.deepEqual(unitScope('gone', props, groups), { propertyId: null, propertyName: null, groupIds: [] });
+  ], []);
+  assert.deepEqual(unitScope('p1a', f), { propertyId: 'p1', propertyName: 'Wethersfield Apartments', groupIds: ['g1', 'g2'] });
+  assert.deepEqual(unitScope('p2', f), { propertyId: 'p2', propertyName: '101 Benton Street', groupIds: ['g2', 'g3'] });
+  assert.deepEqual(unitScope(null, f), { propertyId: null, propertyName: null, groupIds: [] }, 'no tied property: in none');
+  assert.deepEqual(unitScope('gone', f), { propertyId: null, propertyName: null, groupIds: [] });
+  // Every level, not one (Dec 15 2026): a part of a part takes both groups above it.
+  assert.deepEqual(unitScope('p1a1', f), { propertyId: 'p1', propertyName: 'Wethersfield Apartments', groupIds: ['g1', 'g2'] });
 });
 
 t('inspections from a week before the board started bring their unit in by themselves', () => {

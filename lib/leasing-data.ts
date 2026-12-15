@@ -2,6 +2,8 @@
  * Leasing: what the pages read (server only), through the signed-in person's own client, so row
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf, withParts, type Foundation } from '@/lib/property-foundation';
 import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
@@ -176,10 +178,14 @@ export async function loadListings(sb: SupabaseClient): Promise<Listing[]> {
   return (data ?? []).map((l) => ({ ...l, leads: counts.get(l.id) ?? 0 }));
 }
 
-/** The portal's properties a lead can be for: Rent Manager properties and their parts, by name. */
-export async function loadPropertyChoices(sb: SupabaseClient): Promise<{ id: string; name: string }[]> {
-  const { data } = await sb.from('properties').select('id, name, active').order('name');
-  return (data ?? []).filter((p: any) => p.active !== false).map((p) => ({ id: p.id, name: p.name }));
+/**
+ * The portal's properties a lead can be for: Rent Manager properties and their parts, from the one
+ * property foundation, each part after its property as "Part — under Property". `path` runs from the
+ * Rent Manager property down to it, so an agent covering a property covers its parts too.
+ */
+export async function loadPropertyChoices(sb: SupabaseClient): Promise<{ id: string; name: string; path: string[] }[]> {
+  const f = await loadPropertyFoundation(sb);
+  return f.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label, path: p.path }));
 }
 
 export type InboxRun = { id: string; started_at: string; finished_at: string | null; status: string; trigger: string; counts: any; error: string | null };
@@ -258,37 +264,19 @@ export async function loadUnitTypes(sb: SupabaseClient): Promise<UnitTypeView[]>
  * The properties left out of showings in Leasing setup, with their parts (a unit sits in a part of the
  * Rent Manager property). Owner, Dec 8 2026: "we don't show all properties", the office among them.
  */
-export async function hiddenProperties(sb: SupabaseClient, settings?: LeasingSettings): Promise<Set<string>> {
+export async function hiddenProperties(sb: SupabaseClient, settings?: LeasingSettings, foundation?: Foundation): Promise<Set<string>> {
   const ids = (settings ?? (await loadLeasingSettings(sb))).hidden_property_ids;
   if (!ids.length) return new Set();
-  const { data } = await sb.from('properties').select('id, parent_property_id');
-  const parent = new Map(((data ?? []) as any[]).map((p) => [p.id as string, p.parent_property_id as string | null]));
-  const out = new Set<string>();
-  for (const id of parent.keys()) {
-    for (let p: string | null | undefined = id, i = 0; p && i < 10; p = parent.get(p), i++) if (ids.includes(p)) { out.add(id); break; }
-  }
-  for (const id of ids) out.add(id);
-  return out;
+  return withParts(foundation ?? (await loadPropertyFoundation(sb)), ids);
 }
 
 export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[] }> {
   const out: UnitView[] = [];
-  const hidden = await hiddenProperties(sb);
+  const foundation = await loadPropertyFoundation(sb);
+  const hidden = await hiddenProperties(sb, undefined, foundation);
   const num = (v: any) => (v === null || v === undefined ? null : Number(v));
-  const [{ data: groups }, { data: members }, { data: props }] = await Promise.all([
-    sb.from('property_groups').select('id, name, kind').order('name'),
-    sb.from('property_group_members').select('group_id, property_id'),
-    sb.from('properties').select('id, parent_property_id'),
-  ]);
-  // A part is in its parent's groups: a portfolio lists the Rent Manager property, the units sit in its parts.
-  const parent = new Map((props ?? []).map((p: any) => [p.id, p.parent_property_id as string | null]));
-  const direct = new Map<string, string[]>();
-  for (const m of members ?? []) direct.set(m.property_id, [...(direct.get(m.property_id) ?? []), m.group_id]);
-  const groupsOf = (id: string) => {
-    const ids = new Set<string>();
-    for (let p: string | null | undefined = id, i = 0; p && i < 10; p = parent.get(p), i++) for (const g of direct.get(p) ?? []) ids.add(g);
-    return [...ids];
-  };
+  // A part is in its parent's groups, at every level: a portfolio lists the Rent Manager property, the units sit in its parts.
+  const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
       .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
@@ -310,7 +298,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
     if (!data || data.length < 1000) break;
   }
   const used = new Set(out.flatMap((u) => u.group_ids));
-  return { units: out, groups: ((groups ?? []) as PropertyGroup[]).filter((g) => used.has(g.id)) };
+  return { units: out, groups: (foundation.groups as PropertyGroup[]).filter((g) => used.has(g.id)) };
 }
 
 export type UnitRead = { id: string; trigger: 'schedule' | 'person'; status: 'running' | 'done' | 'failed'; started_at: string;

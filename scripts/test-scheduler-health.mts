@@ -5,6 +5,8 @@
  * Run with: npm run test:scheduler
  */
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 import { schedulerHealth, callResult, SILENT_MINUTES, type CronCall } from '../lib/scheduler-health.ts';
 
 let failures = 0;
@@ -94,6 +96,16 @@ check('a row in the admin’s list is settled, in flight, or past reading', () =
   assert.equal(callResult(settled(call('2026-11-02T13:58:00Z', 401), '2026-11-02T14:00:00Z')), 'refused');
   assert.equal(callResult(settled(call('2026-11-02T13:58:00Z', null), null)), 'waiting for the answer');
   assert.equal(callResult(settled(call('2026-11-02T13:58:00Z', null), '2026-11-02T15:00:00Z')), 'answer no longer known');
+});
+
+check('scheduled emails link to the portal itself, never to the address that called the job (Dec 15 2026)', () => {
+  const { readdirSync, readFileSync, statSync } = require('node:fs') as typeof import('node:fs');
+  const walk = (d: string): string[] => readdirSync(d).flatMap((f) => statSync(`${d}/${f}`).isDirectory() ? walk(`${d}/${f}`) : [`${d}/${f}`]);
+  const bad = [...walk('app/api'), ...walk('lib')].filter((f) => /\.tsx?$/.test(f))
+    .filter((f) => /origin:\s*url\.origin|\?\?\s*url\.origin|VERCEL_PROJECT_PRODUCTION_URL \?\? ''/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(bad, []);
+  // Payroll's "today" is New York's day, not the server's UTC clock.
+  assert.ok(/todayISO = \(\) => todayNY\(\)/.test(readFileSync('lib/payroll.ts', 'utf8')));
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall ok');

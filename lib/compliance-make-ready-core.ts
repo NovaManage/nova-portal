@@ -1,4 +1,5 @@
 import { dtf } from '@/lib/dates';
+import { nodeOf, type Foundation } from '@/lib/property-foundation';
 /**
  * Compliance › Make-ready board: the rules, pure (tests: npm run test:make-ready).
  *
@@ -523,20 +524,17 @@ export function sheetPlan(r: SheetRow): SheetPlan | null {
 
 /* ================================================================ portfolio, property and group */
 
-export type ScopeProperty = { id: string; name: string; parent_property_id: string | null };
-export type ScopeGroup = { id: string; name: string; kind: string | null; members: string[] };
 export type UnitScope = { propertyId: string | null; propertyName: string | null; groupIds: string[] };
 
 /**
  * Where a unit sits for the board's filters (owner, Nov 30 2026): its property is the Rent Manager
- * property (a part counts as its parent, as everywhere in the portal), and it is in every group, a
- * portfolio or any other kind, that holds the property or its parent. A card with no tied property is
- * in none, and shows only when no filter is picked.
+ * property (a part counts as its parent on this board), and it is in every group, a portfolio or any
+ * other kind, that holds the property or anything above it, from the one property foundation
+ * (lib/property-foundation.ts; every level since Dec 15 2026, one before). A card with no tied
+ * property is in none, and shows only when no filter is picked.
  */
-export function unitScope(propertyId: string | null | undefined, props: Map<string, ScopeProperty>, groups: ScopeGroup[]): UnitScope {
-  const own = propertyId ? props.get(propertyId) ?? null : null;
-  if (!own) return { propertyId: null, propertyName: null, groupIds: [] };
-  const top = own.parent_property_id ? props.get(own.parent_property_id) ?? own : own;
-  const mine = new Set([own.id, top.id]);
-  return { propertyId: top.id, propertyName: top.name, groupIds: groups.filter((g) => g.members.some((m) => mine.has(m))).map((g) => g.id) };
+export function unitScope(propertyId: string | null | undefined, f: Foundation): UnitScope {
+  const n = nodeOf(f, propertyId);
+  if (!n) return { propertyId: null, propertyName: null, groupIds: [] };
+  return { propertyId: n.topId, propertyName: n.topName, groupIds: n.groupIds };
 }

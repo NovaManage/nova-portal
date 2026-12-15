@@ -1,14 +1,15 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Badge, MultiSelect, Pills, RegList, useSticky, fmtDate, fmtMoney, type RegItem } from '@/components/ui';
+import { Badge, MultiSelect, Pills, PropertyFilter, RegList, useSticky, fmtDate, fmtMoney, type RegItem } from '@/components/ui';
 import type { NtqRow } from '@/lib/collections-registers';
+import type { Foundation } from '@/lib/property-foundation';
 import { useNtqFilters } from '../useNtqFilters';
 import { LEGAL_START, enrichLegal, legalView, isOverdue, isToday, type LegalFilters } from '../../court/legalFilters';
 
 /** The register beside a case: its own kind only, with the rows its list page has. */
 export type Register =
-  | { kind: 'ntq'; rows: NtqRow[]; stages: Array<{ key: string; label: string; count: number }>; owedHidden: boolean }
+  | { kind: 'ntq'; rows: NtqRow[]; stages: Array<{ key: string; label: string; count: number }>; foundation: Foundation; owedHidden: boolean }
   | { kind: 'legal'; rows: any[]; owedHidden: boolean };
 
 /**
@@ -19,16 +20,16 @@ export type Register =
  */
 export default function CaseRegList({ register, currentId, today }: { register: Register; currentId: string; today: string }) {
   return register.kind === 'ntq'
-    ? <NtqRegList rows={register.rows} stages={register.stages} owedHidden={register.owedHidden} currentId={currentId} />
+    ? <NtqRegList rows={register.rows} stages={register.stages} foundation={register.foundation} owedHidden={register.owedHidden} currentId={currentId} />
     : <LegalRegList rows={register.rows} owedHidden={register.owedHidden} currentId={currentId} today={today} />;
 }
 
 const owedOf = (hidden: boolean, v: unknown) => (hidden ? 'Hidden' : fmtMoney(Number(v ?? 0)));
 
-function NtqRegList({ rows, stages, owedHidden, currentId }: { rows: NtqRow[]; stages: Array<{ key: string; label: string; count: number }>; owedHidden: boolean; currentId: string }) {
+function NtqRegList({ rows, stages, foundation, owedHidden, currentId }: { rows: NtqRow[]; stages: Array<{ key: string; label: string; count: number }>; foundation: Foundation; owedHidden: boolean; currentId: string }) {
   // The stage on the NTQ cases page is in its address and kept for the session; here, what was kept.
   const [kept] = useSticky('coll.cases.stage', '');
-  const f = useNtqFilters(rows, kept, stages);
+  const f = useNtqFilters(rows, kept, stages, foundation);
   const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows]);
   // Every filter of the register, the search included, exactly as the NTQ cases page applies them.
   const match = (it: RegItem) => { const r = byId.get(it.id); return Boolean(r && f.match(r)); };
@@ -45,9 +46,7 @@ function NtqRegList({ rows, stages, owedHidden, currentId }: { rows: NtqRow[]; s
         q: f.q, setQ: f.setQ, pill: '', setPill: () => {}, match,
         extra: <div className="n-row">
           <MultiSelect label="Stage" all="Every open stage" noun="stages" value={f.chosen} onChange={(v) => f.setKept(v.join(','))} items={f.stageItems} />
-          <MultiSelect label="Portfolio" all="Every portfolio" noun="portfolios" value={f.ports} onChange={f.setPorts} items={f.portItems} />
-          {(f.grpItems.length > 0 || f.grps.length > 0) && <MultiSelect label="Property group" all="Every property group" noun="groups" value={f.grps} onChange={f.setGrps} items={f.grpItems} />}
-          <MultiSelect label="Property" all="Every property" noun="properties" value={f.props} onChange={f.setProps} items={f.propItems} />
+          <PropertyFilter foundation={foundation} rows={f.placeRows} value={f.pick} onChange={f.setPick} />
         </div>,
       }} />
   );

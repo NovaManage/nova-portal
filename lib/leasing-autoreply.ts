@@ -13,6 +13,8 @@
  * (draft → sending, one update that only one sender can win). A send whose outcome is unknown stays
  * "sending" and is never retried by the sync.
  */
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf, withParts } from '@/lib/property-foundation';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ask, aiSettings, AiUnavailable } from '@/lib/ai';
 import { loadLeasingSettings, type LeasingSettings } from '@/lib/leasing-data';
@@ -99,7 +101,10 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
     db.from('leasing_knowledge').select('place_id, topic, answer, status').eq('status', 'confirmed'),
   ]);
   const covered = withCovers((offers ?? []) as any[], (props ?? []) as any[]);
-  const hidden = new Set(settings.hidden_property_ids);
+  // A hidden property's parts are hidden too: a unit sits in a part of the Rent Manager property (it
+  // used to be only the exact property, so a unit in a part of one could be offered; Dec 15 2026).
+  const foundation = await loadPropertyFoundation(db);
+  const hidden = withParts(foundation, settings.hidden_property_ids);
   const units: Unit[] = ((unitRows ?? []) as any[]).filter((u) => !hidden.has(u.property_id)).map((u) => {
     const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
     const o = offerFor(covered as any[], { id: u.id, property_id: u.property_id }, today) as any;
@@ -132,7 +137,9 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
   let agentId = lead.agent_id;
   const propertyId = asked.property_id ?? (alts[0] ? units.find((u) => u.id === alts[0].id)?.property_id ?? null : null);
   if (!agentId && propertyId) {
-    const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort, removed_at)').eq('property_id', propertyId);
+    // An agent covering the property, or a property it is part of (a unit sits in a part).
+    const { data } = await db.from('leasing_agent_properties').select('agent_id, leasing_agents!inner(active, sort, removed_at)')
+      .in('property_id', nodeOf(foundation, propertyId)?.path ?? [propertyId]);
     agentId = ((data ?? []) as any[]).filter((r) => r.leasing_agents?.active && !r.leasing_agents?.removed_at)
       .sort((a, b) => (a.leasing_agents.sort ?? 0) - (b.leasing_agents.sort ?? 0))[0]?.agent_id ?? null;
   }
