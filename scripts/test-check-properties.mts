@@ -48,5 +48,11 @@ check('the foundation, the Rent Manager read and the ties page keep the property
   }
 });
 
+check('a property, portfolio, location or group drop-down built by hand is refused', () => {
+  assert.deepEqual(rules('app/x/View.tsx', '<option value="">Every property</option>'), ['own-filter']);
+  assert.deepEqual(rules('app/x/View.tsx', '<option value="">All portfolios</option>'), ['own-filter']);
+  assert.deepEqual(rules('app/x/View.tsx', '<option value="">Every stage</option>'), [], 'other filters are not places');
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall ok');

@@ -116,6 +116,8 @@ jobs:
       # (docs/property-foundation-plan.md); the allowlist of older code only shrinks.
       - name: One property foundation
         run: npm run test:property-foundation && npm run test:check-properties && npm run check:properties
+      - name: One way for every module (dates, amounts, links, saving, whole lists)
+        run: npm run test:check-consistency && npm run check:consistency
         env:
           PROPERTY_BASE_REF: origin/${{ github.base_ref || 'main' }}
 

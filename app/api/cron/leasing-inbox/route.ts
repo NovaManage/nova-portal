@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { readLeasingInbox } from '@/lib/leasing-inbox';
@@ -17,10 +18,8 @@ export const maxDuration = 300;
  * the inbox started on Leasing setup (lib/leasing-research.ts).
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const t0 = Date.now();

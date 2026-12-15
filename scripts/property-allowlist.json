@@ -43,6 +43,22 @@
     "part-walk": {
       "lib/compliance-violations-actions.ts": 1,
       "lib/leasing-sync.ts": 1
+    },
+    "own-filter": {
+      "app/claims/ClaimsView.tsx": 1,
+      "app/collections/cases/[id]/CaseRegList.tsx": 1,
+      "app/collections/court/CourtSheet.tsx": 1,
+      "app/collections/payments/PaymentsView.tsx": 3,
+      "app/collections/performance/DashboardView.tsx": 2,
+      "app/compliance/make-ready/MakeReadyView.tsx": 3,
+      "app/compliance/move-outs/MoveOutsView.tsx": 2,
+      "app/history/BuildingTable.tsx": 1,
+      "app/leasing/units/RentersTold.tsx": 1,
+      "app/policies/usePolicyFilters.tsx": 1,
+      "app/recs/RecsView.tsx": 1,
+      "app/worklist/WorklistView.tsx": 1,
+      "components/collections/ReviewList.tsx": 2,
+      "components/payroll/ExceptionsBoard.tsx": 1
     }
   }
 }

@@ -15,6 +15,8 @@
  *                       (LOCATIONS, DASH_LOCATIONS, PORTFOLIO_LOC, PORTFOLIOS, EXCLUDE_PROPS, NOVA_PORTFOLIO),
  *                       or a { 3: 'Name', 12: 'Name' } location map: locations come from rm_properties,
  *                       portfolios from property_groups, "not a building" from rm_properties.is_property
+ *   own-filter          a property, portfolio, location or group drop-down built by hand
+ *                       (<option value="">Every property</option> and the like): use <PropertyFilter>
  *   allowlist-grew      scripts/property-allowlist.json larger than at the base
  *
  * What is left over from before the foundation is in scripts/property-allowlist.json, as counts per
@@ -65,6 +67,9 @@ export function findingsIn(file: string, src: string): Finding[] {
   for (const m of src.matchAll(/\b(?:const|let)\s+(LOCATIONS|DASH_LOCATIONS|PORTFOLIO_LOC|PORTFOLIOS|EXCLUDE_PROPS|NOVA_PORTFOLIO)\b\s*[:=]/g)) add('hardcoded-places', m.index!, m[0]);
   // Rent Manager location ids start at 1; a map from 0 is something else (a punch's kind).
   for (const m of src.matchAll(/\{\s*[1-9]\d{0,2}\s*:\s*['"][A-Z][^'"]*['"]\s*,\s*\d{1,3}\s*:\s*['"][A-Z]/g)) add('hardcoded-places', m.index!, m[0]);
+  // A hand-built place picker: its "every / all / any" first choice names properties, portfolios,
+  // locations or groups (the shared <PropertyFilter> draws all four, the same on every page).
+  for (const m of src.matchAll(/<option value=(?:""|\{''\}|\{""\})>\s*(?:\{?['"`])?(?:Every|All|Any)\b[^<]{0,40}\b(propert|portfolio|location|group|building)/gi)) add('own-filter', m.index!, m[0]);
   return out;
 }
 

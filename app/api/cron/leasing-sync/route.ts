@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { outcomesDue, readCalls, readOutcomes } from '@/lib/leasing-sync';
@@ -19,10 +20,8 @@ export const maxDuration = 280;
  * A service not connected yet answers 200 and says so, so the schedule is harmless before go-live.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   /* Every step has its time (SYNC_PLAN in lib/leasing-sync-core.ts): it is told when to stop its slow part,

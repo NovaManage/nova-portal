@@ -1,3 +1,4 @@
+import { cronRefusal } from '@/lib/cron-auth';
 import { portalUrl } from '@/lib/portal-url';
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { runRenewalReminders, closeFinishedRenewals } from '@/lib/renewal-run';
@@ -20,11 +21,8 @@ export const maxDuration = 300;
  * set, anyone who found this URL could send real mail to the office.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  const auth = req.headers.get('authorization');
-  if (!secret || auth !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  }
+  const refused = cronRefusal(req);
+  if (refused) return refused;
 
   const url = new URL(req.url);
   const dryRun = url.searchParams.get('dry') === '1';
