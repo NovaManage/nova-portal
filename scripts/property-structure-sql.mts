@@ -275,7 +275,7 @@ matched as materialized (select k.*, coalesce(
     (select n.id from parts_now n where n.loc = k.loc and n.rm = k.rm and lower(n.name) = lower(k.was) limit 1)) as id from keep_names k),
 going as materialized (select n.* from parts_now n where n.id not in (select id from matched where id is not null)),
 key_clean as materialized (select loc, rm, part, ${sk('street')} k from sheet_parts),
-units as materialized (select u.id, u.rm_location_id, u.rm_unit_id, u.property_id, tp.loc, tp.rm, tp.id top_id, ${sk('u.street')} k
+units as materialized (select u.id, u.rm_location_id, u.rm_unit_id, u.name unit_name, u.property_id, tp.loc, tp.rm, tp.id top_id, ${sk('u.street')} k
   from leasing_units u join tree t on t.id = u.property_id join tops tp on tp.id = t.top_id where u.property_id is not null),
 placed as materialized (select u.*, (select c.part from key_clean c where c.loc = u.loc and c.rm = u.rm and c.k <> '' and (u.k = c.k or u.k like c.k || ' %')
   order by length(c.k) desc limit 1) as new_part from units u),
@@ -323,12 +323,13 @@ out(section, item, detail, ord) as (
       (select count(*) from compliance_move_outs x where x.property_id = i.id)), 4
     from insurance i where i.a + i.e + i.c + i.rc + i.n = 0
   union all select 'units placed', goes_to, format('%s units move here', count(*)), 5 from unit_moves where moves group by goes_to
-  union all select 'records follow', 'Collections cases (estimate)', count(*)::text, 6 from collections_cases c
-    join unit_moves m on m.rm_location_id = c.location_id and m.rm_unit_id = c.rm_unit_id and m.moves
-  union all select 'records follow', 'Collections reviews (estimate)', count(*)::text, 6 from collections_reviews c
-    join unit_moves m on m.rm_location_id = c.location_id and m.rm_unit_id = c.rm_unit_id and m.moves
-  union all select 'records follow', 'Compliance move-outs (estimate)', count(*)::text, 6 from compliance_move_outs c
-    join unit_moves m on m.rm_location_id = c.location_id and m.rm_unit_id = c.rm_unit_id and m.moves
+  -- Cases and reviews by their unit's name within the same Rent Manager property (live has no rm_unit_id on them yet).
+  union all select 'records follow', 'Collections cases (estimate)', count(*)::text, 6 from collections_cases c join tree t on t.id = c.property_id
+    join unit_moves m on m.top_id = t.top_id and lower(btrim(m.unit_name)) = lower(btrim(c.unit)) and m.moves
+  union all select 'records follow', 'Collections reviews (estimate)', count(*)::text, 6 from collections_reviews c join tree t on t.id = c.property_id
+    join unit_moves m on m.top_id = t.top_id and lower(btrim(m.unit_name)) = lower(btrim(c.unit)) and m.moves
+  union all select 'records follow', 'Compliance move-outs (estimate)', count(*)::text, 6 from compliance_move_outs mo
+    join unit_moves m on m.rm_location_id = mo.location_id and m.rm_unit_id = mo.rm_unit_id and m.moves
   union all select 'records follow', 'Units with no street (stay on their property)', count(*)::text, 6 from units where k = ''
   union all select 'group', x.grp, case when g.id is null and lower(x.grp) in (${renames.length ? renames.map(([, n]) => `lower(${lit(n)})`).join(', ') : "''"}) then 'renamed (below)'
       when g.id is null then 'made' else format('now %s members, the sheet %s',

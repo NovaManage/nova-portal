@@ -145,6 +145,9 @@ counts_under,917,93,,,,,,77,
   assert.match(dry, /part_status\(loc, rm, part, st\) as \(values\n    \(917, 18, 'Old Condo Level', 'insurance_only'\)\)/);
   const st = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
   assert.match(st, /function private\.structure_bring_in/);
+  // Live's cases and reviews have no rm_unit_id yet: the estimate matches them by unit name, never by that column.
+  const body = dry.slice(dry.indexOf('with recursive'));
+  assert.doesNotMatch(body, /c\.rm_unit_id/);
   assert.match(st, /function private\.structure_part_status/);
   // An UPDATE whose WHERE calls a function that inserts runs it per row and never sees the row it made: look it up first.
   assert.doesNotMatch(st, /where id = private\.structure_(bring_in|top)\(/);
