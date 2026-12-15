@@ -17,7 +17,7 @@ import { logEvent } from '@/lib/payroll-notify';
 import { payReader } from '@/lib/permissions/pay-reader';
 import { can, F } from '@/lib/permissions/redact';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 async function me(sb: any) {
   const { data: u } = await sb.auth.getUser();

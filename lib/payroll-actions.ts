@@ -13,7 +13,9 @@ import { tableReader } from '@/lib/permissions/pay-reader';
  */
 import { inputToRate, GL_ROLES } from '@/lib/payroll';
 
-export type Result = { ok: true; message?: string } | { ok: false; error: string };
+// The portal's one action answer (lib/actions.ts), passed on for the pages that import it from here.
+import type { Result } from '@/lib/actions';
+export type { Result };
 
 const fail = (e: any): Result => ({ ok: false, error: e?.message ?? String(e) });
 const str = (v: FormDataEntryValue | null) => {

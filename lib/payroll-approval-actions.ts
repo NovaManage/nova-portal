@@ -16,13 +16,14 @@ import { refusalAll } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { payReader, tableReader } from '@/lib/permissions/pay-reader';
 import { computeRunFull } from '@/lib/payroll-run-compute';
+import { approverRecipient } from '@/lib/payroll-jobs';
 import { runFingerprint } from '@/lib/payroll-guide';
 import { packetSummary } from '@/lib/payroll-packet';
 import { createApproval, openApproval, recordApproval } from '@/lib/payroll-approval';
 import { logEvent, portalUrl } from '@/lib/payroll-notify';
 import { periodLabel } from '@/lib/payroll';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 const usDay = (d: string | null) => (d ? dayWords(d, { year: true }) : null) || null;
 
@@ -44,13 +45,11 @@ export async function sendApproverLink(runId: string, to?: string | null): Promi
   if (!run) return { ok: false, error: 'No such run.' };
   if (run.status === 'closed') return { ok: false, error: 'This run is closed.' };
 
-  const { data: settings } = await sb.from('payroll_settings').select('key, value')
-    .in('key', ['tovi_email', 'tovi_name']);
-  const setting = (k: string) => (settings ?? []).find((x: any) => x.key === k)?.value ?? null;
-  const email = (to?.trim() || setting('tovi_email') || '').trim();
+  // The Approver job on Permissions › Jobs, else the old setting (lib/payroll-jobs.ts).
+  const approver = await approverRecipient(sb);
+  const email = (to?.trim() || approver.email || '').trim();
   if (!email) {
-    return { ok: false, error: 'There is no address to send to. Put the approver’s email in Payroll setup '
-      + '(the approval address) and send it again.' };
+    return { ok: false, error: 'Nobody holds the Approver job. Choose one on Permissions › Jobs and send it again.' };
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: `“${email}” is not an email address.` };
 
@@ -71,11 +70,11 @@ export async function sendApproverLink(runId: string, to?: string | null): Promi
      after the checks above, and each write is checked to have taken. */
   const [links, guide] = await Promise.all([tableReader(sb, 'payroll_approvals'), tableReader(sb, 'payroll_run_guide')]);
   const link = await createApproval(links.db, runId, u.user.id,
-    { email, name: setting('tovi_name') }, runFingerprint(full));
+    { email, name: approver.name }, runFingerprint(full));
   if (!link) return { ok: false, error: 'The link could not be recorded, so nothing was sent.' };
 
   const { subject, html } = emails.payrollApproval({
-    name: setting('tovi_name'),
+    name: approver.name,
     period: periodLabel(full.run.payroll_periods),
     url: `${portalUrl()}/approve/${link.token}`,
     runUrl: `${portalUrl()}/payroll/runs/${runId}?step=tovi`,

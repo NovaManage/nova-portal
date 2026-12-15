@@ -5,6 +5,7 @@ import { regularTrace, commissionTrace } from '@/lib/payroll-trace';
 import { readRowEdit, editApplies, dropApplies } from '@/lib/payroll';
 import { DEAD_LOCATIONS } from '@/lib/payroll-exceptions';
 import { HIDDEN, type Swap } from '@/lib/permissions/redact';
+import { fmtMoney } from '@/components/ui/format';
 
 /**
  * Everything a run needs that is not the run itself. `client` is always given: the setup tables,
@@ -145,7 +146,7 @@ export type Check = {
   /** Parts of the note that say a field, with the words without it (lib/permissions/redact applySwaps). */
   swap?: Swap[];
 };
-const money0 = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+const money0 = (n: number) => fmtMoney(n, { whole: true });
 const withDifference = (c: Check): Check => {
   const difference = E.r2(c.billed - c.expected);
   return { ...c, difference, ok: Math.abs(difference) < 0.005 };

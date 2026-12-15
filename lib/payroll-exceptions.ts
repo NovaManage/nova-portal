@@ -17,6 +17,7 @@
 import { regularLines } from '@/lib/payroll-special-checks';
 import { personName, teamLabel } from '@/lib/payroll-words';
 import { dayWords } from '@/lib/dates';
+import { fmtMoney } from '@/components/ui/format';
 
 export type Flag = {
   /** What to do about this one, in Fingercheck — said on every line. Absent: the rule's fix. */
@@ -125,7 +126,7 @@ const clock = (mins: number) => {
   const h = Math.floor(mins / 60) % 24, mm = mins % 60;
   return `${h % 12 === 0 ? 12 : h % 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
-const money = (n: number) => `$${n.toFixed(2)}`;
+const money = (n: number) => fmtMoney(n);
 const usDay = (iso: string | null | undefined) => {
   const d = day(iso);
   return d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '';
@@ -662,8 +663,8 @@ export const RULES: Rule[] = [
         if (Math.abs(num(p.Rate) - expected) > 0.005) {
           out.push({ key: `ph:${p.TimeClockPaidHourID}`, who: personName(p.LastFirst), emp: String(p.EmployeeID),
             date: day(p.DateWorked),
-            detail: `${earning(code)}: card $${num(p.Rate).toFixed(2)}, Base in effect `
-              + `$${eff.toFixed(2)}${OVERTIME.has(code) ? ` (× 1.5 = $${expected.toFixed(2)})` : ''}` });
+            detail: `${earning(code)}: card ${money(num(p.Rate))}, Base in effect `
+              + `${money(eff)}${OVERTIME.has(code) ? ` (× 1.5 = ${money(expected)})` : ''}` });
         }
       }
       return out;
