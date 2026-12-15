@@ -1021,7 +1021,7 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 
 | Page | Score | What changed |
 |---|---|---|
-| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Email addresses says, above each address, who holds the Exception reviewer and Approver jobs on Permissions › Jobs (an info notice naming them), or that nobody does and the address below stands in (a warning), each with a link to Jobs. The fields read "…’s address, while nobody holds the job". On a phone the notices wrap with the link under the words. The Properties count comes from the property foundation. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Email addresses says, above each address, who holds the Exception reviewer and Approver jobs on Permissions › Jobs (an info notice naming them), or that nobody does and the address below stands in (a warning), each with a link to Jobs. The fields read "…’s address, while nobody holds the job". On a phone the notices wrap with the link under the words. The Properties count comes from the property foundation. Run notices has one more box: a step has waited past its due time, with the Overseer copied. |
 | Setup › Employees `/payroll/setup/employees` | good (g g g g g g g g) | Opens Payroll setup (as before); the change is the one above. |
 | Setup › MyCTSavings `/payroll/setup/myctsavings` | good (g g g g g g g g) | Opens Payroll setup (as before). A flat contribution reads in the portal's money format ("$1,250.00"). |
 | Insights `/payroll/insights` | good (g g g g g g g g) | Which runs, what to look at and the search are remembered for the visit. Every amount is the portal's money format. |

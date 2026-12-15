@@ -36,7 +36,7 @@ import type { Result } from '@/lib/actions'; // the portal's one action answer
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SETTINGS = new Set(['review_email', 'ctsavings_code', 'notify_email', 'tovi_email', 'tovi_name',
   'notify_pull_exceptions', 'notify_for_me', 'notify_checks_tied', 'notify_posting',
-  'notify_reviewer_all_marked', 'notify_step_done', 'notify_run_complete', 'notify_ctsavings_upload',
+  'notify_reviewer_all_marked', 'notify_step_done', 'notify_run_complete', 'notify_ctsavings_upload', 'notify_step_stalled',
   // Whether the wire to Fingercheck is a step at all (lib/payroll-wire WIRE_SETTING).
   'wire_step']);
 

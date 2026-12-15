@@ -1609,6 +1609,7 @@ const JOB_FIX: Record<string, (base: string, text: string) => { label: string; h
   reviewer_email: (b, t) => (/no reviewer address|nobody is the exception reviewer/.test(t) ? { label: 'Choose the exception reviewer', href: '/users/permissions?tab=jobs' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
   payments_read: (b) => ({ label: 'Read Rent Manager now', href: `${b}?step=pay` }),
   banks_read: (b) => ({ label: 'Open the bills', href: `${b}?step=pay` }),
+  stall_notice: (b, t) => (/notice list/.test(t) ? { label: 'Choose the Overseer', href: '/users/permissions?tab=jobs' } : { label: 'See the run’s history', href: b }),
   step_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'See the run’s history', href: b }),
   verify_fixes: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
   review_read: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),

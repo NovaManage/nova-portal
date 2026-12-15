@@ -86,7 +86,7 @@ Splits:
 - A zero amount shown as a dash shows `$0` (`TimeCard`, `RunGuide`).
 - `payroll_settings` holds AppWork painters and the tub tech, which are Compliance's setup, plus Rent Manager bank caches. Each moves to the module that owns it.
 
-Done on `claude/sweep-payroll`: the reviewer and approver emails go to the job holders (`payroll_job_holders()`, `lib/payroll-jobs.ts`; the old setting answers only while a job has nobody), one `firstName`, the `own-money` and `own-result` findings, `<Empty>`, Insights' filters remembered. Left: the Exceptions location drop-down (Payroll billing locations, not properties, until phase 3 of the property plan) and the notice list (`notify_email`, several addresses; whether the Run preparer job joins it is the owner's call).
+Done on `claude/sweep-payroll`: the reviewer and approver emails go to the job holders (`payroll_job_holders()`, `lib/payroll-jobs.ts`; the old setting answers only while a job has nobody), one `firstName`, the `own-money` and `own-result` findings, `<Empty>`, Insights' filters remembered. Left: the Exceptions location drop-down (Payroll billing locations, not properties, until phase 3 of the property plan) and the notice list (`notify_email`, several addresses; whether the Run preparer job joins it is the owner's call). The Overseer's "copied when a step stalls" is built here too (owner, Dec 15 2026): `lib/payroll-stalls.ts`, sent once per stall by the payroll watcher.
 
 The move of what `payroll_settings` holds for others (plan only; nothing moves until Compliance's and the shared session's work has merged, since both touch these keys):
 

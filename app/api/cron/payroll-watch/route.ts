@@ -87,7 +87,7 @@ async function watch(db: any) {
   const put: string[] = [];
 
   const { data: runs } = await db.from('payroll_runs')
-    .select('id, status, closed_at, payroll_periods(starts_on, ends_on)').eq('run_type', 'regular').eq('input_source', 'api');
+    .select('id, status, closed_at, payroll_periods(starts_on, ends_on, process_on)').eq('run_type', 'regular').eq('input_source', 'api');
   /* Commission runs share the paid-bills and ledger watch (owner, Nov 2026); their checks are
      looked for on their own below. */
   const { data: commissionRuns } = await db.from('payroll_runs')
@@ -428,6 +428,24 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
           `/payroll/runs/${run.id}`, { runId: run.id, event: 'run_complete' });
       }
       await save(run.id, (s) => { s.stepsAnnounced = done; s.noticeVersion = version; }, true);
+    }
+    /* A step that has waited past its due time: one notice per stall to the notice list, with whoever holds the
+       Overseer job (Permissions › Jobs) copied (lib/payroll-stalls). */
+    if (run.status !== 'closed') {
+      const { runStalls } = await import('@/lib/payroll-stalls');
+      const { todayNY } = await import('@/lib/dates');
+      const stalls = runStalls(g, run, run.payroll_periods, todayNY(), new Date());
+      if (stalls.length) {
+        const { payrollJobHolders } = await import('@/lib/payroll-jobs');
+        const overseer = (await payrollJobHolders(db)).get('overseer')?.email;
+        for (const s of stalls) {
+          const r = await notifyWhy(db, 'notify_step_stalled', `Payroll ${g.title}: waiting past its due time`,
+            `${s.text}\n\nThis notice goes once for this; the Overseer is copied.`, `/payroll/runs/${run.id}?step=${s.step}`,
+            { runId: run.id, event: s.event }, overseer ? [overseer] : []);
+          if (r.why) await jobOutcome(db, run.id, 'stall_notice', null, false, `The Overseer was not told that a step is late. ${r.why}`);
+          else if (r.sent) out.push({ run: run.id, stall: s.key });
+        }
+      }
     }
     /* The processed figures differ from what the approver approved: he is emailed what changed and why, once (lib/payroll-final-changes-send). */
     if (run.status !== 'closed') {

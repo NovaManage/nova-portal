@@ -23,7 +23,8 @@ import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 type Issue = { tone: 'stop' | 'warn' | 'info'; text: React.ReactNode; href: string; go: string };
 /** The approval is a stall after this long: payroll is done in one day, in one go (owner, Nov 2026). */
-const APPROVAL_STALL_H = 3;
+// One threshold for the page and the Overseer's stall email (lib/payroll-stalls).
+import { APPROVAL_STALL_H } from '@/lib/payroll-stalls';
 const since = (iso: string) => {
   const h = Math.floor((Date.now() - Date.parse(iso)) / 3600_000);
   return h >= 24 ? `${Math.floor(h / 24)} day${Math.floor(h / 24) === 1 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`;

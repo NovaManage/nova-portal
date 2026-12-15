@@ -9,7 +9,9 @@ import { NOTICES } from '../lib/payroll-notify.ts';
 import { RULES, runExceptions } from '../lib/payroll-exceptions.ts';
 import { applyBillAs, inputsFromSnapshot } from '../lib/fingercheck-inputs.ts';
 import { withDeptNames, teamLabel, noteExplains, firstName, personName } from '../lib/payroll-words.ts';
-import { pickRecipient } from '../lib/payroll-jobs.ts';
+import { pickRecipient, approverRecipient, reviewerRecipient, payrollJobHolders } from '../lib/payroll-jobs.ts';
+import { runStalls, APPROVAL_STALL_H } from '../lib/payroll-stalls.ts';
+import { noticeRecipients } from '../lib/payroll-notify.ts';
 import { reviewState } from '../lib/payroll-review-notices.ts';
 import { buildReviewRows, seenOf, sameSeen } from '../lib/payroll-review-rows.ts';
 import { englishOf, needsEnglish } from '../lib/payroll-note-english.ts';
@@ -690,6 +692,80 @@ check('Payroll emails the job holder on Permissions › Jobs; the old setting on
     assert.ok(!/'(review_email|tovi_email)'/.test(src), `${f} still reads the old setting itself`);
     assert.match(src, /(reviewer|approver)Recipient/, f);
   }
+});
+
+/* A fake database for the job readers: the rpc's rows, and payroll_settings rows. */
+const fakeDb = (holders: any[], settings: Record<string, string> = {}, rpcError = false) => ({
+  rpc: async (name: string) => (name === 'payroll_job_holders'
+    ? (rpcError ? { data: null, error: { message: 'no such function' } } : { data: holders, error: null }) : { data: null, error: { message: name } }),
+  from: (_t: string) => ({ select: () => ({ in: async (_c: string, keys: string[]) =>
+    ({ data: keys.filter((k) => k in settings).map((k) => ({ key: k, value: settings[k] })), error: null }) }) }),
+});
+
+await (async () => {
+  const name = 'One person may hold several jobs: the Approver job is read as the approver, the old setting set aside';
+  try {
+    const same = { email: 'office@example.invalid', name: 'Office' };
+    const db = fakeDb([{ job_key: 'run_preparer', ...same }, { job_key: 'approver', ...same },
+      { job_key: 'exception_reviewer', email: 'reviewer@example.invalid', name: 'Reviewer' }],
+      { tovi_email: 'old@example.invalid', tovi_name: 'Old', review_email: 'old-review@example.invalid' });
+    assert.deepEqual(await approverRecipient(db), { email: 'office@example.invalid', name: 'Office', from: 'job' });
+    assert.deepEqual(await reviewerRecipient(db), { email: 'reviewer@example.invalid', name: 'Reviewer', from: 'job' });
+    const all = await payrollJobHolders(db);
+    assert.equal(all.get('run_preparer')?.email, all.get('approver')?.email);
+    // Nobody holds it, or the function is not there yet (before the live migration): the old setting answers.
+    assert.deepEqual(await approverRecipient(fakeDb([], { tovi_email: 'old@example.invalid', tovi_name: 'Old' })),
+      { email: 'old@example.invalid', name: 'Old', from: 'setting' });
+    assert.deepEqual(await approverRecipient(fakeDb([], { tovi_email: 'old@example.invalid' }, true)),
+      { email: 'old@example.invalid', name: null, from: 'setting' });
+    console.log('ok  ', name);
+  } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
+})();
+
+check('A stalled step: prep, the approval, processing and the wire, each once (Overseer copied, plan B6/owner Dec 15 2026)', () => {
+  const steps = (over: Record<string, any> = {}) => [
+    { key: 'start', n: 1, title: 'Start the run', status: 'done' },
+    { key: 'review', n: 2, title: 'Review time cards', status: 'needs_you' },
+    { key: 'tovi', n: 7, title: 'Approval', status: 'waiting', data: {} },
+    { key: 'process', n: 8, title: 'Process', status: 'not_started' },
+    { key: 'wire', n: 12, title: 'Wire', status: 'not_started', data: {} },
+  ].map((s) => ({ ...s, ...(over[s.key] ?? {}) }));
+  const phases = [{ key: 'prepare', steps: ['start', 'review'] }];
+  const period = { ends_on: '2026-11-21', process_on: '2026-11-23' };
+  const now = new Date('2026-11-20T15:00:00Z');
+  // Before any due time: nothing.
+  assert.deepEqual(runStalls({ steps: steps(), phases }, { status: 'open' }, period, '2026-11-20', now), []);
+  // Prep is due by the Friday (the period's last day less one); the next day it is a stall, once.
+  const sat = runStalls({ steps: steps(), phases }, { status: 'open' }, period, '2026-11-21', now);
+  assert.deepEqual(sat.map((s) => s.event), ['stall:prep']);
+  assert.match(sat[0].text, /Step 2, Review time cards/);
+  // The approval: waiting past the threshold, unanswered and not stale; a fresh link is a new stall.
+  const sentAt = new Date(now.getTime() - (APPROVAL_STALL_H * 3600_000 + 60_000)).toISOString();
+  const withLink = (link: any) => runStalls({ steps: steps({ review: { status: 'done' }, tovi: { data: { link } } }), phases },
+    { status: 'open' }, period, '2026-11-20', now).map((s) => s.event);
+  assert.deepEqual(withLink({ sentAt }), [`stall:approval:${sentAt}`]);
+  assert.deepEqual(withLink({ sentAt: now.toISOString() }), []);
+  assert.deepEqual(withLink({ sentAt, answeredAt: now.toISOString() }), []);
+  assert.deepEqual(withLink({ sentAt, stale: true }), []);
+  // Processing: past its process date and not processed; done, it is not.
+  const done = { review: { status: 'done' }, tovi: { status: 'done' } };
+  assert.deepEqual(runStalls({ steps: steps(done), phases }, { status: 'open' }, period, '2026-11-24', now).map((s) => s.event), ['stall:process']);
+  assert.deepEqual(runStalls({ steps: steps({ ...done, process: { status: 'done' } }), phases }, { status: 'open' }, period, '2026-11-24', now), []);
+  // The wire: late and not ticked; off (Fingercheck drafts it) is never a stall.
+  const wire = (data: any) => runStalls({ steps: steps({ ...done, process: { status: 'done' }, wire: { data } }), phases },
+    { status: 'open' }, period, '2026-11-26', now).map((s) => s.event);
+  assert.deepEqual(wire({ late: true, dueOn: '2026-11-24' }), ['stall:wire']);
+  assert.deepEqual(wire({ late: true, off: true }), []);
+  // A closed run has no stalls.
+  assert.deepEqual(runStalls({ steps: steps(), phases }, { status: 'closed' }, period, '2026-12-30', now), []);
+  // The Overseer is copied; an address on the list too goes once; turned off, only the Overseer.
+  assert.deepEqual(noticeRecipients('a@example.invalid, Over@example.invalid', false, ['over@example.invalid']), ['a@example.invalid', 'Over@example.invalid']);
+  assert.deepEqual(noticeRecipients('a@example.invalid', true, ['over@example.invalid']), ['over@example.invalid']);
+  // The watcher sends each stall once (its event is the "sent once" key) and copies the Overseer job's holder.
+  const watch = readFileSync('app/api/cron/payroll-watch/route.ts', 'utf8');
+  assert.match(watch, /runStalls\(/);
+  assert.match(watch, /get\('overseer'\)/);
+  assert.match(watch, /event: s\.event/);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
