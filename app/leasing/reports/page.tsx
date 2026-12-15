@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { readAll } from '@/lib/supabase/read-all';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import { loadLeads, loadLeasingSettings } from '@/lib/leasing-data';
@@ -43,7 +44,7 @@ export default async function LeasingReports({ searchParams }: { searchParams: P
     all(sb, 'leasing_events', 'lead_id, detail', since, 'at', (q) => q.eq('kind', 'stage')),
     all(sb, 'leasing_showings', 'lead_id, status, starts_at, agent_id', since, 'starts_at'),
     all(sb, 'leasing_calls', 'at, direction, status, talk_sec, leasing_queue, lead_id', since, 'at'),
-    sb.from('leasing_units').select('property_id, status, kind, property:properties(name), facts:leasing_unit_facts(offer)').is('gone_at', null).limit(20000),
+    readAll(() => sb.from('leasing_units').select('property_id, status, kind, property:properties(name), facts:leasing_unit_facts(offer)').is('gone_at', null).order('id')),
   ]);
   // A lead from the old sheet has a contact day but no time: counted as answered, never timed.
   const leads = rawLeads.map((l) => ({ ...l, timed: l.source_detail !== SHEET_DETAIL }));

@@ -2,11 +2,12 @@
  * Leasing: what the pages read (server only), through the signed-in person's own client, so row
  * level security decides what each person sees. Every page checks its permission before calling these.
  */
+import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf, withParts, type Foundation } from '@/lib/property-foundation';
 import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { cleanHours, type Hours } from '@/lib/leasing-contacts-core';
+import { cleanHours, tallyTodos, type Hours, type TodoTally } from '@/lib/leasing-contacts-core';
 import { englishOf } from '@/lib/leasing-english';
 import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
@@ -95,29 +96,30 @@ const shape = (r: any): LeadRow => ({
 /** Leads received since a day (ISO), newest first, every one (paged past the API's 1,000 rows). */
 /** Every lead, newest first; with since, those that came in since then. */
 export async function loadLeads(sb: SupabaseClient, since?: string): Promise<LeadRow[]> {
-  const out: LeadRow[] = [];
-  for (let from = 0; ; from += 1000) {
+  const { data, error } = await readAll(() => {
     let q = sb.from('leasing_leads').select(LEAD_COLS);
     if (since) q = q.gte('received_at', since);
-    const { data, error } = await q.order('received_at', { ascending: false }).order('id').range(from, from + 999);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []).map(shape));
-    if (!data || data.length < 1000) break;
-  }
-  return out;
+    return q.order('received_at', { ascending: false }).order('id');
+  });
+  if (error) throw new Error(error.message);
+  return data.map(shape);
 }
 
 /** The leads still being worked, whenever they came in (Today's queue). */
 export async function loadOpenLeads(sb: SupabaseClient): Promise<LeadRow[]> {
-  const out: LeadRow[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('leasing_leads').select(LEAD_COLS).not('stage', 'in', '(moved,lost)')
-      .order('received_at', { ascending: true }).range(from, from + 999);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []).map(shape));
-    if (!data || data.length < 1000) break;
-  }
-  return out;
+  const { data, error } = await readAll(() => sb.from('leasing_leads').select(LEAD_COLS).not('stage', 'in', '(moved,lost)')
+    .order('received_at', { ascending: true }).order('id'));
+  if (error) throw new Error(error.message);
+  return data.map(shape);
+}
+
+/**
+ * What is waiting on the team now, by the one rule (lib/leasing-contacts-core.ts tallyTodos): what Leasing
+ * today lists, and what the Leasing menu and Home count, so the three never say different numbers.
+ */
+export async function leasingWaiting(sb: SupabaseClient, now = new Date()): Promise<TodoTally & { settings: LeasingSettings; open: LeadRow[]; showings: Showing[] }> {
+  const [settings, open, showings] = await Promise.all([loadLeasingSettings(sb), loadOpenLeads(sb), loadBookedShowings(sb)]);
+  return { ...tallyTodos(open, showings, now, { targetMin: settings.first_contact_minutes, followDays: settings.follow_up_days }), settings, open, showings };
 }
 
 export async function loadLead(sb: SupabaseClient, id: string): Promise<LeadRow | null> {
@@ -173,7 +175,8 @@ export type Listing = { id: string; name: string; property_id: string | null; fi
 export async function loadListings(sb: SupabaseClient): Promise<Listing[]> {
   const { data } = await sb.from('leasing_listings').select('id, name, property_id, first_seen_at, last_seen_at').order('last_seen_at', { ascending: false });
   const counts = new Map<string, number>();
-  const { data: c } = await sb.from('leasing_leads').select('listing_id').not('listing_id', 'is', null).limit(20000);
+  // Every lead with a listing, paged: one read stops at 1,000 rows, so busy listings were counted short.
+  const { data: c } = await readAll<{ listing_id: string }>(() => sb.from('leasing_leads').select('listing_id').not('listing_id', 'is', null).order('id'));
   for (const r of c ?? []) counts.set(r.listing_id, (counts.get(r.listing_id) ?? 0) + 1);
   return (data ?? []).map((l) => ({ ...l, leads: counts.get(l.id) ?? 0 }));
 }
@@ -270,7 +273,7 @@ export async function hiddenProperties(sb: SupabaseClient, settings?: LeasingSet
   return withParts(foundation ?? (await loadPropertyFoundation(sb)), ids);
 }
 
-export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[] }> {
+export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]; groups: PropertyGroup[]; foundation: Foundation }> {
   const out: UnitView[] = [];
   const foundation = await loadPropertyFoundation(sb);
   const hidden = await hiddenProperties(sb, undefined, foundation);
@@ -298,7 +301,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
     if (!data || data.length < 1000) break;
   }
   const used = new Set(out.flatMap((u) => u.group_ids));
-  return { units: out, groups: (foundation.groups as PropertyGroup[]).filter((g) => used.has(g.id)) };
+  return { units: out, groups: (foundation.groups as PropertyGroup[]).filter((g) => used.has(g.id)), foundation };
 }
 
 export type UnitRead = { id: string; trigger: 'schedule' | 'person'; status: 'running' | 'done' | 'failed'; started_at: string;
@@ -350,7 +353,7 @@ export async function loadShowingsBetween(sb: SupabaseClient, from: string, to: 
 
 /** Every showing still marked booked, past and to come: what the leads' to-dos read (only a few hundred, unlike all showings). */
 export async function loadBookedShowings(sb: SupabaseClient): Promise<Showing[]> {
-  const { data, error } = await sb.from('leasing_showings').select(SHOWING_COLS).eq('status', 'booked').order('starts_at').limit(5000);
+  const { data, error } = await readAll(() => sb.from('leasing_showings').select(SHOWING_COLS).eq('status', 'booked').order('starts_at').order('id'));
   if (error) throw new Error(error.message);
   return (data ?? []).map(showingOf);
 }
@@ -370,8 +373,8 @@ export type UnitChoice = { id: string; name: string; property_id: string; proper
 /** Units a showing can be for: vacant or on notice, offered, apartments, at the properties the person sees and not left out in Leasing setup. */
 export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]> {
   const hidden = await hiddenProperties(sb);
-  const { data } = await sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, place_id, place:leasing_places(lat, lng), property:properties(name), facts:leasing_unit_facts(offer)')
-    .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').limit(2000);
+  const { data } = await readAll(() => sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, place_id, place:leasing_places(lat, lng), property:properties(name), facts:leasing_unit_facts(offer)')
+    .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').order('id'));
   return ((data ?? []) as any[]).filter((u) => { const f = Array.isArray(u.facts) ? u.facts[0] : u.facts; return !hidden.has(u.property_id) && (!f || f.offer !== false); })
     .map((u) => ({ id: u.id, name: u.name, property_id: u.property_id, property_name: u.property?.name ?? 'A property', status: u.status,
       place_id: u.place_id ?? null, lat: u.place?.lat == null ? null : Number(u.place.lat), lng: u.place?.lng == null ? null : Number(u.place.lng),
@@ -387,8 +390,8 @@ export type LineCall = { id: string; at: string; outside_number: string; status:
   pending: boolean };
 /** Calls to the leasing line from numbers that are no lead, not set aside: one row per number, its latest call. */
 export async function loadLineCalls(sb: SupabaseClient): Promise<LineCall[]> {
-  const { data } = await sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name, tb_call_id, transcript')
-    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).limit(2000);
+  const { data } = await readAll(() => sb.from('leasing_calls').select('id, at, outside_number, status, talk_sec, agent_name, tb_call_id, transcript')
+    .is('lead_id', null).is('dismissed_at', null).eq('leasing_queue', true).order('at', { ascending: false }).order('id'));
   const by = new Map<string, LineCall>();
   for (const c of (data ?? []) as any[]) {
     const t = c.transcript ?? {};
@@ -415,13 +418,13 @@ export type OfferView = { id: string; property_id: string; property_name: string
   first_month_cents: number; starts_on: string | null; ends_on: string; note: string | null };
 /** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
 export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
-  const [{ data }, { data: props }] = await Promise.all([
+  const [{ data }, foundation] = await Promise.all([
     sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
       .gte('ends_on', today).order('ends_on'),
-    sb.from('properties').select('id, parent_property_id'),
+    loadPropertyFoundation(sb),
   ]);
   return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
-    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), (props ?? []) as any[]);
+    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), foundation);
 }
 
 /** Where every building is (Units › Where the buildings are): each place with its units and how many are offered. */

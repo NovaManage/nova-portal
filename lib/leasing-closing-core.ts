@@ -13,6 +13,8 @@
  * Pure, so scripts/test-leasing-closing.mts pins each rule. Amounts are integer cents.
  */
 import type { Stage } from '@/lib/leasing-core';
+import { fmtMoney } from '@/components/ui/format';
+import { withParts, type Foundation } from '@/lib/property-foundation';
 
 /** A file in the prospect's history is looked at only if it was put there this recently: a lease from years ago is someone else's. */
 export const RECENT_FILE_DAYS = 60;
@@ -124,7 +126,7 @@ export function recentFile(date: string, today: string): boolean {
   return Number.isFinite(d) && t - d <= RECENT_FILE_DAYS * 86_400_000 && d <= t + 86_400_000;
 }
 
-const money = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (c: number) => fmtMoney(c / 100);
 
 /**
  * What an agency's promise-to-pay letter settles (owner, Dec 8 2026): "if it only covers the deposit we
@@ -165,17 +167,12 @@ export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null
 }
 
 /** Each offer with the properties it covers: its own and every part under it (buildings, and theirs). */
-export function withCovers<O extends Offer>(offers: O[], properties: { id: string; parent_property_id: string | null }[]): O[] {
-  const kids = new Map<string, string[]>();
-  for (const p of properties) if (p.parent_property_id) kids.set(p.parent_property_id, [...(kids.get(p.parent_property_id) ?? []), p.id]);
-  return offers.map((o) => {
-    const all: string[] = [], todo = [o.property_id];
-    while (todo.length) { const id = todo.pop()!; if (all.includes(id)) continue; all.push(id); todo.push(...(kids.get(id) ?? [])); }
-    return { ...o, covers: all };
-  });
+export function withCovers<O extends Offer>(offers: O[], foundation: Foundation): O[] {
+  // The parts under a property come from the one property foundation (they used to be walked here by hand).
+  return offers.map((o) => ({ ...o, covers: [...withParts(foundation, [o.property_id])] }));
 }
 
 /** An offer in words: "First month $99 until Jan 31". */
 export function offerWords(o: Pick<Offer, 'first_month_cents' | 'ends_on'>, endsWords: string): string {
-  return `First month ${o.first_month_cents % 100 ? money(o.first_month_cents) : `$${o.first_month_cents / 100}`} until ${endsWords}`;
+  return `First month ${fmtMoney(o.first_month_cents / 100, { whole: o.first_month_cents % 100 === 0 })} until ${endsWords}`;
 }

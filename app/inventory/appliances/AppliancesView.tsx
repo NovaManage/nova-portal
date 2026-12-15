@@ -3,11 +3,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, TextButton, Empty, type Column } from '@/components/ui';
+import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, TextButton, Empty, useSticky, type Column } from '@/components/ui';
 import { fmtDateTime, plural } from '@/components/ui/format';
 import { reasonWords } from '@/lib/inventory-words';
 import { resolveFlag } from '@/lib/inventory-office';
 import { fileLink } from '@/lib/inventory-actions';
+import { plainError } from '@/lib/plain-error';
 
 type Row = { id: string; kind: string; serial: string; model: string; status: string; unit: string; cost: number; waiting: number | null };
 type Flag = { id: string; kind: string; serial: string | null; model: string; pieceId: string | null; unit: string; reason: string | null;
@@ -22,7 +23,8 @@ const FLAG: Record<string, string> = {
 
 export default function AppliancesView({ rows, flags, canEdit, staleDays }: { rows: Row[]; flags: Flag[]; canEdit: boolean; staleDays: number }) {
   const router = useRouter();
-  const [show, setShow] = useState<string>('all');
+  // Remembered between visits, like every list's filters.
+  const [show, setShow] = useSticky<string>('inventory.appliances.show', 'all');
   const [doing, setDoing] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const shown = show === 'all' ? rows : show === 'waiting' ? rows.filter((r) => (r.waiting ?? 0) > staleDays) : rows.filter((r) => r.status === show);
@@ -41,7 +43,7 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
   async function settle(id: string) {
     setError(null);
     const r = await resolveFlag(id, doing[id] ?? '');
-    if (!r.ok) setError(r.error); else router.refresh();
+    if (!r.ok) setError(plainError(r.error)); else router.refresh();
   }
   async function photo(path: string) {
     const r = await fileLink(path);
@@ -79,7 +81,7 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
         </Card>
       )}
       <Pills label="Show" value={show} onChange={setShow} items={[
-        { key: 'all', label: `All ${rows.length}` },
+        { key: 'all', label: `Every appliance (${rows.length})` },
         { key: 'ordered', label: 'Expected' }, { key: 'in_stock', label: 'In the warehouse' }, { key: 'installed', label: 'Installed' },
         ...(waiting ? [{ key: 'waiting', label: `Waiting over ${staleDays} days (${waiting})` }] : []),
       ]} />

@@ -13,8 +13,9 @@ import { refusalAll } from '@/lib/permissions/server';
 import { loadLeasingSettings } from '@/lib/leasing-data';
 import { googleConfigured } from '@/lib/google-workspace';
 import { startResearch, stopResearch } from '@/lib/leasing-research';
+import type { Result as Done } from '@/lib/actions';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+type Result = Done;
 
 async function allowed(): Promise<{ sb: any; id: string } | { error: string }> {
   const sb = await supabaseServer();

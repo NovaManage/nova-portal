@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { leadFromCall, setCallAside } from '@/lib/leasing-showing-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import type { LineCall } from '@/lib/leasing-data';
 import { fmtPhone } from '@/lib/leasing-core';
 import { Button, Card, CardHead, Disclosure, QueueRow, fmtDateTime, plural } from '@/components/ui';
@@ -15,7 +15,7 @@ import { Button, Card, CardHead, Disclosure, QueueRow, fmtDateTime, plural } fro
  */
 /** `bare`: the rows alone, for a card that holds them under a tab (Today's "To sort" card). */
 export default function LineCalls({ rows, canEdit, telebroadLink, bare }: { rows: LineCall[]; canEdit: boolean; telebroadLink: string | null; bare?: boolean }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const router = useRouter();
   const open = (c: LineCall) => (c.tb_call_id && telebroadLink
     ? <a className="n-link arrow" href={telebroadLink.replace(/\{id\}/g, encodeURIComponent(c.tb_call_id)).replace(/\{phone\}/g, encodeURIComponent(c.outside_number))}
@@ -37,7 +37,7 @@ export default function LineCalls({ rows, canEdit, telebroadLink, bare }: { rows
             </span>}
             where={[`Last called ${fmtDateTime(c.at)}`, c.calls > 1 ? `${c.calls} calls` : '1 call', open(c)]}
             badge={canEdit ? <span className="n-row">
-              <Button size="sm" busy={busy} onClick={() => run(() => leadFromCall(c.id, {})).then((r) => { if (r?.ok && r.id) router.push(`/leasing/leads/${r.id}`); })}>Make a lead</Button>
+              <Button size="sm" busy={busy} onClick={() => run(() => leadFromCall(c.id, {})).then((r: Awaited<ReturnType<typeof leadFromCall>>) => { if (r.ok && r.id) router.push(`/leasing/leads/${r.id}`); })}>Make a lead</Button>
               <Button size="sm" variant="ghost" busy={busy} onClick={() => run(() => setCallAside(c.id))}>Set aside</Button>
             </span> : null} />
         );

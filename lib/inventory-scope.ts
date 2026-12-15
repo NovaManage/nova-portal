@@ -6,6 +6,9 @@
  * The check itself is pure (`leftOut`) so it is tested without a database; `loadExcluded` reads the list
  * with the caller's own session (every Inventory page may read it).
  */
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
+
 
 export type Excluded = { locations: Set<number>; properties: Set<string>; units: Set<string> };
 export const NOTHING_EXCLUDED: Excluded = { locations: new Set(), properties: new Set(), units: new Set() };
@@ -61,8 +64,9 @@ export async function placeLeftOut(sb: any, p: { unitId?: string | null; propert
     return !!u && leftOut(x, { unitId: u.id, propertyId: u.property_id, locationId: u.rm_location_id });
   }
   if (p.propertyId) {
-    const { data: pr } = await sb.from('properties').select('id, rm_location_id').eq('id', p.propertyId).maybeSingle();
-    return !!pr && leftOut(x, { propertyId: pr.id, locationId: pr.rm_location_id });
+    // Its location from the one property foundation: its own, or its Rent Manager property's for a part.
+    const n = nodeOf(await loadPropertyFoundation(sb), p.propertyId);
+    return !!n && leftOut(x, { propertyId: n.id, locationId: n.locationId });
   }
   return false;
 }

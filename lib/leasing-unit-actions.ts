@@ -13,8 +13,9 @@ import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { readLeasingUnits } from '@/lib/leasing-units';
 import { UNIT_KINDS, type UnitKind } from '@/lib/leasing-units-core';
+import type { Result as Done } from '@/lib/actions';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+type Result = Done;
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 
 async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {

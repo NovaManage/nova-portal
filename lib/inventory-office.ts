@@ -15,9 +15,11 @@ import { toCents } from '@/lib/inventory-classify';
 import { placeLeftOut } from '@/lib/inventory-scope';
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { labelsFor, notInLocation, stillNeeds, type Choice, type Choices, type RmSetup } from '@/lib/inventory-rm-setup';
+import type { Result as Done } from '@/lib/actions';
 
-type Ok<T = {}> = { ok: true; error?: undefined } & T;
-type No = { ok: false; error: string };
+// The shared answer (lib/actions.ts), with what each action hands back.
+type Ok<T = {}> = Extract<Done, { ok: true }> & { error?: undefined } & T;
+type No = Extract<Done, { ok: false }>;
 type Result<T = {}> = Ok<T> | No;
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);

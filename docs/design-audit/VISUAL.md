@@ -1014,6 +1014,32 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | No visible change: groups now come from the foundation, so a part of a part sits in its top property's groups. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | No visible change: an agent who covers a property now covers its parts, so a lead in a part shows its agent. |
 
+## Leasing and Inventory: one way with every module (Dec 15 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Saving now goes through the shared `useRun` (its toast says a refusal in plain words), so the drawers no longer repeat the error inside them; the one exception is a lead or showing that looks like one already there, still said in the drawer with its "anyway" button.
+
+| Page | Score | What changed |
+|---|---|---|
+| Leasing today `/leasing` | good (g g g g g g g g) | The counts come from one function shared with Home and the menu: Home's five Leasing rows add up to the 53 the lede and the new menu status ("53 leads waiting on the team, 12 late") say. No layout change. |
+| Leads `/leasing/leads` | good (g g g g g g g g) | The last stage pill says "Every lead" instead of "All". |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Writing a text or email no longer shows the error twice; an unreadable email says so in plain words. |
+| Units `/leasing/units` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared property filter (a portfolio holding a part finds its units); "Every unit" replaces "All"; the offer's Remove is the shared confirm. What renters are told remembers its Show choice and says "Every fact". Empty lists say so in the shared empty block. The filters wrap to two rows at 1440, as before. |
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | No visible change: every unit is read, past 1,000. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Removing an agent is the shared confirm; listings, agents and reads say "No … yet" in the shared empty block; a read's failure is said in plain words. |
+| Inventory today `/inventory` | good (g g g g g g g g) | Counts what needs someone with the function Home and the new menu status use, and only the kinds the person can open. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | The week is filtered on the page: the shared property filter, then Every person, Every item and Every kind of entry, each remembered, with Clear filters. Fits on one row at 1440; stacks on a phone. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | The Show choice is remembered and its first pill reads "Every appliance (43)". |
+| An appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Billing `/inventory/billing` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| A weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | An upload that fails says why in plain words. No layout change. |
+| Check a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Stock `/inventory/stock` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | Places reads the properties from the one property foundation; same list. A refusal is said in plain words. |
+| Count (phone) `/inventory/field/count` | good (g g g g g g g g) | A failure is said in plain words (in English) after the page’s own Spanish or English words for it. No layout change. |
+| Find (phone) `/inventory/field/find` | good (g g g g g g g g) | As Count. |
+| Take (phone) `/inventory/field/take` | good (g g g g g g g g) | As Count. |
+
 ## Compliance on the shared foundation (consistency sweep, Dec 15, 2026)
 
 Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Buttons run through the shared `useRun` (the same toast, spinner and refresh as every module); property filters are the shared `PropertyFilter`; "Clear filters" and "Every …" everywhere; a choice that narrows a list is `Pills`; date ranges are the shared `DatePicker`.

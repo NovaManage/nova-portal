@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { LeasingSettings } from '@/lib/leasing-data';
 import { AUTOREPLY_SOURCES, emailHtml, type Signer } from '@/lib/leasing-autoreply-core';
 import { saveAutoReplySettings, saveSignature } from '@/lib/leasing-autoreply-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Button, Card, CardBody, CardHead, DL, Field, PageSection, SettingRow, Switch, fmtDateTime } from '@/components/ui';
 
 /**
@@ -16,7 +16,7 @@ import { Alert, Button, Card, CardBody, CardHead, DL, Field, PageSection, Settin
 export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampleAgent, google, ai }: {
   settings: LeasingSettings; canEdit: boolean; edit: string | null; setEdit: (id: string | null) => void; sampleAgent: Signer | null; google: boolean; ai: boolean;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const startA = { draft: settings.autoreply_draft, send: settings.autoreply_send, sources: settings.autoreply_sources };
   const startS = { closing: settings.signature_closing, company: settings.signature_company, phone: settings.signature_phone ?? '',
     website: settings.signature_website ?? '', email: settings.signature_email ?? '', address: settings.signature_address ?? '', fax: settings.signature_fax ?? '' };

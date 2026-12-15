@@ -12,8 +12,10 @@ import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { prepareRun } from '@/lib/inventory-run';
 import { checkPosting, postPurchase, postRun } from '@/lib/inventory-rm';
+import type { Result as Done } from '@/lib/actions';
 
-type Result<T = {}> = ({ ok: true; error?: undefined } & T) | { ok: false; error: string };
+// The shared answer (lib/actions.ts), with what each action hands back.
+type Result<T = {}> = (Extract<Done, { ok: true }> & { error?: undefined } & T) | Extract<Done, { ok: false }>;
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 const POST: Array<[string, Need]> = [['inventory.billing.runs', 'edit'], ['inventory.post_rm', 'allow']];
 

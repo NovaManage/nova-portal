@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { discardReply, draftReplyNow, sendReply } from '@/lib/leasing-autoreply-actions';
 import type { UnitFact } from '@/lib/leasing-autoreply-core';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Badge, Button, Card, CardBody, CardHead, Disclosure, Field, fmtDateTime, fmtMoney, type Tone } from '@/components/ui';
+import { plainError } from '@/lib/plain-error';
 
 type Channel = 'email' | 'text';
 export type AutoReply = {
@@ -40,7 +41,7 @@ const unitLine = (u: UnitFact) => [beds(u.bedrooms), u.bathrooms ? `${u.bathroom
 export default function AutoReplyCard({ leadId, reply, canEdit, canDraft, channels, signature }: {
   leadId: string; reply: AutoReply | null; canEdit: boolean; canDraft: boolean; channels: Channel[]; signature: { html: string; text: string };
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const draftBy = (c?: Channel) => run(() => draftReplyNow(leadId, c));
   const choices = canEdit && canDraft && channels.length > 0;
   const draftButtons = (word: string) => !choices ? null : channels.length === 1
@@ -61,7 +62,7 @@ export default function AutoReplyCard({ leadId, reply, canEdit, canDraft, channe
 }
 
 function ReplyBody({ reply, canEdit, signature, again }: { reply: AutoReply; canEdit: boolean; signature: { html: string; text: string }; again: React.ReactNode }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [subject, setSubject] = useState(reply.subject ?? '');
   const [body, setBody] = useState(reply.body ?? '');
   const channel: Channel = reply.channel === 'text' ? 'text' : 'email';
@@ -83,7 +84,7 @@ function ReplyBody({ reply, canEdit, signature, again }: { reply: AutoReply; can
           : `Drafted ${fmtDateTime(reply.drafted_at)}${f.conversation?.some((c) => c.who === 'us') ? ', as the next message in the conversation' : ''}. Read it, change anything, and send it.`} />
       <CardBody>
         <div className="n-stack loose">
-          {reply.status === 'failed' && reply.error && <Alert tone="stop" title="It wasn’t sent">{reply.error}</Alert>}
+          {reply.status === 'failed' && reply.error && <Alert tone="stop" title="It wasn’t sent">{plainError(reply.error)}</Alert>}
           {reply.flags.length > 0 && reply.status !== 'sent' && <Alert tone="warn" title="Held for a person">
             <ul className="n-bullets">{reply.flags.map((x) => <li key={x}>{x}</li>)}</ul>
           </Alert>}
