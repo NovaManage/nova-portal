@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { Step, Col } from '@/lib/payroll-trace';
 import { Hidden, WithHidden } from '@/components/Hidden';
-import { Button, DataTable, Icon, type Column, fmtMoney } from '@/components/ui';
+import { Button, DataTable, Icon, type Column, fmtMoney, Empty } from '@/components/ui';
 
 const cell = (v: any, kind: Col['kind']) => {
   if (v === null || v === undefined || v === '') return '—';
@@ -26,7 +26,7 @@ export default function Working({ steps }: { steps: Step[] }) {
   const [all, setAll] = useState(false);
 
   if (!steps?.length) {
-    return <div className="n-card"><div className="n-empty">Nothing to show until the files are in.</div></div>;
+    return <div className="n-card"><Empty title="Nothing to show until the files are in." /></div>;
   }
 
   return (
@@ -102,7 +102,7 @@ export default function Working({ steps }: { steps: Step[] }) {
                     <p className="n-footnote n-m0"><WithHidden text={s.note} /></p>
                   </div>
                 )}
-                {s.rows.length === 0 && <div className="n-empty">Nothing at this step.</div>}
+                {s.rows.length === 0 && <Empty title="Nothing at this step." />}
               </>
             )}
           </div>

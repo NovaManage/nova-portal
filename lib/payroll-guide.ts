@@ -35,6 +35,7 @@ import { entryPayOf, gasEntryTodo, isTubCheck } from '@/lib/permissions/redact';
 import { regularLines } from '@/lib/payroll-special-checks';
 import { finalAgainstApproved, finalBreakdown } from '@/lib/payroll-final-changes';
 import { WIRE_KEY, WIRE_OFF_TEXT, WIRE_SETTING, WIRE_SLOTS, WIRE_STEP_FROM, processedOn, reminderOnRun, wireDueOn, wireStepOn } from '@/lib/payroll-wire';
+import { fmtMoney } from '@/components/ui/format';
 
 export type StepStatus = 'not_started' | 'working' | 'needs_you' | 'waiting' | 'done' | 'skipped';
 export const STATUS_LABEL: Record<StepStatus, string> = {
@@ -85,14 +86,14 @@ function startCta(missing: { key: string; title: string; href: string; people?: 
   const m = missing[0];
   if (!m) return null;
   if (m.key === 'gas') return { label: `Set gas eligibility (${m.people?.length ?? 0})`, href: `${base}?step=start` };
-  if (m.key === 'reviewer') return { label: 'Enter the reviewer’s address', href: '/payroll/setup#notices' };
+  if (m.key === 'reviewer') return { label: 'Choose the exception reviewer', href: m.href };
   if (m.key === 'rm_mapping') return { label: 'Confirm the Rent Manager mapping', href: '/payroll/setup#rent-manager' };
   if (m.key === 'bill_as') return { label: 'Fix an “Always bill as” setting', href: '/payroll/setup#employees' };
   return { label: m.title, href: m.href };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const money = (n: number) => `$${Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => fmtMoney(n);
 /** "Oct 27, 7:00 AM" — New York time, 12-hour clock, always. */
 export const when = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('en-US',
   { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -386,10 +387,10 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
           if (hers) out.push({ key: 'review:reviewer', tone: waitingOnReviewer ? 'wait' : 'stop',
             text: waitingOnReviewer ? `${plural(hers, 'time-card item')} with the reviewer` : `${plural(hers, 'time-card item')} for the reviewer, not sent yet`,
             detail: waitingOnReviewer ? `Sent ${when(lastSend.sent_at)}. The reviewer fixes them in Fingercheck and marks each one.`
-              : ex?.reviewEmail ? 'Send the list: the reviewer fixes them in Fingercheck and marks each one.' : 'No reviewer address is set, so the list cannot be sent.',
+              : ex?.reviewEmail ? 'Send the list: the reviewer fixes them in Fingercheck and marks each one.' : 'Nobody is the exception reviewer, so the list cannot be sent.',
             figures: per('withReviewer'),
             fix: waitingOnReviewer ? { label: 'Open the review', href: `${base}/exceptions` }
-              : ex?.reviewEmail ? { label: 'Send the list', href: ACTION } : { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } });
+              : ex?.reviewEmail ? { label: 'Send the list', href: ACTION } : { label: 'Choose the exception reviewer', href: '/users/permissions?tab=jobs' } });
           return out;
         })(),
         ...(rowsLeft ? [{ key: 'review:signoff', tone: 'stop' as const,
@@ -933,9 +934,9 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   const link = await latestApproval(sb, runId).catch(() => null);
   const linkLive = Boolean(link && !link.answeredAt && !link.revokedAt
     && stillStands(link.fingerprint, fp));
-  const { data: approverSetting } = await sb.from('payroll_settings').select('key, value')
-    .in('key', ['tovi_email', 'tovi_name']);
-  const approverEmail = ((approverSetting ?? []) as any[]).find((x) => x.key === 'tovi_email')?.value ?? null;
+  // The approver on Permissions › Jobs, else the old setting (lib/payroll-jobs.ts).
+  const { approverRecipient } = await import('@/lib/payroll-jobs');
+  const approverEmail = (await approverRecipient(sb)).email;
   add({
     key: 'tovi', n: stepN('tovi'), title: stepTitle('tovi'),
     ...withOverride('tovi', tovi.approved_at && !approvalStale ? 'done' : tovi.sent_at && !approvalStale ? 'waiting' : exact ? 'needs_you' : 'not_started',
@@ -977,8 +978,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         text: 'The approver gets the exact figures, not an estimate', detail: `Load the Preview register at Step ${stepN('register')} first.`,
         fix: { label: `Go to Step ${stepN('register')}`, href: `${base}?step=register` } }]
       : [
-        ...(!approverEmail ? [{ key: 'tovi:address', tone: 'stop' as const, text: 'The approver’s email address is not set',
-          detail: 'The approval link is emailed to it.', fix: { label: 'Set the address', href: '/payroll/setup#notices' } }] : []),
+        ...(!approverEmail ? [{ key: 'tovi:address', tone: 'stop' as const, text: 'Nobody is the approver',
+          detail: 'The approval link is emailed to whoever holds the Approver job.', fix: { label: 'Choose the approver', href: '/users/permissions?tab=jobs' } }] : []),
         ...(approvalStale ? [{ key: 'tovi:stale', tone: 'stop' as const, text: 'The figures changed after the approver approved them',
           detail: 'A new pull or register moved them. Send the approver a fresh link.', fix: { label: 'Send a fresh link', href: ACTION } }]
         : link?.answer === 'question' ? [{ key: 'tovi:question', tone: 'stop' as const, text: 'The approver sent a question back',
@@ -1603,11 +1604,12 @@ const JOB_FIX: Record<string, (base: string, text: string) => { label: string; h
   wire_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'Go to the wire', href: `${b}?step=wire` }),
   checks_poll: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
   gl_check: (b) => ({ label: 'Look now', href: `${b}?step=gl` }),
-  approver_changes: (b, t) => (/no address/.test(t) ? { label: 'Set the approver’s address', href: '/payroll/setup#notices' } : { label: 'See what changed', href: `${b}?step=process` }),
+  approver_changes: (b, t) => (/no address|nobody holds the Approver job/.test(t) ? { label: 'Choose the approver', href: '/users/permissions?tab=jobs' } : { label: 'See what changed', href: `${b}?step=process` }),
   auto_close: (b) => ({ label: 'Close the run', href: `${b}?step=close` }),
-  reviewer_email: (b, t) => (/no reviewer address/.test(t) ? { label: 'Set the reviewer’s address', href: '/payroll/setup#notices' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
+  reviewer_email: (b, t) => (/no reviewer address|nobody is the exception reviewer/.test(t) ? { label: 'Choose the exception reviewer', href: '/users/permissions?tab=jobs' } : { label: 'Send the list by hand', href: `${b}?step=review` }),
   payments_read: (b) => ({ label: 'Read Rent Manager now', href: `${b}?step=pay` }),
   banks_read: (b) => ({ label: 'Open the bills', href: `${b}?step=pay` }),
+  stall_notice: (b, t) => (/notice list/.test(t) ? { label: 'Choose the Overseer', href: '/users/permissions?tab=jobs' } : { label: 'See the run’s history', href: b }),
   step_notice: (b, t) => (/notice list/.test(t) ? { label: 'Add to the notice list', href: '/payroll/setup#notices' } : { label: 'See the run’s history', href: b }),
   verify_fixes: (b) => ({ label: 'Pull again', href: `${b}?step=start` }),
   review_read: (b) => ({ label: 'Open the time-card review', href: `${b}/exceptions` }),

@@ -23,6 +23,7 @@ export type PunchWrite = keyof typeof CALLS;
 /* "true" in any case, with stray spaces forgiven ("True ", typed into Vercel); anything else is off. */
 export const fingercheckWritesEnabled = () => (process.env.FINGERCHECK_ENABLE_WRITES ?? '').trim().toLowerCase() === 'true';
 
+// Not an action's answer: Fingercheck's own reply to one write (status, text, punch id), read by the punch actions.
 export type WriteResult = { ok: boolean; status: number | null; text: string; punchId: string | null };
 
 export async function writePunch(kind: PunchWrite, body: Record<string, unknown>): Promise<WriteResult> {

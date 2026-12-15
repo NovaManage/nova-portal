@@ -114,7 +114,7 @@ export async function GET(req: NextRequest) {
         const failed = !sent.sent && /no reviewer address|no mailer|send failed/.test(sent.why);
         if (sent.sent || failed) {
           await jobOutcome(sb, run.id, 'reviewer_email', 'review', sent.sent, sent.sent ? 'The reviewer’s morning email went.'
-            : `The reviewer’s morning email did not go: ${sent.why === 'no reviewer address' ? 'no reviewer address is set'
+            : `The reviewer’s morning email did not go: ${sent.why === 'no reviewer address' ? 'nobody is the exception reviewer'
               : sent.why === 'no mailer' ? 'the portal has no mail server set up' : sent.why.replace(/^send failed: /, 'the email was refused: ')}.`);
         }
       }
