@@ -69,6 +69,9 @@ check('deleting a part moves what points at it up, takes its own descriptions wi
   assert.match(fn, /update properties set parent_property_id = p\.parent_property_id where parent_property_id = part;/);
   assert.match(fn, /c\.contype = 'f' and c\.confrelid = 'public\.properties'::regclass/, 'every column naming a property, found by its foreign key');
   assert.match(fn, /delete from property_group_members where property_id = part;/);
+  // Insurance's records stay on their part (B1): those tables block the delete instead of moving.
+  for (const t of ['policy_allocations', 'accrual_entries', 'claims', 'recommendations', 'policy_notices']) assert.match(fn, new RegExp(`from ${t} where property_id = part`), t);
+  assert.ok(fn.indexOf('blockers is not null') < fn.indexOf('update properties set parent_property_id'), 'it refuses before it moves anything');
   assert.match(SQL, /revoke all on function public\.delete_property_part\(uuid\) from public, anon;/);
 });
 
@@ -76,6 +79,23 @@ check('a street belongs to one part of its Rent Manager property, and only a par
   assert.match(SQL, /create unique index if not exists property_streets_one_part on public\.property_streets \(top_property_id, street_key\);/);
   assert.match(SQL, /Street addresses belong to a part/);
   assert.match(SQL, /property_streets_scope on public\.property_streets as restrictive/);
+});
+
+check('Insurance-only properties: the source is worked out from the row, a location alone is allowed for them only, and tying keeps the row', () => {
+  const sql = readFileSync('scripts/sql/2027-01-29-shared-insurance-properties.sql', 'utf8');
+  assert.match(sql, /check \(source in \('rent_manager', 'part', 'insurance'\)\)/);
+  assert.match(sql, /rm_location_id is null or rm_property_id is not null or source = 'insurance'/);
+  const g = sql.slice(sql.indexOf('function private.guard_property_source'), sql.indexOf('$$;', sql.indexOf('function private.guard_property_source')));
+  assert.match(g, /new\.source := case when new\.parent_property_id is not null then 'part'/);
+  assert.match(g, /if tg_op = 'INSERT' and asked is distinct from 'insurance' then/, 'a top-level row is Insurance\'s only when asked for');
+  assert.match(g, /new\.source = 'insurance' and private\.can\('insurance\.lists\.properties', 'edit'\)/, 'made with Edit on Insurance\'s property list');
+  assert.match(g, /is in another Rent Manager location: tie it to a property there/);
+  // The weekly check and check-security.sql don't call it untied.
+  assert.match(sql, /and active and source is distinct from 'insurance'/);
+  assert.match(readFileSync('scripts/sql/check-security.sql', 'utf8'), /and active and source is distinct from 'insurance'/);
+  assert.match(sql, /create or replace function private\.security_check\(\)/, 'the weekly check is carried whole');
+  // A part's name is unique across the portal, and the loader says how to name it.
+  assert.match(SQL, /Name it with its property, such as/);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

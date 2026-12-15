@@ -8,7 +8,7 @@ import {
 } from '@/components/ui';
 
 export type GroupRow = { id: string; name: string; kind: 'portfolio' | 'group'; note: string | null; members: string[] };
-export type PartRow = { id: string; name: string; label: string; parentId: string; topName: string; where: string; streets: string[]; tied: boolean; parts: number };
+export type PartRow = { id: string; name: string; label: string; parentId: string; topId: string; topName: string; where: string; streets: string[]; tied: boolean; parts: number };
 export type Choice = { id: string; label: string };
 
 type GroupForm = { id: string | null; name: string; kind: 'portfolio' | 'group'; note: string; members: string[] };
@@ -32,6 +32,19 @@ export default function StructureEditor({ groups, parts, choices, canGroups, can
   const [err, setErr] = useState<{ field?: string; text: string } | null>(null);
   const [ask, setAsk] = useState<{ kind: 'group'; row: GroupRow } | { kind: 'part'; row: PartRow } | null>(null);
   const label = useMemo(() => new Map(choices.map((c) => [c.id, c.label])), [choices]);
+  // Folded by property (owner's review, Dec 15 2026: 88 parts made the page too long): one row per Rent Manager
+  // property with how many parts it has, opening to its parts.
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const tops = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; where: string; parts: PartRow[] }>();
+    for (const p of parts) {
+      const t = m.get(p.topId) ?? { id: p.topId, name: p.topName, where: p.where, parts: [] };
+      t.parts.push(p);
+      m.set(p.topId, t);
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [parts]);
+  const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const membersText = (g: GroupRow) => {
     const names = g.members.map((m) => label.get(m) ?? 'A property not on the list').sort((a, b) => a.localeCompare(b));
@@ -66,9 +79,23 @@ export default function StructureEditor({ groups, parts, choices, canGroups, can
     ) },
   ];
 
-  const partCols: Column<PartRow>[] = [
-    { key: 'label', label: 'Part', render: (p) => <><span className="n-strong">{p.name}</span><span className="n-sub">Under {label.get(p.parentId) ?? p.topName}</span></> },
+  type Top = (typeof tops)[number];
+  const topCols: Column<Top>[] = [
+    { key: 'name', label: 'Rent Manager property', render: (t) => <span className="n-strong">{t.name}</span> },
     { key: 'where', label: 'Location' },
+    { key: 'parts', label: 'Parts', sortValue: (t) => t.parts.length, render: (t) => t.parts.length },
+    { key: 'act', label: '', noSort: true, className: 'actions', render: (t) => (
+      <span className="n-btn-group">
+        <Button size="sm" aria-expanded={open.has(t.id)} onClick={() => toggle(t.id)}>{open.has(t.id) ? 'Hide parts' : 'Show parts'}</Button>
+        {canParts && <Button size="sm" variant="ghost" disabled={busy}
+          onClick={() => { setErr(null); setPForm({ id: null, name: '', parentId: t.id, streets: '' }); }}>Add a part</Button>}
+      </span>
+    ) },
+  ];
+
+  const partCols: Column<PartRow>[] = [
+    { key: 'label', label: 'Part', render: (p) => <><span className="n-strong">{p.name}</span>
+      {p.parentId !== p.topId && <span className="n-sub">Under {label.get(p.parentId) ?? p.topName}</span>}</> },
     { key: 'streets', label: 'Street addresses', sortValue: (p) => p.streets.length,
       // Empty when it has none: the card says a unit then stays with the property (check:layout: no repeated placeholder).
       render: (p) => p.streets.join('; ') },
@@ -94,7 +121,10 @@ export default function StructureEditor({ groups, parts, choices, canGroups, can
         <CardHead id="parts-h" title="Building breakdowns"
           sub="Parts split a Rent Manager property into buildings. A unit at a part’s street address is placed in that part; with none, it stays with the property."
           actions={canParts && <Button onClick={() => { setErr(null); setPForm({ id: null, name: '', parentId: '', streets: '' }); }} disabled={busy}><Icon name="plus" />Add a part</Button>} />
-        <DataTable columns={partCols} rows={parts} rowKey={(p) => p.id} stickyKey="props-parts" caption="Building breakdowns"
+        <DataTable columns={topCols} rows={tops} rowKey={(t) => t.id} stickyKey="props-part-tops" caption="Rent Manager properties split into parts"
+          expanded={(t) => (open.has(t.id)
+            ? <DataTable columns={partCols} rows={t.parts} rowKey={(p) => p.id} stickyKey="props-parts" caption={`The parts of ${t.name}`} compact />
+            : null)}
           empty={<Empty title="No property is split into parts yet">Add a part to split a Rent Manager property into its buildings.</Empty>} />
       </Card>
 

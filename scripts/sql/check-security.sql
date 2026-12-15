@@ -188,7 +188,7 @@ begin
     raise exception '9. The property list no longer keeps Rent Manager as its source (trigger properties_source is missing).';
   end if;
   select string_agg(name, ', ') into bad from public.properties
-   where parent_property_id is null and rm_property_id is null and active;
+   where parent_property_id is null and rm_property_id is null and active and source is distinct from 'insurance';   -- Insurance's own, not in Rent Manager yet
   if bad is not null then
     raise exception '9. Properties not tied to Rent Manager yet (Administration > Properties): %', bad;
   end if;

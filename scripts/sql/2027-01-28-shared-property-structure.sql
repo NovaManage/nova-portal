@@ -15,7 +15,9 @@
      A street belongs to one part within its Rent Manager property (top_property_id, filled by trigger).
 
   3. Deleting a part moves what points at it to its parent (public.delete_property_part): every column
-     naming a property, in every table, is moved up; the parts under it move up too. What only describes
+     naming a property, in every table, is moved up; the parts under it move up too. Insurance's records are the
+     exception (Insurance session B1): a part that a policy allocation, accrual, claim, recommendation or notice
+     points at can't be deleted, only hidden, since each part's premium is its own line and was posted. What only describes
      the part itself goes with it: its group memberships (a group never widens to the whole property by
      itself), what modules leave out of it (module_exclusions), and its street addresses. Only someone who
      manages permissions does it, and every change is logged by each table's own change-log trigger.
@@ -144,6 +146,7 @@ declare
   r record;
   n int;
   moved jsonb := '{}'::jsonb;
+  blockers text;
 begin
   if auth.uid() is not null and not private.is_perm_admin() then
     raise exception 'Only someone who manages permissions deletes a part.';
@@ -155,6 +158,19 @@ begin
   end if;
   if p.rm_property_id is not null then
     raise exception '% is tied to its own Rent Manager property, so it stays.', p.name;
+  end if;
+
+  -- Insurance's records stay on their part (Insurance session B1, Dec 15 2026): a part's premium is its own
+  -- line on the policy and its journals are posted to Rent Manager, so moving them up would merge premiums
+  -- and break what was posted. A part they point at is hidden (No longer managed), not deleted.
+  select string_agg(x.what || ' (' || x.n || ')', ', ') into blockers from (
+    select 'policy allocations' as what, count(*) as n from policy_allocations where property_id = part
+    union all select 'accrual entries', count(*) from accrual_entries where property_id = part
+    union all select 'claims', count(*) from claims where property_id = part
+    union all select 'recommendations', count(*) from recommendations where property_id = part
+    union all select 'policy notices', count(*) from policy_notices where property_id = part) x where x.n > 0;
+  if blockers is not null then
+    raise exception '% has Insurance records: %. Those stay on it, so it can''t be deleted; hide it instead.', p.name, blockers;
   end if;
 
   -- The parts under it move up to its parent.
@@ -203,6 +219,11 @@ begin
     nm := btrim(nm);
     select id into nxt from properties where parent_property_id = cur and lower(name) = lower(nm);
     if nxt is null then
+      -- Property names are unique across the portal: a part is named with its property ("Maple Court - Building A").
+      if exists (select 1 from properties where lower(name) = lower(nm)) then
+        raise exception 'A part can''t be called "%": another property or part already has that name. Name it with its property, such as "% - %".',
+          nm, (select name from properties where id = cur), nm;
+      end if;
       insert into properties (name, parent_property_id) values (nm, cur) returning id into nxt;
     end if;
     cur := nxt;

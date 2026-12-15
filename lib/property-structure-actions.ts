@@ -14,6 +14,8 @@ import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import type { Result } from '@/lib/actions';
+import { nameKey } from '@/lib/property-foundation';
+import { readAll } from '@/lib/supabase/read-all';
 
 const PATH = '/users/properties';
 const dbError = (e: any) => String(e?.message ?? e).replace(/^.*?ERROR:\s*/, '');
@@ -101,7 +103,8 @@ export async function savePart(id: string | null, p: { name: string; parentId?: 
   if (!id) {
     if (!p.parentId) return { ok: false, error: 'Pick the property this part sits under.', field: 'parent' };
     const { data, error } = await sb.from('properties').insert({ name, parent_property_id: p.parentId }).select('id');
-    if (error) return { ok: false, error: dbError(error) };
+    if (error) return { ok: false, field: 'name', error: /properties_name_uniq/.test(error.message)
+      ? `Another property or part is already called ${name}. Name it with its property, such as “Maple Court - ${name}”.` : dbError(error) };
     partId = data?.[0]?.id ?? null;
     if (!partId) return { ok: false, error: 'The part was not added. Reload: you may not be able to change the property list.' };
   } else {
@@ -111,7 +114,8 @@ export async function savePart(id: string | null, p: { name: string; parentId?: 
     if (was.name !== name) {
       if (was.rm_property_id != null) return { ok: false, error: 'This part is tied to its own Rent Manager property, so its name comes from Rent Manager.', field: 'name' };
       const { data, error } = await sb.from('properties').update({ name }).eq('id', id).select('id');
-      if (error) return { ok: false, error: dbError(error) };
+      if (error) return { ok: false, field: 'name', error: /properties_name_uniq/.test(error.message)
+        ? `Another property or part is already called ${name}.` : dbError(error) };
       if (!data?.length) return { ok: false, error: 'The name was not saved. Reload and check.' };
     }
   }
@@ -147,4 +151,63 @@ export async function deletePart(id: string): Promise<Result> {
   const n = moved.reduce((t, [, v]) => t + Number(v), 0);
   revalidatePath(PATH);
   return { ok: true, message: `${data?.name ?? 'The part'} deleted.${n ? ` ${n} record${n === 1 ? '' : 's'} moved to the property above it.` : ''}` };
+}
+
+/* ------------------------------------------------------------------ Insurance's own properties */
+
+/**
+ * A property Insurance binds before Rent Manager has it (owner, Dec 15 2026: "Insurance of course needs its
+ * own property creations based on what we bind"; agreed with the Insurance session). The one way to make one:
+ * Insurance's Setup and its bind flow call this. It is a top-level property with source 'insurance', its Rent
+ * Manager location if known (optional), and is tied to the Rent Manager property on Administration › Properties
+ * once Rent Manager has it, on the same row, so every policy keeps pointing at it.
+ *
+ * Refused when Rent Manager already has a property of that name (or whose name is that street) in that location,
+ * or in any location when none is given: tie that one, or add a part under it, instead. Something bound on a
+ * building, lot or garage of a Rent Manager property is a part of it (savePart), not this.
+ *
+ * Who: Edit on Insurance's property list (Setup › Properties and buildings); properties_source says the same.
+ */
+export async function createInsuranceProperty(p: { name: string; rmLocationId?: number | null; street?: string | null;
+  city?: string | null; state?: string | null; zip?: string | null; entityId?: string | null; unitCount?: number | null }):
+  Promise<{ ok: true; message: string; id: string } | { ok: false; error: string; field?: string }> {
+  const sb = await supabaseServer();
+  const no = await refusal(sb, 'insurance.lists.properties', 'edit');
+  if (no) return { ok: false, error: no };
+  const name = String(p.name ?? '').replace(/\s+/g, ' ').trim();
+  if (!name) return { ok: false, error: 'The property needs a name.', field: 'name' };
+  const loc = p.rmLocationId == null ? null : Number(p.rmLocationId);
+  if (loc != null && !(Number.isInteger(loc) && loc > 0)) return { ok: false, error: 'That is not a Rent Manager location.', field: 'rmLocationId' };
+
+  // Rent Manager's own list, in that location (or every location): a match is tied, never made twice.
+  const rmList = () => {
+    const q = sb.from('rm_properties').select('location_id, location_name, name, short_name').eq('is_property', true).is('gone_at', null);
+    return (loc != null ? q.eq('location_id', loc) : q).order('location_id').order('name');
+  };
+  const { data: rm, error: re } = await readAll<{ location_id: number; location_name: string | null; name: string; short_name: string | null }>(rmList);
+  if (re) return { ok: false, error: dbError(re) };
+  if (loc != null && !(rm ?? []).length) {
+    const { count } = await sb.from('rm_properties').select('property_id', { count: 'exact', head: true }).eq('location_id', loc);
+    if (!count) return { ok: false, error: 'Rent Manager has no location with that number.', field: 'rmLocationId' };
+  }
+  const keys = new Set([nameKey(name), nameKey(p.street)].filter(Boolean));
+  const hit = (rm ?? []).find((r) => keys.has(nameKey(r.name)) || (r.short_name && keys.has(nameKey(r.short_name))));
+  if (hit) {
+    return { ok: false, field: 'name', error: `Rent Manager already has ${hit.name} in ${hit.location_name ?? `location ${hit.location_id}`}. `
+      + 'Tie the policy to that property (or a part under it) instead of making another.' };
+  }
+
+  const { data, error } = await sb.from('properties').insert({
+    name, source: 'insurance', rm_location_id: loc, entity_id: p.entityId || null, unit_count: p.unitCount ?? null,
+    street: p.street?.trim() || null, city: p.city?.trim() || null, state: p.state?.trim() || null, zip: p.zip?.trim() || null,
+  }).select('id');
+  if (error) {
+    return { ok: false, field: 'name', error: /properties_name_uniq/.test(error.message)
+      ? `There is already a property or part called ${name}. Use it, or give this one a name of its own.` : dbError(error) };
+  }
+  const id = data?.[0]?.id;
+  if (!id) return { ok: false, error: 'The property was not added. Reload: you may not be able to change the property list.' };
+  revalidatePath(PATH);
+  revalidatePath('/manage');
+  return { ok: true, id, message: `${name} added as Insurance's own property. Tie it on Administration › Properties once Rent Manager has it.` };
 }

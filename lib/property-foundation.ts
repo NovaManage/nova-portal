@@ -24,6 +24,8 @@ export type FoundationProperty = {
   rm_location_id: number | null;
   rm_property_id: number | null;
   active?: boolean | null;
+  /** rent_manager | part | insurance (made by Insurance, not in Rent Manager yet); absent before 2027-01-29. */
+  source?: string | null;
 };
 export type FoundationGroup = { id: string; name: string; kind: string | null; active?: boolean | null; members: string[] };
 export type FoundationRm = { location_id: number; property_id: number; location_name: string | null; short_name: string | null; name: string | null };
@@ -42,6 +44,8 @@ export type PropertyNode = {
   path: string[];
   depth: number;
   isPart: boolean;
+  /** Made by Insurance from what is bound, not in Rent Manager yet (properties.source 'insurance'). */
+  insuranceOnly: boolean;
   /** A part's street addresses, as typed (property_streets); a unit at one of them is in this part. */
   streets: string[];
   /** Its own switch (`properties.active`). Use `managed` to decide whether it counts. */
@@ -122,7 +126,7 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
-      isPart: up.length > 1, streets: streetsOf.get(p.id) ?? [], active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
+      isPart: up.length > 1, insuranceOnly: top.source === 'insurance', streets: streetsOf.get(p.id) ?? [], active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
       rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
     });
   }
@@ -371,7 +375,8 @@ export function groupNamesOf(f: Foundation, id: string | null | undefined): { po
 /**
  * Properties for a picker in a form: tree order, parts labelled under their property. Properties no
  * longer managed, and their parts, are left out unless asked (`inactive`); with `module`, so are the
- * properties that module leaves out.
+ * properties that module leaves out; with `rmOnly`, Insurance's own (not in Rent Manager yet) are left out.
  */
-export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean; module?: ExclusionModule } = {}) =>
-  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id)) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));
+export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean; module?: ExclusionModule; rmOnly?: boolean } = {}) =>
+  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id))
+    && (!opts.rmOnly || !p.insuranceOnly) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));

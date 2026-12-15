@@ -12,6 +12,7 @@ import {
 } from '@/lib/property-foundation';
 import { readFileSync } from 'node:fs';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
+import { syncPlan } from '@/lib/property-links';
 import { PART_BY_KEY } from '@/lib/permissions/pages';
 
 let failures = 0;
@@ -258,6 +259,21 @@ check('one street rule, and a unit is placed in the part whose street it is at, 
   assert.deepEqual(pairs.sort(), tsPairs.sort());
   assert.equal(pairs.length, 8);
   assert.match(fn, /'\[\^a-z0-9 \]\+', ' '/);
+});
+
+check('Insurance\'s own property is in the foundation, can be left out of pickers, and never holds up the morning\'s additions', () => {
+  const g = buildFoundation([...props, { ...P('ins', 'Harbor Lot', null, 900, null), rm_property_id: null, source: 'insurance' },
+    { ...P('ins-a', 'Harbor Lot Garage', 'ins'), source: 'part' }], groups, rm);
+  assert.equal(nodeOf(g, 'ins')!.insuranceOnly, true);
+  assert.equal(nodeOf(g, 'ins-a')!.insuranceOnly, true, 'its parts are Insurance\'s own too');
+  assert.equal(nodeOf(g, 'maple')!.insuranceOnly, false);
+  assert.ok(pickerChoices(g).some((c) => c.id === 'ins'));
+  assert.ok(!pickerChoices(g, { rmOnly: true }).some((c) => c.id === 'ins' || c.id === 'ins-a'));
+  const plan = syncPlan([{ location_id: 900, property_id: 9, location_name: 'East Office', short_name: 'N', name: 'New Place', is_property: true, gone_at: null } as any],
+    [{ id: 'ins', name: 'Harbor Lot', rm_location_id: 900, rm_property_id: null, parent_property_id: null, source: 'insurance' },
+     { id: 'maple', name: 'Maple Court', rm_location_id: 900, rm_property_id: 1, parent_property_id: null, source: 'rent_manager' }]);
+  assert.equal(plan.untied, 0);
+  assert.deepEqual(plan.add.map((r: any) => r.name), ['New Place'], 'added in the morning although Harbor Lot waits to be tied');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

@@ -98,7 +98,8 @@ export async function syncRmProperties(db: any, opts: { patient?: boolean } = {}
   const [{ data: rmAll, error: re }, { data: portal, error: pe }] = await Promise.all([
     allRows(() => db.from('rm_properties').select('location_id, property_id, name, short_name, location_name, is_property, gone_at')
       .order('location_id').order('property_id')),
-    allRows(() => db.from('properties').select('id, name, rm_location_id, rm_property_id, parent_property_id').order('id')),
+    // Every column, so where each comes from (source, 2027-01-29) is read once the migration is in, and nothing fails before.
+    allRows(() => db.from('properties').select('*').order('id')),
   ]);
   if (re || pe) return { ok: false, error: (re ?? pe)!.message };
   const plan = syncPlan((rmAll ?? []) as RmProperty[], (portal ?? []) as PortalTop[]);

@@ -19,7 +19,7 @@ export async function loadPropertyFoundation(sb: any): Promise<Foundation> {
     }
   };
   const [props, groups, members, rm] = await Promise.all([
-    page<FoundationProperty>((f, t) => sb.from('properties').select('id, name, parent_property_id, rm_location_id, rm_property_id, active').order('id').range(f, t)),
+    propertiesWithSource(sb, page),
     page<Omit<FoundationGroup, 'members'>>((f, t) => sb.from('property_groups').select('id, name, kind, active').order('id').range(f, t)),
     page<{ group_id: string; property_id: string }>((f, t) => sb.from('property_group_members').select('group_id, property_id').order('group_id').order('property_id').range(f, t)),
     page<FoundationRm>((f, t) => sb.from('rm_properties').select('location_id, property_id, location_name, short_name, name').order('location_id').order('property_id').range(f, t)),
@@ -28,6 +28,21 @@ export async function loadPropertyFoundation(sb: any): Promise<Foundation> {
   const by = new Map<string, string[]>();
   for (const m of members) by.set(m.group_id, [...(by.get(m.group_id) ?? []), m.property_id]);
   return buildFoundation(props, groups.map((g) => ({ ...g, members: by.get(g.id) ?? [] })), rm, exclusions, streets);
+}
+
+/**
+ * The property list with where each comes from (properties.source, 2027-01-29-shared-insurance-properties.sql).
+ * Before that migration the column isn't there (42703): read without it, so no page fails on the order the
+ * code and the migration go live in.
+ */
+async function propertiesWithSource(sb: any, page: <T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>) => Promise<T[]>) {
+  const cols = 'id, name, parent_property_id, rm_location_id, rm_property_id, active';
+  const probe = await sb.from('properties').select(`${cols}, source`).limit(1);
+  const withSource = !probe.error;
+  if (probe.error && probe.error.code !== '42703' && !/source/.test(String(probe.error.message))) {
+    throw new Error(`The property list could not be read: ${probe.error.message}`);
+  }
+  return page<FoundationProperty>((f, t) => sb.from('properties').select(withSource ? `${cols}, source` : cols).order('id').range(f, t));
 }
 
 /** Before its migration (2027-01-28-shared-property-structure.sql) the table isn't there: no streets, not a broken page. */

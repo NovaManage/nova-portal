@@ -32,7 +32,8 @@ export default async function Properties() {
   const [links, props, rm, f, groupRows, memberRows] = await Promise.all([
     sb.from('property_links').select('id, system, location_id, location_name, ext_id, ext_code, ext_name, property_id, status, proposed_how, seen_at, confirmed_at')
       .order('system').order('ext_name'),
-    sb.from('properties').select('id, name, active, parent_property_id, rm_location_id, rm_property_id').order('name'),
+    // Every column: where each property comes from (source) is read once its migration is in.
+    sb.from('properties').select('*').order('name'),
     sb.from('rm_properties').select('location_id, property_id, location_name, short_name, name, is_property, gone_at')
       .order('location_name').order('name'),
     loadPropertyFoundation(sb),
@@ -45,7 +46,7 @@ export default async function Properties() {
   const groups: GroupRow[] = ((groupRows.data ?? []) as any[]).map((g) => ({ id: g.id, name: g.name,
     kind: g.kind === 'portfolio' ? 'portfolio' : 'group', note: g.note, members: membersOf.get(g.id) ?? [] }));
   const partRows: PartRow[] = f.properties.filter((n) => n.isPart).map((n) => ({
-    id: n.id, name: n.name, label: n.label, parentId: n.parentId!, topName: n.topName, where: n.locationName ?? 'Not tied yet',
+    id: n.id, name: n.name, label: n.label, parentId: n.parentId!, topId: n.topId, topName: n.topName, where: n.locationName ?? 'Not tied yet',
     streets: n.streets, tied: n.rmPropertyId != null, parts: f.properties.filter((x) => x.parentId === n.id).length }));
 
   const all = props.data ?? [];
@@ -68,7 +69,7 @@ export default async function Properties() {
         lede={<>Every property in the portal is a Rent Manager property, or a part under one, and uses its Rent Manager name.
           New ones appear by themselves. Link AppWork&rsquo;s and Payroll&rsquo;s own names for them below.</>} />
       <RmTieUp
-        untied={ties.map((t) => ({ id: t.property.id, name: t.property.name,
+        untied={ties.map((t) => ({ id: t.property.id, name: t.property.name, insurance: (t.property as any).source === 'insurance',
           guess: t.guess ? rmKey(t.guess) : null, how: t.how,
           parts: all.filter((p: any) => p.parent_property_id === t.property.id).length }))}
         free={free}
