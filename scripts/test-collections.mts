@@ -1152,7 +1152,23 @@ t('the attorney email lists only the files to send, each with a preview (owner, 
   const route = readFileSync('app/api/collections/files/route.ts', 'utf8');
   // Checked before anything is read, and only a file on that case's own tenant (rmFileBytes checks ParentID).
   assert.ok(route.indexOf('refusal(') < route.indexOf('rmFileBytes(c'));
-  assert.ok(/ParentID\) !== Number\(c\.tenant_id\)/.test(readFileSync('lib/collections-emails.ts', 'utf8')));
+  // The check lives in the reader every module shares (Dec 15 2026): the note must be this person's.
+  assert.ok(/historyFileBytes\(Number\(c\.location_id\), 'Tenant', Number\(c\.tenant_id\)/.test(readFileSync('lib/collections-emails.ts', 'utf8')));
+  assert.ok(/Number\(n\.ParentID\) !== Number\(parentId\)/.test(readFileSync('lib/rm-history-files.ts', 'utf8')));
+});
+
+t('every module lists every file on a history note, not only its last (owner, Dec 14 2026; Leasing fixed Dec 15 2026)', () => {
+  const shared = readFileSync('lib/rm-history-files.ts', 'utf8');
+  assert.ok(/embeds: 'Attachment,HistoryAttachments\.File'/.test(shared));
+  const leasing = readFileSync('lib/leasing-closing.ts', 'utf8');
+  // Leasing reads the prospect's files through the shared reader, each file by its own id.
+  assert.ok(/historyFiles\(location, 'Prospect', prospectId/.test(leasing) && /fileBytes\(location, prospectId, f\.note_id, f\.file_id\)/.test(leasing));
+  assert.ok(!/FileID > 0|embeds: 'Attachment'[,}]/.test(leasing));
+  // Two files on one note come back as two entries.
+  const notes = [{ HistoryID: 7, HistoryDate: '2026-12-10T10:00:00', Note: 'signed lease', FileID: 2,
+    Attachment: { FileID: 2, Name: 'page 2.pdf' },
+    HistoryAttachments: [{ FileID: 1, File: { FileID: 1, Name: 'page 1.pdf' } }, { FileID: 2, File: { FileID: 2, Name: 'page 2.pdf' } }] }];
+  assert.equal(filesOfNotes(notes as any, /lease/i).length, 2);
 });
 
 t('the NTQ register: lists offer only what has cases, portfolio and property filters, a refresh starts clean (owner, Nov 30 2026)', () => {

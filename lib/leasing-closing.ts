@@ -9,37 +9,32 @@
  * Manager. Server only: the caller (lib/leasing-actions.ts) has checked the person may edit the lead.
  */
 import { ask, aiSettings, type Db } from '@/lib/ai';
-import { withRm } from '@/lib/rm-client';
+import { historyFiles, historyFileBytes } from '@/lib/rm-history-files';
 import { todayNY } from '@/lib/dates';
 import { recentFile, type FileReading } from '@/lib/leasing-closing-core';
 
 /** At most this many files are read for one check, so one press cannot run away with the month's budget. */
 const MAX_READS = 8;
 
-export type ProspectFile = { note_id: number; date: string; name: string; note: string };
+export type ProspectFile = { note_id: number; file_id: number; date: string; name: string; note: string };
 
-/** The files attached to the prospect's history notes in its own location, newest first, recent only. */
+/**
+ * The files attached to the prospect's history notes in its own location, newest first, recent only.
+ * Every file of every note (a lease photographed page by page sits on one note as several files); until
+ * Dec 15 2026 only a note's own file was read, the way Collections once missed leases (owner, Dec 14 2026).
+ */
 export async function prospectFiles(location: number, prospectId: number): Promise<ProspectFile[]> {
   const today = todayNY();
-  return withRm(async (rm) => {
-    const notes = await rm.getAll('HistoryNotes', location, {
-      filters: `ParentID,eq,${prospectId};EntityType,eq,Prospect`, fields: 'HistoryID,HistoryDate,Note,FileID,Attachment', embeds: 'Attachment' });
-    return notes.filter((n: any) => Number(n.FileID) > 0 && recentFile(String(n.HistoryDate), today))
-      .map((n: any) => ({ note_id: Number(n.HistoryID), date: String(n.HistoryDate).slice(0, 10),
-        name: String(n.Attachment?.Name ?? n.Attachment?.FileName ?? `File ${n.FileID}`), note: String(n.Note ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) }))
-      .sort((a: ProspectFile, b: ProspectFile) => b.date.localeCompare(a.date) || b.note_id - a.note_id);
-  });
+  const files = await historyFiles(location, 'Prospect', prospectId, /lease|sign|agency|promise|letter|voucher/i);
+  return files.filter((f) => recentFile(f.date, today))
+    .map((f) => ({ note_id: f.noteId, file_id: f.id, date: f.date, name: f.name, note: f.note }))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.note_id - a.note_id || a.file_id - b.file_id);
 }
 
 /** One file's bytes, only if it is still on this prospect's history. */
-async function fileBytes(location: number, prospectId: number, noteId: number): Promise<Uint8Array | null> {
-  return withRm(async (rm) => {
-    const r = await rm.request('GET', `HistoryNotes/${noteId}`, { locationId: location, query: { embeds: 'Attachment' } });
-    const n = Array.isArray(r.data) ? r.data[0] : r.data;
-    if (!n || Number(n.ParentID) !== prospectId || !n.Attachment?.DownloadURL) return null;
-    const f = await fetch(n.Attachment.DownloadURL, { cache: 'no-store' });
-    return f.ok ? new Uint8Array(await f.arrayBuffer()) : null;
-  });
+async function fileBytes(location: number, prospectId: number, noteId: number, fileId: number): Promise<Uint8Array | null> {
+  const f = await historyFileBytes(location, 'Prospect', prospectId, noteId, fileId);
+  return f ? f.content : null;
 }
 
 const SYSTEM = `You read one file attached to a rental applicant's history in Rent Manager (property management), after their
@@ -67,7 +62,7 @@ const SCHEMA = {
 async function readOne(db: Db, location: number, prospectId: number, f: ProspectFile, leadId: string): Promise<FileReading> {
   const other = (summary: string): FileReading => ({ kind: 'other', signed: false, agency: null, covers_deposit: false, deposit_cents: null,
     covers_rent: false, rent_cents: null, summary });
-  const b = await fileBytes(location, prospectId, f.note_id);
+  const b = await fileBytes(location, prospectId, f.note_id, f.file_id);
   if (!b) return other('Could not be opened from Rent Manager');
   const pdf = b[0] === 0x25 && b[1] === 0x50;
   const img = (b[0] === 0xff && b[1] === 0xd8) || (b[0] === 0x89 && b[1] === 0x50);
