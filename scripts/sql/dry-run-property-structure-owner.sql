@@ -31,7 +31,7 @@ sheet_keys(loc, rm, need) as (values
     (3, 26, 'rm'),
     (3, 27, 'rm'),
     (17, 92, 'rm'),
-    (17, 93, 'portal'),
+    (17, 93, 'status'),
     (17, 77, 'portal'),
     (17, 10, 'portal'),
     (17, 13, 'portal'),
@@ -159,7 +159,14 @@ sheet_parts(loc, rm, part, was, street) as (values
     (12, 18, '34-50 Willard Street', 'Willard Square Condominium', '34 Willard Street'),
     (12, 18, '34-50 Willard Street', 'Willard Square Condominium', '50 Willard Street'),
     (12, 18, '1 Woodland Street', null, '1 Woodland Street'),
-    (12, 18, '7 Woodland Street', null, '7 Woodland Street')),
+    (12, 18, '7 Woodland Street', null, '7 Woodland Street'),
+    (12, 18, 'Carriage Condo unit', null, ''),
+    (12, 18, 'Forest & Hawthorne', null, ''),
+    (12, 18, 'Woodland & Farmington', null, '')),
+part_status(loc, rm, part, st) as (values
+    (12, 18, 'Carriage Condo unit', 'insurance_only'),
+    (12, 18, 'Forest & Hawthorne', 'insurance_only'),
+    (12, 18, 'Woodland & Farmington', 'insurance_only')),
 listed(loc, rm) as (values
     (17, 10),
     (17, 13),
@@ -262,7 +269,7 @@ out(section, item, detail, ord) as (
          else 'neither in the portal nor on Rent Manager''s list: the migration stops here' end, 1
     from sheet_keys k where not exists (select 1 from tops t where t.loc = k.loc and t.rm = k.rm)
       and (k.need = 'portal' or not exists (select 1 from rm_properties r where r.location_id = k.loc and r.property_id = k.rm and r.gone_at is null))
-  union all select 'brought in', format('location %s #%s %s', k.loc, k.rm, r.name), 'not in the portal yet: made from Rent Manager''s list with its status', 2
+  union all select 'brought in', format('location %s #%s %s', k.loc, k.rm, r.name), 'not in the portal yet: made from Rent Manager''s list, tied to it', 2
     from sheet_keys k join rm_properties r on r.location_id = k.loc and r.property_id = k.rm and r.gone_at is null
    where k.need = 'status' and not exists (select 1 from tops t where t.loc = k.loc and t.rm = k.rm)
   union all select 'units placed', format('location %s #%s counts under #%s', s.loc, s.rm, s.says),
@@ -281,8 +288,9 @@ out(section, item, detail, ord) as (
     from sheet_status s left join tops t on t.loc = s.loc and t.rm = s.rm
   union all select case when m.id is null then 'part new' when lower(n.name) = lower(m.part) then 'part reused' else 'part renamed' end,
     format('location %s #%s %s', m.loc, m.rm, m.part),
-    case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end, 3
-    from matched m left join parts_now n on n.id = m.id
+    case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end
+      || case when ps.st is null then '' else ', kept as ' || ps.st end, 3
+    from matched m left join parts_now n on n.id = m.id left join part_status ps on ps.loc = m.loc and ps.rm = m.rm and lower(ps.part) = lower(m.part)
   union all select 'part deleted', format('location %s #%s %s', i.loc, i.rm, i.name),
     format('%s units, %s cases, %s reviews, %s move-outs move up', (select count(*) from leasing_units x where x.property_id = i.id),
       (select count(*) from collections_cases x where x.property_id = i.id), (select count(*) from collections_reviews x where x.property_id = i.id),

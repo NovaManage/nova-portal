@@ -314,6 +314,17 @@ check('a status per Rent Manager property: insurance only is out of every module
   assert.match(sql, /when source = 'insurance' then 'insurance_only'/);
 });
 
+check('a part kept only for its policies is insurance only: Insurance keeps it, every other module leaves it out', () => {
+  const g = buildFoundation([...props.map((p) => (p.id === 'maple-s' ? { ...p, status: 'insurance_only' } : p))], groups, rm);
+  assert.equal(statusOf(g, 'maple-s'), 'insurance_only');
+  assert.equal(statusOf(g, 'maple'), 'managed', 'its property stays managed');
+  assert.equal(statusOf(g, 'maple-n'), 'managed', 'a sister part too');
+  assert.equal(excludedFrom(g, 'insurance', 'maple-s'), false);
+  assert.equal(excludedFrom(g, 'collections', 'maple-s'), true);
+  assert.ok(pickerChoices(g, { module: 'insurance' }).some((c) => c.id === 'maple-s'));
+  assert.ok(!pickerChoices(g, { module: 'leasing' }).some((c) => c.id === 'maple-s'));
+});
+
 check('a Rent Manager property that counts under another in its location: its records go to that one', () => {
   // Invented: Maple Basement is its own Rent Manager property (900 #7) but counts as Maple Court.
   const g = buildFoundation([...props, { ...P('maple-b', 'Maple Basement', null, 900, 7), counts_under_id: 'maple' }], groups,

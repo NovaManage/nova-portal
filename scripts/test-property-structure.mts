@@ -130,6 +130,26 @@ remove_group,,,,,Nova Realty,,,,
   assert.match(pfs, /part_for_street\.unit_street/);
 });
 
+check('a part kept only for its policies is insurance only, and a counts-under property Rent Manager does not list as a rental is brought in', () => {
+  const csv = `type,location_id,rm_property,part,streets,group,group_kind,status,target_rm,was
+part,917,18,Old Condo Level,,,,insurance_only,,
+counts_under,917,93,,,,,,77,
+`;
+  const sql = structureSql(csv);
+  assert.match(sql, /select private\.structure_part\(917, 18, array\['Old Condo Level'\], array\[\]::text\[\]\);\nselect private\.structure_part_status\(917, 18, 'Old Condo Level', 'insurance_only'\);/);
+  assert.match(sql, /structure_only_parts\(917, 18, array\['Old Condo Level'\]\)/, 'kept, so not deleted');
+  assert.throws(() => structureSql(`type,location_id,rm_property,part,status\npart,917,18,X,kept\n`), /Line 2: status is managed, insurance_only or not_managed/);
+  const dry = dryRunSql(csv);
+  assert.match(dry, /\(917, 93, 'status'\)/, 'the counts-under property may be brought in from Rent Manager\'s list');
+  assert.match(dry, /\(917, 77, 'portal'\)/, 'its target must be in the portal');
+  assert.match(dry, /part_status\(loc, rm, part, st\) as \(values\n    \(917, 18, 'Old Condo Level', 'insurance_only'\)\)/);
+  const st = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
+  assert.match(st, /function private\.structure_bring_in/);
+  assert.match(st, /function private\.structure_part_status/);
+  // An UPDATE whose WHERE calls a function that inserts runs it per row and never sees the row it made: look it up first.
+  assert.doesNotMatch(st, /where id = private\.structure_(bring_in|top)\(/);
+});
+
 check('the database: two kinds of group, Nova South a group, and the loaders never make a top-level property', () => {
   assert.match(SQL, /update public\.property_groups set kind = 'group' where kind is distinct from 'portfolio' or name = 'Nova South';/);
   assert.match(SQL, /check \(kind in \('portfolio', 'group'\)\)/);

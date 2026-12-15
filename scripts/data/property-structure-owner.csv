@@ -58,6 +58,9 @@ part,12,18,140 Hawthorne Street,140 Hawthorne Street,,,,,
 part,12,18,34-50 Willard Street,34 Willard Street; 50 Willard Street,,,,,Willard Square Condominium
 part,12,18,1 Woodland Street,1 Woodland Street,,,,,
 part,12,18,7 Woodland Street,7 Woodland Street,,,,,
+part,12,18,Carriage Condo unit,,,,insurance_only,,
+part,12,18,Forest & Hawthorne,,,,insurance_only,,
+part,12,18,Woodland & Farmington,,,,insurance_only,,
 no_other_parts,,,,,,,,,
 rename_group,,,,,Alden Dean,,,,Alden-Dean
 rename_group,,,,,West Main,,,,West Main Street

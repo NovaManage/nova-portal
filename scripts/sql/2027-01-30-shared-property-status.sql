@@ -145,33 +145,49 @@ begin
 end $$;
 revoke all on function private.structure_top(int, int) from public, anon, authenticated;
 
--- A status for a Rent Manager property. One the portal doesn't have yet because the morning read skips it (Rent Manager
--- calls it not a rental property, such as an insured lot with no units) is brought in from Rent Manager's own list,
--- tied to it in its own location: it is a Rent Manager property, never one typed by hand (parent, Dec 15 2026: Memphis).
-create or replace function private.structure_status(loc int, rm_property int, st text) returns void
+-- A Rent Manager property the sheet names that the portal doesn't have yet, because the morning read skips it (Rent
+-- Manager calls it not a rental property, such as an insured lot with no units, or a basement kept as its own
+-- property), is brought in from Rent Manager's own list, tied to it in its own location: it is a Rent Manager
+-- property, never one typed by hand (parent, Dec 15 2026: Memphis, and 30 Evergreen Basement under #77).
+create or replace function private.structure_bring_in(loc int, rm_property int, st text) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare t uuid; r rm_properties%rowtype;
 begin
-  if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
   select id into t from properties where rm_location_id = loc and rm_property_id = rm_property and parent_property_id is null;
-  if t is null then
-    select * into r from rm_properties where location_id = loc and property_id = rm_property and gone_at is null;
-    if r.location_id is null then
-      raise exception 'Rent Manager property % in location % is neither in the portal nor on Rent Manager''s list.', rm_property, loc;
-    end if;
-    update rm_properties set is_property = true where location_id = loc and property_id = rm_property;
-    insert into properties (name, rm_location_id, rm_property_id, status)
-    values (coalesce(nullif(btrim(r.name), ''), nullif(btrim(r.short_name), ''), format('Property %s', rm_property)), loc, rm_property, st);
-    return;
+  if t is not null then return t; end if;
+  select * into r from rm_properties where location_id = loc and property_id = rm_property and gone_at is null;
+  if r.location_id is null then
+    raise exception 'Rent Manager property % in location % is neither in the portal nor on Rent Manager''s list.', rm_property, loc;
   end if;
+  update rm_properties set is_property = true where location_id = loc and property_id = rm_property;
+  insert into properties (name, rm_location_id, rm_property_id, status)
+  values (coalesce(nullif(btrim(r.name), ''), nullif(btrim(r.short_name), ''), format('Property %s', rm_property)), loc, rm_property, st)
+  returning id into t;
+  return t;
+end $$;
+revoke all on function private.structure_bring_in(int, int, text) from public, anon, authenticated;
+
+-- Each loader looks the property up once, into a variable, before it updates: a function that may insert, called in
+-- an UPDATE's WHERE, runs once per row scanned, and the row it inserts is never seen by that UPDATE.
+create or replace function private.structure_status(loc int, rm_property int, st text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t uuid;
+begin
+  if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
+  t := private.structure_bring_in(loc, rm_property, st);
   update properties set status = st where id = t;
 end $$;
 revoke all on function private.structure_status(int, int, text) from public, anon, authenticated;
 
+-- The property that counts under another may be one Rent Manager doesn't call a rental (a basement): brought in.
+-- The target must already be in the portal.
 create or replace function private.structure_counts_under(loc int, rm_property int, target_rm int) returns void
 language plpgsql security definer set search_path = public as $$
+declare t uuid; target uuid;
 begin
-  update properties set counts_under_id = private.structure_top(loc, target_rm) where id = private.structure_top(loc, rm_property);
+  target := private.structure_top(loc, target_rm);
+  t := private.structure_bring_in(loc, rm_property, 'managed');
+  update properties set counts_under_id = target where id = t;
 end $$;
 revoke all on function private.structure_counts_under(int, int, int) from public, anon, authenticated;
 
@@ -235,6 +251,19 @@ begin
   return x;
 end $$;
 revoke all on function private.structure_rename_part(int, int, text, text) from public, anon, authenticated;
+
+-- A part's own status (parent, Dec 15 2026): a part kept only for the policies bound on it (it carries no streets, so
+-- no unit lands in it) is insurance only, left out of every module but Insurance, like an insurance-only property.
+create or replace function private.structure_part_status(loc int, rm_property int, part_name text, st text) returns void
+language plpgsql security definer set search_path = public as $$
+declare t uuid := private.structure_top(loc, rm_property); x uuid;
+begin
+  if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
+  select p.id into x from properties p where p.parent_property_id is not null and lower(p.name) = lower(btrim(part_name)) and private.top_property(p.id) = t;
+  if x is null then raise exception 'No part "%" under Rent Manager property % in location %.', part_name, rm_property, loc; end if;
+  update properties set status = st where id = x;
+end $$;
+revoke all on function private.structure_part_status(int, int, text, text) from public, anon, authenticated;
 
 -- The company's own (module 'all'), for a whole property: left out of every module but Insurance.
 create or replace function private.structure_own(loc int, rm_property int) returns void

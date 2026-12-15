@@ -12,7 +12,8 @@
  *   streets       for a part: its street addresses, separated by ";"
  *   group         for a member, rename_group or remove_group: the portfolio or group's name
  *   group_kind    for a member: portfolio | group
- *   status        for status: managed | insurance_only | not_managed
+ *   status        for status: managed | insurance_only | not_managed; for a part: its own status, such as insurance_only
+ *                 for a part kept only for the policies bound on it (no streets, so no unit lands in it)
  *   target_rm     for counts_under: the Rent Manager PropertyID it counts under, in the same location
  *   was           for rename_group: the group's name now; for a part: the name of the existing part under the same
  *                 Rent Manager property that it is (renamed and moved, keeping its id, so nothing pointing at it moves)
@@ -107,6 +108,12 @@ export function structureSql(csv: string, title = 'The property structure the ow
       const was = (r.was ?? '').replace(/\s+/g, ' ').trim();
       if (was && was.toLowerCase() !== p[p.length - 1].toLowerCase()) parts.push(`select private.structure_rename_part(${loc}, ${rm}, ${lit(was)}, ${lit(p[p.length - 1])});`);
       parts.push(`select private.structure_part(${loc}, ${rm}, ${arr(p)}, ${arr(streets)});`);
+      // A part kept only for the policies bound on it is insurance only (and carries no streets, so no unit lands in it).
+      const ps = (r.status ?? '').toLowerCase();
+      if (ps) {
+        if (!['managed', 'insurance_only', 'not_managed'].includes(ps)) throw new Error(`Line ${line}: status is managed, insurance_only or not_managed, not "${r.status}".`);
+        parts.push(`select private.structure_part_status(${loc}, ${rm}, ${lit(p[p.length - 1])}, ${lit(ps)});`);
+      }
       const k = keep.get(`${loc}|${rm}`) ?? { loc, rm, names: new Set<string>() };
       for (const x of p) k.names.add(x);
       keep.set(`${loc}|${rm}`, k);
@@ -204,6 +211,7 @@ export function dryRunSql(csv: string, migration = 'the property structure migra
   };
   const status: string[] = [];
   const parts: string[] = [];
+  const partStatus: string[] = [];
   const listed = new Set<string>();
   const members: string[] = [];
   const renames: Array<[string, string]> = [];
@@ -211,7 +219,8 @@ export function dryRunSql(csv: string, migration = 'the property structure migra
   for (const r of rows) {
     const type = (r.type ?? '').toLowerCase();
     const loc = num(r.location_id), rm = num(r.rm_property);
-    want(loc, rm, type === 'not_a_property' ? 'rm' : type === 'status' ? 'status' : 'portal');
+    // A status or a counts-under row brings its property in from Rent Manager's list when the portal lacks it.
+    want(loc, rm, type === 'not_a_property' ? 'rm' : type === 'status' || type === 'counts_under' ? 'status' : 'portal');
     if (type === 'status' || type === 'own' || type === 'not_a_property' || type === 'counts_under') {
       const says = type === 'status' ? r.status : type === 'counts_under' ? r.target_rm : type;
       if (type === 'counts_under') want(loc, num(r.target_rm), 'portal');
@@ -221,6 +230,7 @@ export function dryRunSql(csv: string, migration = 'the property structure migra
       const was = (r.was ?? '').replace(/\s+/g, ' ').trim();
       listed.add(`(${loc}, ${rm})`);
       const streets = (r.streets ?? '').split(';').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (r.status) partStatus.push(`(${loc}, ${rm}, ${lit(name)}, ${lit(r.status.toLowerCase())})`);
       for (const st of streets.length ? streets : ['']) parts.push(`(${loc}, ${rm}, ${lit(name)}, ${was ? lit(was) : 'null'}, ${lit(st)})`);
     } else if (type === 'member') {
       const part = path(r.part ?? '').at(-1);
@@ -248,6 +258,7 @@ with recursive
 ${values('sheet_keys(loc, rm, need)', [...need].map(([k, n]) => `${k}, ${lit(NEEDS[n])})`), 'select null::int, null::int, null::text where false')},
 ${values('sheet_status(loc, rm, kind, says)', status, 'select null::int, null::int, null::text, null::text where false')},
 ${values('sheet_parts(loc, rm, part, was, street)', parts, 'select null::int, null::int, null::text, null::text, null::text where false')},
+${values('part_status(loc, rm, part, st)', partStatus, 'select null::int, null::int, null::text, null::text where false')},
 ${values('listed(loc, rm)', [...listed], 'select null::int, null::int where false')},
 ${values('sheet_members(grp, loc, rm, part)', members, 'select null::text, null::int, null::int, null::text where false')},
 tree(id, top_id) as materialized (
@@ -284,7 +295,7 @@ out(section, item, detail, ord) as (
          else 'neither in the portal nor on Rent Manager''s list: the migration stops here' end, 1
     from sheet_keys k where not exists (select 1 from tops t where t.loc = k.loc and t.rm = k.rm)
       and (k.need = 'portal' or not exists (select 1 from rm_properties r where r.location_id = k.loc and r.property_id = k.rm and r.gone_at is null))
-  union all select 'brought in', format('location %s #%s %s', k.loc, k.rm, r.name), 'not in the portal yet: made from Rent Manager''s list with its status', 2
+  union all select 'brought in', format('location %s #%s %s', k.loc, k.rm, r.name), 'not in the portal yet: made from Rent Manager''s list, tied to it', 2
     from sheet_keys k join rm_properties r on r.location_id = k.loc and r.property_id = k.rm and r.gone_at is null
    where k.need = 'status' and not exists (select 1 from tops t where t.loc = k.loc and t.rm = k.rm)
   union all select 'units placed', format('location %s #%s counts under #%s', s.loc, s.rm, s.says),
@@ -303,8 +314,9 @@ out(section, item, detail, ord) as (
     from sheet_status s left join tops t on t.loc = s.loc and t.rm = s.rm
   union all select case when m.id is null then 'part new' when lower(n.name) = lower(m.part) then 'part reused' else 'part renamed' end,
     format('location %s #%s %s', m.loc, m.rm, m.part),
-    case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end, 3
-    from matched m left join parts_now n on n.id = m.id
+    case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end
+      || case when ps.st is null then '' else ', kept as ' || ps.st end, 3
+    from matched m left join parts_now n on n.id = m.id left join part_status ps on ps.loc = m.loc and ps.rm = m.rm and lower(ps.part) = lower(m.part)
   union all select 'part deleted', format('location %s #%s %s', i.loc, i.rm, i.name),
     format('%s units, %s cases, %s reviews, %s move-outs move up', (select count(*) from leasing_units x where x.property_id = i.id),
       (select count(*) from collections_cases x where x.property_id = i.id), (select count(*) from collections_reviews x where x.property_id = i.id),
