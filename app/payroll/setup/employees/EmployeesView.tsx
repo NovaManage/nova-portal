@@ -108,12 +108,12 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
       {part === 'contacts' && (
         /* Every address in one card (owner, Nov 23 2026): the reviewer, the approver and the notice list,
            each saved with its own button, then which notices go. */
-        <Card id="notices">
+        <Card>
           <CardBody>
             <div className="n-stack loose">
               <div className="n-stack tight">
                 <JobHolder job={reviewerJob} label="Exception reviewer" />
-                <Field label="Time-card reviewer, while nobody holds the job" htmlFor="review-email"
+                <Field label="Exception reviewer’s address, while nobody holds the job" htmlFor="review-email"
                   hint="The day’s exceptions and the sign-off go to the exception reviewer; the morning pull sends them by itself. They sign in with a Payroll reviewer account (People, under Administration).">
                   <span className="n-row">
                     <input id="review-email" className="n-input" type="email" value={email} disabled={!canSettings} placeholder="name@example.com"
@@ -124,7 +124,7 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
               </div>
               <div className="n-stack tight">
                 <JobHolder job={approverJob} label="Approver" />
-                <Field label="Payroll approver, while nobody holds the job" htmlFor="tovi-email"
+                <Field label="Approver’s address, while nobody holds the job" htmlFor="tovi-email"
                   hint="Step 7 sends the approval link here. No account is needed: the link opens the run’s figures and has the Approve button, and stops if the figures change.">
                   <input id="tovi-email" className="n-input" type="email" value={tEmail} disabled={!canSettings} placeholder="name@example.com"
                     onChange={(e) => setTEmail(e.target.value)} />
