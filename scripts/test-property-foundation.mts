@@ -344,6 +344,29 @@ check('insurance only is in no portfolio or group: a group filter leaves out an 
   assert.match(sql, /create trigger properties_insurance_only_groups after update of status on public\.properties/);
 });
 
+check('an umbrella within an umbrella: picking any level shows everything beneath it, four levels deep, and the picker indents each level', () => {
+  // Invented: Harbor Point (Rent Manager) > Harbor Condo > North Court > 9 Quay Street > Rear Building.
+  const tree = [...props, P('hp', 'Harbor Point', null, 900, 9), P('hc', 'Harbor Condo', 'hp'), P('nc', 'North Court', 'hc'),
+    P('q9', '9 Quay Street', 'nc'), P('qa', 'Rear Building', 'q9'), P('ws', 'West Square', 'hp'), P('w4', '4 West Street', 'ws')];
+  const g = buildFoundation(tree, [...groups, { id: 'g-harbor', name: 'Harbor Portfolio', kind: 'portfolio', members: ['hp'] }], rm);
+  assert.deepEqual(nodeOf(g, 'qa')!.path, ['hp', 'hc', 'nc', 'q9', 'qa']);
+  assert.equal(nodeOf(g, 'qa')!.depth, 4);
+  assert.equal(nodeOf(g, 'qa')!.topId, 'hp');
+  for (const [picked, inside, outside] of [['hp', ['hc', 'nc', 'q9', 'qa', 'ws', 'w4'], ['maple']], ['hc', ['nc', 'q9', 'qa'], ['ws', 'w4', 'hp']],
+    ['nc', ['q9', 'qa'], ['hc', 'ws']], ['q9', ['qa'], ['nc', 'w4']]] as Array<[string, string[], string[]]>) {
+    for (const x of [picked, ...inside]) assert.ok(matchesPick(g, x, pick({ properties: [picked] })), `${picked} shows ${x}`);
+    for (const x of outside) assert.ok(!matchesPick(g, x, pick({ properties: [picked] })), `${picked} leaves out ${x}`);
+  }
+  assert.ok(matchesPick(g, 'qa', pick({ portfolios: ['g-harbor'] })), 'the portfolio holds every level');
+  assert.deepEqual([...withParts(g, ['hc'])].sort(), ['hc', 'nc', 'q9', 'qa']);
+  // The picker: tree order, each level indented under the one above, the name alone in the list.
+  const opts = pickOptions(g, ['qa', 'w4', 'q9'], NO_PICK).properties.filter((o) => ['hp', 'hc', 'nc', 'q9', 'qa', 'ws', 'w4'].includes(o.key));
+  assert.deepEqual(opts.map((o) => `${'  '.repeat(o.depth ?? 0)}${o.short}`), ['Harbor Point', '  Harbor Condo', '    North Court', '      9 Quay Street', '        Rear Building', '  West Square', '    4 West Street']);
+  assert.deepEqual(opts.map((o) => o.count), [3, 2, 2, 2, 1, 1, 1], 'each level counts what is beneath it');
+  assert.equal(opts.find((o) => o.key === 'qa')!.label, `Rear Building${UNDER}Harbor Point`, 'the button keeps where it sits');
+  assert.deepEqual(pickerChoices(g).filter((c) => c.id.startsWith('q') || c.id === 'hc' || c.id === 'nc').map((c) => c.depth), [1, 2, 3, 4]);
+});
+
 check('a Rent Manager property that counts under another in its location: its records go to that one', () => {
   // Invented: Maple Basement is its own Rent Manager property (900 #7) but counts as Maple Court.
   const g = buildFoundation([...props, { ...P('maple-b', 'Maple Basement', null, 900, 7), counts_under_id: 'maple' }], groups,

@@ -372,7 +372,8 @@ export function matchesPick(f: Foundation, propertyId: string | null | undefined
   return true;
 }
 
-export type PickOption = { key: string; label: string; count: number };
+/** `depth` and `short` (the name alone) let a property list show parts indented under their property, level by level. */
+export type PickOption = { key: string; label: string; count: number; depth?: number; short?: string };
 export type PickOptions = Record<PickDim, PickOption[]>;
 
 /**
@@ -409,7 +410,9 @@ export function pickOptions(f: Foundation, rowPropertyIds: Array<string | null |
     portfolios: ordered(port, (k) => groupName.get(k)).sort(byLabel),
     groups: ordered(grp, (k) => groupName.get(k)).sort(byLabel),
     // Tree order, so each part follows its property.
-    properties: f.properties.filter((p) => prop.has(p.id)).map((p) => ({ key: p.id, label: p.label, count: prop.get(p.id) ?? 0 })),
+    // Tree order, each part indented under the one above it, at any depth (a building under a group of buildings
+    // under a condo under the Rent Manager property).
+    properties: f.properties.filter((p) => prop.has(p.id)).map((p) => ({ key: p.id, label: p.label, count: prop.get(p.id) ?? 0, depth: p.depth, short: p.name })),
   };
 }
 const byLabel = (a: PickOption, b: PickOption) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });

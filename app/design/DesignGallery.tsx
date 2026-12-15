@@ -24,13 +24,14 @@ const G_FOUNDATION = buildFoundation(
   [
     { id: 'p1', name: 'Maple Court', parent_property_id: null, rm_location_id: 900, rm_property_id: 1, active: true },
     { id: 'p1a', name: 'North Wing', parent_property_id: 'p1', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'p1a1', name: '7 North Street', parent_property_id: 'p1a', rm_location_id: null, rm_property_id: null, active: true },
     { id: 'p2', name: '12 Elm Street', parent_property_id: null, rm_location_id: 900, rm_property_id: 2, active: true },
     { id: 'p3', name: 'Birch Plaza', parent_property_id: null, rm_location_id: 901, rm_property_id: 7, active: true },
   ],
   [{ id: 'g1', name: 'Riverside portfolio', kind: 'portfolio', active: true, members: ['p1', 'p2'] }],
   [{ location_id: 900, location_name: 'Riverside', property_id: 1, short_name: 'MC', name: 'Maple Court' }, { location_id: 901, location_name: 'Elm Ridge', property_id: 7, short_name: 'BP', name: 'Birch Plaza' }],
 );
-const G_ROWS = ['p1', 'p1', 'p1a', 'p2', 'p3', 'p3'];
+const G_ROWS = ['p1', 'p1', 'p1a', 'p1a1', 'p1a1', 'p2', 'p3', 'p3'];
 type Bill = { id: string; bill: string; location: string; lines: number; payroll: number; contractors: number; load: number; total: number; tie?: boolean };
 const BILLS: Bill[] = [
   { id: '1', bill: 'Riverside payroll', location: 'Riverside', lines: 42, payroll: 1940.22, contractors: 0, load: 0, total: 1940.22 },
@@ -228,7 +229,7 @@ export default function DesignGallery() {
         </div>
         <div className="n-row">
           <PropertyFilter foundation={G_FOUNDATION} rows={G_ROWS} value={place} onChange={setPlace} />
-          <span className="n-sub">PropertyFilter: location, portfolio, group and property, from the one property foundation; a property includes its parts</span>
+          <span className="n-sub">PropertyFilter: location, portfolio, group and property, from the one property foundation; a property includes its parts at every level, shown indented under it</span>
         </div>
         <Field label="Properties (in a form: as wide as the field, no “Every …” line)" htmlFor="g-multi-form">
           <MultiSelect id="g-multi-form" form noAll label="Properties" all="Choose the properties" noun="properties" value={stages} onChange={setStages}

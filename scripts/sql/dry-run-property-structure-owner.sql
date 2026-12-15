@@ -143,30 +143,29 @@ sheet_parts(loc, rm, part, was, street) as (values
     (3, 10, '97-99 Wyllys Street', null, '99 Wyllys Street'),
     (3, 10, '101-103 Wyllys Street', null, '101 Wyllys Street'),
     (3, 10, '101-103 Wyllys Street', null, '103 Wyllys Street'),
-    (12, 18, '382-390 Farmington Avenue', null, '382 Farmington Avenue'),
-    (12, 18, '382-390 Farmington Avenue', null, '384 Farmington Avenue'),
-    (12, 18, '382-390 Farmington Avenue', null, '386 Farmington Avenue'),
-    (12, 18, '382-390 Farmington Avenue', null, '388 Farmington Avenue'),
-    (12, 18, '382-390 Farmington Avenue', null, '390 Farmington Avenue'),
+    (12, 18, 'Carriage Condo', 'Carriage Condo unit', ''),
+    (12, 18, 'Forest & Hawthorne', null, ''),
+    (12, 18, 'Woodland & Farmington', null, ''),
+    (12, 18, 'Gillett', 'Gillette', ''),
+    (12, 18, 'Willard Square', 'Willard Square Condominium', ''),
     (12, 18, '30 Forest Street', null, '30 Forest Street'),
     (12, 18, '34 Forest Street', null, '34 Forest Street'),
     (12, 18, '36 Forest Street', '36 Forest St. Hartford, CT 06105', '36 Forest Street'),
     (12, 18, '44 Forest Street', null, '44 Forest Street'),
     (12, 18, '48 Forest Street', null, '48 Forest Street'),
     (12, 18, '50 Forest Street', null, '50 Forest Street'),
-    (12, 18, '69 Gillett Street', 'Gillette', '69 Gillett Street'),
     (12, 18, '140 Hawthorne Street', null, '140 Hawthorne Street'),
-    (12, 18, '34-50 Willard Street', 'Willard Square Condominium', '34 Willard Street'),
-    (12, 18, '34-50 Willard Street', 'Willard Square Condominium', '50 Willard Street'),
+    (12, 18, '382-390 Farmington Avenue', null, '382 Farmington Avenue'),
+    (12, 18, '382-390 Farmington Avenue', null, '384 Farmington Avenue'),
+    (12, 18, '382-390 Farmington Avenue', null, '386 Farmington Avenue'),
+    (12, 18, '382-390 Farmington Avenue', null, '388 Farmington Avenue'),
+    (12, 18, '382-390 Farmington Avenue', null, '390 Farmington Avenue'),
     (12, 18, '1 Woodland Street', null, '1 Woodland Street'),
     (12, 18, '7 Woodland Street', null, '7 Woodland Street'),
-    (12, 18, 'Carriage Condo unit', null, ''),
-    (12, 18, 'Forest & Hawthorne', null, ''),
-    (12, 18, 'Woodland & Farmington', null, '')),
-part_status(loc, rm, part, st) as (values
-    (12, 18, 'Carriage Condo unit', 'insurance_only'),
-    (12, 18, 'Forest & Hawthorne', 'insurance_only'),
-    (12, 18, 'Woodland & Farmington', 'insurance_only')),
+    (12, 18, '69 Gillett Street', null, '69 Gillett Street'),
+    (12, 18, '34-50 Willard Street', '34 Willard', '34 Willard Street'),
+    (12, 18, '34-50 Willard Street', '34 Willard', '50 Willard Street')),
+part_status(loc, rm, part, st) as (select null::int, null::int, null::text, null::text where false),
 listed(loc, rm) as (values
     (17, 10),
     (17, 13),
@@ -217,17 +216,6 @@ sheet_members(grp, loc, rm, part) as (values
     ('Alden Dean', 3, 17, null),
     ('Silas Deane', 3, 15, null),
     ('West Main', 3, 12, null),
-    ('Forest & Hawthorne', 12, 18, '30 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '34 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '36 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '44 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '48 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '50 Forest Street'),
-    ('Forest & Hawthorne', 12, 18, '140 Hawthorne Street'),
-    ('Woodland & Farmington', 12, 18, '382-390 Farmington Avenue'),
-    ('Woodland & Farmington', 12, 18, '1 Woodland Street'),
-    ('Woodland & Farmington', 12, 18, '7 Woodland Street'),
-    ('Willard Square', 12, 18, '34-50 Willard Street'),
     ('Nova South', 3, 13, null),
     ('Nova South', 3, 14, null),
     ('Nova South', 3, 10, null),
@@ -330,6 +318,21 @@ out(section, item, detail, ord) as (
       then 'blocked' else 'group removed' end, 'Nova Realty',
     case when not exists (select 1 from property_groups where lower(name) = lower('Nova Realty')) then 'not there'
          when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Nova Realty'))
+         then 'sets someone''s property limit: the migration stops' else 'removed' end, 7
+  union all select case when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Forest & Hawthorne'))
+      then 'blocked' else 'group removed' end, 'Forest & Hawthorne',
+    case when not exists (select 1 from property_groups where lower(name) = lower('Forest & Hawthorne')) then 'not there'
+         when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Forest & Hawthorne'))
+         then 'sets someone''s property limit: the migration stops' else 'removed' end, 7
+  union all select case when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Woodland & Farmington'))
+      then 'blocked' else 'group removed' end, 'Woodland & Farmington',
+    case when not exists (select 1 from property_groups where lower(name) = lower('Woodland & Farmington')) then 'not there'
+         when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Woodland & Farmington'))
+         then 'sets someone''s property limit: the migration stops' else 'removed' end, 7
+  union all select case when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Willard Square'))
+      then 'blocked' else 'group removed' end, 'Willard Square',
+    case when not exists (select 1 from property_groups where lower(name) = lower('Willard Square')) then 'not there'
+         when exists (select 1 from perm_scope s join property_groups g on s.kind = 'group' and s.ref = g.id::text where lower(g.name) = lower('Willard Square'))
          then 'sets someone''s property limit: the migration stops' else 'removed' end, 7
 )
 select section, item, detail from out order by ord, section, item;
