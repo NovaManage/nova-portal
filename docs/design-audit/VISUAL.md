@@ -1134,3 +1134,11 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Renewals `/renewals` | good (g g g g g g g g) | Our standards: each empty list is an `Empty` and each table has one. |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
 
+
+## Insurance setup on the shared Setup page (Dec 15 2026)
+
+Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on the standard seed, signed in as the test admin and again as the test viewer. `npm run check:layout` passed at every width and phone size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance setup `/manage` | good (g g g g g g g g) | Built on the shared Setup page; the lede drops "Pick a section on the left".<br>• **Reminder emails:** a Setup card, words until Edit, then the same form with Cancel and Save on the card. Its on/off badge sits beside the button.<br>• **Test it:** a card in the same system.<br>• **Who new recommendations go to:** a Setup card, the default person read as words until Change.<br>• The lists, properties, groups and Our standards are unchanged.<br>• The test viewer sees "View only" on the three cards, and the line under the head.<br>• Checked on the test project: the default person changed and put back, saved each time. |
