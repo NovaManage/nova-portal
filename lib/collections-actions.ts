@@ -6,6 +6,7 @@
  * override is never silent.
  */
 
+import { portalUrl } from '@/lib/portal-url';
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '@/lib/permissions/server';
@@ -912,7 +913,7 @@ export async function sendPrequitNow(ids?: string[]): Promise<Result> {
   const { sb, id, error } = await me(EMAIL);
   if (!id) return { ok: false, error: error! };
   try {
-    const origin = process.env.PORTAL_URL ?? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? ''}`;
+    const origin = portalUrl();
     // A test case: the call list goes to the person testing, marked as a test.
     if (ids?.length) {
       const { data: tests } = await sb.from('collections_cases_seen').select('*').in('id', ids).eq('is_test', true);
@@ -1581,7 +1582,8 @@ export async function skipSheetRow(rowId: string): Promise<Result> {
 
 /* ------------------------------------------------------ emails, tested */
 
-const portalOrigin = () => process.env.PORTAL_URL ?? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? ''}`;
+// Links go to the portal's own address, with the same fallback every module uses (an empty host until Dec 15 2026).
+const portalOrigin = portalUrl;
 
 /** One collections email as it would go out today, to look at. */
 export async function previewCollectionsEmail(key: string): Promise<Result & { to?: string; cc?: string; subject?: string; html?: string; sample?: boolean }> {

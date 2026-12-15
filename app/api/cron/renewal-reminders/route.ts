@@ -1,3 +1,4 @@
+import { portalUrl } from '@/lib/portal-url';
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { runRenewalReminders, closeFinishedRenewals } from '@/lib/renewal-run';
 import { runNoticeNudges } from '@/lib/notice-run';
@@ -38,12 +39,12 @@ export async function GET(req: NextRequest) {
 
   const renewals = only === 'briefs'
     ? { skippedThisRun: 'reminders not run' }
-    : await runRenewalReminders({ origin: url.origin, dryRun, source });
+    : await runRenewalReminders({ origin: portalUrl(), dryRun, source });
   // The same daily request carries the notice nudges: a cancellation with a
   // date on it needs chasing whether or not a renewal happens to be due.
   const notices = only === 'briefs'
     ? { skippedThisRun: 'nudges not run' }
-    : await runNoticeNudges({ origin: url.origin, dryRun, source });
+    : await runNoticeNudges({ origin: portalUrl(), dryRun, source });
 
   /* And the briefs, which send nothing and only write. A renewal whose facts
      have not moved since yesterday is passed over, so most nights this costs

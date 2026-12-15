@@ -1,5 +1,7 @@
 /** Shared shapes and formatting for the payroll module. */
 
+import { todayNY } from '@/lib/dates';
+
 /**
  * How often the portal re-reads a run's posted bills from Rent Manager to see which are
  * paid. The watcher itself runs every two minutes — that cadence is for finding the
@@ -216,11 +218,11 @@ export const daysIn = (p: { starts_on: string; ends_on: string }) =>
     (new Date(p.ends_on + 'T00:00:00').getTime()
      - new Date(p.starts_on + 'T00:00:00').getTime()) / 86400000) + 1;
 
-/** today, tomorrow and the past, as plain date strings in the local calendar. */
-export const todayISO = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/**
+ * Today as New York's business day. It read the server's own clock until Dec 15 2026, so after 7 or 8
+ * in the evening the payroll page judged periods and late runs against tomorrow (the server runs on UTC).
+ */
+export const todayISO = () => todayNY();
 
 /**
  * The kinds of bill line the calculation posts, and what each one is.
