@@ -16,6 +16,7 @@
  * location 900 with property_id 101 and up. Re-running first removes the previous seed.
  * Run seed-collections and seed-compliance after this one (they name these properties).
  */
+import { buildingPlan } from '@/lib/building-parts';
 import {
   generateCancellation, generateCashEvents, generateFinanceChargeAccrual, generatePremiumAccrual,
   type AccrualEntry, type Allocation, type FinanceTerms, type Policy,
@@ -201,19 +202,17 @@ async function seed() {
   counts.buildings = await insertAll(db, 'buildings', buildings);
   await restoreUnitCounts(keepCounts); // the recount trigger touched every property
 
-  // Buildings became parts (2027-01-26-insurance-buildings-to-parts.sql, the same rule): a building that only
-  // repeats its property's name or street is the property itself; any other is a part named "Property - building",
-  // keeping the building's id. `buildings` stays until Leasing and Payroll stop reading it.
-  const words = (x: string | null | undefined) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\bst\b/g, 'street').replace(/\bave\b/g, 'avenue').replace(/\brd\b/g, 'road').replace(/\bblvd\b/g, 'boulevard')
-    .replace(/\bdr\b/g, 'drive').replace(/\s+/g, ' ').trim();
+  // Buildings became parts (2027-01-26-insurance-buildings-to-parts.sql; the rule is lib/building-parts.ts): a
+  // building that only repeats its property, a property's one building and a one-unit catch-all are no part; any
+  // other is a part named "Property - building", keeping the building's id. `buildings` stays until Leasing and
+  // Payroll stop reading it.
   const everyProp = [...props, ...parts] as any[];
-  const buildingParts = buildings.flatMap((b) => {
+  const planned = buildingPlan(buildings.map((b) => ({ ...b, part_of_id: b.part_of_id ?? null })), everyProp);
+  const buildingParts = planned.filter((r) => r.action === 'part').map((r) => {
+    const b = buildings.find((x) => x.id === r.id)!;
     const pp = everyProp.find((p) => p.id === b.property_id)!;
-    const n = words(b.name);
-    if (n === words(pp.name) || n === words(pp.name.replace(/^.* - /, '')) || (pp.street && n === words(pp.street))) return [];
-    return [{ id: b.id, name: `${pp.name} - ${b.name}`, parent_property_id: pp.id, entity_id: pp.entity_id, city: b.city ?? pp.city,
-      state: pp.state, zip: pp.zip, unit_count: b.unit_count || null, active: pp.active, in_rent_manager: false }];
+    return { id: b.id, name: r.partName, parent_property_id: pp.id, entity_id: pp.entity_id, city: b.city ?? pp.city,
+      state: pp.state, zip: pp.zip, unit_count: r.units || null, active: pp.active, in_rent_manager: false };
   });
   counts['properties (buildings)'] = await insertAll(db, 'properties', buildingParts);
 

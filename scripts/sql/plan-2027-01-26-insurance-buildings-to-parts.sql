@@ -2,8 +2,12 @@
 -- and send the list to the owner to check before the migration runs there.
 --
 -- One row per building and what happens to it (owner, Dec 15 2026: buildings become parts):
---   dropped as a duplicate    its name only repeats its property's (or the part's own words after "Parent - "),
---                             or the property's street. It is not a part; the property is the building.
+--   dropped as a duplicate    its name only repeats its property's name or street, or, on a part named
+--                             "Parent - X", X. It is not a part; the property is the building.
+--   dropped: the only building  the property's one active building is the property, whatever it is called.
+--   catch-all                 one unit or none and no street number of its own (or a number range): dropped
+--                             when nothing points at it, else left for the owner with what points at it.
+-- The rule is lib/building-parts.ts (tested in npm run test:property-foundation); keep the two the same.
 --   becomes part X under Y    a real sub-building: a new part, named "Y - building", with the building's
 --                             units (and those of any building folded into it), city and active flag.
 --   already a part            a part under the same property already has that name.
@@ -18,7 +22,12 @@
 with recursive
 b as (
   select b.id, b.name, b.city, b.unit_count, b.active, b.part_of_id, b.property_id,
-         p.name as property_name, p.street as property_street
+         p.name as property_name, p.street as property_street, p.parent_property_id is not null as on_part,
+         -- The property's active buildings (not folded into another): one is the property itself.
+         (select count(*) from buildings s where s.property_id = b.property_id and s.active and s.part_of_id is null) as standing,
+         -- What points at the building: Leasing units placed in it, buildings folded into it.
+         (select count(*) from leasing_units u where u.building_id = b.id)
+           + (select count(*) from buildings f where f.part_of_id = b.id) as refs
     from buildings b join properties p on p.id = b.property_id
 ),
 -- Words compared without case, punctuation or the usual street abbreviations.
@@ -53,7 +62,14 @@ plan as (
          case
            when not k.active then 'left as is: hidden'
            when k.part_of_id is not null then 'folded into ' || coalesce((select name from buildings where id = k.part_of_id), 'another building')
-           when k.bn = k.pn or k.bn = k.ptail or (k.sn is not null and k.sn <> '' and k.bn = k.sn) then 'dropped as a duplicate'
+           -- A part's own words after "Parent - " count only on a part: "117 Pine Street - 120 Hillside Avenue" is one name.
+           when k.bn = k.pn or (k.on_part and k.bn = k.ptail) or (k.sn is not null and k.sn <> '' and k.bn = k.sn) then 'dropped as a duplicate'
+           when k.standing = 1 then 'dropped: the property''s only building, so the property is the building'
+           -- A bucket, not a building: one unit or none, and no street number of its own (or a number range).
+           when coalesce(k.unit_count, 0) + coalesce(f.units, 0) <= 1 and (k.name !~ '^\s*\d' or k.name ~ '^\s*\d+\s*-\s*\d+')
+             then case when k.refs = 0 then 'dropped: a catch-all with nothing pointing at it'
+                       else 'left for the owner: catch-all, ' || (coalesce(k.unit_count, 0) + coalesce(f.units, 0)) || ' unit(s), '
+                            || k.refs || ' Leasing unit(s) or folded building(s) point at it' end
            when exists (select 1 from properties x where x.name = k.property_name || ' - ' || k.name and x.parent_property_id = k.property_id) then 'already a part'
            when exists (select 1 from properties x where x.name = k.property_name || ' - ' || k.name) then 'name taken'
            else 'becomes part'

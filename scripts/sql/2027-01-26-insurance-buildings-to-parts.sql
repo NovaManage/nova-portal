@@ -8,8 +8,10 @@
 --      (property names are unique), with the building's units (and those folded into it), its city, and the
 --      property's owner, state and zip. The part keeps the building's id, so anything that still names the
 --      building (leasing_units.building_id) points at the part by the same id.
---   2. A building whose name only repeats its property's (or the part's own words, or the property's street) is
---      not a part: the property is the building. Hidden and folded buildings make no part of their own.
+--   2. No part (the rule is lib/building-parts.ts): a building whose name only repeats its property's name or
+--      street (or, on a part "Parent - X", X); a property's only active building, which is the property; a
+--      one-unit catch-all with no street number of its own, dropped when nothing points at it and otherwise left
+--      for the owner. Hidden and folded buildings make no part of their own.
 --   3. Each Leasing place (a street address) that sits in a new part points at it. Leasing's place sync must keep
 --      that placement (Leasing session; see the PR).
 --   4. Insurance's cost by building reads parts: each property's "buildings" are the parts under it that carry
@@ -25,7 +27,12 @@ create temp table building_plan on commit drop as
 with recursive
 b as (
   select b.id, b.name, b.city, b.unit_count, b.active, b.part_of_id, b.property_id,
-         p.name as property_name, p.street as property_street
+         p.name as property_name, p.street as property_street, p.parent_property_id is not null as on_part,
+         -- The property's active buildings (not folded into another): one is the property itself.
+         (select count(*) from buildings s where s.property_id = b.property_id and s.active and s.part_of_id is null) as standing,
+         -- What points at the building: Leasing units placed in it, buildings folded into it.
+         (select count(*) from leasing_units u where u.building_id = b.id)
+           + (select count(*) from buildings f where f.part_of_id = b.id) as refs
     from buildings b join properties p on p.id = b.property_id
 ),
 -- Words compared without case, punctuation or the usual street abbreviations.
@@ -60,17 +67,24 @@ plan as (
          case
            when not k.active then 'left as is: hidden'
            when k.part_of_id is not null then 'folded into ' || coalesce((select name from buildings where id = k.part_of_id), 'another building')
-           when k.bn = k.pn or k.bn = k.ptail or (k.sn is not null and k.sn <> '' and k.bn = k.sn) then 'dropped as a duplicate'
+           -- A part's own words after "Parent - " count only on a part: "117 Pine Street - 120 Hillside Avenue" is one name.
+           when k.bn = k.pn or (k.on_part and k.bn = k.ptail) or (k.sn is not null and k.sn <> '' and k.bn = k.sn) then 'dropped as a duplicate'
+           when k.standing = 1 then 'dropped: the property''s only building, so the property is the building'
+           -- A bucket, not a building: one unit or none, and no street number of its own (or a number range).
+           when coalesce(k.unit_count, 0) + coalesce(f.units, 0) <= 1 and (k.name !~ '^\s*\d' or k.name ~ '^\s*\d+\s*-\s*\d+')
+             then case when k.refs = 0 then 'dropped: a catch-all with nothing pointing at it'
+                       else 'left for the owner: catch-all, ' || (coalesce(k.unit_count, 0) + coalesce(f.units, 0)) || ' unit(s), '
+                            || k.refs || ' Leasing unit(s) or folded building(s) point at it' end
            when exists (select 1 from properties x where x.name = k.property_name || ' - ' || k.name and x.parent_property_id = k.property_id) then 'already a part'
            when exists (select 1 from properties x where x.name = k.property_name || ' - ' || k.name) then 'name taken'
            else 'becomes part'
          end as action
     from k left join folded f on f.id = k.id
-),
--- Leasing places that sit in each new part: same Rent Manager property (the part's property, or the one it
--- rolls up to), and the street is the building's, or its number falls in the building's range ("15-17 Evergreen").
+)
 select * from plan;
 
+-- Leasing places that sit in each new part: same Rent Manager property (the part's property, or the one it
+-- rolls up to), and the street is the building's, or its number falls in the building's range ("15-17 Evergreen").
 create temp table place_plan on commit drop as
 with recursive plan as (select * from building_plan),
 root as (select r.id, r.root_id from v_property_root r),
