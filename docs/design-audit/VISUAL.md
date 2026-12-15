@@ -422,6 +422,8 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, every
 | The packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | The approval email begins "Hello," and the page says "the approver". |
 | Tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | Only comments; the page reads as before. |
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | The notifications note says "the approver". |
+| MyCTSavings `/payroll/setup/myctsavings` | good (g g g g g g g g) | Still only sends people on to Payroll setup's MyCTSavings section. The deduction code there is now a Setup card, read as words until Edit, with Cancel and Save; the roster and "Record a change" are unchanged. Screenshots of the section at 1440, 2752 and the phone are those of Payroll setup above. |
+| Employees `/payroll/setup/employees` | good (g g g g g g g g) | Still only sends people on to Payroll setup's Email addresses and Employee defaults sections. The reviewer, the approver and the run notices are now Setup cards, and the employees table's choices change after Edit and save with Save. Screenshots of those sections at 1440, 2752 and the phone are those of Payroll setup above. |
 | Employee defaults `/payroll/setup/employees` | good (g g g g g g g g) | The approver's name and email fields read as before (the names behind them are internal). |
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Who the operations lead and the maintenance lead give a unit's turnover to"; "the operations lead's sheet". |
 | Insurance today `/insurance` | good (g g g g g g g g) | Only a comment. |
@@ -1087,6 +1089,8 @@ Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on th
 
 ## Compliance setup on the shared Setup card (Dec 15 2026)
 
+## Payroll setup on the shared Setup page (Dec 15 2026)
+
 Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on the standard seed, signed in as the test admin and again as the test viewer. `npm run check:layout` passed at every width and phone size.
 
 | Page | Score | What changed |
@@ -1102,3 +1106,5 @@ Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on th
 | Setup template `/design/templates/setup` | good (g g g g g g g g) | New: the Setup page drawn with invented settings. There are two sections of cards with Edit, Cancel and Save, and a third card marked View only. |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | Built on the shared Setup page and card:<br>• Each card has a line under its title saying what it sets.<br>• "Pick a section on the left" is gone from the lede.<br>• Only one card opens at a time: while one is open, the others' buttons wait. The page has 12 cards.<br>• Save shows "Saved." and closes the card.<br>• A Zillow listing's property is now chosen while "Assign a property" is open and saved with Save. It no longer saves the moment its select changes.<br>• The test viewer sees the words with "View only" on every card, and the line under the head. |
 | Inventory setup `/inventory/setup` | good (g g g g g g g g) | Same as Leasing:<br>• The catalog, the billing switches, the billing location, each location's Rent Manager accounts (Ready / Not ready beside its button), the properties billed to their own account, and each place are shared Setup cards.<br>• A place's whole-location switch sits in its card's head while the card is open.<br>• Saving goes through `useRun`. No layout change. |
+
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Built on the shared Setup page: the lede drops "Pick a section on the left", and the way back to a run stays in the head.<br>• **Email addresses** has three Setup cards (the exception reviewer, the approver, the run notices), each read as words until Edit, with Cancel and Save. Each still says who holds the job.<br>• **Run notices:** a ticked box no longer saves at once; boxes and addresses save together. Closed, it says "All 10" or counts and names the notices that are off.<br>• **MyCTSavings:** the deduction code is a Setup card.<br>• **Employee defaults:** "Always bill as" and "Gas eligible" change only after the card's Edit and are saved with its Save. They used to save as each select changed.<br>• The drawer and list panels are unchanged.<br>• The test viewer sees "View only" on the five cards, and the line under the head.<br>• Checked on the test project: one employee's gas eligibility set and cleared, saved each time. |

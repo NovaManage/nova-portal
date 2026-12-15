@@ -27,6 +27,7 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
   const list = words(was.to);
   const anAdmin = list.some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
   const dirty = to !== was.to || JSON.stringify(on) !== JSON.stringify(was.on);
+  const offList = notices.filter((n: any) => !was.on[n.key]);
   const save = async () => {
     for (const n of notices) {
       if (on[n.key] === was.on[n.key]) continue;
@@ -46,8 +47,10 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
         )}
         <DL items={[
           { label: 'Sent to', value: list.length ? list.join(', ') : orNotSet(null, 'Nobody') },
-          { label: 'Notices sent', value: notices.filter((n: any) => was.on[n.key]).map((n: any) => n.label).join(', ') || orNotSet(null, 'None') },
-          { label: 'Notices not sent', value: notices.filter((n: any) => !was.on[n.key]).map((n: any) => n.label).join(', ') || orNotSet(null, 'None') },
+          // A count, and only the ones switched off by name: the full list, one per line, is under Edit.
+          { label: 'Notices sent', value: offList.length === 0 ? `All ${notices.length}` : offList.length === notices.length ? orNotSet(null, 'None')
+            : `${notices.length - offList.length} of ${notices.length}` },
+          offList.length > 0 && offList.length < notices.length ? { label: 'Not sent', value: <ul className="n-bullets">{offList.map((n: any) => <li key={n.key}>{n.label}</li>)}</ul> } : null,
         ]} />
       </div>}>
       <div className="n-stack">
