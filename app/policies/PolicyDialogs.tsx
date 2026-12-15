@@ -1,9 +1,10 @@
 'use client';
 
-import { Drawer, Button, fmtMoney } from '@/components/ui';
+import { Badge, Drawer, Button, TextButton, fmtMoney } from '@/components/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/Toast';
+import AddInsuranceProperty from './AddInsuranceProperty';
 import { PAY_TYPE_LABEL, CATEGORY_LABEL, groupTypes } from '@/lib/format';
 import { createPolicy, renewPolicy } from '@/lib/actions';
 import { useCan } from '@/components/Session';
@@ -17,7 +18,7 @@ const addYear = (iso: string) => {
 
 /* ------------------------------------------------------------- new policy */
 
-export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, properties }: any) {
+export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, properties, locations = [], entities = [] }: any) {
   const editsMoney = useCan('insurance.policies.money', 'edit');
   const params = useSearchParams();
   const [open, setOpen] = useState(false);
@@ -32,6 +33,10 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
   const [brokerageId, setBrokerageId] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [search, setSearch] = useState('');
+  // Properties added here that Rent Manager doesn't have yet (Insurance only), shown until the page reloads.
+  const [added, setAdded] = useState<any[]>([]);
+  const [adding, setAdding] = useState(false);
+  const canAddProperty = useCan('insurance.lists.properties', 'edit');
   const toast = useToast();
   const router = useRouter();
 
@@ -41,8 +46,8 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
   );
   const matches = useMemo(() => {
     const n = search.trim().toLowerCase();
-    return properties.filter((p: any) => !n || p.name.toLowerCase().includes(n));
-  }, [properties, search]);
+    return [...added, ...properties].filter((p: any) => !n || p.name.toLowerCase().includes(n));
+  }, [properties, added, search]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -183,12 +188,16 @@ export function NewPolicyButton({ carriers, ptypes, brokerages, contacts, proper
                       <input type="checkbox" checked={on}
                         onChange={() => setPicked(on
                           ? picked.filter((x) => x !== p.id) : [...picked, p.id])} />
-                      <span className="n-grow">{p.name}</span>
+                      <span className="n-grow">{p.name}{p.insuranceOnly && <> <Badge>Insurance only</Badge></>}</span>
                       {p.unit_count && <span className="n-sub n-tabular">{p.unit_count} units</span>}
                     </label>
                   );
                 })}
               </div>
+              {canAddProperty && (adding
+                ? <AddInsuranceProperty locations={locations} entities={entities} onCancel={() => setAdding(false)}
+                    onAdded={(p) => { setAdded([{ ...p, insuranceOnly: true }, ...added]); setPicked([...picked, p.id]); setAdding(false); }} />
+                : <TextButton type="button" onClick={() => setAdding(true)}>Not in the list? Add a property Insurance covers</TextButton>)}
               <div className="n-hint">
                 {past
                   ? 'The properties it covered. A later policy on the same property can then be linked as coming after it.'
