@@ -1,5 +1,6 @@
 'use client';
 
+import { groupNamesOf, type Foundation } from '@/lib/property-foundation';
 import { useMemo, useState } from 'react';
 import { CATEGORY_SHORT } from '@/lib/format';
 import {
@@ -10,6 +11,8 @@ import {
 type Row = {
   policy_year: number; entity: string; property: string | null;
   group_name: string | null; unit_count: number | null; category: string;
+  /** One per allocation; the view repeats it once per group. */
+  allocation_id?: string; property_id?: string | null;
   policy_type: string; carrier: string | null; premium: string;
   policy_id: string; policy_number: string; status: string;
 };
@@ -21,7 +24,7 @@ const GRAINS = [
   { k: 'category', label: 'Coverage' },
 ] as const;
 
-export default function HistoryTable({ rows }: { rows: Row[] }) {
+export default function HistoryTable({ rows, foundation }: { rows: Row[]; foundation?: Foundation }) {
   const [grain, setGrain] = useSticky<'property' | 'entity' | 'group' | 'category'>('ins.history.grain', 'property');
   const [split, setSplit] = useSticky<'total' | 'type'>('ins.history.split', 'total');
   const [q, setQ] = useSticky('ins.history.q', '');
@@ -44,18 +47,27 @@ export default function HistoryTable({ rows }: { rows: Row[] }) {
     : r.group_name
   ) ?? '(ungrouped)';
 
-  // A property in several groups appears once per membership, so de-duplicate
-  // before summing anywhere except the group grain.
+  /* The view repeats each allocation once per group of its top property; each allocation counts once (by its
+     id: two lines of one policy on two parts of one property are two allocations, which a key by property name
+     merged). For the group grain each allocation is then repeated once per group the shared foundation puts it
+     in (portfolios and other groups, a part under its property's), so an Insurance-only part is not counted in
+     its parent's groups (owner, Dec 15 2026). */
   const source = useMemo(() => {
-    if (grain === 'group') return rows;
     const seen = new Set<string>();
-    return rows.filter((r) => {
-      const k = `${r.policy_id}|${r.property ?? r.entity}|${r.policy_type}`;
+    const once = rows.filter((r) => {
+      const k = r.allocation_id ?? `${r.policy_id}|${r.property ?? r.entity}|${r.policy_type}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-  }, [rows, grain]);
+    if (grain !== 'group') return once;
+    if (!foundation) return rows;
+    return once.flatMap((r) => {
+      const g = groupNamesOf(foundation, r.property_id);
+      const names = [...g.portfolios, ...g.groups];
+      return names.length ? names.map((n) => ({ ...r, group_name: n })) : [{ ...r, group_name: null }];
+    });
+  }, [rows, grain, foundation]);
 
   /** grain → year → total, plus a per-policy-type split for the drill-down. */
   const table = useMemo(() => {
