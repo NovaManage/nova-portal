@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { setNoLongerManaged } from '@/lib/property-link-actions';
 import { useRun } from '@/lib/useRun';
-import { Badge, Card, CardHead, Confirm, DataTable, Empty, Pills, Switch, Toolbar, useSticky, type Column } from '@/components/ui';
+import { Card, CardHead, Confirm, DataTable, Empty, Pills, Switch, Toolbar, useSticky, type Column } from '@/components/ui';
 
 export type ManagedRow = { id: string; name: string; where: string; parts: number; managed: boolean };
 type View = 'managed' | 'not' | 'all';
@@ -17,7 +17,8 @@ export default function ManagedList({ rows, canEdit }: { rows: ManagedRow[]; can
   const { run, busy } = useRun();
   const [ask, setAsk] = useState<ManagedRow | null>(null);
   const counts = useMemo(() => ({ managed: rows.filter((r) => r.managed).length, not: rows.filter((r) => !r.managed).length, all: rows.length }), [rows]);
-  const [view, setView] = useSticky<View>('props.managed.view', 'not');
+  // Opens on the ones switched off when there are any, else on the list to switch one off from.
+  const [view, setView] = useSticky<View>('props.managed.view', counts.not ? 'not' : 'managed');
   const shown = rows.filter((r) => view === 'all' || (view === 'not' ? !r.managed : r.managed));
 
   const change = (r: ManagedRow, noLonger: boolean) => run(() => setNoLongerManaged(r.id, noLonger));
@@ -26,9 +27,8 @@ export default function ManagedList({ rows, canEdit }: { rows: ManagedRow[]; can
     { key: 'name', label: 'Property', render: (r) => <><span className="n-strong">{r.name}</span>
       {r.parts > 0 && <span className="n-sub">{r.parts} part{r.parts === 1 ? '' : 's'} under it</span>}</> },
     { key: 'where', label: 'Location' },
-    { key: 'managed', label: 'State', sortValue: (r) => (r.managed ? 0 : 1),
-      render: (r) => (r.managed ? <Badge tone="ok">Managed</Badge> : <Badge>No longer managed</Badge>) },
-    { key: 'act', label: 'No longer managed', noSort: true, render: (r) => (
+    // The switch says the state itself ("On" is no longer managed), so there is no separate state column.
+    { key: 'managed', label: 'No longer managed', sortValue: (r) => (r.managed ? 0 : 1), render: (r) => (
       <Switch on={!r.managed} label={`${r.name} is no longer managed`} disabled={busy || !canEdit}
         onChange={(v) => (v ? setAsk(r) : change(r, false))} />
     ) },
