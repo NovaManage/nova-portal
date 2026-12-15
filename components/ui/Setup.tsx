@@ -42,7 +42,7 @@ export function useSetupCards(): SetupOpen {
   return { open, setOpen };
 }
 
-export function SetupPage({ module, href, title, lede, actions, groups, canEditAny = true, note, cards, children }: {
+export function SetupPage({ module, href, title, lede, actions, groups, canEditAny = true, note, cards, back, children }: {
   /** The module's name, as in the menu ("Leasing"); the crumb and the title come from it. */
   module: string; href: string;
   /** Only where the page is not "<Module> setup" (Administration's pages). */
@@ -58,13 +58,15 @@ export function SetupPage({ module, href, title, lede, actions, groups, canEditA
   note?: React.ReactNode;
   /** The open card, when the page holds it itself (`useSetupCards`). */
   cards?: SetupOpen;
+  /** A way back that is not the crumb above (PageHead `back`): Payroll setup opened from a run's step. */
+  back?: { label: React.ReactNode; href: string };
   children: React.ReactNode;
 }) {
   const own = useSetupCards();
   const { open, setOpen } = cards ?? own;
   return (
     <Page template="form">
-      <PageHead crumbs={[{ label: module, href }, { label: 'Setup' }]} title={title ?? `${module} setup`} lede={lede} actions={actions} />
+      <PageHead crumbs={[{ label: module, href }, { label: 'Setup' }]} title={title ?? `${module} setup`} lede={lede} actions={actions} back={back} />
       {!canEditAny && <Footnote>You can see this setup but not change it. Ask an admin for Edit on the part you need.</Footnote>}
       {note}
       <OpenCard.Provider value={{ open, setOpen }}>
@@ -95,7 +97,8 @@ export function SetupCard({ id, title, sub, canEdit, word = 'Edit', dirty = true
   onCancel?: () => void;
   /** Read what the fields need when the card opens (a location's own Rent Manager lists). */
   onOpen?: () => void;
-  /** The card closed: its settings as plain words. */
+  /** The card closed: its settings as plain words. Left out, `children` shows either way and reads which card is
+   *  open itself (`useSetupCards` / `useSetupOpen`). */
   view?: React.ReactNode;
   /** The card open: its fields. A card with no `onSave` (a list whose rows act on their own) shows these always. */
   children?: React.ReactNode;
@@ -122,7 +125,8 @@ export function SetupCard({ id, title, sub, canEdit, word = 'Edit', dirty = true
         <Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>{saveLabel}</Button></>
     : <Button size="sm" disabled={open !== null || nothingYet} onClick={() => { onOpen?.(); setOpen(id); }}>{word}</Button>;
   const head = meta ? <>{meta}{button}</> : button;
-  const body = editable ? (isOpen ? children : view) : (children ?? view);
+  // Without `view`, the same content shows open and closed, and locks itself from which card is open (Collections, Payroll's employees).
+  const body = editable ? (isOpen || view === undefined ? children : view) : (children ?? view);
   return (
     <Card clip={clip} data-setup-card={id} data-open={isOpen || undefined}>
       <CardHead title={title} sub={sub} level={3} actions={head} />
