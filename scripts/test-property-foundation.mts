@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, statusOf, STATUS_LABEL, PROPERTY_STATUSES, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, type PropertyPick,
 } from '@/lib/property-foundation';
 import { readFileSync } from 'node:fs';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
@@ -191,7 +191,10 @@ check('a module leaves out a property (with its parts) or one unit, and only tha
   assert.equal(excludedFrom(g, 'compliance', 'maple', 8), false, 'another unit stays');
   assert.equal(excludedFrom(g, 'compliance', 'maple'), false, 'a unit left out is not the whole property');
   assert.equal(excludedFrom(g, 'compliance', 'elm', 7), false, 'a unit id belongs to its own property and location only');
-  for (const m of EXCLUSION_MODULES) assert.equal(excludedFrom(g, m, 'birch-old'), true, `no longer managed is out of ${m}`);
+  for (const m of EXCLUSION_MODULES) if (m !== 'insurance') assert.equal(excludedFrom(g, m, 'birch-old'), true, `no longer managed is out of ${m}`);
+  // Insurance is the exception (owner, Dec 15 2026): its records are there because the property is insured.
+  assert.equal(excludedFrom(g, 'insurance', 'birch-old'), false, 'Insurance keeps its records at a property no longer managed');
+  assert.ok(!pickerChoices(g, { module: 'insurance' }).some((c) => c.id === 'birch-old'), 'but offers it for new work only when asked');
   assert.equal(excludedFrom(g, 'collections', null), false, 'a record with no property is never left out');
   assert.equal(g.exclusions.length, 2, 'an unknown module is dropped');
   const rows = [{ p: 'maple-n-a', u: 1 }, { p: 'maple', u: 7 }, { p: 'maple', u: 8 }, { p: 'elm', u: null }];
@@ -226,8 +229,9 @@ check('the company\'s own property or unit is left out of every module', () => {
     { module: OUR_OWN, property_id: 'birch', rm_unit_id: 12, unit_name: 'Office' },
   ]);
   for (const m of EXCLUSION_MODULES) {
-    assert.equal(excludedFrom(g, m, 'elm'), true, m);
-    assert.equal(excludedFrom(g, m, 'birch', 12), true, m);
+    // Insurance still shows the company's own buildings it insures (owner, Dec 15 2026).
+    assert.equal(excludedFrom(g, m, 'elm'), m !== 'insurance', m);
+    assert.equal(excludedFrom(g, m, 'birch', 12), m !== 'insurance', m);
     assert.equal(excludedFrom(g, m, 'birch', 13), false, `${m}: another unit stays`);
     assert.equal(excludedFrom(g, m, 'birch'), false, `${m}: the property stays`);
   }
@@ -267,13 +271,76 @@ check('Insurance\'s own property is in the foundation, can be left out of picker
   assert.equal(nodeOf(g, 'ins')!.insuranceOnly, true);
   assert.equal(nodeOf(g, 'ins-a')!.insuranceOnly, true, 'its parts are Insurance\'s own too');
   assert.equal(nodeOf(g, 'maple')!.insuranceOnly, false);
-  assert.ok(pickerChoices(g).some((c) => c.id === 'ins'));
-  assert.ok(!pickerChoices(g, { rmOnly: true }).some((c) => c.id === 'ins' || c.id === 'ins-a'));
+  assert.ok(pickerChoices(g, { module: 'insurance' }).some((c) => c.id === 'ins'), 'Insurance\'s picker offers it');
+  assert.ok(!pickerChoices(g).some((c) => c.id === 'ins'), 'it is insurance only, so no other picker does');
+  assert.ok(!pickerChoices(g, { module: 'insurance', rmOnly: true }).some((c) => c.id === 'ins' || c.id === 'ins-a'));
   const plan = syncPlan([{ location_id: 900, property_id: 9, location_name: 'East Office', short_name: 'N', name: 'New Place', is_property: true, gone_at: null } as any],
     [{ id: 'ins', name: 'Harbor Lot', rm_location_id: 900, rm_property_id: null, parent_property_id: null, source: 'insurance' },
      { id: 'maple', name: 'Maple Court', rm_location_id: 900, rm_property_id: 1, parent_property_id: null, source: 'rent_manager' }]);
   assert.equal(plan.untied, 0);
   assert.deepEqual(plan.add.map((r: any) => r.name), ['New Place'], 'added in the morning although Harbor Lot waits to be tied');
+});
+
+check('a status per Rent Manager property: insurance only is out of every module but Insurance, and its parts go with it', () => {
+  const g = buildFoundation([...props, { ...P('lake', 'Lake House', null, 900, 5), status: 'insurance_only' }, P('lake-a', 'Lake House Barn', 'lake'),
+    { ...P('elm2', 'Old Elm', null, 900, 6), status: 'not_managed' }], groups, rm);
+  assert.deepEqual([...PROPERTY_STATUSES], ['managed', 'insurance_only', 'not_managed']);
+  assert.equal(STATUS_LABEL.insurance_only, 'Insurance only');
+  assert.equal(statusOf(g, 'lake'), 'insurance_only');
+  assert.equal(statusOf(g, 'lake-a'), 'insurance_only', 'a part has its property\'s status');
+  assert.equal(statusOf(g, 'birch-old'), 'not_managed', 'the older switch (active off) is no longer managed');
+  assert.equal(statusOf(g, 'elm2'), 'not_managed');
+  assert.equal(statusOf(g, 'maple-n-a'), 'managed');
+  assert.equal(statusOf(g, 'unknown'), 'managed', 'one the foundation doesn\'t know is not known to be unmanaged');
+  assert.equal(managed(g, 'lake'), false, 'insurance only is not managed');
+  for (const m of EXCLUSION_MODULES) {
+    assert.equal(excludedFrom(g, m, 'lake'), m !== 'insurance', m);
+    assert.equal(excludedFrom(g, m, 'lake-a'), m !== 'insurance', `${m}: the part`);
+  }
+  assert.ok(pickerChoices(g, { module: 'insurance' }).some((c) => c.id === 'lake'), 'Insurance\'s picker offers it');
+  assert.ok(!pickerChoices(g, { module: 'collections' }).some((c) => c.id === 'lake'));
+  assert.ok(!pickerChoices(g).some((c) => c.id === 'lake'), 'a picker with no module is managed only');
+  // An Insurance-made property is insurance only too.
+  const h = buildFoundation([...props, { ...P('ins', 'Harbor Lot', null, 900, null), source: 'insurance' }], groups, rm);
+  assert.equal(statusOf(h, 'ins'), 'insurance_only');
+  assert.equal(excludedFrom(h, 'payroll', 'ins'), true);
+  // An insurance-only property with an Insurance exclusion is still left out of Insurance.
+  const k = buildFoundation([...props, { ...P('lake', 'Lake House', null, 900, 5), status: 'insurance_only' }], groups, rm,
+    [{ module: 'insurance', property_id: 'lake', rm_unit_id: null }]);
+  assert.equal(excludedFrom(k, 'insurance', 'lake'), true);
+  // The app and the database agree on the three statuses and that `active` means managed.
+  const sql = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
+  assert.match(sql, /status in \('managed', 'insurance_only', 'not_managed'\)/);
+  assert.match(sql, /when source = 'insurance' then 'insurance_only'/);
+});
+
+check('a Rent Manager property that counts under another in its location: its records go to that one', () => {
+  // Invented: Maple Basement is its own Rent Manager property (900 #7) but counts as Maple Court.
+  const g = buildFoundation([...props, { ...P('maple-b', 'Maple Basement', null, 900, 7), counts_under_id: 'maple' }], groups,
+    [...rm, { location_id: 900, property_id: 7, location_name: 'East Office', short_name: 'MB', name: 'Maple Basement' }]);
+  const n = nodeOf(g, 'maple-b')!;
+  assert.equal(n.countsUnder, 'maple');
+  assert.equal(n.topId, 'maple');
+  assert.equal(n.isPart, false, 'not a part: Rent Manager keeps it as its own property');
+  assert.deepEqual(n.path, ['maple', 'maple-b']);
+  assert.equal(n.label, `Maple Basement${UNDER}Maple Court`);
+  assert.ok(n.groupIds.includes('g-east'), 'in Maple Court\'s portfolio');
+  assert.equal(propertyForRm(g, 900, { rmPropertyId: 7 }), 'maple', 'by PropertyID');
+  assert.equal(propertyForRm(g, 900, { short: 'MB' }), 'maple', 'by short code');
+  assert.equal(propertyForRm(g, 901, { rmPropertyId: 7 }), null, 'never in another location');
+  assert.ok(matchesPick(g, 'maple-b', pick({ properties: ['maple'] })), 'a filter on Maple Court shows its records');
+  assert.ok(!matchesPick(g, 'maple-b', pick({ properties: ['elm'] })), 'and another filter does not');
+  assert.ok(!pickerChoices(g).some((c) => c.id === 'maple-b'), 'never offered in a picker');
+  const order = g.properties.map((p) => p.id);
+  assert.equal(order.indexOf('maple-b'), order.indexOf('maple') + 1, 'listed under Maple Court');
+  // It takes Maple Court's status.
+  const h = buildFoundation([...props.map((p) => (p.id === 'maple' ? { ...p, status: 'insurance_only' } : p)),
+    { ...P('maple-b', 'Maple Basement', null, 900, 7), counts_under_id: 'maple' }], groups, rm);
+  assert.equal(statusOf(h, 'maple-b'), 'insurance_only');
+  // A target that is itself a part is ignored (the database refuses it): it stays its own property.
+  const bad = buildFoundation([...props, { ...P('x', 'Odd', null, 900, 8), counts_under_id: 'maple-n' }], groups, rm);
+  assert.equal(nodeOf(bad, 'x')!.countsUnder, null);
+  assert.equal(nodeOf(bad, 'x')!.topId, 'x');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

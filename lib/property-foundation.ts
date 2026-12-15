@@ -26,7 +26,19 @@ export type FoundationProperty = {
   active?: boolean | null;
   /** rent_manager | part | insurance (made by Insurance, not in Rent Manager yet); absent before 2027-01-29. */
   source?: string | null;
+  /** managed | insurance_only | not_managed (owner, Dec 15 2026); absent before 2027-01-30, when `active` alone says. */
+  status?: string | null;
+  /** A Rent Manager property that counts as another one in the same location (absent before 2027-01-30). */
+  counts_under_id?: string | null;
 };
+/**
+ * What Nova does with a Rent Manager property, chosen on Administration › Properties (owner, Dec 15 2026):
+ * `managed`; `insurance_only`, insured by Nova but not managed, so only Insurance shows it (an Insurance-made
+ * property is this too); `not_managed`, no longer managed. A part has its Rent Manager property's status.
+ */
+export const PROPERTY_STATUSES = ['managed', 'insurance_only', 'not_managed'] as const;
+export type PropertyStatus = (typeof PROPERTY_STATUSES)[number];
+export const STATUS_LABEL: Record<PropertyStatus, string> = { managed: 'Managed', insurance_only: 'Insurance only', not_managed: 'No longer managed' };
 export type FoundationGroup = { id: string; name: string; kind: string | null; active?: boolean | null; members: string[] };
 export type FoundationRm = { location_id: number; property_id: number; location_name: string | null; short_name: string | null; name: string | null };
 
@@ -46,14 +58,25 @@ export type PropertyNode = {
   isPart: boolean;
   /** Made by Insurance from what is bound, not in Rent Manager yet (properties.source 'insurance'). */
   insuranceOnly: boolean;
+  /**
+   * Its status, the strictest on the way up: no longer managed above insurance only above managed. An
+   * Insurance-made property is insurance only. A property that counts under another has that one's status.
+   */
+  status: PropertyStatus;
+  /**
+   * The Rent Manager property this one counts as (owner, Dec 15 2026: a basement Rent Manager keeps as its
+   * own property counts under the building's), in the same location; null for most. Its records count under
+   * that property: its `topId`, `path` and groups are that property's, and pickers leave it out.
+   */
+  countsUnder: string | null;
   /** A part's street addresses, as typed (property_streets); a unit at one of them is in this part. */
   streets: string[];
   /** Its own switch (`properties.active`). Use `managed` to decide whether it counts. */
   active: boolean;
   /**
-   * Nova still manages it: neither it nor anything above it is switched to "No longer managed"
-   * (owner, Dec 15 2026: "we no longer manage that property so it will be dead anyways and will need
-   * the option to exclude it from everything"). A part of a property no longer managed is not managed.
+   * Nova still manages it: its status is `managed` (owner, Dec 15 2026: "we no longer manage that property
+   * so it will be dead anyways and will need the option to exclude it from everything"). A part of a property
+   * no longer managed, or insurance only, is not managed.
    */
   managed: boolean;
   /** Its Rent Manager location: its own tie, else its Rent Manager property's. Never another location's. */
@@ -110,13 +133,25 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     const out: FoundationProperty[] = [];
     const seen = new Set<string>();
     for (let p = byId.get(id); p && !seen.has(p.id); p = p.parent_property_id ? byId.get(p.parent_property_id) : undefined) { seen.add(p.id); out.unshift(p); }
+    // A Rent Manager property that counts under another sits under it, one step only (the database refuses chains).
+    const target = out[0]?.counts_under_id ? byId.get(out[0].counts_under_id) : undefined;
+    if (target && !seen.has(target.id) && !target.parent_property_id) out.unshift(target);
     return out;
   };
+  const statusOf = (x: FoundationProperty): PropertyStatus => {
+    if (x.active === false || x.status === 'not_managed') return 'not_managed';
+    if (x.status === 'insurance_only' || x.source === 'insurance') return 'insurance_only';
+    return 'managed';
+  };
+  const strictest = (xs: FoundationProperty[]): PropertyStatus =>
+    xs.map(statusOf).reduce<PropertyStatus>((a, b) => (PROPERTY_STATUSES.indexOf(b) > PROPERTY_STATUSES.indexOf(a) ? b : a), 'managed');
 
   const nodes = new Map<string, PropertyNode>();
   for (const p of props) {
     const up = chain(p.id);
     const top = up[0] ?? p;
+    const countsUnder = !p.parent_property_id && p.counts_under_id && up.length > 1 && up[0].id === p.counts_under_id ? p.counts_under_id : null;
+    const status = strictest(up);
     const tied = (x: FoundationProperty) => (x.rm_location_id != null && x.rm_property_id != null ? rmByKey.get(`${x.rm_location_id}|${x.rm_property_id}`) ?? null : null);
     const own = tied(p);
     const loc = p.rm_location_id ?? [...up].reverse().find((x) => x.rm_location_id != null)?.rm_location_id ?? null;
@@ -126,7 +161,8 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
-      isPart: up.length > 1, insuranceOnly: top.source === 'insurance', streets: streetsOf.get(p.id) ?? [], active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
+      isPart: up.length > 1 && !countsUnder, insuranceOnly: top.source === 'insurance', status, countsUnder, streets: streetsOf.get(p.id) ?? [],
+      active: p.active !== false, managed: status === 'managed', locationId: loc, locationName: locName,
       rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
     });
   }
@@ -134,7 +170,8 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
   // Tree order: Rent Manager properties by name, each followed by its parts (by name, depth first).
   const kids = new Map<string | null, PropertyNode[]>();
   for (const n of nodes.values()) {
-    const k = n.parentId && nodes.has(n.parentId) ? n.parentId : null;
+    const up = n.parentId ?? n.countsUnder;
+    const k = up && nodes.has(up) ? up : null;
     kids.set(k, [...(kids.get(k) ?? []), n]);
   }
   const ordered: PropertyNode[] = [];
@@ -175,11 +212,14 @@ function index(f: Foundation) {
   const name = new Map<string, string | null>();
   for (const n of f.properties) {
     if (n.locationId == null) continue;
-    if (n.rmPropertyId != null && !n.isPart) rm.set(`${n.locationId}|${n.rmPropertyId}`, n.id);
-    if (n.shortName && !n.isPart) short.set(`${n.locationId}|${n.shortName.trim().toUpperCase()}`, n.id);
+    // A property that counts under another answers for that one (private.property_for_rm does the same).
+    const as = n.countsUnder ?? n.id;
+    if (n.rmPropertyId != null && !n.isPart) rm.set(`${n.locationId}|${n.rmPropertyId}`, as);
+    if (n.shortName && !n.isPart) short.set(`${n.locationId}|${n.shortName.trim().toUpperCase()}`, as);
     // A name shared by two properties in one location is no answer.
     const k = `${n.locationId}|${nameKey(n.name)}`;
-    name.set(k, name.has(k) && name.get(k) !== n.id ? null : n.id);
+    const nm = n.isPart ? n.id : as;
+    name.set(k, name.has(k) && name.get(k) !== nm ? null : nm);
   }
   x = { node, under, rm, short, name };
   cache.set(f, x);
@@ -219,20 +259,28 @@ export const locationsOf = (f: Foundation, opts: { managedOnly?: boolean } = {})
   f.locations.filter((l) => !opts.managedOnly || l.managed);
 
 /**
- * Is this record left out of this module? Yes when its property is no longer managed (it is left out of
- * everything), when the module leaves out its property or any property above it (a part goes with its
- * property), or when the module leaves out its Rent Manager unit (`rmUnitId`, in that property's own
- * location), or when it is the company's own (module 'all', set on Administration › Permissions), which
- * every module leaves out. Every module asks this one question instead of keeping a list of its own
- * (check:properties own-exclusion). A record with no property is never left out.
+ * Is this record left out of this module? Every module asks this one question instead of keeping a list of
+ * its own (check:properties own-exclusion). A record with no property is never left out. It is left out when:
+ *   - its property is no longer managed, or insurance only (left out of everything);
+ *   - it is the company's own (module 'all', set on Administration › Permissions), which every module leaves out;
+ *   - the module leaves out its property or any property above it (a part goes with its property), or its
+ *     Rent Manager unit (`rmUnitId`, in that property's own location).
+ * Insurance is the exception to the first two (owner, Dec 15 2026: Insurance still shows the properties Nova
+ * insures, its own included): an Insurance record is there because the property is insured, whatever its status.
+ * Only Insurance's own exclusions leave a record out of Insurance. A picker for new Insurance work still
+ * leaves out properties no longer managed (`pickerChoices`).
  */
 export function excludedFrom(f: Foundation, module: ExclusionModule, propertyId: string | null | undefined, rmUnitId?: number | null): boolean {
   if (!propertyId) return false;
-  if (!managed(f, propertyId)) return true;
+  const insurance = module === 'insurance';
+  if (!insurance && !managed(f, propertyId)) return true;
   const path = nodeOf(f, propertyId)?.path ?? [propertyId];
-  return (f.exclusions ?? []).some((e) => (e.module === module || e.module === OUR_OWN) && path.includes(e.property_id)
+  return (f.exclusions ?? []).some((e) => (e.module === module || (!insurance && e.module === OUR_OWN)) && path.includes(e.property_id)
     && (e.rm_unit_id == null || (rmUnitId != null && e.rm_unit_id === Number(rmUnitId))));
 }
+
+/** A property's status (`PropertyStatus`); one the foundation doesn't know is managed, as `managed` says. */
+export const statusOf = (f: Foundation, id: string | null | undefined): PropertyStatus => nodeOf(f, id)?.status ?? 'managed';
 
 /** Only the records a module keeps: `excludedFrom` for each, by its property and (when it has one) its unit. */
 export const keepFor = <T>(f: Foundation, module: ExclusionModule, rows: T[], propertyId: (r: T) => string | null | undefined,
@@ -373,10 +421,14 @@ export function groupNamesOf(f: Foundation, id: string | null | undefined): { po
 }
 
 /**
- * Properties for a picker in a form: tree order, parts labelled under their property. Properties no
- * longer managed, and their parts, are left out unless asked (`inactive`); with `module`, so are the
- * properties that module leaves out; with `rmOnly`, Insurance's own (not in Rent Manager yet) are left out.
+ * Properties for a picker in a form: tree order, parts labelled under their property. Properties not managed
+ * (no longer managed, or insurance only), and their parts, are left out unless asked (`inactive`); with
+ * `module`, so are the properties that module leaves out, except that Insurance's picker offers the insurance-only
+ * and the company's own (never one no longer managed, unless `inactive`); with `rmOnly`, Insurance's own (not in
+ * Rent Manager yet) are left out. A property that counts under another is never offered: its records go to that one.
  */
 export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean; module?: ExclusionModule; rmOnly?: boolean } = {}) =>
-  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id))
+  f.properties.filter((p) => !p.countsUnder
+    && (opts.inactive || (opts.module === 'insurance' ? p.status !== 'not_managed' : p.managed))
+    && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id))
     && (!opts.rmOnly || !p.insuranceOnly) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));

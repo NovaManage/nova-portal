@@ -218,6 +218,14 @@ begin
   foreach nm in array path loop
     nm := btrim(nm);
     select id into nxt from properties where parent_property_id = cur and lower(name) = lower(nm);
+    -- A part of that name elsewhere under the same Rent Manager property is the same building: it moves here and
+    -- keeps its id, so nothing pointing at it moves (the owner's sheet reorganises, it doesn't recreate).
+    if nxt is null then
+      select p.id into nxt from properties p
+       where lower(p.name) = lower(nm) and p.parent_property_id is not null and private.top_property(p.id) = private.top_property(cur)
+       limit 1;
+      if nxt is not null then update properties set parent_property_id = cur where id = nxt; end if;
+    end if;
     if nxt is null then
       -- Property names are unique across the portal: a part is named with its property ("Maple Court - Building A").
       if exists (select 1 from properties where lower(name) = lower(nm)) then

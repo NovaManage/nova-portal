@@ -6,7 +6,7 @@ import PropertyList from './PropertyList';
 import ManagedList from './ManagedList';
 import StructureEditor, { type GroupRow, type PartRow } from './StructureEditor';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
-import { pickerChoices } from '@/lib/property-foundation';
+import { nodeOf, pickerChoices, statusOf } from '@/lib/property-foundation';
 import { readAll } from '@/lib/supabase/read-all';
 import { refusal } from '@/lib/permissions/server';
 import { Page, PageHead } from '@/components/ui';
@@ -28,6 +28,7 @@ export default async function Properties() {
   // "No longer managed" needs Edit on the property list itself, as the database's rule on properties does.
   const canEditList = !(await refusal(sb, 'insurance.lists.properties', 'edit'));
   const canEditGroups = !(await refusal(sb, 'insurance.lists.groups', 'edit'));
+  const canTies = !(await refusal(sb, 'admin.permissions.ties', 'edit'));
 
   const [links, props, rm, f, groupRows, memberRows] = await Promise.all([
     sb.from('property_links').select('id, system, location_id, location_name, ext_id, ext_code, ext_name, property_id, status, proposed_how, seen_at, confirmed_at')
@@ -84,8 +85,9 @@ export default async function Properties() {
         <PropertyList links={links.data ?? []} properties={all.filter((p: any) => p.active !== false) as any} />
         {/* Every property of every Rent Manager location: the morning read (lib/rm-properties.ts) asks Rent
             Manager for its locations, never a list kept here, and adds each real property it finds. */}
-        <ManagedList canEdit={canEditList} rows={tops.map((p: any) => ({
-          id: p.id, name: p.name, managed: p.active !== false, parts: all.filter((x: any) => x.parent_property_id === p.id).length,
+        <ManagedList canEdit={canEditList} canTies={canTies} rows={tops.filter((p: any) => p.source !== 'insurance').map((p: any) => ({
+          id: p.id, name: p.name, status: statusOf(f, p.id), countsUnder: nodeOf(f, p.id)?.countsUnder ?? null, locationId: p.rm_location_id ?? null,
+          parts: all.filter((x: any) => x.parent_property_id === p.id).length,
           where: (p.rm_location_id != null ? rmRows.find((r) => r.location_id === p.rm_location_id)?.location_name : null) ?? 'Not tied yet' }))
           .sort((a: any, b: any) => a.where.localeCompare(b.where) || a.name.localeCompare(b.name, undefined, { numeric: true }))}
           locations={[...new Set(rmRows.map((r) => r.location_name ?? `Location ${r.location_id}`))].sort()} />

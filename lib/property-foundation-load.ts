@@ -31,18 +31,22 @@ export async function loadPropertyFoundation(sb: any): Promise<Foundation> {
 }
 
 /**
- * The property list with where each comes from (properties.source, 2027-01-29-shared-insurance-properties.sql).
- * Before that migration the column isn't there (42703): read without it, so no page fails on the order the
- * code and the migration go live in.
+ * The property list with where each comes from (properties.source, 2027-01-29-shared-insurance-properties.sql),
+ * its status and what it counts under (properties.status, counts_under_id, 2027-01-30-shared-property-status.sql).
+ * Before those migrations the columns aren't there (42703): read the most this database has, so no page fails
+ * on the order the code and the migrations go live in.
  */
 async function propertiesWithSource(sb: any, page: <T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>) => Promise<T[]>) {
-  const cols = 'id, name, parent_property_id, rm_location_id, rm_property_id, active';
-  const probe = await sb.from('properties').select(`${cols}, source`).limit(1);
-  const withSource = !probe.error;
-  if (probe.error && probe.error.code !== '42703' && !/source/.test(String(probe.error.message))) {
-    throw new Error(`The property list could not be read: ${probe.error.message}`);
+  const base = 'id, name, parent_property_id, rm_location_id, rm_property_id, active';
+  let cols = base;
+  for (const extra of [', source, status, counts_under_id', ', source', '']) {
+    const probe = await sb.from('properties').select(`${base}${extra}`).limit(1);
+    if (!probe.error) { cols = `${base}${extra}`; break; }
+    if (probe.error.code !== '42703' && !/source|status|counts_under_id/.test(String(probe.error.message))) {
+      throw new Error(`The property list could not be read: ${probe.error.message}`);
+    }
   }
-  return page<FoundationProperty>((f, t) => sb.from('properties').select(withSource ? `${cols}, source` : cols).order('id').range(f, t));
+  return page<FoundationProperty>((f, t) => sb.from('properties').select(cols).order('id').range(f, t));
 }
 
 /** Before its migration (2027-01-28-shared-property-structure.sql) the table isn't there: no streets, not a broken page. */

@@ -48,7 +48,48 @@ check('a quote in a name is escaped, and a bad row stops with its line number', 
   assert.throws(() => structureSql(`type,location_id,rm_property,part\npart,900,1,\n`), /Line 2: a part needs its name/);
   assert.throws(() => structureSql(`type,location_id,rm_property,group,group_kind\nmember,900,1,X,location\n`), /group_kind is portfolio or group/);
   assert.throws(() => structureSql(`type,location_id,rm_property,group,group_kind\nmember,900,1,X,portfolio\nmember,900,2,X,group\n`), /Line 3: X is a portfolio above and a group here/);
-  assert.throws(() => structureSql(`type,location_id,rm_property\nproperty,900,1\n`), /type is part or member/);
+  assert.throws(() => structureSql(`type,location_id,rm_property\nproperty,900,1\n`), /type is part, member, status/);
+  assert.throws(() => structureSql(`type,location_id,rm_property,status\nstatus,900,1,closed\n`), /Line 2: status is managed, insurance_only or not_managed/);
+  assert.throws(() => structureSql(`type,location_id,rm_property,target_rm\ncounts_under,900,1,1\n`), /can't count under itself/);
+  assert.throws(() => structureSql(`type,group\nrename_group,New\n`), /rename_group needs the group's name now in "was"/);
+});
+
+check('the owner\'s statuses, the company\'s own, not a property, counts under, keep-only parts, group renames, and placing again', () => {
+  const sql = structureSql(`type,location_id,rm_property,part,streets,group,group_kind,status,target_rm,was
+status,901,11,,,,,insurance_only,,
+status,914,20,,,,,not_managed,,
+own,903,9,,,,,,,
+not_a_property,903,19,,,,,,,
+counts_under,917,93,,,,,,77,
+part,917,10,101 Vine Street,101 Vine Street,,,,,
+part,917,10,107 Vine Street,107 Vine Street,,,,,
+rename_group,,,,,Alden Dean,,,,Alden-Dean
+remove_group,,,,,Nova Realty,,,,
+member,903,17,,,Alden Dean,portfolio,,,
+no_other_parts,,,,,,,,,
+`);
+  assert.match(sql, /select private\.structure_status\(901, 11, 'insurance_only'\);/);
+  assert.match(sql, /select private\.structure_status\(914, 20, 'not_managed'\);/);
+  assert.match(sql, /select private\.structure_own\(903, 9\);/);
+  assert.match(sql, /select private\.structure_not_a_property\(903, 19\);/);
+  assert.match(sql, /select private\.structure_counts_under\(917, 93, 77\);/);
+  assert.match(sql, /select private\.structure_only_parts\(917, 10, array\['101 Vine Street', '107 Vine Street'\]\);/);
+  assert.match(sql, /and \(rm_location_id, rm_property_id\) not in \(\(917, 10\)\)/, 'every other property keeps no parts');
+  assert.match(sql, /select private\.structure_rename_group\('Alden-Dean', 'Alden Dean'\);/);
+  assert.match(sql, /select private\.structure_remove_group\('Nova Realty'\);/);
+  // Order: statuses, parts, keep-only, groups, then placing again last.
+  const at = (x: string) => sql.indexOf(x);
+  assert.ok(at('structure_status') < at('structure_part(') && at('structure_part(') < at('structure_only_parts')
+    && at('structure_only_parts') < at('structure_rename_group') && at('structure_rename_group') < at('structure_group(')
+    && at('structure_group(') < at('structure_place_again'));
+  const st = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
+  assert.match(st, /check \(status in \('managed', 'insurance_only', 'not_managed'\)\)/);
+  assert.match(st, /new\.active := new\.status = 'managed';/, 'active keeps meaning managed');
+  assert.match(st, /a property counts only under one in its own location/);
+  assert.match(st, /select coalesce\(p\.counts_under_id, x\.id\)/, 'property_for_rm follows counts under');
+  assert.match(st, /Insurance records/, 'keep-only never deletes a part Insurance records point at');
+  assert.match(st, /update collections_cases c set property_id/);
+  assert.match(st, /update compliance_move_outs m set property_id/);
 });
 
 check('the database: two kinds of group, Nova South a group, and the loaders never make a top-level property', () => {
