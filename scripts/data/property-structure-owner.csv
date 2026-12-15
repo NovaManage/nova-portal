@@ -38,9 +38,9 @@ part,3,17,47-49 Alden Street,47 Alden Street; 49 Alden Street,,,,,
 part,3,17,51-53 Alden Street,51 Alden Street; 53 Alden Street,,,,,
 part,3,17,57-59 Alden Street,57 Alden Street; 59 Alden Street,,,,,
 part,3,17,46-48 Dean Street,46 Dean Street; 48 Dean Street,,,,,
-part,3,12,426 West Main Street,426 West Main Street,,,,,
-part,3,12,428 West Main Street,428 West Main Street,,,,,
-part,3,12,430-436 West Main Street,430 West Main Street; 432 West Main Street; 434 West Main Street; 436 West Main Street,,,,,
+part,3,12,426 West Main Street,426 West Main Street,,,,,426 West Main St
+part,3,12,428 West Main Street,428 West Main Street,,,,,428 West Main St
+part,3,12,430-436 West Main Street,430 West Main Street; 432 West Main Street; 434 West Main Street; 436 West Main Street,,,,,430-436 West Main St
 part,3,10,183 Wethersfield Avenue,183 Wethersfield Avenue,,,,,
 part,3,10,217 Wethersfield Avenue,217 Wethersfield Avenue,,,,,
 part,3,10,149 Wethersfield Avenue,149 Wethersfield Avenue; 7 Alden Street; 9 Alden Street; 11 Alden Street; 15 Alden Street,,,,,
@@ -49,13 +49,13 @@ part,3,10,101-103 Wyllys Street,101 Wyllys Street; 103 Wyllys Street,,,,,
 part,12,18,382-390 Farmington Avenue,382 Farmington Avenue; 384 Farmington Avenue; 386 Farmington Avenue; 388 Farmington Avenue; 390 Farmington Avenue,,,,,
 part,12,18,30 Forest Street,30 Forest Street,,,,,
 part,12,18,34 Forest Street,34 Forest Street,,,,,
-part,12,18,36 Forest Street,36 Forest Street,,,,,
+part,12,18,36 Forest Street,36 Forest Street,,,,,"36 Forest St. Hartford, CT 06105"
 part,12,18,44 Forest Street,44 Forest Street,,,,,
 part,12,18,48 Forest Street,48 Forest Street,,,,,
 part,12,18,50 Forest Street,50 Forest Street,,,,,
-part,12,18,69 Gillett Street,69 Gillett Street,,,,,
+part,12,18,69 Gillett Street,69 Gillett Street,,,,,Gillette
 part,12,18,140 Hawthorne Street,140 Hawthorne Street,,,,,
-part,12,18,34-50 Willard Street,34 Willard Street; 50 Willard Street,,,,,
+part,12,18,34-50 Willard Street,34 Willard Street; 50 Willard Street,,,,,Willard Square Condominium
 part,12,18,1 Woodland Street,1 Woodland Street,,,,,
 part,12,18,7 Woodland Street,7 Woodland Street,,,,,
 no_other_parts,,,,,,,,,

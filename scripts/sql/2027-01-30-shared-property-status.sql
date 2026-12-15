@@ -117,13 +117,16 @@ $$;
 /* ------------------------------------------------------------------ 3. a unit's part by its street */
 -- A property that counts under another is placed in that one (and its parts), the way property_for_rm places
 -- a new Rent Manager record: the basement's unit lands in the building's property.
-create or replace function private.part_for_street(prop uuid, street text) returns uuid
+-- The unit's street is worked out once, by name (unit_street): a bare "street" here would be property_streets.street,
+-- which a SQL function prefers to its own argument, and every part would match itself.
+create or replace function private.part_for_street(prop uuid, unit_street text) returns uuid
 language sql stable security definer set search_path = public as $$
   with top as (select coalesce(p.counts_under_id, p.id) as id from properties p where p.id = private.top_property(prop)),
+  unit as (select private.street_key(part_for_street.unit_street) as k),
   hit as (
-    select s.property_id, length(s.street_key) as len from property_streets s, top
+    select s.property_id, length(s.street_key) as len from property_streets s, top, unit
      where s.top_property_id = top.id and s.street_key <> ''
-       and (private.street_key(street) = s.street_key or private.street_key(street) like s.street_key || ' %'))
+       and (unit.k = s.street_key or unit.k like s.street_key || ' %'))
   select coalesce((select property_id from hit order by len desc, property_id limit 1), (select id from top));
 $$;
 revoke all on function private.part_for_street(uuid, text) from public, anon;
@@ -142,11 +145,26 @@ begin
 end $$;
 revoke all on function private.structure_top(int, int) from public, anon, authenticated;
 
+-- A status for a Rent Manager property. One the portal doesn't have yet because the morning read skips it (Rent Manager
+-- calls it not a rental property, such as an insured lot with no units) is brought in from Rent Manager's own list,
+-- tied to it in its own location: it is a Rent Manager property, never one typed by hand (parent, Dec 15 2026: Memphis).
 create or replace function private.structure_status(loc int, rm_property int, st text) returns void
 language plpgsql security definer set search_path = public as $$
+declare t uuid; r rm_properties%rowtype;
 begin
   if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
-  update properties set status = st where id = private.structure_top(loc, rm_property);
+  select id into t from properties where rm_location_id = loc and rm_property_id = rm_property and parent_property_id is null;
+  if t is null then
+    select * into r from rm_properties where location_id = loc and property_id = rm_property and gone_at is null;
+    if r.location_id is null then
+      raise exception 'Rent Manager property % in location % is neither in the portal nor on Rent Manager''s list.', rm_property, loc;
+    end if;
+    update rm_properties set is_property = true where location_id = loc and property_id = rm_property;
+    insert into properties (name, rm_location_id, rm_property_id, status)
+    values (coalesce(nullif(btrim(r.name), ''), nullif(btrim(r.short_name), ''), format('Property %s', rm_property)), loc, rm_property, st);
+    return;
+  end if;
+  update properties set status = st where id = t;
 end $$;
 revoke all on function private.structure_status(int, int, text) from public, anon, authenticated;
 
@@ -167,31 +185,56 @@ begin
 end $$;
 revoke all on function private.structure_not_a_property(int, int) from public, anon, authenticated;
 
--- The owner's sheet lists a property's parts completely: any other part under it is deleted (what points at it
--- moves up), deepest first, except a part Insurance records point at, which stays (it is reported).
+-- Every part under a Rent Manager property but the ones named (deepest first, so what points at a part moves up
+-- through its parents to the nearest one kept). A part Insurance records point at is never deleted here: each part's
+-- premium is its own posted line, so the owner decides (parent, Dec 15 2026: "needs a decision"). The whole
+-- migration stops and names them, with their record counts, before anything is deleted.
 create or replace function private.structure_only_parts(loc int, rm_property int, keep text[]) returns text
 language plpgsql security definer set search_path = public as $$
-declare t uuid := private.structure_top(loc, rm_property); r record; kept text := '';
+declare t uuid := private.structure_top(loc, rm_property); going uuid[]; r record; blocked text := ''; x uuid;
 begin
-  for r in
-    with recursive tree(id, depth) as (
-      select id, 1 from properties where parent_property_id = t
-      union all select p.id, tree.depth + 1 from properties p join tree on p.parent_property_id = tree.id)
-    select p.id, p.name, tree.depth from tree join properties p on p.id = tree.id
-     where lower(p.name) <> all (select lower(btrim(k)) from unnest(coalesce(keep, '{}')) k)
-     order by tree.depth desc
-  loop
-    if exists (select 1 from policy_allocations where property_id = r.id) or exists (select 1 from accrual_entries where property_id = r.id)
-       or exists (select 1 from claims where property_id = r.id) or exists (select 1 from recommendations where property_id = r.id)
-       or exists (select 1 from policy_notices where property_id = r.id) then
-      kept := kept || r.name || ' (Insurance records); ';
-    else
-      perform public.delete_property_part(r.id);
+  with recursive tree(id, depth) as (
+    select id, 1 from properties where parent_property_id = t
+    union all select p.id, tree.depth + 1 from properties p join tree on p.parent_property_id = tree.id)
+  select coalesce(array_agg(p.id order by tree.depth desc), '{}') into going from tree join properties p on p.id = tree.id
+   where lower(p.name) <> all (select lower(btrim(k)) from unnest(coalesce(keep, '{}')) k);
+  for r in select p.name,
+      (select count(*) from policy_allocations x where x.property_id = p.id) a, (select count(*) from accrual_entries x where x.property_id = p.id) e,
+      (select count(*) from claims x where x.property_id = p.id) c, (select count(*) from recommendations x where x.property_id = p.id) rc,
+      (select count(*) from policy_notices x where x.property_id = p.id) n
+    from properties p where p.id = any (going) loop
+    if r.a + r.e + r.c + r.rc + r.n > 0 then
+      blocked := blocked || format('%s (%s allocations, %s accruals, %s claims, %s recommendations, %s notices); ', r.name, r.a, r.e, r.c, r.rc, r.n);
     end if;
   end loop;
-  return nullif(kept, '');
+  if blocked <> '' then
+    raise exception 'These parts of Rent Manager property % in location % have Insurance records and need the owner''s decision before they go: %',
+      rm_property, loc, blocked;
+  end if;
+  foreach x in array going loop
+    perform public.delete_property_part(x);
+  end loop;
+  return null;
 end $$;
 revoke all on function private.structure_only_parts(int, int, text[]) from public, anon, authenticated;
+
+-- A part the sheet renames (its "was" column): the existing part of that name anywhere under the same Rent Manager
+-- property takes the new name and keeps its id, so nothing pointing at it moves; private.structure_part then places
+-- it where the sheet puts it. No part of the old name (already renamed, or never there) is not an error.
+create or replace function private.structure_rename_part(loc int, rm_property int, was text, now text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare t uuid := private.structure_top(loc, rm_property); x uuid;
+begin
+  select p.id into x from properties p
+   where p.parent_property_id is not null and lower(p.name) = lower(btrim(was)) and private.top_property(p.id) = t limit 1;
+  if x is null then return null; end if;
+  if exists (select 1 from properties where lower(name) = lower(btrim(now)) and id <> x) then
+    raise exception 'Can''t rename "%" to "%": another property or part already has that name.', was, now;
+  end if;
+  update properties set name = btrim(now) where id = x;
+  return x;
+end $$;
+revoke all on function private.structure_rename_part(int, int, text, text) from public, anon, authenticated;
 
 -- The company's own (module 'all'), for a whole property: left out of every module but Insurance.
 create or replace function private.structure_own(loc int, rm_property int) returns void

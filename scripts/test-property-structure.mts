@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseCsv, structureSql } from './property-structure-sql.mts';
+import { dryRunSql, parseCsv, structureSql } from './property-structure-sql.mts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -90,6 +90,44 @@ no_other_parts,,,,,,,,,
   assert.match(st, /Insurance records/, 'keep-only never deletes a part Insurance records point at');
   assert.match(st, /update collections_cases c set property_id/);
   assert.match(st, /update compliance_move_outs m set property_id/);
+});
+
+check('a part the sheet renames keeps its id; the migration and its dry run agree, and the dry run only reads', () => {
+  const csv = `type,location_id,rm_property,part,streets,group,group_kind,status,target_rm,was
+part,917,18,34-50 Willard Street,34 Willard Street; 50 Willard Street,,,,,Willard Square Condominium
+part,917,18,7 Woodland Street,7 Woodland Street,,,,,
+status,903,24,,,,,insurance_only,,
+not_a_property,903,19,,,,,,,
+counts_under,917,93,,,,,,77,
+member,917,18,7 Woodland Street,,Woodland & Farmington,group,,,
+rename_group,,,,,West Main,,,,West Main Street
+remove_group,,,,,Nova Realty,,,,
+`;
+  const sql = structureSql(csv);
+  assert.match(sql, /select private\.structure_rename_part\(917, 18, 'Willard Square Condominium', '34-50 Willard Street'\);\nselect private\.structure_part\(917, 18, array\['34-50 Willard Street'\]/,
+    'renamed first, then placed');
+  assert.doesNotMatch(sql, /structure_rename_part\(917, 18, '', /, 'no rename without a "was"');
+  const dry = dryRunSql(csv);
+  assert.match(dry, /^begin transaction read only;$/m);
+  assert.match(dry, /^rollback;$/m);
+  assert.doesNotMatch(dry.replace(/'[^']*'/g, "''"), /\b(insert|update|delete|truncate|alter|create|drop|grant)\b/i, 'only SELECTs');
+  assert.doesNotMatch(dry.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, ''), /private\.|counts_under_id|\.status\b|\bsource\b|property_streets/, 'needs none of the new functions, columns or tables');
+  assert.match(dry, /\(917, 18, '34-50 Willard Street', 'Willard Square Condominium', '50 Willard Street'\)/);
+  assert.match(dry, /\(903, 24, 'status'\)/, 'a status may bring a property in from Rent Manager\'s list');
+  assert.match(dry, /\(903, 19, 'rm'\)/, 'not a property needs only Rent Manager\'s list');
+  assert.match(dry, /\(917, 77, 'portal'\)/, 'a counts-under target must be in the portal');
+  for (const s of ['missing', 'blocked', 'needs a decision', 'brought in', 'part renamed', 'part deleted', 'units placed', 'records follow', 'group renamed', 'group removed'])
+    assert.ok(dry.includes(`'${s}'`), s);
+  // private.street_key, written out word for word.
+  for (const w of ['street', 'avenue', 'road', 'boulevard', 'place', 'court', 'drive', 'lane']) assert.ok(dry.includes(`'\\m${w}\\M'`), w);
+  const st = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
+  assert.match(st, /function private\.structure_rename_part/);
+  assert.match(st, /need the owner''s decision before they go/, 'a part with Insurance records stops the migration');
+  assert.match(st, /insert into properties \(name, rm_location_id, rm_property_id, status\)/, 'a status brings a property in from Rent Manager\'s list');
+  // A SQL function prefers a column to its own argument: the unit's street argument is never called "street".
+  const pfs = st.slice(st.indexOf('function private.part_for_street'), st.indexOf('$$;', st.indexOf('function private.part_for_street')));
+  assert.doesNotMatch(pfs, /\(prop uuid, street text\)/);
+  assert.match(pfs, /part_for_street\.unit_street/);
 });
 
 check('the database: two kinds of group, Nova South a group, and the loaders never make a top-level property', () => {
