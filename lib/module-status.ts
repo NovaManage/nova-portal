@@ -104,8 +104,9 @@ async function collectionsPanel(supabase: any, perms: Record<string, string>, gr
   if (granted.includes('collections')) {
     const month = todayNY().slice(0, 8) + '01';
     // The open cases and this month's runs (the 15th's review and the Section 8 run), read together.
-    const [{ data: open }, { data: cyc }] = await Promise.all([
-      supabase.from('collections_cases_seen').select('*').eq('status', 'open'),
+    const { loadOpenCases } = await import('@/lib/collections');
+    const [open, { data: cyc }] = await Promise.all([
+      loadOpenCases(supabase),
       supabase.from('collections_cycles').select('id').eq('month', month),
     ]);
     // NTQ or with the attorney, by the rule Today and Legal cases use (lib/collections withAttorney).

@@ -45,6 +45,7 @@ export async function letterFor(db: Db, c: any, s: CollectionsSettings & { lette
   return letters.ntq;
 }
 
+// Not an action's answer (those are Result, lib/actions): one Rent Manager step's outcome, in words for the case's history.
 export type IssueResult = { ok: boolean; text: string };
 
 /** Issues one case in Rent Manager and makes its letter. Safe to call again: each step checks first. */

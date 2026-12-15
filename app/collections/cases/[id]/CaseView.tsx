@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead, lastRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
@@ -40,7 +40,9 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   events: any[]; pm: { email?: string; phone?: string } | null; history: any[];
   docs: any[]; writes: any[]; dnqNote: string | null; postingOn: boolean; calls: any[]; register: Register;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const [confirm, setConfirm] = useState<RmAsk | null>(null);
   const [closing, setClosing] = useState(false);
@@ -715,7 +717,8 @@ function NtqLetter({ c, act, busy }: { c: any; act: Act; busy: boolean }) {
 
 /** Uploads the served copy back from the marshal (PDF); the portal checks it is this tenant's, then reads it. */
 function ServedUpload({ caseId, busy, again, size }: { caseId: string; busy: boolean; again?: boolean; size?: 'sm' }) {
-  const { run } = useAct();
+  const { run: runIt } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const input = useRef<HTMLInputElement>(null);
   const [up, setUp] = useState(false);

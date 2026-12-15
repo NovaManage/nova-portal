@@ -8,7 +8,7 @@ import { rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/collections';
 import { runDashboard } from '@/lib/collections-dashboard-run';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 
 /**
  * Refresh: the dashboard worked out again now, through today. Needs Refresh collections

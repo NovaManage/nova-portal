@@ -21,6 +21,7 @@
 
 import { fmtMoney } from '@/components/ui/format';
 import { dayWords } from '@/lib/dates';
+import { nodeOf, type Foundation } from '@/lib/property-foundation';
 
 /* ------------------------------------------------------------------ dates */
 
@@ -213,7 +214,8 @@ export type CollectionsSettings = {
 
 export const DEFAULT_SETTINGS: CollectionsSettings = {
   review_day: 15, review_friday_to_monday: true, min_balance: 100, excluded_codes: ['SEC8', 'S8ABT'],
-  location_ids: [1, 3, 12, 14, 15, 16, 17],
+  // Not 14, Hartford Towers: no longer managed (owner, Dec 15 2026).
+  location_ids: [1, 3, 12, 15, 16, 17],
   quit_days: 34, quit_from: 'issued', validity_days: 75,
   reinstatement_wait_days: 14, prequit_days: 3,
   lead_email: null, supervisor_email: null, attorney_email: null, marshal_email: null,
@@ -1480,6 +1482,52 @@ export function lowBalanceRmClose(today: string): string {
   let d = addDays(monthStart(addDays(monthStart(today), 32)), -1);
   while ([0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay())) d = addDays(d, -1);
   return d < today ? today : d;
+}
+
+/**
+ * The morning email's list, from the one sorting (casesToday), so the email, Collections today, Home
+ * and the menu always say the same number (owner, Dec 15 2026). Until then the email had its own rule:
+ * it left out NTQs running out, evictions soon on a low balance and test cases, and read a
+ * stipulation payment its own way. One line per thing that needs a person, `needs` lines in all.
+ */
+export type DigestItem = { c: any; st: StageKey; n: { text: string; due: string | null; late: boolean } };
+export function digestItems(t: ReturnType<typeof casesToday>, s: CollectionsSettings, today: string): DigestItem[] {
+  const own = (xs: Array<{ c: any; st: StageKey; n: DigestItem['n'] }>) => xs.map(({ c, st, n }) => ({ c, st, n }));
+  return [
+    ...own(t.overdue), ...own(t.stipDue),
+    ...t.evictionLow.map(({ c, st }: { c: any; st: StageKey }) => ({ c, st, n: {
+      text: `Eviction ${dayWords(c.court?.eviction_on, { today })} on a balance of ${money(c.owed_now)}: call the tenant before it goes ahead`,
+      due: (c.court?.eviction_on as string) ?? today, late: false } })),
+    ...own(t.dueToday),
+    ...t.expiring.map(({ c, st }) => {
+      const e = ntqExpires(c, s);
+      return { c, st, n: { text: `The NTQ runs out ${dayWords(e, { today })}: send it to the attorney before then, or let it go`, due: e, late: false } };
+    }),
+  ];
+}
+
+/**
+ * The open cases: the one read that Collections today, the registers, Home, the menu and the morning
+ * run start from (it was copied five times). Every row (Supabase stops at 1,000 whatever is asked),
+ * oldest approval first. A case at a property that is no longer managed (`active = false`, owner Dec 15
+ * 2026: Hartford Towers) is left out of every count, run and email. Reads with the caller's client, so
+ * a limited person gets their own cases. Imports on use: the rest of this file stays plain logic.
+ */
+export async function loadOpenCases(db: any, foundation?: Foundation): Promise<any[]> {
+  const [{ readAll }, { loadPropertyFoundation }] = await Promise.all([import('@/lib/supabase/read-all'), import('@/lib/property-foundation-load')]);
+  const [{ data, error }, f] = await Promise.all([
+    readAll(() => db.from('collections_cases_seen').select('*').eq('status', 'open').order('approved_on').order('id')),
+    foundation ? Promise.resolve(foundation) : loadPropertyFoundation(db),
+  ]);
+  if (error) throw new Error(`The open cases could not be read (${error.message}).`);
+  return data.filter((c: any) => isManaged(f, c.property_id));
+}
+
+/** False only for a property (or the Rent Manager property it is a part of) marked not managed. No property: counted. */
+export function isManaged(f: Foundation, propertyId: string | null | undefined): boolean {
+  const n = nodeOf(f, propertyId);
+  if (!n) return true;
+  return n.active && (nodeOf(f, n.topId)?.active ?? true);
 }
 
 /** Which list a case is on in the morning email: still at the NTQ, with the attorney, or in a stipulation. */

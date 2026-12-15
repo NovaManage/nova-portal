@@ -3,7 +3,7 @@
 import { sectionOf } from '@/lib/collections-settings-sections';
 import { Suspense, use, useId, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { saveSettings, savePmContacts, testTelebroad } from '@/lib/collections-actions';
 import type { CollectionsSettings } from '@/lib/collections';
 import { CC_KEYS, CC_LABELS, type CcKey } from '@/lib/collections-cc';
@@ -61,8 +61,10 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   /** Sections that keep their own state and save on their own. */
   testing?: React.ReactNode; sheet?: React.ReactNode;
 }) {
-  const { run, busy } = useAct();
-  const tb = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
+  const tb = useRun();
   // Each section is its own part: a field is editable only when its section is (owner, Nov 2026).
   const may = (k: string) => { const sec = sectionOf(k); return !!sec && edits.includes(sec); };
   const canPeople = edits.includes('collections.settings.people');

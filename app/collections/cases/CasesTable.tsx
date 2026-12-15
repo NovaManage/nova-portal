@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { bulkCaseAction, sendPrequitNow } from '@/lib/collections-actions';
 import { BULK_STEPS, todayNY, type StageKey } from '@/lib/collections';
@@ -28,7 +28,9 @@ export default function CasesTable({ rows: all, foundation, stage, stages, owedH
   /** May change cases: the bulk step is offered. */
   canEdit?: boolean }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   /* A step that needs only a date (or a date and one reason for all) can be done for many cases at
      once, on one stage at a time (owner, Nov 2026). Choose the stage, tick the cases, give the date. */

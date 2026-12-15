@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
@@ -28,7 +28,9 @@ export default function ReviewTable({ rows, canEdit, months, month, calls = [], 
   /** The NTQ fee posted to Rent Manager when an NTQ is issued (Collections setup), said in the confirmation (COL-01). */
   ntqFee: number;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const router = useRouter();
   const reader = useRmRead(() => pullReviewNow(kind));

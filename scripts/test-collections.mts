@@ -4,6 +4,7 @@
  * the court follow-ups the Eviction Status sheet worked out.
  */
 import assert from 'node:assert/strict';
+import { buildFoundation } from '@/lib/property-foundation';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
 import { stipNeedsRm, stipNoteText } from '@/lib/collections';
 import * as legalFiltersLib from '@/app/collections/court/legalFilters';
@@ -1497,5 +1498,98 @@ t('stipulations still missing from Rent Manager are posted by the morning run an
   assert.match(route, /cronRefusal\(req\)/);
   assert.match(readFileSync('scripts/sql/2027-01-19-collections-stipulations-cron.sql', 'utf8'), /'\/api\/cron\/collections-stipulations'/);
 });
+
+
+// One rule for "due today" (owner, Dec 15 2026): the morning email lists what casesToday counts,
+// line for line: NTQs running out, evictions soon on a low balance and test cases included.
+t('the morning email counts what Collections today, Home and the menu count', () => {
+  const { casesToday, digestItems, ntqExpires, lowBalanceEviction } = collectionsLib;
+  const running = { ...blank, id: 'run', issued_on: '2026-09-01', served_on: '2026-09-02', quit_on: '2026-10-04',
+    checks: { attorney_go: { done: true } } };
+  // The day the NTQ is two weeks from running out (as the intake test above), and an eviction two days on.
+  const day = addDays(ntqExpires(running as any, S)!, -14);
+  const late = { ...blank, id: 'late', issued_on: addDays(day, -48), served_on: addDays(day, -47), quit_on: addDays(day, -14) };
+  const evictOn = [1, 2, 3].map((d) => addDays(day, d)).find((d) => lowBalanceEviction({ owed_now: 1200, court: { eviction_on: d } }, day))!;
+  const evict = { ...blank, id: 'ev', name: 'Low, Eviction', sent_attorney_on: addDays(day, -90), owed_now: 1200, court: { eviction_on: evictOn } };
+  const test = { ...late, id: 'test', is_test: true };
+  const cases = [late, running, evict, test] as any[];
+  const t2 = casesToday(cases, S, day);
+  const items = digestItems(t2, S, day);
+  assert.equal(items.length, t2.needs, 'one line for each thing Today counts');
+  assert.ok(t2.expiring.length >= 1 && ntqExpires(running as any, S), 'an NTQ running out is on Today');
+  assert.ok(items.some((x) => x.c.id === 'run' && /runs out/.test(x.n.text)), 'and in the email');
+  assert.ok(items.some((x) => x.c.id === 'ev' && /^Eviction \w{3} \d+ on a balance of \$1,200\.00: call the tenant/.test(x.n.text)), 'an eviction soon on a low balance');
+  assert.ok(items.some((x) => x.c.id === 'late' && x.n.late), 'a late step');
+  assert.ok(items.some((x) => x.c.id === 'test'), 'a test case Today counts is in the email too');
+  assert.equal(digestItems(casesToday([], S, day), S, day).length, 0);
+  // The run builds the email from them, and every reader starts from the one open-cases loader.
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  assert.match(run, /import { once } from '@\/lib\/collections-once';/);
+  assert.match(run, /digestItems\(casesToday\(await loadOpenCases\(db\), s, today\), s, today\)/);
+  assert.match(run, /const due = await digestDue\(db, today\);/);
+  assert.doesNotMatch(run, /export async function dueToday/);
+  for (const f of ['app/collections/page.tsx', 'app/collections/cases/page.tsx', 'lib/home-queue.ts', 'lib/module-status.ts', 'lib/collections-run.ts']) {
+    const src = readFileSync(f, 'utf8');
+    assert.match(src, /loadOpenCases\(/, `${f} reads the open cases with the one loader`);
+    assert.doesNotMatch(src, /from\('collections_cases_seen'\)\.select\('\*'\)\.eq\('status', 'open'\)/, `${f} has no copy of the open-cases read`);
+  }
+});
+
+// Not managed (owner, Dec 15 2026: Hartford Towers): out of every count, run, email and filter.
+t('a property that is not managed, or a part under one, is out of Collections; Hartford is not read by default', () => {
+  const { isManaged, DEFAULT_SETTINGS } = collectionsLib;
+  const f = buildFoundation([
+    { id: 'ht', name: 'Towers', parent_property_id: null, rm_location_id: 14, rm_property_id: 1, active: false },
+    { id: 'ht-a', name: 'Tower A', parent_property_id: 'ht', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'cr', name: 'Carriage', parent_property_id: null, rm_location_id: 12, rm_property_id: 18, active: true },
+    { id: 'cr-w', name: '50 Willard', parent_property_id: 'cr', rm_location_id: null, rm_property_id: null, active: true },
+  ], [], []);
+  assert.equal(isManaged(f, 'ht'), false);
+  assert.equal(isManaged(f, 'ht-a'), false, 'a part counts under its property');
+  assert.equal(isManaged(f, 'cr-w'), true);
+  assert.equal(isManaged(f, null), true, 'a case with no property yet is still counted');
+  assert.ok(!DEFAULT_SETTINGS.location_ids.includes(14));
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  assert.match(run, /excluded_properties: \[\.\.\.\(settings\.excluded_properties \?\? \[\]\), \.\.\.await notManaged\(db\)\]/);
+  assert.match(readFileSync('lib/collections.ts', 'utf8'), /data\.filter\(\(c: any\) => isManaged\(f, c\.property_id\)\)/);
+});
+
+// The case keeps Rent Manager's unit, so it can be placed in its part (2027-01-26-collections-unit-parts.sql).
+t('a case keeps Rent Manager’s UnitID from the review, the morning read and every way a case is opened', () => {
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  assert.match(run, /rm_unit_id: unit_id \?\? null,/);
+  assert.match(run, /\.\.\.\(!c\.rm_unit_id && f\.unit_id \? \{ rm_unit_id: f\.unit_id \} : \{\}\)/);
+  const acts = readFileSync('lib/collections-actions.ts', 'utf8');
+  assert.equal((acts.match(/rm_unit_id: (r|c)\.rm_unit_id \?\? null/g) ?? []).length, 2, 'from the review, and on a reissue');
+  assert.equal((acts.match(/rm_unit_id: facts\.unit_id \?\? null/g) ?? []).length, 2, 'a tenant added by hand, and a test case');
+  assert.match(readFileSync('lib/permissions/columns.ts', 'utf8'), /'property_id', 'rm_unit_id', 'unit'/);
+  const sql = readFileSync('scripts/sql/2027-01-26-collections-unit-parts.sql', 'utf8');
+  assert.match(sql, /create or replace function private\.part_for_rm_unit\(loc integer, rm_id integer, unit_id integer, unit_name text\)/);
+  assert.match(sql, /grant select \(rm_unit_id\) on public\.collections_cases to authenticated;/);
+});
+
+// Send once, really once: the log row is claimed before the email goes (owner, Dec 15 2026).
+await (async () => {
+  const { once } = await import('@/lib/collections-once');
+  const fake = () => {
+    const keys = new Set<string>(); const removed: string[] = [];
+    return { keys, removed, db: { from: () => ({
+      insert: async (row: any) => (keys.has(row.key) ? { error: { message: 'duplicate key' } } : (keys.add(row.key), { error: null })),
+      delete: () => ({ eq: async (_c: string, k: string) => { keys.delete(k); removed.push(k); return { error: null }; } }),
+    }) } };
+  };
+  const f = fake();
+  let sent = 0;
+  const go = () => once(f.db, 'digest:2026-12-02', 'lead@example.com', async () => { sent++; });
+  const [a, b] = await Promise.all([go(), go()]);
+  assert.deepEqual([a, b, sent], [true, false, 1], 'two runs at once: one claims and sends, the other does not');
+  assert.equal(await go(), false);
+  // A send that fails gives the claim back, so the next run tries again.
+  const g = fake();
+  await assert.rejects(once(g.db, 'k', 'x', async () => { throw new Error('SMTP down'); }));
+  assert.deepEqual(g.removed, ['k']);
+  assert.equal(await once(g.db, 'k', 'x', async () => {}), true);
+  n++; console.log('ok an email is claimed before it is sent, so two runs can never both send it');
+})();
 
 console.log(`\n${n} collections checks passed`);

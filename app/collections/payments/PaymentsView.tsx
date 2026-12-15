@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead } from '@/components/collections/useRmRead';
 import { LedgerTable } from '@/components/collections/CaseExtras';
@@ -40,7 +40,9 @@ const NONE: Filters = { loc: '', prop: '', type: '', pm: '', day: '' };
  */
 export default function PaymentsView({ rows, fixed, canEdit, postingOn }: { rows: any[]; fixed: any[]; canEdit: boolean; postingOn: boolean }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const reader = useRmRead(scanAllocationsNow);
   const [tab, setTab] = useSticky<TabKey>('coll.pay.tab', 'proposed');

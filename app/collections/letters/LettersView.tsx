@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useRmRead } from '@/components/collections/useRmRead';
 import { refreshNow, makeLetters } from '@/lib/collections-actions';
 import LetterPreview from '@/components/collections/LetterPreview';
@@ -20,7 +20,9 @@ const WANTED: Record<Kind, (c: any) => boolean> = {
 export default function LettersView({ rows, kind, ntqName, reName, canEdit }: {
   rows: any[]; kind: Kind; ntqName: string; reName: string; canEdit: boolean;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const reader = useRmRead(() => refreshNow());
   const [showAll, setShowAll] = useSticky('coll.letters.all', false);
   const [sel, setSel] = useState<Set<string>>(new Set());

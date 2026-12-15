@@ -7,7 +7,7 @@ import type { Db } from '@/lib/ai';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { MailFile } from '@/lib/mailer';
 import {
-  loadSettings, openCases, dueToday, esc, mailHtml, portalReaders,
+  loadSettings, openCases, digestDue, esc, mailHtml, portalReaders,
   reviewEmail, reviewSubject, digestEmail, digestSubject, prequitEmail, prequitSubject,
 } from '@/lib/collections-run';
 import { todayNY, fmtDay, addDays, monthStart } from '@/lib/collections';
@@ -51,7 +51,7 @@ async function buildMailOnly(db: Db, s: Awaited<ReturnType<typeof loadSettings>>
         subject: prequitSubject(cases.length), html: prequitEmail(cases, origin, await portalReaders(db, [s.supervisor_email, s.lead_email].filter(Boolean).join(', '))), sample: !open.length };
     }
     case 'digest': {
-      const due = (await dueToday(db, today)).slice(0, 12);
+      const due = (await digestDue(db, today)).slice(0, 12);
       const list = due.length ? due : [{ c: SAMPLE, n: { text: 'Upload the served NTQ', due: today, late: false } }];
       return { to: s.lead_email ?? '(no lead email in Setup)', subject: digestSubject(list.length), html: digestEmail(list, origin, await portalReaders(db, s.lead_email ?? '')), sample: !due.length };
     }
