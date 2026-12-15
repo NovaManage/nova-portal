@@ -1522,7 +1522,8 @@ export async function loadOpenCases(db: any, foundation?: Foundation): Promise<a
 export function isManaged(f: Foundation, propertyId: string | null | undefined): boolean {
   const n = nodeOf(f, propertyId);
   if (!n) return true;
-  return n.active && (nodeOf(f, n.topId)?.active ?? true);
+  // Every level from the Rent Manager property down to this one: a part marked not managed takes everything under it out.
+  return n.path.every((id) => nodeOf(f, id)?.active !== false);
 }
 
 /** Which list a case is on in the morning email: still at the NTQ, with the attorney, or in a stipulation. */

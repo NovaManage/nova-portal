@@ -4,7 +4,7 @@
  * person's own client (row level security applies); the shared page reads it
  * with the service client after checking the guest's invitation.
  */
-import { DASH_LOCATIONS } from '@/lib/collections-dashboard';
+
 import { propertyForRm, type Foundation } from '@/lib/property-foundation';
 import { hasRmLocation, hasRmName, seesAll, sumCents, fromCents, type Scope } from '@/lib/permissions/scope-part';
 
@@ -52,7 +52,7 @@ export function withPlaces<R extends PerfRun | null>(run: R, f: Foundation): R {
     if (r.property_id) return r.property_id;
     const loc = r.loc_id ?? LOC_BY_KEY[r.loc];
     if (loc != null) return propertyForRm(f, loc, { name: r.property });
-    const hits = DASH_LOCATIONS.map((l) => propertyForRm(f, l.id, { name: r.property })).filter(Boolean);
+    const hits = Object.values(OLD_LOC_KEYS).map((id) => propertyForRm(f, id, { name: r.property })).filter(Boolean);
     return hits.length === 1 ? hits[0] : null;
   };
   const d = run.data;
@@ -64,7 +64,13 @@ export function withPlaces<R extends PerfRun | null>(run: R, f: Foundation): R {
 
 
 /** The Rent Manager location of each dashboard location key (owes and Section 8 rows of days before Dec 15 2026 carry only the key). */
-const LOC_BY_KEY: Record<string, number> = Object.fromEntries(DASH_LOCATIONS.map((l) => [l.key, l.id]));
+/*
+ * Days kept from before Dec 15 2026 name a row's location by a short key, and their collections rows by an
+ * old portfolio code; these say which Rent Manager location each meant, to read those days only. Nothing
+ * new is written with them: a row now carries `loc_id`, and the locations read come from the foundation.
+ */
+const OLD_LOC_KEYS: Record<string, number> = { sbm: 17, carriage: 12, nova: 3 };
+const LOC_BY_KEY = OLD_LOC_KEYS;
 /*
  * A day kept from before Dec 15 2026 names its portfolio by an old code and its collections rows carry no
  * location: the location each code was read from, so a limited person still sees their share of those days.

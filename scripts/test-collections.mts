@@ -1559,6 +1559,16 @@ t('a property that is not managed, or a part under one, is out of Collections; H
   assert.equal(isManaged(f, 'ht-a'), false, 'a part counts under its property');
   assert.equal(isManaged(f, 'cr-w'), true);
   assert.equal(isManaged(f, null), true, 'a case with no property yet is still counted');
+  // A level in between marked not managed takes everything under it out (owner, Dec 15 2026: any part can carry it).
+  const deep = buildFoundation([
+    { id: 'cr', name: 'Carriage', parent_property_id: null, rm_location_id: 12, rm_property_id: 18, active: true },
+    { id: 'condo', name: 'Carriage Condo', parent_property_id: 'cr', rm_location_id: null, rm_property_id: null, active: false },
+    { id: 'fh', name: 'Forest & Hawthorne', parent_property_id: 'condo', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'bldg', name: '36 Forest St', parent_property_id: 'fh', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'ws', name: 'Willard Square', parent_property_id: 'cr', rm_location_id: null, rm_property_id: null, active: true },
+  ], [], []);
+  assert.equal(isManaged(deep, 'bldg'), false, 'a building three levels under a part not managed');
+  assert.equal(isManaged(deep, 'ws'), true, 'its sibling under the same property is still managed');
   assert.ok(!DEFAULT_SETTINGS.location_ids.includes(14));
   const run = readFileSync('lib/collections-run.ts', 'utf8');
   assert.match(run, /excluded_properties: \[\.\.\.\(settings\.excluded_properties \?\? \[\]\), \.\.\.await notManaged\(db\)\]/);

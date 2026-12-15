@@ -342,14 +342,34 @@ const aboutLines = (through: string, count: string, filters: string[], part?: bo
   ...(part ? ['Your properties only.'] : []),
 ];
 
+/**
+ * Who still owes, narrowed to this month's open charges (owner, Dec 15 2026): tenants with any charge from this
+ * month still open, or only this month's rent still open. The 11th and 14th email links here with `?owes=rent`.
+ */
+type OpenNow = '' | 'month' | 'rent';
+const OPEN_NOW: Record<Exclude<OpenNow, ''>, { label: string; said: string; test: (o: Owe) => boolean }> = {
+  month: { label: 'Open charges from this month', said: 'open charges from this month', test: (o) => o.open_rent + o.open_s8 + o.open_other > 0.004 },
+  rent: { label: 'Open rent from this month', said: 'open rent from this month', test: (o) => o.open_rent > 0.004 },
+};
+const openNowTest = (k: OpenNow) => (k ? OPEN_NOW[k].test : () => true);
+
 function WhoOwes({ foundation, owes, through, day, part }: { foundation: Foundation; owes: Owe[]; through: string; day: string; part?: boolean }) {
   const [exSub, setExSub] = useSticky('coll.perf.exsub', false);
+  const [openNow, setOpenNow] = useSticky<OpenNow>('coll.perf.owes.open', '');
+  // A link from the 11th/14th email names the filter; it wins over what was kept.
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get('owes');
+    if (v === 'month' || v === 'rent') setOpenNow(v);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const base = useMemo(() => exSub ? owes.map((o) => {
     const removed = Math.round((o.open_s8 + (o.open_s8_prior || 0)) * 100) / 100;
     return { ...o, open_s8: 0, open_prior: Math.round((o.open_prior - (o.open_s8_prior || 0)) * 100) / 100,
       balance: Math.round((o.balance - removed) * 100) / 100, sub_removed: removed };
   }) : owes, [owes, exSub]);
-  const { shown, controls, filters } = useFilters(base, 'owes', foundation);
+  const { shown: placed, controls, filters: placeWords } = useFilters(base, 'owes', foundation);
+  const shown = placed.filter(openNowTest(openNow));
+  const filters = openNow ? [...placeWords, OPEN_NOW[openNow].said] : placeWords;
   const owing = shown.filter((o) => o.balance > 0.004);
   const dropped = shown.length - owing.length;
   const cols: Column<Owe>[] = [
@@ -385,7 +405,10 @@ function WhoOwes({ foundation, owes, through, day, part }: { foundation: Foundat
         sub={<>Balance above zero in Rent Manager on {through}, lease active any day this month (move-outs marked with the date), or charged this month.
           {exSub && <> {fmtMoney(sum(shown, (o) => o.sub_removed ?? 0))} of subsidy taken out{dropped ? `; ${int(dropped)} owing only subsidy left off` : ''}.</>}</>} />
       <Toolbar end={<><label className="n-check"><input type="checkbox" checked={exSub} onChange={(e) => setExSub(e.target.checked)} /> Take out subsidy</label>
-        <Download table={table} day={day} what="the tenants with a balance" /></>}>{controls}</Toolbar>
+        <Download table={table} day={day} what="the tenants with a balance" /></>}>{controls}
+        <select className="n-select sm" aria-label="Open this month" value={openNow} onChange={(e) => setOpenNow(e.target.value as OpenNow)}>
+          <option value="">Every balance</option>
+          {(Object.keys(OPEN_NOW) as Array<Exclude<OpenNow, ''>>).map((k) => <option key={k} value={k}>{OPEN_NOW[k].label}</option>)}</select></Toolbar>
       <DataTable pageSize={100} columns={cols} rows={owing} rowKey={(o) => String(o.id)} stickyKey="coll.perf.owes" defaultSort={OWES_SORT}
         totalsLabel={(rs) => `Total, ${int(rs.length)} tenants`} caption="Tenants with a balance" compact
         empty={<Empty title="Nobody owes anything here.">Clear the filters to see every tenant.</Empty>} />

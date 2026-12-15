@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, dashboardPlaces, parseTypeLists, monthsBack, monthEndOf, dayBefore,
+  keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, dashboardPlaces, dashboardLocations, pullLocation, NoOwesReport,
+  parseTypeLists, monthsBack, monthEndOf, dayBefore,
   type Charge, type RawLocation, type TypeLists,
 } from '@/lib/collections-dashboard';
 import { buildFoundation } from '@/lib/property-foundation';
@@ -240,9 +241,45 @@ t('each property counts under its portfolio group; one not managed is never on t
   assert.deepEqual(p.issues.problems, ['Wethersfield Apartments: has a manager but is in no portfolio (Lists › Property groups); it is left off the dashboard']);
   // No hard-coded portfolio list is left in the dashboard (npm run check:properties).
   const src = readFileSync('lib/collections-dashboard.ts', 'utf8');
-  for (const gone of ['NOVA_PORTFOLIO', 'EXCLUDE_PROPS', 'PORTFOLIOS', 'novaPortfolio']) assert.ok(!src.includes(gone), gone);
+  for (const gone of ['NOVA_PORTFOLIO', 'EXCLUDE_PROPS', 'PORTFOLIOS', 'novaPortfolio', 'DASH_LOCATIONS', "L.key === 'carriage'"]) assert.ok(!src.includes(gone), gone);
   assert.ok(!readFileSync('lib/collections-performance-data.ts', 'utf8').includes('PORTFOLIO_LOC'));
 });
+
+t('Performance reads every location holding a managed property, and splits a property by manager only when its units name several (owner, Dec 15 2026)', () => {
+  const f = buildFoundation([
+    prop('a', 'A', 3, 1), prop('b', 'B', 12, 2), prop('c', 'C', 17, 3), prop('gone', 'Towers', 14, 4, false),
+    { id: 'part', name: 'A part', parent_property_id: 'a', rm_location_id: null, rm_property_id: null, active: true },
+  ], [], [{ location_id: 3, property_id: 1, location_name: 'Nova South', short_name: null, name: 'A' },
+    { location_id: 12, property_id: 2, location_name: 'Carriage', short_name: null, name: 'B' },
+    { location_id: 17, property_id: 3, location_name: 'SBM', short_name: null, name: 'C' },
+    { location_id: 14, property_id: 4, location_name: 'Hartford', short_name: null, name: 'Towers' }]);
+  // Location 14 holds only a property not managed: not read.
+  assert.deepEqual(dashboardLocations(f).map((l) => [l.id, l.name]), [[3, 'Nova South'], [12, 'Carriage'], [17, 'SBM']]);
+  // One Nova South property whose units all name the same PM: one row under the property; a property whose
+  // units name two: a row each, marked by manager (only for someone with the whole location).
+  const loc: RawLocation = {
+    key: 'Nova South', id: 3, asOf: '2026-11-08', types: SBM, agencies: {},
+    properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }, { id: 31, name: 'Farmington Avenue', manager: '' }],
+    units: [{ id: 1, name: 'W-1', property: 10, pm: 'Delia Penhale' }, { id: 2, name: 'W-2', property: 10, pm: 'Delia Penhale' },
+      { id: 3, name: 'F-1', property: 31, pm: 'Paloma Bardo' }, { id: 4, name: 'F-2', property: 31, pm: 'Nerys Stanton' }],
+    tenants: [1, 2, 3, 4].map((u) => ({ id: u, name: `T, ${u}`, status: 'Current', balance: 100, leases: [{ unit: u, moveIn: '2024-01-01', moveOut: null }] })),
+    charges: [1, 2, 3, 4].map((u) => ch(u, u, u, '2026-11-01', 100, 'RC')),
+  };
+  const d = buildDashboard([loc], '2026-11-08', [], PLACES);
+  assert.deepEqual(d.collections.map((r) => [r.property, r.manager, Boolean(r.by_manager), r.rent_charged]), [
+    ['Wethersfield Apartments', 'Delia', false, 200], ['Farmington Avenue', 'Nerys', true, 100], ['Farmington Avenue', 'Paloma', true, 100]]);
+  assert.equal(d.owes[0].loc, 'Nova South');
+});
+
+await (async () => {
+  // A location whose Rent Manager has no Owes report is left off and said, not a failed run.
+  const rm: any = { async request() { return { status: 200, data: [] }; } };
+  await assert.rejects(pullLocation(rm, { key: 'Tucker Pond', id: 1 }, '2026-11-08'), (e) => e instanceof NoOwesReport && /Tucker Pond: Rent Manager has no "Dashboard Owes \(Daily\)" report/.test(e.message));
+  const run = readFileSync('lib/collections-dashboard-run.ts', 'utf8');
+  assert.match(run, /catch \(e\) \{ if \(e instanceof NoOwesReport\) notRead\.push\(e\.message\); else throw e; \}/);
+  assert.match(run, /dash\.issues\.investigate\.push\(\.\.\.notRead\)/);
+  n++; console.log('ok a location without the Owes report is left off and said once; any other failure still fails the run');
+})();
 
 // A fake Rent Manager: 2,500 records, a thousand a page, the total on the first answer.
 // `sorted: false` is what happened on 11/9 with SBM's charges: the answer was not in ID order.

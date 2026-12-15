@@ -45,7 +45,6 @@
       "components/payroll/ExceptionsBoard.tsx": 1
     },
     "hardcoded-places": {
-      "lib/collections-dashboard.ts": 1,
       "lib/compliance-core.ts": 3
     },
     "part-walk": {
