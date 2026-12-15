@@ -295,10 +295,11 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
       if (n.total) items.push({ module: 'inventory', late: stopped || failed ? 0 : null, count: n.total,
         title: `${plural(n.total, 'thing needs', 'things need')} someone in Inventory`,
         line: [sees('inventory.billing.runs') && n.toPost.length && plural(n.toPost.length, 'run') + ' to post',
+          sees('inventory.billing.runs') && n.posts.length && plural(n.posts.length, 'Rent Manager posting') + ' to settle',
           sees('inventory.purchases.purchases') && n.docs.length && plural(n.docs.length, 'document') + ' to check',
           sees('inventory.appliances.appliances') && n.flags.length + n.stale.length && plural(n.flags.length + n.stale.length, 'appliance') + ' to sort out',
           sees('inventory.stock.stock') && n.low.length && plural(n.low.length, 'item') + ' running low'].filter(Boolean).join(' · '),
-        badge: stopped || failed ? `${stopped + failed} stopped` : undefined,
+        badge: stopped || failed ? `${stopped + failed} blocked` : undefined,
         tone: stopped || failed ? 'stop' : 'warn', state: stopped || failed ? 'blocked' : 'attention',
         href: '/inventory', go: 'Open Inventory today' });
     })().catch(() => {}));
