@@ -15,3 +15,20 @@ export function downloadRefused(req: Request, runId: string, status: number, err
   to.searchParams.set('failed', error.slice(0, 400));
   return NextResponse.redirect(to, 303);
 }
+
+/**
+ * The same for a file any module offers (Collections' letters and tenant files, Dec 15 2026): opened as a
+ * page, the person is sent back to `back` (a portal path) with the reason as `?failed=`, which that page
+ * shows; shown inside a frame (a preview), the reason in plain words; asked for as data, JSON with its status.
+ */
+export function fileRefused(req: Request, back: string, status: number, error: string) {
+  const dest = req.headers.get('sec-fetch-dest') ?? '';
+  if (dest === 'iframe' || dest === 'embed' || dest === 'object') {
+    return new NextResponse(error, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  }
+  const wantsPage = /text\/html/.test(req.headers.get('accept') ?? '');
+  if (!wantsPage) return NextResponse.json({ error }, { status });
+  const to = new URL(back.startsWith('/') ? back : '/', req.url);
+  to.searchParams.set('failed', error.slice(0, 400));
+  return NextResponse.redirect(to, 303);
+}

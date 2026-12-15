@@ -8,7 +8,8 @@ import { rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/collections';
 import { runDashboard } from '@/lib/collections-dashboard-run';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
+import { fmtMoney } from '@/components/ui/format';
 
 /**
  * Refresh: the dashboard worked out again now, through today. Needs Refresh collections
@@ -27,5 +28,5 @@ export async function refreshDashboard(): Promise<Result> {
   const r = await runDashboard(db, { asOf: todayNY(), trigger: 'refresh', by: u.user.id });
   revalidatePath('/collections/performance');
   if (r.ok === false) return { ok: false, error: r.error };
-  return { ok: true, message: `Refreshed through today · ${r.counts.owes_rows} tenants owe $${r.counts.owed.toLocaleString('en-US', { minimumFractionDigits: 2 })}` };
+  return { ok: true, message: `Refreshed through today · ${r.counts.owes_rows} tenants owe ${fmtMoney(r.counts.owed)}` };
 }

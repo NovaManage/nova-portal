@@ -3,13 +3,13 @@
 import { sectionOf } from '@/lib/collections-settings-sections';
 import { Suspense, use, useId, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { saveSettings, savePmContacts, testTelebroad } from '@/lib/collections-actions';
 import type { CollectionsSettings } from '@/lib/collections';
 import { CC_KEYS, CC_LABELS, type CcKey } from '@/lib/collections-cc';
 import {
   Badge, Button, Card, CardBody, CardHead, Chip, DataTable, DL, DropZone, Field, Footnote, Joined, PageSection, Sections, Skeleton, Switch,
-  type Column, type SectionGroup,
+  fmtMoney, type Column, type SectionGroup,
 } from '@/components/ui';
 
 type Loc = { id: number; name: string };
@@ -61,8 +61,10 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   /** Sections that keep their own state and save on their own. */
   testing?: React.ReactNode; sheet?: React.ReactNode;
 }) {
-  const { run, busy } = useAct();
-  const tb = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
+  const tb = useRun();
   // Each section is its own part: a field is editable only when its section is (owner, Nov 2026).
   const may = (k: string) => { const sec = sectionOf(k); return !!sec && edits.includes(sec); };
   const canPeople = edits.includes('collections.settings.people');
@@ -105,7 +107,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
     : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(card)}>{word}</Button>);
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
   const plural = (n: number | '' | null | undefined, one: string, many = `${one}s`) => (n === '' || n == null ? shown(null) : `${n} ${Number(n) === 1 ? one : many}`);
-  const money = (n: number | null | undefined) => (n == null || (n as any) === '' ? shown(null) : `$${Number(n).toLocaleString('en-US')}`);
+  const money = (n: number | null | undefined) => (n == null || (n as any) === '' ? shown(null) : fmtMoney(Number(n)));
 
   /* The fields, while a card is open. A field this person may not change stays as it is. */
   const num = (k: keyof CollectionsSettings, label: string, unit: string, hint: string, min = 0, max = 365) => (

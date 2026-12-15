@@ -1029,3 +1029,20 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | A run `/payroll/runs/[id]` | good (g g g g g g g g) | A bill whose register and checks agree shows a difference of $0.00, not a dash. Without an exception reviewer or approver, the step says "Nobody is the …" and its button goes to Permissions › Jobs. Empty states use the shared empty block. |
 | Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | "Answered by" and "Done by" show the first name for a "Last, First" name too. With nobody to send to, the line says nobody is the exception reviewer, with a link to Jobs. |
 | As the reviewer `/payroll/runs/[id]/as-reviewer` | good (g g g g g g g g) | The email preview's address is the exception reviewer's, from the job. |
+
+## Collections on the shared foundation (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed (workstream B3 of `docs/portal-consistency-plan.md`). Every page loaded with no console errors and no sideways scroll at any size. Actions now run through the shared `useRun` (a toast for each answer, "Saved." when the action names nothing else).
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections today `/collections` | good (g g g g g g g g) | No visible change: the open cases come from the one loader, and a property no longer managed is left out of the counts. |
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Shows 100 cases, then "Show 100 more"; the open cases come from the one loader. |
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | A file or letter that could not be opened brings the person back here with the reason in a red alert, instead of raw JSON in a tab. The legal list beside a legal case has the shared property filter, kept with Legal cases'. |
+| Legal cases `/collections/court` | good (g g g g g g g g) | "Cases with the attorney" and "Stipulations" are pills, as the other lists that narrow; the Location drop-down is the shared property filter (Portfolio, Property group, Property; Location when there is more than one); 100 rows, then more. On a phone the filters stack full width; at 2752 the pills sit with the heading, the card centred as before. |
+| Letters `/collections/letters` | good (g g g g g g g g) | Letters that could not be opened come back here with the reason; the file name carries New York's date. |
+| Online payments `/collections/payments` | good (g g g g g g g g) | The Show tabs are pills with counts; Location and Property are the shared property filter; "Every payment type", "Every PM", "Every day fixed"; 100 rows, then more. Before and after narrows by location with the shared filter. |
+| Performance `/collections/performance` | good (g g g g g g g g) | Portfolio and Property are the shared property filter; "Every manager", "Every agency". Collections and Subsidy stay tabs: they switch between two views, they don't narrow a list. A day worked out from now names each portfolio by its property group; the seeded days keep their old codes, shown in words. |
+| Monthly review `/collections/review` | good (g g g g g g g g) | The Show tabs are pills; Location and Property are the shared property filter; "Every PM", "Every flag", "Every amount"; 100 rows, then more. The filters wrap to three rows at 1440, as the four selects did before. |
+| Review preview `/collections/review/preview` | good (g g g g g g g g) | The same list and filters as the review; a preview row finds its property the way the database does. |
+| Setup `/collections/setup` | good (g g g g g g g g) | No visible change: amounts use the portal's money format. |
