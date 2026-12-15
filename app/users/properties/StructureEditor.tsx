@@ -20,10 +20,12 @@ type PartForm = { id: string | null; name: string; parentId: string; streets: st
  * street. Every one traces back to Rent Manager: a part sits under a Rent Manager property or a part of
  * one, and a group holds properties and parts. Nothing top-level is made here.
  */
-export default function StructureEditor({ groups, parts, choices, canGroups, canParts }: {
+export default function StructureEditor({ groups, parts, choices, memberChoices, canGroups, canParts }: {
   groups: GroupRow[]; parts: PartRow[];
   /** Every Rent Manager property and part, in tree order, labelled "Part — under Property". */
   choices: Choice[];
+  /** What a portfolio or group may hold: the same, less what is insurance only (owner, Dec 15 2026). */
+  memberChoices: Choice[];
   canGroups: boolean; canParts: boolean;
 }) {
   const { run, busy } = useRun();
@@ -140,9 +142,9 @@ export default function StructureEditor({ groups, parts, choices, canGroups, can
                 items={[{ key: 'portfolio', label: 'Portfolio' }, { key: 'group', label: 'Group' }]} />
             </Field>
             <Field label="Properties and parts" htmlFor="g-members" error={err?.field === 'members' ? err.text : undefined}
-              hint="A property brings its parts with it. Pick a part alone to hold only that building.">
+              hint="A property brings its parts with it. Pick a part alone to hold only that building. Insurance-only properties and parts aren't in portfolios or groups.">
               <MultiSelect id="g-members" form noAll label="Properties and parts" all="None" noun="properties"
-                items={choices.map((c) => ({ key: c.id, label: c.label }))} value={gForm.members} onChange={(v) => setGForm({ ...gForm, members: v })} />
+                items={memberChoices.map((c) => ({ key: c.id, label: c.label }))} value={gForm.members} onChange={(v) => setGForm({ ...gForm, members: v })} />
             </Field>
             <Field label="Note" htmlFor="g-note" optional>
               <input id="g-note" className="n-input" maxLength={300} value={gForm.note} onChange={(e) => setGForm({ ...gForm, note: e.target.value })} />

@@ -92,6 +92,7 @@ export default async function Properties() {
           .sort((a: any, b: any) => a.where.localeCompare(b.where) || a.name.localeCompare(b.name, undefined, { numeric: true }))}
           locations={[...new Set(rmRows.map((r) => r.location_name ?? `Location ${r.location_id}`))].sort()} />
         <StructureEditor groups={groups} parts={partRows} choices={pickerChoices(f, { inactive: true })}
+          memberChoices={pickerChoices(f, { inactive: true }).filter((c) => statusOf(f, c.id) !== 'insurance_only')}
           canGroups={canEditGroups} canParts={canEditList} />
       </RmTieUp>
     </Page>

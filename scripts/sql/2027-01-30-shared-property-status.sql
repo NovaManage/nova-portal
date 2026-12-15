@@ -14,6 +14,10 @@
      properties.active keeps meaning "managed" for every page that still reads it: the trigger keeps the two in
      step whichever is written (the older switch writes active; the new choice writes status). An Insurance-made
      property (source 'insurance') starts insurance_only.
+     A part has a status of its own too (a part kept only for the policies bound on it is insurance_only). Whatever
+     is insurance only, or sits under one, is in no portfolio or group (owner: "Insurance-only properties follow the
+     same rules as the others, just not part of the portfolios and groups"): a trigger refuses the membership, and
+     becoming insurance only takes it, and everything under it, out of them.
 
   2. properties.counts_under_id: a Rent Manager property that counts as another Rent Manager property in the same
      location (30 Evergreen Basement under 30 Evergreen Avenue). Every record Rent Manager names by it is placed
@@ -113,6 +117,59 @@ returns uuid language sql stable security definer set search_path = public as $$
         having count(*) = 1)) as id) x
     left join properties p on p.id = x.id;
 $$;
+
+/* ------------------------------------------------------------------ 2b. insurance only is in no portfolio or group */
+-- Owner, Dec 15 2026: "Insurance-only properties follow the same rules as the others, just not part of the portfolios
+-- and groups." A property or part that is insurance only, or sits under one (an Insurance-made property is too), is
+-- never a member, and a filter by portfolio or group doesn't count it under its parent's membership either
+-- (lib/property-foundation.ts gives it no groups).
+create or replace function private.insurance_only_here(p uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare cur uuid := p; r record; hops int := 0;
+begin
+  loop
+    select id, parent_property_id, status, source into r from properties where id = cur;
+    if r.id is null then return false; end if;
+    if r.status = 'insurance_only' or (r.parent_property_id is null and r.source = 'insurance') then return true; end if;
+    exit when r.parent_property_id is null or hops > 12;
+    cur := r.parent_property_id; hops := hops + 1;
+  end loop;
+  return false;
+end $$;
+revoke all on function private.insurance_only_here(uuid) from public, anon;
+grant execute on function private.insurance_only_here(uuid) to authenticated, service_role;
+
+create or replace function private.guard_group_member() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if private.insurance_only_here(new.property_id) then
+    raise exception '% is insurance only, so it isn''t in any portfolio or group.', (select name from properties where id = new.property_id);
+  end if;
+  return new;
+end $$;
+revoke all on function private.guard_group_member() from public, anon, authenticated;
+drop trigger if exists property_group_members_insurance_only on public.property_group_members;
+create trigger property_group_members_insurance_only before insert or update of property_id on public.property_group_members
+  for each row execute function private.guard_group_member();
+
+-- A property or part that becomes insurance only leaves every portfolio and group, with everything under it, so the
+-- rule holds whichever is written first (the owner's sheet sets statuses before it sets the groups' members).
+create or replace function private.leave_groups_when_insurance_only() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'insurance_only' and old.status is distinct from 'insurance_only' then
+    with recursive under(id) as (select new.id union all select p.id from properties p join under on p.parent_property_id = under.id)
+    delete from property_group_members where property_id in (select id from under);
+  end if;
+  return null;
+end $$;
+revoke all on function private.leave_groups_when_insurance_only() from public, anon, authenticated;
+drop trigger if exists properties_insurance_only_groups on public.properties;
+create trigger properties_insurance_only_groups after update of status on public.properties
+  for each row execute function private.leave_groups_when_insurance_only();
+
+-- Today's memberships already breaking the rule (an Insurance-made property in a group) are taken out.
+delete from public.property_group_members m where private.insurance_only_here(m.property_id);
 
 /* ------------------------------------------------------------------ 3. a unit's part by its street */
 -- A property that counts under another is placed in that one (and its parts), the way property_for_rm places

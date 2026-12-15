@@ -85,7 +85,7 @@ export type PropertyNode = {
   /** Rent Manager's PropertyID and short code for it, when it is tied itself (a part usually is not). */
   rmPropertyId: number | null;
   shortName: string | null;
-  /** Every active group that holds it or anything above it, by id. */
+  /** Every active group that holds it or anything above it, by id; none when it is insurance only. */
   groupIds: string[];
 };
 /** A Rent Manager location. `managed` is false when every property in it is no longer managed. */
@@ -156,8 +156,11 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     const own = tied(p);
     const loc = p.rm_location_id ?? [...up].reverse().find((x) => x.rm_location_id != null)?.rm_location_id ?? null;
     const locName = own?.location_name ?? (loc != null ? rm.find((r) => r.location_id === loc)?.location_name ?? null : null);
+    // Insurance only is in no portfolio or group (owner, Dec 15 2026: "Insurance-only properties follow the same rules
+    // as the others, just not part of the portfolios and groups"): not by membership, and not through the property
+    // above it, so a filter by a group never shows it (the database refuses the membership, private.guard_group_member).
     const gids = new Set<string>();
-    for (const x of up) for (const g of direct.get(x.id) ?? []) gids.add(g);
+    if (status !== 'insurance_only') for (const x of up) for (const g of direct.get(x.id) ?? []) gids.add(g);
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,

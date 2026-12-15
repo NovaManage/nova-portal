@@ -259,6 +259,14 @@ unit_moves as materialized (select p.*, coalesce(p.new_part, tp.name) as goes_to
            or not exists (select 1 from listed l where l.loc = p.loc and l.rm = p.rm)) end as moves
   from placed p join tops tp on tp.id = p.top_id
   left join matched m on m.loc = p.loc and m.rm = p.rm and lower(m.part) = lower(p.new_part)),
+-- What the sheet makes insurance only (a property's status or a part's own), with everything under it: it leaves
+-- every portfolio and group (owner, Dec 15 2026).
+io_now as materialized (
+  select t.id from tops t join sheet_status s on s.loc = t.loc and s.rm = t.rm and s.kind = 'status' and s.says = 'insurance_only'
+  union select m.id from matched m join part_status ps on ps.loc = m.loc and ps.rm = m.rm and lower(ps.part) = lower(m.part)
+   where ps.st = 'insurance_only' and m.id is not null),
+io_under(id) as (select id from io_now
+  union all select p.id from properties p join io_under u on p.parent_property_id = u.id),
 insurance as materialized (select g.id, g.loc, g.rm, g.name,
     (select count(*) from policy_allocations x where x.property_id = g.id) a, (select count(*) from accrual_entries x where x.property_id = g.id) e,
     (select count(*) from claims x where x.property_id = g.id) c, (select count(*) from recommendations x where x.property_id = g.id) rc,
@@ -305,6 +313,13 @@ out(section, item, detail, ord) as (
   union all select 'records follow', 'Compliance move-outs (estimate)', count(*)::text, 6 from compliance_move_outs mo
     join unit_moves m on m.rm_location_id = mo.location_id and m.rm_unit_id = mo.rm_unit_id and m.moves
   union all select 'records follow', 'Units with no street (stay on their property)', count(*)::text, 6 from units where k = ''
+  union all select 'blocked', format('%s: location %s #%s%s', sm.grp, sm.loc, sm.rm, coalesce(' ' || sm.part, '')),
+    'insurance only, so it can''t be in a portfolio or group', 1
+    from sheet_members sm where exists (select 1 from sheet_status s where s.loc = sm.loc and s.rm = sm.rm and s.kind = 'status' and s.says = 'insurance_only')
+      or exists (select 1 from part_status ps where ps.loc = sm.loc and ps.rm = sm.rm and lower(ps.part) = lower(sm.part) and ps.st = 'insurance_only')
+  union all select 'left a group', format('%s: %s', g.name, p.name), 'becomes insurance only, so it leaves this portfolio or group', 7
+    from property_group_members gm join property_groups g on g.id = gm.group_id join properties p on p.id = gm.property_id
+   where gm.property_id in (select id from io_under)
   union all select 'group', x.grp, case when g.id is null and lower(x.grp) in (lower('Alden Dean'), lower('West Main')) then 'renamed (below)'
       when g.id is null then 'made' else format('now %s members, the sheet %s',
       (select count(*) from property_group_members m where m.group_id = g.id), x.n) end, 7

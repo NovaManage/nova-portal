@@ -153,6 +153,20 @@ counts_under,917,93,,,,,,77,
   assert.doesNotMatch(st, /where id = private\.structure_(bring_in|top)\(/);
 });
 
+check('the sheet can\'t put an insurance-only property or part in a portfolio or group, and the dry run lists who leaves one', () => {
+  const head = 'type,location_id,rm_property,part,streets,group,group_kind,status,target_rm,was\n';
+  assert.throws(() => structureSql(`${head}member,917,18,Old Condo Level,,Corner Group,group,,,\npart,917,18,Old Condo Level,,,,insurance_only,,\n`),
+    /Line 2: Old Condo Level is insurance only, so it can't be in Corner Group/, 'whatever the order of the rows');
+  assert.throws(() => structureSql(`${head}status,901,11,,,,,insurance_only,,\nmember,901,11,,,Lake Portfolio,portfolio,,,\n`),
+    /Line 3: Rent Manager property 11 in location 901 is insurance only/);
+  assert.throws(() => structureSql(`${head}status,901,11,,,,,insurance_only,,\nmember,901,11,Boathouse,,Lake Portfolio,portfolio,,,\n`),
+    /insurance only/, 'nor a part under one');
+  assert.doesNotThrow(() => structureSql(`${head}part,917,18,Old Condo Level,,,,insurance_only,,\nmember,917,18,7 Woodland Street,,Corner Group,group,,,\n`));
+  const dry = dryRunSql(`${head}part,917,18,Old Condo Level,,,,insurance_only,,\n`);
+  assert.ok(dry.includes("'left a group'"));
+  assert.ok(dry.includes("'insurance only, so it can''t be in a portfolio or group'"));
+});
+
 check('the database: two kinds of group, Nova South a group, and the loaders never make a top-level property', () => {
   assert.match(SQL, /update public\.property_groups set kind = 'group' where kind is distinct from 'portfolio' or name = 'Nova South';/);
   assert.match(SQL, /check \(kind in \('portfolio', 'group'\)\)/);

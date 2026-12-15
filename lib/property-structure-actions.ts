@@ -14,7 +14,8 @@ import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
 import type { Result } from '@/lib/actions';
-import { nameKey } from '@/lib/property-foundation';
+import { nameKey, propertyLabel, statusOf } from '@/lib/property-foundation';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { readAll } from '@/lib/supabase/read-all';
 
 const PATH = '/users/properties';
@@ -44,6 +45,10 @@ export async function saveGroup(id: string | null, g: { name: string; kind: 'por
     const { data: found, error } = await sb.from('properties').select('id').in('id', members);
     if (error) return { ok: false, error: dbError(error) };
     if ((found ?? []).length !== members.length) return { ok: false, error: 'One of the properties is not on the list any more. Reload and pick again.', field: 'members' };
+    // Insurance only is in no portfolio or group (owner, Dec 15 2026); the database refuses it too (private.guard_group_member).
+    const f = await loadPropertyFoundation(sb);
+    const io = members.filter((m) => statusOf(f, m) === 'insurance_only');
+    if (io.length) return { ok: false, field: 'members', error: `${io.map((m) => propertyLabel(f, m)).join(', ')} ${io.length === 1 ? 'is' : 'are'} insurance only, so ${io.length === 1 ? 'it isn\'t' : 'they aren\'t'} in any portfolio or group. Take ${io.length === 1 ? 'it' : 'them'} out and save again.` };
   }
   const row = { name, kind: g.kind, note: g.note?.trim() || null };
   const { data, error } = id

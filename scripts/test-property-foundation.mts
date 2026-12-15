@@ -325,6 +325,25 @@ check('a part kept only for its policies is insurance only: Insurance keeps it, 
   assert.ok(!pickerChoices(g, { module: 'leasing' }).some((c) => c.id === 'maple-s'));
 });
 
+check('insurance only is in no portfolio or group: a group filter leaves out an insurance-only part of a member, which shows under its own name', () => {
+  // Invented: East Portfolio holds Maple Court; Maple Court's South Wing is kept only for its policies.
+  const g = buildFoundation([...props.map((p) => (p.id === 'maple-s' ? { ...p, status: 'insurance_only' } : p))], groups, rm);
+  assert.deepEqual(nodeOf(g, 'maple-s')!.groupIds, [], 'not through the property above it');
+  assert.ok(nodeOf(g, 'maple-n')!.groupIds.includes('g-east'), 'a sister building keeps the portfolio');
+  const east = pick({ portfolios: ['g-east'] });
+  assert.ok(matchesPick(g, 'maple-n-a', east));
+  assert.ok(!matchesPick(g, 'maple-s', east), 'the portfolio filter leaves it out');
+  assert.ok(matchesPick(g, 'maple-s', pick({ properties: ['maple-s'] })), 'it shows under its own name');
+  assert.ok(matchesPick(g, 'maple-s', pick({ properties: ['maple'] })), 'and under its property, the same as any part');
+  // A direct membership is ignored too (the database refuses it), and an insurance-only property has none.
+  const h = buildFoundation([...props.map((p) => (p.id === 'elm' ? { ...p, status: 'insurance_only' } : p))], groups, rm);
+  assert.deepEqual(nodeOf(h, 'elm')!.groupIds, []);
+  assert.ok(!matchesPick(h, 'elm', pick({ portfolios: ['g-east'] })));
+  const sql = readFileSync('scripts/sql/2027-01-30-shared-property-status.sql', 'utf8');
+  assert.match(sql, /create trigger property_group_members_insurance_only before insert or update of property_id on public\.property_group_members/);
+  assert.match(sql, /create trigger properties_insurance_only_groups after update of status on public\.properties/);
+});
+
 check('a Rent Manager property that counts under another in its location: its records go to that one', () => {
   // Invented: Maple Basement is its own Rent Manager property (900 #7) but counts as Maple Court.
   const g = buildFoundation([...props, { ...P('maple-b', 'Maple Basement', null, 900, 7), counts_under_id: 'maple' }], groups,
