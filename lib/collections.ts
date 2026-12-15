@@ -1360,11 +1360,6 @@ export const courtCaseLink = (docket: string | null | undefined) => {
 export const CT_PARTY_SEARCH = 'https://civilinquiry.jud.ct.gov/PartySearch.aspx';
 
 /** The tenant's page in Rent Manager, from the pattern in Setup; null until one is set. */
-/** Rent Manager's location IDs (TenantIDs are only unique within one). */
-export const RM_LOCATIONS: Record<number, string> = {
-  1: 'Tucker Pond', 3: 'Nova South', 12: 'Carriage – Regency', 14: 'Hartford Towers',
-  15: 'Marshall/Orange/Carpenter/Imlay/Maple/Laurel', 16: 'Garden', 17: 'SBM Portfolio',
-};
 
 /**
  * The tenant's page in Rent Manager. It always carries the location
