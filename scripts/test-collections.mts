@@ -18,7 +18,7 @@ import {
   quitDate, expiresOn, qualifies, DO_NOT_NTQ, DEFAULT_SETTINGS as S, checkState, fileReady, nextStipPayment, followUp, sheetSort,
   ntqMatches, rmTenantLink, plainRmError,
   reviewDateFor, section8DateFor, checkPromise, distinctPromises, promiseLine, nextStep, intakeReady, type CaseRow,
-  findPromises, noteDate, lifeEvent, notKept, balanceAt, fmtDay, servedNtqMissing, printedPatch, STAGES,
+  findPromises, filePromise, promiseCameIn, noteDate, lifeEvent, notKept, balanceAt, fmtDay, servedNtqMissing, printedPatch, STAGES,
 } from '@/lib/collections';
 import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
@@ -433,6 +433,45 @@ t('dates written the way the PMs write them', () => {
   assert.equal(noteDate('balance will be cleared on the 26th', '2026-10-13'), '2026-10-26');
   assert.equal(noteDate('paying Monday', '2026-11-13'), '2026-11-16');   // Friday's note: the Monday after
   assert.equal(noteDate('No answer left vm', '2026-11-02'), null);
+});
+
+t('100-312: an assistance letter\'s "check to follow within 15-30 business days" is a promise by the far end', () => {
+  // 30 business days from Wed Nov 18: weekends and the court's holidays in between counted out.
+  assert.equal(noteDate('check to follow within 15-30 business days', '2026-11-18'), '2027-01-04');
+  assert.equal(noteDate('You can expect to receive the check within thirty business days.', '2026-11-04'), '2026-12-18');
+  assert.equal(noteDate('within 2-3 weeks', '2026-11-04'), '2026-11-25');
+  assert.equal(noteDate('within 10 days', '2026-11-04'), '2026-11-14');
+  // A letter's own date is not the day the money is due.
+  assert.equal(noteDate('approved and forwarded on 11/4/26 in the amount of $1,150. Expect the check within thirty business days', '2026-11-04'), '2026-12-18');
+  // The file read before the fix kept no date; its summary still gives one.
+  const letter = filePromise({ relevant: true, promise_date: null, promise_amount: 1000, name: 'Promise to pay', at: '2026-11-18T15:24:05',
+    doc_date: '2026-11-18', summary: 'Assistance program letter committing $1,000 toward back rent for tenant, check to follow within 15-30 business days.' });
+  assert.deepEqual([letter?.date, letter?.amount, letter?.noted_on], ['2027-01-04', 1000, '2026-11-18']);
+  assert.equal(filePromise({ relevant: false, promise_date: '2026-12-01', promise_amount: 5 }), null);
+  // While the check has not come, it is a reason to wait.
+  assert.equal(checkPromise(letter!, [], '2026-12-15').status, 'open');
+  const w = recommend({ ...base16, rent: 1125, owed: 1530, promise: letter }, '2026-12-15');
+  assert.equal(w.action, 'wait');
+  assert.equal(w.waitUntil, '2027-01-05');
+  // Once a payment of exactly that amount came in, that payment is the letter's, not an earlier one of the tenant's.
+  const paid = checkPromise(letter!, [{ on: '2026-11-23', amt: 1150 }, { on: '2026-12-11', amt: 1000 }], '2026-12-15');
+  assert.deepEqual([paid.status, paid.paid_on], ['kept', '2026-12-11']);
+  // Then the letter is done: no reason to wait. A payment that only adds up to it is not the letter's check.
+  assert.equal(promiseCameIn(letter, [{ on: '2026-11-23', amt: 1150 }, { on: '2026-12-11', amt: 1000 }], '2026-12-15'), true);
+  assert.equal(promiseCameIn(letter, [{ on: '2026-11-23', amt: 1150 }], '2026-12-15'), false);
+});
+
+t('100-312: a program\'s email that a check is coming is a promise, with the one figure in it', () => {
+  const p = findPromises('Good morning, the application for rental assistance was approved and forwarded to our Finance Department on 11/4/26 in the amount of $1,150. You can expect to receive the check within thirty business days.', '2026-11-04');
+  assert.deepEqual(p.map((x) => [x.date, x.amount]), [['2026-12-18', 1150]]);
+  assert.equal(findPromises('Check is on the way from the program', '2026-11-04').length, 0);   // no date, no amount: nothing to hold to
+});
+
+t('100-312: a note the portal wrote is never a promise (its close note made a "broken" promise and a NTQ)', () => {
+  assert.deepEqual(findPromises('Case closed in the Nova portal on Nov 25: Paid in full — 1000 check from program on the way. Closed by the collections lead.', '2026-11-25'), []);
+  assert.deepEqual(findPromises('Served NTQ — served Oct 16 (signed, marshal\'s return). Uploaded from the Nova portal.', '2026-11-19'), []);
+  // The tenant's own words still are.
+  assert.equal(findPromises('Tenant will pay the balance in full on Nov 25', '2026-11-20')[0]?.date, '2026-11-25');
 });
 
 t('860-05: "Will pay in 2 weeks" is a promise, so Wait', () => {

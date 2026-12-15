@@ -39,6 +39,11 @@ For each tenant, from the notes only:
   "Friday", "the 23rd", "tomorrow", "tonight", "next week" (7 days on), "in 2 weeks", "end of the month", "before next month" (the note month's last day).
   A note with two promises ("$700 tonight and the rest next week") gives the later one. null if none.
   Only a promise: a hope or a maybe ("may pay next week, hopefully", "will try", "hopes to", "might") is not one; give null for it.
+  Money someone else has committed and is sending counts as a promise: a rental assistance program, charity, housing authority or
+  agency letter or email saying a check is approved, on the way or "to follow". A window gives its far end, counted from that
+  note's date: "within 15-30 business days" is 30 business days on (weekdays), "within thirty days" 30 days on.
+  A note that says it was written by the Nova portal ("Case closed in the Nova portal", "Uploaded from the Nova portal") is a
+  record of what staff did, never a promise.
 - promise_noted_on: the date of the note that promise is in (YYYY-MM-DD). null if no promise.
 - promise_what: EVERYTHING that promise covers, short, in the note's terms — every part, never just one figure. E.g. "full November rent, the $461 balance and the late charge". null if no promise.
 - promise_amount: the promised total in dollars ONLY when the note states one single total, or every part is a dollar figure you can add up. If any part has no figure (e.g. "full rent", "the rest"), null — do not report one part as the amount.
@@ -317,6 +322,9 @@ Decide:
 - summary: at most 25 words, plain and factual, what it says that matters for collections. For a file that is not relevant, say what it is in a few words.
   Never repeat a Social Security number, date of birth, bank or card number, or any other identifying number.
 - promise_date / promise_amount: a dated promise or agreement to pay in the file (YYYY-MM-DD; dollars only when one total is stated), else null.
+  A program's or agency's commitment to send money is one: "check to follow within 15-30 business days" is promise_date = the far end of
+  the window counted from the file's date (30 business days, weekdays only), promise_amount = the amount committed.
+  In the summary, keep any window or date for the money in the file's own words ("check to follow within 15-30 business days").
 No advice, no legal opinion. Never invent what is not on the page.`;
 
 const FILE_SCHEMA = {

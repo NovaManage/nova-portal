@@ -26,9 +26,9 @@ import { syncCalls, callsAsNotes, callsDb } from '@/lib/collections-calls';
 import { issuePending, expireCases, closeLowBalanceEvictions } from '@/lib/collections-issue';
 import {
   DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf, nextStep,
-  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, reviewDateFor, section8DateFor, notKept,
+  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, filePromise, promiseCameIn, reviewDateFor, section8DateFor, notKept,
   digestGroup, type LifeEvent, type DigestGroup, type StageKey,
-  type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind,
+  type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind, type Promise_,
 } from '@/lib/collections';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ccFor } from '@/lib/collections-cc';
@@ -173,12 +173,20 @@ async function toRows(db: Db, s: CollectionsSettings, today: string, cands: Cand
     const ai = readings.get(key) ?? null;
     const aiPromise = ai?.promise_date ? { date: ai.promise_date, amount: ai.promise_amount, text: ai.promise_what || ai.summary,
       noted_on: ai.promise_noted_on ?? null, full: Boolean(ai.promise_full) && ai.promise_amount == null } : null;
-    const promise = aiPromise && aiPromise.date! >= addDays(today, -3) ? aiPromise : c.promise;
     // Every promise in the three months, checked against what was actually paid.
-    const filePromises = (files.get(key) ?? []).filter((f) => f.relevant && (f.promise_date || f.promise_amount))
-      .map((f) => ({ date: f.promise_date, amount: f.promise_amount, text: `${f.name}: ${f.summary}`, noted_on: String(f.at).slice(0, 10) }));
+    const filePromises = (files.get(key) ?? []).map((f) => filePromise(f)).filter((p): p is Promise_ => Boolean(p));
+    const check = (p: Promise_) => checkPromise(p, c.payments ?? [], today, c.ledger);
+    /* A letter's promise (a program's check on the way) is a reason to wait until its date, while
+       the money has not come in. Before Dec 2026 it was only listed, never waited on, so 100-312's
+       assistance letter "check to follow within 15-30 business days" still suggested a NTQ.
+       A promise whose exact amount has come in is done, wherever it was read: no reason to wait. */
+    const done = (p: Promise_ | null) => promiseCameIn(p, c.payments ?? [], today, c.ledger);
+    const fileOpen = filePromises.filter((p) => p.date && p.date >= today && check(p).status !== 'kept')
+      .sort((a, b) => b.date!.localeCompare(a.date!))[0] ?? null;
+    const aiNow = aiPromise && aiPromise.date! >= addDays(today, -3) && !done(aiPromise) ? aiPromise : null;
+    const promise = aiNow ?? (done(c.promise) ? null : c.promise) ?? fileOpen;
     const checks = distinctPromises([...(c.promises ?? []), ...(aiPromise ? [aiPromise] : []), ...filePromises])
-      .map((p) => checkPromise(p, c.payments ?? [], today, c.ledger))
+      .map(check)
       .sort((a, b) => String(b.date ?? b.noted_on ?? '').localeCompare(String(a.date ?? a.noted_on ?? '')));
     // Paid late counts too: a promise kept after its date was not kept (owner, Nov 2026).
     const broken = checks.filter(notKept).length;
