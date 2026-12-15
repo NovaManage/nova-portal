@@ -3,7 +3,7 @@
 import { usePoll } from '@/lib/usePoll';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import {
   addCrew, addItemToAppWork, addUnit, assignInspectionInAppWork, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
 } from '@/lib/compliance-make-ready-actions';
@@ -11,8 +11,9 @@ import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priori
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Dialog, Disclosure, DL, Drawer, Empty, Field, Figures, Footnote, Freshness, Icon, LinkButton, Mark,
-  Menu, MultiSelect, Page, PageHead, Pills, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column, type MenuItem,
+  Menu, MultiSelect, Page, PageHead, Pills, PropertyFilter, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, usePropertyPick, useSticky, type Column, type MenuItem,
 } from '@/components/ui';
+import { matchesPick, NO_PICK, pickIsEmpty, type Foundation, type PickDim, type PropertyPick } from '@/lib/property-foundation';
 
 /*
  * Three tabs over one board.
@@ -59,14 +60,14 @@ const SHOWS = ['turning', 'vacant', 'waiting', 'attention', 'moved_in', 'no_item
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
-  initialPortfolio, initialProperty, initialGroup, initialTasks }: {
+  initialLocation, initialPortfolio, initialProperty, initialGroup, initialTasks }: {
   board: Board; today: string; canEdit: boolean; canRefresh: boolean; canTasks: boolean; connected: boolean; writesOn: boolean;
   initialOpen: number | null; initialTab: Tab | null; initialShow: string | null; initialCrew: string | null; initialQ: string | null;
-  initialPortfolio: string | null; initialProperty: string | null; initialGroup: string | null;
+  initialLocation: string | null; initialPortfolio: string | null; initialProperty: string | null; initialGroup: string | null;
   /** Open tasks to show units by (?task=Paint,Clean). */
   initialTasks: string[] | null;
 }) {
-  const { crews, state, filters } = board;
+  const { crews, state, foundation } = board;
   const router = useRouter();
   const [tab, setTab] = useSticky<Tab>('cm.mr.tab', initialTab ?? 'units');
   const [show, setShow] = useSticky<Show>('cm.mr.show', isShow(initialShow) ? initialShow : 'turning');
@@ -74,22 +75,17 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const crewIdOf = (name: string | null) => (name ? crews.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id ?? '' : '');
   const [crewPick, setCrewPick] = useSticky('cm.mr.crew', crewIdOf(initialCrew));
   const [q, setQ] = useSticky('cm.mr.q', initialQ ?? '');
-  /* Portfolio, property and group (owner, Nov 30 2026), from the portal's own property list and its
-     groups; kept by name in the address, by id on the page, as the crew is. */
-  const idOf = (list: Array<{ id: string; name: string }>, name: string | null) => (name ? list.find((x) => x.name.toLowerCase() === name.toLowerCase())?.id ?? '' : '');
-  const [portfolio, setPortfolio] = useSticky('cm.mr.portfolio', idOf(filters.portfolios, initialPortfolio));
-  const [property, setProperty] = useSticky('cm.mr.property', idOf(filters.properties, initialProperty));
-  const [group, setGroup] = useSticky('cm.mr.group', idOf(filters.groups, initialGroup));
+  /* Location, portfolio, group and property: the one property filter every module shares (owner, Dec 15
+     2026), kept by name in the address (several joined by "|"), by id on the page. */
+  const fromAddress = (): PropertyPick => pickFromNames(foundation, { locations: initialLocation, portfolios: initialPortfolio, groups: initialGroup, properties: initialProperty });
+  const [pick, setPick] = usePropertyPick('cm.mr');
   /* Open tasks (owner, Dec 10 2026): only the units with any of the chosen tasks still to do, to see
      where a trade is needed. Kept by name, in the address too. */
   const [tasks, setTasks] = useSticky<string[]>('cm.mr.tasks', initialTasks ?? []);
-  /* The whole board follows them: the counts, the list, the week plan and the crews. A choice kept
-     from earlier that no unit is in any more picks nothing rather than hiding every unit. */
-  const has_ = (list: Array<{ id: string }>, id: string) => !!id && list.some((x) => x.id === id);
-  const units = board.units.filter((u) => (!has_(filters.portfolios, portfolio) || u.scope.groupIds.includes(portfolio))
-    && (!has_(filters.properties, property) || u.scope.propertyId === property)
-    && (!has_(filters.groups, group) || u.scope.groupIds.includes(group)));
-  const scoped = has_(filters.portfolios, portfolio) || has_(filters.properties, property) || has_(filters.groups, group);
+  /* The whole board follows it: the counts, the list, the week plan and the crews. A part counts under its property. */
+  const units = board.units.filter((u) => matchesPick(foundation, u.propertyId, pick));
+  const scoped = !pickIsEmpty(pick);
+  const placeRows = useMemo(() => board.units.map((u) => u.propertyId), [board.units]);
   const [open, setOpen] = useState<number | null>(initialOpen);
   const [adding, setAdding] = useState(false);
   // The week shown on the Week plan tab (its Monday), and whether its units are being picked.
@@ -97,21 +93,19 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const [planning, setPlanning] = useState(false);
   const planWeek = () => { setTab('week'); setWeekShown(board.week.monday); setPlanning(true); };
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
 
   /* The filters are in the address, so a link or a refresh shows the same list; what the address
      says wins over what this tab remembered from earlier in the session (which useSticky loads
      after the first paint). An address that names any filter sets them all, so a link from Today
      (?show=no_items) never keeps a search typed earlier. */
   useEffect(() => {
-    if (!(initialTab || initialShow || initialCrew || initialQ || initialPortfolio || initialProperty || initialGroup || initialTasks)) return;
+    if (!(initialTab || initialShow || initialCrew || initialQ || initialLocation || initialPortfolio || initialProperty || initialGroup || initialTasks)) return;
     setTab(initialTab ?? 'units');
     setShow(isShow(initialShow) ? initialShow : 'turning');
     setCrewPick(crewIdOf(initialCrew));
     setQ(initialQ ?? '');
-    setPortfolio(idOf(filters.portfolios, initialPortfolio));
-    setProperty(idOf(filters.properties, initialProperty));
-    setGroup(idOf(filters.groups, initialGroup));
+    setPick(fromAddress());
     setTasks(initialTasks ?? []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -119,14 +113,12 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     const u = new URL(window.location.href);
     const put = (k: string, v: string | null, dflt: string) => { if (v && v !== dflt) u.searchParams.set(k, v); else u.searchParams.delete(k); };
     put('tab', tab, 'units'); put('show', show, 'turning'); put('crew', crews.find((c) => c.id === crewPick)?.name ?? null, ''); put('q', q.trim(), '');
-    put('portfolio', filters.portfolios.find((x) => x.id === portfolio)?.name ?? null, '');
-    put('property', filters.properties.find((x) => x.id === property)?.name ?? null, '');
-    put('group', filters.groups.find((x) => x.id === group)?.name ?? null, '');
+    for (const [k, d] of ADDRESS) put(k, namesOf(foundation, d, pick[d]), '');
     put('task', tasks.join(','), '');
     put('open', open != null ? String(open) : null, '');
     window.history.replaceState(null, '', u.toString());
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, show, crewPick, q, open, portfolio, property, group, tasks]);
+  }, [tab, show, crewPick, q, open, pick, tasks]);
 
   /* AppWork sends no notice when its board changes, so while the page is open it asks every 20
      seconds (and once on opening) whether it changed; the server asks AppWork's change feed and reads
@@ -183,23 +175,12 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   // A unit opened from a link still opens when the filters leave it out.
   const current = board.units.find((u) => u.plan.id === open) ?? null;
 
-  /* Portfolio, property and group narrow the whole board (the counts too), and sit in each tab's own
-     toolbar, beside the list they narrow (owner, Dec 3 2026: closer to the register). */
-  const scopeBar = (filters.portfolios.length + filters.properties.length + filters.groups.length > 0) ? <>
-    {filters.portfolios.length > 0 && <select className="n-select" aria-label="Portfolio" value={has_(filters.portfolios, portfolio) ? portfolio : ''} onChange={(e) => setPortfolio(e.target.value)}>
-      <option value="">Every portfolio</option>
-      {filters.portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </select>}
-    <select className="n-select" aria-label="Property" value={has_(filters.properties, property) ? property : ''} onChange={(e) => setProperty(e.target.value)}>
-      <option value="">Every property</option>
-      {filters.properties.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </select>
-    {filters.groups.length > 0 && <select className="n-select" aria-label="Group" value={has_(filters.groups, group) ? group : ''} onChange={(e) => setGroup(e.target.value)}>
-      <option value="">Every group</option>
-      {filters.groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </select>}
-    {scoped && <TextButton size="sm" onClick={() => { setPortfolio(''); setProperty(''); setGroup(''); }}>Clear</TextButton>}
-  </> : null;
+  /* The property filter narrows the whole board (the counts too), and sits in each tab's own
+     toolbar, beside the list it narrows (owner, Dec 3 2026: closer to the register). */
+  const scopeBar = <>
+    <PropertyFilter foundation={foundation} rows={placeRows} value={pick} onChange={setPick} />
+    {scoped && <TextButton size="sm" onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
+  </>;
 
   const refresh = async () => {
     setResult(null);
@@ -285,7 +266,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
       ) : units.length === 0 ? (
         <Card>
           {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
-          <Empty title="No unit here">No unit on the board is in this portfolio, property and group together. Pick another, or press Clear.</Empty>
+          <Empty title="No unit here">No unit on the board is at the places picked. Pick others, or press Clear filters.</Empty>
         </Card>
       ) : <>
         <Figures label="Show units" items={[
@@ -328,7 +309,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
               { key: 'attention', label: 'Needs attention', count: nAttention },
               { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },
               { key: 'late', label: 'Behind', count: nLate }, { key: 'ready', label: 'Ready', count: nReady },
-              { key: 'aside', label: 'Set aside', count: nAside }, { key: 'all', label: 'All', count: units.length },
+              { key: 'aside', label: 'Set aside', count: nAside }, { key: 'all', label: 'Every unit', count: units.length },
             ]} />
           </Toolbar>
           <DataTable columns={columns} rows={order} rowKey={(u) => String(u.plan.id)} onRowClick={(u) => setOpen(u.plan.id)}
@@ -536,7 +517,7 @@ function WeekPlan({ units, picks, crews, crewName, today, monday, setMonday, can
 function PlanWeek({ board, units, today, monday: start, crewName, onClose }: {
   board: Board; units: BoardUnit[]; today: string; monday: string; crewName: Map<string, string>; onClose: () => void;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const thisMonday = mondayOf(today);
   const byId = new Map(board.units.map((u) => [u.plan.id, u]));
   const weekOf_ = (w: string) => weekUnits(board.picks, w, (id) => byId.get(id)?.finished ?? true);
@@ -580,7 +561,7 @@ function PlanWeek({ board, units, today, monday: start, crewName, onClose }: {
       note="Last week’s units not finished are ticked already. Show the work to see a unit’s tasks. Nothing is sent to AppWork."
       footer={<>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} onClick={() => void run(() => saveWeek({ week_of: weekOf, ids: [...picked], off })).then((ok) => ok && onClose())}>
+        <Button variant="primary" busy={busy} onClick={() => void run(() => saveWeek({ week_of: weekOf, ids: [...picked], off })).then(({ ok }) => ok && onClose())}>
           {`Save the week (${plural(picked.size, 'unit')})`}</Button>
       </>}>
       <Toolbar end={<span className="n-sub">{plural(picked.size, 'unit')} picked{off.length ? `, ${off.length} from last week left off` : ''}</span>}>
@@ -600,7 +581,7 @@ function PlanWeek({ board, units, today, monday: start, crewName, onClose }: {
 /* ------------------------------------------------------------ crews */
 
 function Crews({ crews, units, canEdit, scopeBar }: { crews: Crew[]; units: BoardUnit[]; canEdit: boolean; scopeBar: React.ReactNode }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [name, setName] = useState('');
   const [editing, setEditing] = useState(false);
   const mine = (id: string) => units.filter((u) => u.plan.crew_id === id);
@@ -619,10 +600,10 @@ function Crews({ crews, units, canEdit, scopeBar }: { crews: Crew[]; units: Boar
       <CardHead title={plural(crews.filter((c) => c.active).length, 'crew')}
         sub="Who the operations lead and the maintenance lead give a unit’s turnover to. A crew takes the whole unit; crews are kept in the portal only, never in AppWork."
         actions={canEdit ? <Button size="sm" onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit crews'}</Button> : null} />
-      {/* The units counted for each crew follow the portfolio, property and group. */}
+      {/* The units counted for each crew follow the property filter. */}
       {scopeBar && <Toolbar>{scopeBar}</Toolbar>}
       {canEdit && editing && <CardBody>
-        <form className="n-inline-form" onSubmit={(e) => { e.preventDefault(); void run(() => addCrew({ name })).then((ok) => ok && setName('')); }}>
+        <form className="n-inline-form" onSubmit={(e) => { e.preventDefault(); void run(() => addCrew({ name })).then(({ ok }) => ok && setName('')); }}>
           <Field label="New crew" htmlFor="mr-crew"><input id="mr-crew" className="n-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
           <Button type="submit" busy={busy} disabled={!name.trim()}>Add the crew</Button>
         </form>
@@ -635,14 +616,14 @@ function Crews({ crews, units, canEdit, scopeBar }: { crews: Crew[]; units: Boar
 /* ------------------------------------------------------------ adding a unit */
 
 function AddUnit({ board, onClose }: { board: Board; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [card, setCard] = useState('');
   return (
     <Drawer title="Add a unit to the board" context="From AppWork’s make-ready board" onClose={onClose}
       note="A unit also comes on by itself once its move-out inspection is done."
       footer={<>
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={!card} onClick={() => run(() => addUnit({ card_id: Number(card) })).then((ok) => ok && onClose())}>Add the unit</Button>
+        <Button variant="primary" busy={busy} disabled={!card} onClick={() => run(() => addUnit({ card_id: Number(card) })).then(({ ok }) => ok && onClose())}>Add the unit</Button>
       </>}>
       <Field label="Unit" htmlFor="mr-add" hint={`${plural(board.others.length, 'unit')} on AppWork’s board that are not on this one.`}>
         <select id="mr-add" className="n-select" value={card} onChange={(e) => setCard(e.target.value)}>
@@ -668,7 +649,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
   u: BoardUnit; board: Board; today: string; canEdit: boolean; writesOn: boolean; crewName: Map<string, string>;
   onClose: () => void; prev: (() => void) | null; next: (() => void) | null; position: string | null;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const p = u.plan;
   const [status, setStatus] = useState<PlanStatus>(p.plan_status);
   const [crew, setCrew] = useState(p.crew_id ?? '');
@@ -751,7 +732,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         <Button onClick={next ?? undefined} disabled={!next}>Next<Icon name="arrowRight" size={14} /></Button>
         {canEdit && editing && <Button onClick={() => { setEditing(false); setStatus(p.plan_status); setCrew(p.crew_id ?? '');
           setPriority(p.priority == null ? '' : String(p.priority)); setLeased(p.leased); setNote(p.note ?? ''); }}>Cancel</Button>}
-        {canEdit && editing && <Button variant="primary" onClick={() => void save().then((ok) => ok && setEditing(false))} disabled={!dirty} busy={busy}>Save the plan</Button>}
+        {canEdit && editing && <Button variant="primary" onClick={() => void save().then(({ ok }) => ok && setEditing(false))} disabled={!dirty} busy={busy}>Save the plan</Button>}
       </>}>
       <div className="n-row tight">
         <Badge tone={u.ready ? 'ok' : 'neutral'}>{statusWord(u.ready, p)}</Badge>
@@ -885,7 +866,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
 
 /** Assign a task to someone else in AppWork: from AppWork's own assign list (technicians and contractors, vendors, office). */
 function AssignTo({ i, people, onClose }: { i: BoardItem; people: Board['state']['people']; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const current = i.assignee_kind && i.assignee_id != null ? `${i.assignee_kind}:${i.assignee_id}` : '';
   const [pick, setPick] = useState(current);
   const known = people.some((x) => `${x.kind}:${x.id}` === current);
@@ -893,7 +874,7 @@ function AssignTo({ i, people, onClose }: { i: BoardItem; people: Board['state']
   const go = () => {
     const [kind, id] = pick.split(':');
     return run(() => changeItemInAppWork({ item_id: i.item_id, action: 'assign', to: pick ? { kind: kind as any, id: Number(id) } : null }))
-      .then((ok) => ok && onClose());
+      .then(({ ok }) => ok && onClose());
   };
   return (
     <Dialog title={`Who has ${i.name}?`} onClose={onClose}
@@ -914,13 +895,13 @@ const canAssignInspection = (u: BoardUnit) => !!u.card?.inspection_id && /open|p
 
 /** Assign the unit's move-out inspection in AppWork, to a technician or an office user (owner, Dec 10 2026). */
 function AssignInspection({ u, people, onClose }: { u: BoardUnit; people: Board['state']['people']; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [pick, setPick] = useState('');
   const who = people.filter((x) => x.kind === 'tech' || x.kind === 'admin');
   const name = who.find((x) => `${x.kind}:${x.id}` === pick)?.name;
   const go = () => {
     const [kind, id] = pick.split(':');
-    return run(() => assignInspectionInAppWork({ card_id: u.card!.card_id, to: { kind: kind as 'tech' | 'admin', id: Number(id) } })).then((ok) => ok && onClose());
+    return run(() => assignInspectionInAppWork({ card_id: u.card!.card_id, to: { kind: kind as 'tech' | 'admin', id: Number(id) } })).then(({ ok }) => ok && onClose());
   };
   return (
     <Dialog title={`Who does ${u.plan.unit_label}’s move-out inspection?`} onClose={onClose}
@@ -952,7 +933,7 @@ function PersonSelect({ id, people, value, onChange, extra }: { id: string; peop
 
 /** Set a unit aside: too much work to start now, done later. A day it comes back by itself, or none. */
 function SetAside({ unit, id, today, onClose }: { unit: string; id: number; today: string; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [until, setUntil] = useState('');
   const [note, setNote] = useState('');
   const bad = !!until && until <= today;
@@ -961,7 +942,7 @@ function SetAside({ unit, id, today, onClose }: { unit: string; id: number; toda
       footer={<>
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={bad}
-          onClick={() => void run(() => setUnitAside({ id, until: until || null, note: note || null })).then((ok) => ok && onClose())}>
+          onClick={() => void run(() => setUnitAside({ id, until: until || null, note: note || null })).then(({ ok }) => ok && onClose())}>
           {until ? `Set aside until ${fmtDate(until)}` : 'Set aside'}</Button>
       </>}>
       <p className="n-m0">It leaves the list, the flags, Compliance today and the week plan. Nothing changes in AppWork.</p>
@@ -987,12 +968,12 @@ function TaskHistory({ i }: { i: BoardItem }) {
 
 /** Change a task's day, or comment on it, in AppWork. */
 function TaskEdit({ item, kind, onClose }: { item: BoardItem; kind: 'day' | 'comment'; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [day, setDay] = useState(item.scheduled ?? '');
   const [text, setText] = useState('');
   const go = () => run(() => (kind === 'day'
     ? changeItemInAppWork({ item_id: item.item_id, action: 'change_item', day: day || null })
-    : changeItemInAppWork({ item_id: item.item_id, action: 'comment', comment: text }))).then((ok) => ok && onClose());
+    : changeItemInAppWork({ item_id: item.item_id, action: 'comment', comment: text }))).then(({ ok }) => ok && onClose());
   return (
     <Dialog title={kind === 'day' ? `When is ${item.name}?` : `Comment on ${item.name}`} onClose={onClose}
       footer={<>
@@ -1012,7 +993,7 @@ function TaskEdit({ item, kind, onClose }: { item: BoardItem; kind: 'day' | 'com
  * assign it right as it is added), and what exactly (a comment). Folded until wanted.
  */
 function AddItem({ cardId, categories, people }: { cardId: number; categories: Array<{ id: number; name: string }>; people: Board['state']['people'] }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [cat, setCat] = useState('');
   const [day, setDay] = useState('');
   const [who, setWho] = useState('');
@@ -1021,7 +1002,7 @@ function AddItem({ cardId, categories, people }: { cardId: number; categories: A
     const [kind, id] = who.split(':');
     return run(() => addItemToAppWork({ card_id: cardId, category_id: Number(cat), day: day || null, comment: comment || null,
       to: who ? { kind: kind as 'tech' | 'vendor' | 'admin', id: Number(id) } : null }))
-      .then((ok) => { if (ok) { setCat(''); setDay(''); setWho(''); setComment(''); } });
+      .then(({ ok }) => { if (ok) { setCat(''); setDay(''); setWho(''); setComment(''); } });
   };
   return (
     <Disclosure summary="Add a task in AppWork">
@@ -1047,4 +1028,32 @@ function AddItem({ cardId, categories, people }: { cardId: number; categories: A
       </div>
     </Disclosure>
   );
+}
+
+/* ------------------------------------------------------------ the property filter in the address */
+
+const ADDRESS: Array<[string, PickDim]> = [['location', 'locations'], ['portfolio', 'portfolios'], ['group', 'groups'], ['property', 'properties']];
+
+/** What each name in the address can be: a location, a portfolio, another group or a property (by its name or its label). */
+function choicesOf(f: Foundation, d: PickDim): Array<{ id: string; names: string[] }> {
+  if (d === 'locations') return f.locations.map((l) => ({ id: String(l.id), names: [l.name] }));
+  if (d === 'portfolios') return f.groups.filter((g) => g.kind === 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
+  if (d === 'groups') return f.groups.filter((g) => g.kind !== 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
+  return f.properties.map((p) => ({ id: p.id, names: [p.label, p.name] }));
+}
+
+/** The address's names ("?portfolio=SBM Portfolio|Nova South") as a pick; a name nothing has is left out. */
+function pickFromNames(f: Foundation, names: Record<PickDim, string | null>): PropertyPick {
+  const out: PropertyPick = { ...NO_PICK };
+  for (const [, d] of ADDRESS) {
+    const want = (names[d] ?? '').split('|').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    out[d] = choicesOf(f, d).filter((c) => c.names.some((n) => want.includes(n.toLowerCase()))).map((c) => c.id);
+  }
+  return out;
+}
+
+/** The pick's names for the address, or null when nothing is picked. */
+function namesOf(f: Foundation, d: PickDim, ids: string[]): string | null {
+  const names = choicesOf(f, d).filter((c) => ids.includes(c.id)).map((c) => c.names[0]);
+  return names.length ? names.join('|') : null;
 }

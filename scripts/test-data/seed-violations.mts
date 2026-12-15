@@ -227,6 +227,10 @@ async function seed() {
       mime: 'application/pdf', size_bytes: r.int(180_000, 4_800_000), pages: r.int(1, 6), status: 'filed', reading: null,
       read_at: nyAt(received, 9, 30), uploaded_by: r.pick(staff), created_at: nyAt(received, 9, 20), filed_by: r.pick(staff), filed_at: nyAt(received, 9, 45) });
     events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(received, 9, 45), by: r.pick(staff), kind: 'opened', text: `Case opened from ${docs.at(-1).file_name}: ${list.length} item${list.length === 1 ? '' : 's'}` });
+    // A case's notes are its history's notes: the one written when it was filed is a note event, by whoever filed it.
+    const filed = cases.at(-1);
+    if (filed.notes) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: filed.created_at, by: filed.created_by, kind: 'note', text: filed.notes });
+    filed.notes = null;
     if (requested) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(requested, 14), by: r.pick(staff), kind: 'call',
       text: `Called ${kind === 'section8' ? 'the agency' : 'the inspector'} for the re-inspection on ${requested}${n % 3 === 0 ? ': left a message' : ''}` });
     if (r.chance(0.3)) events.push({ id: sid(T.event, ++nEvent), case_id: id, at: nyAt(addDays(received, 2), 13), by: r.pick(staff), kind: 'note',

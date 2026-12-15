@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import ReadLine, { ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { saveComplianceSettings } from '@/lib/compliance-actions';
 import { JOB_HOURS_CAP } from '@/lib/compliance-core';
@@ -25,7 +25,7 @@ export default function SetupView({ settings, canEdit, canRefresh, runs, techs, 
   /** Violations and Section 8's own cards (components/compliance/ViolationsSetup), when the person may see them. */
   violations?: React.ReactNode;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const start: V = { inspect_days: settings.inspect_days, move_out_templates: settings.move_out_templates, open_limit: settings.open_limit,
     stale_days: settings.stale_days, min_to_rank: settings.min_to_rank, exclude_techs: settings.exclude_techs };
   const [initial, setInitial] = useState(start);
@@ -46,7 +46,7 @@ export default function SetupView({ settings, canEdit, canRefresh, runs, techs, 
   const save = () => run(() => saveComplianceSettings({
     inspect_days: Number(v.inspect_days), move_out_templates: v.move_out_templates, open_limit: Number(v.open_limit),
     stale_days: Number(v.stale_days), min_to_rank: Number(v.min_to_rank), exclude_techs: v.exclude_techs,
-  })).then((ok) => { if (ok) setInitial(v); });
+  })).then(({ ok }) => { if (ok) setInitial(v); });
 
   const good = (runs.find((r) => r.status === 'done') ?? null) as RunInfo;
   const last = (runs[0] ?? null) as RunInfo;

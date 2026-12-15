@@ -17,7 +17,9 @@ import {
 } from '@/lib/appwork-paint-core';
 import { unitKey, nyWhen } from '@/lib/appwork-tubs-core';
 import { periodLabel } from '@/lib/payroll';
+import { readAll } from '@/lib/supabase/read-all';
 import { cachedTranslations, translateAll, type Translation } from '@/lib/translate';
+import { fmtMoney } from '@/components/ui/format';
 
 export const SETTING_PAINTERS = 'appwork_paint_painters';
 export const SETTING_PAINT_SINCE = 'appwork_paint_since';
@@ -34,7 +36,7 @@ const addDays = (iso: string, n: number) => {
 };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const usd = (iso: string) => `${String(iso).slice(5, 7)}/${String(iso).slice(8, 10)}/${String(iso).slice(0, 4)}`;
-const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => fmtMoney(n);
 
 export async function paintSettings(db: any) {
   const { data } = await db.from('payroll_settings').select('key, value').in('key', [SETTING_PAINTERS, SETTING_PAINT_SINCE, SETTING_PAINT_RUN_UNTIL]);
@@ -137,7 +139,7 @@ export async function loadPaint(db: any, runId: string, opts: { translate?: bool
   const [{ data: cards }, { data: jobRows }, { data: mapRows }] = await Promise.all([
     db.from('compliance_mr_cards').select('card_id, aw_property_id, property_name, unit_id, unit_number, rm_unit_type').in('card_id', cardIds),
     db.from('appwork_paint_jobs').select('*').in('item_id', itemIds),
-    db.from('appwork_rm_units').select('*'),
+    readAll<any>(() => db.from('appwork_rm_units').select('*').order('aw_property_id').order('aw_unit_id')),
   ]);
   const cardOf = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
   for (const x of fromOrders) cardOf.set(x.card.card_id, x.card);
@@ -329,7 +331,7 @@ export async function paintLinesForRun(db: any, runId: string, rates: any[]): Pr
   const [{ data: boardCards }, { data: boardItems }, { data: maps }, { data: wos }] = await Promise.all([
     db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_id, unit_number').in('card_id', jobs.map((j: any) => j.card_id)),
     db.from('compliance_mr_items').select('item_id, assignee, assignee_id').in('item_id', jobs.map((j: any) => j.item_id)),
-    db.from('appwork_rm_units').select('*'),
+    readAll<any>(() => db.from('appwork_rm_units').select('*').order('aw_property_id').order('aw_unit_id')),
     woIds.length ? db.from('appwork_tub_orders').select('order_id, property_id, unit_id, unit_number, assigned_to, assigned_to_id').in('order_id', woIds) : { data: [] },
   ]);
   /* A paint from a work order (a negative id) takes its unit and painter from the kept order. */

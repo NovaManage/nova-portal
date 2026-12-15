@@ -53,21 +53,21 @@ export const propKey = (s: unknown) => fold(clean(s)).replace(/\b(apartments?|ap
 /* ================================================================= locations */
 
 export type LocKey = 'sbm' | 'carriage' | 'nova';
+// Left as is for now: which locations the morning read covers moves to rm_properties with the shared exclusion model (docs/property-foundation-plan.md, phase 4).
 export const LOCATIONS: { key: LocKey; id: number; name: string }[] = [
   { key: 'sbm', id: 17, name: 'SBM Portfolio' },
   { key: 'carriage', id: 12, name: 'Carriage – Regency' },
   { key: 'nova', id: 3, name: 'Nova South' },
 ];
 /** The management company's own properties are not tenancies. */
+// Left as is for now: becomes rm_properties.is_property / the shared exclusion model (docs/property-foundation-plan.md, phase 4).
 const EXCLUDE_PROPS = ['nova realty management', 'south montgomery', 'sbm general'];
 export const excludedProperty = (prop: string) => EXCLUDE_PROPS.some((x) => prop.toLowerCase().includes(x));
+// Only fills the stored move-out's portfolio code; the move-outs page shows the portfolio group instead. Goes with the column (phase 4).
 const NOVA_PORTFOLIO: [string, string][] = [
   ['acton', 'CT'], ['lisbon', 'CT'], ['wethersfield', 'CT'], ['whitmore', 'CT'],
   ['alden', 'AD'], ['silas deane', 'SD'], ['west main', 'NB'],
 ];
-export const PORTFOLIO_NAMES: Record<string, string> = {
-  SBM: 'SBM', CRA: 'Carriage-Regency', CT: 'BHNV CT', AD: 'Alden-Dean', SD: 'Silas Deane', NB: 'West Main Street', NS: 'Nova South',
-};
 /** The portfolio a property is in, as the collections reports group them. */
 export function portfolioOf(loc: LocKey, property: string): string {
   if (loc === 'sbm') return 'SBM';
@@ -520,9 +520,9 @@ export const INSPECTION_LABEL: Record<InspectionState, string> = {
 };
 /** The chip tone for an inspection's state, the same on every page: missing is brick, unassigned amber,
     assigned but past the days allowed brick (it is late, whoever has it), assigned in time blue, done green. */
-export function inspectionTone(s: Pick<MoveOutStatus, 'state' | 'overdue'>): 'stop' | 'warn' | 'info' | 'ok' | 'mute' {
+export function inspectionTone(s: Pick<MoveOutStatus, 'state' | 'overdue'>): 'stop' | 'warn' | 'info' | 'ok' | 'neutral' {
   if (s.state === 'done') return 'ok';
-  if (s.state === 'scheduled') return 'mute';
+  if (s.state === 'scheduled') return 'neutral';
   if (s.state === 'none') return 'stop';
   if (s.state === 'unassigned') return 'warn';
   return s.overdue > 0 ? 'stop' : 'info';
@@ -703,8 +703,8 @@ export function techTable(orders: WorkOrder[], period: Period, today: string, s:
 
 /** The chip tone for a technician's open count, the same on every page: over the open limit is brick
     (that is the flag), any order open past the stale days is amber, otherwise quiet. */
-export function openTone(r: Pick<TechRow, 'open' | 'openOver'>, openLimit: number): 'stop' | 'warn' | 'mute' {
-  return r.open > openLimit ? 'stop' : r.openOver ? 'warn' : 'mute';
+export function openTone(r: Pick<TechRow, 'open' | 'openOver'>, openLimit: number): 'stop' | 'warn' | 'neutral' {
+  return r.open > openLimit ? 'stop' : r.openOver ? 'warn' : 'neutral';
 }
 
 /** Days a work order has waited: calendar days in New York from its creation to today, as the "oldest open" figure counts them. */

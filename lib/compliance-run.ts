@@ -295,13 +295,15 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
 export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'schedule' | 'refresh'; by?: string | null }): Promise<RunResult> {
   const today = todayNY();
   const asOf = opts.asOf ?? addDays(today, -1);
-  const { data: busy } = await db.from('compliance_runs').select('id, started_at')
-    .eq('status', 'running').order('started_at', { ascending: false }).limit(1).maybeSingle();
-  if (busy && Date.now() - new Date(busy.started_at).getTime() < STALE_MS) {
-    return { ok: false, skipped: true, error: 'Compliance is already being read; it will show here in a minute or two.' };
-  }
+  // A run still "running" after STALE_MS died without finishing (the function timed out): close it, so it
+  // doesn't hold the door shut.
+  await db.from('compliance_runs').update({ status: 'failed', finished_at: new Date().toISOString(), error: 'It stopped before it finished.' })
+    .eq('status', 'running').lt('started_at', new Date(Date.now() - STALE_MS).toISOString());
+  // One run at a time: the database holds at most one running row (compliance_runs_one_running), so two
+  // calls at once can't both start. Checking first and then inserting let both through.
   const { data: run, error: insErr } = await db.from('compliance_runs')
     .insert({ as_of: asOf, trigger: opts.trigger, started_by: opts.by ?? null, status: 'running' }).select('id').single();
+  if (insErr?.code === '23505') return { ok: false, skipped: true, error: 'Compliance is already being read; it will show here in a minute or two.' };
   if (insErr || !run) return { ok: false, error: `Could not start the run: ${insErr?.message ?? 'no row'}` };
 
   const issues: string[] = [];

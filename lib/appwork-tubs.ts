@@ -20,10 +20,12 @@ import {
   slimOrder, mergeOrder, withAcceptances, type Acceptance, isTechs, finishedSince, sameUnitFlag, parseOrder, photosOf, priceOf, tilesOf, flagsOf, nyDay, nyWhen, ownNotes, aiNotes, isAi, fold,
   unitKey, commentNamesUnit, SCOPE_LABEL, tubComment, mrTubOrder, isTubCategory, isMakeReadyJob, type TubOrder, type Scope, type TubRates, type Photo, type Flag, type Parsed,
 } from '@/lib/appwork-tubs-core';
+import { readAll } from '@/lib/supabase/read-all';
 import { cachedTranslations, translateAll, translateConfigured, type Translation } from '@/lib/translate';
 import { periodLabel } from '@/lib/payroll';
 import { paintSettings } from '@/lib/appwork-paint';
 import { isPaintOrder, orderCost } from '@/lib/appwork-paint-core';
+import { fmtMoney } from '@/components/ui/format';
 
 const SETTING_TECH = 'appwork_tub_tech';
 const SETTING_SINCE = 'appwork_tub_since';
@@ -44,7 +46,7 @@ const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
 };
 const todayNY = () => nyDay(new Date().toISOString());
-const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => fmtMoney(n);
 
 export async function tubSettings(db: any) {
   const { data } = await db.from('payroll_settings').select('key, value')
@@ -284,7 +286,7 @@ async function suggestUnits(db: any, orders: TubOrder[]) {
   const seen = new Map<string, TubOrder>();
   for (const o of orders) if (o.unitId != null) seen.set(`${o.propertyId}|${o.unitId}`, o);
   if (!seen.size) return;
-  const { data: have } = await db.from('appwork_rm_units').select('aw_property_id, aw_unit_id, confirmed_at');
+  const { data: have } = await readAll<any>(() => db.from('appwork_rm_units').select('aw_property_id, aw_unit_id, confirmed_at').order('aw_property_id').order('aw_unit_id'));
   const known = new Set((have ?? []).filter((r: any) => r.confirmed_at).map((r: any) => `${r.aw_property_id}|${r.aw_unit_id}`));
   const fresh = [...seen.entries()].filter(([k]) => !known.has(k)).map(([, o]) => o);
   if (!fresh.length) return;
@@ -373,8 +375,8 @@ export async function loadTubs(db: any, runId: string, opts: { translate?: boole
   const [{ data: orderRows }, { data: jobRows }, { data: mapRows }] = await Promise.all([
     db.from('appwork_tub_orders').select('*').eq('kind', 'tub').gte('completed_at', startUtc).lt('completed_at', endUtc)
       .order('completed_at'),
-    db.from('appwork_tub_jobs').select('*'),
-    db.from('appwork_rm_units').select('*'),
+    readAll<any>(() => db.from('appwork_tub_jobs').select('*').order('order_id')),
+    readAll<any>(() => db.from('appwork_rm_units').select('*').order('aw_property_id').order('aw_unit_id')),
   ]);
   const orders: (TubOrder & { aw: any })[] = (orderRows ?? []).map((r: any) => ({
     orderId: r.order_id, propertyId: r.property_id, propertyName: r.property_name ?? '', unitId: r.unit_id,
@@ -610,7 +612,7 @@ export async function tubLinesForRun(db: any, runId: string, rates: any[]): Prom
   const ids = jobs.map((j: any) => j.order_id);
   const { data: orders } = await db.from('appwork_tub_orders').select('order_id, property_id, unit_id, unit_number')
     .in('order_id', ids);
-  const { data: maps } = await db.from('appwork_rm_units').select('*');
+  const { data: maps } = await readAll<any>(() => db.from('appwork_rm_units').select('*').order('aw_property_id').order('aw_unit_id'));
   const codes = [...new Set((maps ?? []).map((m: any) => m.unit_code).filter(Boolean))];
   const { data: units } = codes.length
     ? await db.from('payroll_units').select('code, rm_unit, short_name, is_property').in('code', codes) : { data: [] };

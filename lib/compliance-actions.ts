@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import type { Result } from '@/lib/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusalAll, refusalAny, isLimited, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -12,17 +13,16 @@ import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { runCompliance } from '@/lib/compliance-run';
 import { dtf } from '@/lib/dates';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
 
 /** Who is asking, and whether they may: every check listed must pass. */
-async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+async function who(checks: Array<[string, Need]>): Promise<{ ok: true; sb: any; id: string } | { ok: false; error: string }> {
   const sb = await supabaseServer();
   // Checked locally against Supabase's published key: no round trip. Row level security still guards every read and write.
   const id = await signedIn(sb);
-  if (!id) return { error: 'Not signed in.' };
+  if (!id) return { ok: false, error: 'Not signed in.' };
   const refused = await refusalAll(sb, checks);
-  if (refused) return { error: refused };
-  return { sb, id };
+  if (refused) return { ok: false, error: refused };
+  return { ok: true, sb, id };
 }
 
 /* Setting why a tenant left, or linking an inspection: Edit on Move-out inspections' parts (owner, Nov 2026). */

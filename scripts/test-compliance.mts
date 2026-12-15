@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
   rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
-  portfolioOf, unitKey, samePlace, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
+  portfolioOf, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
 let failures = 0;
@@ -390,6 +390,30 @@ check('anyone with a Compliance area is told when data was last read, not only M
   const today = readFileSync('app/compliance/page.tsx', 'utf8');
   assert.ok(/const techs = !limited && holds\(p, 'compliance\.today\.technicians', 'view'\);/.test(today));
   assert.ok(/\{techs && <Card aria-label="Technicians yesterday">/.test(today) && !/\{!limited && <Card/.test(today));
+});
+
+check('a calm state is the shared neutral tone, never a module word of its own (consistency sweep)', () => {
+  assert.equal(inspectionTone({ state: 'scheduled', overdue: 0 }), 'neutral');
+  assert.equal(openTone({ open: 2, openOver: false }, 10), 'neutral');
+  assert.equal(openTone({ open: 12, openOver: false }, 10), 'stop');
+});
+
+check('one Compliance read at a time: the database holds one running row, and a second start is "already being read"', () => {
+  const run = readFileSync('lib/compliance-run.ts', 'utf8');
+  const body = run.slice(run.indexOf('export async function runCompliance'), run.indexOf('const issues: string[] = [];'));
+  assert.ok(/insErr\?\.code === '23505'\) return \{ ok: false, skipped: true/.test(body), 'a unique violation is a skip');
+  assert.ok(!/\.eq\('status', 'running'\)\.order\('started_at'/.test(body), 'no check-then-insert');
+  const sql = readFileSync('scripts/sql/2027-01-26-compliance-one-run.sql', 'utf8');
+  assert.ok(/create unique index if not exists compliance_runs_one_running on public\.compliance_runs \(\(true\)\) where status = 'running';/.test(sql));
+});
+
+check('Compliance pages use the shared property filter and the shared action hook, never Collections’ or their own', () => {
+  for (const f of ['app/compliance/make-ready/MakeReadyView.tsx', 'app/compliance/move-outs/MoveOutsView.tsx', 'app/compliance/violations/ViolationsView.tsx']) {
+    const src = readFileSync(f, 'utf8');
+    assert.ok(/<PropertyFilter /.test(src), `${f} shows <PropertyFilter>`);
+    assert.ok(/matchesPick\(foundation, /.test(src), `${f} filters with matchesPick`);
+    assert.ok(!/components\/collections\/useAct/.test(src), `${f} uses useRun`);
+  }
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

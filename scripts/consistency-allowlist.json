@@ -7,7 +7,6 @@
       "app/manage/page.tsx": 1,
       "app/policies/[id]/page.tsx": 1,
       "app/policies/page.tsx": 1,
-      "lib/compliance-violations-data.ts": 1,
       "lib/leasing-contacts.ts": 1,
       "lib/leasing-data.ts": 4,
       "lib/renewal-estimate.ts": 2
@@ -23,10 +22,6 @@
       "lib/actions.ts": 2,
       "lib/ai-finance.ts": 1,
       "lib/ai.ts": 2,
-      "lib/appwork-paint-core.ts": 1,
-      "lib/appwork-paint.ts": 1,
-      "lib/appwork-tubs-core.ts": 1,
-      "lib/appwork-tubs.ts": 1,
       "lib/brief-run.ts": 1,
       "lib/collections-emails.ts": 3,
       "lib/collections-rm-write.ts": 2,
@@ -71,12 +66,6 @@
       "app/collections/setup/SetupForm.tsx": 1,
       "app/collections/setup/SetupImport.tsx": 1,
       "app/collections/setup/SetupTesting.tsx": 1,
-      "app/compliance/make-ready/MakeReadyView.tsx": 1,
-      "app/compliance/move-outs/MoveOutsView.tsx": 1,
-      "app/compliance/setup/SetupView.tsx": 1,
-      "app/compliance/technicians/TechniciansView.tsx": 1,
-      "app/compliance/violations/[id]/CaseView.tsx": 1,
-      "app/compliance/violations/letters/LettersView.tsx": 1,
       "app/leasing/leads/[id]/LeadView.tsx": 1,
       "app/leasing/LineCalls.tsx": 1,
       "app/leasing/setup/SetupView.tsx": 1,
@@ -90,22 +79,20 @@
       "components/collections/CourtFlow.tsx": 1,
       "components/collections/LetterPreview.tsx": 1,
       "components/collections/Stipulation.tsx": 1,
-      "components/compliance/ViolationsSetup.tsx": 1,
       "components/leasing/AddLead.tsx": 1,
       "components/leasing/AutoReplyCard.tsx": 1,
       "components/leasing/AutoReplySetup.tsx": 1,
       "components/leasing/ResearchCard.tsx": 1,
       "components/leasing/Showings.tsx": 1
     },
+    "utc-today": {
+      "lib/brief-run.ts": 1,
+      "lib/collections-ntq-letter.ts": 1
+    },
     "own-result": {
-      "lib/appwork-paint-actions.ts": 1,
-      "lib/appwork-tub-actions.ts": 1,
       "lib/collections-actions.ts": 1,
       "lib/collections-dashboard-actions.ts": 1,
       "lib/collections-issue.ts": 1,
-      "lib/compliance-actions.ts": 1,
-      "lib/compliance-make-ready-actions.ts": 1,
-      "lib/compliance-make-ready-run.ts": 1,
       "lib/ctsavings-actions.ts": 1,
       "lib/fingercheck-run-actions.ts": 1,
       "lib/fingercheck-write.ts": 1,
@@ -142,11 +129,6 @@
       "lib/rm-actions.ts": 1,
       "lib/rm-post-actions.ts": 1,
       "lib/rm-properties.ts": 1
-    },
-    "utc-today": {
-      "lib/brief-run.ts": 1,
-      "lib/collections-ntq-letter.ts": 1,
-      "lib/compliance-violations-data.ts": 1
     }
   }
 }
