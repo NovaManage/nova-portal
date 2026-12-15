@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import type { CaseDetail, CaseItem, Issuer, PropertyPick } from '@/lib/compliance-violations-data';
 import type { CallRow, ItemInput } from '@/lib/compliance-violations-actions';
 import {
@@ -40,7 +40,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   canEdit: boolean; canOrder: boolean; ordersOn: boolean;
 }) {
   const r = c.row;
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [ask, setAsk] = useState<Ask>(null);
   const [note, setNote] = useState('');
   const close = () => setAsk(null);
@@ -127,7 +127,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 <Field label="A note" htmlFor="case-note" hint="A call to the inspector, what the tenant said, anything the next person should know.">
                   <textarea id="case-note" className="n-textarea" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
                 </Field>
-                <div><Button busy={busy} disabled={!note.trim()} onClick={() => run(() => addCaseNote(r.id, note)).then((ok) => { if (ok) setNote(''); })}>Add the note</Button></div>
+                <div><Button busy={busy} disabled={!note.trim()} onClick={() => run(() => addCaseNote(r.id, note)).then(({ ok }) => { if (ok) setNote(''); })}>Add the note</Button></div>
               </div>
             </CardBody>}
             <CardBody>
@@ -228,6 +228,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 r.reinspect_on && { label: 'Re-inspection', value: `${fmtDate(r.reinspect_on)}${r.reinspect_window ? `, ${r.reinspect_window}` : ''}` },
                 !s8 && { label: 'Fine', value: r.fine_assessed ? <><Money value={(r.fine_cents ?? 0) / 100} />{r.fine_paid_on ? ` paid ${fmtDate(r.fine_paid_on)}` : ''}</> : r.fine_threat ? `None yet; threatened: ${r.fine_threat}` : 'None assessed' },
                 { label: 'Followed by', value: r.follow_name ?? 'Nobody' },
+                // Notes are the history's (Add a note); this shows only what the old notes field held until the move to the history.
                 r.notes && { label: 'Notes', value: <span className="n-prewrap">{r.notes}</span> },
               ]} />
             </CardBody>
@@ -238,50 +239,50 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
 
       {ask === 'order' && (
         <Confirm title="Make the work order in AppWork?" confirmLabel="Make the work order" busy={busy} onClose={close}
-          onConfirm={() => run(() => createWorkOrder(r.id)).then(done)}>
+          onConfirm={() => run(() => createWorkOrder(r.id)).then(({ ok }) => done(ok))}>
           <p>This makes one work order in AppWork for {r.place}, due {fmtDate(r.due)}. AppWork chooses the technician; the letters go on it as a note.</p>
           <pre className="n-pre">{orderText({ kind: r.kind, category: r.category, ref_no: r.ref_no, issuer: r.issuer, reinspect_on: r.reinspect_on }, c.items, (d) => fmtDate(d))}</pre>
         </Confirm>
       )}
-      {ask === 'link' && <LinkDialog busy={busy} onClose={close} onSave={(n) => run(() => linkOrder(r.id, n)).then(done)} />}
+      {ask === 'link' && <LinkDialog busy={busy} onClose={close} onSave={(n) => run(() => linkOrder(r.id, n)).then(({ ok }) => done(ok))} />}
       {ask === 'called' && <CalledDialog who={callWho} phone={callPhone} last={r.reinspect_requested_on} today={today} busy={busy} onClose={close}
-        onSave={(input) => run(() => calledForReinspection(r.id, input)).then(done)} />}
+        onSave={(input) => run(() => calledForReinspection(r.id, input)).then(({ ok }) => done(ok))} />}
       {ask && typeof ask === 'object' && 'calls' in ask && <CallsDialog caseId={r.id} whose={ask.calls}
         canMark={canEdit && !r.closed_on && (!!r.call || r.stage === 'reinspect_requested')}
-        busy={busy} onClose={close} onMark={(on) => run(() => calledForReinspection(r.id, { on })).then(done)} />}
-      {ask === 'appeal' && <AppealDialog r={r} today={today} busy={busy} onClose={close} onSave={(input) => run(() => saveAppeal(r.id, input)).then(done)} />}
+        busy={busy} onClose={close} onMark={(on) => run(() => calledForReinspection(r.id, { on })).then(({ ok }) => done(ok))} />}
+      {ask === 'appeal' && <AppealDialog r={r} today={today} busy={busy} onClose={close} onSave={(input) => run(() => saveAppeal(r.id, input)).then(({ ok }) => done(ok))} />}
       {ask === 'date' && <ReinspectDate initial={r.reinspect_on} window={r.reinspect_window} busy={busy} onClose={close}
-        onSave={(d, w) => run(() => updateCase(r.id, { reinspect_on: d, reinspect_window: w })).then(done)} />}
+        onSave={(d, w) => run(() => updateCase(r.id, { reinspect_on: d, reinspect_window: w })).then(({ ok }) => done(ok))} />}
       {ask === 'result' && <ResultDialog s8={s8} items={openItems} today={today} initial={r.reinspect_on} busy={busy} onClose={close}
-        onSave={(input) => run(() => recordReinspection(r.id, input)).then(done)} />}
-      {ask === 'close' && <CloseDialog s8={s8} today={today} busy={busy} onClose={close} onSave={(input) => run(() => closeCase(r.id, input)).then(done)} />}
+        onSave={(input) => run(() => recordReinspection(r.id, input)).then(({ ok }) => done(ok))} />}
+      {ask === 'close' && <CloseDialog s8={s8} today={today} busy={busy} onClose={close} onSave={(input) => run(() => closeCase(r.id, input)).then(({ ok }) => done(ok))} />}
       {ask === 'details' && <DetailsDialog c={c} people={people} issuers={issuers} properties={properties} busy={busy} onClose={close}
-        onSave={(f) => run(() => updateCase(r.id, f)).then(done)} />}
+        onSave={(f) => run(() => updateCase(r.id, f)).then(({ ok }) => done(ok))} />}
       {ask === 'delete' && (
         <Confirm danger title="Delete this case?" confirmLabel="Delete the case for good" busy={busy} onClose={close}
-          onConfirm={() => run(() => deleteCase(r.id)).then((ok) => { if (ok) window.location.assign('/compliance/violations'); })}>
+          onConfirm={() => run(() => deleteCase(r.id)).then(({ ok }) => { if (ok) window.location.assign('/compliance/violations'); })}>
           <p>Only for a case opened by mistake: its items and timeline go, and its letters go back to Letters to check. A real case is closed instead, so its history stays.</p>
         </Confirm>
       )}
       {ask && typeof ask === 'object' && 'item' in ask && <ItemDialog item={ask.item === 'new' ? null : ask.item} busy={busy} onClose={close}
-        onSave={(i) => run(() => saveItem(r.id, i)).then(done)} />}
+        onSave={(i) => run(() => saveItem(r.id, i)).then(({ ok }) => done(ok))} />}
       {ask && typeof ask === 'object' && 'state' in ask && <StateDialog item={ask.state} today={today} busy={busy} onClose={close}
-        onSave={(st, on) => run(() => setItemStates(r.id, [{ id: ask.state.id, state: st }], on)).then(done)} />}
+        onSave={(st, on) => run(() => setItemStates(r.id, [{ id: ask.state.id, state: st }], on)).then(({ ok }) => done(ok))} />}
       {ask && typeof ask === 'object' && 'remove' in ask && (
         <Confirm danger title="Take this item off?" confirmLabel="Take it off" busy={busy} onClose={close}
-          onConfirm={() => run(() => removeItem(r.id, ask.remove.id)).then(done)}>
+          onConfirm={() => run(() => removeItem(r.id, ask.remove.id)).then(({ ok }) => done(ok))}>
           <p>{ask.remove.description}</p><p className="n-sub">For an item entered by mistake. An item fixed or accepted is marked so instead.</p>
         </Confirm>
       )}
       {ask && typeof ask === 'object' && 'unlink' in ask && (
         <Confirm title={`Take order #${ask.unlink} off this case?`} confirmLabel="Take it off" busy={busy} onClose={close}
-          onConfirm={() => run(() => unlinkOrder(r.id, ask.unlink)).then(done)}>
+          onConfirm={() => run(() => unlinkOrder(r.id, ask.unlink)).then(({ ok }) => done(ok))}>
           <p>The order stays in AppWork as it is; only this case stops following it.</p>
         </Confirm>
       )}
       {ask && typeof ask === 'object' && 'attach' in ask && (
         <Confirm title={`Attach the letters to order #${ask.attach} again?`} confirmLabel="Attach them" busy={busy} onClose={close}
-          onConfirm={() => run(() => attachLettersAgain(r.id, ask.attach)).then(done)}>
+          onConfirm={() => run(() => attachLettersAgain(r.id, ask.attach)).then(({ ok }) => done(ok))}>
           <p>Every letter on this case goes on the order in AppWork as a new note, for when a letter came after the order was made.</p>
         </Confirm>
       )}
@@ -578,7 +579,7 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
     inspector_name: r.inspector_name ?? '', letter_date: r.letter_date ?? '', inspection_date: r.inspection_date ?? '', received_on: r.received_on,
     fine_assessed: r.fine_assessed, fine: r.fine_cents != null ? String(r.fine_cents / 100) : '', fine_paid_on: r.fine_paid_on ?? '',
     tenant_name: r.tenant_name ?? '', tenant_phone: r.tenant_phone ?? '', tenant_email: r.tenant_email ?? '', abated_from: r.abated_from ?? '', contract_ends: r.contract_ends ?? '', follow_by: r.follow_by ?? '',
-    summary: r.summary ?? '', notes: r.notes ?? '',
+    summary: r.summary ?? '',
   });
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const cents = f.fine.trim() === '' ? null : Math.round(Number(f.fine.replace(/[$,\s]/g, '')) * 100);
@@ -651,7 +652,6 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
       <Field label="Description" htmlFor="cd-sum" optional hint="One line, as the list shows it.">
         <input id="cd-sum" className="n-input" maxLength={600} value={f.summary} onChange={(e) => set({ summary: e.target.value })} />
       </Field>
-      <Field label="Notes" htmlFor="cd-notes" optional><textarea id="cd-notes" className="n-textarea" rows={3} maxLength={4000} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
     </div>
   </Dialog>;
 }

@@ -5,6 +5,6 @@
  * (private.guard_settings_sections, scripts/sql/2026-11-25-permissions-review-fixes.sql).
  */
 export const COMPLIANCE_SECTIONS: Readonly<Record<string, readonly string[]>> = {
-  'compliance.settings.move_outs': ['inspect_days', 'move_out_templates'],
+  'compliance.settings.move_outs': ['inspect_days', 'move_out_templates', 'excluded_properties'],
   'compliance.settings.technicians': ['open_limit', 'stale_days', 'min_to_rank', 'exclude_techs'],
 };

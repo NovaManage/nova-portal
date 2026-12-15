@@ -11,6 +11,7 @@
  */
 
 import { revalidatePath } from 'next/cache';
+import type { Result } from '@/lib/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refusalAll, type Need } from '@/lib/permissions/server';
@@ -20,7 +21,6 @@ import { logEvent } from '@/lib/payroll-notify';
 import { loadPaint, assignList, SETTING_PAINTERS, type PaintJob } from '@/lib/appwork-paint';
 import { isPaintConcern, paintIncludedText, paintRef, UNIT_TYPE_LABEL, UNIT_TYPES, type UnitType } from '@/lib/appwork-paint-core';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
 
 async function editor(runId: string, also: Array<[string, Need]> = []) {
   const sb = await supabaseServer();

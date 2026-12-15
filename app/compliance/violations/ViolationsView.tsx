@@ -7,7 +7,7 @@ import { matchesPick, NO_PICK, pickIsEmpty, type Foundation } from '@/lib/proper
 import { stageLabel, type Kind } from '@/lib/compliance-violations-core';
 import { STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, PropertyFilter, Tabs, TextButton, Toolbar,
+  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, PropertyFilter, Pills, TextButton, Toolbar,
   fmtDate, fmtMoney, plural, usePropertyPick, useSticky, type Column,
 } from '@/components/ui';
 
@@ -84,10 +84,10 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
         </Alert>
       )}
 
-      <Tabs label="Kind of case" idPrefix="vio" value={kind} onChange={(k) => { setKind(k); setPlace({ ...place, properties: [] }); }}
+      <Pills label="Kind of case" value={kind} onChange={(k) => { setKind(k); setPlace({ ...place, properties: [] }); }}
         items={[{ key: 'city', label: 'City violations', count: openOf('city') }, { key: 'section8', label: 'Section 8', count: openOf('section8') }]} />
 
-      <div role="tabpanel" id={`vio-panel-${kind}`} aria-labelledby={`vio-${kind}`} className="n-stack loose">
+      <div className="n-stack loose">
         <Toolbar>
           <div className="n-search">
             <Icon name="search" />
@@ -107,7 +107,7 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
               {followers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
-          {filtering && <TextButton onClick={clear}>Clear</TextButton>}
+          {filtering && <TextButton onClick={clear}>Clear filters</TextButton>}
         </Toolbar>
 
         {toAppeal.length > 0 && show !== 'appeal' && (
