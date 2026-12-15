@@ -10,6 +10,7 @@
 
 import type { ReviewOutcome } from '@/lib/renewal-review';
 import type { Facts, Ours, Suggestion } from '@/lib/renewal-learning';
+import { fmtMoney } from '@/components/ui/format';
 
 /* ------------------------------------------------------------- the broker's reply, point by point */
 
@@ -101,7 +102,7 @@ export const scrubMoney = (t: string | null | undefined) => (t == null ? t
     .replace(/\b\d{1,3}(,\d{3})+(\.\d{2})?\b/g, '[amount]'));
 
 /** A limit as the office writes it, so the model quotes it right (it once read 50000 as $500). */
-const dollars = (n: number | null | undefined) => (n == null ? null : `$${Math.round(n).toLocaleString('en-US')}`);
+const dollars = (n: number | null | undefined) => (n == null ? null : fmtMoney(n, { whole: true }));
 
 export function learningText(ours: Ours, facts: Facts, dismissed: { kind: string; target_id: string | null; name: string; note?: string | null }[] = []) {
   const notes = (xs: string[]) => xs.map((x) => scrubMoney(x) as string);

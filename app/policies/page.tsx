@@ -1,5 +1,7 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { insurancePart } from '@/lib/insurance-part';
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import PolicyTable from './PolicyTable';
 import { Suspense } from 'react';
 import { NewPolicyButton } from './PolicyDialogs';
@@ -14,49 +16,33 @@ export default async function Policies() {
   const part = await insurancePart(sb, 'insurance.policies');
   if (part) return (
     <Page template="list">
-      <PolicyTable rows={part.policies as any} groups={[]} parentOf={{}}
+      <PolicyTable rows={part.policies as any} foundation={await loadPropertyFoundation(sb)}
         intro="You are limited to certain properties: each policy shows only your properties, and its premium is the share allocated to them."
         introShort="Only your properties, and their share of each premium." />
     </Page>
   );
 
-  const [refs, list] = await Promise.all([
+  const [refs, foundation, list] = await Promise.all([
     Promise.all([
       sb.from('carriers').select('id, name').eq('active', true).order('name'),
       sb.from('policy_types').select('id, code, name, category').eq('active', true).order('sort_order').order('code'),
       sb.from('brokerages').select('id, name').eq('active', true).order('name'),
       sb.from('broker_contacts').select('id, name, brokerage_id').eq('active', true).order('name'),
-      sb.from('properties').select('id, name, unit_count, parent_property_id').eq('active', true).order('name'),
-      sb.from('property_groups')
-        .select('name, property_group_members(properties(name))')
-        .eq('active', true).order('name'),
     ]),
+    loadPropertyFoundation(sb),
     sb.from('v_policy_list').select('*').order('effective_date', { ascending: false }),
   ]);
 
-  const [carriers, ptypes, brokerages, contacts, properties, groupRows] = refs;
-
-  // A sub-property rolls up to its Rent Manager parent, so filtering by the
-  // parent should find the policies written on its associations.
-  const propById = new Map((properties.data ?? []).map((p: any) => [p.id, p.name]));
-  const parentOf: Record<string, string> = {};
-  for (const p of properties.data ?? []) {
-    const parent = p.parent_property_id ? propById.get(p.parent_property_id) : null;
-    if (parent) parentOf[p.name] = parent as string;
-  }
-  const groups = (groupRows.data ?? []).map((g: any) => ({
-    name: g.name,
-    members: (g.property_group_members ?? [])
-      .map((m: any) => m.properties?.name).filter(Boolean),
-  }));
+  const [carriers, ptypes, brokerages, contacts] = refs;
+  // Managed properties for the new-policy picker, parts after their property (the foundation's order).
+  const properties = foundation.properties.filter((p) => p.active)
+    .map((p) => ({ id: p.id, name: p.label, parent_property_id: p.parentId }));
   const { data, error } = list;
-  // The list view has no nested allocations, so bring the property names across
-  // in one extra query rather than N.
-  // An explicit ceiling: PostgREST caps a request at 1000 rows by default and
-  // truncating this would quietly drop properties out of the filter.
-  const { data: allocRows } = await sb.from('policy_allocations_seen')
-    .select('policy_id, premium, properties(name), entities(name)')
-    .limit(20000);
+  // The list view has no nested allocations, so bring the properties across in one extra query
+  // rather than N. Read whole: PostgREST stops at 1,000 rows whatever .limit asks, and the rows past
+  // it fell out of the property filter.
+  const { data: allocRows } = await readAll(() => sb.from('policy_allocations_seen')
+    .select('id, policy_id, premium, property_id, properties(name), entities(name)').order('id'));
   const byPolicy = new Map<string, any[]>();
   for (const a of allocRows ?? []) {
     if (!byPolicy.has(a.policy_id)) byPolicy.set(a.policy_id, []);
@@ -68,7 +54,7 @@ export default async function Policies() {
 
   return (
     <Page template="list">
-      <PolicyTable rows={rows as any} groups={groups} parentOf={parentOf}
+      <PolicyTable rows={rows as any} foundation={foundation}
         error={error ? <Alert tone="stop" title="The policies could not be read.">{error.message}</Alert> : null}
         intro="Drafts are incomplete by design: they hold what the old sheet knew and nothing more, and generate no accruals until completed."
         introShort="Drafts accrue nothing until they are finished."
@@ -77,7 +63,7 @@ export default async function Policies() {
             <NewPolicyButton
               carriers={carriers.data ?? []} ptypes={ptypes.data ?? []}
               brokerages={brokerages.data ?? []} contacts={contacts.data ?? []}
-              properties={properties.data ?? []} />
+              properties={properties} />
           </Suspense>
         </CanEdit>} />
     </Page>

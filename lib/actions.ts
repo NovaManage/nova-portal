@@ -607,8 +607,8 @@ export async function goLive(policyId: string): Promise<Result> {
       if (gap !== 0) {
         return { ok: false,
           error: `The note covers $${Number(f.covers_premium).toFixed(2)} but its Schedule of `
-            + `Policies lists $${(Number(f.covers_premium) - gap).toFixed(2)}. Assign the `
-            + `$${gap.toFixed(2)} difference (usually taxes and fees) to a policy on the note `
+            + `Policies lists ${fmtMoney(Number(f.covers_premium) - gap)}. Assign the `
+            + `${fmtMoney(gap)} difference (usually taxes and fees) to a policy on the note `
             + 'before going live, or the payments will not tie to the note.' };
       }
     }
@@ -713,7 +713,7 @@ export async function goLive(policyId: string): Promise<Result> {
     { accrual_ids: (madeAccruals ?? []).map((r: any) => r.id),
       cash_ids: madeCash.map((r: any) => r.id) }, prior);
 
-  revalidatePath('/insurance'); revalidatePath('/policies'); revalidatePath('/worklist');
+  revalidatePath('/insurance'); revalidatePath('/policies');
   revalidatePath(`/policies/${policyId}`);
   const n = premiumRows.length + feeRows.length;
   return { ok: true, message: `Live. ${n} accrual entries and ${events.length} cash events created.` };
@@ -1005,7 +1005,7 @@ export async function recordRefund(policyId: string, fd: FormData): Promise<Resu
     const left = madeIds.length ? await removeRows(sb, 'accrual_entries', madeIds) : null;
     return { ok: false, error: `${error.message}${left ? ` — and the adjustment could not be taken back: ${left}` : ''}` };
   }
-  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/history');
+  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/analytics');
   return { ok: true,
     message: (amount === 0 ? 'Recorded — no refund due.' : 'Refund recorded.')
       + (diffCents !== 0 ? ` The write-off was adjusted by ${money(diffCents / 100)} in the cancellation month.` : '') };
@@ -1195,8 +1195,7 @@ export async function saveInstallmentPlan(
   // the finance charge and counted fee rows as payments.
   const centsOf = (kinds: string[]) => rows.filter((r) => kinds.includes(r.kind))
     .reduce((t, r) => t + Math.round(r.amount * 100), 0);
-  const money = (c: number) => '$' + (c / 100).toLocaleString('en-US',
-    { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (c: number) => fmtMoney(c / 100);
   const payments = rows.filter((r) => r.kind !== 'fee' && r.kind !== 'billing_fee').length;
   const charge = centsOf(['fee']);
   const billing = centsOf(['billing_fee']);
@@ -1235,8 +1234,21 @@ export async function supersedeDocument(policyId: string, docId: string): Promis
   return { ok: true, message: 'Document removed from the policy.' };
 }
 
+/**
+ * Every table that records a file in the policy-documents bucket. A link is signed only for a path one of
+ * them holds in a row the person may see (security fix, Dec 15 2026): it once signed any path, so someone
+ * with Renewals or Recommendations › Letters could open every claim's files, past the claim's redaction.
+ * The bucket's own read policy is split by folder too (scripts/sql/2027-01-26-insurance-claim-files-storage.sql).
+ */
+const DOCUMENT_TABLES = ['policy_documents', 'claim_documents', 'recommendation_documents', 'quote_documents', 'document_readings'] as const;
+
 export async function signedDocumentUrl(path: string): Promise<string | null> {
+  if (!path || typeof path !== 'string') return null;
   const sb = await supabaseServer();
+  // Read with the person's own session, so row level security decides which rows they may see.
+  const seen = await Promise.all(DOCUMENT_TABLES.map((t) =>
+    sb.from(t).select('storage_path').eq('storage_path', path).limit(1)));
+  if (!seen.some((r: any) => (r.data ?? []).length > 0)) return null;
   const { data } = await sb.storage.from('policy-documents').createSignedUrl(path, 300);
   return data?.signedUrl ?? null;
 }
@@ -1289,6 +1301,7 @@ export async function createPolicy(fd: FormData): Promise<Result> {
   // Properties come across as ids on the form; one allocation line each.
   const props = fd.getAll('property_ids').map(String).filter(Boolean);
   if (props.length) {
+    // The property's own record (its owning entity), not the property list: the foundation carries no owner.
     const { data: propRows } = await sb.from('properties')
       .select('id, entity_id').in('id', props);
     const lines = (propRows ?? []).map((p) => ({
@@ -1302,7 +1315,7 @@ export async function createPolicy(fd: FormData): Promise<Result> {
     if (e2) return fail(e2);
   }
 
-  revalidatePath('/policies'); revalidatePath('/insurance'); revalidatePath('/worklist'); revalidatePath('/claims');
+  revalidatePath('/policies'); revalidatePath('/insurance'); revalidatePath('/claims');
   if (past) return { ok: true, message: `Past policy recorded. ${props.length} propert${props.length === 1 ? 'y' : 'ies'} attached.`,
     id: created.id } as any;
   return { ok: true, message: `Draft created. ${props.length} propert${props.length === 1 ? 'y' : 'ies'} attached.`,
@@ -1460,7 +1473,7 @@ export async function deletePolicy(policyId: string, confirmText: string): Promi
     return { ok: false, error: 'Delete was refused. Nothing was removed from the policy itself.' };
   }
 
-  revalidatePath('/policies'); revalidatePath('/insurance'); revalidatePath('/worklist');
+  revalidatePath('/policies'); revalidatePath('/insurance');
   return { ok: true, message: `${pol.policy_number} deleted. The change log kept a copy.` };
 }
 
@@ -1484,6 +1497,7 @@ export async function saveProperty(id: string | null, fd: FormData): Promise<Res
     return { ok: false, error: 'Properties come from Rent Manager. Add the property there (it appears here the next morning), or pick the property this is part of.' };
   }
   if (id) {
+    // The property editor reads the record it is about to change (its Rent Manager tie), not the property list.
     const { data: was } = await sb.from('properties').select('rm_property_id, parent_property_id').eq('id', id).maybeSingle();
     // A Rent Manager property keeps Rent Manager's name and stays a property, not a part.
     if (was?.rm_property_id != null) { delete row.name; delete row.parent_property_id; }
@@ -1586,6 +1600,7 @@ export async function addPropertyMidTerm(policyId: string, fd: FormData): Promis
     return { ok: false, error: 'The endorsement date must fall inside the policy term.' };
   }
 
+  // The property's own record (its owning entity), not the property list: the foundation carries no owner.
   const { data: prop } = await sb.from('properties')
     .select('id, entity_id').eq('id', propertyId).single();
   if (!prop?.entity_id) {
@@ -1872,7 +1887,7 @@ export async function saveGroup(id: string | null, fd: FormData): Promise<Result
     ? await sb.from('property_groups').update(row).eq('id', id).select('id').single()
     : await sb.from('property_groups').insert(row).select('id').single();
   if (error) return fail(error);
-  revalidatePath('/manage'); revalidatePath('/history'); revalidatePath('/policies');
+  revalidatePath('/manage'); revalidatePath('/analytics'); revalidatePath('/policies');
   return { ok: true, message: 'Group saved.', id: data.id } as any;
 }
 
@@ -1886,7 +1901,7 @@ export async function setGroupMembers(groupId: string, propertyIds: string[]): P
       .insert(propertyIds.map((p) => ({ group_id: groupId, property_id: p })));
     if (e2) return fail(e2);
   }
-  revalidatePath('/manage'); revalidatePath('/history'); revalidatePath('/policies');
+  revalidatePath('/manage'); revalidatePath('/analytics'); revalidatePath('/policies');
   return { ok: true, message: `${propertyIds.length} propert${propertyIds.length === 1 ? 'y' : 'ies'} in the group.` };
 }
 
@@ -1987,7 +2002,7 @@ export async function rebuildSchedule(policyId: string): Promise<Result> {
       + `be saved (${eM.message}). Do not rebuild again; tell an admin.` };
   }
 
-  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/history');
+  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/analytics');
   return { ok: true,
     message: `Schedule rebuilt — ${(made ?? []).length} entries at the current premium. `
       + 'Endorsements and write-offs were left as they are.' };
@@ -2081,7 +2096,7 @@ export async function undoAction(actionId: string): Promise<Result> {
     .update({ undone_at: new Date().toISOString() }).eq('id', actionId);
   if (e2) return fail(e2);
 
-  revalidatePath(`/policies/${act.policy_id}`); revalidatePath('/insurance'); revalidatePath('/history');
+  revalidatePath(`/policies/${act.policy_id}`); revalidatePath('/insurance'); revalidatePath('/analytics');
   return { ok: true, message: `Undone: ${act.summary}` };
 }
 
@@ -2137,7 +2152,7 @@ export async function reopenPolicy(policyId: string): Promise<Result> {
     .update({ undone_at: new Date().toISOString() })
     .eq('policy_id', policyId).in('kind', ['cancel', 'rewrite']).is('undone_at', null);
 
-  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/history');
+  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/analytics');
   return { ok: true,
     message: `Reopened. ${offsets?.length ?? 0} write-off entr${offsets?.length === 1 ? 'y' : 'ies'} removed.` };
 }
@@ -2157,6 +2172,7 @@ export async function reassignAllocation(
 ): Promise<Result> {
   const sb = await supabaseServer();
 
+  // The property's own record (its owning entity), not the property list: the foundation carries no owner.
   const { data: prop, error } = await sb.from('properties')
     .select('id, name, entity_id').eq('id', propertyId).single();
   if (error) return fail(error);
@@ -2179,7 +2195,7 @@ export async function reassignAllocation(
     .eq('allocation_id', allocationId);
   if (e2) return fail(e2);
 
-  revalidatePath(`/policies/${policyId}`); revalidatePath('/history'); revalidatePath('/insurance');
+  revalidatePath(`/policies/${policyId}`); revalidatePath('/analytics'); revalidatePath('/insurance');
   return { ok: true,
     message: `Moved from ${(before as any)?.properties?.name ?? 'unassigned'} to ${prop.name}.` };
 }
@@ -2605,6 +2621,7 @@ export async function addPropertyToDraft(
     return { ok: false, error: 'This policy is live — use “Add a property mid-term”.' };
   }
 
+  // The property's own record (its owning entity), not the property list: the foundation carries no owner.
   const { data: prop } = await sb.from('properties')
     .select('id, name, entity_id').eq('id', propertyId).single();
   if (!prop?.entity_id) {
@@ -2646,40 +2663,6 @@ export async function removePropertyFromDraft(
   return { ok: true, message: 'Property removed from the policy.' };
 }
 
-/* -------------------------------------------------------------- buildings */
-
-export async function saveBuilding(id: string | null, fd: FormData): Promise<Result> {
-  const sb = await supabaseServer();
-  const row: Record<string, any> = {
-    name: str(fd.get('name')),
-    city: str(fd.get('city')),
-    property_id: str(fd.get('property_id')),
-    unit_count: num(fd.get('unit_count')) ?? 0,
-    part_of_id: str(fd.get('part_of_id')),
-    note: str(fd.get('note')),
-  };
-  if (!row.name) return { ok: false, error: 'A building needs an address.' };
-  if (!row.property_id) return { ok: false, error: 'Link it to a property.' };
-  if (id && row.part_of_id === id) {
-    return { ok: false, error: 'A building cannot be part of itself.' };
-  }
-
-  const { error } = id
-    ? await sb.from('buildings').update(row).eq('id', id)
-    : await sb.from('buildings').insert(row);
-  if (error) return fail(error);
-  revalidatePath('/manage'); revalidatePath('/history');
-  return { ok: true, message: id ? 'Building updated.' : 'Building added.' };
-}
-
-export async function setBuildingActive(id: string, active: boolean): Promise<Result> {
-  const sb = await supabaseServer();
-  const { error } = await sb.from('buildings').update({ active }).eq('id', id);
-  if (error) return fail(error);
-  revalidatePath('/manage'); revalidatePath('/history');
-  return { ok: true, message: active ? 'Building restored.' : 'Building hidden.' };
-}
-
 /* ------------------------------------------------------ deleting list rows */
 
 /**
@@ -2708,7 +2691,6 @@ const REF_CHECKS: Record<string, { table: string; column: string; label: string 
     { table: 'buildings', column: 'property_id', label: 'building' },
     { table: 'properties', column: 'parent_property_id', label: 'property rolling up to it' },
   ],
-  buildings: [{ table: 'buildings', column: 'part_of_id', label: 'building' }],
   gl_accounts: [],
   property_groups: [],
 };
@@ -2737,7 +2719,7 @@ export async function deleteRef(table: string, id: string): Promise<Result> {
   const { error } = await sb.from(table).delete().eq('id', id);
   if (error) return fail(error);
 
-  revalidatePath('/manage'); revalidatePath('/history'); revalidatePath('/policies');
+  revalidatePath('/manage'); revalidatePath('/analytics'); revalidatePath('/policies');
   return { ok: true, message: 'Deleted.' };
 }
 
@@ -3105,6 +3087,7 @@ async function tellCombined(sb: any, cycleId: string, quoteId: string, who: stri
   const { data: open } = await sb.from('renewal_cycles_seen').select('id, policy_id')
     .in('policy_id', with_.map((e) => e.policy_id)).is('closed_at', null).neq('stage', 'abandoned');
   const propIds = with_.flatMap((e) => e.property_ids ?? []);
+  // A few names for one message, by id (a server action with no foundation loaded).
   const { data: names } = propIds.length ? await sb.from('properties').select('id, name').in('id', propIds) : { data: [] as any[] };
   const nameOf = new Map((names ?? []).map((n: any) => [n.id, n.name]));
   for (const o of (open ?? []) as any[]) {
@@ -3628,7 +3611,7 @@ export async function endorsePremium(policyId: string, fd: FormData): Promise<Re
       + (reason ? ` — ${reason}` : ''),
     { accrual_ids: made }, prior);
 
-  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/history');
+  revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/analytics');
   return { ok: true,
     message: `${moved < 0 ? 'Return' : 'Additional'} premium of ${money(Math.abs(moved))} `
       + `spread over the remaining months.` };

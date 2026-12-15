@@ -12,6 +12,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { PAY_TYPE_LABEL } from '@/lib/format';
 import PolicyRecordView from './PolicyRecord';
 import { insurancePart } from '@/lib/insurance-part';
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { PolicyPartDetail } from '../PolicyParts';
 import {
   generatePremiumAccrual, generateFinanceChargeAccrual, noteShareOf,
@@ -194,7 +196,7 @@ export default async function PolicyDetail(
   // Every term of this coverage, oldest first.
   // A consolidation — two policies replaced by one — gives this policy two
   // roots, so a single-row fetch found nothing and the History tab went blank.
-  const [{ data: chainRoots }, { data: predRows }, { data: allProperties },
+  const [{ data: chainRoots }, { data: predRows }, foundation,
          { data: financeable }, { data: actionRows },
          { data: renewalCycles }, { data: policyClaims },
          { data: policyRecs }, { data: noticeConditions },
@@ -203,7 +205,7 @@ export default async function PolicyDetail(
     sb.from('policy_links')
       .select('predecessor_id, kind, effective_date, note, policies:policies_seen!policy_links_predecessor_id_fkey(policy_number, total_premium, record_only, carriers(name), policy_types(code))')
       .eq('successor_id', id),
-    sb.from('properties').select('id, name').eq('active', true).order('name'),
+    loadPropertyFoundation(sb),
     // Policies a note could also finance, with enough detail to tell them apart
     // in the picker. One entry per destructured name above — an extra query here
     // shifts every result after it onto the wrong variable.
@@ -346,30 +348,19 @@ export default async function PolicyDetail(
   const { data: register } = await sb.from('v_policy_list')
     .select('id, policy_number, policy_type, carrier, brokerage, pay_type, total_premium, effective_status, expiration_date')
     .order('expiration_date');
-  // The filter finds a policy by the properties it covers too, as the list page
-  // does: a property's name, and its Rent Manager parent's, so searching a parent
-  // finds the policies written on its parts. One query, not one per policy.
-  // The groups the Policies list filters by, for the same filter here.
-  const { data: groupRows } = await sb.from('property_groups')
-    .select('name, property_group_members(properties(name))').eq('active', true).order('name');
-  const regGroups = (groupRows ?? []).map((g: any) => ({
-    name: g.name, members: (g.property_group_members ?? []).map((m: any) => m.properties?.name).filter(Boolean),
-  }));
-  const { data: regAllocs } = await sb.from('policy_allocations_seen')
-    .select('policy_id, properties(name, parent:parent_property_id(name)), entities(name)')
-    .limit(20000);
-  // The property names on each policy, as the list page searches them (no parents or entities).
+  // The property filter finds a policy by the properties it covers, as the list page does (the shared
+  // foundation: a part counts under its property). Read whole: one read stops at 1,000 rows.
+  const { data: regAllocs } = await readAll(() => sb.from('policy_allocations_seen')
+    .select('id, policy_id, property_id, properties(name), entities(name)').order('id'));
+  // The property names on each policy, as the list page searches them.
   const searchNames = new Map<string, string[]>();
-  const filterNames = new Map<string, string[]>();
+  const idsOf: Record<string, string[]> = {};
   // What each policy covers, for its line in the list: the property (the entity when the
   // line has none), which tells two policies apart where the carrier often doesn't.
   const coversOf = new Map<string, string[]>();
   for (const a of (regAllocs ?? []) as any[]) {
     if (a.properties?.name) searchNames.set(a.policy_id, [...(searchNames.get(a.policy_id) ?? []), a.properties.name]);
-    // The names the property filter finds it under, as the list page's: the property and its parent, or the
-    // entity when the line has no property.
-    const under = a.properties?.name ? [a.properties.name, a.properties.parent?.name] : [a.entities?.name];
-    filterNames.set(a.policy_id, [...(filterNames.get(a.policy_id) ?? []), ...under.filter(Boolean)]);
+    if (a.property_id && !(idsOf[a.policy_id] ??= []).includes(a.property_id)) idsOf[a.policy_id].push(a.property_id);
     const place = a.properties?.name ?? a.entities?.name;
     const had = coversOf.get(a.policy_id) ?? [];
     if (place && !had.includes(place)) coversOf.set(a.policy_id, [...had, place]);
@@ -390,8 +381,7 @@ export default async function PolicyDetail(
   return (
     <Page template="beside">
       <div className="n-beside">
-        <PolicyRegList items={regItems} currentId={pol.id} groups={regGroups}
-          namesOf={Object.fromEntries([...filterNames.entries()].map(([id, names]) => [id, [...new Set(names)]]))} />
+        <PolicyRegList items={regItems} currentId={pol.id} foundation={foundation} idsOf={idsOf} />
         <div className="n-stack loose">
       <PolicyRecordView
         // The record draws the head and the key figures: its Actions menu sits in the head,
@@ -449,7 +439,7 @@ export default async function PolicyDetail(
         siblings={seesMoney ? siblings : stripColumns(siblings as any[], 'policies', perms)}
         chain={seesMoney ? chain ?? [] : stripColumns((chain ?? []) as any[], 'policies', perms)}
         predecessors={seesMoney ? predecessors : stripColumns(predecessors as any[], 'policies', perms)}
-        allProperties={allProperties ?? []}
+        allProperties={foundation.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label }))}
         financeableOptions={seesMoney ? financeable ?? [] : []}
         actions={actions}
         renewalCycles={renewalCycles ?? []}

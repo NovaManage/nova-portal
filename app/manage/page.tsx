@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Insurance › Setup: every insurance setting and list in one place (owner, Nov 26 2026), as each
- * other section has its Setup. Properties (with their buildings and what Rent Manager says of them),
+ * other section has its Setup. Properties (with their parts and what Rent Manager says of them),
  * groups and entities; carriers, brokers and the other lists policies point at; Our standards and the
  * renewal reminders (moved from Renewals); who new recommendations go to (moved from Recommendations).
  * The page opens for anyone who may see any of its sections, and each section shows only to them.
@@ -23,7 +23,7 @@ export default async function Setup() {
   // Every property's details: not for someone limited to certain properties (permissions part 4).
   if (await isLimited()) return <PropertyLimitNote what="Insurance setup" />;
 
-  const [carriers, brokerages, contacts, ptypes, finCos, entities, gl, props, blds, grps,
+  const [carriers, brokerages, contacts, ptypes, finCos, entities, gl, props, grps,
     cfg, excl, subs, stds, runs, recCfg, policies, links, learning] = await Promise.all([
     sb.from('carriers').select('id, name, active').order('name'),
     sb.from('brokerages').select('id, name, active').order('name'),
@@ -34,8 +34,8 @@ export default async function Setup() {
     sb.from('finance_companies').select('id, name, active').order('name'),
     sb.from('entities').select('id, name, active').order('name'),
     sb.from('gl_accounts').select('id, number, name, parent, postable, active').eq('active', true).order('number'),
+    // Setup edits the properties and the groups themselves (owner, units, ties, members): the editor reads the tables.
     sb.from('properties').select('id, name, entity_id, unit_count, in_rent_manager, parent_property_id, active, rm_property_id, rm_synced_at').order('name'),
-    sb.from('buildings').select('id, name, city, unit_count, property_id, part_of_id, note, active').order('name').limit(5000),
     sb.from('property_groups')
       .select('id, name, kind, note, property_group_members(properties(id, name, unit_count))')
       .eq('active', true).order('name'),
@@ -63,7 +63,6 @@ export default async function Setup() {
   return (
     <SetupView
       properties={props.data ?? []}
-      buildings={blds.data ?? []}
       groups={(grps.data ?? []).map((g: any) => ({
         ...g, members: (g.property_group_members ?? []).map((m: any) => m.properties).filter(Boolean),
       }))}

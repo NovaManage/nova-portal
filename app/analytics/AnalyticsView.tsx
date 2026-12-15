@@ -4,65 +4,60 @@ import { useMemo } from 'react';
 import { monthLabel, CATEGORY_SHORT, PAY_TYPE_LABEL } from '@/lib/format';
 import { cashByMonth } from '@/lib/insurance-months';
 import {
-  Badge, BarChart, Button, Card, CardBody, CardHead, DataTable, Empty, Figures, Footnote, Kpi, Money, RankList, Section, Seg, ShareList, Toolbar,
-  fmtMoney, fmtPct, useSticky, type Column,
+  Badge, BarChart, Button, Card, CardBody, CardHead, DataTable, Empty, Figures, Footnote, Kpi, Money, RankList, Section, ShareList, Toolbar,
+  fmtMoney, fmtPct, type Column,
 } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
+import { ReportPickBar, useReportPick } from './useReportPick';
 
-type Scope = Record<string, { properties: string[]; entities: string[]; groups: string[] }>;
-
-
-const DIMENSIONS = [
-  { k: 'property', label: 'Property' },
-  { k: 'group',    label: 'Group' },
-  { k: 'entity',   label: 'Entity' },
-] as const;
+/** Each policy's properties (and parts) by id, and its entities, for the cash figures. */
+type Scope = Record<string, { properties: string[]; entities: string[] }>;
 
 /**
- * Everything on this page narrows to one property, group or entity.
+ * Everything on this page narrows with the shared property filter (location, portfolio, group, property)
+ * and an entity, the same pick as every Reports tab.
  *
  * The aggregates are computed here rather than read from a view, because a view
  * cannot be filtered after the fact — and the whole point is to ask "what does
  * Carriage cost" without leaving the page.
  */
 export default function AnalyticsView({
-  history, cash, renewalCash, financing, mix, renewalChange, live, scope, months,
+  history, cash, renewalCash, financing, mix, renewalChange, live, scope, months, foundation,
 }: {
   history: any[]; cash: any[]; renewalCash: any[]; financing: any[]; months: string[];
-  mix: any[]; renewalChange: any[]; live: any[]; scope: Scope;
+  mix: any[]; renewalChange: any[]; live: any[]; scope: Scope; foundation: Foundation;
 }) {
-  const [dim, setDim] = useSticky<'property' | 'group' | 'entity'>('ins.analytics.dim', 'property');
-  const [pick, setPick] = useSticky('ins.analytics.pick', '');
+  const rp = useReportPick(foundation);
+  /** The pick in words, or empty when nothing is picked. */
+  const pick = rp.active ? rp.words : '';
 
-  const options = useMemo(() => {
-    const key = dim === 'property' ? 'property' : dim === 'entity' ? 'entity' : 'group_name';
-    return [...new Set(history.map((r) => r[key]).filter(Boolean))].sort() as string[];
-  }, [history, dim]);
-
-  /** Does a policy fall inside the current filter? */
+  /** Does a policy fall inside the current filter? A policy is in when any of its lines is. */
   const inScope = (policyId: string) => {
-    if (!pick) return true;
+    if (!rp.active) return true;
     const s = scope[policyId];
     if (!s) return false;
-    const list = dim === 'property' ? s.properties : dim === 'entity' ? s.entities : s.groups;
-    return list.includes(pick);
+    const ids: Array<string | null> = s.properties.length ? s.properties : [null];
+    return ids.some((id) => (s.entities.length ? s.entities : [null]).some((e) => rp.inPick(id, e)));
   };
 
-  const rows = useMemo(() => {
-    if (!pick) return history;
-    const key = dim === 'property' ? 'property' : dim === 'entity' ? 'entity' : 'group_name';
-    return history.filter((r) => r[key] === pick);
-  }, [history, dim, pick]);
-
-  /* Each allocation line is one row; de-duplicate before counting policies. */
+  /* The view has one row per allocation and group; each allocation counts once (by its id: two lines of one
+     policy on two parts of one property are two allocations, which the old key by property name merged). */
   const uniq = useMemo(() => {
     const seen = new Set<string>();
-    return rows.filter((r) => {
-      const k = `${r.policy_id}|${r.property ?? r.entity}|${r.policy_type}`;
+    return history.filter((r) => {
+      if (!rp.inPick(r.property_id, r.entity)) return false;
+      const k = r.allocation_id ?? `${r.policy_id}|${r.property ?? r.entity}|${r.policy_type}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-  }, [rows]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history, rp.place, rp.entity, foundation]);
+  const entities = useMemo(() => [...new Set(history.map((r) => r.entity).filter(Boolean))].sort() as string[], [history]);
+  const placeIds = useMemo(() => {
+    const seen = new Set<string>();
+    return history.filter((r) => (!rp.entity || r.entity === rp.entity) && !seen.has(r.allocation_id) && seen.add(r.allocation_id)).map((r) => r.property_id);
+  }, [history, rp.entity]);
 
   const years = useMemo(
     () => [...new Set(uniq.map((r) => r.policy_year))].sort() as number[], [uniq]);
@@ -148,7 +143,8 @@ export default function AnalyticsView({
   const cashRows = useMemo(() => cashByMonth(months,
     cash.filter((r) => inScope(r.policy_id)), renewalCash.filter((r) => inScope(r.policy_id)))
     .map((c) => [c.period_month, { total: c.total, renewal: c.renewal }] as const),
-  [cash, renewalCash, months, pick, dim, scope]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [cash, renewalCash, months, rp.place, rp.entity, scope]);
 
   const cashTotal = cashRows.reduce((s, [, v]) => s + v.total, 0);
 
@@ -163,12 +159,13 @@ export default function AnalyticsView({
     : live.filter((p: any) => p.effective_status === 'in force')
         .reduce((s: number, p: any) => s + Number(p.total_premium), 0);
 
+  // Renewals are by property (no entity on them): narrowed by the property filter only.
   const movers = useMemo(() => (renewalChange ?? [])
-    .filter((r: any) => r.change_pct !== null && (!pick || r.property === pick
-      || dim !== 'property'))
+    .filter((r: any) => r.change_pct !== null && (!rp.placed || rp.inPick(r.property_id)))
     .sort((a: any, b: any) =>
       Math.abs(Number(b.change_amount)) - Math.abs(Number(a.change_amount))),
-  [renewalChange, pick, dim]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [renewalChange, rp.place, foundation]);
 
   const fin = financing[0];
   const latestTotal = sum(uniq.filter((r) => r.policy_year === latest));
@@ -222,12 +219,8 @@ export default function AnalyticsView({
   return (
     <>
       <Card clip>
-        <Toolbar end={pick ? <Button size="sm" onClick={() => setPick('')}>Show the whole programme</Button> : undefined}>
-          <Seg label="Look at" value={dim} onChange={(k) => { setDim(k); setPick(''); }} items={DIMENSIONS.map((d) => ({ key: d.k, label: d.label }))} />
-          <select className="n-select sm" value={pick} onChange={(e) => setPick(e.target.value)} aria-label={`Which ${dim}`}>
-            <option value="">Everything: the whole programme</option>
-            {options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+        <Toolbar end={pick ? <Button size="sm" onClick={rp.clear}>Show the whole programme</Button> : undefined}>
+          <ReportPickBar foundation={foundation} pick={rp} propertyIds={placeIds} entities={entities} />
         </Toolbar>
       </Card>
 
@@ -354,7 +347,7 @@ export default function AnalyticsView({
             {[movers.length ? '' : 'Renewal movement appears once a policy has been renewed and both terms are live.',
               !pick && !mix.length ? 'How the programme is funded appears once live policies carry a pay type.' : '',
               avgPerUnit == null ? 'Per unit needs unit counts, which come from Rent Manager (Setup).' : '',
-              pick ? `The cost of financing is read for the whole programme: a note can cover several properties, so it is not split by ${dim}.` : '',
+              pick ? `The cost of financing is read for the whole programme: a note can cover several properties, so it is not split by property or entity.` : '',
             ].filter(Boolean).join(' ') || 'Drafts are left out; figures appear as policies go live.'}
           </Footnote>
         </>

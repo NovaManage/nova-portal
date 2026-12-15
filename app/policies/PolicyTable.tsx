@@ -10,7 +10,9 @@ import { PAY_TYPE_LABEL } from '@/lib/format';
 import { todayNY } from '@/lib/dates';
 import { categoryTone } from './tones';
 import { useCan } from '@/components/Session';
-import { STATES, usePolicyFilters, inPropertyOrGroup, PropertySelect, type StateKey } from './usePolicyFilters';
+import { STATES, usePolicyFilters, policyInPick, PolicyPlaceFilter, type StateKey } from './usePolicyFilters';
+import type { Foundation } from '@/lib/property-foundation';
+import { NO_PICK } from '@/lib/property-foundation';
 
 type Row = {
   id: string;
@@ -24,7 +26,7 @@ type Row = {
   source_row: number | null;
   policy_type: string; category: string; carrier: string | null; brokerage: string | null;
   effective_status: string; has_successor: boolean;
-  policy_allocations: { premium: string | null; properties: { name: string } | null }[];
+  policy_allocations: { premium: string | null; property_id: string | null; properties: { name: string } | null }[];
 };
 
 
@@ -39,8 +41,8 @@ export const STATUS_TONE: Record<string, Tone> = {
 const daysTo = (iso: string) => Math.round((Date.parse(`${iso}T12:00:00Z`) - Date.parse(`${todayNY()}T12:00:00Z`)) / 86_400_000);
 const RENEWAL_WINDOW = 90;
 
-export default function PolicyTable({ rows, groups, parentOf, intro, introShort, action, error }: {
-  rows: Row[]; groups: any[]; parentOf: Record<string, string>;
+export default function PolicyTable({ rows, foundation, intro, introShort, action, error }: {
+  rows: Row[]; foundation: Foundation;
   intro?: React.ReactNode; introShort?: React.ReactNode; action?: React.ReactNode; error?: React.ReactNode;
 }) {
   // Filters persist for the session, so opening a policy and coming back does
@@ -49,41 +51,24 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
   // Premiums are Policies › Money and accruals: without it the column isn't there at all (the
   // database gives no premium either; security review H2).
   const seesMoney = useCan('insurance.policies.money');
-  const { q, setQ, state, setState, property, setProperty, clear } = usePolicyFilters();
+  const { q, setQ, state, setState, place, setPlace, placed, clear } = usePolicyFilters();
   const params = useSearchParams();
 
   useEffect(() => {
     // A link that names a view (the menu's "drafts to finish") wins over the saved one.
     const asked = params.get('show');
-    if (asked && STATES.some((s) => s.key === asked)) { setState(asked as StateKey); setQ(''); setProperty(''); }
+    if (asked && STATES.some((s) => s.key === asked)) { setState(asked as StateKey); setQ(''); setPlace(NO_PICK); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
-  /**
-   * Every name a policy can be found under: the properties on it, the Rent
-   * Manager parent those roll up to, and — for a policy written at entity level
-   * with no property — the entity. Without the last two, some policies would be
-   * unreachable from this filter entirely.
-   */
-  const namesFor = (p: Row): string[] => {
-    const out = new Set<string>();
-    for (const a of p.policy_allocations ?? []) {
-      const n = a.properties?.name;
-      if (n) {
-        out.add(n);
-        const parent = parentOf[n];
-        if (parent) out.add(parent);
-      } else if ((a as any).entities?.name) {
-        out.add((a as any).entities.name);
-      }
-    }
-    return [...out];
-  };
-
-  const inProperty = (p: Row) => inPropertyOrGroup(property, namesFor(p), groups);
-  const namesPerPolicy = useMemo(() => rows.map(namesFor),
+  /** The properties a policy covers, for the property filter (a part counts under its property there). */
+  const idsFor = (p: Row): string[] => (p.policy_allocations ?? []).map((a) => a.property_id).filter(Boolean) as string[];
+  const inProperty = (p: Row) => policyInPick(foundation, idsFor(p), place);
+  const idsPerPolicy = useMemo(() => rows.map(idsFor),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, parentOf]);
+    [rows]);
+  /** The first property's name, to sort the Properties column by. */
+  const firstName = (p: Row) => (p.policy_allocations ?? []).map((a) => a.properties?.name ?? (a as any).entities?.name).find(Boolean) ?? null;
   // Everything is already loaded, so filtering happens as you type — no round
   // trip, and the search covers carrier and property, not just policy number.
   const matchesText = (p: Row) => {
@@ -98,7 +83,7 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
   const counts = Object.fromEntries(STATES.map((st) => [st.key, narrowedRows.filter((p) => st.match(p.effective_status)).length]));
 
   const noun = state === 'draft' ? 'drafts' : state === 'ended' ? 'ended policies' : state === 'current' ? 'current policies' : 'policies';
-  const narrowed = Boolean(q || property);
+  const narrowed = Boolean(q || placed);
 
   const cols: Column<Row>[] = [
     { key: 'policy_number', label: 'Policy', className: 'n-nowrap', render: (p) => (
@@ -108,7 +93,7 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
     { key: 'carrier', label: 'Carrier', render: (p) => p.carrier ?? <Badge tone="stop">Missing</Badge> },
     /* On a phone each row is a card: the property list and the pay type wrapped word by word
        and made each card half a screen. Both stay on the desk table and on the policy itself. */
-    { key: 'properties', label: 'Properties', phoneHide: true, sortValue: (p) => namesFor(p)[0] ?? null, render: (p) => {
+    { key: 'properties', label: 'Properties', phoneHide: true, sortValue: firstName, render: (p) => {
       const props = (p.policy_allocations ?? []).map((a) => a.properties?.name).filter(Boolean);
       const needsBreakdown = seesMoney && (p.policy_allocations ?? []).some((a) => a.premium === null);
       return (
@@ -148,7 +133,7 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
       <Card clip>
         <Toolbar end={<>
           <span className="n-sub n-tabular">{filtered.length} of {rows.length}</span>
-          {(q || property || state !== 'current') && (
+          {(q || placed || state !== 'current') && (
             <Button size="sm" onClick={clear}>Clear filters</Button>
           )}
         </>}>
@@ -156,7 +141,7 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
             <input className="n-input sm" type="search" value={q} onChange={(e) => setQ(e.target.value)}
               placeholder="Find a policy" aria-label="Find a policy" />
           </div>
-          <PropertySelect value={property} onChange={setProperty} groups={groups} namesPerPolicy={namesPerPolicy} />
+          <PolicyPlaceFilter foundation={foundation} idsPerPolicy={idsPerPolicy} value={place} onChange={setPlace} />
           <Pills label="Show" value={state} onChange={setState}
             items={STATES.map((s) => ({ key: s.key, label: s.label, count: counts[s.key] }))} />
         </Toolbar>
@@ -167,7 +152,7 @@ export default function PolicyTable({ rows, groups, parentOf, intro, introShort,
           totalsLabel={(rs) => `Total, ${rs.length} ${rs.length === 1 ? 'policy' : 'policies'}`}
           empty={state === 'draft' && !narrowed
             ? <Empty ok title="No drafts left to finish" />
-            : <Empty title={`No ${noun} match`} action={<Button size="sm" onClick={() => { setQ(''); setProperty(''); setState('all'); }}>Show all {rows.length}</Button>} />} />
+            : <Empty title={`No ${noun} match`} action={<Button size="sm" onClick={() => { setQ(''); setPlace(NO_PICK); setState('all'); }}>Show all {rows.length}</Button>} />} />
       </Card>
     </>
   );

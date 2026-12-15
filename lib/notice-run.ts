@@ -37,6 +37,7 @@ export type NudgeItem = {
   mark: string;
 };
 
+// A scheduled run's report (what it looked at and sent), not a server action's answer: it stays its own shape.
 export type NudgeResult = {
   ok: boolean;
   /** Unresolved notices considered. */
@@ -60,7 +61,7 @@ export async function runNoticeNudges(opts: {
   const { data: cfg } = await admin.from('renewal_settings')
     .select('recipients, notice_nudges_active').single();
   const recipients: string[] = cfg?.recipients?.length
-    ? cfg.recipients : ['Office@NovaManage.com'];
+    ? cfg.recipients : [OFFICE_MAILBOX];
 
   if (cfg && cfg.notice_nudges_active === false) {
     return { ok: true, checked: 0, items: [], sent: 0,

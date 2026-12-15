@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { Badge, Figures, Joined, Money, Page, PageHead, fmtDate } from '@/components/ui';
@@ -40,7 +41,7 @@ export default async function ClaimDetail(
       .order('created_at', { ascending: false }),
     sb.from('claim_documents').select('*').eq('claim_id', id).eq('active', true)
       .order('uploaded_at', { ascending: false }),
-    sb.from('properties').select('id, name').eq('active', true).order('name'),
+    loadPropertyFoundation(sb).then((f) => ({ data: f.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label })) })),
     sb.from('carriers').select('id, name').eq('active', true).order('name'),
   ]);
 
