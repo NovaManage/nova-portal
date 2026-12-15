@@ -18,7 +18,7 @@ import {
   quitDate, expiresOn, qualifies, DO_NOT_NTQ, DEFAULT_SETTINGS as S, checkState, fileReady, nextStipPayment, followUp, sheetSort,
   ntqMatches, rmTenantLink, plainRmError,
   reviewDateFor, section8DateFor, checkPromise, distinctPromises, promiseLine, nextStep, intakeReady, type CaseRow,
-  findPromises, filePromise, promiseCameIn, noteDate, lifeEvent, notKept, balanceAt, fmtDay, servedNtqMissing, printedPatch, STAGES,
+  findPromises, filePromise, promiseCameIn, brokenSinceKept, noteDate, lifeEvent, notKept, balanceAt, fmtDay, servedNtqMissing, printedPatch, STAGES,
 } from '@/lib/collections';
 import { pastReview, isSection8, managersFor } from '@/lib/collections-rm';
 import { marshalFor, DEFAULT_PROFILE } from '@/lib/collections-ntq-letter';
@@ -472,6 +472,35 @@ t('100-312: a note the portal wrote is never a promise (its close note made a "b
   assert.deepEqual(findPromises('Served NTQ — served Oct 16 (signed, marshal\'s return). Uploaded from the Nova portal.', '2026-11-19'), []);
   // The tenant's own words still are.
   assert.equal(findPromises('Tenant will pay the balance in full on Nov 25', '2026-11-20')[0]?.date, '2026-11-25');
+});
+
+t('65-305: a promise kept wipes the slate; earlier ones paid late no longer stop a wait', () => {
+  // Pay in full by 10/16, then by 10/19: cleared 10/29 (late). Then $600 by 11/20: kept.
+  const checks = [
+    { status: 'late' as const, date: '2026-10-16', noted_on: '2026-10-08' },
+    { status: 'late' as const, date: '2026-10-19', noted_on: '2026-10-13' },
+    { status: 'kept' as const, date: '2026-11-20', noted_on: '2026-11-16' },
+  ];
+  assert.equal(brokenSinceKept(checks), 0);
+  // Missed again after the kept one: that counts.
+  assert.equal(brokenSinceKept([...checks, { status: 'broken' as const, date: '2026-12-01', noted_on: '2026-11-25' }]), 1);
+  // Never kept one: every miss counts, as before.
+  assert.equal(brokenSinceKept(checks.slice(0, 2)), 2);
+  // A promise not due yet counts for nothing.
+  assert.equal(brokenSinceKept([{ status: 'open' as const, date: '2026-12-23', noted_on: '2026-12-14' }]), 0);
+  // The tenant's email (read from Rent Manager's History, emails included): two dated promises.
+  const p = findPromises('Subject: Rent Good Afternoon, I’m reaching out in regards of my rent I’ll be making a $500 payment on Friday 12/18/2026 then I’ll make the final payment of $605 on 12/23/2026.', '2026-12-14');
+  assert.deepEqual(p.map((x) => [x.date, x.amount]), [['2026-12-18', 500], ['2026-12-23', 605]]);
+  const r = recommend({ ...base16, rent: 1035, owed: 1104.41, promise: p[1], broken: brokenSinceKept(checks) }, '2026-12-15');
+  assert.equal(r.action, 'wait');
+  assert.equal(r.waitUntil, '2026-12-24');
+});
+
+t('a kept promise says what was paid toward it, not every payment since', () => {
+  const c = checkPromise({ date: '2026-12-18', amount: 1150, text: '', noted_on: '2026-11-04' }, [{ on: '2026-11-23', amt: 1150 }, { on: '2026-12-11', amt: 1000 }], '2026-12-15');
+  assert.equal(promiseLine(c), '$1,150.00 by Dec 18: kept — $1,150.00 paid by Nov 23');
+  // No amount promised: what was paid is all there is to say.
+  assert.match(promiseLine(checkPromise({ date: '2026-12-18', amount: null, text: '', noted_on: '2026-11-04' }, [{ on: '2026-11-23', amt: 300 }], '2026-12-15')), /\$300\.00 paid by Nov 23/);
 });
 
 t('860-05: "Will pay in 2 weeks" is a promise, so Wait', () => {

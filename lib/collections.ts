@@ -671,6 +671,18 @@ export function promiseCameIn(p: Promise_ | null, payments: Payment[], today: st
   return payments.some((x) => cents(x.amt) === cents(p.amount!) && (!p.noted_on || x.on >= p.noted_on) && x.on <= today);
 }
 
+/**
+ * The promises that count against a tenant: those not kept on time since the last one they kept.
+ * A kept promise shows they keep their word now, so what they missed before it no longer stops a
+ * wait (owner, Dec 2026: 65-305 paid in full by its Nov 20 promise, yet two October promises paid
+ * ten days late still made every new promise a NTQ). A promise still open counts for nothing.
+ */
+export function brokenSinceKept(checks: Pick<PromiseCheck, 'status' | 'date' | 'noted_on'>[]): number {
+  const day = (c: Pick<PromiseCheck, 'date' | 'noted_on'>) => String(c.date ?? c.noted_on ?? '');
+  const lastKept = checks.filter((c) => c.status === 'kept').map(day).sort().pop() ?? '';
+  return checks.filter((c) => notKept(c) && day(c) > lastKept).length;
+}
+
 /** The promises a tenant made, each once: the same date and amount noted twice is one promise. */
 export function distinctPromises(list: Promise_[]): Promise_[] {
   const seen = new Map<string, Promise_>();
@@ -689,7 +701,9 @@ export function promiseLine(c: PromiseCheck): string {
   const paid = (n: number) => money(n);
   const still = c.full && c.owed_at_date != null ? `, still owed ${paid(c.owed_at_date)} on ${fmtDay(c.date)}` : '';
   switch (c.status) {
-    case 'kept': return `${head}: kept${c.full ? ' — balance cleared' : ` — ${paid(c.paid_by_date)} paid`}${c.paid_on ? ` by ${fmtDay(c.paid_on)}` : ''}`;
+    // What reached the promise, not every payment since the note: a $1,150 promise kept by a $1,150
+    // check reads "$1,150.00 paid by Nov 23", not "$2,150.00 paid" with a later payment added in.
+    case 'kept': return `${head}: kept${c.full ? ' — balance cleared' : ` — ${paid(c.amount ? Math.min(c.paid_by_date, c.amount) : c.paid_by_date)} paid`}${c.paid_on ? ` by ${fmtDay(c.paid_on)}` : ''}`;
     case 'late': return `${head}: not kept on time — ${c.full ? 'cleared' : 'paid'} ${c.paid_on ? `on ${fmtDay(c.paid_on)}` : `${paid(c.paid_after)} after the date`}`;
     case 'partly': return `${head}: not kept — ${paid(c.paid_by_date + c.paid_after)} paid${still}`;
     case 'broken': return `${head}: not kept — nothing paid`;
@@ -887,7 +901,9 @@ export const intakeReady = (c: Pick<CaseRow, 'checks' | 'auto'>) => INTAKE_FILE.
 
 /* -------------------------------------------- the quit-day outreach audit */
 
-export type NoteLite = { at: string; category: string; text: string };
+export type NoteLite = { at: string; category: string; text: string;
+  /** An email in the history (often the tenant's own), not a note staff typed. */
+  email?: boolean };
 
 export type Audit = {
   calls: number; spacedCalls: number; reached: boolean;

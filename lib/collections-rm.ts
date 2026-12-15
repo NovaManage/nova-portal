@@ -132,6 +132,18 @@ export async function managersFor(rm: RmClient, loc: number, unitIds: number[]) 
     (unitId ? byUnit.get(Number(unitId)) : undefined) ?? (propertyId ? byProperty.get(Number(propertyId)) : undefined) ?? null;
 }
 
+/**
+ * What the review reads of a tenant's history: the notes staff type, and the emails, the tenant's own
+ * among them ("I'll be making a $500 payment on Friday 12/18/2026, then the final $605 on 12/23").
+ * Rent Manager keeps emails apart from notes: reading HistoryNotes alone never saw them (owner, Dec
+ * 2026: 65-305's emailed promise was missed and a NTQ suggested). The History resource holds both.
+ * Calls come in from the phone system on their own (collections_calls), so they are not read twice.
+ * Emails count for what the tenant says (a promise, a move-out); a PM's "Do NOT issue NTQ" and the
+ * PM's contacts are read from staff notes only, so a tenant's "please don't send a notice to quit"
+ * holds nothing. An open case's history (the quit-date outreach audit) stays on staff notes.
+ */
+export const TENANT_WORDS = 'HistoryType,in,(Note,Email)';
+
 export type Candidate = {
   location_id: number; location_name: string;
   tenant_id: number; tenant_display_id: number | null; name: string;
@@ -219,8 +231,8 @@ export async function pullLocation(rm: RmClient, loc: number, locName: string,
   const [payments, notes] = await Promise.all([
     rm.getAll('Payments', loc, { filters: `TransactionDate,ge,${since6}`,
       fields: 'AccountID,Amount,TransactionDate,ReversalDate,AccountType' }),
-    rm.getAll('HistoryNotes', loc, { filters: `HistoryDate,ge,${addDays(today, -NOTE_DAYS)};EntityType,eq,Tenant`,
-      fields: 'HistoryID,ParentID,HistoryCategoryID,HistoryDate,Note,FileID' }),
+    rm.getAll('History', loc, { filters: `HistoryDate,ge,${addDays(today, -NOTE_DAYS)};EntityType,eq,Tenant;${TENANT_WORDS}`,
+      fields: 'HistoryID,ParentID,HistoryType,HistoryCategoryID,HistoryDate,Note,FileID' }),
   ]);
 
   const payBy = new Map<number, { on: string; amt: number }[]>();
@@ -235,9 +247,10 @@ export async function pullLocation(rm: RmClient, loc: number, locName: string,
   for (const n of notes) {
     const id = Number(n.ParentID);
     if (!ids.has(id)) continue;
+    const email = n.HistoryType === 'Email';
     notesBy.set(id, [...(notesBy.get(id) ?? []), {
-      at: String(n.HistoryDate), category: m.category.get(Number(n.HistoryCategoryID)) ?? '',
-      text: String(n.Note ?? '').replace(/\s+/g, ' ').trim().slice(0, 600) }]);
+      at: String(n.HistoryDate), category: (email ? 'Email: ' : '') + (m.category.get(Number(n.HistoryCategoryID)) ?? ''),
+      text: String(n.Note ?? '').replace(/\s+/g, ' ').trim().slice(0, 600), ...(email ? { email: true } : {}) }]);
     if (Number(n.FileID) > 0) withFile.push(n);
   }
   // Their charges over the same months, so a promise to clear the balance can be checked (balance on a day).
@@ -283,7 +296,8 @@ export async function pullLocation(rm: RmClient, loc: number, locName: string,
       if (rent > 0 && early >= rent * 0.95) onTime++;
     }
     const ns = (notesBy.get(id) ?? []).sort((a, b) => b.at.localeCompare(a.at));
-    const recent = ns.filter((n) => n.at.slice(0, 10) >= addDays(today, -30));
+    // The PM's own notes: what staff did and decided (not the tenant's emails).
+    const recent = ns.filter((n) => n.at.slice(0, 10) >= addDays(today, -30) && !n.email);
     const contacts = recent.filter((n) => /call|communication/i.test(n.category)
       || /\b(call|spoke|vm|voicemail|text|email)/i.test(n.text));
     let promise: Promise_ | null = null;

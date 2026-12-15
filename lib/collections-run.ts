@@ -26,7 +26,7 @@ import { syncCalls, callsAsNotes, callsDb } from '@/lib/collections-calls';
 import { issuePending, expireCases, closeLowBalanceEvictions } from '@/lib/collections-issue';
 import {
   DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf, nextStep,
-  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, filePromise, promiseCameIn, reviewDateFor, section8DateFor, notKept,
+  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, filePromise, promiseCameIn, reviewDateFor, section8DateFor, brokenSinceKept,
   digestGroup, type LifeEvent, type DigestGroup, type StageKey,
   type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind, type Promise_,
 } from '@/lib/collections';
@@ -188,8 +188,9 @@ async function toRows(db: Db, s: CollectionsSettings, today: string, cands: Cand
     const checks = distinctPromises([...(c.promises ?? []), ...(aiPromise ? [aiPromise] : []), ...filePromises])
       .map(check)
       .sort((a, b) => String(b.date ?? b.noted_on ?? '').localeCompare(String(a.date ?? a.noted_on ?? '')));
-    // Paid late counts too: a promise kept after its date was not kept (owner, Nov 2026).
-    const broken = checks.filter(notKept).length;
+    // Paid late counts too: a promise kept after its date was not kept (owner, Nov 2026); but only
+    // since the last promise kept (owner, Dec 2026: brokenSinceKept).
+    const broken = brokenSinceKept(checks);
     const life = lifeOf(ai, c.life);
     const rec = recommend({ rent: c.rent, owed: c.owed, paidThisMonth: c.paid_this_month,
       onTime6: c.on_time_6, doNotNtq: c.do_not_ntq, promise, inCase: inCase.has(key),
@@ -718,7 +719,7 @@ async function rereadReviews(db: Db, today: string, ids: string[]) {
     if (!ai) continue;
     const promise = ai.promise_date && ai.promise_date >= addDays(today, -3)
       ? { date: ai.promise_date, amount: ai.promise_amount, text: ai.promise_what || ai.summary, noted_on: ai.promise_noted_on ?? null } : r.promise;
-    const broken = ((r.promise_checks ?? []) as any[]).filter(notKept).length;
+    const broken = brokenSinceKept((r.promise_checks ?? []) as any[]);
     const life = lifeOf(ai, r.life_event);
     // A move-in skip is from Rent Manager's lease, not the notes: a new reading of the notes leaves it as it is.
     if (r.recommendation === 'skip' && /^Moved in /.test(String(r.rec_reason ?? ''))) {

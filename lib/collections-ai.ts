@@ -56,6 +56,9 @@ For each tenant, from the notes only:
 - pm_followup: how well the PM has chased in the last 30 days: strong (several real contacts), some, none.
 - summary: at most 18 words, plain, factual. No advice, no legal opinion.
 Lines in the [Attachment] category are files attached to the notes, already read and summarised; treat them as notes.
+Lines whose category starts with "Email:" are emails in the history, most often the tenant's own: a promise in one counts like any
+other ("I'll make a $500 payment on Friday 12/18/2026 then the final $605 on 12/23/2026" gives 2026-12-23). A tenant's email is not
+the PM following up.
 Never invent facts that are not in the notes.`;
 
 const SCHEMA = {
