@@ -143,55 +143,5 @@ check('a cycle or a missing parent never loops', () => {
   assert.equal(topOf(g, 'z'), 'z');
 });
 
-
-/* Buildings become parts (lib/building-parts.ts; the migration's SQL applies the same rule). */
-{
-  const { buildingPlan } = await import('../lib/building-parts.ts');
-  const props = [
-    { id: 'vine', name: '101-107 Vine Street', street: '101-107 Vine Street' },
-    { id: 'willard', name: '34 Willard Street', street: '34 Willard Street' },
-    { id: 'gillette', name: 'Gillette', street: null },
-    { id: 'pine', name: '117 Pine Street - 120 Hillside Avenue', street: null },
-    { id: 'home', name: 'Homestead Avenue Rowhouses', street: null },
-    { id: 'home211', name: 'Homestead Avenue Rowhouses - 211 Homestead', parent_property_id: 'home' },
-    { id: 'main', name: '2445 Main Street', street: '2445 Main Street' },
-    { id: 'shultas', name: 'Shultas', street: null },
-  ];
-  const B = (id: string, property_id: string, name: string, unit_count: number, o: any = {}) =>
-    ({ id, property_id, name, unit_count, active: true, part_of_id: null, ...o });
-  const plan = buildingPlan([
-    B('v1', 'vine', '101 Vine Street', 6), B('v7', 'vine', '107 Vine Street', 6),
-    B('w', 'willard', '34 Willard', 12),
-    B('g', 'gillette', '69 Gillett Street', 20),
-    B('p1', 'pine', '117 Pine Street', 4), B('p2', 'pine', '120 Hillside Avenue', 4),
-    B('h', 'home211', '211 Homestead', 12), B('h2', 'home211', '213 Homestead', 6),
-    B('m1', 'main', '2445 Main St', 30), B('m2', 'main', 'Federal Street', 1, { refs: 2 }),
-    B('s1', 'shultas', '10 Shultas Place', 8), B('s2', 'shultas', 'Shultas Place', 1), B('s3', 'shultas', '9-31 Shultas Place', 0, { refs: 1 }),
-    B('x', 'vine', 'Old annex', 3, { active: false }),
-  ], props);
-  const act = (id: string) => plan.find((r) => r.id === id)!.action;
-  check('a real sub-building becomes a part named under its property', () => {
-    assert.equal(act('v1'), 'part'); assert.equal(act('v7'), 'part');
-    assert.equal(plan.find((r) => r.id === 'v1')!.partName, '101-107 Vine Street - 101 Vine Street');
-  });
-  check('a property\'s one building is the property, whatever it is called (live: 34 Willard, Gillette)', () => {
-    assert.ok(['duplicate', 'only'].includes(act('w')));
-    assert.equal(act('g'), 'only');
-  });
-  check('" - " splits a name only on a part: "117 Pine Street - 120 Hillside Avenue" is one property with two buildings', () => {
-    assert.equal(act('p1'), 'part'); assert.equal(act('p2'), 'part');
-    assert.equal(act('h'), 'duplicate', 'a part\'s own words after "Parent - " are the part');
-    assert.equal(act('h2'), 'part');
-  });
-  check('a one-unit catch-all with no number of its own is no part: left for the owner when something points at it, else dropped', () => {
-    assert.equal(act('m1'), 'duplicate');
-    assert.equal(act('m2'), 'catch-all left');
-    assert.equal(act('s2'), 'catch-all dropped');
-    assert.equal(act('s3'), 'catch-all left', 'a number range is a catch-all too');
-    assert.equal(act('s1'), 'part');
-    assert.equal(act('x'), 'hidden');
-  });
-}
-
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall ok');

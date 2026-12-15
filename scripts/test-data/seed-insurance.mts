@@ -16,7 +16,6 @@
  * location 900 with property_id 101 and up. Re-running first removes the previous seed.
  * Run seed-collections and seed-compliance after this one (they name these properties).
  */
-import { buildingPlan } from '@/lib/building-parts';
 import {
   generateCancellation, generateCashEvents, generateFinanceChargeAccrual, generatePremiumAccrual,
   type AccrualEntry, type Allocation, type FinanceTerms, type Policy,
@@ -90,7 +89,6 @@ async function remove() {
   out.brokerages = await removeWhere(db, 'brokerages', bySid(T.brokerage));
   out.carriers = await removeWhere(db, 'carriers', bySid(T.carrier));
   out.finance_companies = await removeWhere(db, 'finance_companies', bySid(T.financeCo));
-  out['properties (buildings)'] = await removeWhere(db, 'properties', bySid(T.building));
   out.buildings = await removeWhere(db, 'buildings', bySid(T.building));
   out['properties (parts)'] = await removeWhere(db, 'properties', bySid(T.part));
   out.properties = await removeWhere(db, 'properties', bySid(T.property));
@@ -201,20 +199,6 @@ async function seed() {
   for (const [i, part] of parts.entries()) if (i % 2 === 0) buildings.push({ id: sid(T.building, buildings.length + 1), property_id: part.id, name: part.name.split(' - ')[1], city: part.city, unit_count: 6 + i, active: true });
   counts.buildings = await insertAll(db, 'buildings', buildings);
   await restoreUnitCounts(keepCounts); // the recount trigger touched every property
-
-  // Buildings became parts (2027-01-26-insurance-buildings-to-parts.sql; the rule is lib/building-parts.ts): a
-  // building that only repeats its property, a property's one building and a one-unit catch-all are no part; any
-  // other is a part named "Property - building", keeping the building's id. `buildings` stays until Leasing and
-  // Payroll stop reading it.
-  const everyProp = [...props, ...parts] as any[];
-  const planned = buildingPlan(buildings.map((b) => ({ ...b, part_of_id: b.part_of_id ?? null })), everyProp);
-  const buildingParts = planned.filter((r) => r.action === 'part').map((r) => {
-    const b = buildings.find((x) => x.id === r.id)!;
-    const pp = everyProp.find((p) => p.id === b.property_id)!;
-    return { id: b.id, name: r.partName, parent_property_id: pp.id, entity_id: pp.entity_id, city: b.city ?? pp.city,
-      state: pp.state, zip: pp.zip, unit_count: r.units || null, active: pp.active, in_rent_manager: false };
-  });
-  counts['properties (buildings)'] = await insertAll(db, 'properties', buildingParts);
 
   /* ----------------------------------------------------------------- market */
   const carriers = CARRIERS.map((name, i) => ({ id: sid(T.carrier, i + 1), name, active: i < 33,

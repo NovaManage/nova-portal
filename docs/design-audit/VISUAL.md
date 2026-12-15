@@ -1016,7 +1016,7 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 
 ## Insurance on the shared foundation (Dec 15, 2026)
 
-Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed after `2027-01-26-insurance-buildings-to-parts.sql` (80 buildings became parts). Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
 
 | Page | Score | What changed |
 |---|---|---|
@@ -1025,11 +1025,11 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Claims `/claims` | good (g g g g g g g g) | The shared filter beside Open; a claim with no property of its own is found under its policy's properties. Shows 50 at a time. |
 | A claim `/claims/[id]` | good (g g g g g g g g) | What was said is the shared `Timeline`; an entry's files sit above who logged it. The property picker labels a part "Part — under Property". |
 | Recommendations `/recs` | good (g g g g g g g g) | The shared filter between Outstanding and Anyone; a link from a policy still opens on its property. Shows 100 at a time. |
-| Insurance reports `/analytics` | good (g g g g g g g g) | Every tab shares one pick: the shared filter plus Every entity, instead of "Look at" and one select. By building lists parts (a property never split is one building). |
+| Insurance reports `/analytics` | good (g g g g g g g g) | Every tab shares one pick: the shared filter plus Every entity, instead of "Look at" and one select; By building has the same filter. |
 | Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before; By property over time shows $0.00 where a year had nothing, not a dash. |
 | Insurance today `/insurance` | good (g g g g g g g g) | The worklist's property select is the shared filter; it shows 50 at a time. |
 | Worklist (old link) `/worklist` | good (g g g g g g g g) | Redirects to Today's worklist as before, with the shared filter. |
-| Insurance setup `/manage` | good (g g g g g g g g) | Buildings are parts in the properties list ("Property - building", rolling up to the property); the Buildings column is gone, and the units total counts each Rent Manager property once (1,444). |
+| Insurance setup `/manage` | good (g g g g g g g g) | The units total counts each Rent Manager property once (a part's units are inside its property's); the Buildings column reads every building, not the first thousand. |
 | Renewals `/renewals` | good (g g g g g g g g) | Our standards: each empty list is an `Empty` and each table has one. |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
 

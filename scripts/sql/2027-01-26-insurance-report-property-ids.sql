@@ -6,6 +6,8 @@
 --                      and property_id (the property or part the line is written on)
 --   v_monthly_accrual  property_id (the accrual's property or part); names are unique, so no row splits
 --   v_renewal_change   property_id (the renewing line's property or part)
+--   v_building_cost    property_id (the Rent Manager property the premium is written under), for By building's
+--                      filter; still read from `buildings` (buildings become parts later, with the owner's data)
 --   v_claims           property_ids (the claim's property, else every property on its policy, as its
 --                      `property` words already say), for the Claims register's property filter
 
@@ -126,5 +128,52 @@ select c.id,
   left join carriers cr on cr.id = c.carrier_id
   left join carriers pc on pc.id = p.carrier_id
   left join properties pr on pr.id = c.property_id;
+
+create or replace view public.v_building_cost with (security_invoker = on) as
+with recursive tree as (
+  select properties.id as root_id, properties.id from properties
+  union all
+  select t_1.root_id, p.id from properties p join tree t_1 on p.parent_property_id = t_1.id
+), folded as (
+  select coalesce(b.part_of_id, b.id) as building_id, b.unit_count from buildings b where b.active
+), building_units as (
+  select b.id as building_id, b.name, b.city, b.property_id, sum(f.unit_count) as unit_count
+    from buildings b join folded f on f.building_id = b.id
+   where b.active and b.part_of_id is null
+   group by b.id, b.name, b.city, b.property_id
+), scope as (
+  select t_1.root_id as property_id, bu.building_id, bu.name, bu.city, bu.unit_count
+    from tree t_1 join building_units bu on bu.property_id = t_1.id
+), alloc as (
+  select extract(year from pol.effective_date)::integer as policy_year,
+         pa.property_id,
+         (private.hidden_policy_allocations(pa.id)).premium as premium,
+         pt.code as policy_type,
+         pt.category::text as category
+    from policy_allocations pa
+    join policies pol on pol.id = pa.policy_id
+    join policy_types pt on pt.id = pol.policy_type_id
+   where pol.is_draft = false and (private.hidden_policy_allocations(pa.id)).premium is not null
+), totals as (
+  select scope.property_id, sum(scope.unit_count) as total_units from scope group by scope.property_id
+)
+select a.policy_year,
+       wp.name as written_on,
+       root.name as property,
+       s.name as building,
+       s.city,
+       s.unit_count,
+       t.total_units,
+       round(100.0 * s.unit_count::numeric / nullif(t.total_units, 0::numeric), 1) as pct_of_property,
+       a.category,
+       a.policy_type,
+       round(a.premium * s.unit_count::numeric / nullif(t.total_units, 0::numeric), 2) as premium_share,
+       root.id as property_id
+  from alloc a
+  join scope s on s.property_id = a.property_id
+  join totals t on t.property_id = a.property_id
+  join properties wp on wp.id = a.property_id
+  join v_property_root r on r.id = wp.id
+  join properties root on root.id = r.root_id;
 
 commit;
