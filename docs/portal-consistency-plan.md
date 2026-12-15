@@ -204,7 +204,7 @@ Built on `claude/sweep-shared` (shared `lib/`, Administration and the database o
 3. Email and texting stay on: `TELEBROAD_ENABLE_SMS` and `GMAIL_ENABLE_SEND` stay on unless set to `false`.
 4. No daily email for the Inventory lead (Inventory isn't finished).
 5. The Overseer being copied when a step stalls is Payroll's to build (B2).
-6. Still open: does Collections need its own excluded-properties list once these exist? If nothing is left for it, it goes when Collections moves onto `module_exclusions`.
+6. Collections doesn't need its own excluded-properties list once `module_exclusions` exists: Collections (B3) moves onto it after this merges, and each other module's allowlisted list goes the same way, one by one.
 
 **Leaving a property or unit out of one module** (`module_exclusions`, `scripts/sql/2027-01-27-shared-module-exclusions.sql`).
 - One row per module and property (with its parts), or per module and Rent Manager unit (UnitID in that property's own location). Modules: Insurance, Payroll, Collections, Compliance, Leasing, Inventory. A property left out of everything is *No longer managed* instead.
