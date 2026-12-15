@@ -33,7 +33,7 @@ import {
   INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 
 /**
  * Who is asking, and whether they may: every check listed must pass. Many of these read or
@@ -127,7 +127,7 @@ async function openCase(sb: any, by: string, r: any, note?: string, dnq?: string
   const { data: c, error } = await sb.from('collections_cases').insert({
     location_id: r.location_id, location_name: r.location_name, tenant_id: r.tenant_id,
     tenant_display_id: r.tenant_display_id, name: r.name, property_short: r.property_short,
-    property_name: r.property_name, unit: r.unit, manager_name: r.manager_name, review_id: r.id,
+    property_name: r.property_name, unit: r.unit, rm_unit_id: r.rm_unit_id ?? null, manager_name: r.manager_name, review_id: r.id,
     balance_at_ntq: r.owed, owed_now: r.owed, rent: r.rent, approved_on: todayNY(), created_by: by,
     dnq_override: dnq ?? null, intake,
   }).select('id').single();
@@ -762,7 +762,7 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
         const { data: n, error: e } = await admin.from('collections_cases').insert({
           location_id: c.location_id, location_name: c.location_name, tenant_id: c.tenant_id,
           tenant_display_id: c.tenant_display_id, name: c.name, property_short: c.property_short,
-          property_name: c.property_name, unit: c.unit, manager_name: c.manager_name, previous_case_id: c.id,
+          property_name: c.property_name, unit: c.unit, rm_unit_id: c.rm_unit_id ?? null, manager_name: c.manager_name, previous_case_id: c.id,
           balance_at_ntq: owed?.owed_now ?? null, owed_now: owed?.owed_now ?? null, rent: owed?.rent ?? null, approved_on: today, created_by: id,
           is_test: Boolean(c.is_test), test_days: c.test_days ?? 0,
         }).select('id').single();
@@ -1447,7 +1447,7 @@ export async function addCaseByHand(input: { location_id: number; tenant_id: num
     const row: Record<string, any> = {
       location_id: input.location_id, location_name: facts.location_name, tenant_id: input.tenant_id,
       tenant_display_id: facts.tenant_display_id, name: facts.name, property_short: facts.property_short,
-      property_name: facts.property_name, unit: facts.unit, manager_name: pm,
+      property_name: facts.property_name, unit: facts.unit, rm_unit_id: facts.unit_id ?? null, manager_name: pm,
       balance_at_ntq: facts.owed, owed_now: facts.owed, rent: facts.rent, approved_on: today, created_by: id,
       intake: input.start === 'intake',
     };
@@ -1646,7 +1646,7 @@ export async function startTestCase(start: 'ntq' | 'court' | 'stipulation' = 'nt
     const row: Record<string, any> = {
       location_id: tt.location_id, location_name: facts.location_name || 'Test', tenant_id: tt.tenant_id,
       tenant_display_id: facts.tenant_display_id, name: facts.name, property_short: facts.property_short,
-      property_name: facts.property_name, unit: facts.unit, balance_at_ntq: facts.owed, owed_now: facts.owed,
+      property_name: facts.property_name, unit: facts.unit, rm_unit_id: facts.unit_id ?? null, balance_at_ntq: facts.owed, owed_now: facts.owed,
       rent: facts.rent, approved_on: today, created_by: id, is_test: true,
     };
     // A court or stipulation test starts where those flows start: the NTQ already done (dates in the past),

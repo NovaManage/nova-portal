@@ -564,9 +564,9 @@ export class CaseWriter {
       const x = Array.isArray(r?.data) ? r!.data[0] : r?.data;
       if (!x) continue; // already gone
       if (Number(x.AccountID) !== this.tid) { left.push(`#${id} (not this tenant's)`); continue; }
-      if (Number(x.AmountAllocated ?? 0) > 0) { left.push(`$${x.Amount} (a payment was applied to it)`); continue; }
+      if (Number(x.AmountAllocated ?? 0) > 0) { left.push(`${money(x.Amount)} (a payment was applied to it)`); continue; }
       try { await this.send('ntq_fee_removed', 'DELETE', `Charges/${id}`); removed++; }
-      catch (e: any) { left.push(`$${x.Amount} (${String(e?.message ?? e).slice(0, 100)})`); }
+      catch (e: any) { left.push(`${money(x.Amount)} (${String(e?.message ?? e).slice(0, 100)})`); }
     }
     return { step: 'ntq_fee_removed', ok: left.length === 0,
       text: `${removed ? `NTQ fee removed (${removed})` : 'No NTQ fee left to remove'}${left.length ? `; remove by hand in Rent Manager: ${left.join(', ')}` : ''}` };

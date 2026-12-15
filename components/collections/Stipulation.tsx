@@ -2,7 +2,7 @@
 
 import { todayNY } from '@/lib/dates';
 import { useId, useMemo, useRef, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { addStipulation, caseAction, courtDocUrl } from '@/lib/collections-actions';
@@ -213,7 +213,9 @@ export function StipTracker({ c, today, canEdit: canEdit0, stip: given, ended }:
   stip?: Stip;
   /** The stipulation is over (completed, broken, a newer one): its terms and payments are kept to read, nothing is checked. */
   ended?: string | null }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const stip: Stip = given ?? c.stip ?? {};
   const canEdit = canEdit0 && !ended && !given;

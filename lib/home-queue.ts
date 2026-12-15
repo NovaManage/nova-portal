@@ -143,10 +143,10 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
   if (granted.includes('collections') && holds(perms, 'collections.today.work')) {
     jobs.push((async () => {
       const { loadSettings } = await import('@/lib/collections-run');
-      const { casesToday, expiresOn } = await import('@/lib/collections');
+      const { casesToday, expiresOn, loadOpenCases } = await import('@/lib/collections');
       const s = await loadSettings(sb);
-      const [{ data: cases }, { data: latest }] = await Promise.all([
-        sb.from('collections_cases_seen').select('*').eq('status', 'open'),
+      const [cases, { data: latest }] = await Promise.all([
+        loadOpenCases(sb),
         sb.from('collections_cycles').select('id, month, pulled_at').order('month', { ascending: false }).limit(2),
       ]);
       // The latest month's runs: the 15th's review and the Section 8 run.

@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useSearchParams } from 'next/navigation';
+import { useRun, type Res } from '@/lib/useRun';
 import { useRmRead } from '@/components/collections/useRmRead';
 import { refreshNow, makeLetters } from '@/lib/collections-actions';
 import LetterPreview from '@/components/collections/LetterPreview';
 import { cityOf } from '@/lib/collections';
-import { Badge, Button, Card, CardHead, DataTable, Empty, TabLinks, TextButton, useSticky, fmtDate, type Column } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardHead, DataTable, Empty, TabLinks, TextButton, useSticky, fmtDate, type Column } from '@/components/ui';
 
 type Kind = 'ntq' | 'reinstatement';
 /** Where a letter is still wanted: a NTQ until it goes to the marshal; a reinstatement until the PM sends it. */
@@ -20,7 +21,10 @@ const WANTED: Record<Kind, (c: any) => boolean> = {
 export default function LettersView({ rows, kind, ntqName, reName, canEdit }: {
   rows: any[]; kind: Kind; ntqName: string; reName: string; canEdit: boolean;
 }) {
-  const { run, busy } = useAct();
+  const failed = useSearchParams().get('failed');
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const reader = useRmRead(() => refreshNow());
   const [showAll, setShowAll] = useSticky('coll.letters.all', false);
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -74,6 +78,8 @@ export default function LettersView({ rows, kind, ntqName, reName, canEdit }: {
 
   return (
     <div className="n-stack loose">
+      {/* Letters that could not be opened come back here with why (lib/download-refused fileRefused). */}
+      {failed && <Alert tone="stop" title="The letters could not be opened.">{failed}</Alert>}
       <TabLinks label="Letters" current={kind === 'ntq' ? '/collections/letters' : '/collections/letters?kind=reinstatement'} items={[
         { href: '/collections/letters', label: 'NTQ letters', count: count('ntq') },
         { href: '/collections/letters?kind=reinstatement', label: 'Reinstatement letters', count: count('reinstatement') },

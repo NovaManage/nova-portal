@@ -63,4 +63,4 @@ export function ntqRowOf(c: any, s: CollectionsSettings, today: string, groupsOf
 export type NtqRow = ReturnType<typeof ntqRowOf>;
 
 /** The columns the Legal cases register reads (app/collections/court/page.tsx), and the list beside a legal case. */
-export const LEGAL_COLUMNS = 'id, status, name, location_id, tenant_id, tenant_display_id, location_name, property_short, property_name, unit, sent_attorney_on, docket_no, court, stip, closed_on, owed_now, auto, is_test, hold_until';
+export const LEGAL_COLUMNS = 'id, status, name, location_id, tenant_id, tenant_display_id, location_name, property_short, property_name, property_id, unit, sent_attorney_on, docket_no, court, stip, closed_on, owed_now, auto, is_test, hold_until';

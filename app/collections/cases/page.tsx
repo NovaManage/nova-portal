@@ -3,7 +3,7 @@ import BatchServed from './BatchServed';
 import CasesTable from './CasesTable';
 import { supabaseServer } from '@/lib/supabase/server';
 import { loadSettings } from '@/lib/collections-run';
-import { STAGES, todayNY, monthStart, type StageKey } from '@/lib/collections';
+import { STAGES, todayNY, monthStart, loadOpenCases, type StageKey } from '@/lib/collections';
 import { groupingOf, ntqRowOf } from '@/lib/collections-registers';
 import NtqTabs from '@/components/collections/NtqTabs';
 import { holds, myPermissions } from '@/lib/permissions/server';
@@ -18,15 +18,15 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
   const { stage } = await searchParams;
   const s = await loadSettings(sb);
   const today = todayNY();
-  const q = sb.from('collections_cases_seen').select('*').order('approved_on', { ascending: false });
   // Closed court cases (and everything imported from the sheet) are on Legal cases, under Closed.
   // Any number of stages, comma-separated (owner, Nov 2026); none is every open stage. Closed ones are read only when asked for.
   const picked = String(stage ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   /* Every open case comes to the table, whatever is chosen, so the stage list can offer only the
      stages that have cases, with how many (owner, Nov 30 2026); the table filters. Closed ones are
      read only when asked for, and counted so "Closed" is offered only when there are any. */
-  const [{ data: openRows }, { data: closedRows }, { count: closedCount }] = await Promise.all([
-    q.eq('status', 'open'),
+  const { foundation, of: groupsOf } = await groupingOf(sb);
+  const [openRows, { data: closedRows }, { count: closedCount }] = await Promise.all([
+    loadOpenCases(sb, foundation),
     picked.includes('closed') ? sb.from('collections_cases_seen').select('*').order('approved_on', { ascending: false })
       .eq('status', 'closed').is('sent_attorney_on', null).limit(300) : Promise.resolve({ data: [] as any[] }),
     sb.from('collections_cases_seen').select('id', { count: 'exact', head: true }).eq('status', 'closed').is('sent_attorney_on', null),
@@ -35,7 +35,6 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
   // A case with the attorney lives on Legal cases; this register is the NTQ up to that point.
   const COURT: StageKey[] = ['in_court', 'stipulation'];
   const p = await myPermissions();
-  const { foundation, of: groupsOf } = await groupingOf(sb);
   // Balances and Tenant identity come off on the server when those parts are None (lib/collections-parts).
   const rows = (data ?? []).map((raw: any) => caseAsSeen(raw, p)).map((c: any) => ntqRowOf(c, s, today, groupsOf))
     .filter((x) => !COURT.includes(x.stage))

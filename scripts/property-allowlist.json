@@ -25,10 +25,6 @@
     },
     "own-filter": {
       "app/claims/ClaimsView.tsx": 1,
-      "app/collections/cases/[id]/CaseRegList.tsx": 1,
-      "app/collections/court/CourtSheet.tsx": 1,
-      "app/collections/payments/PaymentsView.tsx": 3,
-      "app/collections/performance/DashboardView.tsx": 2,
       "app/compliance/make-ready/MakeReadyView.tsx": 3,
       "app/compliance/move-outs/MoveOutsView.tsx": 2,
       "app/history/BuildingTable.tsx": 1,
@@ -36,14 +32,10 @@
       "app/policies/usePolicyFilters.tsx": 1,
       "app/recs/RecsView.tsx": 1,
       "app/worklist/WorklistView.tsx": 1,
-      "components/collections/ReviewList.tsx": 2,
       "components/payroll/ExceptionsBoard.tsx": 1
     },
     "hardcoded-places": {
-      "lib/collections-dashboard.ts": 4,
-      "lib/collections-import.ts": 1,
-      "lib/collections-performance-data.ts": 1,
-      "lib/collections.ts": 1,
+      "lib/collections-dashboard.ts": 1,
       "lib/compliance-core.ts": 3
     },
     "part-walk": {

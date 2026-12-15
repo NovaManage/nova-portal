@@ -3,7 +3,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { holds, myPermissions, myScope, refusal } from '@/lib/permissions/server';
 import { seesAll } from '@/lib/permissions/scope-part';
-import { loadPerformance, performancePart } from '@/lib/collections-performance-data';
+import { loadPerformance, performancePart, withPlaces } from '@/lib/collections-performance-data';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import DashboardView from './DashboardView';
 import { performanceAsSeen } from '@/lib/collections-parts';
 
@@ -20,16 +21,17 @@ export default async function PerformancePage({ searchParams }: { searchParams: 
   const sb = await supabaseServer();
   const scope = await myScope();
   if (!seesAll(scope)) return <PerformancePart sb={sb} day={day} scope={scope} />;
-  const [perf, p] = await Promise.all([
+  const [perf, p, foundation] = await Promise.all([
     loadPerformance(sb, day, { withLast: true }),
     myPermissions(),
+    loadPropertyFoundation(sb),
   ]);
   /* Each part as they hold it, cut on the server: the read's problems (Data problems), and the
      Collections or Subsidy figures (owner, Nov 2026). */
   const tabs = (['collections', 'subsidy'] as const).filter((t) => holds(p, t === 'collections' ? 'collections.performance.figures' : 'collections.performance.subsidy'));
   const showIssues = holds(p, 'collections.performance.issues');
   // Every figure cut by the parts they hold, the earlier run too (lib/collections-parts, review R4).
-  return <DashboardView run={performanceAsSeen(perf.run, p)} last={perf.last} days={perf.days} latest={perf.latest}
+  return <DashboardView run={performanceAsSeen(withPlaces(perf.run, foundation), p)} foundation={foundation} last={perf.last} days={perf.days} latest={perf.latest}
     canRefresh={holds(p, 'collections.refresh', 'allow')}
     showIssues={showIssues} tabs={[...tabs]} />;
 }
@@ -45,7 +47,8 @@ async function PerformancePart({ sb, day, scope }: { sb: any; day?: string; scop
   if (await refusal(sb, 'collections.performance', 'view', { part: true })) notFound();
   const admin = supabaseAdmin();
   const perf = admin ? await loadPerformance(admin, day) : { days: [], run: null, last: null, latest: null };
+  const foundation = await loadPropertyFoundation(sb);
   // Their properties only, and then the parts they hold, as for everyone (review R4).
-  return <DashboardView run={performanceAsSeen(performancePart(perf.run, scope), await myPermissions())} last={null} days={perf.days} latest={perf.latest}
+  return <DashboardView run={performanceAsSeen(withPlaces(performancePart(perf.run, scope), foundation), await myPermissions())} foundation={foundation} last={null} days={perf.days} latest={perf.latest}
     canRefresh={false} part />;
 }

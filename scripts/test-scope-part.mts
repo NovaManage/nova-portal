@@ -211,6 +211,18 @@ await check('collections: Carriage’s by-manager rows only with the whole locat
   assert.deepEqual(o2.data.owes.map((r: any) => r.tenant), ['T Three']);
 });
 
+// Days worked out since Dec 15 2026: the portfolio is a property group's name and each row says its location.
+await check('collections: a day worked out with portfolio groups is cut by each row\'s own location', () => {
+  const now = { ...run, data: { ...run.data, collections: [
+    { portfolio: 'Riverbend', property: 'Maple Court', manager: 'Elena', loc_id: 3, rent_charged: 1000, s8_charged: 0, other_charged: 0, rent_open: 100, s8_open: 0, other_open: 0 },
+    { portfolio: 'SBM Portfolio', property: 'Maple Court', manager: 'Rivka', loc_id: 17, rent_charged: 5000, s8_charged: 0, other_charged: 0, rent_open: 500, s8_open: 0, other_open: 0 },
+    { portfolio: 'Carriage-Regency', property: 'Carriage-Regency Apartments', manager: 'Marcus', loc_id: 12, by_manager: true, rent_charged: 7000, s8_charged: 0, other_charged: 0, rent_open: 700, s8_open: 0, other_open: 0 },
+  ] } };
+  assert.deepEqual((performancePart(now as any, MAPLE) as any).data.collections.map((r: any) => r.portfolio), ['Riverbend']);
+  assert.deepEqual((performancePart(now as any, CARRIAGE) as any).data.collections.map((r: any) => r.portfolio), ['Carriage-Regency']);
+  assert.deepEqual((performancePart(now as any, { ...CARRIAGE, rm_locations: [] }) as any).data.collections, [], 'by manager needs the whole location');
+});
+
 await check('collections: unlimited is unchanged; unknown is nothing', () => {
   assert.equal(performancePart(run as any, ALL), run);
   assert.equal(performancePart(null, MAPLE), null);

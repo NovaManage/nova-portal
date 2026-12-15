@@ -10,6 +10,7 @@
  * Nothing is written to Rent Manager.
  */
 import type { Db } from '@/lib/ai';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { withRm, type RmClient } from '@/lib/rm-client';
 import { event } from '@/lib/collections-run';
 import { todayNY, addDays } from '@/lib/collections';
@@ -195,7 +196,11 @@ function caseRow(row: SheetCase, t: RmTenant, loc: number, locName: string, tab:
   };
 }
 
-const LOC_NAME: Record<number, string> = { 3: 'Nova South', 12: 'Carriage-Regency', 17: 'SBM Portfolio' };
+/** The location's name as Rent Manager has it (rm_properties, through the one property foundation), never a list of Collections' own. */
+async function locationName(db: Db, loc: number): Promise<string> {
+  const f = await loadPropertyFoundation(db);
+  return f.locations.find((l) => l.id === loc)?.name ?? String(loc);
+}
 
 async function create(db: Db, r: any, row: SheetCase, t: RmTenant, loc: number, by: string | null) {
   if (row.open) {
@@ -206,7 +211,7 @@ async function create(db: Db, r: any, row: SheetCase, t: RmTenant, loc: number, 
       return 'duplicate';
     }
   }
-  const { data: c, error } = await db.from('collections_cases').insert(caseRow(row, t, loc, LOC_NAME[loc] ?? String(loc), r.tab, r.row_no)).select('id').single();
+  const { data: c, error } = await db.from('collections_cases').insert(caseRow(row, t, loc, await locationName(db, loc), r.tab, r.row_no)).select('id').single();
   if (error) {
     await db.from('collections_sheet_import').update({ status: 'unmatched', note: error.message }).eq('id', r.id);
     return 'error';
