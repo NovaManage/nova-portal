@@ -5,7 +5,6 @@
       "app/claims/[id]/page.tsx": 1,
       "app/claims/page.tsx": 1,
       "app/manage/page.tsx": 1,
-      "app/payroll/page.tsx": 1,
       "app/policies/[id]/page.tsx": 1,
       "app/policies/page.tsx": 1,
       "app/recs/page.tsx": 1,

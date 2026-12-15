@@ -125,6 +125,7 @@ at 160% text.
 
 | Page | Score | What changed |
 |---|---|---|
+| Payroll overview `/payroll` | good (g g g g g g g g) | No visible change: the Properties count in Reference comes from the property foundation instead of reading the property list by hand. |
 | Payroll setup `/payroll/setup` | good | A "Reminders on every run" list under the checklist: each reminder, the step it is ticked on, On or Paused; Add, Change and Remove for whoever has Edit on Emails and notices |
 | A pay run `/payroll/runs/[id]` | good | Thirteen steps: Send the wire to Fingercheck is Step 9, locked until processing, then the wire and any reminders set on it to tick. Payroll Entry opens with "Every payroll", the standing reminders. Step 2's links open the review page instead of Step 2 again; "To accept" says the reviewer said "not an error" |
 | Time-card review `/payroll/runs/[id]/exceptions` | good | A "To accept" figure for the office; figures, rules, departments and locations offered only when the list has something for them; people keep their place while their items are answered, and an answered item stays in view with its new state. The sign-off shows each person's defaults (gets gas, usual position and department, the SBM properties their department covers), with Not answered and Needs change offered only when they have someone; the people needing a change are listed by name with the reviewer's note at the top, instead of an "Open the sign-off" jump |
@@ -998,6 +999,21 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Violations `/compliance/violations` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared filter, as multi-selects with counts; Property lists properties and their parts by id, not by name. The bar still wraps Followed by onto a second row at 1440, as it did before with the same number of controls. |
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | No visible change: groups now come from the foundation, so a part of a part sits in its top property's groups. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | No visible change: an agent who covers a property now covers its parts, so a lead in a part shows its agent. |
+
+## Payroll: emails to the job holders, and the portal's one way for money, names and empty lists (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed (no one holds a job there, so the old addresses stand in; a temporary Approver job was added to check the held state, then removed). `check:layout` passes on every page below.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Email addresses says, above each address, who holds the Exception reviewer and Approver jobs on Permissions › Jobs (an info notice naming them), or that nobody does and the address below stands in (a warning), each with a link to Jobs. The fields read "…’s address, while nobody holds the job". On a phone the notices wrap with the link under the words. The Properties count comes from the property foundation. Run notices has one more box: a step has waited past its due time, with the Overseer copied. |
+| Setup › Employees `/payroll/setup/employees` | good (g g g g g g g g) | Opens Payroll setup (as before); the change is the one above. |
+| Setup › MyCTSavings `/payroll/setup/myctsavings` | good (g g g g g g g g) | Opens Payroll setup (as before). A flat contribution reads in the portal's money format ("$1,250.00"). |
+| Insights `/payroll/insights` | good (g g g g g g g g) | Which runs, what to look at and the search are remembered for the visit. Every amount is the portal's money format. |
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | The list shows 50 runs, then "Show more". |
+| A run `/payroll/runs/[id]` | good (g g g g g g g g) | A bill whose register and checks agree shows a difference of $0.00, not a dash. Without an exception reviewer or approver, the step says "Nobody is the …" and its button goes to Permissions › Jobs. Empty states use the shared empty block. |
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | "Answered by" and "Done by" show the first name for a "Last, First" name too. With nobody to send to, the line says nobody is the exception reviewer, with a link to Jobs. |
+| As the reviewer `/payroll/runs/[id]/as-reviewer` | good (g g g g g g g g) | The email preview's address is the exception reviewer's, from the job. |
 
 ## Leasing and Inventory: one way with every module (Dec 15 2026)
 

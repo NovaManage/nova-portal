@@ -24,7 +24,9 @@ import { toPunch, type TcPunch } from '@/lib/payroll-timecard';
 import { changeSeen, inputFromPunch, logged, punchBody, punchProblem, type PunchInput } from '@/lib/payroll-punch';
 import { fingercheckWritesEnabled, writePunch, type PunchWrite } from '@/lib/fingercheck-write';
 
-export type PunchResult = { ok: true; message: string; verified: boolean } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
+/** The portal's one action answer, with whether Fingercheck shows the change on reading it back. */
+export type PunchResult = (Extract<Result, { ok: true }> & { message: string; verified: boolean }) | Extract<Result, { ok: false }>;
 
 /** May this person change punches on this run? null if so, else why not. */
 async function editRefusal(sb: any, admin: any, runId: string): Promise<string | null> {

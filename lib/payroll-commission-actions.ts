@@ -15,7 +15,9 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { rmConfigured } from '@/lib/rm-client';
 import { analyseCommission, type LineTarget } from '@/lib/payroll-commission-rm';
 
-export type Result = { ok: true; message?: string } | { ok: false; error: string };
+// The portal's one action answer (lib/actions.ts), passed on for the pages that import it from here.
+import type { Result } from '@/lib/actions';
+export type { Result };
 
 export async function checkCommissionInRm(runId: string): Promise<Result> {
   const sb = await supabaseServer();
@@ -161,15 +163,16 @@ async function saveProcessed(sb: any, runId: string, checks: any, userId: string
 
 /**
  * The summary to the approver: no approval on a commission run (owner, Nov 2026), just what it came to,
- * sent to the approval address on Payroll setup. Sent again on request; each sending is kept.
+ * sent to whoever holds the Approver job (Permissions › Jobs). Sent again on request; each sending is kept.
  */
 export async function sendCommissionSummary(runId: string): Promise<Result> {
   const c = await commissionEditor(runId, [['payroll.send_for_approval', 'allow']]);
   if ('error' in c) return { ok: false, error: c.error as string };
-  const { data: settings } = await c.db.from('payroll_settings').select('key, value').in('key', ['tovi_email', 'tovi_name']);
-  const setting = (k: string) => ((settings ?? []) as any[]).find((x) => x.key === k)?.value ?? null;
-  const email = String(setting('tovi_email') ?? '').trim();
-  if (!email) return { ok: false, error: 'There is no address to send to. Put the approver’s email in Payroll setup (the approval address).' };
+  // The Approver job on Permissions › Jobs, else the old setting (lib/payroll-jobs.ts).
+  const { approverRecipient } = await import('@/lib/payroll-jobs');
+  const approver = await approverRecipient(c.db);
+  const email = approver.email ?? '';
+  if (!email) return { ok: false, error: 'Nobody holds the Approver job. Choose one on Permissions › Jobs and send it again.' };
   const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
   if (!mailerConfigured) return { ok: false, error: 'This portal has no mail server configured, so it cannot send the summary.' };
 
@@ -186,7 +189,7 @@ export async function sendCommissionSummary(runId: string): Promise<Result> {
   const s = commissionSummary({ review: full.result.review ?? [], bills: full.result.bills ?? [], groups,
     checks: full.commissionChecks?.checks ?? null });
   const period = periodLabel(full.run.payroll_periods);
-  const { subject, html } = emails.commissionSummary({ name: setting('tovi_name'), period,
+  const { subject, html } = emails.commissionSummary({ name: approver.name, period,
     checkDate: full.commissionChecks?.checks?.checkDate ?? null, ...s });
   try { await sendMail(email, subject, html); }
   catch (e: any) { return { ok: false, error: `The email would not send: ${e?.message ?? 'the mail server refused it'}. Nothing was sent.` }; }
