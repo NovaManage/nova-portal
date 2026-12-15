@@ -21,9 +21,12 @@ import { leavesWaiting } from '@/lib/leasing-contacts-core';
 import {
   advance, callOf, callTitle, fillFromRm, leadForCall, PROSPECT_FIELDS, matchProspects, outcomeOf, prospectOf, spoke, type Call, type MatchLead, type Prospect, type TbCallRow,
 } from '@/lib/leasing-sync-core';
+import type { Result as Done } from '@/lib/actions';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 type Job = 'phone' | 'outcomes';
-export type SyncResult = { ok: true; counts: Record<string, any> } | { ok: false; error: string; setup?: boolean };
+/** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet. */
+export type SyncResult = (Done & { ok: true; counts: Record<string, any> }) | (Done & { ok: false; setup?: boolean });
 
 async function running(db: SupabaseClient, job: Job, trigger: 'schedule' | 'person') {
   const { data } = await db.from('leasing_job_runs').insert({ job, trigger, status: 'running' }).select('id').single();
@@ -41,20 +44,6 @@ async function allLeads(db: SupabaseClient) {
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
     out.push(...(data ?? []));
     if (!data || data.length < 1000) break;
-  }
-  return out;
-}
-
-/** Each portal property's Rent Manager location: its own, or the one of the property it is part of. */
-async function locationsOf(db: SupabaseClient): Promise<Map<string, number>> {
-  const { data } = await db.from('properties').select('id, parent_property_id, rm_location_id');
-  const byId = new Map((data ?? []).map((p: any) => [p.id, p]));
-  const out = new Map<string, number>();
-  for (const p of data ?? []) {
-    let q: any = p;
-    for (let i = 0; q && i < 10; i++, q = q.parent_property_id ? byId.get(q.parent_property_id) : null) {
-      if (q.rm_location_id) { out.set(p.id, Number(q.rm_location_id)); break; }
-    }
   }
   return out;
 }
@@ -77,12 +66,14 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
   const counts = { prospects: 0, matched: 0, applied: 0, approved: 0, moved: 0, problems: [] as string[] };
   try {
     const since = new Date(+now - OUTCOME_DAYS * 86_400_000).toISOString();
-    const [leads, locOf, { data: props }] = await Promise.all([allLeads(db), locationsOf(db),
-      db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_location_id', 'is', null).is('parent_property_id', null)]);
+    const [leads, foundation] = await Promise.all([allLeads(db), loadPropertyFoundation(db)]);
+    // Each portal property's Rent Manager location (its own, or its Rent Manager property's), from the one foundation.
+    const locOf = new Map(foundation.properties.filter((n) => n.locationId != null).map((n) => [n.id, n.locationId!]));
+    const tops = foundation.properties.filter((n) => !n.isPart && n.locationId != null);
     // A Rent Manager property (its location and its own ID there) to the portal's property.
-    const portalProp = new Map((props ?? []).filter((p: any) => p.rm_property_id != null).map((p: any) => [`${p.rm_location_id}:${p.rm_property_id}`, p.id as string]));
+    const portalProp = new Map(tops.filter((n) => n.rmPropertyId != null).map((n) => [`${n.locationId}:${n.rmPropertyId}`, n.id]));
     const recent = leads.filter((l) => l.received_at >= since && (l.email || l.phone));
-    const locations = [...new Set((props ?? []).map((p: any) => Number(p.rm_location_id)))];
+    const locations = [...new Set(tops.map((n) => n.locationId!))];
     const prospects: Prospect[] = [];
     const sinceDay = since.slice(0, 10);
     await withRm(async (rm) => {
@@ -161,8 +152,7 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
   if (!items.length) return counts;
   const today = todayNY();
   const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today);
-  const { data: props } = await db.from('properties').select('id, parent_property_id');
-  const offers = withCovers((offerRows ?? []) as Offer[], (props ?? []) as any[]);
+  const offers = withCovers((offerRows ?? []) as Offer[], await loadPropertyFoundation(db));
   // The unit a lead is renting: the one on its latest showing.
   const { data: shows } = await db.from('leasing_showings').select('lead_id, unit_id, starts_at').in('lead_id', items.map((x) => x.lead.id)).not('unit_id', 'is', null)
     .order('starts_at', { ascending: false });

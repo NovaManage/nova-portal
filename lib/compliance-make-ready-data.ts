@@ -3,6 +3,8 @@
  * and their property limit decide what they see.
  */
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import type { Foundation } from '@/lib/property-foundation';
+import { readAll } from '@/lib/supabase/read-all';
 import {
   addDays, counts, expectedMoveIn, flagsFor, isGone, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
   type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitScope, type WeekPick,
@@ -35,8 +37,10 @@ export type BoardUnit = {
   waitingInspection: boolean;
   /** Who has the unit's move-out inspection in AppWork, for a unit waiting for it: the last assign sent from the portal, else Compliance's copy of the inspection. */
   inspectionAssignee: string | null;
-  /** Its portal property (a part as its parent) and the portfolios and groups that hold it, for the filters. */
+  /** Its portal property (a part as its parent) and the portfolios and groups that hold it. */
   scope: UnitScope;
+  /** Its own portal property (a part when it sits in one), for the property filter: a part counts under its property. */
+  propertyId: string | null;
 };
 export type BoardWrite = { at: string; card_id: number | null; item_id: number | null; action: string; detail: any; ok: boolean; error: string | null };
 export type BoardState = {
@@ -53,19 +57,15 @@ export type Board = {
   picks: WeekPick[];
   /** This week's Monday, and whether anyone has planned it yet. */
   week: { monday: string; planned: boolean };
-  /** The choices for the filters: only properties, portfolios and groups some unit on the board is in. */
-  filters: { properties: Array<{ id: string; name: string }>; portfolios: Array<{ id: string; name: string }>; groups: Array<{ id: string; name: string }> };
+  /** The one property foundation, for the shared property filter (<PropertyFilter>, matchesPick). */
+  foundation: Foundation;
 };
 
-/** Every row of a query, a thousand at a time (the database's limit per request). */
+/** Every row of a query, a thousand at a time (readAll; the database's limit per request). A failed read says so. */
 async function all(make: (from: number, to: number) => any): Promise<any[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await make(from, from + 999);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return out;
-  }
+  const { data, error } = await readAll<any>(() => ({ range: (from: number, to: number) => make(from, to) }));
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 const inChunks = async (ids: number[], make: (part: number[], from: number, to: number) => any) => {
@@ -145,6 +145,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
       openNames: open.map((i) => i.name), doneNames: its.filter((i) => i.state === 'done').map((i) => i.name),
       scope: unitScope(card?.property_id ?? p.property_id ?? null, foundation),
+      propertyId: card?.property_id ?? p.property_id ?? null,
     };
   });
   // An assign sent from the portal since shows at once (the writes are newest first).
@@ -160,11 +161,6 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const monday = mondayOf(today);
   const week = weekUnits(picks, monday, finished);
   for (const u of units) { u.thisWeek = week.ids.has(u.plan.id); u.fromLastWeek = week.carried.has(u.plan.id); }
-  // Only what some unit is in, by name: a choice that would show nothing is left off.
-  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const usedProps = new Map<string, string>(), usedGroups = new Set<string>();
-  for (const u of units) { if (u.scope.propertyId) usedProps.set(u.scope.propertyId, u.scope.propertyName ?? ''); for (const g of u.scope.groupIds) usedGroups.add(g); }
-  const pick = (portfolio: boolean) => foundation.groups.filter((g) => usedGroups.has(g.id) && (g.kind === 'portfolio') === portfolio).map((g) => ({ id: g.id, name: g.name })).sort(byName);
   const onPortal = new Set(cardIds);
   const st = stRow?.data ?? null;
   return {
@@ -175,7 +171,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     others: boardCards.filter((c: any) => !occupied(c) && !onPortal.has(Number(c.card_id)))
       .map((c: any) => ({ card_id: Number(c.card_id), unit_number: c.unit_number, property_name: c.property_name, move_out_date: c.move_out_date }))
       .sort((a: any, b: any) => String(a.unit_number).localeCompare(String(b.unit_number), undefined, { numeric: true })),
-    filters: { properties: [...usedProps].map(([id, name]) => ({ id, name })).sort(byName), portfolios: pick(true), groups: pick(false) },
+    foundation,
   };
 }
 

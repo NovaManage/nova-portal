@@ -1,3 +1,4 @@
+import { fmtMoney } from '@/components/ui/format';
 /**
  * Fingercheck's general ledger, read against Rent Manager — and rebuilt when Fingercheck
  * will not hand it over.
@@ -428,7 +429,7 @@ export function tieGl(checks: GlCheck[], journals: GlJournal[], expected: GlJour
     : null;
   const service = a && taxes > 0 && !a.lines.some((l) => same(l.amount, -taxes))
     ? a.lines.filter((l) => l.amount < 0 && !same(l.amount, -deposits)).reduce((m, l) => Math.min(m, l.amount), 0) : null;
-  const usd = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const usd = (n: number) => fmtMoney(n);
   const achNote = service ? `the tax service on it is ${usd(-service)}; the checks’ taxes add to ${usd(taxes)}, `
     + `${usd(Math.abs(r2(taxes + service)))} ${taxes + service > 0 ? 'more' : 'less'}` : null;
   const deductions = checks.flatMap((c) => Object.entries(c.deductions).map(([code, amt]) => ({ code, amt, who: displayName(c.name) })));

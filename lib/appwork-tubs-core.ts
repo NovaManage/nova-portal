@@ -1,5 +1,6 @@
 import { dayWords } from '@/lib/dates';
 import { dtf } from '@/lib/dates';
+import { fmtMoney } from '@/components/ui/format';
 /**
  * Rowan's tubs as AppWork records them, read the way a careful person would — and no
  * further. Pure: no database, no AppWork, no Rent Manager, so the tests run it as is.
@@ -115,7 +116,7 @@ export function mrTubOrder(item: {
   }));
   const cost = item.cost == null || item.cost === '' ? null : Number(item.cost);
   if (cost != null && Number.isFinite(cost) && cost > 0) {
-    said.push({ id: null, name: 'comment', at: done, by, byType: null, text: `Cost on the task: $${cost.toFixed(2)}`, language: null, attachments: [] });
+    said.push({ id: null, name: 'comment', at: done, by, byType: null, text: `Cost on the task: ${fmtMoney(cost)}`, language: null, attachments: [] });
   }
   const shots: AwEvent[] = (item.photos ?? []).filter((p) => p?.uuid).map((p) => ({
     id: null, name: 'photo', at: String(p.at ?? done), by: clean(p.by), byType: null, text: '', language: null,
@@ -447,7 +448,7 @@ export function sameUnitFlag(others: { orderId: number; completedDay: string; st
 /** Everything that stops a job being included without a person looking at it. */
 export function flagsOf(x: FlagInput): Flag[] {
   const out: Flag[] = [];
-  const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  const money = (n: number) => fmtMoney(n, { whole: Number.isInteger(n) });
   if (!x.parsed.amounts.length) out.push({ key: 'no_amount', text: 'No dollar amount in his notes.' });
   else if (x.parsed.amount == null) {
     out.push({ key: 'amounts', text: `His notes give different amounts: ${x.parsed.amounts.map(money).join(', ')}.` });

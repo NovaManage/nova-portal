@@ -6,6 +6,7 @@
 
 import { DEAD_LOCATIONS } from '@/lib/payroll-exceptions';
 import { personName } from '@/lib/payroll-words';
+import { reviewerRecipient } from '@/lib/payroll-jobs';
 
 export type SetupItem = { key: string; ok: boolean; title: string; detail: string; href: string;
   /** For gas: the people to set, so it can be done in place. */
@@ -14,12 +15,12 @@ export type SetupItem = { key: string; ok: boolean; title: string; detail: strin
 const is1099 = (t: unknown) => String(t ?? '').toUpperCase().startsWith('NEC');
 
 export async function setupChecks(db: any): Promise<SetupItem[]> {
-  const [{ data: groups }, { data: maps }, { data: settings }, { data: reviewers }, { data: people },
+  const [{ data: groups }, { data: maps }, reviewer, { data: reviewers }, { data: people },
     { data: snap }, { count: rosterCount }] = await Promise.all([
     db.from('payroll_bill_groups').select('key, kind, run_type, location_key, active').eq('active', true),
     db.from('payroll_rm_mappings').select('location_id, location_name, kind, portal_key, confirmed_at'),
-    // Only the keys used here (the tub data in payroll_settings is all pay's).
-    db.from('payroll_settings').select('key, value').in('key', ['review_email']),
+    // The exception reviewer on Permissions › Jobs, else the old setting (lib/payroll-jobs.ts).
+    reviewerRecipient(db),
     // Any account with that address: what it may do is set on People & permissions, not by a role.
     db.from('profiles').select('email, active'),
     db.from('payroll_employee_settings').select('employee_id, employee_name, bill_as_position, gas_eligible, tax_type'),
@@ -27,7 +28,6 @@ export async function setupChecks(db: any): Promise<SetupItem[]> {
       .order('pulled_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('payroll_ctsavings_roster').select('id', { count: 'exact', head: true }),
   ]);
-  const setting = (k: string) => (settings ?? []).find((s: any) => s.key === k)?.value ?? null;
   const items: SetupItem[] = [];
 
   /* Rent Manager: every location a contractors & payroll run bills is confirmed. */
@@ -41,14 +41,17 @@ export async function setupChecks(db: any): Promise<SetupItem[]> {
     href: '/payroll/setup#rent-manager' });
 
   /* The reviewer: an address to send to, and an account to review with. */
-  const review = setting('review_email');
+  /* The exception reviewer: whoever holds the job on Permissions › Jobs (the old address only while
+     nobody does), with an account to review with. */
+  const review = reviewer.email;
   const hasAccount = review && (reviewers ?? []).some((r: any) => r.active
     && String(r.email).toLowerCase() === String(review).toLowerCase());
-  items.push({ key: 'reviewer', ok: Boolean(review && hasAccount), title: 'Time-card reviewer',
-    detail: !review ? 'No reviewer address is set.'
-      : !hasAccount ? `${review} has no account yet: invite them on People as a Payroll reviewer.`
-      : `${review}, with an account. What it can do is set on Permissions.`,
-    href: !review ? '/payroll/setup#notices' : '/users' });
+  const old = reviewer.from === 'setting' ? ' Nobody holds the Exception reviewer job, so the old address on Payroll setup is used until someone does.' : '';
+  items.push({ key: 'reviewer', ok: Boolean(review && hasAccount), title: 'Exception reviewer',
+    detail: !review ? 'Nobody holds the Exception reviewer job on Permissions › Jobs.'
+      : !hasAccount ? `${review} has no account yet: invite them on People as a Payroll reviewer.${old}`
+      : `${review}, with an account. What it can do is set on Permissions.${old}`,
+    href: !review || reviewer.from === 'setting' ? '/users/permissions?tab=jobs' : '/users' });
 
   /* Gas: everyone paid gas lately has an eligibility set (1099s never get gas). */
   const employees: any[] = (snap as any)?.employees ?? [];

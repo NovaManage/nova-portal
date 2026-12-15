@@ -12,10 +12,10 @@ export const dynamic = 'force-dynamic';
 export default async function LeasingUnits() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'leasing.units', 'view')) notFound();
-  const [p, { units, groups }, reads, settings, types, limited, offers, places, knowledge] = await Promise.all([myPermissions(), loadUnits(sb), loadUnitReads(sb, 1),
+  const [p, { units, foundation }, reads, settings, types, limited, offers, places, knowledge] = await Promise.all([myPermissions(), loadUnits(sb), loadUnitReads(sb, 1),
     loadLeasingSettings(sb), loadUnitTypes(sb), isLimited(sb), loadOffers(sb, todayNY()), loadPlaces(sb), loadKnowledge(sb)]);
   return (
-    <UnitsView places={places} knowledge={knowledge} hidden={settings.hidden_property_ids.length} offers={offers} units={units} groups={groups} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
+    <UnitsView places={places} knowledge={knowledge} hidden={settings.hidden_property_ids.length} offers={offers} units={units} foundation={foundation} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
       can={{ edit: holds(p, 'leasing.units.units', 'edit'), types: holds(p, 'leasing.units.units', 'edit') && !limited, read: holds(p, 'leasing.units', 'edit') && holds(p, 'leasing.read_units', 'allow') }} />
   );
 }

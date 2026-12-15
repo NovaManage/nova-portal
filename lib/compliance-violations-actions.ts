@@ -8,6 +8,7 @@
  * which (each read after the checks above).
  */
 import { revalidatePath } from 'next/cache';
+import type { Result as Shared } from '@/lib/actions';
 import { PDFDocument } from 'pdf-lib';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -19,6 +20,8 @@ import {
   AppworkError, appworkConfigured, appworkWritesOn, awAddNote, awAddWebhook, awCreateOrder, awOrder, awUnits, awUpload, awWebhooks,
 } from '@/lib/appwork';
 import { normalizeOrder } from '@/lib/compliance-core';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
 import {
   addDays, categoriesOf, docTypeLabel, emailList, isDay, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
   type AppealResult, type Item, type Kind, type LetterDoc,
@@ -29,7 +32,8 @@ import { readHap, refreshHap, refreshOrders } from '@/lib/compliance-violations-
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { portalUrl } from '@/lib/payroll-notify';
 
-type Result<T = object> = ({ ok: true; message: string } & T) | { ok: false; error: string };
+/** The shared answer (lib/actions.ts), with what an action hands back beside it. */
+type Result<T = object> = (Extract<Shared, { ok: true }> & T) | Extract<Shared, { ok: false }>;
 
 const CASES = 'compliance.violations.cases';
 const EDIT: Array<[string, Need]> = [[CASES, 'edit']];
@@ -41,13 +45,13 @@ const SETUP: Array<[string, Need]> = [['compliance.settings.violations', 'edit']
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PAGES = 100;
 
-async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+async function who(checks: Array<[string, Need]>): Promise<{ ok: true; sb: any; id: string } | { ok: false; error: string }> {
   const sb = await supabaseServer();
   const id = await signedIn(sb);
-  if (!id) return { error: 'Not signed in.' };
+  if (!id) return { ok: false, error: 'Not signed in.' };
   const refused = await refusalAll(sb, checks);
-  if (refused) return { error: refused };
-  return { sb, id };
+  if (refused) return { ok: false, error: refused };
+  return { ok: true, sb, id };
 }
 
 const touch = (caseId?: string | null) => {
@@ -207,34 +211,36 @@ export type CaseInput = {
   reinspect_requested_on?: string | null; reinspect_on?: string | null; reinspect_window?: string | null; cited_on?: string | null;
   fine_assessed?: boolean; fine_cents?: number | null; fine_paid_on?: string | null; fine_threat?: string | null;
   tenant_name?: string | null; tenant_phone?: string | null; tenant_email?: string | null; rm_tenant_id?: number | null; abated_from?: string | null; contract_ends?: string | null; follow_by?: string | null;
-  summary?: string | null; notes?: string | null; closed_on?: string | null; closed_how?: string | null;
+  summary?: string | null; closed_on?: string | null; closed_how?: string | null;
 };
 
 const DAY_FIELDS = ['letter_date', 'inspection_date', 'received_on', 'reinspect_requested_on', 'reinspect_on', 'cited_on', 'fine_paid_on', 'abated_from', 'contract_ends', 'closed_on'] as const;
 const TEXT_FIELDS: [keyof CaseInput, number][] = [['ref_no', 80], ['unit_name', 40], ['address', 240], ['contact_name', 160], ['contact_email', 160],
-  ['contact_phone', 60], ['inspector_name', 160], ['reinspect_window', 80], ['fine_threat', 300], ['tenant_name', 160], ['tenant_phone', 60], ['tenant_email', 160], ['summary', 600], ['notes', 4000]];
+  ['contact_phone', 60], ['inspector_name', 160], ['reinspect_window', 80], ['fine_threat', 300], ['tenant_name', 160], ['tenant_phone', 60], ['tenant_email', 160], ['summary', 600]];
+/* A case's notes are its history's notes (addCaseNote), one place for them: the 4,000-character notes column
+   is no longer written (scripts/sql/2027-01-27-compliance-violation-notes.sql moved what it held into note events). */
 
 /** A case's fields as a person sent them, checked: only known fields, real days, money in whole cents, no fine on Section 8. */
-function caseFields(input: Partial<CaseInput>, whole: boolean): { patch: Record<string, unknown> } | { error: string } {
+function caseFields(input: Partial<CaseInput>, whole: boolean): { ok: true; patch: Record<string, unknown> } | { ok: false; error: string } {
   const p: Record<string, unknown> = {};
   if (whole || input.kind !== undefined) {
-    if (input.kind !== 'city' && input.kind !== 'section8') return { error: 'Say whether it is a city violation or a Section 8 inspection.' };
+    if (input.kind !== 'city' && input.kind !== 'section8') return { ok: false, error: 'Say whether it is a city violation or a Section 8 inspection.' };
     p.kind = input.kind;
   }
   const kind = (p.kind ?? input.kind) as Kind | undefined;
   if (whole || input.category !== undefined) {
-    if (!kind || !categoriesOf(kind).some((c) => c.key === input.category)) return { error: 'Choose what kind of letter it is.' };
+    if (!kind || !categoriesOf(kind).some((c) => c.key === input.category)) return { ok: false, error: 'Choose what kind of letter it is.' };
     p.category = input.category;
   }
   if (whole || input.property_id !== undefined) {
-    if (!isUuid(input.property_id)) return { error: 'Choose the property.' };
+    if (!isUuid(input.property_id)) return { ok: false, error: 'Choose the property.' };
     p.property_id = input.property_id;
   }
   for (const f of DAY_FIELDS) {
     if (input[f] === undefined && !(whole && f === 'received_on')) continue;
     const v = input[f];
-    if (v == null || v === '') { if (f === 'received_on') return { error: 'Say when the letter was received.' }; p[f] = null; continue; }
-    if (!isDay(v)) return { error: `${f.replace(/_/g, ' ')} is not a date.` };
+    if (v == null || v === '') { if (f === 'received_on') return { ok: false, error: 'Say when the letter was received.' }; p[f] = null; continue; }
+    if (!isDay(v)) return { ok: false, error: `${f.replace(/_/g, ' ')} is not a date.` };
     p[f] = v;
   }
   for (const [f, max] of TEXT_FIELDS) if (input[f] !== undefined) p[f] = clip(input[f], max);
@@ -247,13 +253,13 @@ function caseFields(input: Partial<CaseInput>, whole: boolean): { patch: Record<
   if (input.fine_assessed !== undefined || input.fine_cents !== undefined) {
     const assessed = input.fine_assessed === true;
     const cents = input.fine_cents == null ? null : Number(input.fine_cents);
-    if (cents != null && (!Number.isInteger(cents) || cents < 0)) return { error: 'The fine is not an amount.' };
-    if (kind === 'section8' && (assessed || cents)) return { error: 'A Section 8 inspection has no fine.' };
+    if (cents != null && (!Number.isInteger(cents) || cents < 0)) return { ok: false, error: 'The fine is not an amount.' };
+    if (kind === 'section8' && (assessed || cents)) return { ok: false, error: 'A Section 8 inspection has no fine.' };
     // Zero is a value: a fine assessed at $0.00 is kept as assessed.
     p.fine_assessed = assessed; p.fine_cents = assessed ? cents ?? 0 : null;
   }
   if (p.closed_on && input.closed_how === undefined && whole) p.closed_how = 'other';
-  return { patch: p };
+  return { ok: true, patch: p };
 }
 
 function itemRow(i: ItemInput): Record<string, unknown> | null {
@@ -375,7 +381,7 @@ const FIELD_WORDS: Record<string, string> = {
   inspector_name: 'inspector', letter_date: 'letter date', inspection_date: 'inspection date', received_on: 'received', reinspect_requested_on: 'called for re-inspection',
   reinspect_on: 're-inspection', reinspect_window: 're-inspection time', cited_on: 'cited', fine_assessed: 'fine', fine_cents: 'fine amount', fine_paid_on: 'fine paid',
   fine_threat: 'fine threatened', tenant_name: 'tenant', abated_from: 'abated from', contract_ends: 'contract ends', follow_by: 'followed by', summary: 'summary',
-  notes: 'notes', category: 'kind', property_id: 'property', rm_unit_id: 'unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
+  category: 'kind', property_id: 'property', rm_unit_id: 'unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
 };
 
 /** Change a case's details. Only the fields sent change; each change is said on the timeline. */
@@ -617,13 +623,13 @@ async function logDone(id: string | null, patch: Record<string, unknown>) {
 async function awPropertyOf(propertyId: string): Promise<number | null> {
   const admin = supabaseAdmin();
   if (!admin) return null;
-  const [{ data: links }, { data: props }] = await Promise.all([
+  const [{ data: links }, f] = await Promise.all([
     admin.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
-    admin.from('properties').select('id, parent_property_id'),
+    loadPropertyFoundation(admin),
   ]);
   const byProp = new Map((links ?? []).map((l: any) => [l.property_id, Number(l.ext_id)]));
-  const parent = new Map((props ?? []).map((p: any) => [p.id, p.parent_property_id]));
-  for (let p: string | null = propertyId, n = 0; p && n < 6; p = parent.get(p) ?? null, n++) {
+  // Nearest first: the property itself, then each property above it.
+  for (const p of [...(nodeOf(f, propertyId)?.path ?? [propertyId])].reverse()) {
     const id = byProp.get(p);
     if (id && Number.isFinite(id)) return id;
   }

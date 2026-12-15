@@ -18,7 +18,7 @@ import { computeRunFull } from '@/lib/payroll-run-compute';
 import { runFingerprint } from '@/lib/payroll-guide';
 import { applyDemoAct, DEMO_SAYS, type DemoAct } from '@/lib/payroll-demo';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 async function me() {
   const sb = await supabaseServer();

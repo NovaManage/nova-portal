@@ -96,7 +96,7 @@ export default function LeadsView({ leads, todos, todo, agents, properties, canE
             { key: 'due', label: 'To do', count: counts.due },
             { key: 'open', label: 'Open', count: counts.open },
             ...STAGES.filter((s) => counts[s.key]).map((s) => ({ key: s.key as Show, label: s.label, count: counts[s.key] })),
-            { key: 'all', label: 'All', count: counts.all },
+            { key: 'all', label: 'Every lead', count: counts.all },
           ]} />
         </Toolbar>
         {show === 'due' && counts.due > 0 && <Toolbar>

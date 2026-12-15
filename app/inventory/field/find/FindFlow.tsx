@@ -6,6 +6,7 @@ import { Page, PageHead, BigChoices, PhotoField, UnitPicker, DoneMark, Button, A
 import { t, reasonWords, OTHER_UNIT_REASONS, type Lang, type WordKey } from '@/lib/inventory-words';
 import { findAppliance, findUnits, flagUnknownAppliance, placeAppliance, receiveAppliance, type StickerMatch } from '@/lib/inventory-actions';
 import { newId, upload } from '../field-client';
+import { plainError } from '@/lib/plain-error';
 
 type Piece = StickerMatch['pieces'][number];
 type Read = { serial: string | null; brand: string | null; model: string | null; photo: string | null };
@@ -32,7 +33,7 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
     const r = await findUnits(typed);
     return r.ok ? r.units.map((u) => ({ id: u.id, name: u.name, where: u.address ?? u.property })) : [];
   }, []);
-  const fail = (e: unknown) => setProblem(`${t(lang, 'failed')} ${String((e as any)?.message ?? e)}`);
+  const fail = (e: unknown) => setProblem(`${t(lang, 'failed')} ${plainError(String((e as any)?.message ?? e))}`);
   const finish = (line?: string) => { setDoneLine(line); setStep('done'); };
 
   function opened(m: StickerMatch) {

@@ -13,10 +13,10 @@ export const dynamic = 'force-dynamic';
  * AppWork's make-ready board (the items, their days, done or not) and the plan the operations lead kept on her
  * Vacants sheet (crews, status, priority, leased). Opening the page reads AppWork again when its
  * board has changed, and asks again every 20 seconds while it is open. The tab, which units show, the crew,
- * the search, the open tasks, the portfolio, property and group are kept in the address (?tab=, ?show=, ?crew=, ?q=,
- * ?task=, ?portfolio=, ?property=, ?group=); ?open=<id> opens a unit.
+ * the search, the open tasks, and the property filter's location, portfolio, group and property are kept in the address
+ * (?tab=, ?show=, ?crew=, ?q=, ?task=, ?location=, ?portfolio=, ?group=, ?property=; several names joined by "|"); ?open=<id> opens a unit.
  */
-export default async function MakeReadyPage({ searchParams }: { searchParams: Promise<{ open?: string; tab?: string; show?: string; crew?: string; q?: string; portfolio?: string; property?: string; group?: string; task?: string }> }) {
+export default async function MakeReadyPage({ searchParams }: { searchParams: Promise<{ open?: string; tab?: string; show?: string; crew?: string; q?: string; location?: string; portfolio?: string; property?: string; group?: string; task?: string }> }) {
   const [q, sb] = await Promise.all([searchParams, supabaseServer()]);
   await signedIn(sb);
   const today = todayNY();
@@ -29,6 +29,7 @@ export default async function MakeReadyPage({ searchParams }: { searchParams: Pr
     initialTab={q.tab === 'week' || q.tab === 'crews' || q.tab === 'units' ? q.tab : null}
     initialShow={typeof q.show === 'string' ? q.show : null} initialCrew={typeof q.crew === 'string' ? q.crew : null}
     initialQ={typeof q.q === 'string' ? q.q.slice(0, 100) : null}
+    initialLocation={typeof q.location === 'string' ? q.location.slice(0, 120) : null}
     initialPortfolio={typeof q.portfolio === 'string' ? q.portfolio.slice(0, 120) : null}
     initialProperty={typeof q.property === 'string' ? q.property.slice(0, 120) : null}
     initialGroup={typeof q.group === 'string' ? q.group.slice(0, 120) : null}
