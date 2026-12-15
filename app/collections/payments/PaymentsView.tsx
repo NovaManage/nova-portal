@@ -2,16 +2,17 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead } from '@/components/collections/useRmRead';
 import { LedgerTable } from '@/components/collections/CaseExtras';
 import { scanAllocationsNow, fixAllocations, dismissAllocations, recheckAllocation, ledgerFor } from '@/lib/collections-actions';
 import type { FixOutcome } from '@/lib/collections-alloc';
 import {
-  Alert, Badge, Button, Card, CardFoot, CardHead, Confirm, DataTable, DL, Drawer, Empty, Footnote, Mark, Skeleton, Tabs, Toolbar,
-  useSticky, fmtDate, fmtMoney, type Column,
+  Alert, Badge, Button, Card, CardFoot, CardHead, Confirm, DataTable, DL, Drawer, Empty, Footnote, Mark, Pills, PropertyFilter, Skeleton, Toolbar,
+  usePropertyPick, useSticky, fmtDate, fmtMoney, type Column,
 } from '@/components/ui';
+import { matchesPick, NO_PICK, pickIsEmpty, type Foundation } from '@/lib/property-foundation';
 
 type TabKey = 'proposed' | 'written' | 'dismissed' | 'excluded' | 'problem' | 'impact';
 const TABS: Array<[TabKey, string]> = [['proposed', 'To fix'], ['written', 'Fixed'], ['dismissed', 'Left as is'], ['excluded', 'Excluded'], ['problem', 'Problems']];
@@ -30,21 +31,25 @@ const line = (l: any) => `${l.type || '?'} ${fmtDate(l.date, { year: false })}\u
 /** The day (New York) a row was fixed or left, if it was. */
 const decidedDay = (r: any): string | null => r.decided_at
   ? new Date(r.decided_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : null;
-type Filters = { loc: string; prop: string; type: string; pm: string; day: string };
-const NONE: Filters = { loc: '', prop: '', type: '', pm: '', day: '' };
+// Location, portfolio, group and property are the one property filter (usePropertyPick); these are the page's own.
+type Filters = { type: string; pm: string; day: string };
+const NONE: Filters = { type: '', pm: '', day: '' };
 
 /**
  * The morning check of online payments: where Rent Manager applied each one, where it
  * should be (this month's rent first, then older rent, then other charges; never Section
  * 8), and the fix. A fix writes to Rent Manager, so it asks first and says what it did.
  */
-export default function PaymentsView({ rows, fixed, canEdit, postingOn }: { rows: any[]; fixed: any[]; canEdit: boolean; postingOn: boolean }) {
+export default function PaymentsView({ rows, fixed, foundation, canEdit, postingOn }: { rows: any[]; fixed: any[]; foundation: Foundation; canEdit: boolean; postingOn: boolean }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const reader = useRmRead(scanAllocationsNow);
   const [tab, setTab] = useSticky<TabKey>('coll.pay.tab', 'proposed');
   const [f, setF] = useSticky<Filters>('coll.pay.filters', NONE);
+  const [place, setPlace] = usePropertyPick('coll.pay');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ledger, setLedger] = useState<any>(null);
   const [confirm, setConfirm] = useState<{ ids: string[]; names: string[]; total: number } | null>(null);
@@ -52,15 +57,15 @@ export default function PaymentsView({ rows, fixed, canEdit, postingOn }: { rows
   const [results, setResults] = useState<FixOutcome[] | null>(null);
 
   const opts = useMemo(() => ({
-    loc: [...new Set(rows.map((r) => r.location_name).filter(Boolean))].sort(),
-    prop: [...new Set(rows.filter((r) => !f.loc || r.location_name === f.loc).map(propOf).filter(Boolean))].sort(),
     type: [...new Set(rows.flatMap((r) => (r.payments ?? []).map((p: any) => payType(p.type))))].sort(),
     pm: [...new Set(rows.map((r) => r.manager_name).filter(Boolean))].sort(),
     day: [...new Set(rows.map((r) => decidedDay(r)).filter(Boolean) as string[])].sort().reverse(),
-  }), [rows, f.loc]);
+  }), [rows]);
   const inTab = (r: any, t: string) => t === 'problem' ? ['failed', 'stale', 'manual'].includes(r.status) : r.status === t;
-  const match = (r: any) => (!f.loc || r.location_name === f.loc) && (!f.prop || propOf(r) === f.prop)
-    && (!f.type || (r.payments ?? []).some((p: any) => payType(p.type) === f.type)) && (!f.pm || r.manager_name === f.pm) && (!f.day || decidedDay(r) === f.day);
+  // The property filter counts what the tab and the page's own filters leave.
+  const own = (r: any) => (!f.type || (r.payments ?? []).some((p: any) => payType(p.type) === f.type)) && (!f.pm || r.manager_name === f.pm) && (!f.day || decidedDay(r) === f.day);
+  const match = (r: any) => own(r) && matchesPick(foundation, r.property_id, place);
+  const placeRows = useMemo(() => rows.filter((r) => inTab(r, tab) && own(r)).map((r) => r.property_id), [rows, tab, f]);
   const shown = rows.filter((r) => inTab(r, tab) && match(r));
   const count = (t: string) => rows.filter((r) => inTab(r, t) && match(r)).length;
   const selectable = shown.filter((r) => ['proposed', 'failed', 'stale'].includes(r.status));
@@ -117,13 +122,14 @@ export default function PaymentsView({ rows, fixed, canEdit, postingOn }: { rows
       {r.status === 'written' && <Badge tone="ok">Fixed</Badge>}
       {r.status === 'excluded' && <Badge>Excluded</Badge>}</> },
   ];
-  const anyFilter = f.loc || f.prop || f.type || f.pm || f.day;
+  const anyFilter = Boolean(f.type || f.pm || f.day || !pickIsEmpty(place));
+  const clearAll = () => { setF(NONE); setPlace(NO_PICK); };
 
   return (
     <div className="n-stack loose">
       {dialog}
       <div className="n-row between">
-        <Tabs label="Show" idPrefix="pay" value={tab} onChange={(k) => { setTab(k); setSel(new Set()); }}
+        <Pills label="Show" value={tab} onChange={(k) => { setTab(k); setSel(new Set()); }}
           items={[...TABS.map(([k, l]) => ({ key: k, label: l, count: count(k) })), { key: 'impact' as TabKey, label: 'Before and after' }]} />
         {canEdit && <Button busy={reader.reading} onClick={reader.read}>Check Rent Manager now</Button>}
       </div>
@@ -134,20 +140,19 @@ export default function PaymentsView({ rows, fixed, canEdit, postingOn }: { rows
         <ul>{results.map((r, i) => <li key={i} className="n-row"><Mark state={r.ok ? 'done' : 'blocked'} />{r.ok ? r.text : <span><b>{r.name}</b>: {r.text}{r.id ? ' It is in Problems.' : ''}</span>}</li>)}</ul>
       </Alert>}
 
-      <div role="tabpanel" id={`pay-panel-${tab}`} aria-labelledby={`pay-${tab}`} className="n-stack">
-      {tab === 'impact' ? <Impact rows={fixed} /> : <>
+      <div className="n-stack">
+      {tab === 'impact' ? <Impact rows={fixed} foundation={foundation} /> : <>
         <Card clip>
           {/* Filters only where there is something to filter: an empty tab shows its empty state alone. */}
           {(count(tab) > 0 || anyFilter) && <Toolbar>
-            <select className="n-select sm" value={f.loc} onChange={(e) => setF({ ...f, loc: e.target.value, prop: '' })} aria-label="Location"><option value="">All locations</option>{opts.loc.map((x) => <option key={x}>{x}</option>)}</select>
-            <select className="n-select sm" value={f.prop} onChange={(e) => setF({ ...f, prop: e.target.value })} aria-label="Property"><option value="">All properties</option>{opts.prop.map((x) => <option key={x}>{x}</option>)}</select>
-            <select className="n-select sm" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} aria-label="Payment type"><option value="">All payment types</option>{opts.type.map((x) => <option key={x}>{x}</option>)}</select>
-            <select className="n-select sm" value={f.pm} onChange={(e) => setF({ ...f, pm: e.target.value })} aria-label="Property manager"><option value="">All PMs</option>{opts.pm.map((x) => <option key={x}>{x}</option>)}</select>
-            {opts.day.length > 0 && <select className="n-select sm" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} aria-label="Day fixed"><option value="">Any day fixed</option>
+            <PropertyFilter size="sm" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+            <select className="n-select sm" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} aria-label="Payment type"><option value="">Every payment type</option>{opts.type.map((x) => <option key={x}>{x}</option>)}</select>
+            <select className="n-select sm" value={f.pm} onChange={(e) => setF({ ...f, pm: e.target.value })} aria-label="Property manager"><option value="">Every PM</option>{opts.pm.map((x) => <option key={x}>{x}</option>)}</select>
+            {opts.day.length > 0 && <select className="n-select sm" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} aria-label="Day fixed"><option value="">Every day fixed</option>
               {opts.day.map((x) => <option key={x} value={x}>Fixed {fmtDate(x)}</option>)}</select>}
-            {anyFilter && <Button size="sm" variant="ghost" onClick={() => setF(NONE)}>Clear filters</Button>}
+            {anyFilter && <Button size="sm" variant="ghost" onClick={clearAll}>Clear filters</Button>}
           </Toolbar>}
-          <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} onRowClick={open} stickyKey={`coll.pay.${tab}`} selected={(r) => sel.has(r.id)}
+          <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} onRowClick={open} stickyKey={`coll.pay.${tab}`} selected={(r) => sel.has(r.id)} pageSize={100}
             totalsLabel={(rs) => `Total, ${rs.length} tenant${rs.length === 1 ? '' : 's'}`} caption="Online payments"
             empty={<Empty ok={tab === 'proposed' && !anyFilter} title={tab === 'proposed' ? 'Every online payment in the window is applied right.' : 'Nothing here.'}>
               {anyFilter ? 'Clear the filters to see every payment.' : ''}</Empty>} />
@@ -204,10 +209,12 @@ const KIND_LABEL: Record<string, string> = { current: 'This month’s rent', old
  * What the fixes changed: where the fixed payments sat before the portal moved them, and
  * where they sit now. Only payments actually fixed count.
  */
-function Impact({ rows }: { rows: any[] }) {
+function Impact({ rows, foundation }: { rows: any[]; foundation: Foundation }) {
   const months = [...new Set(rows.map((r) => r.month).filter(Boolean))].sort().reverse() as string[];
   const [month, setMonth] = useSticky('coll.pay.impact.month', months[0] ?? '');
-  const [loc, setLoc] = useSticky('coll.pay.impact.loc', '');
+  // The one property filter, its locations only: the table below breaks the month down by location.
+  const [place, setPlace] = usePropertyPick('coll.pay.impact');
+  const loc = place.locations.length > 0;
   if (!months.length) return <Card><Empty title="No payments fixed yet.">Once the portal fixes a payment, what it moved shows here.</Empty></Card>;
   const m = months.includes(month) ? month : months[0];
   const inMonth = rows.filter((r) => r.month === m);
@@ -223,7 +230,7 @@ function Impact({ rows }: { rows: any[] }) {
     }
     return { before, after, unapplied, payments, tenants: list.length, moved: (after.current ?? 0) - (before.current ?? 0) };
   };
-  const t = sum(inMonth.filter((r) => !loc || r.location_name === loc));
+  const t = sum(inMonth.filter((r) => matchesPick(foundation, r.property_id, place)));
   const kinds = ['current', 'older', 'other', 'future'].filter((k) => t.before[k] || t.after[k]);
   const label = (x: string) => new Date(`${x}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   type R = { k: string; label: string; before: number; after: number; change: number };
@@ -235,9 +242,9 @@ function Impact({ rows }: { rows: any[] }) {
       <Card clip>
         <CardHead title={<>{fmtMoney(t.moved, { sign: true })} more on {label(m)}’s rent</>} sub={`${t.tenants} tenant${t.tenants === 1 ? '' : 's'}\u00a0· ${t.payments} payment${t.payments === 1 ? '' : 's'} fixed`} />
         <Toolbar>
-          <select className="n-select sm" value={m} onChange={(e) => { setMonth(e.target.value); setLoc(''); }} aria-label="Month">
+          <select className="n-select sm" value={m} onChange={(e) => { setMonth(e.target.value); setPlace(NO_PICK); }} aria-label="Month">
             {months.map((x) => <option key={x} value={x}>{label(x)}</option>)}</select>
-          {locs.length > 1 && <select className="n-select sm" value={loc} onChange={(e) => setLoc(e.target.value)} aria-label="Location"><option value="">All locations</option>{locs.map((x) => <option key={x}>{x}</option>)}</select>}
+          <PropertyFilter size="sm" foundation={foundation} rows={inMonth.map((r) => r.property_id)} value={place} onChange={setPlace} dims={['locations']} />
         </Toolbar>
         <DataTable cards={false} columns={[
           { key: 'label', label: 'Applied to' }, { key: 'before', label: 'Before the fix', kind: 'money', total: 'sum' },

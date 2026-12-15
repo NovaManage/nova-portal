@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { caseAction } from '@/lib/collections-actions';
 import { StipForm, draftOf, draftReady, stipFromDraft, type StipDraft } from '@/components/collections/Stipulation';
@@ -24,7 +24,9 @@ const fieldsFor = (before: Record<string, any>, after: Record<string, any>) =>
  * The motion form and the dialogs are drawn where `ui` is put.
  */
 export function useCourtTools(c: any, onDone?: () => void) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const id = useId();
   const ct = c.court ?? {};
@@ -120,7 +122,9 @@ export function DocketPrompt({ c, onDone }: { c: any; onDone: () => void }) {
  * `quick` is the register's Advance: the step, Extend and a motion, nothing else.
  */
 export default function CourtFlow({ c, canEdit, onDone, quick }: { c: any; canEdit: boolean; onDone?: () => void; quick?: boolean }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const tools = useCourtTools(c, onDone);
   const id = useId();

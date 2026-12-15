@@ -7,8 +7,9 @@ import CourtFlow, { DocketPrompt, docketDue } from '@/components/collections/Cou
 import { courtCaseLink, rmTenantLink } from '@/lib/collections';
 import { LEGAL_ORDER, LEGAL_START as START, enrichLegal, legalView, isOverdue, type LegalFilters as F } from './legalFilters';
 import {
-  Badge, Button, Card, DataTable, Drawer, Empty, Footnote, Icon, LinkButton, MultiSelect, Pills, Tabs, TextButton, Toolbar, useSticky, fmtDate, fmtMoney, type Column,
+  Badge, Button, Card, DataTable, Drawer, Empty, Footnote, Icon, LinkButton, MultiSelect, Pills, PropertyFilter, TextButton, Toolbar, usePropertyPick, useSticky, fmtDate, fmtMoney, type Column,
 } from '@/components/ui';
+import { matchesPick, NO_PICK, pickIsEmpty, type Foundation } from '@/lib/property-foundation';
 
 export { LEGAL_ORDER };
 
@@ -18,8 +19,10 @@ export { LEGAL_ORDER };
  * its next step. The filters stay for the session; every column sorts; on a phone each case
  * is a card with its docket and next step in view.
  */
-export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus, owedHidden = false }: { rows: any[]; today: string; rmUrl?: string | null; canEdit: boolean; initialStatus?: string | null; owedHidden?: boolean }) {
+export default function CourtSheet({ rows, foundation, today, rmUrl, canEdit, initialStatus, owedHidden = false }: { rows: any[]; foundation: Foundation; today: string; rmUrl?: string | null; canEdit: boolean; initialStatus?: string | null; owedHidden?: boolean }) {
   const [f, setF] = useSticky<F>('coll.legal.filters', START);
+  // The one property filter, kept with the list beside a legal case (CaseRegList) under the same key.
+  const [place, setPlace] = usePropertyPick('coll.legal');
   const [adv, setAdv] = useState<any>(null);
   const [dock, setDock] = useState<any>(null);
   // A link from Today names a status: it wins over what was kept.
@@ -30,7 +33,8 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
   }, [initialStatus]);
 
   const enriched = enrichLegal(rows, today);
-  const { locs, overdue, dueToday, picked, shown, statusItems, dirty, tabCounts } = legalView(enriched, f);
+  const { placeRows, overdue, dueToday, picked, shown, statusItems, dirty: own, tabCounts } = legalView(enriched, f, (r) => matchesPick(foundation, r.property_id, place));
+  const dirty = own || !pickIsEmpty(place);
 
   const tenant: Column<any> = { key: 'name', label: 'Tenant', render: (r) => {
     const rm = rmTenantLink(rmUrl, r.location_id, r.tenant_id, r.tenant_display_id);
@@ -75,23 +79,22 @@ export default function CourtSheet({ rows, today, rmUrl, canEdit, initialStatus,
 
   return (
     <div className="n-stack">
-      <Tabs label="Show" idPrefix="legal" value={f.tab} onChange={(k) => setF({ ...f, tab: k, status: [], focus: '' })}
+      <Pills label="Show" value={f.tab} onChange={(k) => setF({ ...f, tab: k, status: [], focus: '' })}
         items={[{ key: 'cases', label: 'Cases with the attorney', count: tabCounts.cases }, { key: 'stip', label: 'Stipulations', count: tabCounts.stip }]} />
-      <div role="tabpanel" id={`legal-panel-${f.tab}`} aria-labelledby={`legal-${f.tab}`}><Card clip>
+      <div><Card clip>
         <Toolbar end={<Pills label="Focus" value={f.focus} onChange={(k) => setF({ ...f, focus: f.focus === k ? '' : k })} items={[
           { key: 'overdue' as const, label: 'Overdue', count: overdue }, ...(f.tab === 'cases' ? [{ key: 'today' as const, label: 'Due today', count: dueToday }] : []),
         ]} />}>
           <div className="n-search"><Icon name="search" />
             <input className="n-input sm" placeholder="Tenant, unit or docket" aria-label="Find a case" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} /></div>
-          {locs.length > 1 && <select className="n-select sm" aria-label="Location" value={f.loc} onChange={(e) => setF({ ...f, loc: e.target.value })}>
-            <option value="">Every location</option>{locs.map((l) => <option key={l}>{l}</option>)}</select>}
+          <PropertyFilter size="sm" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
           {f.tab === 'cases' && <MultiSelect label="Status" all="Every status" noun="statuses" value={picked} onChange={(v) => setF({ ...f, status: v })}
             items={statusItems} />}
           {f.tab === 'cases' && <label className="n-check"><input type="checkbox" checked={f.closed} onChange={(e) => setF({ ...f, closed: e.target.checked })} /> Closed too</label>}
-          {dirty && <Button size="sm" variant="ghost" onClick={() => setF({ ...START, tab: f.tab })}>Clear filters</Button>}
+          {dirty && <Button size="sm" variant="ghost" onClick={() => { setF({ ...START, tab: f.tab }); setPlace(NO_PICK); }}>Clear filters</Button>}
         </Toolbar>
         <DataTable columns={f.tab === 'stip' ? stipCols : legalCols} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/collections/court/${r.id}`}
-          stickyKey={`coll.legal.${f.tab}`} attention={isOverdue} caption={f.tab === 'stip' ? 'Stipulations' : 'Legal cases'}
+          stickyKey={`coll.legal.${f.tab}`} attention={isOverdue} pageSize={100} caption={f.tab === 'stip' ? 'Stipulations' : 'Legal cases'}
           empty={<Empty ok={f.focus === 'overdue'} title={f.focus ? 'Nothing here: all caught up.' : 'No cases here.'}>{dirty ? 'Clear the filters to see every case.' : ''}</Empty>} />
       </Card></div>
       <Footnote>Follow-up dates are the Eviction Status sheet’s own formulas. Stipulations are due on their next payment, checked in Rent Manager the day after; only a payment that was not there is flagged.</Footnote>

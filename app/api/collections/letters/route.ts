@@ -5,6 +5,19 @@ import { withRm } from '@/lib/rm-client';
 import { refusal } from '@/lib/permissions/server';
 import { event } from '@/lib/collections-run';
 import { printedPatch, todayNY, fmtDay } from '@/lib/collections';
+import { fileRefused } from '@/lib/download-refused';
+
+/**
+ * Where a refused letter sends the person back to: the Collections page they opened it from (only its
+ * path, on this portal), else Letters. The page shows the reason (owner, Dec 8 2026: never raw JSON in a tab).
+ */
+const backTo = (req: NextRequest) => {
+  try {
+    const from = new URL(req.headers.get('referer') ?? '');
+    if (from.host === req.nextUrl.host && from.pathname.startsWith('/collections')) return from.pathname;
+  } catch { /* no referer */ }
+  return '/collections/letters';
+};
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -22,15 +35,15 @@ export const maxDuration = 120;
 export async function GET(req: NextRequest) {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!user) return fileRefused(req, '/login', 401, 'Sign in to open the letters.');
   // The letters come from Rent Manager under Nova's login, so the check is made here.
   // The letters state what the tenant owes: Balances and ledger too (security review H2).
   const refused = await refusal(sb, 'collections.cases', 'view') ?? await refusal(sb, 'collections.cases.balances', 'view');
-  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
+  if (refused) return fileRefused(req, backTo(req), 403, refused);
 
   const kind = req.nextUrl.searchParams.get('kind') === 'reinstatement' ? 'reinstatement' : 'ntq';
   const ids = (req.nextUrl.searchParams.get('ids') ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 200);
-  if (!ids.length) return NextResponse.json({ error: 'Which letters?' }, { status: 400 });
+  if (!ids.length) return fileRefused(req, backTo(req), 400, 'No letters were chosen. Pick the cases, then open their letters.');
 
   // Read through the view that hides balances and Tenant identity without their part (security review H2).
   const { data: cases } = await sb.from('collections_cases_seen')
@@ -38,7 +51,7 @@ export async function GET(req: NextRequest) {
     .in('id', ids);
   const list = (cases ?? []).filter((c: any) => c.letters?.[kind]?.note_id || c.letters?.[kind]?.path)
     .sort((a: any, b: any) => `${a.property_short ?? ''} ${a.unit ?? ''}`.localeCompare(`${b.property_short ?? ''} ${b.unit ?? ''}`, undefined, { numeric: true }));
-  if (!list.length) return NextResponse.json({ error: 'None of these has the letter in Rent Manager yet.' }, { status: 404 });
+  if (!list.length) return fileRefused(req, backTo(req), 404, 'None of these has the letter in Rent Manager yet. Make the letters first.');
 
   const out = await PDFDocument.create();
   const missed: string[] = [];
@@ -67,7 +80,7 @@ export async function GET(req: NextRequest) {
       } catch { missed.push(c.name); }
     }
   }, { patient: true });
-  if (!out.getPageCount()) return NextResponse.json({ error: `Could not read the letters from Rent Manager (${missed.join(', ')}).` }, { status: 502 });
+  if (!out.getPageCount()) return fileRefused(req, backTo(req), 502, `The letters could not be read from Rent Manager (${missed.join(', ')}). Try again in a minute.`);
 
   const at = new Date().toISOString();
   const download = Boolean(req.nextUrl.searchParams.get('download'));
@@ -80,7 +93,8 @@ export async function GET(req: NextRequest) {
     if (p) await event(sb, { case_id: c.id, by: user.id, kind: 'marshal', text: `NTQ printed — signed and sent to the marshal ${fmtDay(p.sent_marshal_on)}`,
       undo: { signed_on: c.signed_on ?? null, sent_marshal_on: c.sent_marshal_on ?? null } });
   }
-  const name = `${kind === 'ntq' ? 'NTQ letters' : 'Reinstatement letters'} ${at.slice(0, 10)}.pdf`;
+  // New York's day, not the server's (after 7 PM the UTC date is already tomorrow).
+  const name = `${kind === 'ntq' ? 'NTQ letters' : 'Reinstatement letters'} ${todayNY()}.pdf`;
   const bytes = await out.save();
   return new NextResponse(Buffer.from(bytes), { headers: {
     'Content-Type': 'application/pdf', 'Cache-Control': 'no-store',

@@ -25,13 +25,15 @@ import { scanAll, fixRows } from '@/lib/collections-alloc';
 import { syncCalls, callsAsNotes, callsDb } from '@/lib/collections-calls';
 import { issuePending, expireCases, closeLowBalanceEvictions } from '@/lib/collections-issue';
 import {
-  DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf, nextStep,
+  DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf,
   auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, reviewDateFor, section8DateFor, notKept,
-  digestGroup, type LifeEvent, type DigestGroup, type StageKey,
+  digestGroup, casesToday, digestItems, loadOpenCases, type LifeEvent, type DigestGroup, type DigestItem, type StageKey,
   type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind,
 } from '@/lib/collections';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ccFor } from '@/lib/collections-cc';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { once } from '@/lib/collections-once';
 
 type Db = any;
 
@@ -190,6 +192,8 @@ async function toRows(db: Db, s: CollectionsSettings, today: string, cands: Cand
     const { notes, rm_open_eviction, unit_id, manager, promises, payments, files: _f, past_review, ledger, life: _l, move_in: _m, ...rest } = c;
     return {
       ...rest, promise, ai, notes: notesOf(c).slice(0, 40),
+      // Rent Manager's UnitID, kept so the case can be joined to its unit and placed in its part (owner, Dec 15 2026).
+      rm_unit_id: unit_id ?? null,
       // From Rent Manager only: the unit's Property Manager field, else the property's manager.
       manager_name: manager ?? null,
       in_case: inCase.has(key),
@@ -214,8 +218,20 @@ function lifeOf(ai: any, byRule: LifeEvent | null | undefined): LifeEvent | null
   return ai ? (byRule?.kind === 'notice_to_vacate' ? byRule : null) : byRule ?? null;
 }
 
+/**
+ * Rent Manager properties marked not managed (`active = false`, owner Dec 15 2026: Hartford Towers), as
+ * "location:PropertyID": left out of the read the way Setup's left-out properties are, so nobody at them
+ * is reviewed, rechecked or counted. From the one property foundation, not a list of Collections' own.
+ */
+async function notManaged(db: Db): Promise<string[]> {
+  const f = await loadPropertyFoundation(db);
+  return f.properties.filter((p) => !p.active && !p.isPart && p.locationId != null && p.rmPropertyId != null)
+    .map((p) => `${p.locationId}:${p.rmPropertyId}`);
+}
+
 /** Reads every location for one run. A location Rent Manager would not give up is named, not hidden. */
-async function pullAll(s: CollectionsSettings, today: string, kind: ReviewKind | 'both') {
+async function pullAll(db: Db, settings: CollectionsSettings, today: string, kind: ReviewKind | 'both') {
+  const s = { ...settings, excluded_properties: [...(settings.excluded_properties ?? []), ...await notManaged(db)] };
   const names = await locationNames();
   const cands: Candidate[] = [];
   const failed: string[] = [];
@@ -239,7 +255,7 @@ export async function pullReview(db: Db, opts: { today?: string; by?: string | n
   const today = opts.today ?? todayNY();
   const kind: ReviewKind = opts.kind ?? 'regular';
   const s = await loadSettings(db);
-  const { cands: all, failed, failedIds } = await pullAll(s, today, kind);
+  const { cands: all, failed, failedIds } = await pullAll(db, s, today, kind);
 
   const month = monthStart(today);
   const { data: cycle, error: ce } = await db.from('collections_cycles')
@@ -308,7 +324,7 @@ export async function closedThisMonth(db: Db, today: string): Promise<Map<string
 export async function previewReview(db: Db, by: string | null) {
   const today = todayNY();
   const s = await loadSettings(db);
-  const { cands, failed } = await pullAll(s, today, 'both');
+  const { cands, failed } = await pullAll(db, s, today, 'both');
   const { rows: built } = await toRows(db, { ...s, ai_on: false }, today, cands, { readFiles: false });
   // Everything the suggestion was based on, so a person can see why.
   const keep = built.filter((r) => !r.in_case).map(({ ai, refreshed_at, ...r }: any) => r);
@@ -357,10 +373,8 @@ export async function recheckDue(db: Db, today: string) {
 
 /* --------------------------------------------------------------- cases */
 
-export async function openCases(db: Db): Promise<any[]> {
-  const { data } = await db.from('collections_cases_seen').select('*').eq('status', 'open').order('approved_on');
-  return data ?? [];
-}
+/** The open cases, by the one loader (lib/collections loadOpenCases). */
+export const openCases = (db: Db): Promise<any[]> => loadOpenCases(db);
 
 /** Every open case read again from Rent Manager: ticks, balance, quit date, audit. */
 export async function refreshCases(db: Db, today: string, onlyId?: string) {
@@ -387,6 +401,8 @@ export async function refreshCases(db: Db, today: string, onlyId?: string) {
         const patch: Record<string, any> = {
           // Rent only when Rent Manager has one: c.rent is hidden (null) from someone without Balances and ledger.
           owed_now: f.owed, ...(f.rent ? { rent: f.rent } : {}), refreshed_at: new Date().toISOString(),
+          // A case opened before the unit was kept gets it from the morning read (2027-01-26-collections-unit-parts.sql).
+          ...(!c.rm_unit_id && f.unit_id ? { rm_unit_id: f.unit_id } : {}),
           auto: { ...(c.auto ?? {}), ...f.auto, paid: f.owed <= 0,
             // A served NTQ uploaded in the portal counts as much as one found in RM.
             served_ntq: f.auto.served_ntq || c.signed_ntq?.source === 'portal',
@@ -531,13 +547,8 @@ export async function portalReaders(db: Db, recipients: string): Promise<boolean
   return !error && data === true;
 }
 
-async function once(db: Db, key: string, recipients: string, send: () => Promise<void>, detail?: any) {
-  const { data } = await db.from('collections_mail_log').select('key').eq('key', key).maybeSingle();
-  if (data) return false;
-  await send();
-  await db.from('collections_mail_log').insert({ key, recipients, detail: detail ?? null });
-  return true;
-}
+/** Sends an email once, really once (lib/collections-once.ts). */
+export { once };
 
 export const reviewSubject = (count: number, kind: ReviewKind = 'regular') => kind === 'section8'
   ? `Section 8 run is ready — ${count} tenants for an attorney intake` : `Collections review is ready — ${count} tenants`;
@@ -566,7 +577,7 @@ export const digestSubject = (n: number) => `Collections today — ${n} to do`;
  * Weekday mornings: what is due today or late — each name opens its case. Sorted into three
  * lists (owner, Nov 2026): NTQ cases, legal cases, and stipulations, each by due date.
  */
-export function digestEmail(due: { c: any; n: any; st?: StageKey }[], origin: string, links = true) {
+export function digestEmail(due: Array<{ c: any; n: any; st?: StageKey }>, origin: string, links = true) {
   const late = due.filter((x) => x.n.late).length;
   const groups: Array<[DigestGroup, string]> = [['ntq', 'NTQ'], ['legal', 'Legal'], ['stip', 'Stipulation']];
   const sections = groups.map(([g, title]) => {
@@ -626,14 +637,13 @@ export async function sendPrequit(db: Db, today: string, origin: string, opts: {
   return { sent: cases.length };
 }
 
-/** Everything due today or overdue, for the lead. */
-export async function dueToday(db: Db, today: string) {
+/**
+ * What the lead's morning email lists: what needs a person today, by the one sorting Collections today,
+ * Home and the menu use (lib/collections casesToday and digestItems), so all four say the same number.
+ */
+export async function digestDue(db: Db, today: string): Promise<DigestItem[]> {
   const s = await loadSettings(db);
-  const cases = await openCases(db);
-  return cases.filter((c) => !c.is_test).map((c) => ({ c, st: stageOf(c, s, today), n: nextStep(c, s, today) }))
-    .filter((x) => x.n.due && x.n.due <= today && !['served', 'on_hold'].includes(x.st)
-      // A stipulation payment is only work once it is late.
-      && !(x.st === 'stipulation' && x.n.due === today));
+  return digestItems(casesToday(await loadOpenCases(db), s, today), s, today);
 }
 
 /* ---------------------------------------------------------- phone calls */
@@ -816,7 +826,7 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
 
   // 6. One email to the lead of what is due.
   if (weekday && s.lead_email && mailerConfigured) {
-    const due = await dueToday(db, today);
+    const due = await digestDue(db, today);
     out.due = due.length;
     if (due.length && !opts.dryRun) {
       const cc = ccFor(s.email_cc, 'digest', s.lead_email);

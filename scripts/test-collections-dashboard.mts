@@ -4,10 +4,12 @@
  * the emailed Report Writer reports and matched to the cent.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, parseTypeLists, monthsBack, monthEndOf, dayBefore,
+  keyed, getWithRetry, openCharges, leaseMonth, tenantCalc, buildDashboard, dashboardPlaces, parseTypeLists, monthsBack, monthEndOf, dayBefore,
   type Charge, type RawLocation, type TypeLists,
 } from '@/lib/collections-dashboard';
+import { buildFoundation } from '@/lib/property-foundation';
 import { describeDashboardRun } from '@/lib/collections-dashboard-notify';
 
 let n = 0;
@@ -16,6 +18,27 @@ const t = (name: string, f: () => void) => { f(); n++; console.log('ok', name); 
 const SBM: TypeLists = { rentOpen: ['RC', 'U&O', 'CONDO'], rent: ['RC', 'U&O'], other: ['INS', 'LC', 'BD', 'DP'] };
 const ch = (id: number, tenant: number, unit: number, date: string, amount: number, code: string, allocs: Charge['allocs'] = []): Charge =>
   ({ id, tenant, unit, date, amount, code, allocs });
+
+/*
+ * The portal's properties and portfolio groups for these Rent Manager properties (owner, Dec 15 2026:
+ * a property's portfolio is its group). Location 3's Wethersfield is in "Riverbend"; Carriage-Regency in
+ * "Carriage-Regency"; a location 3 property in the SBM group counts under SBM, as 231 Farmington Avenue
+ * does; "Staff Personal" is not a portal property; a property not managed is never on the dashboard.
+ */
+const prop = (id: string, name: string, loc: number, rm: number, active = true) =>
+  ({ id, name, parent_property_id: null, rm_location_id: loc, rm_property_id: rm, active });
+const FOUNDATION = buildFoundation([
+  prop('weth', 'Wethersfield Apartments', 3, 10), prop('test', 'test property phones', 3, 27), prop('farm', 'Farmington Avenue', 3, 31),
+  prop('gone', 'Towers', 3, 40, false), prop('cra', 'Carriage-Regency Apartments', 12, 18),
+  { id: 'cra-w', name: '50 Willard', parent_property_id: 'cra', rm_location_id: null, rm_property_id: null, active: true },
+], [
+  { id: 'g1', name: 'Riverbend', kind: 'portfolio', members: ['weth'] },
+  { id: 'g2', name: 'Carriage-Regency', kind: 'portfolio', members: ['cra'] },
+  { id: 'g3', name: 'SBM Portfolio', kind: 'portfolio', members: ['farm'] },
+  { id: 'g4', name: 'Willard Square', kind: 'portfolio', members: ['cra-w'] },
+  { id: 'g5', name: 'Northside', kind: 'location', members: ['weth', 'farm'] },
+], []);
+const PLACES = dashboardPlaces(FOUNDATION);
 
 t('the morning email: silent on a clean day, problems every day, other lines once, a failure only on the last try', () => {
   const clean = describeDashboardRun({ asOf: '2026-12-08', ok: true, issues: { problems: [], investigate: [], left_out: [] } });
@@ -144,19 +167,23 @@ t('the dashboard: portfolios, managers, moved-out tenants and Carriage by the un
     ],
     charges: [ch(1, 1, 5, '2026-11-01', 1000, 'RC'), ch(2, 2, 6, '2026-11-01', 1100, 'RC', [{ date: '2026-11-03', amount: 1100, src: 'PR' }])],
   };
-  const d = buildDashboard([cra, nova], '2026-11-08');
+  const d = buildDashboard([cra, nova], '2026-11-08', [], PLACES);
   assert.equal(d.month, 'November 2026'); assert.equal(d.through, '11/8/2026');
   assert.deepEqual(d.collections.map((r) => [r.portfolio, r.property, r.manager, r.rent_charged, r.rent_open, r.s8_charged]), [
-    ['CRA', 'Carriage-Regency Apartments', 'Nerys', 1100, 0, 0],
-    ['CRA', 'Carriage-Regency Apartments', 'Paloma', 1000, 1000, 0],
-    ['CT', 'Wethersfield Apartments', 'Delia', 400, 400, 817],
+    ['Carriage-Regency', 'Carriage-Regency Apartments', 'Nerys', 1100, 0, 0],
+    ['Carriage-Regency', 'Carriage-Regency Apartments', 'Paloma', 1000, 1000, 0],
+    ['Riverbend', 'Wethersfield Apartments', 'Delia', 400, 400, 817],
   ]);
+  // Each row names its portal property and location, so a limited person's part and a property filter can use it.
+  assert.deepEqual(d.collections.map((r) => [r.property_id, r.loc_id, Boolean(r.by_manager)]),
+    [['cra', 12, true], ['cra', 12, true], ['weth', 3, false]]);
   // The owners' own property (no manager) is not on the dashboard, and not a problem.
   assert.equal(d.owes.some((o) => o.tenant === 'Owner, Own'), false);
   assert.deepEqual(d.issues.problems.filter((p) => !p.startsWith('No collections rows')), []);
   const gone = d.owes.find((o) => o.tenant === 'Gone, Moved')!;
   assert.equal(gone.moved_out, 'moved out 11/03/2026');
-  assert.equal(gone.portfolio, 'CT');
+  assert.equal(gone.portfolio, 'Riverbend');
+  assert.equal(gone.property_id, 'weth');
   const st = d.subsidy.find((s) => s.tenant === 'Stanton, Tobias')!;
   assert.deepEqual([st.s_month, st.s_1, st.s_total, st.agency], [817, 1050, 1867, 'Hartford Housing Authority']);
   assert.equal(d.owes[0].balance >= d.owes[d.owes.length - 1].balance, true);
@@ -175,14 +202,46 @@ t('a property left out in Setup is off every figure and never reported (a test p
   };
   const flagged = (d: ReturnType<typeof buildDashboard>) => d.issues.problems.filter((p) => p.includes('test property phones'));
   // Not left out: no portfolio, so it is off the figures but reported every morning (what the owner kept getting).
-  const before = buildDashboard([nova], '2026-11-08');
+  const before = buildDashboard([nova], '2026-11-08', [], PLACES);
   assert.equal(flagged(before).length, 1);
   // Left out in Setup: not reported, and nothing of it on the dashboard; another location's same id is untouched.
-  const after = buildDashboard([nova], '2026-11-08', ['3:27', '17:10']);
+  const after = buildDashboard([nova], '2026-11-08', ['3:27', '17:10'], PLACES);
   assert.deepEqual(flagged(after), []);
   assert.equal(after.owes.some((o) => o.tenant === 'Test, Tenant'), false);
   assert.deepEqual(after.collections.map((r) => r.property), ['Wethersfield Apartments']);
   assert.equal(after.owes.find((o) => o.tenant === 'Stanton, Tobias')!.balance, 400);
+});
+
+t('each property counts under its portfolio group; one not managed is never on the dashboard (owner, Dec 15 2026)', () => {
+  const nova: RawLocation = {
+    key: 'nova', id: 3, asOf: '2026-11-08', types: SBM, agencies: {},
+    properties: [{ id: 31, name: '231 Farmington Ave', manager: 'Delia Penhale' }, { id: 40, name: 'Towers', manager: 'Delia Penhale' }],
+    units: [{ id: 1, name: 'F-1', property: 31, pm: '' }, { id: 2, name: 'T-1', property: 40, pm: '' }],
+    tenants: [
+      { id: 7, name: 'Farm, Tenant', status: 'Current', balance: 300, leases: [{ unit: 1, moveIn: '2024-01-01', moveOut: null }] },
+      { id: 8, name: 'Tower, Tenant', status: 'Current', balance: 500, leases: [{ unit: 2, moveIn: '2024-01-01', moveOut: null }] },
+    ],
+    charges: [ch(1, 7, 1, '2026-11-01', 300, 'RC'), ch(2, 8, 2, '2026-11-01', 500, 'RC')],
+  };
+  const d = buildDashboard([nova], '2026-11-08', [], PLACES);
+  // Found by Rent Manager's PropertyID, whatever Rent Manager calls it: counted under the group that holds it.
+  assert.deepEqual(d.collections.map((r) => [r.portfolio, r.property]), [['SBM Portfolio', '231 Farmington Ave']]);
+  assert.equal(d.owes.find((o) => o.tenant === 'Farm, Tenant')!.portfolio, 'SBM Portfolio');
+  // Not managed: off every figure and never reported.
+  assert.equal(d.owes.some((o) => o.tenant === 'Tower, Tenant'), false);
+  assert.equal(d.issues.problems.some((p) => p.includes('Towers')), false);
+  // Every portfolio group holding a managed Rent Manager property in the locations read is expected to have rows (a part's own group is not: its cases count under its property).
+  assert.deepEqual(PLACES.portfolios, ['Carriage-Regency', 'Riverbend', 'SBM Portfolio']);
+  // A property with a manager in no portfolio group is a problem, said by its name (the morning email keys on it).
+  const loose = dashboardPlaces(buildFoundation([prop('weth', 'Wethersfield Apartments', 3, 10)], [], []));
+  const p = buildDashboard([{ ...nova, properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }],
+    units: [{ id: 1, name: 'W-1', property: 10, pm: '' }], tenants: [nova.tenants[0]], charges: [ch(1, 7, 1, '2026-11-01', 300, 'RC')] }],
+    '2026-11-08', [], loose);
+  assert.deepEqual(p.issues.problems, ['Wethersfield Apartments: has a manager but is in no portfolio (Lists › Property groups); it is left off the dashboard']);
+  // No hard-coded portfolio list is left in the dashboard (npm run check:properties).
+  const src = readFileSync('lib/collections-dashboard.ts', 'utf8');
+  for (const gone of ['NOVA_PORTFOLIO', 'EXCLUDE_PROPS', 'PORTFOLIOS', 'novaPortfolio']) assert.ok(!src.includes(gone), gone);
+  assert.ok(!readFileSync('lib/collections-performance-data.ts', 'utf8').includes('PORTFOLIO_LOC'));
 });
 
 // A fake Rent Manager: 2,500 records, a thousand a page, the total on the first answer.
