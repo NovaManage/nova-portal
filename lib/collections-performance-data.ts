@@ -86,8 +86,9 @@ const byManager = (r: any): boolean => r.by_manager ?? (r.loc_id == null && r.po
  * by Rent Manager location and property name, exactly as Compliance's move-outs are. Every
  * figure the page shows is worked out from these rows, so a total is theirs alone.
  *
- * Carriage-Regency's collections rows are by manager across the whole property, so they are
- * kept only for someone who has its whole location;
+ * A property whose units name several PMs has its collections rows by manager across the whole
+ * property (Carriage-Regency's, and any other since Dec 15 2026), so they are kept only for someone
+ * who has its whole location;
  * its tenants who owe are listed by their own property as usual. The issues list (problems
  * found across every property) is never theirs.
  */
@@ -96,7 +97,7 @@ export function performancePart<R extends PerfRun | null>(run: R, s: Scope | nul
   const d = run.data ?? {};
   /* A collections row says its location since Dec 15 2026 (its portfolio is a property group, which
      names no location); an earlier day's by its old code (rowLoc). A row by manager across a whole
-     property (Carriage-Regency) is only for whoever has the whole location. */
+     property (`by_manager`; before Dec 15 2026, Carriage-Regency's) is only for whoever has the whole location. */
   const collections = ((d.collections ?? []) as any[]).filter((r) => {
     const loc = rowLoc(r);
     return loc != null && (byManager(r) ? hasRmLocation(s, loc) : hasRmName(s, loc, r.property));

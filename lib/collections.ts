@@ -259,6 +259,25 @@ export function reviewDateFor(month: string, s: Pick<CollectionsSettings, 'revie
   return d;
 }
 
+/**
+ * The "who still owes" check (owner, Dec 15 2026): an email to the supervisor on the 11th and the 14th of
+ * each month to go through the list of tenants with this month's charges still open, moved to the Monday
+ * after when the day is a Saturday or Sunday (America/New_York days). Returns the day the email is for
+ * (`YYYY-MM-11` or `YYYY-MM-14`, its once() key) when `today` is its send day or one of the two mornings
+ * after (a missed run is caught up, as the review is); the later check wins where two overlap. Else null.
+ */
+export function owesCheckFor(today: string): string | null {
+  const first = monthStart(today);
+  let hit: string | null = null;
+  for (const n of [11, 14]) {
+    const day = addDays(first, n - 1);
+    const wd = weekdayOf(day);
+    const on = wd === 6 ? addDays(day, 2) : wd === 0 ? addDays(day, 1) : day;
+    if (today >= on && today <= addDays(on, 2)) hit = day;
+  }
+  return hit;
+}
+
 /** The last Monday of the month `d` is in. */
 export function lastMondayOf(d: string): string {
   let x = addDays(monthStart(addDays(monthStart(d), 32)), -1);

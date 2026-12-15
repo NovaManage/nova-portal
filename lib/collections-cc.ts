@@ -6,7 +6,7 @@
  */
 
 /** The emails a CC list can be set for, in the order Setup shows them (lib/collections-emails MAILS). */
-export const CC_KEYS = ['attorney', 'prequit', 'review', 'digest', 'marshal', 'pm_reinstatement'] as const;
+export const CC_KEYS = ['attorney', 'prequit', 'review', 'digest', 'marshal', 'pm_reinstatement', 'owes_check'] as const;
 export type CcKey = typeof CC_KEYS[number];
 export type EmailCc = Partial<Record<CcKey, string[]>>;
 
@@ -62,4 +62,5 @@ export const CC_LABELS: Record<CcKey, string> = {
   digest: 'Collections today',
   marshal: 'NTQ to serve, to the marshal',
   pm_reinstatement: 'Reinstatement letter, to the PM',
+  owes_check: 'Who still owes, the 11th and the 14th',
 };

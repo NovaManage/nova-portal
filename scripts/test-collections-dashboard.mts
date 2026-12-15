@@ -30,10 +30,10 @@ const prop = (id: string, name: string, loc: number, rm: number, active = true) 
   ({ id, name, parent_property_id: null, rm_location_id: loc, rm_property_id: rm, active });
 const FOUNDATION = buildFoundation([
   prop('weth', 'Wethersfield Apartments', 3, 10), prop('test', 'test property phones', 3, 27), prop('farm', 'Farmington Avenue', 3, 31),
-  prop('gone', 'Towers', 3, 40, false), prop('cra', 'Carriage-Regency Apartments', 12, 18),
+  prop('gone', 'Towers', 3, 40, false), prop('elm', 'Elm Court', 3, 41), prop('cra', 'Carriage-Regency Apartments', 12, 18),
   { id: 'cra-w', name: '50 Willard', parent_property_id: 'cra', rm_location_id: null, rm_property_id: null, active: true },
 ], [
-  { id: 'g1', name: 'Riverbend', kind: 'portfolio', members: ['weth'] },
+  { id: 'g1', name: 'Riverbend', kind: 'portfolio', members: ['weth', 'elm'] },
   { id: 'g2', name: 'Carriage-Regency', kind: 'portfolio', members: ['cra'] },
   { id: 'g3', name: 'SBM Portfolio', kind: 'portfolio', members: ['farm'] },
   { id: 'g4', name: 'Willard Square', kind: 'portfolio', members: ['cra-w'] },
@@ -259,15 +259,18 @@ t('Performance reads every location holding a managed property, and splits a pro
   // units name two: a row each, marked by manager (only for someone with the whole location).
   const loc: RawLocation = {
     key: 'Nova South', id: 3, asOf: '2026-11-08', types: SBM, agencies: {},
-    properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }, { id: 31, name: 'Farmington Avenue', manager: '' }],
+    properties: [{ id: 10, name: 'Wethersfield Apartments', manager: 'Delia Penhale' }, { id: 31, name: 'Farmington Avenue', manager: '' },
+      { id: 41, name: 'Elm Court', manager: 'Nerys Stanton' }],
     units: [{ id: 1, name: 'W-1', property: 10, pm: 'Delia Penhale' }, { id: 2, name: 'W-2', property: 10, pm: 'Delia Penhale' },
-      { id: 3, name: 'F-1', property: 31, pm: 'Paloma Bardo' }, { id: 4, name: 'F-2', property: 31, pm: 'Nerys Stanton' }],
-    tenants: [1, 2, 3, 4].map((u) => ({ id: u, name: `T, ${u}`, status: 'Current', balance: 100, leases: [{ unit: u, moveIn: '2024-01-01', moveOut: null }] })),
-    charges: [1, 2, 3, 4].map((u) => ch(u, u, u, '2026-11-01', 100, 'RC')),
+      { id: 3, name: 'F-1', property: 31, pm: 'Paloma Bardo' }, { id: 4, name: 'F-2', property: 31, pm: 'Nerys Stanton' },
+      // No unit at Elm Court names a PM: one row, under the property's own manager.
+      { id: 5, name: 'E-1', property: 41, pm: '' }, { id: 6, name: 'E-2', property: 41, pm: '' }],
+    tenants: [1, 2, 3, 4, 5, 6].map((u) => ({ id: u, name: `T, ${u}`, status: 'Current', balance: 100, leases: [{ unit: u, moveIn: '2024-01-01', moveOut: null }] })),
+    charges: [1, 2, 3, 4, 5, 6].map((u) => ch(u, u, u, '2026-11-01', 100, 'RC')),
   };
   const d = buildDashboard([loc], '2026-11-08', [], PLACES);
   assert.deepEqual(d.collections.map((r) => [r.property, r.manager, Boolean(r.by_manager), r.rent_charged]), [
-    ['Wethersfield Apartments', 'Delia', false, 200], ['Farmington Avenue', 'Nerys', true, 100], ['Farmington Avenue', 'Paloma', true, 100]]);
+    ['Elm Court', 'Nerys', false, 200], ['Wethersfield Apartments', 'Delia', false, 200], ['Farmington Avenue', 'Nerys', true, 100], ['Farmington Avenue', 'Paloma', true, 100]]);
   assert.equal(d.owes[0].loc, 'Nova South');
 });
 

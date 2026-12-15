@@ -1575,6 +1575,38 @@ t('a property that is not managed, or a part under one, is out of Collections; H
   assert.match(readFileSync('lib/collections.ts', 'utf8'), /data\.filter\(\(c: any\) => isManaged\(f, c\.property_id\)\)/);
 });
 
+// Who still owes, the 11th and the 14th (owner, Dec 15 2026): to the supervisor, the Monday after on a weekend.
+t('the who-still-owes email goes on the 11th and the 14th, the Monday after a weekend, to the supervisor, once', () => {
+  const { owesCheckFor } = collectionsLib;
+  // Dec 2026: the 11th is a Friday, the 14th a Monday.
+  assert.equal(owesCheckFor('2026-12-10'), null);
+  assert.equal(owesCheckFor('2026-12-11'), '2026-12-11');
+  assert.equal(owesCheckFor('2026-12-14'), '2026-12-14', 'the later check wins where the catch-up days overlap');
+  assert.equal(owesCheckFor('2026-12-17'), null, 'caught up for two mornings, then not');
+  // Apr 2027: the 11th is a Sunday (so Monday the 12th), the 14th a Wednesday.
+  assert.equal(owesCheckFor('2027-04-11'), null, 'never on the weekend day itself');
+  assert.equal(owesCheckFor('2027-04-12'), '2027-04-11');
+  assert.equal(owesCheckFor('2027-04-14'), '2027-04-14');
+  // Mar 2027: the 14th is a Sunday (so Monday the 15th).
+  assert.equal(owesCheckFor('2027-03-14'), null);
+  assert.equal(owesCheckFor('2027-03-15'), '2027-03-14');
+  // Nov 2026: the 14th is a Saturday (so Monday the 16th); the 11th a Wednesday, caught up through Friday the 13th.
+  assert.equal(owesCheckFor('2026-11-16'), '2026-11-14');
+  assert.equal(owesCheckFor('2026-11-13'), '2026-11-11');
+  // The CC list in Setup › People has its own key, and the supervisor is never copied on their own email.
+  assert.ok((CC_KEYS as readonly string[]).includes('owes_check'));
+  assert.equal(ccFor({ owes_check: ['super@example.com', 'ops@example.com'] }, 'owes_check', 'super@example.com'), 'ops@example.com');
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  assert.match(run, /const owesDay = owesCheckFor\(today\);\n  if \(weekday && owesDay\) \{/);
+  assert.match(run, /once\(db, `owes-check:\$\{owesDay\}`, s\.supervisor_email, \(\) => sendMail\(s\.supervisor_email!,/);
+  assert.match(run, /ccFor\(s\.email_cc, 'owes_check', s\.supervisor_email\)/);
+  assert.match(run, /\/collections\/performance\?owes=rent/, 'the button opens the list narrowed to this month’s open rent');
+  // The page reads ?owes= and narrows the list the same way.
+  const view = readFileSync('app/collections/performance/DashboardView.tsx', 'utf8');
+  assert.match(view, /rent: \{[^}]*o\.open_rent > 0\.004/);
+  assert.match(view, /get\('owes'\)/);
+});
+
 // The case keeps Rent Manager's unit, so it can be placed in its part (2027-01-26-collections-unit-parts.sql).
 t('a case keeps Rent Manager’s UnitID from the review, the morning read and every way a case is opened', () => {
   const run = readFileSync('lib/collections-run.ts', 'utf8');

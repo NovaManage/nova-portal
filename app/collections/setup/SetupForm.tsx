@@ -43,6 +43,7 @@ function goesTo(k: CcKey, v: CollectionsSettings): string {
     case 'review': case 'digest': return or(v.lead_email, 'the collections lead (no address yet)');
     case 'marshal': return 'the marshal for the unit’s city';
     case 'pm_reinstatement': return 'the unit’s PM';
+    case 'owes_check': return or(v.supervisor_email, 'the PM supervisor (no address yet)');
   }
 }
 
