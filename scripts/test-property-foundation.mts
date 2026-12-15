@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, type PropertyPick,
 } from '@/lib/property-foundation';
 import { readFileSync } from 'node:fs';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
@@ -205,15 +205,59 @@ check('a module leaves out a property (with its parts) or one unit, and only tha
 
 check('who may leave a property out of a module is the same in the app and the database', () => {
   const sql = readFileSync('scripts/sql/2027-01-27-shared-module-exclusions.sql', 'utf8');
-  assert.deepEqual(Object.keys(MODULE_EXCLUSION_WRITER).sort(), [...EXCLUSION_MODULES].sort());
+  assert.deepEqual(Object.keys(MODULE_EXCLUSION_WRITER).sort(), [...EXCLUSION_MODULES, OUR_OWN].sort());
   for (const [m, part] of Object.entries(MODULE_EXCLUSION_WRITER)) {
     assert.ok(PART_BY_KEY.has(part), `${part} is a part`);
-    assert.equal(PART_BY_KEY.get(part)!.module, m, `${m}'s writer is its own module's part`);
+    // A module's own setup part; the company's own is set on Permissions (Administration).
+    assert.equal(PART_BY_KEY.get(part)!.module, m === OUR_OWN ? 'admin' : m, `${m}'s writer`);
     assert.match(sql, new RegExp(`when '${m}' then '${part.replace(/\./g, '\\.')}'`), m);
   }
   assert.match(sql, /module_exclusions_scope on public\.module_exclusions as restrictive/);
   assert.match(sql, /references public\.properties \(id\) on delete cascade/);
   assert.doesNotMatch(sql.slice(sql.indexOf('module_exclusions_insert')), /'view'/, 'a write never needs only View');
+  // The company's own is written only from Permissions, never by the property list's editors.
+  assert.match(sql, /module <> 'all' and \(select private\.can\('insurance\.lists\.properties', 'edit'\)\)/);
+});
+
+check('the company\'s own property or unit is left out of every module', () => {
+  const g = buildFoundation(props, groups, rm, [
+    { module: OUR_OWN, property_id: 'elm', rm_unit_id: null },
+    { module: OUR_OWN, property_id: 'birch', rm_unit_id: 12, unit_name: 'Office' },
+  ]);
+  for (const m of EXCLUSION_MODULES) {
+    assert.equal(excludedFrom(g, m, 'elm'), true, m);
+    assert.equal(excludedFrom(g, m, 'birch', 12), true, m);
+    assert.equal(excludedFrom(g, m, 'birch', 13), false, `${m}: another unit stays`);
+    assert.equal(excludedFrom(g, m, 'birch'), false, `${m}: the property stays`);
+  }
+  assert.deepEqual(exclusionsOf(g, OUR_OWN).map((e) => e.label), ['12 Elm Street', 'Birch Plaza']);
+});
+
+check('one street rule, and a unit is placed in the part whose street it is at, within its own property only', () => {
+  assert.equal(streetKey(' 7 Woodland  Street, Unit 2 '), '7 woodland st unit 2');
+  assert.equal(streetKey('101-107 Vine Avenue'), '101 107 vine ave');
+  assert.equal(streetKey(null), '');
+  const g = buildFoundation(props, groups, rm, [], [
+    { property_id: 'maple-n', street: '7 Woodland Street' },
+    { property_id: 'maple-n-a', street: '7 Woodland Street Rear' },
+    { property_id: 'maple-s', street: '9 Woodland St' },
+  ]);
+  assert.deepEqual(nodeOf(g, 'maple-n')!.streets, ['7 Woodland Street']);
+  assert.equal(partForStreet(g, 'maple', '7 Woodland St Unit 2'), 'maple-n');
+  assert.equal(partForStreet(g, 'maple', '7 woodland street rear apt 1'), 'maple-n-a', 'the longest address wins');
+  assert.equal(partForStreet(g, 'maple-s', '9 Woodland Street'), 'maple-s', 'any part of the property finds its sisters');
+  assert.equal(partForStreet(g, 'maple', '70 Woodland Street'), 'maple', 'no match is the Rent Manager property');
+  assert.equal(partForStreet(g, 'elm', '7 Woodland Street'), 'elm', 'never another property\'s part');
+  assert.equal(partForStreet(g, 'maple', ''), 'maple');
+  assert.equal(partForStreet(g, null, '7 Woodland Street'), null);
+  // The database's rule is the same, word for word (private.street_key).
+  const sql = readFileSync('scripts/sql/2027-01-28-shared-property-structure.sql', 'utf8');
+  const fn = sql.slice(sql.indexOf('function private.street_key'), sql.indexOf('$$;', sql.indexOf('function private.street_key')));
+  const pairs = [...fn.matchAll(/'\\m(\w+)\\M', '(\w+)'/g)].map((m) => `${m[1]}>${m[2]}`);
+  const tsPairs = [...streetKey.toString().matchAll(/\\b(\w+)\\b\/g, '(\w+)'/g)].map((m) => `${m[1]}>${m[2]}`);
+  assert.deepEqual(pairs.sort(), tsPairs.sort());
+  assert.equal(pairs.length, 8);
+  assert.match(fn, /'\[\^a-z0-9 \]\+', ' '/);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

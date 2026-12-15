@@ -43,7 +43,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 | Inventory (costs, reading, Spanish words, weekly run) | `npm run test:inventory` |
 | Auth / scheduler | `npm run test:password`, `npm run test:register`, `npm run test:scheduler` |
 | Find anything (header search) | `npm run test:search` |
-| Property foundation (one base for every module, filters, the check) | `npm run test:property-foundation`, `npm run check:properties`, `npm run test:check-properties` (and `scripts/sql/test-property-foundation.sql` on the test database) |
+| Property foundation (one base for every module, filters, the check) | `npm run test:property-foundation`, `npm run test:property-structure` (the structure editor's database rules and the spreadsheet-to-migration generator), `npm run check:properties`, `npm run test:check-properties` (and `scripts/sql/test-property-foundation.sql` on the test database) |
 | One way for every module (dates, amounts, links, saving, whole lists, scheduled jobs) | `npm run check:consistency`, `npm run test:check-consistency` |
 | Shared services (notices sent once, job recipients, email checks, switches, states, settings, Rent Manager paging, who manages a unit) | `npm run test:shared` |
 | Permissions | `npm run check:permissions`, `npm run test:check-permissions` (each rule on a planted violation), `npm run access:snapshot`, `npm run test:permissions`, `npm run test:access`, `npm run test:security-check` (and `scripts/sql/test-permissions-access.sql`, `test-security-review.sql`, `test-security-check.sql` on the test database; CI runs them with `TEST_DATABASE_URL`) |

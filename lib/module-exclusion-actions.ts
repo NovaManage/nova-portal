@@ -12,18 +12,23 @@
  */
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
-import { refusalAny } from '@/lib/permissions/server';
-import { EXCLUSION_MODULES, type ExclusionModule } from '@/lib/property-foundation';
+import { refusal, refusalAny } from '@/lib/permissions/server';
+import { EXCLUSION_MODULES, OUR_OWN, nodeOf, topOf as topOfNode, type ExclusionModule } from '@/lib/property-foundation';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
 import type { Result } from '@/lib/actions';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { readAll } from '@/lib/supabase/read-all';
 
-export async function setModuleExclusion(module: ExclusionModule, propertyId: string, leaveOut: boolean,
+export async function setModuleExclusion(module: ExclusionModule | typeof OUR_OWN, propertyId: string, leaveOut: boolean,
   unit: { rmUnitId: number; name?: string | null } | null = null, why: string | null = null): Promise<Result> {
-  if (!(EXCLUSION_MODULES as readonly string[]).includes(module)) return { ok: false, error: 'That is not a module.' };
+  if (module !== OUR_OWN && !(EXCLUSION_MODULES as readonly string[]).includes(module)) return { ok: false, error: 'That is not a module.' };
   if (!propertyId) return { ok: false, error: 'Pick a property.' };
   if (unit && !(Number.isInteger(unit.rmUnitId) && unit.rmUnitId > 0)) return { ok: false, error: 'That is not a Rent Manager unit.' };
   const sb = await supabaseServer();
-  const no = await refusalAny(sb, [['insurance.lists.properties', 'edit'], [MODULE_EXCLUSION_WRITER[module], 'edit']]);
+  // The company's own is set only from Permissions (Property ties); a single module's by its setup or the property list.
+  const no = module === OUR_OWN ? await refusal(sb, MODULE_EXCLUSION_WRITER[OUR_OWN], 'edit')
+    : await refusalAny(sb, [['insurance.lists.properties', 'edit'], [MODULE_EXCLUSION_WRITER[module], 'edit']]);
   if (no) return { ok: false, error: no };
 
   const which = (q: any) => {
@@ -46,5 +51,27 @@ export async function setModuleExclusion(module: ExclusionModule, propertyId: st
   }
   revalidatePath('/', 'layout');
   const what = unit ? `Unit ${unit.name ?? unit.rmUnitId}` : 'The property';
-  return { ok: true, message: leaveOut ? `${what} is left out of ${module[0].toUpperCase()}${module.slice(1)}.` : `${what} is back in ${module[0].toUpperCase()}${module.slice(1)}.` };
+  if (module === OUR_OWN) return { ok: true, message: leaveOut ? `${what} is marked as the company's own and left out of every module.` : `${what} is no longer marked as the company's own.` };
+  const name = module[0].toUpperCase() + module.slice(1);
+  return { ok: true, message: leaveOut ? `${what} is left out of ${name}.` : `${what} is back in ${name}.` };
+}
+
+/**
+ * The Rent Manager units of a property, for marking one unit as the company's own on Permissions. Read from
+ * the shared unit list Leasing keeps (leasing_units, every unit of every portal property, by its own
+ * location and PropertyID) with the service client, after checking the person may see Property ties.
+ */
+export async function unitsOf(propertyId: string): Promise<{ ok: true; units: Array<{ rmUnitId: number; name: string }> } | { ok: false; error: string }> {
+  const sb = await supabaseServer();
+  const no = await refusal(sb, MODULE_EXCLUSION_WRITER[OUR_OWN], 'view');
+  if (no) return { ok: false, error: no };
+  const f = await loadPropertyFoundation(sb);
+  const top = nodeOf(f, topOfNode(f, propertyId));
+  if (!top) return { ok: false, error: 'That property is not on the list.' };
+  if (top.locationId == null || top.rmPropertyId == null) return { ok: true, units: [] };
+  const db = supabaseAdmin();
+  const { data, error: ue } = await readAll<{ rm_unit_id: number; name: string }>(() => db.from('leasing_units').select('rm_unit_id, name')
+    .eq('rm_location_id', top.locationId).eq('rm_property_id', top.rmPropertyId).is('gone_at', null).order('name').order('rm_unit_id'));
+  if (ue) return { ok: false, error: ue.message };
+  return { ok: true, units: data.filter((u) => u.rm_unit_id != null).map((u) => ({ rmUnitId: Number(u.rm_unit_id), name: String(u.name) })) };
 }

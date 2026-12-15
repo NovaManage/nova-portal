@@ -1,0 +1,119 @@
+/**
+ * The owner's approved property structure, from the spreadsheet to a migration (owner, Dec 15 2026: the
+ * owner reviews the final property, portfolio, group and building lists in a spreadsheet, and the live
+ * change is a migration made from it). Export the sheet as CSV with these columns (any order, a header row):
+ *
+ *   type          part | member
+ *   location_id   the Rent Manager location (LocationID)
+ *   rm_property   the Rent Manager PropertyID in that location
+ *   part          for a part: its name path under the property, "North Wing > Building A"; for a member,
+ *                 the part it holds, or empty for the whole property
+ *   streets       for a part: its street addresses, separated by ";"
+ *   group         for a member: the portfolio or group's name
+ *   group_kind    for a member: portfolio | group
+ *
+ * Every row names its Rent Manager location and property, so everything traces back to Rent Manager and
+ * nothing top-level is made. The migration calls private.structure_part and private.structure_group
+ * (2027-01-28-shared-property-structure.sql), which make what is missing, set each part's streets and each
+ * group's members to exactly the sheet's, and stop the whole migration on any property not in the portal.
+ * Groups the sheet doesn't name are left as they are.
+ *
+ *   npm run property:structure -- sheet.csv 2027-02-01      writes scripts/sql/2027-02-01-property-structure.sql
+ *
+ * Tried first on the test project; the parent session applies it to live.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+
+/** One CSV line set to rows: quotes, doubled quotes inside them and commas inside them. */
+export function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', q = false;
+  const s = text.replace(/^﻿/, '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((x) => x.trim())) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some((x) => x.trim())) rows.push(row);
+  const [head, ...body] = rows;
+  const keys = (head ?? []).map((h) => h.trim().toLowerCase());
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').trim()])));
+}
+
+const lit = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const arr = (xs: string[]) => (xs.length ? `array[${xs.map(lit).join(', ')}]` : `array[]::text[]`);
+const path = (s: string) => s.split('>').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const id = (s: string, what: string, line: number) => {
+  if (!/^\d+$/.test(s)) throw new Error(`Line ${line}: ${what} must be a whole number, not "${s}".`);
+  return Number(s);
+};
+
+/** The migration's SQL for the sheet. Throws, naming the line, on anything it can't read. */
+export function structureSql(csv: string, title = 'The property structure the owner approved'): string {
+  const rows = parseCsv(csv);
+  const parts: string[] = [];
+  const groups = new Map<string, { name: string; kind: string; members: string[] }>();
+  rows.forEach((r, i) => {
+    const line = i + 2;
+    const type = (r.type ?? '').toLowerCase();
+    const loc = id(r.location_id ?? '', 'location_id', line);
+    const rm = id(r.rm_property ?? '', 'rm_property', line);
+    const p = path(r.part ?? '');
+    if (type === 'part') {
+      if (!p.length) throw new Error(`Line ${line}: a part needs its name in "part".`);
+      const streets = (r.streets ?? '').split(';').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      parts.push(`select private.structure_part(${loc}, ${rm}, ${arr(p)}, ${arr(streets)});`);
+    } else if (type === 'member') {
+      const name = (r.group ?? '').replace(/\s+/g, ' ').trim();
+      const kind = (r.group_kind ?? '').toLowerCase();
+      if (!name) throw new Error(`Line ${line}: a member needs the group's name in "group".`);
+      if (kind !== 'portfolio' && kind !== 'group') throw new Error(`Line ${line}: group_kind is portfolio or group, not "${r.group_kind ?? ''}".`);
+      const g = groups.get(name.toLowerCase()) ?? { name, kind, members: [] };
+      if (g.kind !== kind) throw new Error(`Line ${line}: ${name} is a ${g.kind} above and a ${kind} here.`);
+      g.members.push(JSON.stringify(p.length ? { loc, rm, path: p } : { loc, rm }));
+      groups.set(name.toLowerCase(), g);
+    } else {
+      throw new Error(`Line ${line}: type is part or member, not "${r.type ?? ''}".`);
+    }
+  });
+  const groupSql = [...groups.values()].map((g) =>
+    `select private.structure_group(${lit(g.name)}, ${lit(g.kind)}, ${lit(`[${g.members.join(', ')}]`)}::jsonb);`);
+  return `/*
+  ${title} (generated by scripts/property-structure-sql.mts from the owner's sheet; ${parts.length} part${parts.length === 1 ? '' : 's'},
+  ${groups.size} portfolio${groups.size === 1 ? '' : 's'} and group${groups.size === 1 ? '' : 's'}). Each row names its Rent Manager location and property; a
+  property not in the portal stops the whole migration. Apply on the test project first, then live, and run
+  check-security.sql after each.
+*/
+begin;
+
+-- Building breakdowns: each part by its name path under its Rent Manager property, with its street addresses.
+${parts.join('\n')}
+
+-- Portfolios and groups: each holds exactly these properties and parts.
+${groupSql.join('\n')}
+
+commit;
+`;
+}
+
+if (process.argv[1] && /property-structure-sql\.mts$/.test(process.argv[1])) {
+  const [file, day] = process.argv.slice(2);
+  if (!file || !/^\d{4}-\d\d-\d\d$/.test(day ?? '')) {
+    console.log('npm run property:structure -- <sheet.csv> <YYYY-MM-DD>');
+    process.exit(1);
+  }
+  const out = `scripts/sql/${day}-property-structure.sql`;
+  writeFileSync(out, structureSql(readFileSync(file, 'utf8')));
+  console.log(`Wrote ${out}.`);
+}

@@ -42,6 +42,8 @@ export type PropertyNode = {
   path: string[];
   depth: number;
   isPart: boolean;
+  /** A part's street addresses, as typed (property_streets); a unit at one of them is in this part. */
+  streets: string[];
   /** Its own switch (`properties.active`). Use `managed` to decide whether it counts. */
   active: boolean;
   /**
@@ -69,7 +71,11 @@ export type ExclusionModule = (typeof EXCLUSION_MODULES)[number];
  * A property (with its parts) or one Rent Manager unit of it left out of one module (owner, Dec 15 2026).
  * `rm_unit_id` is Rent Manager's UnitID in that property's own location; null is the whole property.
  */
-export type ModuleExclusion = { module: ExclusionModule; property_id: string; rm_unit_id: number | null; unit_name?: string | null };
+export type ModuleExclusion = { module: ExclusionModule | 'all'; property_id: string; rm_unit_id: number | null; unit_name?: string | null };
+/** The company's own (owner, Dec 15 2026): a property or unit left out of every module, set on Administration › Permissions. */
+export const OUR_OWN = 'all' as const;
+/** A part's street address (property_streets): a unit at it is placed in that part. */
+export type FoundationStreet = { property_id: string; street: string };
 export type Foundation = {
   /** In tree order: each Rent Manager property by name, its parts after it. */
   properties: PropertyNode[];
@@ -84,7 +90,10 @@ export type Foundation = {
 export const UNDER = ' — under ';
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
-export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[], exclusions: ModuleExclusion[] = []): Foundation {
+export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[], exclusions: ModuleExclusion[] = [],
+  streets: FoundationStreet[] = []): Foundation {
+  const streetsOf = new Map<string, string[]>();
+  for (const x of streets) streetsOf.set(x.property_id, [...(streetsOf.get(x.property_id) ?? []), x.street]);
   const byId = new Map(props.map((p) => [p.id, p]));
   const rmByKey = new Map(rm.map((r) => [`${r.location_id}|${r.property_id}`, r]));
   const liveGroups = groups.filter((g) => g.active !== false);
@@ -113,7 +122,7 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
-      isPart: up.length > 1, active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
+      isPart: up.length > 1, streets: streetsOf.get(p.id) ?? [], active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
       rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
     });
   }
@@ -143,7 +152,7 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     groups: liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null }))
       .sort((a, b) => (a.kind === 'portfolio' ? 0 : 1) - (b.kind === 'portfolio' ? 0 : 1) || byName(a, b)),
     locations: [...locations].map(([id, name]) => ({ id, name, managed: locManaged(id) })).sort(byName),
-    exclusions: exclusions.filter((e) => (EXCLUSION_MODULES as readonly string[]).includes(e.module))
+    exclusions: exclusions.filter((e) => e.module === OUR_OWN || (EXCLUSION_MODULES as readonly string[]).includes(e.module))
       .map((e) => ({ module: e.module, property_id: e.property_id, rm_unit_id: e.rm_unit_id == null ? null : Number(e.rm_unit_id), unit_name: e.unit_name ?? null })),
   };
 }
@@ -209,14 +218,15 @@ export const locationsOf = (f: Foundation, opts: { managedOnly?: boolean } = {})
  * Is this record left out of this module? Yes when its property is no longer managed (it is left out of
  * everything), when the module leaves out its property or any property above it (a part goes with its
  * property), or when the module leaves out its Rent Manager unit (`rmUnitId`, in that property's own
- * location). Every module asks this one question instead of keeping a list of its own
+ * location), or when it is the company's own (module 'all', set on Administration › Permissions), which
+ * every module leaves out. Every module asks this one question instead of keeping a list of its own
  * (check:properties own-exclusion). A record with no property is never left out.
  */
 export function excludedFrom(f: Foundation, module: ExclusionModule, propertyId: string | null | undefined, rmUnitId?: number | null): boolean {
   if (!propertyId) return false;
   if (!managed(f, propertyId)) return true;
   const path = nodeOf(f, propertyId)?.path ?? [propertyId];
-  return (f.exclusions ?? []).some((e) => e.module === module && path.includes(e.property_id)
+  return (f.exclusions ?? []).some((e) => (e.module === module || e.module === OUR_OWN) && path.includes(e.property_id)
     && (e.rm_unit_id == null || (rmUnitId != null && e.rm_unit_id === Number(rmUnitId))));
 }
 
@@ -225,8 +235,42 @@ export const keepFor = <T>(f: Foundation, module: ExclusionModule, rows: T[], pr
   rmUnitId?: (r: T) => number | null | undefined): T[] => rows.filter((r) => !excludedFrom(f, module, propertyId(r), rmUnitId?.(r) ?? null));
 
 /** What a module leaves out, for its setup page: whole properties and single units, each with its property's label. */
-export const exclusionsOf = (f: Foundation, module: ExclusionModule) =>
+export const exclusionsOf = (f: Foundation, module: ExclusionModule | typeof OUR_OWN) =>
   (f.exclusions ?? []).filter((e) => e.module === module).map((e) => ({ ...e, label: propertyLabel(f, e.property_id) }));
+
+/**
+ * The one street rule (owner, Dec 15 2026: units are placed in a building part by street, "normalised the
+ * way the building plan does it"): lower case, punctuation to spaces, the common words shortened, spaces
+ * squeezed. Word for word the database's private.street_key and Leasing's normStreet.
+ */
+export function streetKey(s: string | null | undefined): string {
+  return String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/\bboulevard\b/g, 'blvd')
+    .replace(/\bplace\b/g, 'pl').replace(/\bcourt\b/g, 'ct').replace(/\bdrive\b/g, 'dr').replace(/\blane\b/g, 'ln')
+    .split(/\s+/).filter(Boolean).join(' ');
+}
+
+/**
+ * The part a unit at this street sits in, under its Rent Manager property (`propertyId`, or any part of it):
+ * the part whose street address the unit's address is, or begins with ("7 Woodland Street Unit 2" is at
+ * "7 Woodland St"); the longest such address wins. No match is the Rent Manager property itself. Never looks
+ * outside that one Rent Manager property, so a street is never matched in another location.
+ */
+export function partForStreet(f: Foundation, propertyId: string | null | undefined, street: string | null | undefined): string | null {
+  const top = topOf(f, propertyId);
+  if (!top) return null;
+  const s = streetKey(street);
+  if (!s) return top;
+  let best: { id: string; len: number } | null = null;
+  for (const n of f.properties) {
+    if (n.topId !== top || !n.isPart) continue;
+    for (const st of n.streets) {
+      const k = streetKey(st);
+      if (k && (s === k || s.startsWith(`${k} `)) && (!best || k.length > best.len)) best = { id: n.id, len: k.length };
+    }
+  }
+  return best?.id ?? top;
+}
 
 /** The Rent Manager property a property belongs to. */
 export const topOf = (f: Foundation, id: string | null | undefined): string | null => nodeOf(f, id)?.topId ?? null;

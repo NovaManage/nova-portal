@@ -5,8 +5,10 @@
 
   module_exclusions holds one row per module and property, or per module and Rent Manager unit:
     - module        the one module it is left out of (Insurance, Payroll, Collections, Compliance, Leasing,
-                    Inventory). A property left out of every module is "No longer managed" instead
-                    (properties.active, Administration › Properties).
+                    Inventory), or 'all': the company's own property or unit, left out of every module
+                    (owner, Dec 15 2026: "assign on the permissions"; set on Administration › Permissions
+                    with Edit on Property ties). A property Nova no longer manages is "No longer managed"
+                    instead (properties.active, Administration › Properties).
     - property_id   the portal property (a Rent Manager property or a part under one). Leaving a property out
                     leaves its parts out too (lib/property-foundation.ts excludedFrom).
     - rm_unit_id    with it, only that unit: Rent Manager's UnitID in the property's own location (a unit id
@@ -26,7 +28,7 @@ begin;
 
 create table if not exists public.module_exclusions (
   id          uuid primary key default gen_random_uuid(),
-  module      text not null check (module in ('insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory')),
+  module      text not null check (module in ('insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory', 'all')),
   property_id uuid not null references public.properties (id) on delete cascade,
   rm_unit_id  int check (rm_unit_id is null or rm_unit_id > 0),
   unit_name   text,
@@ -53,24 +55,30 @@ language sql immutable set search_path = public as $$
     when 'compliance' then 'compliance.settings.move_outs'
     when 'leasing' then 'leasing.settings.general'
     when 'inventory' then 'inventory.setup.rm'
+    when 'all' then 'admin.permissions.ties'
   end;
 $$;
 revoke all on function private.module_exclusion_writer(text) from public, anon;
 grant execute on function private.module_exclusion_writer(text) to authenticated, service_role;
 
+-- Read: anyone who sees the property list, a module's rows by anyone with a page in it, and the company's own
+-- (module 'all') by anyone with a page in any module, since every module leaves it out.
 drop policy if exists module_exclusions_read on public.module_exclusions;
 create policy module_exclusions_read on public.module_exclusions for select to authenticated
-  using ((select private.can('insurance.lists.properties', 'view')) or private.sees_module(module));
+  using ((select private.can('insurance.lists.properties', 'view')) or private.sees_module(module)
+         or (module = 'all' and (select private.works_in_a_module())));
+-- Write: the module's own setup part, or the property list for a single module; the company's own only from
+-- Permissions (Property ties).
 drop policy if exists module_exclusions_insert on public.module_exclusions;
 create policy module_exclusions_insert on public.module_exclusions for insert to authenticated
-  with check ((select private.can('insurance.lists.properties', 'edit')) or private.can(private.module_exclusion_writer(module), 'edit'));
+  with check ((module <> 'all' and (select private.can('insurance.lists.properties', 'edit'))) or private.can(private.module_exclusion_writer(module), 'edit'));
 drop policy if exists module_exclusions_update on public.module_exclusions;
 create policy module_exclusions_update on public.module_exclusions for update to authenticated
-  using ((select private.can('insurance.lists.properties', 'edit')) or private.can(private.module_exclusion_writer(module), 'edit'))
-  with check ((select private.can('insurance.lists.properties', 'edit')) or private.can(private.module_exclusion_writer(module), 'edit'));
+  using ((module <> 'all' and (select private.can('insurance.lists.properties', 'edit'))) or private.can(private.module_exclusion_writer(module), 'edit'))
+  with check ((module <> 'all' and (select private.can('insurance.lists.properties', 'edit'))) or private.can(private.module_exclusion_writer(module), 'edit'));
 drop policy if exists module_exclusions_delete on public.module_exclusions;
 create policy module_exclusions_delete on public.module_exclusions for delete to authenticated
-  using ((select private.can('insurance.lists.properties', 'edit')) or private.can(private.module_exclusion_writer(module), 'edit'));
+  using ((module <> 'all' and (select private.can('insurance.lists.properties', 'edit'))) or private.can(private.module_exclusion_writer(module), 'edit'));
 
 -- A person's property limit: only rows of properties they may see.
 drop policy if exists module_exclusions_scope on public.module_exclusions;

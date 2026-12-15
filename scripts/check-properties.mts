@@ -47,7 +47,9 @@ const ALLOW = 'scripts/property-allowlist.json';
     found is the start (each count then only shrinks). Every other rule is held to the base as always. */
 const RULES_ADDED: Record<string, string> = { 'own-exclusion': '2026-12-15' };
 const HOME = new Set(['lib/property-foundation.ts', 'lib/property-foundation-load.ts', 'lib/rm-properties.ts', 'lib/property-links.ts',
-  'lib/property-link-actions.ts', 'app/users/properties/page.tsx']);
+  'lib/property-link-actions.ts', 'app/users/properties/page.tsx',
+  // The structure editor (Administration › Properties) writes groups, members and parts, so it reads them as stored.
+  'lib/property-structure-actions.ts']);
 type Finding = { rule: string; file: string; line: number; what: string };
 type Allow = { rules: Record<string, Record<string, number>> };
 

@@ -29,7 +29,7 @@ export type ChangeSection = 'insurance' | 'payroll' | 'collections' | 'complianc
 /** Administration's tables: people, invitations, permissions and the module list. */
 export const ADMIN_LOG_TABLES = ['profiles', 'module_access', 'signup_invites', 'modules', 'job_assignments', 'property_links'];
 /** The property foundation every module builds on: filed under Administration, not the module that edits it. */
-export const PROPERTY_LOG_TABLES = ['properties', 'rm_properties', 'buildings', 'property_groups', 'property_group_members', 'module_exclusions'];
+export const PROPERTY_LOG_TABLES = ['properties', 'rm_properties', 'buildings', 'property_groups', 'property_group_members', 'module_exclusions', 'property_streets'];
 
 const PREFIXES: Array<[string, ChangeSection]> = [
   ['payroll_', 'payroll'], ['collections_', 'collections'], ['compliance_', 'compliance'],
