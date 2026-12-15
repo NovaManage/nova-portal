@@ -77,6 +77,9 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
     if (run) await db.from('leasing_job_runs').update({ status, counts, error, finished_at: new Date().toISOString() }).eq('id', run.id);
   };
   try {
+    // Showings the portal couldn't write to the calendar when they changed (Google down for a moment): written first,
+    // so the events read next already show them and the portal's change isn't taken back.
+    counts.rewritten = (await retryShowingEvents(db)).written;
     const { data: last } = await db.from('leasing_job_runs').select('started_at, counts').eq('job', 'calendar').eq('status', 'done')
       .order('started_at', { ascending: false }).limit(1);
     const q: Record<string, string> = last?.[0]
@@ -106,14 +109,12 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
       }
     }
     counts.events = list.length;
-    // Showings the portal couldn't write to the calendar when they changed (Google down for a moment): written now.
-    counts.rewritten = (await retryShowingEvents(db)).written;
     if (!list.length) { await finish('done', null); return { ok: true, counts }; }
 
     const had: any[] = [];
     const ids = list.map((x) => x.ev.id);
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id').in('google_event_id', ids.slice(i, i + 200));
+      const { data } = await db.from('leasing_showings').select('id, starts_at, ends_at, status, google_event_id, updated_at, calendar_error').in('google_event_id', ids.slice(i, i + 200));
       had.push(...(data ?? []));
     }
     const byEvent = new Map(had.map((x: any) => [x.google_event_id as string, x]));
@@ -141,6 +142,9 @@ export async function readCalendar(db: SupabaseClient, o: { trigger: 'schedule' 
         // On an agent's calendar, a deletion counts only for an event the leasing calendar didn't make: that one's own read follows it.
         const organizer = String(ev.organizer?.email ?? '').toLowerCase();
         if (ev.status === 'cancelled' && !mine && organizer === calendar) continue;
+        // The portal changed it after this copy of the event (or hasn't written its change yet): the portal's is the
+        // one that stands, and the calendar is brought to it (owner, Dec 14 2026: the calendar follows the portal).
+        if (was.calendar_error || (ev.updated && was.updated_at && Date.parse(ev.updated) <= Date.parse(was.updated_at))) continue;
         if (ev.status === 'cancelled') {
           if (was.status === 'booked') { await db.from('leasing_showings').update({ status: 'cancelled', updated_by: null, updated_at: now.toISOString() }).eq('id', was.id); counts.cancelled++; }
         } else if (ev.start?.dateTime && ev.end?.dateTime) {

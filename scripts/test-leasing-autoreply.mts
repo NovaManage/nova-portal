@@ -8,8 +8,8 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
-  forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, signatureHtml, signatureText, signed, slotWords,
+  alternatives, amountsIn, askedHowMany, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, saysHowMany, signatureHtml, signatureText, signed, slotWords,
   textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
 import { leavesWaiting } from '../lib/leasing-contacts-core.ts';
@@ -419,6 +419,23 @@ check('a call or message older than what is on the lead doesn’t leave it waiti
   assert.equal(leavesWaiting(lead, '2026-12-10T20:39:00Z'), false, 'before the showing was booked');
   assert.equal(leavesWaiting(lead, '2026-12-11T09:00:00Z'), true, 'a new call the next morning');
   assert.equal(leavesWaiting({ last_activity_at: '2026-12-10T20:00:00+00:00' }, '2026-12-10T20:00:00Z'), true, 'the same moment, written two ways');
+});
+
+check('how many alike units: said only when the renter asked (owner, Dec 15 2026)', () => {
+  assert.equal(askedHowMany(['Is the 1 bedroom still available?']), false);
+  assert.equal(askedHowMany(['How many 2 bedrooms do you have?']), true);
+  assert.equal(askedHowMany(['Do you have any other units like that?']), true);
+  assert.equal(askedHowMany(['¿Cuántos apartamentos tienen disponibles?']), true);
+  assert.equal(askedHowMany([null, 'I would like to see it Saturday']), false);
+  const f = { asked: { unit: null, status: 'unknown', street: null, city: null, bedrooms: null }, alternatives: [], slots: [], amounts: [] };
+  for (const said of ['We have 3 of them at 12 Sample Ave.', '1 bed, 1 bath at 12 Sample Ave, $1,150 (2 available)', 'There are only two left!',
+    'We have several units like it.', 'We have 4 apartments of the same type.']) {
+    assert.equal(saysHowMany(said), true, said);
+    assert.ok(checkDraft({ subject: 'Re: your inquiry', body: said }, f, 'email').some((x) => /how many units/.test(x)), said);
+    assert.equal(checkDraft({ subject: 'Re: your inquiry', body: said }, f, 'email', true).some((x) => /how many units/.test(x)), false, 'asked: allowed');
+  }
+  for (const fine of ['Here are a few other options nearby:', 'The 2 bedroom at 12 Sample Ave is available now for $1,250.', 'One of our agents will follow up.',
+    'We have showings at 2 times this week.']) assert.equal(saysHowMany(fine), false, fine);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
