@@ -21,6 +21,7 @@
 
 import { fmtMoney } from '@/components/ui/format';
 import { dayWords } from '@/lib/dates';
+import { nodeOf, type Foundation } from '@/lib/property-foundation';
 
 /* ------------------------------------------------------------------ dates */
 
@@ -213,7 +214,8 @@ export type CollectionsSettings = {
 
 export const DEFAULT_SETTINGS: CollectionsSettings = {
   review_day: 15, review_friday_to_monday: true, min_balance: 100, excluded_codes: ['SEC8', 'S8ABT'],
-  location_ids: [1, 3, 12, 14, 15, 16, 17],
+  // Not 14, Hartford Towers: no longer managed (owner, Dec 15 2026).
+  location_ids: [1, 3, 12, 15, 16, 17],
   quit_days: 34, quit_from: 'issued', validity_days: 75,
   reinstatement_wait_days: 14, prequit_days: 3,
   lead_email: null, supervisor_email: null, attorney_email: null, marshal_email: null,
@@ -382,7 +384,7 @@ function recommendOne(f: ReviewFacts, today: string): Recommendation {
   const promised = f.promise?.date && f.promise.date >= today ? f.promise : null;
   const vague = '';
   // What was promised in the note's own terms; an amount alone only when it is the whole promise.
-  const what = promised ? (promised.text && promised.text.length <= 90 ? `${promised.text} ` : promised.amount ? `$${Math.round(promised.amount).toLocaleString()} ` : '') : '';
+  const what = promised ? (promised.text && promised.text.length <= 90 ? `${promised.text} ` : promised.amount ? `${fmtMoney(promised.amount, { whole: true })} ` : '') : '';
   // A new promise earns a wait only from someone who kept the last ones (owner, Nov 2026).
   if (promised && !broken) {
     return { action: 'wait', reason: `Promised ${what}by ${fmtDay(promised.date!)}`, waitUntil: addDays(promised.date!, 1) };
@@ -390,7 +392,7 @@ function recommendOne(f: ReviewFacts, today: string): Recommendation {
   const lead = vague + (promised ? `New promise by ${fmtDay(promised.date!)}, but ${broke} · ` : broke ? `${broke[0].toUpperCase()}${broke.slice(1)} · ` : '');
   // Paid this month's rent: the open balance decides — over the threshold, NTQ; at or under it, wait.
   const limit = f.threshold ?? 1000;
-  const lim = `$${Math.round(limit).toLocaleString()}`;
+  const lim = fmtMoney(limit, { whole: true });
   if (f.rent > 0 && f.paidThisMonth >= f.rent) {
     return f.owed > limit
       ? { action: 'ntq', reason: `${lead}Paid this month’s rent but still owes over ${lim}`, waitUntil: null }
@@ -1358,11 +1360,6 @@ export const courtCaseLink = (docket: string | null | undefined) => {
 export const CT_PARTY_SEARCH = 'https://civilinquiry.jud.ct.gov/PartySearch.aspx';
 
 /** The tenant's page in Rent Manager, from the pattern in Setup; null until one is set. */
-/** Rent Manager's location IDs (TenantIDs are only unique within one). */
-export const RM_LOCATIONS: Record<number, string> = {
-  1: 'Tucker Pond', 3: 'Nova South', 12: 'Carriage – Regency', 14: 'Hartford Towers',
-  15: 'Marshall/Orange/Carpenter/Imlay/Maple/Laurel', 16: 'Garden', 17: 'SBM Portfolio',
-};
 
 /**
  * The tenant's page in Rent Manager. It always carries the location
@@ -1482,6 +1479,52 @@ export function lowBalanceRmClose(today: string): string {
   return d < today ? today : d;
 }
 
+/**
+ * The morning email's list, from the one sorting (casesToday), so the email, Collections today, Home
+ * and the menu always say the same number (owner, Dec 15 2026). Until then the email had its own rule:
+ * it left out NTQs running out and evictions soon on a low balance, and read a stipulation payment its
+ * own way. One line per thing that needs a person, `needs` lines in all; test cases are in none of them.
+ */
+export type DigestItem = { c: any; st: StageKey; n: { text: string; due: string | null; late: boolean } };
+export function digestItems(t: ReturnType<typeof casesToday>, s: CollectionsSettings, today: string): DigestItem[] {
+  const own = (xs: Array<{ c: any; st: StageKey; n: DigestItem['n'] }>) => xs.map(({ c, st, n }) => ({ c, st, n }));
+  return [
+    ...own(t.overdue), ...own(t.stipDue),
+    ...t.evictionLow.map(({ c, st }: { c: any; st: StageKey }) => ({ c, st, n: {
+      text: `Eviction ${dayWords(c.court?.eviction_on, { today })} on a balance of ${money(c.owed_now)}: call the tenant before it goes ahead`,
+      due: (c.court?.eviction_on as string) ?? today, late: false } })),
+    ...own(t.dueToday),
+    ...t.expiring.map(({ c, st }) => {
+      const e = ntqExpires(c, s);
+      return { c, st, n: { text: `The NTQ runs out ${dayWords(e, { today })}: send it to the attorney before then, or let it go`, due: e, late: false } };
+    }),
+  ];
+}
+
+/**
+ * The open cases: the one read that Collections today, the registers, Home, the menu and the morning
+ * run start from (it was copied five times). Every row (Supabase stops at 1,000 whatever is asked),
+ * oldest approval first. A case at a property that is no longer managed (`active = false`, owner Dec 15
+ * 2026: Hartford Towers) is left out of every count, run and email. Reads with the caller's client, so
+ * a limited person gets their own cases. Imports on use: the rest of this file stays plain logic.
+ */
+export async function loadOpenCases(db: any, foundation?: Foundation): Promise<any[]> {
+  const [{ readAll }, { loadPropertyFoundation }] = await Promise.all([import('@/lib/supabase/read-all'), import('@/lib/property-foundation-load')]);
+  const [{ data, error }, f] = await Promise.all([
+    readAll(() => db.from('collections_cases_seen').select('*').eq('status', 'open').order('approved_on').order('id')),
+    foundation ? Promise.resolve(foundation) : loadPropertyFoundation(db),
+  ]);
+  if (error) throw new Error(`The open cases could not be read (${error.message}).`);
+  return data.filter((c: any) => isManaged(f, c.property_id));
+}
+
+/** False only for a property (or the Rent Manager property it is a part of) marked not managed. No property: counted. */
+export function isManaged(f: Foundation, propertyId: string | null | undefined): boolean {
+  const n = nodeOf(f, propertyId);
+  if (!n) return true;
+  return n.active && (nodeOf(f, n.topId)?.active ?? true);
+}
+
 /** Which list a case is on in the morning email: still at the NTQ, with the attorney, or in a stipulation. */
 export type DigestGroup = 'ntq' | 'legal' | 'stip';
 export const digestGroup = (c: { sent_attorney_on?: string | null }, st: StageKey): DigestGroup =>
@@ -1532,7 +1575,9 @@ export const money = (n: number | string | null | undefined) => fmtMoney(n);
  * decide are added by each reader from its own count, as one item.
  */
 export function casesToday<T extends CaseRow = any>(cases: T[], s: CollectionsSettings, today: string) {
-  const open = cases.map((c) => { const n = nextStep(c, s, today); return { c, st: stageOf(c, s, today), n, t: stepTiming(n, today) }; });
+  /* A test case is nobody's work (owner, Dec 15 2026): off Today, Home, the menu's count and the morning
+     email alike. It is still on the registers, marked Test, for whoever is trying it. */
+  const open = cases.filter((c) => !(c as any).is_test).map((c) => { const n = nextStep(c, s, today); return { c, st: stageOf(c, s, today), n, t: stepTiming(n, today) }; });
   /* A paid balance is never flagged to close (owner, Nov 2026: a case is kept open, to judgment and
      for as long as it can legally go on, for the leverage). Paid cases follow their own step like
      any other; until then a paid case was listed as "Paid: close it", even on hold. */

@@ -15,7 +15,8 @@
  */
 import { withRm } from '@/lib/rm-client';
 import { addDays, todayNY } from '@/lib/collections';
-import { DASH_LOCATIONS, buildDashboard, pullLocation, type RawLocation } from '@/lib/collections-dashboard';
+import { DASH_LOCATIONS, buildDashboard, dashboardPlaces, pullLocation, type RawLocation } from '@/lib/collections-dashboard';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 type Db = any;
 
@@ -53,7 +54,9 @@ export async function runDashboard(db: Db, opts: { asOf?: string; trigger: 'sche
     // without it yet (before its migration) fails loudly rather than quietly counting everything.
     const { data: setup, error: setupErr } = await db.from('collections_settings').select('performance_excluded_properties').maybeSingle();
     if (setupErr) throw new Error(`Could not read Collections setup: ${setupErr.message}`);
-    const dash = buildDashboard(raws, asOf, (setup?.performance_excluded_properties ?? []) as string[]);
+    // Each property's portfolio is its portfolio group, and a property not managed is left off (owner, Dec 15 2026).
+    const places = dashboardPlaces(await loadPropertyFoundation(db));
+    const dash = buildDashboard(raws, asOf, (setup?.performance_excluded_properties ?? []) as string[], places);
     const { error } = await db.from('collections_dashboard_runs').update({
       status: 'done', finished_at: new Date().toISOString(),
       data: { as_of: dash.as_of, month: dash.month, through: dash.through,

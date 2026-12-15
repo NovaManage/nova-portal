@@ -5,12 +5,13 @@ import ReviewList from '@/components/collections/ReviewList';
 import { REC } from '@/components/collections/TenantDetail';
 import { useRmRead } from '@/components/collections/useRmRead';
 import { Alert, Button, Card, CardBody, CardHead, Empty, Figures, useSticky, fmtDateTime, fmtMoney } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
 
 /**
  * The preview's list: the same list, filters and tenant view as the review itself, with
  * the choices the review will offer described rather than offered. Nothing is saved.
  */
-export default function PreviewView({ preview, canEdit, rmUrl }: { preview: any; canEdit: boolean; rmUrl?: string | null }) {
+export default function PreviewView({ preview, foundation, canEdit, rmUrl }: { preview: any; foundation: Foundation; canEdit: boolean; rmUrl?: string | null }) {
   const reader = useRmRead(() => previewReviewNow());
   const [rec, setRec] = useSticky<'' | 'ntq' | 'intake' | 'wait' | 'skip'>('coll.preview.rec', '');
   const rows: any[] = preview?.rows ?? [];
@@ -39,7 +40,7 @@ export default function PreviewView({ preview, canEdit, rmUrl }: { preview: any;
         {canEdit ? 'Run it to see who the review would list today, and what it would suggest.' : 'Someone who can run the review can run a preview; it shows here once they do.'}</Empty></Card> : <>
         <Figures label="Who would be listed" items={[fig('', 'Listed', keyed.length), fig('ntq', `Suggested ${REC.ntq.label}`, n('ntq')),
           fig('intake', `Suggested ${REC.intake.label}`, n('intake')), fig('wait', `Suggested ${REC.wait.label}`, n('wait')), fig('skip', `Suggested ${REC.skip.label}`, n('skip'))]} />
-        <ReviewList rows={shown} stickyKey="coll.preview"
+        <ReviewList rows={shown} foundation={foundation} stickyKey="coll.preview"
           record={(r) => ({ rmUrl, decide: <Alert tone="info" title={r.s8_tenant ? 'On the Section 8 run you choose Attorney intake, Wait or Skip.' : 'On the review day you choose NTQ, Attorney intake, Wait or Skip.'}>This is a preview: nothing here is saved, decided or sent to Rent Manager.</Alert> })} />
         <Card>
           <CardHead title="What you can do on the review day" />
