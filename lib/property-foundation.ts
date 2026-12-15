@@ -42,7 +42,14 @@ export type PropertyNode = {
   path: string[];
   depth: number;
   isPart: boolean;
+  /** Its own switch (`properties.active`). Use `managed` to decide whether it counts. */
   active: boolean;
+  /**
+   * Nova still manages it: neither it nor anything above it is switched to "No longer managed"
+   * (owner, Dec 15 2026: "we no longer manage that property so it will be dead anyways and will need
+   * the option to exclude it from everything"). A part of a property no longer managed is not managed.
+   */
+  managed: boolean;
   /** Its Rent Manager location: its own tie, else its Rent Manager property's. Never another location's. */
   locationId: number | null;
   locationName: string | null;
@@ -52,7 +59,8 @@ export type PropertyNode = {
   /** Every active group that holds it or anything above it, by id. */
   groupIds: string[];
 };
-export type FoundationLocation = { id: number; name: string };
+/** A Rent Manager location. `managed` is false when every property in it is no longer managed. */
+export type FoundationLocation = { id: number; name: string; managed: boolean };
 export type Foundation = {
   /** In tree order: each Rent Manager property by name, its parts after it. */
   properties: PropertyNode[];
@@ -94,7 +102,7 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
-      isPart: up.length > 1, active: p.active !== false, locationId: loc, locationName: locName,
+      isPart: up.length > 1, active: p.active !== false, managed: up.every((x) => x.active !== false), locationId: loc, locationName: locName,
       rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
     });
   }
@@ -112,13 +120,18 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
   const placed = new Set(ordered.map((n) => n.id));
   for (const n of [...nodes.values()].sort(byName)) if (!placed.has(n.id)) ordered.push(n);
 
+  // The one list of Rent Manager locations, from Rent Manager's own property list. A location counts as
+  // managed while any portal property in it is; one with no portal property yet stays managed (nothing
+  // in it was switched off).
   const locations = new Map<number, string>();
   for (const r of rm) if (!locations.has(r.location_id)) locations.set(r.location_id, r.location_name || `Location ${r.location_id}`);
+  const tops = [...nodes.values()].filter((n) => !n.isPart && n.locationId != null);
+  const locManaged = (id: number) => { const here = tops.filter((n) => n.locationId === id); return !here.length || here.some((n) => n.managed); };
   return {
     properties: ordered,
     groups: liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null }))
       .sort((a, b) => (a.kind === 'portfolio' ? 0 : 1) - (b.kind === 'portfolio' ? 0 : 1) || byName(a, b)),
-    locations: [...locations].map(([id, name]) => ({ id, name })).sort(byName),
+    locations: [...locations].map(([id, name]) => ({ id, name, managed: locManaged(id) })).sort(byName),
   };
 }
 
@@ -162,6 +175,22 @@ export const withParts = (f: Foundation, ids: Iterable<string>): Set<string> => 
   for (const id of ids) for (const x of index(f).under.get(id) ?? [id]) out.add(x);
   return out;
 };
+
+/**
+ * Does Nova still manage this property? False for a property switched to "No longer managed" on
+ * Administration › Properties and for every part under it, so a module leaves it out of counts, runs
+ * and emails, not only pickers. A record with no property, or one the foundation doesn't know (cut by
+ * the person's property limit), is not known to be unmanaged, so it counts.
+ */
+export const managed = (f: Foundation, id: string | null | undefined): boolean => nodeOf(f, id)?.managed ?? true;
+
+/** Only the records at properties Nova still manages (`managed`), for a count, a run or an email. */
+export const onlyManaged = <T>(f: Foundation, rows: T[], propertyId: (r: T) => string | null | undefined): T[] =>
+  rows.filter((r) => managed(f, propertyId(r)));
+
+/** The Rent Manager locations, each once; `managedOnly` leaves out a location where nothing is managed any more. */
+export const locationsOf = (f: Foundation, opts: { managedOnly?: boolean } = {}): FoundationLocation[] =>
+  f.locations.filter((l) => !opts.managedOnly || l.managed);
 
 /** The Rent Manager property a property belongs to. */
 export const topOf = (f: Foundation, id: string | null | undefined): string | null => nodeOf(f, id)?.topId ?? null;
@@ -259,6 +288,9 @@ export function groupNamesOf(f: Foundation, id: string | null | undefined): { po
   return out;
 }
 
-/** Properties for a picker in a form: tree order, parts labelled under their property, inactive ones left out unless asked. */
+/**
+ * Properties for a picker in a form: tree order, parts labelled under their property. Properties no
+ * longer managed, and their parts, are left out unless asked (`inactive`).
+ */
 export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean } = {}) =>
-  f.properties.filter((p) => (opts.inactive || p.active) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));
+  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));

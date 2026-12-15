@@ -3,6 +3,8 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { proposeTies, rmKey } from '@/lib/property-links';
 import RmTieUp, { type RmRow } from './RmTieUp';
 import PropertyList from './PropertyList';
+import ManagedList from './ManagedList';
+import { refusal } from '@/lib/permissions/server';
 import { Page, PageHead } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +21,8 @@ export default async function Properties() {
   const sb = await supabaseServer();
   const { data: canManage, error } = await sb.rpc('can_manage_permissions');
   if (error || !canManage) redirect('/account');
+  // "No longer managed" needs Edit on the property list itself, as the database's rule on properties does.
+  const canEditList = !(await refusal(sb, 'insurance.lists.properties', 'edit'));
 
   const [links, props, rm] = await Promise.all([
     sb.from('property_links').select('id, system, location_id, location_name, ext_id, ext_code, ext_name, property_id, status, proposed_how, seen_at, confirmed_at')
@@ -61,6 +65,9 @@ export default async function Properties() {
       >
         {/* The names to confirm are work, so they come before the reference list of entries kept out. */}
         <PropertyList links={links.data ?? []} properties={all.filter((p: any) => p.active !== false) as any} />
+        <ManagedList canEdit={canEditList} rows={tops.map((p: any) => ({
+          id: p.id, name: p.name, managed: p.active !== false, parts: all.filter((x: any) => x.parent_property_id === p.id).length,
+          where: (p.rm_location_id != null ? rmRows.find((r) => r.location_id === p.rm_location_id)?.location_name : null) ?? 'Not tied yet' }))} />
       </RmTieUp>
     </Page>
   );

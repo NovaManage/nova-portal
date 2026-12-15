@@ -18,8 +18,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { awProperties } from '@/lib/appwork';
 import { syncRmProperties } from '@/lib/rm-properties';
 import { propose, refreshPlan, type Seen } from '@/lib/property-links';
-
-export type Result = { ok: true; message?: string } | { ok: false; error: string };
+import { refusal } from '@/lib/permissions/server';
+import type { Result } from '@/lib/actions';
 
 const PATH = '/users/properties';
 
@@ -184,4 +184,28 @@ export async function confirmProposed(ids: string[]): Promise<Result> {
   if (error) return { ok: false, error: error.message };
   revalidatePath(PATH);
   return { ok: true, message: `${changed?.length ?? 0} confirmed.` };
+}
+
+/**
+ * "No longer managed" (owner, Dec 15 2026: "we no longer manage that property so it will be dead anyways
+ * and will need the option to exclude it from everything"). Switches the property off
+ * (`properties.active = false`): it and every part under it leave every picker, filter, count, run and
+ * email (lib/property-foundation.ts `managed`). Its records stay, and switching it back brings it back.
+ *
+ * Needs Edit on the part that owns the property list (insurance.lists.properties), as the database's
+ * rule on properties does. The change log records it (the properties table's trigger: field `active`).
+ */
+export async function setNoLongerManaged(propertyId: string, noLongerManaged: boolean): Promise<Result> {
+  const sb = await supabaseServer();
+  const no = await refusal(sb, 'insurance.lists.properties', 'edit');
+  if (no) return { ok: false, error: no };
+  const { data, error } = await sb.from('properties').update({ active: !noLongerManaged })
+    .eq('id', propertyId).is('parent_property_id', null).select('name');
+  if (error) return { ok: false, error: dbError(error) };
+  // Row level security refuses an update without an error: say so rather than claim it took.
+  if (!data?.length) return { ok: false, error: 'Nothing was changed. Reload: you may not be able to edit the property list.' };
+  revalidatePath(PATH);
+  return { ok: true, message: noLongerManaged
+    ? `${data[0].name} is no longer managed. It and its parts are left out of every list, count, run and email.`
+    : `${data[0].name} is managed again.` };
 }

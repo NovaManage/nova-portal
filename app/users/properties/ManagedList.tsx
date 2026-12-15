@@ -1,0 +1,63 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { setNoLongerManaged } from '@/lib/property-link-actions';
+import { useRun } from '@/lib/useRun';
+import { Badge, Card, CardHead, Confirm, DataTable, Empty, Pills, Switch, Toolbar, useSticky, type Column } from '@/components/ui';
+
+export type ManagedRow = { id: string; name: string; where: string; parts: number; managed: boolean };
+type View = 'managed' | 'not' | 'all';
+
+/**
+ * "No longer managed" (owner, Dec 15 2026): one switch per Rent Manager property. Switched on, the
+ * property and every part under it leave every picker, filter, count, run and email in every module;
+ * its records stay, and switching it off again brings it back. Needs Edit on the property list.
+ */
+export default function ManagedList({ rows, canEdit }: { rows: ManagedRow[]; canEdit: boolean }) {
+  const { run, busy } = useRun();
+  const [ask, setAsk] = useState<ManagedRow | null>(null);
+  const counts = useMemo(() => ({ managed: rows.filter((r) => r.managed).length, not: rows.filter((r) => !r.managed).length, all: rows.length }), [rows]);
+  const [view, setView] = useSticky<View>('props.managed.view', 'not');
+  const shown = rows.filter((r) => view === 'all' || (view === 'not' ? !r.managed : r.managed));
+
+  const change = (r: ManagedRow, noLonger: boolean) => run(() => setNoLongerManaged(r.id, noLonger));
+
+  const columns: Column<ManagedRow>[] = [
+    { key: 'name', label: 'Property', render: (r) => <><span className="n-strong">{r.name}</span>
+      {r.parts > 0 && <span className="n-sub">{r.parts} part{r.parts === 1 ? '' : 's'} under it</span>}</> },
+    { key: 'where', label: 'Location' },
+    { key: 'managed', label: 'State', sortValue: (r) => (r.managed ? 0 : 1),
+      render: (r) => (r.managed ? <Badge tone="ok">Managed</Badge> : <Badge>No longer managed</Badge>) },
+    { key: 'act', label: 'No longer managed', noSort: true, render: (r) => (
+      <Switch on={!r.managed} label={`${r.name} is no longer managed`} disabled={busy || !canEdit}
+        onChange={(v) => (v ? setAsk(r) : change(r, false))} />
+    ) },
+  ];
+
+  return (
+    <Card aria-labelledby="managed-h">
+      <CardHead id="managed-h" title="No longer managed"
+        sub={canEdit
+          ? 'Switch a property on here when Nova no longer manages it. It and its parts leave every list, filter, count, run and email in every module. Its records stay, and switching it off brings it back.'
+          : 'Properties Nova no longer manages are left out of every list, count, run and email. Changing this needs Edit on the property list.'} />
+      <Toolbar>
+        <Pills label="Which properties to show" value={view} onChange={setView} items={[
+          { key: 'not', label: 'No longer managed', count: counts.not },
+          { key: 'managed', label: 'Managed', count: counts.managed },
+          { key: 'all', label: 'All', count: counts.all },
+        ]} />
+      </Toolbar>
+      <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} stickyKey="props-managed" caption="Properties and whether Nova still manages them"
+        empty={view === 'not'
+          ? <Empty ok title="Nova manages every property">Choose Managed or All to switch one off.</Empty>
+          : <Empty title="No properties in this list">Choose another list above, or All.</Empty>} />
+      {ask && (
+        <Confirm title={`Nova no longer manages ${ask.name}?`} confirmLabel="No longer managed" busy={busy} onClose={() => setAsk(null)}
+          onConfirm={() => { const r = ask; setAsk(null); change(r, true); }}>
+          <p>{ask.name}{ask.parts > 0 ? ` and its ${ask.parts} part${ask.parts === 1 ? '' : 's'}` : ''} will be left out of every list, filter,
+            count, run and email in every module. Nothing is deleted: its records stay, and you can switch it back here.</p>
+        </Confirm>
+      )}
+    </Card>
+  );
+}

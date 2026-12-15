@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, UNDER, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, type PropertyPick,
 } from '@/lib/property-foundation';
 
 let failures = 0;
@@ -141,6 +141,33 @@ check('a cycle or a missing parent never loops', () => {
   const g = buildFoundation([P('x', 'X', 'y'), P('y', 'Y', 'x'), P('z', 'Z', 'gone')], [], []);
   assert.ok(nodeOf(g, 'x') && nodeOf(g, 'z'));
   assert.equal(topOf(g, 'z'), 'z');
+});
+
+check('"No longer managed" leaves a property and every part under it out of counts, runs and pickers', () => {
+  // Invented: Oak Row is no longer managed; its wing and the wing's building go with it.
+  const g = buildFoundation([
+    P('oak', 'Oak Row', null, 902, 1, false), P('oak-w', 'West Wing', 'oak'), P('oak-w-1', 'Building 1', 'oak-w'),
+    P('pine', 'Pine Terrace', null, 902, 2), P('pine-s', 'Pine South', 'pine', null, null, false),
+    P('cedar', 'Cedar Hall', null, 903, 1, false),
+  ], [], [
+    { location_id: 902, property_id: 1, location_name: 'North Office', short_name: 'OAK', name: 'Oak Row' },
+    { location_id: 902, property_id: 2, location_name: 'North Office', short_name: 'PT', name: 'Pine Terrace' },
+    { location_id: 903, property_id: 1, location_name: 'Harbor Office', short_name: 'CH', name: 'Cedar Hall' },
+    { location_id: 904, property_id: 1, location_name: 'New Office', short_name: 'NO', name: 'Not In The Portal Yet' },
+  ]);
+  assert.deepEqual(['oak', 'oak-w', 'oak-w-1', 'pine', 'pine-s', 'cedar'].map((id) => managed(g, id)), [false, false, false, true, false, false]);
+  // A part keeps its own switch: the part is off even though its property is managed.
+  assert.equal(nodeOf(g, 'oak-w')!.active, true);
+  // Unknown or no property is not known to be unmanaged, so it counts.
+  assert.equal(managed(g, null), true);
+  assert.equal(managed(g, 'not-in-the-foundation'), true);
+  const rows = [{ p: 'oak-w-1' }, { p: 'pine' }, { p: null }, { p: 'pine-s' }];
+  assert.deepEqual(onlyManaged(g, rows, (r) => r.p).map((r) => r.p), ['pine', null]);
+  assert.deepEqual(pickerChoices(g).map((c) => c.id), ['pine']);
+  assert.deepEqual(pickerChoices(g, { inactive: true }).map((c) => c.id).sort(), ['cedar', 'oak', 'oak-w', 'oak-w-1', 'pine', 'pine-s']);
+  // One list of locations: a location where nothing is managed any more says so; one with nothing in the portal yet stays.
+  assert.deepEqual(g.locations.map((l) => [l.name, l.managed]), [['Harbor Office', false], ['New Office', true], ['North Office', true]]);
+  assert.deepEqual(locationsOf(g, { managedOnly: true }).map((l) => l.id), [904, 902]);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
