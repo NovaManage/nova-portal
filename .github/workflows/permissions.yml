@@ -54,6 +54,7 @@ jobs:
           npm run test:permissions
           npm run test:access
           npm run test:security-check
+          npm run test:shared
 
       # What every built-in role can see and do (scripts/access-snapshot.txt). It must match the code,
       # and a PR that changes it must say why: a change of access is never silent.

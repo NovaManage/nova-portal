@@ -36,7 +36,6 @@
       "lib/leasing-autoreply-core.ts": 1,
       "lib/leasing-autoreply.ts": 1,
       "lib/leasing-closing-core.ts": 2,
-      "lib/mailer.ts": 2,
       "lib/payroll-commission-rm.ts": 1,
       "lib/payroll-exceptions.ts": 2,
       "lib/payroll-gap-audit.ts": 1,
@@ -133,14 +132,11 @@
       "lib/payroll-run-actions.ts": 1,
       "lib/payroll-timecard-actions.ts": 1,
       "lib/permission-actions.ts": 1,
-      "lib/property-link-actions.ts": 1,
       "lib/renewal-actions.ts": 1,
       "lib/renewal-answers.ts": 1,
       "lib/renewal-learning-run.ts": 1,
       "lib/renewal-run.ts": 1,
       "lib/return-premium-actions.ts": 1,
-      "lib/rm-actions.ts": 1,
-      "lib/rm-post-actions.ts": 1,
       "lib/rm-properties.ts": 1
     },
     "utc-today": {

@@ -34,6 +34,7 @@
     "test:make-ready": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-make-ready.mts",
     "test:violations": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-violations.mts",
     "test:permissions": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-permissions.mts",
+    "test:shared": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-shared.mts",
     "test:column-parts": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-column-parts.mts",
     "test:security-check": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-security-check.mts",
     "test:access": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-access.mts",

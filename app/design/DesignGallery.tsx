@@ -14,6 +14,7 @@ import {
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
   BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, PropertyFilter,
 } from '@/components/ui';
+import { MEANINGS, MEANING, stateTone } from '@/lib/states';
 import { buildFoundation, NO_PICK, type PropertyPick } from '@/lib/property-foundation';
 import PasswordField from '@/components/PasswordField';
 
@@ -185,6 +186,13 @@ export default function DesignGallery() {
           <Count n={3} /><Count n={8} tone="quiet" /><Count n={2} tone="stop" />
           <Mark state="done" label="Done" /><Mark state="now">6</Mark><Mark state="now" label="Next" /><Mark state="today" label="Due today" /><Mark state="attention" label="Needs attention" />
           <Mark state="blocked" label="Blocked" /><Mark state="todo">7</Mark><Mark state="locked" label="Locked" />
+        </div>
+        <div className="n-stack tight">
+          <h3 className="n-h3">States: one meaning, one colour</h3>
+          <p className="n-sub n-m0">Every module says which of these each of its states is (lib/states.ts), so a state means the same colour on every page.</p>
+          <div className="n-row" aria-label="The state meanings">
+            {MEANINGS.map((m) => <Badge key={m} tone={stateTone(m)}>{MEANING[m].label}</Badge>)}
+          </div>
         </div>
         <p className="n-m0">Above the average month: <Joined items={[<TextButton key="d">December $7,200</TextButton>, <TextButton key="j">January $9,000</TextButton>, <TextButton key="a">April $3,600</TextButton>]} /></p>
       </Section>
