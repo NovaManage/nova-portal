@@ -6,7 +6,7 @@ import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { setPayrollSetting, addCtSavingsEntry } from '@/lib/payroll-review-actions';
 import { Hidden, WithHidden } from '@/components/Hidden';
-import { Button, Card, CardBody, CardFoot, CardHead, Count, DataTable, Empty, Field, fmtDate, fmtDateTime, fmtMoney } from '@/components/ui';
+import { Button, CardHead, Count, DataTable, DL, Empty, Field, SetupCard, fmtDate, fmtDateTime, fmtMoney, orNotSet } from '@/components/ui';
 
 /* The rate and the flat amount are fields of their own: one taken out for this person
    (lib/permissions/redact) says Hidden, never blank. */
@@ -47,10 +47,9 @@ export default function CtSavingsView({ people, code, roster }: any) {
       {/* The two forms keep a form's width (side by side on a wide screen, each at reading width), so a
           short code and a note are not drawn as fields a screen wide; the roster tables below take the width. */}
       <div className="n-form-page n-form-cols">
-      <Card>
-        <CardHead title="Deduction code" />
-        <CardBody>
-          <div className="n-stack n-small">
+      <SetupCard id="cts-code" title="Deduction code" sub="The Fingercheck deduction that is MyCTSavings." canEdit={canSettings} word={code ? 'Edit' : 'Add'}
+        dirty={c !== code} onCancel={() => setC(code)} onSave={() => setPayrollSetting('ctsavings_code', c)}
+        view={<div className="n-stack n-small">
             <p className="n-m0 n-measure">
               The Fingercheck deduction that is MyCTSavings. On the Oct 14 checks the only retirement
               deduction was <span className="n-tabular">401KP</span> (code type K1): 30 people, $2,709.96.
@@ -60,16 +59,23 @@ export default function CtSavingsView({ people, code, roster }: any) {
               here or not — so moving to a Roth 401(k) needs nothing added. A garnishment or a
               child-support order is never counted.
             </p>
-            <Field label="MyCTSavings deduction code" htmlFor="cts-code">
-              <input id="cts-code" className="n-input auto n-tabular" value={c} disabled={!canSettings} onChange={(e) => setC(e.target.value)} />
-            </Field>
-          </div>
-        </CardBody>
-        {canSettings && (
-          <CardFoot><Button size="sm" className="n-push" disabled={busy}
-            onClick={() => act(() => setPayrollSetting('ctsavings_code', c))}>Save the code</Button></CardFoot>
-        )}
-      </Card>
+            <DL items={[{ label: 'MyCTSavings deduction code', value: orNotSet(code), mono: true }]} />
+          </div>}>
+        <div className="n-stack n-small">
+            <p className="n-m0 n-measure">
+              The Fingercheck deduction that is MyCTSavings. On the Oct 14 checks the only retirement
+              deduction was <span className="n-tabular">401KP</span> (code type K1): 30 people, $2,709.96.
+              More than one code can go here, separated by commas, so a payroll that ran under an
+              older code still reads back right. Any code beginning <span className="n-tabular">401</span>
+              {' '}or <span className="n-tabular">ROTH</span> is counted as the plan whether it is listed
+              here or not — so moving to a Roth 401(k) needs nothing added. A garnishment or a
+              child-support order is never counted.
+            </p>
+          <Field label="MyCTSavings deduction code" htmlFor="cts-code">
+            <input id="cts-code" className="n-input auto n-tabular" value={c} onChange={(e) => setC(e.target.value)} />
+          </Field>
+        </div>
+      </SetupCard>
 
       {canRoster && (
         <div className="n-card">
