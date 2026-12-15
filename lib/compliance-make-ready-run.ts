@@ -12,6 +12,10 @@ import { boardActiveProperties, boardCards, boardCategories, boardConfigured, bo
 import { todayNY } from '@/lib/dates';
 import { addDays, boardShape, categoryOf, fromPublicMakeReady, isHome, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
+import { readAll } from '@/lib/supabase/read-all';
+import type { Result } from '@/lib/actions';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf, type Foundation } from '@/lib/property-foundation';
 
 type Db = any;
 
@@ -22,9 +26,23 @@ const MIN_ACTIVE_PROPERTIES = 10;
 /** Read again on opening the page when the last read is older than this. */
 export const STALE_MINUTES = 5;
 
+/** The Rent Manager property a portal property is tied to: its own tie, else the nearest one above it (a part takes its parent's). */
+function rmTie(f: Foundation, pid: string | null): { loc: number; property: number; pid: string } | null {
+  const n = nodeOf(f, pid);
+  for (const id of [...(n?.path ?? [])].reverse()) {
+    const x = nodeOf(f, id);
+    if (x && x.locationId != null && x.rmPropertyId != null) return { loc: x.locationId, property: x.rmPropertyId, pid: x.id };
+  }
+  return null;
+}
+
+/* The board's live cards (every card not "off"): over a thousand once the board has run a while, so read whole. */
+const liveCards = (db: Db, cols: string) => readAll<any>(() => db.from('compliance_mr_cards').select(cols).neq('board_status', 'off').order('card_id'));
+
 const chunks = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
-export type ReadResult = { ok: true; cards: number; items: number; added: number } | { ok: false; error: string };
+/** The shared answer (lib/actions.ts) with what the read counted. */
+export type ReadResult = (Extract<Result, { ok: true }> & { cards: number; items: number; added: number }) | Extract<Result, { ok: false }>;
 
 /**
  * The AppWork properties to ask the board for: those AppWork has active (owner, Nov 18 2026: units at
@@ -120,7 +138,7 @@ const OFF_LIST_BATCH = 60;
  */
 export async function readOffListCards(db: Db, read: Set<number>): Promise<number> {
   if (!appworkConfigured()) return 0;
-  const { data: plans } = await db.from('compliance_make_readies').select('card_id').not('card_id', 'is', null);
+  const { data: plans } = await readAll<any>(() => db.from('compliance_make_readies').select('id, card_id').not('card_id', 'is', null).order('id'));
   const ids: number[] = [...new Set<number>((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0 && !read.has(x)))];
   if (!ids.length) return 0;
   // The newest cards first: an older one is more likely a unit long since let.
@@ -169,7 +187,7 @@ export async function linkCardProperties(db: Db): Promise<void> {
 async function startUnits(db: Db, cards: MrCard[], today: string): Promise<number> {
 
   const inspected = cards.filter((c) => c.inspection_id != null && /complete/i.test(c.inspection_status ?? ''));
-  const { data: plans } = await db.from('compliance_make_readies').select('id, card_id, inspection_done_at, rm_location_id, rm_unit_id');
+  const { data: plans } = await readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, inspection_done_at, rm_location_id, rm_unit_id').order('id'));
   const planOf = new Map<number, any>((plans ?? []).filter((p: any) => p.card_id != null).map((p: any) => [Number(p.card_id), p]));
   // A unit that came from Rent Manager before AppWork had a card for it: the card, once read, joins it.
   const rmPlan = new Map<string, any>((plans ?? []).filter((p: any) => p.card_id == null && p.rm_location_id != null).map((p: any) => [`${p.rm_location_id}:${p.rm_unit_id}`, p]));
@@ -234,20 +252,14 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
   const { data: st } = await db.from('compliance_mr_state').select('rm_read_at').eq('id', true).maybeSingle();
   if (!o.force && st?.rm_read_at && Date.now() - Date.parse(st.rm_read_at) < RM_EVERY_MINUTES * 60_000) return 0;
 
-  const [{ data: links }, { data: props }, { data: cardRows }, { data: planRows }] = await Promise.all([
+  const [{ data: links }, f, { data: cardRows }, { data: planRows }] = await Promise.all([
     db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
-    db.from('properties').select('id, parent_property_id, rm_location_id, rm_property_id, active'),
-    db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number, board_status, rm_location_id, rm_unit_id').neq('board_status', 'off'),
-    db.from('compliance_make_readies').select('id, card_id, unit_label, rm_location_id, rm_unit_id'),
+    loadPropertyFoundation(db),
+    liveCards(db, 'card_id, aw_property_id, unit_number, board_status, rm_location_id, rm_unit_id'),
+    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, rm_location_id, rm_unit_id').order('id')),
   ]);
-  const prop = new Map<string, any>((props ?? []).map((p: any) => [p.id, p]));
   // The Rent Manager property a portal property is (a part takes its parent's), and the portal property that holds it.
-  const rmOf = (pid: string | null): { loc: number; property: number; pid: string } | null => {
-    for (let p = pid ? prop.get(pid) : null, n = 0; p && n < 5; p = p.parent_property_id ? prop.get(p.parent_property_id) : null, n++) {
-      if (p.rm_location_id != null && p.rm_property_id != null) return { loc: Number(p.rm_location_id), property: Number(p.rm_property_id), pid: p.id };
-    }
-    return null;
-  };
+  const rmOf = (pid: string | null) => rmTie(f, pid);
   const active = new Set(awIds);
   // Rent Manager property (location:PropertyID) -> its AppWork property and portal property.
   const target = new Map<string, { loc: number; property: number; aw: number; pid: string }>();
@@ -258,7 +270,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
     if (!r) continue;
     const key = `${r.loc}:${r.property}`;
     awRm.set(aw, key);
-    if (active.has(aw) && !target.has(key) && prop.get(r.pid)?.active !== false) target.set(key, { ...r, aw });
+    if (active.has(aw) && !target.has(key) && nodeOf(f, r.pid)?.active !== false) target.set(key, { ...r, aw });
   }
   if (!target.size) return 0;
 
@@ -349,17 +361,11 @@ export async function fillUnitTypes(db: Db): Promise<number> {
   if (!todo?.length) return 0;
 
   // AppWork property -> the Rent Manager location and property, through the confirmed links on the property list.
-  const [{ data: links }, { data: props }] = await Promise.all([
+  const [{ data: links }, f] = await Promise.all([
     db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
-    db.from('properties').select('id, parent_property_id, rm_location_id, rm_property_id'),
+    loadPropertyFoundation(db),
   ]);
-  const prop = new Map<string, any>((props ?? []).map((p: any) => [p.id, p]));
-  const rmOf = (pid: string | null): { loc: number; property: number } | null => {
-    for (let p = pid ? prop.get(pid) : null, n = 0; p && n < 5; p = p.parent_property_id ? prop.get(p.parent_property_id) : null, n++) {
-      if (p.rm_location_id != null && p.rm_property_id != null) return { loc: Number(p.rm_location_id), property: Number(p.rm_property_id) };
-    }
-    return null;
-  };
+  const rmOf = (pid: string | null) => rmTie(f, pid);
   const awRm = new Map<number, { loc: number; property: number }>();
   for (const l of links ?? []) { const r = rmOf(l.property_id); if (r && /^\d+$/.test(String(l.ext_id))) awRm.set(Number(l.ext_id), r); }
 
@@ -414,8 +420,8 @@ export async function fillUnitTypes(db: Db): Promise<number> {
  */
 export async function linkSheetUnits(db: Db): Promise<number> {
   const [{ data: plans }, { data: cards }] = await Promise.all([
-    db.from('compliance_make_readies').select('id, card_id, unit_label, loc, source'),
-    db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number, board_status, occupancy, rm_location_id').neq('board_status', 'off'),
+    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, loc, source').order('id')),
+    liveCards(db, 'card_id, aw_property_id, unit_number, board_status, occupancy, rm_location_id'),
   ]);
   const cardById = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
   const taken = new Set((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0));
@@ -481,8 +487,8 @@ export async function checkBoard(db: Db): Promise<{ read: boolean; result?: Read
  */
 export async function importSheet(db: Db, by: string): Promise<SheetResult> {
   const [{ data: cards }, { data: plans }, { data: crews }] = await Promise.all([
-    db.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number, board_status, occupancy').neq('board_status', 'off'),
-    db.from('compliance_make_readies').select('card_id, unit_label, loc'),
+    liveCards(db, 'card_id, aw_property_id, unit_number, board_status, occupancy'),
+    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, loc').order('id')),
     db.from('compliance_mr_crews').select('id, name'),
   ]);
   // Only vacant units come on: a unit on notice, let, or that AppWork says is occupied is left off (owner, Nov 18 2026).

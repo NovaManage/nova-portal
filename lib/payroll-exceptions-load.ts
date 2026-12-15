@@ -20,6 +20,7 @@ import { timed, perfMark } from '@/lib/perf';
 import { NEEDS_ACTION, timeCardRules } from '@/lib/payroll-review-counts';
 import { stripExceptions, seesAllPay, hideTyped, maskPay, isHiddenText, type Perms } from '@/lib/permissions/redact';
 import { dtf } from '@/lib/dates';
+import { reviewerRecipient } from '@/lib/payroll-jobs';
 
 export type FlagState = 'open' | 'sent' | 'fixed' | 'verified' | 'still_present' | 'not_error_pending' | 'not_error' | 'ok';
 
@@ -56,7 +57,7 @@ export async function loadRunExceptions(db: any, runId: string) {
 
   const [{ data: snap }, { data: reviews }, { data: sends }, { data: confirms },
     { data: settings }, { data: people }, roster, { data: codeMap }, { data: upload }, { data: matches },
-    { data: answers }] = await timed<any>('ex.batch', Promise.all([
+    { data: answers }, reviewer] = await timed<any>('ex.batch', Promise.all([
     db.from('payroll_fc_snapshots').select('id, pulled_at, period_end, check_date, data')
       .eq('run_id', runId).order('pulled_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('payroll_exception_reviews').select('*').eq('run_id', runId),
@@ -65,7 +66,7 @@ export async function loadRunExceptions(db: any, runId: string) {
     db.from('payroll_review_confirmations').select('confirmed_by, confirmed_at, notified')
       .eq('run_id', runId).order('confirmed_at', { ascending: false }),
     // Only the keys used here (the tub data in payroll_settings is all pay's).
-    db.from('payroll_settings').select('key, value').in('key', ['ctsavings_code', 'review_email']),
+    db.from('payroll_settings').select('key, value').in('key', ['ctsavings_code']),
     db.from('payroll_employee_settings').select('employee_id, employee_name, bill_as_position, gas_eligible, offhours_excluded, offhours_reason, offhours_from'),
     readAllRows((a, b) => db.from('payroll_ctsavings_roster')
       .select('employee_id, status, contribution_pct, flat_amount, effective_date, entered_at')
@@ -75,6 +76,7 @@ export async function loadRunExceptions(db: any, runId: string) {
       .order('uploaded_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('payroll_ctsavings_matches').select('participant_id, employee_id'),
     db.from('payroll_review_rows').select('*').eq('run_id', runId),
+    reviewerRecipient(db),
   ]) as any);
   const { data: reg } = await db.from('payroll_run_inputs').select('rows')
     .eq('run_id', runId).eq('source', 'preview_register').maybeSingle();
@@ -316,7 +318,9 @@ export async function loadRunExceptions(db: any, runId: string) {
     pull: snap ? { at: snap.pulled_at as string, day: pulledDay!, stale: pulledDay! < today, heldForLater } : null,
     confirmOpensOn,
     rules: withState, sends: sends ?? [], confirms: confirms ?? [],
-    reviewEmail: setting('review_email'),
+    // The exception reviewer on Permissions › Jobs, else the old setting (lib/payroll-jobs.ts).
+    reviewEmail: reviewer.email,
+    reviewerFrom: reviewer.from,
     excluded: [...excluded.entries()].map(([id, v]) => ({ id, ...v })),
     stillOnClock: rules.flatMap((r) => r.key === 'missing_punch' ? r.quiet : []),
     information: rules.filter((r) => r.key !== 'missing_punch' && r.quiet.length).map((r) => ({ key: r.key, title: r.title, items: r.quiet })),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import ReadLine, { ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { saveComplianceSettings } from '@/lib/compliance-actions';
 import { JOB_HOURS_CAP } from '@/lib/compliance-core';
@@ -17,17 +17,19 @@ import {
  * as they stand. How AppWork's timers are counted is said here in plain words (read-only).
  */
 
-type V = { inspect_days: number | ''; move_out_templates: number[]; open_limit: number | ''; stale_days: number | ''; min_to_rank: number | ''; exclude_techs: string[] };
+type V = { inspect_days: number | ''; move_out_templates: number[]; open_limit: number | ''; stale_days: number | ''; min_to_rank: number | ''; exclude_techs: string[]; excluded_properties: string[] };
+/** A managed Rent Manager property, for leaving its move-outs out: "location:PropertyID", its name and its location. */
+export type PlacePick = { key: string; name: string; location: string };
 type Run = { as_of: string; status: string; trigger: string; started_at: string; finished_at: string | null; error: string | null; counts: any };
 
-export default function SetupView({ settings, canEdit, canRefresh, runs, techs, violations }: {
-  settings: ComplianceSettings; canEdit: boolean; canRefresh: boolean; runs: Run[]; techs: string[];
+export default function SetupView({ settings, canEdit, canRefresh, runs, techs, places, violations }: {
+  settings: ComplianceSettings; canEdit: boolean; canRefresh: boolean; runs: Run[]; techs: string[]; places: PlacePick[];
   /** Violations and Section 8's own cards (components/compliance/ViolationsSetup), when the person may see them. */
   violations?: React.ReactNode;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const start: V = { inspect_days: settings.inspect_days, move_out_templates: settings.move_out_templates, open_limit: settings.open_limit,
-    stale_days: settings.stale_days, min_to_rank: settings.min_to_rank, exclude_techs: settings.exclude_techs };
+    stale_days: settings.stale_days, min_to_rank: settings.min_to_rank, exclude_techs: settings.exclude_techs, excluded_properties: settings.excluded_properties };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
@@ -40,13 +42,15 @@ export default function SetupView({ settings, canEdit, canRefresh, runs, techs, 
       <span>{unit}</span>
     </span>
   );
+  // A property left out that is no longer on the list (no longer managed, or untied) still reads by its key.
+  const placeName = (k: string) => { const p = places.find((x) => x.key === k); return p ? `${p.name} · ${p.location}` : `Property ${k.split(':')[1]} · location ${k.split(':')[0]}`; };
   const templates = settings.aw_templates.filter((t) => t.active || v.move_out_templates.includes(t.id));
   const named = templates.filter((t) => /move[\s-]?out/i.test(t.name));
 
   const save = () => run(() => saveComplianceSettings({
     inspect_days: Number(v.inspect_days), move_out_templates: v.move_out_templates, open_limit: Number(v.open_limit),
-    stale_days: Number(v.stale_days), min_to_rank: Number(v.min_to_rank), exclude_techs: v.exclude_techs,
-  })).then((ok) => { if (ok) setInitial(v); });
+    stale_days: Number(v.stale_days), min_to_rank: Number(v.min_to_rank), exclude_techs: v.exclude_techs, excluded_properties: v.excluded_properties,
+  })).then(({ ok }) => { if (ok) setInitial(v); });
 
   const good = (runs.find((r) => r.status === 'done') ?? null) as RunInfo;
   const last = (runs[0] ?? null) as RunInfo;
@@ -97,6 +101,26 @@ export default function SetupView({ settings, canEdit, canRefresh, runs, techs, 
               </Field>
               <Field label="Inspect within" htmlFor="cs-days" hint="The inspection should be completed this many days after the move-out. Later than this shows as overdue.">
                 {num('inspect_days', 'cs-days', 'days after the move-out', 0, 60)}
+              </Field>
+              <Field label="Properties left out" htmlFor="cs-leftout" hint="Move-outs here are not read, such as the management company’s own property. Properties no longer managed are left out on their own.">
+                <div className="n-stack tight">
+                  <div className="n-chips">
+                    {v.excluded_properties.map((k) => (
+                      <Chip key={k} removeLabel={`Read move-outs at ${placeName(k)} again`}
+                        onRemove={canEdit ? () => set('excluded_properties', v.excluded_properties.filter((x) => x !== k)) : undefined}>{placeName(k)}</Chip>
+                    ))}
+                    {v.excluded_properties.length === 0 && <span className="n-sub">None left out.</span>}
+                  </div>
+                  {canEdit && (
+                    <select id="cs-leftout" className="n-select" value="" onChange={(e) => e.target.value && set('excluded_properties', [...v.excluded_properties, e.target.value])}>
+                      <option value="">Leave out a property…</option>
+                      {[...new Set(places.map((p) => p.location))].map((loc) => (
+                        <optgroup key={loc} label={loc}>
+                          {places.filter((p) => p.location === loc && !v.excluded_properties.includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                        </optgroup>))}
+                    </select>
+                  )}
+                </div>
               </Field>
             </div>
           </CardBody>

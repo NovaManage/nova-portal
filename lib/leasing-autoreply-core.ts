@@ -14,6 +14,7 @@
 import { normStreet } from '@/lib/leasing-units-core';
 import { buildingStreet, milesBetween } from '@/lib/leasing-places-core';
 import { cleanEmail, freeSlots, nyDay, type Hours, type Slot } from '@/lib/leasing-contacts-core';
+import { fmtMoney } from '@/components/ui/format';
 
 /* ------------------------------------------------------------------ is a lead due a reply */
 
@@ -456,7 +457,7 @@ export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, 
   if (/[{[]\s*[a-z_ ]+\s*[}\]]/i.test(text)) flags.push('A place-holder was left in the draft.');
   const allowed = new Set(f.amounts);
   const stray = amountsIn(text).filter((a) => !allowed.has(a));
-  if (stray.length) flags.push(`It names an amount that isn’t a rent or offer in the portal (${stray.map((c) => `$${(c / 100).toLocaleString('en-US')}`).join(', ')}).`);
+  if (stray.length) flags.push(`It names an amount that isn’t a rent or offer in the portal (${stray.map((c) => fmtMoney(c / 100, { whole: c % 100 === 0 })).join(', ')}).`);
   flags.push(...fairHousingFlags(text));
   return flags;
 }

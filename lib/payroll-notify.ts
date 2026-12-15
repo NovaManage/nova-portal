@@ -28,6 +28,7 @@ export const NOTICES = [
   { key: 'notify_posting', label: 'Posting to Rent Manager finished or stopped' },
   { key: 'notify_ctsavings_upload', label: 'A MyCTSavings export was uploaded: what to change in MyCTSavings, one list' },
   { key: 'notify_run_complete', label: 'The run is complete: every step done, bills paid, with the final figures' },
+  { key: 'notify_step_stalled', label: 'A step has waited past its due time (prep, the approval, processing, the wire), once each; the Overseer is copied' },
 ] as const;
 
 /** The notice list: one address per line or comma. */
@@ -44,6 +45,13 @@ export async function notify(db: any, key: string, subject: string, text: string
   return (await notifyWhy(db, key, subject, text, path, once)).sent;
 }
 
+/** Everyone a notice goes to: the notice list (unless this kind is off) and anyone copied, each address once. */
+export function noticeRecipients(list: string | null | undefined, off: boolean, cc: string[] = []): string[] {
+  const seen = new Set<string>();
+  return [...(off ? [] : recipientsOf(list)), ...recipientsOf(cc.join(','))]
+    .filter((a) => !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+}
+
 /**
  * notify, saying why a notice did not go: `why` is null when it went, was sent already for this run and
  * event, or this kind of notice is turned off (nothing failed); otherwise the reason in plain words.
@@ -51,13 +59,15 @@ export async function notify(db: any, key: string, subject: string, text: string
  * kept before sending, so one failed send left the notice marked sent and it never went).
  */
 export async function notifyWhy(db: any, key: string, subject: string, text: string, path: string,
-  once?: { runId: string; event: string }): Promise<{ sent: boolean; why: string | null }> {
+  once?: { runId: string; event: string }, cc: string[] = []): Promise<{ sent: boolean; why: string | null }> {
   let claimed: { admin: any } | null = null;
   try {
     const { data } = await db.from('payroll_settings').select('key, value').in('key', ['notify_email', key]);
     const get = (k: string) => (data ?? []).find((x: any) => x.key === k)?.value ?? null;
-    if (get(key) === 'off') return { sent: false, why: null };
-    const to = recipientsOf(get('notify_email'));
+    /* `cc` (the Overseer on a stall) is told even when the office has turned this kind of notice off:
+       the job's promise is theirs, not the notice list's. */
+    if (get(key) === 'off' && !cc.length) return { sent: false, why: null };
+    const to = noticeRecipients(get('notify_email'), get(key) === 'off', cc);
     if (!to.length) return { sent: false, why: 'Nobody is on the notice list (Payroll setup › People and emails).' };
     const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
     if (!mailerConfigured) return { sent: false, why: 'The portal has no mail server set up, so no email can go.' };

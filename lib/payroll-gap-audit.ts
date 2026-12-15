@@ -1,3 +1,4 @@
+import { fmtMoney } from '@/components/ui/format';
 /**
  * A guided audit of one contractor the Preview register does not match: the steps the office
  * follows to find out why, one at a time (owner, Dec 7 2026: "I need you to replicate that in the
@@ -44,7 +45,8 @@ export type AuditCause = 'earlier' | 'register_only' | 'held' | 'typed_in' | 'ra
 export type Audit = { steps: AuditStep[]; cause: AuditCause; fix: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const usd = (n: number) => `$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// The size of a gap: the words around it say which way (more, less), so no brackets.
+const usd = (n: number) => fmtMoney(Math.abs(n));
 const hrs = (n: number) => `${r2(n)} h`;
 const usDay = (d: string) => { const [y, m, dd] = d.split('-'); return y && m && dd ? `${Number(m)}/${Number(dd)}/${y}` : d; };
 /** Five cents: the allowance the register step gives a contractor's gap. */

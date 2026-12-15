@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { confirmAgreedKnowledge, confirmKnowledge, dismissKnowledge } from '@/lib/leasing-autoreply-actions';
 import { KNOWLEDGE_TOPICS, topicLabel } from '@/lib/leasing-autoreply-core';
 import type { KnowledgeView, PlaceView } from '@/lib/leasing-data';
-import { useAct } from '@/components/leasing/useAct';
-import { Alert, Badge, Button, Card, CardHead, DataTable, Drawer, Field, Seg, Toolbar, plural, type Column, type Tone } from '@/components/ui';
+import { useRun } from '@/lib/useRun';
+import { Alert, Badge, Button, Card, CardHead, DataTable, Drawer, Field, Seg, Toolbar, plural, useSticky, type Column, type Tone } from '@/components/ui';
 
 type Show = 'waiting' | 'confirmed' | 'all';
 const STATUS: Record<KnowledgeView['status'], { label: string; tone: Tone }> = {
@@ -21,8 +21,9 @@ const where = (k: Pick<KnowledgeView, 'street' | 'city' | 'place_id'>) => (k.pla
  * confirms it, as written or in their own words; one set aside is never said. Edit on Units confirms.
  */
 export default function RentersTold({ rows, places, canEdit }: { rows: KnowledgeView[]; places: PlaceView[]; canEdit: boolean }) {
-  const { run, busy } = useAct();
-  const [show, setShow] = useState<Show>(rows.some((r) => r.status === 'suggested') ? 'waiting' : 'all');
+  const { run, busy } = useRun();
+  // Remembered between visits, like every list's filters.
+  const [show, setShow] = useSticky<Show>('leasing.units.told.show', rows.some((r) => r.status === 'suggested') ? 'waiting' : 'all');
   const [open, setOpen] = useState<KnowledgeView | 'new' | null>(null);
   const waiting = rows.filter((r) => r.status === 'suggested');
   const agreed = waiting.filter((r) => !r.conflict && r.said_count >= 2 && r.suggested).length;
@@ -48,7 +49,7 @@ export default function RentersTold({ rows, places, canEdit }: { rows: Knowledge
             {canEdit && <Button size="sm" onClick={() => setOpen('new')}>Add a fact</Button>}
           </>} />
         {rows.length > 0 && <Toolbar>
-          <Seg label="Show" value={show} onChange={setShow} items={[{ key: 'waiting', label: `To confirm (${waiting.length})` }, { key: 'confirmed', label: `Confirmed (${confirmed})` }, { key: 'all', label: 'All' }]} />
+          <Seg label="Show" value={show} onChange={setShow} items={[{ key: 'waiting', label: `To confirm (${waiting.length})` }, { key: 'confirmed', label: `Confirmed (${confirmed})` }, { key: 'all', label: 'Every fact' }]} />
         </Toolbar>}
         {rows.length > 0 && <DataTable columns={cols} rows={list} rowKey={(k) => k.id} onRowClick={canEdit ? (k) => setOpen(k) : undefined}
           defaultSort={{ key: 'street', dir: 'asc' }} stickyKey="leasing.units.told" pageSize={15} attention={(k) => k.status === 'suggested' && !!k.conflict}
@@ -60,14 +61,13 @@ export default function RentersTold({ rows, places, canEdit }: { rows: Knowledge
 }
 
 function FactDrawer({ fact, places, onClose }: { fact: KnowledgeView | null; places: PlaceView[]; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [placeId, setPlaceId] = useState<string>(fact?.place_id ?? '');
   const [topic, setTopic] = useState<string>(fact?.topic ?? '');
   const [answer, setAnswer] = useState(fact?.answer ?? fact?.suggested ?? '');
-  const [error, setError] = useState<string | null>(null);
-  const done = (r: any) => { if (r?.ok) onClose(); else if (r) setError(r.error); };
-  const save = () => run(() => confirmKnowledge({ id: fact?.id ?? null, placeId: placeId || null, topic, answer }), { quiet: true }).then(done);
-  const dismiss = () => run(() => dismissKnowledge(fact!.id), { quiet: true }).then(done);
+  const done = (r: { ok: boolean }) => { if (r.ok) onClose(); };
+  const save = () => run(() => confirmKnowledge({ id: fact?.id ?? null, placeId: placeId || null, topic, answer })).then(done);
+  const dismiss = () => run(() => dismissKnowledge(fact!.id)).then(done);
   return (
     <Drawer title={fact ? `${topicLabel(fact.topic)}: ${where(fact)}` : 'Add a fact'} context="What renters are told" onClose={onClose}
       footer={<>
@@ -76,9 +76,9 @@ function FactDrawer({ fact, places, onClose }: { fact: KnowledgeView | null; pla
         <Button variant="primary" busy={busy} disabled={!answer.trim() || (!fact && !topic)} onClick={save}>{fact?.status === 'confirmed' ? 'Save' : 'Confirm'}</Button>
       </>}>
       <div className="n-stack loose">
-        {error && <Alert tone="stop" title={error} />}
         {!fact && <div className="n-form-grid">
           <Field label="Building" htmlFor="kf-place">
+            {/* Not a property filter: which building (a Rent Manager address) a new fact is about, or every building. */}
             <select id="kf-place" className="n-select" value={placeId} onChange={(e) => setPlaceId(e.target.value)}>
               <option value="">Every building</option>
               {[...places].sort((a, b) => a.street.localeCompare(b.street)).map((p) => <option key={p.id} value={p.id}>{[p.street, p.city].filter(Boolean).join(', ')}</option>)}

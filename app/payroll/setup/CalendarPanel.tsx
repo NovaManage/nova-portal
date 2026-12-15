@@ -87,9 +87,9 @@ export default function CalendarPanel({ runTypes, periods }: {
                 <Button size="sm" disabled={busy}
                   onClick={() => {
                     const from = mine[0]?.ends_on ?? today;
-                    const to = new Date(new Date(from + 'T00:00:00')
-                      .setFullYear(new Date(from + 'T00:00:00').getFullYear() + 1))
-                      .toISOString().slice(0, 10);
+                    // A year on, as a calendar day: worked in UTC so the browser's own clock can't move it a day.
+                    const [y, m, d] = from.split('-').map(Number);
+                    const to = new Date(Date.UTC(y + 1, m - 1, d)).toISOString().slice(0, 10);
                     run(() => generatePeriods(which, from, to));
                   }}>
                   Generate another year

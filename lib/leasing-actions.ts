@@ -36,8 +36,10 @@ import { signerFor } from '@/lib/leasing-autoreply';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
 import { rewriteShowingEvents } from '@/lib/leasing-showing-calendar';
+import type { Result as Done } from '@/lib/actions';
 
-type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; same?: { id: string; name: string | null } };
+// The shared answer (lib/actions.ts), with the new lead's id, and the lead it looks like when it refuses a duplicate.
+type Result = Done & { id?: string; same?: { id: string; name: string | null } };
 
 const LEADS: Array<[string, Need]> = [['leasing.leads.leads', 'edit']];
 const touch = () => revalidatePath('/leasing', 'layout');

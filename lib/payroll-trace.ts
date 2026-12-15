@@ -11,6 +11,7 @@
  */
 
 import * as E from '@/lib/payroll-engine';
+import { fmtMoney } from '@/components/ui/format';
 
 /** `hidden`: the column's figures were taken out for this person (lib/permissions/redact). */
 export type Col = { key: string; label: string; kind?: 'text' | 'num' | 'money' | 'hours'; hidden?: boolean };
@@ -76,7 +77,7 @@ export function regularTrace(args: {
         value: `${n4(E.combinedLoad(rates) * 100)}%`,
         used: 'The two above together — what contractor money is marked up by' },
       { applies: 'Contractors only', what: 'Workers comp, hourly',
-        value: `$${rates.workersCompHourly} an hour`,
+        value: `${fmtMoney(rates.workersCompHourly)} an hour`,
         used: 'A flat amount on hours, not on money. Payroll comp is a percentage instead.' },
       { applies: 'Contractors only', what: 'Overtime',
         value: `×${rates.otMultiplier} past ${rates.otThresholdHours} hours`,
@@ -93,7 +94,7 @@ export function regularTrace(args: {
         value: `${n4(args.wcManagers * 100)}% of gross`,
         used: 'The clerical class rate, much lower than the trades' },
       { applies: 'Payroll bills', what: 'Head maintenance',
-        value: `$${args.headMaintenancePerUnit} a unit`,
+        value: `${fmtMoney(args.headMaintenancePerUnit)} a unit`,
         used: 'Added to every payroll bill, from no file' },
     ],
   });
@@ -129,16 +130,16 @@ export function regularTrace(args: {
     return {
       employee: emp,
       rate: l.rate,
-      seen: seen.map((r) => `$${r}`).join(', ') || '—',
+      seen: seen.map((r) => fmtMoney(r)).join(', ') || '—',
       why: l.rateSource === 'fingercheck'
         ? (l.cardRate !== null
             ? 'Fingercheck\u2019s Base rate in effect on each day worked; the time card '
-              + `priced $${l.cardRate.toFixed(2)}`
+              + `priced ${fmtMoney(l.cardRate)}`
             : 'Fingercheck\u2019s Base rate in effect on each day worked')
         : l.rateSource === 'entry'
         ? (l.cardRate !== null
-            ? `The time card priced this period at $${l.cardRate.toFixed(2)}; payroll pays `
-              + `$${l.rate.toFixed(2)}`
+            ? `The time card priced this period at ${fmtMoney(l.cardRate)}; payroll pays `
+              + `${fmtMoney(l.rate)}`
             : 'The time card agrees with the payroll entry')
         : l.rateSource === 'time card'
           ? 'No row in the payroll entry — the lowest rate on the time card, provisionally'
@@ -356,7 +357,7 @@ export function regularTrace(args: {
       value: E.r2(alloc.reduce((t, a) => t + a.wage + a.tax + a.comp, 0)) },
     note: managers.length
       ? `Paid in the file: ${managers.map((m) =>
-        `${m.name} $${E.r2(m.gross).toFixed(2)}${assigned.has(m.name) ? '' : ' (not assigned)'}`)
+        `${m.name} ${fmtMoney(E.r2(m.gross))}${assigned.has(m.name) ? '' : ' (not assigned)'}`)
         .join(', ')}.`
       : undefined,
   });
@@ -367,7 +368,7 @@ export function regularTrace(args: {
     title: 'Head maintenance',
     what: 'A flat amount for every unit at every property on a payroll bill. It is in no file '
       + '— it is added here, at the rate above.',
-    formula: `units × $${args.headMaintenancePerUnit}`,
+    formula: `units × ${fmtMoney(args.headMaintenancePerUnit)}`,
     columns: [{ key: 'group', label: 'Bill' }, { key: 'units', label: 'Units', kind: 'num' },
       { key: 'amount', label: 'Amount', kind: 'money' }],
     rows: groups.map((g) => {
@@ -474,12 +475,12 @@ export function commissionTrace(args: {
       label: t.label,
       rule: t.chargeMode === 'none' ? 'Nothing — it is not charged back'
         : t.chargeMode === 'fixed'
-          ? `The amount entered on the line, or $${t.fixedAmount ?? 0} where none is`
+          ? `The amount entered on the line, or ${fmtMoney(t.fixedAmount ?? 0)} where none is`
           : t.chargeMode === 'percent'
             ? `${n4((t.percentOfRent ?? 0) * 100)}% of the rent, which has to be entered`
             : `${n4((t.percentOfRent ?? 0) * 100)}% of the rent when it is over `
-              + `$${t.percentFloor ?? 0}, otherwise the rent itself`,
-      verify: t.verifyPaidOver === null ? '—' : `$${t.verifyPaidOver}`,
+              + `${fmtMoney(t.percentFloor ?? 0)}, otherwise the rent itself`,
+      verify: t.verifyPaidOver === null ? '—' : fmtMoney(t.verifyPaidOver),
     })),
   });
 

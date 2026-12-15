@@ -461,6 +461,31 @@ export function leadTodo(l: { stage: Stage; received_at: string; waiting_since: 
   return { key: 'wait', label: WAIT[l.stage] ?? 'Waiting on Rent Manager', due: false, late: false };
 }
 
+/**
+ * What is waiting on the team, counted by kind: the one count Leasing today, the Leads page's
+ * To do filter, the Leasing menu's status and Home all use (sweep, Dec 15 2026: Home counted
+ * leads at stage "new" plus every lead with a message waiting, so it could say more or fewer
+ * than Today did). Only a to-do that is due counts; `late` is how many of those are late.
+ */
+export type TodoTally = { byKind: Map<TodoKey, { n: number; late: number }>; waiting: number; late: number };
+export function tallyTodos(open: { id: string; stage: Stage; received_at: string; waiting_since: string | null; last_activity_at: string }[],
+  showings: { lead_id: string; status: string; starts_at: string; ends_at?: string | null }[], now: Date,
+  o: { targetMin: number; followDays: number }): TodoTally {
+  const booked = new Map<string, typeof showings>();
+  for (const s of showings) booked.set(s.lead_id, [...(booked.get(s.lead_id) ?? []), s]);
+  const byKind = new Map<TodoKey, { n: number; late: number }>();
+  let waiting = 0, late = 0;
+  for (const l of open) {
+    const t = leadTodo(l, booked.get(l.id) ?? [], now, o);
+    if (!t?.due) continue;
+    const c = byKind.get(t.key) ?? { n: 0, late: 0 };
+    c.n++; waiting++;
+    if (t.late) { c.late++; late++; }
+    byKind.set(t.key, c);
+  }
+  return { byKind, waiting, late };
+}
+
 /** The lead's journey, for the steps shown on the lead page: each stage done, now, or to come. */
 export const JOURNEY: { key: Stage; label: string }[] = [
   { key: 'new', label: 'Came in' }, { key: 'contacted', label: 'Answered' }, { key: 'booked', label: 'Showing booked' },

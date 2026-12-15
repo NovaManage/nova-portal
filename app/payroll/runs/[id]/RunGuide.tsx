@@ -872,7 +872,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
             body: <p className="n-m0">An email goes{d.reviewEmail ? <> to <strong>{d.reviewEmail}</strong></> : ''} with the {toSend} open
               item{toSend === 1 ? '' : 's'} for the reviewer and a link to the review page. The reviewer sees no pay, rates or amounts.</p>,
             run: () => act(() => A(demo).sendExceptionsForReview(guide.runId, window.location.origin, false)) })}>Send the list now</Button>;
-        reason = !d.reviewEmail ? 'Set the reviewer’s address on Payroll setup first.' : staleSend;
+        reason = !d.reviewEmail ? 'Choose the exception reviewer on Permissions › Jobs first.' : staleSend;
       } else action = next;
       break;
     }
@@ -1012,7 +1012,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
             run: () => act(() => A(demo).sendApproverLink(guide.runId)) })}>
           {d.link && !d.link.answeredAt ? 'Send the link again' : 'Send the approval link'}</Button>;
         reason = !d.exact ? 'Not until Step 5 is done: the approver is sent the exact figures, not an estimate.'
-          : !d.approverEmail && !demo ? 'Not until the approver’s address is set under Payroll setup.' : null;
+          : !d.approverEmail && !demo ? 'Not until someone holds the Approver job on Permissions › Jobs.' : null;
       } else action = next;
       break;
 
@@ -1338,7 +1338,7 @@ function StepDetail({ step, guide, act, busy, canEdit, can, base, demo, hrefOf }
             { key: 'label', label: 'Bill' },
             { key: 'register', label: 'Register', kind: 'money', total: 'sum' },
             { key: 'actual', label: 'Checks', kind: 'money', total: 'sum' },
-            { key: 'diff', label: 'Difference', kind: 'money', render: (b: any) => (Math.abs(b.diff) > 0.005 ? fmtMoney(b.diff) : '—') },
+            { key: 'diff', label: 'Difference', kind: 'money', render: (b: any) => fmtMoney(Math.abs(b.diff) > 0.005 ? b.diff : 0) },
           ]} />
         {!d.diffsExist && <p className="n-sub n-m0">Every bill matches the checks to the cent: there is nothing to explain.</p>}
         {d.tieOut.explain.length > 0 && (

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Figures, Footnote, Empty, type Column } from '@/components/ui';
 import { fmtDate, fmtMoney, plural } from '@/components/ui/format';
 import { closeCount, openCount, setCountReason } from '@/lib/inventory-office';
+import { plainError } from '@/lib/plain-error';
 
 type Row = { id: string; name: string; category: string; onHand: number; value: number; reorder: number | null; last: string | null; low: boolean };
 type CountLine = { lineId: string | null; name: string; counted: number | null; now: number; reason: string; by: string };
@@ -21,7 +22,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
     setBusy(true); setError(null);
     const r = await f();
     setBusy(false);
-    if (!r.ok) setError(r.error ?? 'It didn’t work.'); else router.refresh();
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else router.refresh();
   };
   const low = rows.filter((r) => r.low);
 

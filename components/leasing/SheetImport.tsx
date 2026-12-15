@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { importSheetTab, sheetTabs, type TabResult } from '@/lib/leasing-sheet';
 import { Alert, Button, Card, CardBody, CardHead, Field, plural } from '@/components/ui';
+import { plainError } from '@/lib/plain-error';
 
 type Choice = { id: string; name: string };
 type Tab = { title: string; rows: number; property: string; on: boolean; result?: TabResult };
@@ -29,7 +30,7 @@ export default function SheetImport({ properties }: { properties: Choice[] }) {
     setBusy(true); setError(null);
     const r = await sheetTabs(link);
     setBusy(false);
-    if ('error' in r) { setError(r.error); return; }
+    if ('error' in r) { setError(plainError(r.error)); return; }
     setSheet({ id: r.id, title: r.title });
     setTabs(r.tabs.map((t) => ({ ...t, property: guess(t.title, properties), on: !/^sheet\d*$/i.test(t.title) })));
   };
@@ -45,7 +46,7 @@ export default function SheetImport({ properties }: { properties: Choice[] }) {
     }
     setBusy(false);
   };
-  const line = (r: TabResult) => ('error' in r ? r.error
+  const line = (r: TabResult) => ('error' in r ? plainError(r.error)
     : [`${plural(r.added, 'lead')} added`, r.already ? `${r.already} already in` : '', r.matched ? `${r.matched} already leads from the inbox` : '',
       r.duplicate ? `${r.duplicate} marked duplicate` : '', r.noDate ? `${r.noDate} with no date` : ''].filter(Boolean).join(' · '));
 

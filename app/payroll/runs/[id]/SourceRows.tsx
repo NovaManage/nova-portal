@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Pills, Confirm, DataTable, fmtDateTime, type Column, type ConfirmSpec } from '@/components/ui';
+import { Button, Pills, Confirm, DataTable, fmtDateTime, type Column, type ConfirmSpec, Empty } from '@/components/ui';
 
 import { useState } from 'react';
 import { SOURCES, type ImportSource } from '@/lib/payroll-import';
@@ -282,7 +282,7 @@ export default function SourceRows({ runId, inputs, adjustments, rowProblems = {
               } },
             ]} />
         )}
-        {inputs.length === 0 && <div className="n-empty">No files loaded yet.</div>}
+        {inputs.length === 0 && <Empty title="No files loaded yet." />}
       </div>
 
       {confirmSpec && <Confirm title={confirmSpec.title} confirmLabel={confirmSpec.confirmLabel} danger={confirmSpec.danger}

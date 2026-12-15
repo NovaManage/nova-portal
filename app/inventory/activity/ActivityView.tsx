@@ -1,33 +1,40 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Page, PageHead, DataTable, Badge, Alert, Toolbar, TextButton, Confirm, Empty, LinkButton, type Column } from '@/components/ui';
+import { Page, PageHead, DataTable, Badge, Alert, Button, Toolbar, TextButton, Confirm, Empty, LinkButton, PropertyFilter, usePropertyPick, useSticky, type Column } from '@/components/ui';
+import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { fmtDate, fmtDateTime, plural } from '@/components/ui/format';
 import { reasonWords } from '@/lib/inventory-words';
 import { voidMove } from '@/lib/inventory-office';
 import { fileLink } from '@/lib/inventory-actions';
+import { plainError } from '@/lib/plain-error';
 
-type Row = { id: string; at: string; kind: string; item: string; qty: number; unit: string; by: string; reason: string | null; note: string | null;
+type Row = { id: string; at: string; kind: string; item: string; item_id: string; property_id: string | null; by_id: string; qty: number; unit: string; by: string; reason: string | null; note: string | null;
   noteLang: string | null; photos: string[]; billed: boolean; voided: string | null };
 
 const KIND: Record<string, string> = { take: 'Took', return: 'Brought back', install: 'Installed', move: 'Moved', receive: 'Received', count: 'Count',
   damage: 'Damaged', vendor_return: 'Returned to vendor', opening: 'Opening stock' };
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-export default function ActivityView({ rows, week, filters, items, properties, people, canVoid }: {
-  rows: Row[]; week: { start: string; end: string }; filters: Record<'property' | 'person' | 'item' | 'kind', string>;
-  items: { id: string; name: string }[]; properties: { id: string; name: string }[]; people: { id: string; name: string }[]; canVoid: boolean;
+export default function ActivityView({ rows: all, week, foundation, items, people, canVoid }: {
+  rows: Row[]; week: { start: string; end: string }; foundation: Foundation;
+  items: { id: string; name: string }[]; people: { id: string; name: string }[]; canVoid: boolean;
 }) {
   const router = useRouter();
   const [target, setTarget] = useState<Row | null>(null);
   const [why, setWhy] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const go = (patch: Record<string, string>) => {
-    const q = new URLSearchParams({ week: week.start, ...filters, ...patch });
-    for (const [k, v] of [...q]) if (!v) q.delete(k);
-    router.push(`/inventory/activity?${q}`);
-  };
+  // Remembered between visits, like every list's filters: the shared property filter, then who, what item and what kind.
+  const [place, setPlace, placed] = usePropertyPick('inventory.activity');
+  const [person, setPerson] = useSticky('inventory.activity.person', '');
+  const [item, setItem] = useSticky('inventory.activity.item', '');
+  const [kind, setKind] = useSticky('inventory.activity.kind', '');
+  const others = useMemo(() => all.filter((r) => (!person || r.by_id === person) && (!item || r.item_id === item) && (!kind || r.kind === kind)),
+    [all, person, item, kind]);
+  const placeRows = useMemo(() => others.map((r) => r.property_id), [others]);
+  const rows = useMemo(() => others.filter((r) => matchesPick(foundation, r.property_id, place)), [others, foundation, place]);
+  const filtered = placed || !!person || !!item || !!kind;
   const open = async (path: string) => { const r = await fileLink(path); if (r.ok) window.open(r.url, '_blank', 'noopener'); };
 
   const columns: Column<Row>[] = [
@@ -46,9 +53,9 @@ export default function ActivityView({ rows, week, filters, items, properties, p
       ? <TextButton onClick={() => { setWhy(''); setTarget(r); }}>Void</TextButton> : null) }] : []),
   ];
 
-  const select = (label: string, key: keyof typeof filters, options: { id: string; name: string }[]) => (
-    <select className="n-select" aria-label={label} value={filters[key]} onChange={(e) => go({ [key]: e.target.value })}>
-      <option value="">{label}: all</option>
+  const select = (label: string, value: string, set: (v: string) => void, every: string, options: { id: string; name: string }[]) => (
+    <select className="n-select" aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+      <option value="">{every}</option>
       {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
     </select>
   );
@@ -64,17 +71,18 @@ export default function ActivityView({ rows, week, filters, items, properties, p
         </span>} />
       {error && <Alert tone="stop" slim title={error} />}
       <Toolbar>
-        {select('Property', 'property', properties)}
-        {select('Person', 'person', people)}
-        {select('Item', 'item', items)}
-        {select('What', 'kind', Object.entries(KIND).map(([id, name]) => ({ id, name })))}
+        <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+        {select('Person', person, setPerson, 'Every person', people)}
+        {select('Item', item, setItem, 'Every item', items)}
+        {select('What', kind, setKind, 'Every kind of entry', Object.entries(KIND).map(([id, name]) => ({ id, name })))}
+        {filtered && <Button size="sm" onClick={() => { setPlace(NO_PICK); setPerson(''); setItem(''); setKind(''); }}>Clear filters</Button>}
       </Toolbar>
-      {rows.length === 0 ? <Empty title="Nothing this week" /> :
+      {rows.length === 0 ? <Empty title={filtered ? 'Nothing this week matches the filters' : 'Nothing this week'} /> :
         <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} defaultSort={{ key: 'at', dir: 'desc' }} stickyKey="inventory-activity" caption="Activity" />}
       {target && <Confirm title={`Void “${KIND[target.kind]} ${target.qty} ${target.item}”?`} confirmLabel="Void it" danger
         onClose={() => setTarget(null)} onConfirm={async () => {
           const r = await voidMove(target.id, why); setTarget(null);
-          if (!r.ok) setError(r.error); else { setError(null); router.refresh(); }
+          if (!r.ok) setError(plainError(r.error)); else { setError(null); router.refresh(); }
         }}>
         <p>Its stock goes back to where it was taken from.</p>
         <label className="n-field"><span className="n-label">Why</span><input className="n-input" value={why} onChange={(e) => setWhy(e.target.value)} /></label>

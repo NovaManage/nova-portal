@@ -45,7 +45,7 @@ const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
  * background, and the reversed logo was then white on white (owner, Nov 23 2026).
  */
 function shell(heading: string, body: string, cta?: { label: string; href: string },
-               footnote?: string, module: 'portal' | 'insurance' | 'payroll' | 'collections' | 'compliance' = 'portal') {
+               footnote?: string, module: 'portal' | 'insurance' | 'payroll' | 'collections' | 'compliance' | 'leasing' | 'inventory' = 'portal') {
   return `
 <table width="100%" cellpadding="0" cellspacing="0" bgcolor="#fbf9f6"
   style="background:#fbf9f6;padding:32px 0;font-family:'Source Sans 3',Segoe UI,Arial,sans-serif">
@@ -194,6 +194,20 @@ export const emails = {
   }),
 
   /** The morning Collections Performance run, when it needs a look (lib/collections-dashboard-notify). */
+  /** The scheduled leasing inbox read failed (owner, Dec 15 2026): once a day, to whoever holds the Overseer job. */
+  leasingInboxFailed: (n: { day: string; error: string }, url: string) => ({
+    subject: `Leasing: the inbox couldn’t be read on ${n.day}`,
+    html: shell(
+      'The leasing inbox couldn’t be read',
+      `<p style="margin:0 0 10px">The five-minute read of the leasing inbox failed, so no new Zillow leads came in, and the automatic replies and the inbox reading are waiting for a read that works.</p>`
+        + `<p style="margin:0 0 10px"><strong>What it said:</strong> ${escHtml(n.error)}</p>`
+        + '<p style="margin:0">It tries again every five minutes on its own. Leasing setup shows each read; fix what it says, or press Read the inbox now there to try at once.</p>',
+      { label: 'Open Leasing setup', href: url },
+      'Sent once a day while the read fails, to whoever holds the Overseer job (Permissions › Jobs).',
+      'leasing',
+    ),
+  }),
+
   /** Inventory's weekly run (docs/inventory-plan.md 3.4): ready to look at and post, or posted by itself. */
   inventoryRun: (n: { subject: string; heading: string; lines: string[] }, url: string) => ({
     subject: n.subject,
@@ -202,6 +216,7 @@ export const emails = {
       `<ul style="margin:0;padding-left:18px">${n.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`,
       { label: 'Open Inventory billing', href: url },
       'Sent by the portal each Monday after it prepares the week’s run, to whoever holds the Inventory lead job (Permissions › Jobs).',
+      'inventory',
     ),
   }),
 

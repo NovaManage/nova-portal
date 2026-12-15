@@ -6,6 +6,7 @@
 import { todayNY } from '@/lib/dates';
 import { weekOf } from '@/lib/inventory-money';
 import { leftOut, loadExcluded } from '@/lib/inventory-scope';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export type Category = 'flooring' | 'door_locks' | 'smoke_detectors' | 'appliances';
 export const CATEGORY_LABEL: Record<Category, string> = {
@@ -119,8 +120,9 @@ export type PropertyRow = { id: string; name: string; rm_location_id: number };
  * in Inventory (the field's picker); without, all of them (history filters and Setup).
  */
 export async function loadProperties(sb: any, opts: { open?: boolean } = {}): Promise<PropertyRow[]> {
-  const { data } = await sb.from('properties').select('id, name, rm_location_id').eq('active', true).not('rm_property_id', 'is', null).order('name');
-  const rows = (data ?? []) as PropertyRow[];
+  // The Rent Manager properties, from the one property foundation.
+  const rows: PropertyRow[] = (await loadPropertyFoundation(sb)).properties.filter((n) => n.active && n.rmPropertyId != null)
+    .map((n) => ({ id: n.id, name: n.name, rm_location_id: n.locationId! })).sort((a, b) => a.name.localeCompare(b.name));
   if (!opts.open) return rows;
   const x = await loadExcluded(sb);
   return rows.filter((p) => !leftOut(x, { propertyId: p.id, locationId: p.rm_location_id }));
@@ -268,3 +270,33 @@ export async function loadOpenFlags(sb: any): Promise<Flag[]> {
 
 /** This week and last, for headings. */
 export const thisWeek = () => weekOf(todayNY());
+
+/* ------------------------------------------------------------ what needs someone */
+
+export type InventoryNeeds = {
+  docs: Doc[]; flags: Flag[]; items: Item[]; low: Item[]; stale: any[]; waiting: any[]; posts: any[]; toPost: Run[]; runs: Run[];
+  onHand: Awaited<ReturnType<typeof loadOnHand>>; settings: Settings; count: Awaited<ReturnType<typeof loadOpenCount>>;
+  /** How many things need someone, of the kinds this person can see. */
+  total: number;
+};
+/**
+ * What needs someone in Inventory, by the one rule: what Inventory today lists, and what the Inventory
+ * menu and Home count (sweep, Dec 15 2026: before, only Today counted it, and its total counted kinds the
+ * person could not open). `sees` says which parts the person can view; a kind they can't see counts nothing.
+ */
+export async function inventoryNeeds(sb: any, sees: (part: string) => boolean): Promise<InventoryNeeds> {
+  const { readAll } = await import('@/lib/supabase/read-all');
+  const [docs, flags, items, onHand, settings, runs, count, { data: posts }, { data: waiting }] = await Promise.all([
+    loadDocuments(sb, ['read', 'failed']), loadOpenFlags(sb), loadItems(sb), loadOnHand(sb), loadSettings(sb), loadRuns(sb), loadOpenCount(sb),
+    sb.from('inventory_rm_postings').select('id, kind, state, run_id, purchase_id, error').neq('state', 'posted').neq('state', 'posting').limit(100),
+    // Every appliance ordered or in the warehouse: more than a thousand would stop short without paging.
+    readAll(() => sb.from('inventory_pieces').select('id, item_id, status, serial, created_at, received_at').in('status', ['ordered', 'in_stock']).order('id')),
+  ]);
+  const low = items.filter((i) => !i.tracked && i.reorder_point != null && (onHand.get(i.id)?.on_hand ?? 0) <= i.reorder_point);
+  const stale = (waiting ?? []).filter((x: any) => Date.parse(x.received_at ?? x.created_at) < Date.now() - settings.stale_days * 86_400_000);
+  const toPost = runs.filter((r) => ['prepared', 'stopped'].includes(r.status));
+  const billing = sees('inventory.billing.runs'), appl = sees('inventory.appliances.appliances');
+  const total = (sees('inventory.purchases.purchases') ? docs.length : 0) + (appl ? flags.length + stale.length : 0)
+    + (sees('inventory.stock.stock') ? low.length : 0) + (billing ? (posts?.length ?? 0) + toPost.length : 0);
+  return { docs, flags, items, low, stale, waiting: waiting ?? [], posts: posts ?? [], toPost, runs, onHand, settings, count, total };
+}

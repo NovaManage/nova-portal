@@ -21,7 +21,7 @@ import {
 } from '@/lib/appwork-tub-actions';
 import {
   TextButton, Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, Disclosure, DL, Drawer, Empty, Field, Figures, Icon, LinkButton,
-  Seg, Tabs, Thumbs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
+  Seg, Pills, Thumbs, fmtDate, fmtDateTime, fmtMoney, fmtTime, type Column, type Tone,
 } from '@/components/ui';
 
 const money = (n: number | null | undefined) => (n == null ? '—' : fmtMoney(n));
@@ -167,10 +167,10 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
           : 'bills to 6052, and a TUBS charge each' },
       ]} />
 
-      <Tabs label="Jobs by what is left to do" idPrefix="tubs" value={pile} onChange={setPile}
+      <Pills label="Jobs by what is left to do" value={pile} onChange={setPile}
         items={PILES.map((p) => ({ key: p.key, label: p.label, count: piles[p.key].length }))} />
 
-      <div id={`tubs-panel-${pile}`} role="tabpanel" aria-labelledby={`tubs-${pile}`} className="n-stack">
+      <div className="n-stack">
         {pile === 'decide' && canEdit && t.ready > 0 && (
           <Alert tone="info" title={`${plural(t.ready, 'job')} with nothing flagged.`}>
             Look at the photos, then include {t.ready === 1 ? 'it' : 'them'} in one go.

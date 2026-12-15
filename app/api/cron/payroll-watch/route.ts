@@ -12,6 +12,7 @@ import { readBillPayments } from '@/lib/payroll-bill-payments';
 import { periodLabel, PAYMENTS_EVERY_H } from '@/lib/payroll';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { STEP_COUNT } from '@/lib/payroll-steps';
+import { fmtMoney } from '@/components/ui/format';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -86,7 +87,7 @@ async function watch(db: any) {
   const put: string[] = [];
 
   const { data: runs } = await db.from('payroll_runs')
-    .select('id, status, closed_at, payroll_periods(starts_on, ends_on)').eq('run_type', 'regular').eq('input_source', 'api');
+    .select('id, status, closed_at, payroll_periods(starts_on, ends_on, process_on)').eq('run_type', 'regular').eq('input_source', 'api');
   /* Commission runs share the paid-bills and ledger watch (owner, Nov 2026); their checks are
      looked for on their own below. */
   const { data: commissionRuns } = await db.from('payroll_runs')
@@ -421,12 +422,30 @@ async function stepNotices(db: any, runs: any[], stateOf: (id: string) => any,
       }
       if (g.steps.every((s: any) => s.status === 'done')) {
         const f = g.steps.find((s: any) => s.key === 'close')?.data?.summary?.figures;
-        const money = (n: number) => `$${Number(n ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const money = (n: number) => fmtMoney(n ?? 0); // the portal's one money format: zero is $0.00
         await notify(db, 'notify_run_complete', `Payroll ${label}: complete`,
           `Every step is done and the bills are paid.\n\nTotal payroll ${money(f?.total)} · back-charged ${money(f?.charged)} · Nova’s remainder ${money(f?.remainder)}.`,
           `/payroll/runs/${run.id}`, { runId: run.id, event: 'run_complete' });
       }
       await save(run.id, (s) => { s.stepsAnnounced = done; s.noticeVersion = version; }, true);
+    }
+    /* A step that has waited past its due time: one notice per stall to the notice list, with whoever holds the
+       Overseer job (Permissions › Jobs) copied (lib/payroll-stalls). */
+    if (run.status !== 'closed') {
+      const { runStalls } = await import('@/lib/payroll-stalls');
+      const { todayNY } = await import('@/lib/dates');
+      const stalls = runStalls(g, run, run.payroll_periods, todayNY(), new Date());
+      if (stalls.length) {
+        const { payrollJobHolders } = await import('@/lib/payroll-jobs');
+        const overseer = (await payrollJobHolders(db)).get('overseer')?.email;
+        for (const s of stalls) {
+          const r = await notifyWhy(db, 'notify_step_stalled', `Payroll ${g.title}: waiting past its due time`,
+            `${s.text}\n\nThis notice goes once for this; the Overseer is copied.`, `/payroll/runs/${run.id}?step=${s.step}`,
+            { runId: run.id, event: s.event }, overseer ? [overseer] : []);
+          if (r.why) await jobOutcome(db, run.id, 'stall_notice', null, false, `The Overseer was not told that a step is late. ${r.why}`);
+          else if (r.sent) out.push({ run: run.id, stall: s.key });
+        }
+      }
     }
     /* The processed figures differ from what the approver approved: he is emailed what changed and why, once (lib/payroll-final-changes-send). */
     if (run.status !== 'closed') {

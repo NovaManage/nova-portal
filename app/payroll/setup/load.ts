@@ -19,6 +19,7 @@ import { loadReference } from '@/lib/payroll-load';
 import { DEAD_LOCATIONS } from '@/lib/payroll-exceptions';
 import { recentSchedulerCalls } from '@/lib/scheduler-calls';
 import { fingercheckConfigured } from '@/lib/fingercheck';
+import { payrollJobHolders } from '@/lib/payroll-jobs';
 
 /** Ready for the next payroll? The checklist, said without what the person may not see. */
 export async function loadReady(sb: any) {
@@ -41,7 +42,7 @@ export async function loadEmployees(sb: any) {
   if (reader.refused) return null;
   const [settingsReader, stateReader] = await Promise.all([
     tableReader(sb, 'payroll_employee_settings'), tableReader(sb, 'payroll_employee_work_state', 'payroll.people.list')]);
-  const [{ data: snap }, { data: settings }, { data: rawRows }, { data: rawStates }, { data: admins }] = await Promise.all([
+  const [{ data: snap }, { data: settings }, { data: rawRows }, { data: rawStates }, { data: admins }, holders] = await Promise.all([
     reader.db.from('payroll_fc_snapshots').select('pulled_at, employees:data->employees, positions:data->cost_centers_2')
       .order('pulled_at', { ascending: false }).limit(1).maybeSingle(),
     /* Only the settings shown: the rest of payroll_settings holds other things (the tub data among
@@ -51,6 +52,8 @@ export async function loadEmployees(sb: any) {
     settingsReader.db.from('payroll_employee_settings').select('*'),
     stateReader.db.from('payroll_employee_work_state').select('employee_id, state, sui_code, check_date'),
     sb.rpc('permission_manager_emails'),
+    // Who holds the payroll jobs on Permissions › Jobs: they get the emails, the addresses below only stand in.
+    payrollJobHolders(sb),
   ]);
   // Why someone is excluded from the off-hours rule, or set to MyCTSavings by hand, is typed by a person.
   const rows = hideTypedRows(stripColumns(rawRows ?? [], 'payroll_employee_settings', reader.perms), reader.perms,
@@ -64,6 +67,7 @@ export async function loadEmployees(sb: any) {
     people, positions: (((snap as any)?.positions ?? []) as any[]).map((c) => String(c.Code)).filter(Boolean),
     settings: rows, states: stripWorkStates(rawStates ?? [], reader.perms),
     reviewEmail: get('review_email'), approverEmail: get('tovi_email'), approverName: get('tovi_name'),
+    reviewerJob: holders.get('exception_reviewer') ?? null, approverJob: holders.get('approver') ?? null,
     notices: NOTICES.map((n) => ({ ...n })), allSettings: settings ?? [],
     adminEmails: ((admins ?? []) as any[]).map((a: any) => (typeof a === 'string' ? a : a.permission_manager_emails)).filter(Boolean),
   };
