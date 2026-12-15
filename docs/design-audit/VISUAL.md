@@ -1016,7 +1016,7 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 
 ## Insurance on the shared foundation (Dec 15, 2026)
 
-Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed after `2027-01-26-insurance-buildings-to-parts.sql` (80 buildings became parts). Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed (with the first buildings-to-parts list on test; the final list comes from the owner's spreadsheet). Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
 
 | Page | Score | What changed |
 |---|---|---|
