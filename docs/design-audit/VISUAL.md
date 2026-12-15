@@ -154,7 +154,6 @@ from the start. Looked at on the payroll seed at 1440, 2752 and a phone at 160% 
 | Payroll setup `/payroll/setup` | good | The group headings of the section list are bold ink over a hairline with their links set in under them; one Email addresses card holds the reviewer, the approver and the notice list; Locations and Accounts & invoices are one Billing section; the listing upload is the Properties section's main action, at its head |
 | Reminders on any step `/payroll/runs/[id]`, `/payroll/setup` | good | A reminder's step is chosen from all thirteen (a list, starting on the step in hand); on that step it is a Reminders checklist under the step's own work, and the step is not done until it is ticked. Setup's list says each reminder's step by name and number |
 
-
 ### Changing punches from the time card (Nov 23, 2026)
 
 | Page | Score | What it shows |
@@ -239,7 +238,6 @@ Looked at on the seed's BOP renewal (BOP-7285084-01) at 1440 with a temporary qu
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The renewal's actions are one Actions button above the steps, as on a policy. Each quote says how it is offered (as today, one package, separate policies) and is compared fairly; a quote has a Review it window listing everything to check, exclusions first, with an email asking the broker every point. A sent email can be marked Got a reply, and shows Answered with the date |
 | Renewals `/renewals` | good (g g g g g g g g) | Sent emails: Got a reply on each email; an answered one no longer counts as waiting |
 
-
 ## Collections: Today, the registers and the case, owner's changes (Nov 25, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text (and the stage list open on the iPhone): Today, the NTQ register filtered to two stages, Test Tenant Three's case on its Documents tab, and Legal cases.
@@ -313,7 +311,6 @@ Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | Actions is one button as wide as the Brokers card, on top of it, moving with it on a narrow window; the Brokers card keeps only what isn't in Actions. The checklist follows the six steps, under each step's name |
 | Recommendations `/recs` | good (g g g g g g g g) | Who new items go to is a link to Setup, where it is set |
 
-
 ## Collections: intake NTQs never run out (Nov 26, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on a seeded intake (Olusegun Haddad); `check:layout --signed-in` on it and on Today finds nothing.
@@ -323,8 +320,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on a 
 | NTQ case, an intake `/collections/cases/[id]` | good (g g g g g g g g) | An intake shows no "NTQ good until", no "runs out" warning and no deadline from it: the attorney handles its NTQ. Nothing else on the page moved |
 | Policies `/policies` | good (g g g g g g g g) | Unchanged on screen for the office; someone limited to certain properties sees “Insurance today” as the title of their overview |
 | A policy `/policies/[id]` | good (g g g g g g g g) | A carrier installment plan can cover other policies (“+ The plan also covers other policies”, then the same picker a finance note uses, listing only carrier-installment policies); the fee on each invoice is shared across them. Journal lines with no account say “Set on Setup”. Looked at on PKG-7118785-08 at 1440 with the picker open; nothing saved |
-
-
 
 ## Collections: Today without the "Open cases" heading (Nov 26, 2026)
 
@@ -336,7 +331,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text.
 | Technicians lists everyone `/compliance/technicians` | good (g g g g g g g g) | Technicians with nothing done in the period are listed by default, below those who did work (0 jobs, "No finished jobs", their open work and flags); the button under the list now hides them. Looked at 1440, 2752 and a phone at 160% text on the seed (week of Nov 16: 31 listed, 10 with nothing done), no sideways scroll |
 | Make-ready board: portfolio, property and group; priority on its own; assign while adding `/compliance/make-ready` | good (g g g g g g g g) | Portfolio, property and group selects above the board narrow everything on it (figures, list, week plan, crews), with Clear; each on its own row on a phone. Priority has its own column, so a unit not started no longer shows its priority where its status goes (183-A9). Adding a task has an Assign to field from AppWork's assign list. Looked at 1440, 2752 and a phone at 160% text on the seed board, Calloway Square picked |
 
-
 ## Collections: an eviction soon on a low balance, on Today (Nov 30, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, with a seeded legal case (DeShawn Torres, owes $94) given an eviction date two business days out for the look, then put back; `check:layout --signed-in` on Today finds nothing.
@@ -345,9 +339,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, with 
 |---|---|---|
 | Collections today `/collections` | good (g g g g g g g g) | A new group, "Eviction soon, low balance", after the missed stipulation payments: one row per case, the balance and "Call the tenant before the eviction goes ahead", an Eviction date badge, and one line under the band saying why it is listed |
 
-
-
-
 ## Collections: download Who still owes as PDF or Excel (Nov 30, 2026)
 
 Looked at on the test project with the new Performance seed (Nov 18: 797 tenants with a balance, 224 with open subsidy) at 1440, 2752 and an iPhone 14 at 160% text; `check:layout --signed-in` on it finds nothing at any width.
@@ -355,7 +346,6 @@ Looked at on the test project with the new Performance seed (Nov 18: 797 tenants
 | Page | Score | What changed |
 |---|---|---|
 | Collections performance `/collections/performance` | good (g g g g g g g g) | Each tenant list has a Download menu (PDF, Excel) at the end of its filters: on Collections beside “Take out subsidy”, on Subsidy after the agency picker; on a phone it sits under the filters, no sideways scroll. The file holds the rows as shown (filters, sort, subsidy taken out or not) with the as-of day, what was filtered and the totals. The day picker (‹ day ›) now stays inside a 360 window at 160% text instead of running off it. The Share button and its drawer are gone (sharing outside the portal was removed); the head keeps only Refresh now |
-
 
 ## Collections: the day picker is a calendar, beside Refresh now (Nov 30, 2026)
 
@@ -373,7 +363,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, on th
 |---|---|---|
 | NTQ cases `/collections/cases` | good (g g g g g g g g) | Portfolio and Property filters beside Stage; each list offers only what has cases, with how many (PM calls, with none, is not offered). The lists float over the page: the 11-stage list over a 3-row table runs past the card's edge and stays whole; on a phone near the bottom bar it opens upward. A refresh resets every filter |
 
-
 ## Collections: dropdown choices in the theme, property groups, full names (Nov 30, 2026)
 
 Looked at on the test project at 1440 (2x) and an iPhone 14 at 160% text, the Stage, Portfolio, Property group and Property lists open; `check:layout --signed-in` on the register and on `/design` finds nothing.
@@ -382,7 +371,6 @@ Looked at on the test project at 1440 (2x) and an iPhone 14 at 160% text, the St
 |---|---|---|
 | NTQ cases `/collections/cases` | good (g g g g g g g g) | Every dropdown list (`MultiSelect`, here and on Legal cases) drops its checkboxes: a chosen line has the gold wash, gold-on-tint words and a small gold check; the count sits at the right. A Property group filter joins Portfolio and Property; portfolios and groups are the portal's own, by full name (on the test project: Calloway Square, Elm Hill Holdings, Northgate Portfolio; group Central Valley), and properties by full name (15 Acton Place, Oak Ridge Apartments) |
 | Technicians `/compliance/technicians` | fair → good | Dec 1 2026, at 1440, 2752 and an iPhone at 160% text, on the 1st of the month (no jobs done yet in the period, all 31 technicians listed): Jobs done, Tenant waited, Job took and Hours worked are blank when there is nothing (they said "0", "No finished jobs" twice and "0.0 h" on every row); the summary figures above still say it once. Every row's "Flagged" badge is the test data's open work orders over the limit, not the layout |
-
 
 ## Collections: the stipulation's close-out invoice; paid in full closes a stipulation case (Dec 1, 2026)
 
@@ -548,7 +536,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow email on the timeline has "Show the whole email" (from, subject and the whole text, read from the inbox when opened); a call from Telebroad links to it ("Listen in Telebroad" on a voicemail) once the link is set on Setup, else shows its Telebroad id. |
 | Leasing setup `/leasing/setup` | fair (g g g g g g g f) | The Showings card adds "Open a call in Telebroad", the link with {id}. Open, as before: the 66 listings make a long table. |
 
-
 ## Leasing: every email, texts, voicemails, agents' hours and the next step (Dec 7, 2026)
 
 Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin, on the leasing seed (3,453 leads with emails both ways, texts and voicemail transcripts on their timelines; six agents with working hours). Nothing was saved. Gmail, Google Calendar and Telebroad aren't connected on a local server, so the calendar's busy times are left out (an info alert says so) and the webhook reads as waiting to be set up.
@@ -638,7 +625,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signe
 | Run guide, Step 3 `/payroll/runs/[id]` | good (g g g g g g g g) | The step is called Decide the tub jobs and unit paints; a row gives the paints in the run, left to decide and billed to the owners, and the unit paints have their own button beside the tub jobs (the one with work left is the main one). Looked at on the test project with the paint seed at 1440, 2752 and a phone at 160% text. |
 | Unit paints, photos `/payroll/runs/[id]/paint` | good (g g g g g g g g) | Each paint shows its make-ready task's photos as thumbnails (the system's new Thumbs, shared with the tubs) that open full size, with a Photos count on the ready list; photos come through the portal, fetched fresh from AppWork. |
 | Design gallery `/design` | good (g g g g g g g g) | Adds Thumbs, the photo strip used by the tubs and the unit paints. |
-
 
 ## Leasing: a call's points at full width, folded (Dec 8, 2026)
 
@@ -766,7 +752,6 @@ Looked at on the test project at 1440, 2752 and an iPhone 13 at 160% text, signe
 | Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | When the make-ready board's last read failed, the notice has a title and Open the board. |
 | The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | AppWork's failed read is said in plain words with what happens next, under a title, not its raw text. |
 | Rent Manager mapping `/payroll/setup/rent-manager` | good (g g g g g g g g) | Opens Payroll setup at its Rent Manager section, unchanged to look at. A diagnostic lookup that fails now says what happened in plain words, with Rent Manager's own text on hover; the test project has no failing lookup, so only the unchanged state was seen. |
-
 
 Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, signed in as the test admin. The test project has no Rent Manager, so the drawer was fed invented transactions for the look (in the working copy only, never committed); its refusal state was seen as served.
 
@@ -1091,3 +1076,13 @@ Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on th
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | Before, loose cards with one save bar; now the shared Setup page.<br>• The section list is on the left (Rules: move-out inspections, technicians, violations and Section 8; Reads).<br>• Each subject is a card read as words until Edit, one open at a time, with Cancel and Save on the card. Violations' "Save these" and Undo are gone.<br>• Move-out inspections and technicians are each changed by their own part, the parts the save and the database already checked.<br>• The test viewer sees "View only" on the four cards with settings, and the line under the head.<br>• Checked on the test project: Open too long 7 → 8 → 7, saved each time. |
+
+## Every Setup page the same: Leasing and Inventory on the shared Setup card (Dec 15 2026)
+
+Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on the standard seed: signed in as the test admin, and again as the test viewer for what someone with View only sees. `npm run check:layout` passed on both pages at every width and phone size, and on `/design/templates/setup`. The look is the one these pages already had: what changed is that it is now one part of the system (`SetupPage`, `SetupCard`, DESIGN.md "Setup pages"), so the other modules' Setup pages can't drift from it.
+
+| Page | Score | What changed |
+|---|---|---|
+| Setup template `/design/templates/setup` | good (g g g g g g g g) | New: the Setup page drawn with invented settings. There are two sections of cards with Edit, Cancel and Save, and a third card marked View only. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Built on the shared Setup page and card:<br>• Each card has a line under its title saying what it sets.<br>• "Pick a section on the left" is gone from the lede.<br>• Only one card opens at a time: while one is open, the others' buttons wait. The page has 12 cards.<br>• Save shows "Saved." and closes the card.<br>• A Zillow listing's property is now chosen while "Assign a property" is open and saved with Save. It no longer saves the moment its select changes.<br>• The test viewer sees the words with "View only" on every card, and the line under the head. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | Same as Leasing:<br>• The catalog, the billing switches, the billing location, each location's Rent Manager accounts (Ready / Not ready beside its button), the properties billed to their own account, and each place are shared Setup cards.<br>• A place's whole-location switch sits in its card's head while the card is open.<br>• Saving goes through `useRun`. No layout change. |

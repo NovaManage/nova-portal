@@ -100,8 +100,11 @@ Phase 2 (each after that module's own sweep PR merges, on the parent session's w
   - Reminders and the default assignee move into cards;
   - the assignee becomes a person picker (B1).
 
-## 4. Questions for the owner
+## 4. Progress
 
-1. **Administration** has People, Permissions (with Jobs), Roles and Properties. People and Properties are registers, and Permissions and Roles are draft editors with Review and apply. None of them is a settings page. Should they keep their own templates and only take the shared wording, toasts and empty states, while Jobs moves into Setup cards? Or should Administration get one "Administration setup" page?
-2. **Collections' people** (the lead, the supervisor, the attorney, the marshal) are typed emails. Should the lead and the supervisor become jobs on Permissions › Jobs, as Payroll's and Inventory's people are? The attorney and the marshal are outside the portal and stay typed.
-3. **Leasing's cards** are all changed under *General* today. Should the inbox, phone, targets, showings, lost reasons and parking each be their own part, like Collections' sections? Or does *General* stay one part?
+- Dec 15 2026: the pattern, the template example and the check are in the design system. Inventory setup and Leasing setup are moved, and are off `scripts/setup-pages-allowlist.json`.
+- The parent session's answers: Administration's pages keep their own templates and take only the shared wording, toasts and empty states. Properties moves to `useRun` and Jobs into Setup cards, after the Properties editor work (#86) merges. Leasing stays under one part, *General*.
+
+## 5. Questions for the owner
+
+1. **Collections' people** (the lead, the supervisor, the attorney, the marshal) are typed emails. Should the lead and the supervisor become jobs on Permissions › Jobs, as Payroll's and Inventory's people are? The attorney and the marshal are outside the portal and stay typed.
