@@ -5,6 +5,7 @@
  * with the service client after checking the guest's invitation.
  */
 import { DASH_LOCATIONS } from '@/lib/collections-dashboard';
+import { propertyForRm, type Foundation } from '@/lib/property-foundation';
 import { hasRmLocation, hasRmName, seesAll, sumCents, fromCents, type Scope } from '@/lib/permissions/scope-part';
 
 type Db = any;
@@ -39,12 +40,39 @@ export async function loadPerformance(db: Db, day?: string | null, opts: { withL
   return { days: list, run, last: last as PerfLast | null, latest: list[0]?.as_of ?? null };
 }
 
+/**
+ * Every row of a day with its portal property (`property_id`), for the one property filter. Days worked
+ * out since Dec 15 2026 carry it; an earlier day's row is found by its property's name in its location
+ * (a collections row of an earlier day names no location: the one dashboard location whose property has
+ * that name, else none).
+ */
+export function withPlaces<R extends PerfRun | null>(run: R, f: Foundation): R {
+  if (!run?.data) return run;
+  const find = (r: any) => {
+    if (r.property_id) return r.property_id;
+    const loc = r.loc_id ?? LOC_BY_KEY[r.loc];
+    if (loc != null) return propertyForRm(f, loc, { name: r.property });
+    const hits = DASH_LOCATIONS.map((l) => propertyForRm(f, l.id, { name: r.property })).filter(Boolean);
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const d = run.data;
+  const add = (rows: any[] | undefined) => (rows ?? []).map((r) => ({ ...r, property_id: find(r) }));
+  return { ...run, data: { ...d, collections: add(d.collections), owes: add(d.owes), subsidy: add(d.subsidy) } } as R;
+}
+
 /* ------------------------------------------------- a limited person's part */
 
 
-/** The Rent Manager location each portfolio on the dashboard is read from. */
+/** The Rent Manager location of each dashboard location key (owes and Section 8 rows of days before Dec 15 2026 carry only the key). */
 const LOC_BY_KEY: Record<string, number> = Object.fromEntries(DASH_LOCATIONS.map((l) => [l.key, l.id]));
-const PORTFOLIO_LOC: Record<string, number> = { SBM: LOC_BY_KEY.sbm, CRA: LOC_BY_KEY.carriage, CT: LOC_BY_KEY.nova, AD: LOC_BY_KEY.nova, SD: LOC_BY_KEY.nova, NB: LOC_BY_KEY.nova };
+/*
+ * A day kept from before Dec 15 2026 names its portfolio by an old code and its collections rows carry no
+ * location: the location each code was read from, so a limited person still sees their share of those days.
+ * Nothing new is written with these codes (a row now carries `loc_id` and `by_manager`).
+ */
+const OLD_CODE_LOC: Record<string, keyof typeof LOC_BY_KEY> = { SBM: 'sbm', CRA: 'carriage', CT: 'nova', AD: 'nova', SD: 'nova', NB: 'nova' };
+const rowLoc = (r: any): number | undefined => r.loc_id ?? (OLD_CODE_LOC[r.portfolio] ? LOC_BY_KEY[OLD_CODE_LOC[r.portfolio]] : undefined);
+const byManager = (r: any): boolean => r.by_manager ?? (r.loc_id == null && r.portfolio === 'CRA');
 
 /**
  * One day's figures cut down to a limited person's properties (owner, Nov 2026): the
@@ -52,18 +80,23 @@ const PORTFOLIO_LOC: Record<string, number> = { SBM: LOC_BY_KEY.sbm, CRA: LOC_BY
  * by Rent Manager location and property name, exactly as Compliance's move-outs are. Every
  * figure the page shows is worked out from these rows, so a total is theirs alone.
  *
- * Carriage-Regency's collections rows are by manager across the whole location (not by
- * property), so they are kept only for someone who has the whole Carriage – Regency location;
+ * Carriage-Regency's collections rows are by manager across the whole property, so they are
+ * kept only for someone who has its whole location;
  * its tenants who owe are listed by their own property as usual. The issues list (problems
  * found across every property) is never theirs.
  */
 export function performancePart<R extends PerfRun | null>(run: R, s: Scope | null | undefined): R {
   if (!run || seesAll(s)) return run;
   const d = run.data ?? {};
-  const collections = ((d.collections ?? []) as any[]).filter((r) => r.portfolio === 'CRA'
-    ? hasRmLocation(s, PORTFOLIO_LOC.CRA)
-    : PORTFOLIO_LOC[r.portfolio] != null && hasRmName(s, PORTFOLIO_LOC[r.portfolio], r.property));
-  const mine = (r: any) => LOC_BY_KEY[r.loc] != null && hasRmName(s, LOC_BY_KEY[r.loc], r.property);
+  /* A collections row says its location since Dec 15 2026 (its portfolio is a property group, which
+     names no location); an earlier day's by its old code (rowLoc). A row by manager across a whole
+     property (Carriage-Regency) is only for whoever has the whole location. */
+  const collections = ((d.collections ?? []) as any[]).filter((r) => {
+    const loc = rowLoc(r);
+    return loc != null && (byManager(r) ? hasRmLocation(s, loc) : hasRmName(s, loc, r.property));
+  });
+  const locOf = (r: any): number | undefined => r.loc_id ?? LOC_BY_KEY[r.loc];
+  const mine = (r: any) => locOf(r) != null && hasRmName(s, locOf(r)!, r.property);
   const owes = ((d.owes ?? []) as any[]).filter(mine);
   const subsidy = ((d.subsidy ?? []) as any[]).filter(mine);
   return {

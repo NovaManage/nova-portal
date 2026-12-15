@@ -144,7 +144,9 @@ await check('Letters, Court, case activity and the menu count read cases through
   assert.match(src('app/collections/letters/page.tsx'), /from\('collections_cases_seen'\)/);
   assert.match(src('app/collections/court/page.tsx'), /from\('collections_cases_seen'\)/);
   assert.match(src('app/collections/cases/[id]/caseScreen.tsx'), /from\('collections_events_seen'\)/);
-  assert.match(src('lib/module-status.ts'), /from\('collections_cases_seen'\)/);
+  // The menu counts the open cases with the one loader, which reads the twin view.
+  assert.match(src('lib/module-status.ts'), /loadOpenCases\(supabase\)/);
+  assert.match(src('lib/collections.ts'), /export async function loadOpenCases[\s\S]{0,600}from\('collections_cases_seen'\)/);
 });
 await check('the letters, the case emails and every Rent Manager write need Balances and ledger', () => {
   assert.match(src('app/api/collections/letters/route.ts'), /refusal\(sb, 'collections\.cases\.balances', 'view'\)/);
@@ -169,7 +171,10 @@ await check('Collections performance: figures cut by part on both paths (review 
   assert.equal(seen.data.collections[0].s8_charged, 3);
   assert.equal(seen.data.counts.owed, null);
   assert.equal((performanceAsSeen(run, { ...NO, 'collections.performance.subsidy': 'none' }) as any).data, null);
-  assert.match(src('app/collections/performance/page.tsx'), /performanceAsSeen\(performancePart\(perf\.run, scope\)/);
+  // Both paths cut by part last, after the rows get their property (withPlaces) and, for a limited person, their properties.
+  const perfPage = src('app/collections/performance/page.tsx');
+  assert.match(perfPage, /performanceAsSeen\(withPlaces\(performancePart\(perf\.run, scope\), foundation\)/);
+  assert.match(perfPage, /performanceAsSeen\(withPlaces\(perf\.run, foundation\), p\)/);
 });
 
 /* --------------------------------------------------------------- Pay runs › Billing (M5) */

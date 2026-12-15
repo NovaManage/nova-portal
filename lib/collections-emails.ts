@@ -7,10 +7,11 @@ import type { Db } from '@/lib/ai';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { MailFile } from '@/lib/mailer';
 import {
-  loadSettings, openCases, dueToday, esc, mailHtml, portalReaders,
+  loadSettings, openCases, digestDue, esc, mailHtml, portalReaders,
   reviewEmail, reviewSubject, digestEmail, digestSubject, prequitEmail, prequitSubject,
 } from '@/lib/collections-run';
 import { todayNY, fmtDay, addDays, monthStart } from '@/lib/collections';
+import { fmtMoney } from '@/components/ui/format';
 import { ccFor } from '@/lib/collections-cc';
 
 export type MailKey = 'review' | 'prequit' | 'digest' | 'marshal' | 'attorney' | 'pm_reinstatement';
@@ -51,7 +52,7 @@ async function buildMailOnly(db: Db, s: Awaited<ReturnType<typeof loadSettings>>
         subject: prequitSubject(cases.length), html: prequitEmail(cases, origin, await portalReaders(db, [s.supervisor_email, s.lead_email].filter(Boolean).join(', '))), sample: !open.length };
     }
     case 'digest': {
-      const due = (await dueToday(db, today)).slice(0, 12);
+      const due = (await digestDue(db, today)).slice(0, 12);
       const list = due.length ? due : [{ c: SAMPLE, n: { text: 'Upload the served NTQ', due: today, late: false } }];
       return { to: s.lead_email ?? '(no lead email in Setup)', subject: digestSubject(list.length), html: digestEmail(list, origin, await portalReaders(db, s.lead_email ?? '')), sample: !due.length };
     }
@@ -66,7 +67,7 @@ async function buildMailOnly(db: Db, s: Awaited<ReturnType<typeof loadSettings>>
     case 'attorney':
       return { to: s.attorney_email ?? '(no attorney email in Setup)', subject: `New eviction — ${SAMPLE.name}, ${SAMPLE.property_short} ${SAMPLE.unit}`, sample: true,
         html: mailHtml('New eviction', 'Please start the summary process for the tenant below. Attached: the served NTQ, the full ledger and the signed lease.',
-          ['Tenant', 'Unit', 'Owes'], [[SAMPLE.name, `${SAMPLE.property_short} ${SAMPLE.unit}`, `$${SAMPLE.owed_now.toLocaleString('en-US')}`]],
+          ['Tenant', 'Unit', 'Owes'], [[SAMPLE.name, `${SAMPLE.property_short} ${SAMPLE.unit}`, fmtMoney(SAMPLE.owed_now)]],
           '<p style="font-size:13px;color:#4a352b">Sent from a case, the served NTQ, the NTQ and the ledger are attached.</p>') };
     case 'pm_reinstatement':
       return { to: '(the case’s PM, from Setup → Property managers)', subject: `Reinstatement letter to email — ${SAMPLE.name}`, sample: true,
@@ -161,8 +162,9 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
     /* The attorney needs no quit date (owner, Nov 2026): instead the dates and figures they file on —
        where the tenant lives, when the NTQ was served, the rent and what is owed. */
     const address = c.letters?.ntq?.facts?.address ?? unit;
-    const rentCell = c.rent ? `$${Number(c.rent).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—';
-    const owesCell = `$${Number(c.owed_now ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+    // Zero is a value ($0.00); only a rent not read is said so.
+    const rentCell = fmtMoney(c.rent, { missing: 'Not read' });
+    const owesCell = fmtMoney(Number(c.owed_now ?? 0));
     const lease = noLease ? ' <b>We do not have a signed lease on file for this tenant.</b>' : '';
     const list = attached.join(', ').replace(/, ([^,]*)$/, ' and $1');
     if (c.intake) return { to: s.attorney_email ?? '', subject: `New intake — ${c.name}, ${unit}`, attachments: names, files,

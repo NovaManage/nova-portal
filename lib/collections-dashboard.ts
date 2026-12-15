@@ -33,12 +33,17 @@
  * to Rent Manager. Server-only.
  */
 import type { RmClient } from '@/lib/rm-client';
+import { groupNamesOf, nodeOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
 
 /* ------------------------------------------------------------------ config */
 
 export type LocKey = 'sbm' | 'carriage' | 'nova';
 
-/** The three locations on the dashboard and the report each one's formulas are read from. */
+/**
+ * The three locations on the dashboard: the ones whose Rent Manager holds the "Dashboard Owes (Daily)"
+ * report the figures' charge types are read from (a location without it would fail the whole run).
+ * Which portfolio each property counts under is not here: it is the portal's property groups.
+ */
 export const DASH_LOCATIONS: { key: LocKey; id: number; name: string }[] = [
   { key: 'sbm', id: 17, name: 'SBM Portfolio' },
   { key: 'carriage', id: 12, name: 'Carriage – Regency' },
@@ -46,15 +51,32 @@ export const DASH_LOCATIONS: { key: LocKey; id: number; name: string }[] = [
 ];
 export const OWES_REPORT = 'Dashboard Owes (Daily)';
 
-export const PORTFOLIOS = ['SBM', 'CRA', 'CT', 'AD', 'SD', 'NB'] as const;
+/**
+ * Where a Rent Manager property counts on the dashboard (owner, Dec 15 2026): its portal property and
+ * the portfolio group that holds it (Lists › Property groups, kind portfolio), from the one property
+ * foundation. Until then the portfolios were a list of their own here, by name (231 Farmington Avenue
+ * sat under Nova South; Alden-Dean and West Main Street were spelled their own way).
+ *   - null: not a portal property, or not managed (`active = false`): never on the dashboard, never a
+ *     problem. The management company's own properties are not portal properties.
+ *   - portfolio null: a portal property in no portfolio group: off the figures, and said as a problem
+ *     when it has a manager (it should be in one).
+ */
+export type DashPlace = { propertyId: string; portfolio: string | null };
+export type DashPlaces = { place: (loc: number, rmPropertyId: number, name: string) => DashPlace | null; portfolios: string[] };
 
-/** The management company's own properties are not collections. */
-const EXCLUDE_PROPS = ['nova realty management', 'south montgomery', 'sbm general'];
-/** Nova South properties → portfolio. */
-const NOVA_PORTFOLIO: [string, string][] = [
-  ['acton', 'CT'], ['lisbon', 'CT'], ['wethersfield', 'CT'], ['whitmore', 'CT'],
-  ['alden', 'AD'], ['silas deane', 'SD'], ['west main', 'NB'],
-];
+export function dashboardPlaces(f: Foundation): DashPlaces {
+  const place = (loc: number, rmPropertyId: number, name: string): DashPlace | null => {
+    const id = propertyForRm(f, loc, { rmPropertyId, name });
+    const n = nodeOf(f, id);
+    if (!id || !n || !n.active) return null;
+    return { propertyId: id, portfolio: groupNamesOf(f, id).portfolios.sort((a, b) => a.localeCompare(b))[0] ?? null };
+  };
+  // Every portfolio holding a managed property in the locations read: each one should have rows.
+  const locs = new Set(DASH_LOCATIONS.map((l) => l.id));
+  const portfolios = new Set<string>();
+  for (const n of f.properties) if (n.active && !n.isPart && n.locationId != null && locs.has(n.locationId)) for (const g of groupNamesOf(f, n.id).portfolios) portfolios.add(g);
+  return { place, portfolios: [...portfolios].sort((a, b) => a.localeCompare(b)) };
+}
 /** Tenants known to hold two active leases on purpose, never flagged (owner, Oct 19 2026: a PM's own
  *  lease). A server setting, COLLECTIONS_KNOWN_MULTI_LEASE, as "last, first|unit" separated by ";":
  *  the names are real people's, and the code is public (Dec 2 2026). */
@@ -214,12 +236,6 @@ export function firstName(pm: string | null | undefined): string | null {
   const w = p.split(/\s+/)[0];
   return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
 }
-export function novaPortfolio(prop: string): string | null {
-  const p = prop.toLowerCase();
-  for (const [k, v] of NOVA_PORTFOLIO) if (p.includes(k)) return v;
-  return null;
-}
-export const excludedProperty = (prop: string) => EXCLUDE_PROPS.some((x) => prop.toLowerCase().includes(x));
 
 /** The unit's manager as the reports read it: the unit's "Property Manager" field, else the property's manager. */
 function unitManager(u: Unit, props: Map<number, Property>) {
@@ -230,6 +246,10 @@ function unitManager(u: Unit, props: Map<number, Property>) {
 
 export type CollectionsRow = {
   portfolio: string; property: string; manager: string;
+  /** The portal property and the Rent Manager location (since Dec 15 2026; earlier days have neither). */
+  property_id?: string; loc_id?: number;
+  /** One row per manager across the property (Carriage-Regency): only for whoever has the whole location. */
+  by_manager?: boolean;
   rent_charged: number; s8_charged: number; other_charged: number; rent_open: number; s8_open: number; other_open: number;
   month: string; through: string;
 };
@@ -237,10 +257,11 @@ export type OwesRow = {
   id: number; tenant: string; units: string; property: string; portfolio: string; manager: string; managers: string;
   status: string; moved_out: string; open_rent: number; open_s8: number; open_other: number; open_prior: number;
   open_s8_prior: number; unapplied: number; balance: number; month: string; through: string;
-  loc: LocKey; tenant_id: number;
+  loc: LocKey; tenant_id: number; property_id?: string; loc_id?: number;
 };
 export type SubsidyRow = {
   id: number; tenant: string; units: string; property: string; portfolio: string; manager: string; loc: LocKey;
+  property_id?: string; loc_id?: number;
   status: string; moved_out: string; s_month: number; s_1: number; s_2: number; s_3_5: number; s_6_11: number; s_12p: number;
   s_total: number; balance: number; month: string; through: string; agency: string; tenant_id: number;
 };
@@ -264,14 +285,14 @@ const MONEY: [keyof CollectionsRow, keyof Money6][] = [
  *  - each tenant under the property and manager of the lease active on the
  *    as-of day (else the latest lease active this month); several leases
  *    active at once → counted under the first and listed to look into;
- *  - Nova by property into CT / AD / SD / NB; SBM = SBM; Carriage = CRA;
+ *  - each property under its portfolio group (dashboardPlaces; owner, Dec 15 2026);
  *  - collections: SBM and Nova one row per property, Carriage one row per
  *    manager (by the unit's Property Manager, as the PM Collections pages do).
  */
 export function buildDashboard(locs: RawLocation[], asOf: string,
   /** "location:PropertyID" keys left out in Setup (Collections setup › Left out of Performance, owner Dec 14 2026):
    *  off every figure, and never reported as a problem. */
-  leftOut: Iterable<string> = []): Dashboard {
+  leftOut: Iterable<string>, places: DashPlaces): Dashboard {
   const skip = new Set([...leftOut].map(String));
   const issues: Issues = { problems: [], investigate: [], left_out: [] };
   const ms = monthStartOf(asOf);
@@ -280,7 +301,7 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
   const owes: Omit<OwesRow, 'id'>[] = [];
   const subsidy: Omit<SubsidyRow, 'id'>[] = [];
   const collections: CollectionsRow[] = [];
-  const unknownNova = new Set<string>();
+  const noPortfolio = new Set<string>();
 
   for (const L of locs) {
     const units = new Map(L.units.map((u) => [u.id, u]));
@@ -299,20 +320,21 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
       // Collections by property / by PM: every tenant's leases, as the property reports loop over units.
       for (const [uid, m] of calc.perUnit) {
         const u = units.get(uid)!; const p = props.get(u.property);
-        if (!p || excludedProperty(p.name) || skip.has(`${L.id}:${p.id}`)) continue;
+        const at = p ? places.place(L.id, p.id, p.name) : null;
+        if (!p || !at || skip.has(`${L.id}:${p.id}`)) continue;
         if (Object.values(m).every((v) => Math.abs(v) < 0.005)) continue;
         let key: string, row: Omit<CollectionsRow, keyof Money6 | 'rent_charged' | 's8_charged' | 'other_charged' | 'rent_open' | 's8_open' | 'other_open'>;
+        // A property in no portfolio group (the owners' own, with no manager, which the reports never ran for) is off the figures.
+        if (!at.portfolio) { if (p.manager) noPortfolio.add(p.name); continue; }
+        const ids = { property_id: at.propertyId, loc_id: L.id };
         if (L.key === 'carriage') {
           const mgr = firstName(u.pm);
           if (!mgr) { issues.problems.push(`Carriage unit ${u.name}: no Property Manager on the unit in Rent Manager; its charges are not on any manager's row`); continue; }
-          key = `CRA|${mgr}`; row = { portfolio: 'CRA', property: 'Carriage-Regency Apartments', manager: mgr, month, through };
+          key = `${at.portfolio}|${mgr}`; row = { portfolio: at.portfolio, property: p.name, manager: mgr, month, through, ...ids, by_manager: true };
         } else {
-          const port = L.key === 'sbm' ? 'SBM' : novaPortfolio(p.name);
-          // Nova South also holds the owners' own properties (no manager), which the reports never ran for.
-          if (!port) { if (p.manager) unknownNova.add(p.name); continue; }
           const mgr = firstName(p.manager);
           if (!mgr) { issues.problems.push(`${p.name}: no property manager set on the property in Rent Manager`); continue; }
-          key = `${port}|${p.name}`; row = { portfolio: port, property: p.name, manager: mgr, month, through };
+          key = `${at.portfolio}|${p.name}`; row = { portfolio: at.portfolio, property: p.name, manager: mgr, month, through, ...ids };
         }
         const c = coll.get(key) ?? { ...row, rent_charged: 0, s8_charged: 0, other_charged: 0, rent_open: 0, s8_open: 0, other_open: 0 };
         for (const [ck, mk] of MONEY) (c as any)[ck] += m[mk];
@@ -327,7 +349,8 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
 
       const leases = t.leases.filter((l) => units.has(l.unit)).map((l) => {
         const u = units.get(l.unit)!; const p = props.get(u.property);
-        return { u, prop: p?.name ?? '', off: !!p && (excludedProperty(p.name) || skip.has(`${L.id}:${p.id}`)), pm: unitManager(u, props), mi: l.moveIn, mo: l.moveOut,
+        const at = p ? places.place(L.id, p.id, p.name) : null;
+        return { u, prop: p?.name ?? '', at, off: !!p && (!at || skip.has(`${L.id}:${p.id}`)), pm: unitManager(u, props), mi: l.moveIn, mo: l.moveOut,
           now: !!l.moveIn && l.moveIn <= asOf && (!l.moveOut || l.moveOut > asOf),
           month: !!l.moveIn && l.moveIn <= asOf && (!l.moveOut || l.moveOut >= ms) };
       });
@@ -347,15 +370,15 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
         issues.investigate.push(`${L.key} ${t.name}: ${now.length} active leases (${now.map((l) => `${l.u.name} ${l.prop} ${l.pm}`).join(', ')}); counted under ${now[0].u.name}`);
       }
       const a = act[0];
-      const port = L.key === 'nova' ? novaPortfolio(a.prop) : L.key === 'sbm' ? 'SBM' : 'CRA';
-      if (!port) { if (props.get(a.u.property)?.manager) unknownNova.add(a.prop); continue; }
+      const port = a.at?.portfolio ?? null;
+      if (!port) { if (props.get(a.u.property)?.manager) noPortfolio.add(a.prop); continue; }
       const mgr = firstName(a.pm);
       if (!mgr) { issues.problems.push(`${L.key} ${t.name} ${a.u.name}: unknown property manager "${a.pm}"`); continue; }
       const dedupe = `${t.name.toLowerCase()}|${a.u.name.toLowerCase()}|${port}`;
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
       const moved = now.length ? '' : a.mo ? `moved out ${a.mo.slice(5, 7)}/${a.mo.slice(8, 10)}/${a.mo.slice(0, 4)}` : '';
-      const place = { units: a.u.name, property: a.prop, portfolio: port, manager: mgr };
+      const place = { units: a.u.name, property: a.prop, portfolio: port, manager: mgr, property_id: a.at!.propertyId, loc_id: L.id };
       if (bal > 0.004) {
         owes.push({ ...place, tenant: t.name, tenant_id: t.id, loc: L.key,
           managers: [...new Set(act.map((l) => firstName(l.pm) ?? l.pm))].sort().join(', '),
@@ -376,12 +399,11 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
     }
   }
 
-  for (const p of unknownNova) issues.problems.push(`Nova South property "${p}" has a manager but no portfolio (CT, AD, SD or NB); it is left off the dashboard`);
-  for (const p of PORTFOLIOS) {
+  for (const p of noPortfolio) issues.problems.push(`${p}: has a manager but is in no portfolio (Lists › Property groups); it is left off the dashboard`);
+  for (const p of places.portfolios) {
     if (!collections.some((r) => r.portfolio === p)) issues.problems.push(`No collections rows for portfolio ${p}`);
   }
-  collections.sort((a, b) => PORTFOLIOS.indexOf(a.portfolio as any) - PORTFOLIOS.indexOf(b.portfolio as any)
-    || a.property.localeCompare(b.property) || a.manager.localeCompare(b.manager));
+  collections.sort((a, b) => a.portfolio.localeCompare(b.portfolio) || a.property.localeCompare(b.property) || a.manager.localeCompare(b.manager));
   const ow = owes.sort((a, b) => b.balance - a.balance).map((r, i) => ({ id: i + 1, ...r }));
   const sub = subsidy.map((r, i) => ({ id: i + 1, ...r }));
   return {

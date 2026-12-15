@@ -23,6 +23,8 @@ import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type { RmClient } from '@/lib/rm-client';
 import { CARLITO_REGULAR, CARLITO_BOLD, CARLITO_ITALIC } from '@/lib/fonts/carlito';
+import { todayNY } from '@/lib/dates';
+import { addDays } from '@/lib/collections';
 
 export type LetterProfile = {
   signer: string; dated_at: string;
@@ -127,7 +129,7 @@ export async function letterhead(rm: RmClient, loc: number, templateName: string
   if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.bytes;
   let bytes: Uint8Array | null = null;
   try {
-    const since = new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 10);
+    const since = addDays(todayNY(), -400);
     const notes = await rm.getAll('HistoryNotes', loc, { fields: 'HistoryID,HistoryDate,FileID,Note',
       filters: `EntityType,eq,Tenant;HistoryDate,ge,${since};Note,sw,${templateName}` });
     const last = notes.filter((n) => Number(n.FileID) > 0).sort((a, b) => String(b.HistoryDate).localeCompare(String(a.HistoryDate)))[0];

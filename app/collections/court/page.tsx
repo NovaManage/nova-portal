@@ -1,6 +1,8 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions } from '@/lib/permissions/server';
-import { todayNY } from '@/lib/collections';
+import { todayNY, isManaged } from '@/lib/collections';
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { loadSettings } from '@/lib/collections-run';
 import { seesBalances } from '@/lib/collections-parts';
 import CourtSheet from './CourtSheet';
@@ -16,14 +18,17 @@ export default async function CourtPage({ searchParams }: { searchParams: Promis
   const sb = await supabaseServer();
   const s = await loadSettings(sb);
   const p = await myPermissions();
-  const { data } = await sb.from('collections_cases_seen')
-    .select(LEGAL_COLUMNS)
-    .not('sent_attorney_on', 'is', null);
-  const open = (data ?? []).filter((r: any) => r.status !== 'closed').length;
+  // Every legal case, closed ones too (Supabase stops at 1,000), but none at a property no longer managed (owner, Dec 15 2026).
+  const [{ data: all }, foundation] = await Promise.all([
+    readAll(() => sb.from('collections_cases_seen').select(LEGAL_COLUMNS).not('sent_attorney_on', 'is', null).order('id')),
+    loadPropertyFoundation(sb),
+  ]);
+  const data = all.filter((r: any) => isManaged(foundation, r.property_id));
+  const open = data.filter((r: any) => r.status !== 'closed').length;
   return (
     <Page template="list">
       <PageHead title={plural(open, 'legal case')} lede={<>Every case with the attorney and its next follow-up; cases still at the NTQ are on <Link href="/collections/cases">NTQ cases</Link>.</>} />
-      <CourtSheet rows={data ?? []} today={todayNY()} rmUrl={s.rm_tenant_url} canEdit={holds(p, 'collections.cases', 'edit')} initialStatus={status ?? null} owedHidden={!seesBalances(p)} />
+      <CourtSheet rows={data} foundation={foundation} today={todayNY()} rmUrl={s.rm_tenant_url} canEdit={holds(p, 'collections.cases', 'edit')} initialStatus={status ?? null} owedHidden={!seesBalances(p)} />
     </Page>
   );
 }
