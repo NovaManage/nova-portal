@@ -59,7 +59,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
   const log = () => run(() => logContact(lead.id, kind, body)).then((r) => { if (r?.ok) setBody(''); });
-  const covering = lead.property_id ? agents.filter((a) => a.property_ids.includes(lead.property_id!)) : [];
+  const covering = lead.property_id ? agents.filter((a) => a.property_ids.some((x) => (properties.find((c) => c.id === lead.property_id)?.path ?? [lead.property_id!]).includes(x))) : [];
   const others = agents.filter((a) => !covering.includes(a));
   const about = lead.about ? Object.entries(lead.about) : [];
 

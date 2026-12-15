@@ -72,12 +72,12 @@ export async function caseScreen(id: string, where: 'ntq' | 'court') {
   } else {
     // As the NTQ cases page builds its rows (lib/collections-registers): a case with the attorney is on Legal cases.
     const COURT: StageKey[] = ['in_court', 'stipulation'];
-    const groupsOf = await groupingOf(sb);
+    const { foundation, of: groupsOf } = await groupingOf(sb);
     const rows = (open ?? []).map((raw: any) => caseAsSeen(raw, p)).map((x: any) => ntqRowOf(x, s, today, groupsOf))
       .filter((x) => !COURT.includes(x.stage))
       .sort((a, b) => (a.stageOrder - b.stageOrder) || String(a.due).localeCompare(String(b.due)));
     const stages = STAGES.filter((x) => !COURT.includes(x.key)).map((x) => ({ key: x.key, label: x.label, count: rows.filter((r) => r.stage === x.key).length }));
-    register = { kind: 'ntq', rows, stages, owedHidden: Boolean(seen.__hidden?.balances) };
+    register = { kind: 'ntq', rows, stages, foundation, owedHidden: Boolean(seen.__hidden?.balances) };
   }
   return <CaseView c={seen} settings={s} today={caseDay(c, today)} canEdit={holds(p, 'collections.cases', 'edit')} register={register} manyLocations={manyLocations}
     events={eventsAsSeen(events ?? [], p).map((e: any) => ({ ...e, who: e.by ? names[e.by] ?? 'Someone' : 'Automatic' }))}

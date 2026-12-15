@@ -2,9 +2,10 @@
  * What the Make-ready board shows, read with the signed-in person's own client: row level security
  * and their property limit decide what they see.
  */
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
   addDays, counts, expectedMoveIn, flagsFor, isGone, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
-  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type ScopeGroup, type ScopeProperty, type UnitCounts, type UnitScope, type WeekPick,
+  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitScope, type WeekPick,
 } from '@/lib/compliance-make-ready-core';
 
 type Db = any;
@@ -77,14 +78,13 @@ const inChunks = async (ids: number[], make: (part: number[], from: number, to: 
 };
 
 export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<Board> {
-  const [plans, crews, stRow, boardCards, propRows, groupRows, pickRows] = await Promise.all([
+  const [plans, crews, stRow, boardCards, foundation, pickRows] = await Promise.all([
     all((f, t) => sb.from('compliance_make_readies').select('*').order('id').range(f, t)),
     all((f, t) => sb.from('compliance_mr_crews').select('id, name, active, sort').order('sort').order('name').range(f, t)),
     sb.from('compliance_mr_state').select('read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
     all((f, t) => sb.from('compliance_mr_cards').select('*').in('board_status', ['vacant', 'notice', 'archived']).order('card_id').range(f, t)),
-    // The portal's own property list and its groups (portfolios and the rest), for the filters.
-    all((f, t) => sb.from('properties').select('id, name, parent_property_id').order('id').range(f, t)),
-    all((f, t) => sb.from('property_groups').select('id, name, kind, active, property_group_members(property_id)').order('id').range(f, t)),
+    // The one property foundation (properties, parts and groups), for the filters.
+    loadPropertyFoundation(sb),
     // The weeks planned, from four weeks back (the board's week plan pages back and forward a week at a time).
     // A unit carried from week to week stays on until finished, so the weeks are read from eight weeks back.
     all((f, t) => sb.from('compliance_mr_week_units').select('week_of, make_ready_id, left_off').gte('week_of', mondayOf(addDays(today, -56)))
@@ -95,9 +95,6 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       // A board read before the weeks' table is in place (scripts/sql/2026-12-22-…-week-units.sql) shows no week planned.
       .catch(() => [] as any[]),
   ]);
-  const props = new Map<string, ScopeProperty>(propRows.map((p: any) => [p.id, { id: p.id, name: p.name, parent_property_id: p.parent_property_id ?? null }]));
-  const groups: ScopeGroup[] = groupRows.filter((g: any) => g.active !== false).map((g: any) => ({ id: g.id, name: g.name, kind: g.kind ?? null,
-    members: (g.property_group_members ?? []).map((m: any) => m.property_id).filter(Boolean) }));
   const cardById = new Map<number, MrCard>(boardCards.map((c: any) => [Number(c.card_id), c]));
   const cardIds = plans.map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0);
   // A unit whose card has left the board (let long ago) still shows the card as last read.
@@ -147,7 +144,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null }, today),
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
       openNames: open.map((i) => i.name), doneNames: its.filter((i) => i.state === 'done').map((i) => i.name),
-      scope: unitScope(card?.property_id ?? p.property_id ?? null, props, groups),
+      scope: unitScope(card?.property_id ?? p.property_id ?? null, foundation),
     };
   });
   // An assign sent from the portal since shows at once (the writes are newest first).
@@ -167,7 +164,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   const usedProps = new Map<string, string>(), usedGroups = new Set<string>();
   for (const u of units) { if (u.scope.propertyId) usedProps.set(u.scope.propertyId, u.scope.propertyName ?? ''); for (const g of u.scope.groupIds) usedGroups.add(g); }
-  const pick = (portfolio: boolean) => groups.filter((g) => usedGroups.has(g.id) && (g.kind === 'portfolio') === portfolio).map((g) => ({ id: g.id, name: g.name })).sort(byName);
+  const pick = (portfolio: boolean) => foundation.groups.filter((g) => usedGroups.has(g.id) && (g.kind === 'portfolio') === portfolio).map((g) => ({ id: g.id, name: g.name })).sort(byName);
   const onPortal = new Set(cardIds);
   const st = stRow?.data ?? null;
   return {

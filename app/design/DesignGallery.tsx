@@ -12,11 +12,24 @@ import {
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback, Thumbs,
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
-  BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark,
+  BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, PropertyFilter,
 } from '@/components/ui';
+import { buildFoundation, NO_PICK, type PropertyPick } from '@/lib/property-foundation';
 import PasswordField from '@/components/PasswordField';
 
 /* Invented data only. */
+// The shared property filter works off the one property foundation (Rent Manager properties, their parts, the groups).
+const G_FOUNDATION = buildFoundation(
+  [
+    { id: 'p1', name: 'Maple Court', parent_property_id: null, rm_location_id: 900, rm_property_id: 1, active: true },
+    { id: 'p1a', name: 'North Wing', parent_property_id: 'p1', rm_location_id: null, rm_property_id: null, active: true },
+    { id: 'p2', name: '12 Elm Street', parent_property_id: null, rm_location_id: 900, rm_property_id: 2, active: true },
+    { id: 'p3', name: 'Birch Plaza', parent_property_id: null, rm_location_id: 901, rm_property_id: 7, active: true },
+  ],
+  [{ id: 'g1', name: 'Riverside portfolio', kind: 'portfolio', active: true, members: ['p1', 'p2'] }],
+  [{ location_id: 900, location_name: 'Riverside', property_id: 1, short_name: 'MC', name: 'Maple Court' }, { location_id: 901, location_name: 'Elm Ridge', property_id: 7, short_name: 'BP', name: 'Birch Plaza' }],
+);
+const G_ROWS = ['p1', 'p1', 'p1a', 'p2', 'p3', 'p3'];
 type Bill = { id: string; bill: string; location: string; lines: number; payroll: number; contractors: number; load: number; total: number; tie?: boolean };
 const BILLS: Bill[] = [
   { id: '1', bill: 'Riverside payroll', location: 'Riverside', lines: 42, payroll: 1940.22, contractors: 0, load: 0, total: 1940.22 },
@@ -65,6 +78,7 @@ export default function DesignGallery() {
   const [wl, setWl] = useState('a');
   const [pill, setPill] = useState<'all' | 'late'>('all');
   const [stages, setStages] = useState<string[]>(['quit_review']);
+  const [place, setPlace] = useState<PropertyPick>(NO_PICK);
   const [seg, setSeg] = useState<'bill' | 'property'>('bill');
   const [drawer, setDrawer] = useState(false);
   const [doorPw, setDoorPw] = useState('invented');
@@ -203,6 +217,10 @@ export default function DesignGallery() {
           <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={stages} onChange={setStages}
             items={[{ key: 'served', label: 'Paint', count: 31 }, { key: 'pre_quit', label: 'Clean', count: 28 }, { key: 'quit_review', label: 'Flooring', count: 9 }]} />
           <span className="n-sub">Full size (size=&quot;md&quot;), beside full-size drop-downs</span>
+        </div>
+        <div className="n-row">
+          <PropertyFilter foundation={G_FOUNDATION} rows={G_ROWS} value={place} onChange={setPlace} />
+          <span className="n-sub">PropertyFilter: location, portfolio, group and property, from the one property foundation; a property includes its parts</span>
         </div>
         <Field label="Properties (in a form: as wide as the field, no “Every …” line)" htmlFor="g-multi-form">
           <MultiSelect id="g-multi-form" form noAll label="Properties" all="Choose the properties" noun="properties" value={stages} onChange={setStages}

@@ -112,6 +112,13 @@ jobs:
         env:
           DESIGN_BASE_REF: origin/${{ github.base_ref || 'main' }}
 
+      # Every module reads, groups and filters properties through the one property foundation
+      # (docs/property-foundation-plan.md); the allowlist of older code only shrinks.
+      - name: One property foundation
+        run: npm run test:property-foundation && npm run test:check-properties && npm run check:properties
+        env:
+          PROPERTY_BASE_REF: origin/${{ github.base_ref || 'main' }}
+
       # The repository is public (Dec 2 2026): no real person's name, personal email or real policy
       # number may come in (scripts/check-private.mts; the same check runs before every commit and push).
       - name: No real people's information

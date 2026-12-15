@@ -1158,7 +1158,10 @@ t('the attorney email lists only the files to send, each with a preview (owner, 
 t('the NTQ register: lists offer only what has cases, portfolio and property filters, a refresh starts clean (owner, Nov 30 2026)', () => {
   // The table draws the filters; their logic is shared with the list beside a case (useNtqFilters, Dec 14 2026).
   const src = readFileSync('app/collections/cases/CasesTable.tsx', 'utf8') + readFileSync('app/collections/cases/useNtqFilters.ts', 'utf8');
-  assert.ok(/label="Portfolio"/.test(src) && /label="Property"/.test(src));
+  // Location, portfolio, group and property: the one property filter every module shares (Dec 15 2026).
+  assert.ok(/<PropertyFilter foundation=\{foundation\}/.test(src) && /matchesPick\(foundation, r\.propertyId, pick\)/.test(src));
+  const pf = readFileSync('components/ui/PropertyFilter.tsx', 'utf8');
+  assert.ok(/label: 'Portfolio'/.test(pf) && /label: 'Property group'/.test(pf) && /label: 'Property'/.test(pf));
   // Stages with no cases are not offered (the chosen ones stay, to untick).
   assert.ok(/stages\.filter\(\(x\) => chosen\.includes\(x\.key\) \|\|/.test(src));
   // A refresh of the register takes the stage out of the address.
@@ -1166,9 +1169,11 @@ t('the NTQ register: lists offer only what has cases, portfolio and property fil
   const page = readFileSync('app/collections/cases/page.tsx', 'utf8') + readFileSync('lib/collections-registers.ts', 'utf8');
   // Every open case comes to the table (not only the chosen stage), so each stage can be counted.
   assert.ok(!/picked\.length === 1 && picked\[0\] === 'closed' \? Promise\.resolve/.test(page) && /count: 'exact', head: true/.test(page));
-  // Portfolios and property groups by their full names, from the portal's own groups; properties by full name.
-  assert.ok(/label="Property group"/.test(src) && /props\.includes\(r\.propertyFull\)/.test(src));
-  assert.ok(/from\('property_groups'\)/.test(page) && /kind === 'portfolio'/.test(page) && !/novaPortfolio/.test(page));
+  // Portfolios and property groups from the portal's own groups, through the one property foundation, by
+  // the case's property id (never its name: a Rent Manager rename lost a case its groups); never a hard-coded portfolio list.
+  assert.ok(/loadPropertyFoundation\(sb\)/.test(page) && /c\.property_id \?\? propertyForRm/.test(page) && !/novaPortfolio/.test(page));
+  const found = readFileSync('lib/property-foundation.ts', 'utf8');
+  assert.ok(/g\.kind === 'portfolio'/.test(found));
   // No checkbox in the dropdown: a chosen line is highlighted with a small check.
   const msSrc = readFileSync('components/ui/MultiSelect.tsx', 'utf8');
   assert.ok(!/type="checkbox"/.test(msSrc) && /aria-pressed=\{on\}/.test(msSrc) && /name="check"/.test(msSrc));
@@ -1186,9 +1191,11 @@ t('the list beside a case is its own register, with that register\'s filters (ow
   assert.match(screen, /where === 'court'\s*\? sb\.from\('collections_cases_seen'\)\.select\(LEGAL_COLUMNS\)\.not\('sent_attorney_on', 'is', null\)/);
   assert.match(screen, /\.is\('sent_attorney_on', null\)/);
   // The same filters and the same kept keys as the list pages.
-  assert.match(rail, /useNtqFilters\(rows, kept, stages\)/);
+  assert.match(rail, /useNtqFilters\(rows, kept, stages, foundation\)/);
   assert.match(rail, /useSticky<LegalFilters>\('coll\.legal\.filters', LEGAL_START\)/);
-  for (const l of ['Stage', 'Portfolio', 'Property group', 'Property', 'Status']) assert.ok(rail.includes(`label="${l}"`), l);
+  for (const l of ['Stage', 'Status']) assert.ok(rail.includes(`label="${l}"`), l);
+  // Portfolio, property group and property: the shared property filter (Dec 15 2026).
+  assert.ok(rail.includes('<PropertyFilter foundation={foundation} rows={f.placeRows}'));
   assert.ok(rail.includes('Closed too') && rail.includes("label: 'Overdue'") && rail.includes("label: 'Due today'") && rail.includes('aria-label="Location"'));
   assert.match(readFileSync('app/collections/court/CourtSheet.tsx', 'utf8'), /legalView\(enriched, f\)/);
   // The filters' logic, shared: the legal view filters by tab, location, status, focus, closed and search.

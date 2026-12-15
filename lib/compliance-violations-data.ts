@@ -9,7 +9,6 @@ import {
   type Item, type Kind, type LetterDoc, type Order, type Stage,
   needsSetting, type OrderWord,
 } from '@/lib/compliance-violations-core';
-import { unitScope, type ScopeGroup, type ScopeProperty } from '@/lib/compliance-make-ready-core';
 
 type Db = { from: (t: string) => any };
 
@@ -228,30 +227,4 @@ export async function loadOpenForMatch(sb: Db) {
 
 /* ------------------------------------------------------------------ portfolios and groups */
 
-export type CaseScope = { portfolios: { id: string; name: string }[]; groups: { id: string; name: string }[]; ofCase: Record<string, string[]> };
 
-/**
- * The portfolios and other groups the list filters by (owner, Dec 14 2026), as the make-ready board has
- * them: a case is in every group that holds its property or that property's parent. Only groups that
- * hold a case are offered.
- */
-export async function loadCaseScope(sb: Db, cases: { id: string; property_id: string }[]): Promise<CaseScope> {
-  const [propRows, groupRows] = await Promise.all([
-    all(() => sb.from('properties').select('id, name, parent_property_id').order('id')),
-    all(() => sb.from('property_groups').select('id, name, kind, active, property_group_members(property_id)').order('id')),
-  ]);
-  const props = new Map<string, ScopeProperty>(propRows.map((p: any) => [p.id, { id: p.id, name: p.name, parent_property_id: p.parent_property_id ?? null }]));
-  const groups: ScopeGroup[] = groupRows.filter((g: any) => g.active !== false).map((g: any) => ({ id: g.id, name: g.name, kind: g.kind ?? null,
-    members: (g.property_group_members ?? []).map((m: any) => m.property_id).filter(Boolean) }));
-  const ofCase: Record<string, string[]> = {};
-  const used = new Set<string>();
-  for (const c of cases) {
-    const ids = unitScope(c.property_id, props, groups).groupIds;
-    ofCase[c.id] = ids;
-    ids.forEach((id) => used.add(id));
-  }
-  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const pick = (portfolio: boolean) => groups.filter((g) => used.has(g.id) && (g.kind === 'portfolio') === portfolio)
-    .map((g) => ({ id: g.id, name: g.name })).sort(byName);
-  return { portfolios: pick(true), groups: pick(false), ofCase };
-}

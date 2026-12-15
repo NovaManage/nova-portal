@@ -1,0 +1,264 @@
+/**
+ * The one property foundation every module builds on (owner, Dec 15 2026; docs/property-foundation-plan.md).
+ *
+ *   - Rent Manager properties are the base: each real one is one top-level portal property
+ *     (`properties.rm_location_id/rm_property_id`), never mixed across locations.
+ *   - A module splits a property into parts (`parent_property_id`, any depth), always under one
+ *     Rent Manager property.
+ *   - A module gathers properties into groups (`property_groups`, kind `portfolio`, `location` or its
+ *     own). A group that holds a property holds its parts at every level, the same rule the database
+ *     uses for a person's property limit (`private.scoped_property_ids_for`), so filters and
+ *     permissions agree.
+ *   - Every record names its property by `property_id`; a filter that picks a property shows its parts too.
+ *
+ * Pure and serialisable (a page passes `Foundation` to the browser as is), so the rules are tested in
+ * scripts/test-property-foundation.mts. Read it with `loadPropertyFoundation` (lib/property-foundation-load.ts);
+ * show its filter with `PropertyFilter` (components/ui). Before this file, each module walked the part
+ * tree, read group members and labelled parts its own way (five different rules for a part's groups).
+ */
+
+export type FoundationProperty = {
+  id: string;
+  name: string;
+  parent_property_id: string | null;
+  rm_location_id: number | null;
+  rm_property_id: number | null;
+  active?: boolean | null;
+};
+export type FoundationGroup = { id: string; name: string; kind: string | null; active?: boolean | null; members: string[] };
+export type FoundationRm = { location_id: number; property_id: number; location_name: string | null; short_name: string | null; name: string | null };
+
+/** One property as every module sees it. */
+export type PropertyNode = {
+  id: string;
+  name: string;
+  /** "Willard Square — under Carriage-Regency" for a part; the name for a Rent Manager property. */
+  label: string;
+  parentId: string | null;
+  /** The Rent Manager property it belongs to (itself, for a top-level one). */
+  topId: string;
+  topName: string;
+  /** Ids from the Rent Manager property down to this one. */
+  path: string[];
+  depth: number;
+  isPart: boolean;
+  active: boolean;
+  /** Its Rent Manager location: its own tie, else its Rent Manager property's. Never another location's. */
+  locationId: number | null;
+  locationName: string | null;
+  /** Rent Manager's PropertyID and short code for it, when it is tied itself (a part usually is not). */
+  rmPropertyId: number | null;
+  shortName: string | null;
+  /** Every active group that holds it or anything above it, by id. */
+  groupIds: string[];
+};
+export type FoundationLocation = { id: number; name: string };
+export type Foundation = {
+  /** In tree order: each Rent Manager property by name, its parts after it. */
+  properties: PropertyNode[];
+  /** Active groups, by kind then name. */
+  groups: Array<{ id: string; name: string; kind: string | null }>;
+  locations: FoundationLocation[];
+};
+
+/** The words between a part and its Rent Manager property, everywhere in the portal. */
+export const UNDER = ' — under ';
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[]): Foundation {
+  const byId = new Map(props.map((p) => [p.id, p]));
+  const rmByKey = new Map(rm.map((r) => [`${r.location_id}|${r.property_id}`, r]));
+  const liveGroups = groups.filter((g) => g.active !== false);
+  const direct = new Map<string, string[]>();
+  for (const g of liveGroups) for (const m of g.members) direct.set(m, [...(direct.get(m) ?? []), g.id]);
+
+  // The chain up from a property. A cycle or a missing parent stops it (the trigger forbids both; a
+  // page never loops on bad data).
+  const chain = (id: string): FoundationProperty[] => {
+    const out: FoundationProperty[] = [];
+    const seen = new Set<string>();
+    for (let p = byId.get(id); p && !seen.has(p.id); p = p.parent_property_id ? byId.get(p.parent_property_id) : undefined) { seen.add(p.id); out.unshift(p); }
+    return out;
+  };
+
+  const nodes = new Map<string, PropertyNode>();
+  for (const p of props) {
+    const up = chain(p.id);
+    const top = up[0] ?? p;
+    const tied = (x: FoundationProperty) => (x.rm_location_id != null && x.rm_property_id != null ? rmByKey.get(`${x.rm_location_id}|${x.rm_property_id}`) ?? null : null);
+    const own = tied(p);
+    const loc = p.rm_location_id ?? [...up].reverse().find((x) => x.rm_location_id != null)?.rm_location_id ?? null;
+    const locName = own?.location_name ?? (loc != null ? rm.find((r) => r.location_id === loc)?.location_name ?? null : null);
+    const gids = new Set<string>();
+    for (const x of up) for (const g of direct.get(x.id) ?? []) gids.add(g);
+    nodes.set(p.id, {
+      id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
+      parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
+      isPart: up.length > 1, active: p.active !== false, locationId: loc, locationName: locName,
+      rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
+    });
+  }
+
+  // Tree order: Rent Manager properties by name, each followed by its parts (by name, depth first).
+  const kids = new Map<string | null, PropertyNode[]>();
+  for (const n of nodes.values()) {
+    const k = n.parentId && nodes.has(n.parentId) ? n.parentId : null;
+    kids.set(k, [...(kids.get(k) ?? []), n]);
+  }
+  const ordered: PropertyNode[] = [];
+  const walk = (k: string | null) => { for (const n of (kids.get(k) ?? []).sort(byName)) { ordered.push(n); walk(n.id); } };
+  walk(null);
+  // Anything a broken parent chain kept out of the tree still belongs on the list, after the rest.
+  const placed = new Set(ordered.map((n) => n.id));
+  for (const n of [...nodes.values()].sort(byName)) if (!placed.has(n.id)) ordered.push(n);
+
+  const locations = new Map<number, string>();
+  for (const r of rm) if (!locations.has(r.location_id)) locations.set(r.location_id, r.location_name || `Location ${r.location_id}`);
+  return {
+    properties: ordered,
+    groups: liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null }))
+      .sort((a, b) => (a.kind === 'portfolio' ? 0 : 1) - (b.kind === 'portfolio' ? 0 : 1) || byName(a, b)),
+    locations: [...locations].map(([id, name]) => ({ id, name })).sort(byName),
+  };
+}
+
+/* ---------------------------------------------------------------- lookups */
+
+const cache = new WeakMap<Foundation, { node: Map<string, PropertyNode>; under: Map<string, Set<string>>; rm: Map<string, string>; short: Map<string, string>; name: Map<string, string | null> }>();
+function index(f: Foundation) {
+  let x = cache.get(f);
+  if (x) return x;
+  const node = new Map(f.properties.map((n) => [n.id, n]));
+  const under = new Map<string, Set<string>>();
+  for (const n of f.properties) for (const a of n.path) { const s = under.get(a) ?? new Set<string>(); s.add(n.id); under.set(a, s); }
+  const rm = new Map<string, string>();
+  const short = new Map<string, string>();
+  const name = new Map<string, string | null>();
+  for (const n of f.properties) {
+    if (n.locationId == null) continue;
+    if (n.rmPropertyId != null && !n.isPart) rm.set(`${n.locationId}|${n.rmPropertyId}`, n.id);
+    if (n.shortName && !n.isPart) short.set(`${n.locationId}|${n.shortName.trim().toUpperCase()}`, n.id);
+    // A name shared by two properties in one location is no answer.
+    const k = `${n.locationId}|${nameKey(n.name)}`;
+    name.set(k, name.has(k) && name.get(k) !== n.id ? null : n.id);
+  }
+  x = { node, under, rm, short, name };
+  cache.set(f, x);
+  return x;
+}
+
+/** Case, spacing, punctuation and "&"/"and" don't tell two buildings apart (lib/property-links.ts `nameKey`). */
+export const nameKey = (s: string | null | undefined): string =>
+  String(s ?? '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '');
+
+export const nodeOf = (f: Foundation, id: string | null | undefined): PropertyNode | null => (id ? index(f).node.get(id) ?? null : null);
+
+/** The label a page shows for a property id: "Part — under Property", or the name. */
+export const propertyLabel = (f: Foundation, id: string | null | undefined, none = 'No property'): string => nodeOf(f, id)?.label ?? none;
+
+/** The property and every part under it, at any depth. */
+export const withParts = (f: Foundation, ids: Iterable<string>): Set<string> => {
+  const out = new Set<string>();
+  for (const id of ids) for (const x of index(f).under.get(id) ?? [id]) out.add(x);
+  return out;
+};
+
+/** The Rent Manager property a property belongs to. */
+export const topOf = (f: Foundation, id: string | null | undefined): string | null => nodeOf(f, id)?.topId ?? null;
+
+/** True when `id` is `ancestor` or sits anywhere under it. */
+export const isUnder = (f: Foundation, id: string | null | undefined, ancestor: string): boolean => !!nodeOf(f, id)?.path.includes(ancestor);
+
+/**
+ * The portal property for a Rent Manager record, in its own location only: by PropertyID first, then
+ * the short code, then the name (only a name no other property in that location has). Mirrors
+ * `private.property_for_rm` in the database.
+ */
+export function propertyForRm(f: Foundation, loc: number | null | undefined, k: { rmPropertyId?: number | null; short?: string | null; name?: string | null }): string | null {
+  if (loc == null) return null;
+  const x = index(f);
+  if (k.rmPropertyId != null) { const hit = x.rm.get(`${loc}|${k.rmPropertyId}`); if (hit) return hit; }
+  if (k.short) { const hit = x.short.get(`${loc}|${k.short.trim().toUpperCase()}`); if (hit) return hit; }
+  if (k.name) { const hit = x.name.get(`${loc}|${nameKey(k.name)}`); if (hit) return hit; }
+  return null;
+}
+
+/* ---------------------------------------------------------------- filtering */
+
+/** What a property filter has picked. Empty everywhere is every property. */
+export type PropertyPick = { locations: string[]; portfolios: string[]; groups: string[]; properties: string[] };
+export const NO_PICK: PropertyPick = { locations: [], portfolios: [], groups: [], properties: [] };
+export type PickDim = keyof PropertyPick;
+export const pickIsEmpty = (p: PropertyPick) => !p.locations.length && !p.portfolios.length && !p.groups.length && !p.properties.length;
+
+/**
+ * Does a record at this property pass the pick? Each dimension is "any of" what is ticked, and the
+ * dimensions are all required. A property ticked takes its parts; a group holds its members' parts.
+ * A record with no property passes only an empty pick.
+ */
+export function matchesPick(f: Foundation, propertyId: string | null | undefined, pick: PropertyPick, skip?: PickDim): boolean {
+  const on = (d: PickDim) => d !== skip && pick[d].length > 0;
+  if (!on('locations') && !on('portfolios') && !on('groups') && !on('properties')) return true;
+  const n = nodeOf(f, propertyId);
+  if (!n) return false;
+  if (on('locations') && !pick.locations.includes(String(n.locationId))) return false;
+  if (on('portfolios') && !n.groupIds.some((g) => pick.portfolios.includes(g))) return false;
+  if (on('groups') && !n.groupIds.some((g) => pick.groups.includes(g))) return false;
+  if (on('properties') && !pick.properties.some((p) => n.path.includes(p))) return false;
+  return true;
+}
+
+export type PickOption = { key: string; label: string; count: number };
+export type PickOptions = Record<PickDim, PickOption[]>;
+
+/**
+ * What each list offers: only what has records under the other lists' picks, with how many (the NTQ
+ * register's rule, owner Nov 30 2026); what is ticked always stays, to untick. A property's count
+ * includes its parts'; a part is offered as "Part — under Property" after its property.
+ */
+export function pickOptions(f: Foundation, rowPropertyIds: Array<string | null | undefined>, pick: PropertyPick): PickOptions {
+  const portfolio = new Set(f.groups.filter((g) => g.kind === 'portfolio').map((g) => g.id));
+  const groupName = new Map(f.groups.map((g) => [g.id, g.name]));
+  const count = (dim: PickDim) => {
+    const n = new Map<string, number>();
+    for (const id of rowPropertyIds) {
+      if (!matchesPick(f, id, pick, dim)) continue;
+      const node = nodeOf(f, id);
+      if (!node) continue;
+      const keys = dim === 'locations' ? (node.locationId == null ? [] : [String(node.locationId)])
+        : dim === 'portfolios' ? node.groupIds.filter((g) => portfolio.has(g))
+        : dim === 'groups' ? node.groupIds.filter((g) => !portfolio.has(g))
+        : node.path;
+      for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1);
+    }
+    for (const k of pick[dim]) if (!n.has(k)) n.set(k, 0);
+    return n;
+  };
+  const loc = count('locations');
+  const port = count('portfolios');
+  const grp = count('groups');
+  const prop = count('properties');
+  const ordered = (m: Map<string, number>, label: (k: string) => string | undefined) =>
+    [...m].map(([key, c]) => ({ key, label: label(key) ?? key, count: c }));
+  return {
+    locations: ordered(loc, (k) => f.locations.find((l) => String(l.id) === k)?.name).sort(byLabel),
+    portfolios: ordered(port, (k) => groupName.get(k)).sort(byLabel),
+    groups: ordered(grp, (k) => groupName.get(k)).sort(byLabel),
+    // Tree order, so each part follows its property.
+    properties: f.properties.filter((p) => prop.has(p.id)).map((p) => ({ key: p.id, label: p.label, count: prop.get(p.id) ?? 0 })),
+  };
+}
+const byLabel = (a: PickOption, b: PickOption) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
+
+/** The portfolio and other group names a property is in, for a column or an export. */
+export function groupNamesOf(f: Foundation, id: string | null | undefined): { portfolios: string[]; groups: string[] } {
+  const n = nodeOf(f, id);
+  if (!n) return { portfolios: [], groups: [] };
+  const out = { portfolios: [] as string[], groups: [] as string[] };
+  for (const g of f.groups) if (n.groupIds.includes(g.id)) (g.kind === 'portfolio' ? out.portfolios : out.groups).push(g.name);
+  return out;
+}
+
+/** Properties for a picker in a form: tree order, parts labelled under their property, inactive ones left out unless asked. */
+export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean } = {}) =>
+  f.properties.filter((p) => (opts.inactive || p.active) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));

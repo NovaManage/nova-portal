@@ -2,12 +2,13 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import type { CaseRow, CaseScope } from '@/lib/compliance-violations-data';
+import type { CaseRow } from '@/lib/compliance-violations-data';
+import { matchesPick, NO_PICK, pickIsEmpty, type Foundation } from '@/lib/property-foundation';
 import { stageLabel, type Kind } from '@/lib/compliance-violations-core';
 import { STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, Tabs, TextButton, Toolbar,
-  fmtDate, fmtMoney, plural, useSticky, type Column,
+  Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, PropertyFilter, Tabs, TextButton, Toolbar,
+  fmtDate, fmtMoney, plural, usePropertyPick, useSticky, type Column,
 } from '@/components/ui';
 
 type Show = 'open' | 'late' | 'soon' | 'order' | 'tocall' | 'appeal' | 'toset' | 'abated' | 'closed' | 'all';
@@ -24,34 +25,32 @@ const SHOW_LABEL: Record<Show, string> = {
  * and a Section 8 case what the abated payment has cost so far. Open cases show first, the latest due on
  * top; a click opens the case.
  */
-export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, scope, canEdit, initialKind, initialShow }: {
-  cases: CaseRow[]; today: string; dueSoonDays: number; waiting: number; reading: number; people: { id: string; name: string }[]; scope: CaseScope;
+export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, foundation, canEdit, initialKind, initialShow }: {
+  cases: CaseRow[]; today: string; dueSoonDays: number; waiting: number; reading: number; people: { id: string; name: string }[]; foundation: Foundation;
   canEdit: boolean; initialKind: Kind; initialShow: Show;
 }) {
   const [kind, setKind] = useSticky<Kind>('cm.vio.kind', initialKind);
   const [show, setShow] = useSticky<Show>('cm.vio.show', initialShow);
   const [q, setQ] = useSticky('cm.vio.q', '');
-  const [prop, setProp] = useSticky('cm.vio.prop', '');
   const [follow, setFollow] = useSticky('cm.vio.follow', '');
-  const [portfolio, setPortfolio] = useSticky('cm.vio.portfolio', '');
-  const [group, setGroup] = useSticky('cm.vio.group', '');
+  // The property filter every module shares (location, portfolio, group, property; owner, Dec 15 2026).
+  const [place, setPlace] = usePropertyPick('cm.vio');
   const [inspector, setInspector] = useSticky('cm.vio.inspector', '');
 
   const ofKind = useMemo(() => cases.filter((c) => c.kind === kind), [cases, kind]);
-  const props = useMemo(() => [...new Set(ofKind.map((c) => c.property))].sort(), [ofKind]);
   const followers = useMemo(() => people.filter((p) => ofKind.some((c) => c.follow_by === p.id)), [people, ofKind]);
   // The inspector for a city case; for Section 8 the inspector the letter names (the caseworker is a column of its own).
   const inspectors = useMemo(() => [...new Set(ofKind.map((c) => inspectorOf(c)).filter(Boolean) as string[])].sort(), [ofKind]);
-  const has = (list: { id: string }[], id: string) => !!id && list.some((x) => x.id === id);
-  const pf = has(scope.portfolios, portfolio) ? portfolio : '', gr = has(scope.groups, group) ? group : '';
   const insp = inspectors.includes(inspector) ? inspector : '';
-  const scoped = useMemo(() => {
+  // Every filter but the property filter, which counts its own choices from what these leave.
+  const others = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return ofKind.filter((c) => (!prop || c.property === prop) && (!follow || c.follow_by === follow)
-      && (!pf || (scope.ofCase[c.id] ?? []).includes(pf)) && (!gr || (scope.ofCase[c.id] ?? []).includes(gr)) && (!insp || inspectorOf(c) === insp)
+    return ofKind.filter((c) => (!follow || c.follow_by === follow) && (!insp || inspectorOf(c) === insp)
       && words.every((w) => [c.place, c.property, c.ref_no, c.inspector_name, c.contact_name, c.tenant_name, c.summary, c.issuer, c.assigned, c.unit_name, ...c.tickets]
         .some((x) => String(x ?? '').toLowerCase().includes(w))));
-  }, [ofKind, q, prop, follow, pf, gr, insp, scope]);
+  }, [ofKind, q, follow, insp]);
+  const placeRows = useMemo(() => others.map((c) => c.property_id), [others]);
+  const scoped = useMemo(() => others.filter((c) => matchesPick(foundation, c.property_id, place)), [others, foundation, place]);
 
   const open = scoped.filter((c) => !c.closed_on);
   const late = open.filter((c) => c.late);
@@ -68,8 +67,8 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
   const rows = [...(pick[show] ?? open)].sort((a, b) => rank(a).localeCompare(rank(b)));
   const toggle = (s: Show) => setShow(show === s ? 'open' : s);
   const openOf = (k: Kind) => cases.filter((c) => c.kind === k && !c.closed_on).length;
-  const filtering = Boolean(q.trim() || prop || follow || pf || gr || insp);
-  const clear = () => { setQ(''); setProp(''); setFollow(''); setPortfolio(''); setGroup(''); setInspector(''); };
+  const filtering = Boolean(q.trim() || follow || insp || !pickIsEmpty(place));
+  const clear = () => { setQ(''); setFollow(''); setPlace(NO_PICK); setInspector(''); };
 
   return (
     <Page template="list">
@@ -85,7 +84,7 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
         </Alert>
       )}
 
-      <Tabs label="Kind of case" idPrefix="vio" value={kind} onChange={(k) => { setKind(k); setProp(''); }}
+      <Tabs label="Kind of case" idPrefix="vio" value={kind} onChange={(k) => { setKind(k); setPlace({ ...place, properties: [] }); }}
         items={[{ key: 'city', label: 'City violations', count: openOf('city') }, { key: 'section8', label: 'Section 8', count: openOf('section8') }]} />
 
       <div role="tabpanel" id={`vio-panel-${kind}`} aria-labelledby={`vio-${kind}`} className="n-stack loose">
@@ -95,22 +94,7 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             <input className="n-input" type="search" placeholder="Address, number, inspector, tenant, work order" value={q}
               onChange={(e) => setQ(e.target.value)} aria-label="Search cases" />
           </div>
-          {scope.portfolios.length > 0 && (
-            <select className="n-select" value={pf} onChange={(e) => setPortfolio(e.target.value)} aria-label="Portfolio">
-              <option value="">Every portfolio</option>
-              {scope.portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
-          <select className="n-select" value={prop} onChange={(e) => setProp(e.target.value)} aria-label="Property">
-            <option value="">Every property</option>
-            {props.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-          {scope.groups.length > 0 && (
-            <select className="n-select" value={gr} onChange={(e) => setGroup(e.target.value)} aria-label="Group">
-              <option value="">Every group</option>
-              {scope.groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </select>
-          )}
+          <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
           {inspectors.length > 0 && (
             <select className="n-select" value={insp} onChange={(e) => setInspector(e.target.value)} aria-label="Inspector">
               <option value="">Every inspector</option>

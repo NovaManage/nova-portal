@@ -370,6 +370,10 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
         rows.push({
           location_id: L.id, lease_id: m.leaseId, loc: L.key, tenant_id: m.tenantId,
           tenant: t.first ? `${t.last}, ${t.first}` : t.last, portfolio: portfolioOf(L.key, p.name), property: p.name,
+          // Rent Manager's own ids, so the portal property is found by id (the database fills property_id
+          // from them, 2027-01-23-property-foundation.sql); the name alone broke when Rent Manager renamed it.
+          rm_property_id: Number.isFinite(m.propertyId) && m.propertyId > 0 ? m.propertyId : null,
+          rm_unit_id: m.unitId > 0 ? m.unitId : null,
           unit: unitName || null, unit_type: u?.type || null, manager: u?.pm || p.manager || null,
           move_in: m.moveIn, move_out: m.moveOut, notice_date: m.notice,
           eviction: ev.call, eviction_detail: ev.detail, transfer,
