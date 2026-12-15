@@ -12,9 +12,6 @@
       "app/recs/page.tsx": 1,
       "app/users/permissions/scope-choices.ts": 1,
       "lib/actions.ts": 6,
-      "lib/compliance-make-ready-run.ts": 2,
-      "lib/compliance-violations-actions.ts": 1,
-      "lib/compliance-violations-data.ts": 2,
       "lib/insurance-setup-actions.ts": 1,
       "lib/inventory-data.ts": 1,
       "lib/inventory-rm.ts": 1,
@@ -35,8 +32,6 @@
     },
     "own-filter": {
       "app/claims/ClaimsView.tsx": 1,
-      "app/compliance/make-ready/MakeReadyView.tsx": 3,
-      "app/compliance/move-outs/MoveOutsView.tsx": 2,
       "app/history/BuildingTable.tsx": 1,
       "app/leasing/units/RentersTold.tsx": 1,
       "app/policies/usePolicyFilters.tsx": 1,
@@ -45,11 +40,9 @@
       "components/payroll/ExceptionsBoard.tsx": 1
     },
     "hardcoded-places": {
-      "lib/collections-dashboard.ts": 1,
-      "lib/compliance-core.ts": 3
+      "lib/collections-dashboard.ts": 1
     },
     "part-walk": {
-      "lib/compliance-violations-actions.ts": 1,
       "lib/leasing-sync.ts": 1
     }
   }
