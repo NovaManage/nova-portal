@@ -129,7 +129,7 @@ export default function CasesTable({ rows: all, foundation, stage, stages, owedH
         {picked.length > toCall.length && <p className="n-sub">{picked.length - toCall.length} ticked {picked.length - toCall.length === 1 ? 'case is' : 'cases are'} left off: nothing owed (no call needed) or a test case.</p>}
         <ul>{toCall.slice(0, 40).map((r) => <li key={r.id}>{r.name} · {r.where}{r.pm ? ` · ${r.pm}` : ''}</li>)}</ul>
       </Confirm>}
-      <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/collections/cases/${r.id}`} stickyKey="coll.cases" selected={(r) => sel.has(r.id)}
+      <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/collections/cases/${r.id}`} stickyKey="coll.cases" selected={(r) => sel.has(r.id)} pageSize={100}
         attention={(r) => r.late} caption="NTQ cases"
         totalsLabel={() => `Total, ${real.length} case${real.length === 1 ? '' : 's'}${real.length < shown.length ? ` (${shown.length - real.length} test left out)` : ''}`}
         empty={<Empty title="No cases here.">{filtered ? 'Nothing matches these filters. Clear them to see every open case.' : 'Every NTQ starts from the monthly review, under the Monthly review tab.'}</Empty>} />

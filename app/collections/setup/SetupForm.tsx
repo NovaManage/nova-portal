@@ -9,7 +9,7 @@ import type { CollectionsSettings } from '@/lib/collections';
 import { CC_KEYS, CC_LABELS, type CcKey } from '@/lib/collections-cc';
 import {
   Badge, Button, Card, CardBody, CardHead, Chip, DataTable, DL, DropZone, Field, Footnote, Joined, PageSection, Sections, Skeleton, Switch,
-  type Column, type SectionGroup,
+  fmtMoney, type Column, type SectionGroup,
 } from '@/components/ui';
 
 type Loc = { id: number; name: string };
@@ -107,7 +107,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
     : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(card)}>{word}</Button>);
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
   const plural = (n: number | '' | null | undefined, one: string, many = `${one}s`) => (n === '' || n == null ? shown(null) : `${n} ${Number(n) === 1 ? one : many}`);
-  const money = (n: number | null | undefined) => (n == null || (n as any) === '' ? shown(null) : `$${Number(n).toLocaleString('en-US')}`);
+  const money = (n: number | null | undefined) => (n == null || (n as any) === '' ? shown(null) : fmtMoney(Number(n)));
 
   /* The fields, while a card is open. A field this person may not change stays as it is. */
   const num = (k: keyof CollectionsSettings, label: string, unit: string, hint: string, min = 0, max = 365) => (

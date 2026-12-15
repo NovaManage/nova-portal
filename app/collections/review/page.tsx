@@ -4,7 +4,9 @@ import { Alert, Page, PageHead, fmtDate, fmtDateTime } from '@/components/ui';
 import { loadSettings } from '@/lib/collections-run';
 import ReviewTable from './ReviewTable';
 import NtqTabs from '@/components/collections/NtqTabs';
-import { addDays, monthStart, reviewDateFor, section8DateFor, todayNY, type ReviewKind } from '@/lib/collections';
+import { addDays, monthStart, reviewDateFor, section8DateFor, todayNY, isManaged, type ReviewKind } from '@/lib/collections';
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { stripCalls } from '@/lib/permissions/redact';
 import { tableReader } from '@/lib/permissions/pay-reader';
 
@@ -30,9 +32,12 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     .is('decision', null).is('left_on', null).eq('in_case', false) : { data: [] as any[] };
   const count = (k: ReviewKind) => (undecided ?? []).filter((r: any) => thisMonth.find((c: any) => c.id === r.cycle_id && (c.kind ?? 'regular') === k)).length;
   const next = todayNY() <= reviewDateFor(now, s) ? now : monthStart(addDays(now, 32));
-  const { data: rows } = cycle
-    ? await sb.from('collections_reviews').select('*').eq('cycle_id', cycle.id).order('owed', { ascending: false })
-    : { data: [] };
+  const foundation = await loadPropertyFoundation(sb);
+  // Every row of the run (Supabase stops at 1,000), without a property no longer managed (owner, Dec 15 2026).
+  const rows = cycle
+    ? (await readAll(() => sb.from('collections_reviews').select('*').eq('cycle_id', cycle.id).order('owed', { ascending: false }).order('id'))).data
+      .filter((r: any) => isManaged(foundation, r.property_id))
+    : [];
   const ids = [...new Set((rows ?? []).map((r: any) => r.tenant_id))];
   /* The calls are Monthly review › Tenant details' own (owner's rule 2: not Cases'): read as that part
      shows them (tableReader via), and none at all when it is None. */
@@ -62,7 +67,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       {cycle?.note && <Alert tone="warn" title="Rent Manager could not be read for every location on this list.">
         Tenants there keep the figures from the last good read, and anyone new there is not listed yet. Read Rent Manager again to try once more. What Rent Manager said: {cycle.note}
       </Alert>}
-      <ReviewTable rows={rows ?? []} calls={stripCalls(calls ?? [], callReader.perms)} canEdit={holds(p, 'collections.review', 'edit')} rmUrl={s.rm_tenant_url}
+      <ReviewTable rows={rows} foundation={foundation} calls={stripCalls(calls ?? [], callReader.perms)} canEdit={holds(p, 'collections.review', 'edit')} rmUrl={s.rm_tenant_url}
         months={cycles.map((c: any) => c.month)} month={cycle?.month ?? null} kind={kind} ntqFee={Number(s.ntq_fee)} />
     </Page>
   );

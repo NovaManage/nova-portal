@@ -1205,7 +1205,8 @@ t('the list beside a case is its own register, with that register\'s filters (ow
   const screen = readFileSync('app/collections/cases/[id]/caseScreen.tsx', 'utf8');
   // No NTQ / Legal pills: an NTQ case lists NTQ cases, a legal case legal cases.
   assert.doesNotMatch(view, /label: 'NTQ' \}/);
-  assert.match(screen, /where === 'court'\s*\? sb\.from\('collections_cases_seen'\)\.select\(LEGAL_COLUMNS\)\.not\('sent_attorney_on', 'is', null\)/);
+  // Every legal case, read whole (readAll: Supabase stops at 1,000).
+  assert.match(screen, /where === 'court'\s*\? readAll\(\(\) => sb\.from\('collections_cases_seen'\)\.select\(LEGAL_COLUMNS\)\.not\('sent_attorney_on', 'is', null\)/);
   assert.match(screen, /\.is\('sent_attorney_on', null\)/);
   // The same filters and the same kept keys as the list pages.
   assert.match(rail, /useNtqFilters\(rows, kept, stages, foundation\)/);
@@ -1213,17 +1214,23 @@ t('the list beside a case is its own register, with that register\'s filters (ow
   for (const l of ['Stage', 'Status']) assert.ok(rail.includes(`label="${l}"`), l);
   // Portfolio, property group and property: the shared property filter (Dec 15 2026).
   assert.ok(rail.includes('<PropertyFilter foundation={foundation} rows={f.placeRows}'));
-  assert.ok(rail.includes('Closed too') && rail.includes("label: 'Overdue'") && rail.includes("label: 'Due today'") && rail.includes('aria-label="Location"'));
-  assert.match(readFileSync('app/collections/court/CourtSheet.tsx', 'utf8'), /legalView\(enriched, f\)/);
-  // The filters' logic, shared: the legal view filters by tab, location, status, focus, closed and search.
+  assert.ok(rail.includes('Closed too') && rail.includes("label: 'Overdue'") && rail.includes("label: 'Due today'"));
+  // The legal list's location is the one property filter too, kept with the Legal cases page's (Dec 15 2026).
+  assert.ok(rail.includes('<PropertyFilter foundation={foundation} rows={v.placeRows}') && rail.includes("usePropertyPick('coll.legal')"));
+  const sheet = readFileSync('app/collections/court/CourtSheet.tsx', 'utf8');
+  assert.match(sheet, /legalView\(enriched, f, \(r\) => matchesPick\(foundation, r\.property_id, place\)\)/);
+  assert.ok(sheet.includes("usePropertyPick('coll.legal')") && !sheet.includes('aria-label="Location"'));
+  // The filters' logic, shared: the legal view filters by tab, place, status, focus, closed and search.
   const { enrichLegal, legalView, LEGAL_START } = legalFiltersLib;
   const rows = enrichLegal([
-    { id: 'a', name: 'Pat Example', status: 'open', sent_attorney_on: '2026-11-01', court: {}, location_name: 'North', unit: '1' },
-    { id: 'b', name: 'Sam Example', status: 'closed', sent_attorney_on: '2026-10-01', court: {}, closed_on: '2026-11-20', location_name: 'South', unit: '2' },
+    { id: 'a', name: 'Pat Example', status: 'open', sent_attorney_on: '2026-11-01', court: {}, location_name: 'North', property_id: 'north', unit: '1' },
+    { id: 'b', name: 'Sam Example', status: 'closed', sent_attorney_on: '2026-10-01', court: {}, closed_on: '2026-11-20', location_name: 'South', property_id: 'south', unit: '2' },
   ], '2026-12-14');
   assert.deepEqual(legalView(rows, LEGAL_START).shown.map((r: any) => r.id), ['a']);
   assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true }).shown.map((r: any) => r.id).sort(), ['a', 'b']);
-  assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true, loc: 'South' }).shown.map((r: any) => r.id), ['b']);
+  const south = legalView(rows, { ...LEGAL_START, closed: true }, (r) => r.property_id === 'south');
+  assert.deepEqual(south.shown.map((r: any) => r.id), ['b']);
+  assert.deepEqual(south.placeRows, ['north', 'south'], 'the property filter counts what the tab leaves, before its own pick');
   assert.deepEqual(legalView(rows, { ...LEGAL_START, closed: true, q: 'pat' }).shown.map((r: any) => r.id), ['a']);
   assert.deepEqual(legalView(rows, { ...LEGAL_START, tab: 'stip' }).shown, []);
 });

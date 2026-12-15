@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead, lastRead } from '@/components/collections/useRmRead';
@@ -44,6 +44,7 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const { run: runIt, busy } = useRun();
   const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
+  const failed = useSearchParams().get('failed');
   const [confirm, setConfirm] = useState<RmAsk | null>(null);
   const [closing, setClosing] = useState(false);
   const [dating, setDating] = useState(false);
@@ -192,6 +193,8 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
 
           {c.is_test && <TestBar c={c} today={today} busy={busy} run={run} />}
           {reader.alert}
+          {/* A file or letter that could not be opened comes back here with why (lib/download-refused fileRefused). */}
+          {failed && <Alert tone="stop" title="The file could not be opened.">{failed}</Alert>}
           {/* The SSN and date of birth the attorney asks for, at the return date (owner, Dec 10 2026): only for
               someone with Tenant identity, hidden until asked, never stored (lib/collections-identity.ts). */}
           {!c.__hidden?.identity && identityOpen(c) && <IdentityReveal caseId={c.id} name={c.name} />}

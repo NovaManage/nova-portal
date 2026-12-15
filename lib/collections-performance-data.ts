@@ -5,6 +5,7 @@
  * with the service client after checking the guest's invitation.
  */
 import { DASH_LOCATIONS } from '@/lib/collections-dashboard';
+import { propertyForRm, type Foundation } from '@/lib/property-foundation';
 import { hasRmLocation, hasRmName, seesAll, sumCents, fromCents, type Scope } from '@/lib/permissions/scope-part';
 
 type Db = any;
@@ -37,6 +38,26 @@ export async function loadPerformance(db: Db, day?: string | null, opts: { withL
     run = data ?? null;
   }
   return { days: list, run, last: last as PerfLast | null, latest: list[0]?.as_of ?? null };
+}
+
+/**
+ * Every row of a day with its portal property (`property_id`), for the one property filter. Days worked
+ * out since Dec 15 2026 carry it; an earlier day's row is found by its property's name in its location
+ * (a collections row of an earlier day names no location: the one dashboard location whose property has
+ * that name, else none).
+ */
+export function withPlaces<R extends PerfRun | null>(run: R, f: Foundation): R {
+  if (!run?.data) return run;
+  const find = (r: any) => {
+    if (r.property_id) return r.property_id;
+    const loc = r.loc_id ?? LOC_BY_KEY[r.loc];
+    if (loc != null) return propertyForRm(f, loc, { name: r.property });
+    const hits = DASH_LOCATIONS.map((l) => propertyForRm(f, l.id, { name: r.property })).filter(Boolean);
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const d = run.data;
+  const add = (rows: any[] | undefined) => (rows ?? []).map((r) => ({ ...r, property_id: find(r) }));
+  return { ...run, data: { ...d, collections: add(d.collections), owes: add(d.owes), subsidy: add(d.subsidy) } } as R;
 }
 
 /* ------------------------------------------------- a limited person's part */

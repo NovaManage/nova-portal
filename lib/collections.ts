@@ -384,7 +384,7 @@ function recommendOne(f: ReviewFacts, today: string): Recommendation {
   const promised = f.promise?.date && f.promise.date >= today ? f.promise : null;
   const vague = '';
   // What was promised in the note's own terms; an amount alone only when it is the whole promise.
-  const what = promised ? (promised.text && promised.text.length <= 90 ? `${promised.text} ` : promised.amount ? `$${Math.round(promised.amount).toLocaleString()} ` : '') : '';
+  const what = promised ? (promised.text && promised.text.length <= 90 ? `${promised.text} ` : promised.amount ? `${fmtMoney(promised.amount, { whole: true })} ` : '') : '';
   // A new promise earns a wait only from someone who kept the last ones (owner, Nov 2026).
   if (promised && !broken) {
     return { action: 'wait', reason: `Promised ${what}by ${fmtDay(promised.date!)}`, waitUntil: addDays(promised.date!, 1) };
@@ -392,7 +392,7 @@ function recommendOne(f: ReviewFacts, today: string): Recommendation {
   const lead = vague + (promised ? `New promise by ${fmtDay(promised.date!)}, but ${broke} · ` : broke ? `${broke[0].toUpperCase()}${broke.slice(1)} · ` : '');
   // Paid this month's rent: the open balance decides — over the threshold, NTQ; at or under it, wait.
   const limit = f.threshold ?? 1000;
-  const lim = `$${Math.round(limit).toLocaleString()}`;
+  const lim = fmtMoney(limit, { whole: true });
   if (f.rent > 0 && f.paidThisMonth >= f.rent) {
     return f.owed > limit
       ? { action: 'ntq', reason: `${lead}Paid this month’s rent but still owes over ${lim}`, waitUntil: null }

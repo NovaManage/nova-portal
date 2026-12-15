@@ -1,3 +1,5 @@
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { notFound, redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions } from '@/lib/permissions/server';
@@ -36,7 +38,7 @@ export async function caseScreen(id: string, where: 'ntq' | 'court') {
     /* The register beside the record: the cases of its own kind, read as that kind's register reads them
        (owner, Dec 14 2026: NTQ and legal are two registers, never mixed; each with its own filters). */
     where === 'court'
-      ? sb.from('collections_cases_seen').select(LEGAL_COLUMNS).not('sent_attorney_on', 'is', null)
+      ? readAll(() => sb.from('collections_cases_seen').select(LEGAL_COLUMNS).not('sent_attorney_on', 'is', null).order('id'))
       : sb.from('collections_cases_seen').select('*').is('sent_attorney_on', null).or('status.eq.open,status.eq.closed').order('approved_on', { ascending: false }).limit(800),
     /* The typical timeline, from every case: dates only. Read with the rest, from the table: through
        collections_cases_seen it waited for everything above and then worked out every case's hidden
@@ -68,7 +70,7 @@ export async function caseScreen(id: string, where: 'ntq' | 'court') {
   const seen = caseAsSeen(c, p);
   let register: Register;
   if (where === 'court') {
-    register = { kind: 'legal', rows: open ?? [], owedHidden: Boolean(seen.__hidden?.balances) };
+    register = { kind: 'legal', rows: open ?? [], foundation: await loadPropertyFoundation(sb), owedHidden: Boolean(seen.__hidden?.balances) };
   } else {
     // As the NTQ cases page builds its rows (lib/collections-registers): a case with the attorney is on Legal cases.
     const COURT: StageKey[] = ['in_court', 'stipulation'];

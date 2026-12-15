@@ -6,9 +6,10 @@ import { useRmRead } from '@/components/collections/useRmRead';
 import { refreshDashboard } from '@/lib/collections-dashboard-actions';
 import type { PerfDay, PerfLast, PerfRun } from '@/lib/collections-performance-data';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHead, DataTable, DatePicker, Empty, Footnote, Icon, Kpi, Menu, Page, PageHead, Seg, Tabs, Toolbar,
-  sortRows, useSticky, fmtDate, fmtDateTime, fmtMoney, type Column,
+  Alert, Badge, Button, Card, CardBody, CardHead, DataTable, DatePicker, Empty, Footnote, Icon, Kpi, Menu, Page, PageHead, PropertyFilter, Seg, Tabs, Toolbar,
+  sortRows, usePropertyPick, useSticky, fmtDate, fmtDateTime, fmtMoney, type Column,
 } from '@/components/ui';
+import { matchesPick, NO_PICK, pickIsEmpty, pickOptions, type Foundation } from '@/lib/property-foundation';
 import { exportName, saveFile, tablePdf, tableXlsx, type ExportCol, type ExportTable } from '@/lib/table-export';
 
 /*
@@ -24,9 +25,11 @@ type Owe = { id: number; tenant: string; units: string; property: string; portfo
 type Sub = { id: number; tenant: string; units: string; property: string; portfolio: string; manager: string; moved_out: string; status: string;
   s_month: number; s_1: number; s_2: number; s_3_5: number; s_6_11: number; s_12p: number; s_total: number; balance: number; agency: string };
 
-const PORTS = ['SBM', 'CRA', 'CT', 'AD', 'SD', 'NB'];
-const NAMES: Record<string, string> = { SBM: 'SBM', CRA: 'Carriage-Regency', CT: 'BHNV CT', AD: 'Alden-Dean', SD: 'Silas Deane', NB: 'West Main Street' };
-const pname = (p: string) => NAMES[p] ?? p;
+/* Since Dec 15 2026 a row's portfolio is its property group's name (lib/collections-dashboard dashboardPlaces).
+   A day kept from before names it by the old code, shown in words; nothing new is ever written with these. */
+const OLD_CODES = ['SBM', 'CRA', 'CT', 'AD', 'SD', 'NB'];
+const OLD_NAMES: Record<string, string> = { SBM: 'SBM', CRA: 'Carriage-Regency', CT: 'BHNV CT', AD: 'Alden-Dean', SD: 'Silas Deane', NB: 'West Main Street' };
+const pname = (p: string) => OLD_NAMES[p] ?? p;
 const BUCKETS: [keyof Sub, string][] = [['s_month', 'This month'], ['s_1', '1 month'], ['s_2', '2 months'], ['s_3_5', '3–5 months'], ['s_6_11', '6–11 months'], ['s_12p', '12+ months']];
 const NO_AGENCY = 'No subsidy set in RM';
 /** The two tenant lists' first sort, shared by the table and its download. */
@@ -41,7 +44,7 @@ const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + Number(f
 /** 80%+ on track, 70–79.99% watch, under 70% behind: the state colours, as the original report had them. */
 const band = (p: number) => (p >= 0.8 ? 'ok' : p >= 0.7 ? 'warn' : 'stop') as 'ok' | 'warn' | 'stop';
 const uniq = (a: string[]) => [...new Set(a.filter(Boolean))].sort();
-const portOrder = (a: string[]) => PORTS.filter((p) => a.includes(p)).concat(uniq(a).filter((p) => !PORTS.includes(p)));
+const portOrder = (a: string[]) => OLD_CODES.filter((p) => a.includes(p)).concat(uniq(a).filter((p) => !OLD_CODES.includes(p)));
 const Pct = ({ p }: { p: number }) => <Badge tone={band(p)}>{pct2(p)}</Badge>;
 /** 11/29/2026 as 2026-11-29, for a file name. */
 const isoDay = (t: string) => t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/, (_, m, d, y) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
@@ -64,9 +67,11 @@ function subStats(cs: Coll[], ss: Sub[]) {
 
 type Tab = 'collections' | 'subsidy';
 
-export default function DashboardView({ run, last, days = [], latest = null, canRefresh, part = false,
+export default function DashboardView({ run, foundation, last, days = [], latest = null, canRefresh, part = false,
   showIssues = false, tabs = ['collections', 'subsidy'] }: {
   run: PerfRun | null; last: PerfLast | null;
+  /** The one property foundation, for the property filter (each row carries its property_id: withPlaces). */
+  foundation: Foundation;
   /** Every day kept, newest first; one per day. */
   days?: PerfDay[]; latest?: string | null;
   canRefresh: boolean;
@@ -115,8 +120,8 @@ export default function DashboardView({ run, last, days = [], latest = null, can
         <Card className="n-maxw"><Empty title="No figures yet">{canRefresh ? 'Press Refresh now to work the figures out from Rent Manager (a minute or two).'
           : 'The figures are worked out each morning; they will show here after the first run.'}</Empty></Card>
       ) : tab === 'collections'
-        ? <Collections key={run.as_of} coll={d.collections} owes={d.owes} month={d.month} through={usDate(d.through)} day={isoDay(d.through)} issues={showIssues && !part ? run.issues : null} part={part} />
-        : <Subsidy key={run.as_of} coll={d.collections} subsidy={d.subsidy} month={d.month} through={usDate(d.through)} day={isoDay(d.through)} issues={showIssues && !part ? run.issues : null} part={part} />}
+        ? <Collections key={run.as_of} foundation={foundation} coll={d.collections} owes={d.owes} month={d.month} through={usDate(d.through)} day={isoDay(d.through)} issues={showIssues && !part ? run.issues : null} part={part} />
+        : <Subsidy key={run.as_of} foundation={foundation} coll={d.collections} subsidy={d.subsidy} month={d.month} through={usDate(d.through)} day={isoDay(d.through)} issues={showIssues && !part ? run.issues : null} part={part} />}
     </Page>
   );
 }
@@ -245,7 +250,7 @@ const inSlice = (r: { portfolio: string; manager: string; property: string }, k:
 
 /* ------------------------------------------------------------- collections */
 
-function Collections({ coll, owes, month, through, day, issues, part }: { coll: Coll[]; owes: Owe[]; month: string; through: string; day: string; issues: any; part?: boolean }) {
+function Collections({ foundation, coll, owes, month, through, day, issues, part }: { foundation: Foundation; coll: Coll[]; owes: Owe[]; month: string; through: string; day: string; issues: any; part?: boolean }) {
   const m1 = month.split(' ')[0];
   const t = collStats(coll, owes);
   const stats = (cs: Coll[], k: any) => collStats(cs, owes.filter((o) => inSlice(o, k)));
@@ -269,8 +274,9 @@ function Collections({ coll, owes, month, through, day, issues, part }: { coll: 
     <Grouped title="Collected, by where" sub="% = 1 − open ÷ charged: green 80% and up, amber 70–79.99%, red under 70%. Open a row for the next level down." coll={coll}
       stats={stats} cols={cols} first={(top) => (top === 'portfolio' ? 'Portfolio' : 'Manager')} stickyKey="coll.perf.coll" />
     <Issues issues={issues} />
-    <WhoOwes owes={owes} through={through} day={day} part={part} />
-    <Footnote>Scope: tenants with a unit only. Applicants, scanning and dummy accounts, Nova Realty Management and South Montgomery are left out.
+    <WhoOwes foundation={foundation} owes={owes} through={through} day={day} part={part} />
+    <Footnote>Scope: tenants with a unit only. Each property counts under its portfolio (Lists › Property groups). Applicants, scanning and dummy accounts,
+      properties that are not in the portal, are no longer managed or are in no portfolio, and those left out in Setup, are left out.
       Collected means payments only: ordinary credits reduce charges, and write-offs stay in charges as not collected. Worked out by the portal from Rent Manager
       with the formulas of the Collections by Property and Dashboard Owes reports, as of {through}.</Footnote>
     {part && <PartNote />}
@@ -284,31 +290,31 @@ const PartNote = () => (
     Carriage – Regency location; its tenants who owe are listed by their own property as usual.</Footnote>
 );
 
-/** Manager, portfolio and property lists that follow each other, and a search box; kept for the session. */
-function useFilters<R extends { manager: string; portfolio: string; property: string; tenant: string; units: string }>(rows: R[], key: string) {
-  const [f, setF] = useSticky(`coll.perf.${key}.filters`, { pm: '', port: '', prop: '', q: '' });
+/** A manager list and a search box, and the one property filter (location, portfolio, group, property); kept for the session. */
+function useFilters<R extends { manager: string; portfolio: string; property: string; tenant: string; units: string; property_id?: string | null }>(rows: R[], key: string, foundation: Foundation) {
+  const [f, setF] = useSticky(`coll.perf.${key}.filters`, { pm: '', q: '' });
+  const [place, setPlace] = usePropertyPick(`coll.perf.${key}`);
   const pms = uniq(rows.map((r) => r.manager));
   const byPm = rows.filter((r) => !f.pm || r.manager === f.pm);
-  const ports = portOrder(byPm.map((r) => r.portfolio));
-  const port = ports.includes(f.port) ? f.port : '';
-  const byPort = byPm.filter((r) => !port || r.portfolio === port);
-  const props = uniq(byPort.map((r) => r.property));
-  const prop = props.includes(f.prop) ? f.prop : '';
   const q = f.q.trim().toLowerCase();
-  const shown = byPort.filter((r) => (!prop || r.property === prop) && (!q || `${r.tenant} ${r.units} ${r.property}`.toLowerCase().includes(q)));
+  const own = byPm.filter((r) => !q || `${r.tenant} ${r.units} ${r.property}`.toLowerCase().includes(q));
+  const shown = own.filter((r) => matchesPick(foundation, r.property_id, place));
+  const placeRows = useMemo(() => own.map((r) => r.property_id), [own]);
+  const filtered = Boolean(f.pm || f.q || !pickIsEmpty(place));
   const controls = <>
     <div className="n-search"><Icon name="search" />
       <input className="n-input sm" placeholder="Tenant, unit or property" aria-label="Find a tenant" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} /></div>
     <select className="n-select sm" aria-label="Property manager" value={f.pm} onChange={(e) => setF({ ...f, pm: e.target.value })}>
-      <option value="">All managers</option>{pms.map((m) => <option key={m}>{m}</option>)}</select>
-    <select className="n-select sm" aria-label="Portfolio" value={port} onChange={(e) => setF({ ...f, port: e.target.value, prop: '' })}>
-      <option value="">All portfolios</option>{ports.map((p) => <option key={p} value={p}>{pname(p)}</option>)}</select>
-    <select className="n-select sm" aria-label="Property" value={prop} onChange={(e) => setF({ ...f, prop: e.target.value })}>
-      <option value="">All properties</option>{props.map((p) => <option key={p}>{p}</option>)}</select>
-    {(f.pm || f.port || f.prop || f.q) && <Button size="sm" variant="ghost" onClick={() => setF({ pm: '', port: '', prop: '', q: '' })}>Clear filters</Button>}
+      <option value="">Every manager</option>{pms.map((m) => <option key={m}>{m}</option>)}</select>
+    <PropertyFilter size="sm" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+    {filtered && <Button size="sm" variant="ghost" onClick={() => { setF({ pm: '', q: '' }); setPlace(NO_PICK); }}>Clear filters</Button>}
   </>;
   // The filters in words, for the top of a download: a list cut down should say so.
-  const on = [f.pm && `manager ${f.pm}`, port && `portfolio ${pname(port)}`, prop && `property ${prop}`, q && `search “${f.q.trim()}”`].filter(Boolean);
+  const picked = pickOptions(foundation, placeRows, place);
+  const said = (d: 'locations' | 'portfolios' | 'groups' | 'properties', word: string) => place[d].length
+    ? `${word} ${place[d].map((k) => picked[d].find((o) => o.key === k)?.label ?? k).join(', ')}` : '';
+  const on = [f.pm && `manager ${f.pm}`, said('locations', 'location'), said('portfolios', 'portfolio'), said('groups', 'group'), said('properties', 'property'),
+    q && `search “${f.q.trim()}”`].filter(Boolean);
   return { shown, controls, filters: on as string[] };
 }
 
@@ -336,14 +342,14 @@ const aboutLines = (through: string, count: string, filters: string[], part?: bo
   ...(part ? ['Your properties only.'] : []),
 ];
 
-function WhoOwes({ owes, through, day, part }: { owes: Owe[]; through: string; day: string; part?: boolean }) {
+function WhoOwes({ foundation, owes, through, day, part }: { foundation: Foundation; owes: Owe[]; through: string; day: string; part?: boolean }) {
   const [exSub, setExSub] = useSticky('coll.perf.exsub', false);
   const base = useMemo(() => exSub ? owes.map((o) => {
     const removed = Math.round((o.open_s8 + (o.open_s8_prior || 0)) * 100) / 100;
     return { ...o, open_s8: 0, open_prior: Math.round((o.open_prior - (o.open_s8_prior || 0)) * 100) / 100,
       balance: Math.round((o.balance - removed) * 100) / 100, sub_removed: removed };
   }) : owes, [owes, exSub]);
-  const { shown, controls, filters } = useFilters(base, 'owes');
+  const { shown, controls, filters } = useFilters(base, 'owes', foundation);
   const owing = shown.filter((o) => o.balance > 0.004);
   const dropped = shown.length - owing.length;
   const cols: Column<Owe>[] = [
@@ -390,7 +396,7 @@ function WhoOwes({ owes, through, day, part }: { owes: Owe[]; through: string; d
 
 /* ---------------------------------------------------------------- subsidy */
 
-function Subsidy({ coll, subsidy, month, through, day, issues, part }: { coll: Coll[]; subsidy: Sub[]; month: string; through: string; day: string; issues: any; part?: boolean }) {
+function Subsidy({ foundation, coll, subsidy, month, through, day, issues, part }: { foundation: Foundation; coll: Coll[]; subsidy: Sub[]; month: string; through: string; day: string; issues: any; part?: boolean }) {
   const m1 = month.split(' ')[0];
   const t = subStats(coll, subsidy);
   const s8Open = sum(coll, (r) => r.s8_open);
@@ -449,17 +455,17 @@ function Subsidy({ coll, subsidy, month, through, day, issues, part }: { coll: C
       </Card>
     </div>
     <Issues issues={issues} />
-    <SubTenants rows={rows} through={through} day={day} part={part} />
+    <SubTenants foundation={foundation} rows={rows} through={through} day={day} part={part} />
     <Footnote>Subsidy = the Section 8 charge type in each Rent Manager location (Section 8 Abatement is not counted). Every amount is worked out
       from Rent Manager with the same formulas as the Collections tab, as of {through}.</Footnote>
     {part && <PartNote />}
   </>;
 }
 
-function SubTenants({ rows, through, day, part }: { rows: Sub[]; through: string; day: string; part?: boolean }) {
+function SubTenants({ foundation, rows, through, day, part }: { foundation: Foundation; rows: Sub[]; through: string; day: string; part?: boolean }) {
   const [agency, setAgency] = useSticky('coll.perf.agency.pick', '');
   const open = rows.filter((r) => r.s_total > 0.004);
-  const { shown, controls, filters } = useFilters(open, 'sub');
+  const { shown, controls, filters } = useFilters(open, 'sub', foundation);
   const agencies = uniq(shown.map((r) => r.agency));
   const ag = agencies.includes(agency) ? agency : '';
   const list = shown.filter((r) => !ag || r.agency === ag);
@@ -486,7 +492,7 @@ function SubTenants({ rows, through, day, part }: { rows: Sub[]; through: string
       <CardHead title={`${int(list.length)} tenants with open subsidy`} sub="Every tenant counted this month (lease active any day of the month, so move-outs this month included) with Section 8 not yet paid, whatever their total balance." />
       <Toolbar end={<Download table={table} day={day} what="the tenants with open subsidy" />}>{controls}
         <select className="n-select sm" aria-label="Agency" value={ag} onChange={(e) => setAgency(e.target.value)}>
-          <option value="">All agencies</option>{agencies.map((a) => <option key={a}>{a}</option>)}</select>
+          <option value="">Every agency</option>{agencies.map((a) => <option key={a}>{a}</option>)}</select>
       </Toolbar>
       <DataTable pageSize={100} columns={cols} rows={list} rowKey={(r) => String(r.id)} stickyKey="coll.perf.subtenants" defaultSort={SUB_SORT}
         totalsLabel={(rs) => `Total, ${int(rs.length)} tenants`} caption="Tenants with open subsidy" compact
