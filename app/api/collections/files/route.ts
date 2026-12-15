@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal } from '@/lib/permissions/server';
+import { fileRefused } from '@/lib/download-refused';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -18,26 +19,28 @@ export const maxDuration = 60;
 export async function GET(req: NextRequest) {
   const sb = await supabaseServer();
   const { data: { user } } = await sb.auth.getUser();
-  if (!user) return NextResponse.json({ error: 'Not signed in' }, { status: 401 });
+  if (!user) return fileRefused(req, '/login', 401, 'Sign in to open the file.');
   // The tenant's files (the lease, letters) are the case's letters and filings.
   const refused = await refusal(sb, 'collections.cases', 'view') ?? await refusal(sb, 'collections.cases.filings', 'view');
-  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
-
   const caseId = req.nextUrl.searchParams.get('case') ?? '';
+  // A refused file sends the person back to its case, which shows why (never raw JSON in a tab).
+  const back = /^[0-9a-f-]{36}$/.test(caseId) ? `/collections/cases/${caseId}` : '/collections/cases';
+  if (refused) return fileRefused(req, back, 403, refused);
+
   const note = Number(req.nextUrl.searchParams.get('note'));
   const fileParam = req.nextUrl.searchParams.get('file');
   const fileId = fileParam == null ? null : Number(fileParam);
-  if (fileId != null && (!Number.isInteger(fileId) || fileId <= 0)) return NextResponse.json({ error: 'Which file?' }, { status: 400 });
-  if (!/^[0-9a-f-]{36}$/.test(caseId) || !Number.isInteger(note) || note <= 0) return NextResponse.json({ error: 'Which file?' }, { status: 400 });
+  if (fileId != null && (!Number.isInteger(fileId) || fileId <= 0)) return fileRefused(req, back, 400, 'That link names no file. Open the file again from the case.');
+  if (!/^[0-9a-f-]{36}$/.test(caseId) || !Number.isInteger(note) || note <= 0) return fileRefused(req, back, 400, 'That link names no file. Open the file again from the case.');
 
   // Read through the case view: a case the person may not see is simply not found.
   const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id').eq('id', caseId).maybeSingle();
-  if (!c) return NextResponse.json({ error: 'No such case.' }, { status: 404 });
+  if (!c) return fileRefused(req, '/collections/cases', 404, 'That case was not found, or it is not one you can see.');
 
   const { rmFileBytes } = await import('@/lib/collections-emails');
   let file: Awaited<ReturnType<typeof rmFileBytes>> = null;
   try { file = await rmFileBytes(c, note, fileId); } catch { file = null; }
-  if (!file) return NextResponse.json({ error: 'That file could not be read from Rent Manager.' }, { status: 404 });
+  if (!file) return fileRefused(req, back, 404, 'That file could not be read from Rent Manager. Try again in a minute.');
 
   const b = file.content;
   // Shown in the browser when it can be (PDF, pictures); anything else downloads.

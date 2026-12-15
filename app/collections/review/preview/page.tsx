@@ -5,6 +5,7 @@ import { loadSettings } from '@/lib/collections-run';
 import { todayNY, addDays, monthStart, reviewDateFor, section8DateFor } from '@/lib/collections';
 import { Disclosure, Mark, Page, PageHead, fmtDate, fmtMoney } from '@/components/ui';
 import PreviewView from './PreviewView';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -20,7 +21,7 @@ export default async function PreviewPage() {
   const runOn = reviewDateFor(month, s);
   const s8On = section8DateFor(month, s);
   const { data: pv } = await sb.from('collections_previews').select('*').order('run_at', { ascending: false }).limit(1).maybeSingle();
-  const p = await myPermissions();
+  const [p, foundation] = await Promise.all([myPermissions(), loadPropertyFoundation(sb)]);
   return (
     <Page template="list">
       <PageHead crumbs={[{ label: 'Collections', href: '/collections' }, { label: 'NTQ', href: '/collections/review' }, { label: 'The next review, previewed' }]}
@@ -36,7 +37,7 @@ export default async function PreviewPage() {
         </ol>
         <p className="n-footnote">More tests: <Link href="/collections/setup#testing">Setup, Testing and emails</Link>.</p>
       </Disclosure>
-      <PreviewView preview={pv} canEdit={holds(p, 'collections.review', 'edit')} rmUrl={s.rm_tenant_url} />
+      <PreviewView preview={pv} foundation={foundation} canEdit={holds(p, 'collections.review', 'edit')} rmUrl={s.rm_tenant_url} />
     </Page>
   );
 }

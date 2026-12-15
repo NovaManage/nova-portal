@@ -4,7 +4,7 @@ import { useCan } from '@/components/Session';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alert, Badge, Band, Button, Card, CardBody, CardHead, DataTable, Disclosure, DL, Drawer, Field, LinkButton, Skeleton, type Column } from '@/components/ui';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import {
   startTestCase, setTestTenant, searchTenants, previewCollectionsEmail, sendCollectionsTestEmail,
 } from '@/lib/collections-actions';
@@ -83,7 +83,9 @@ export default function SetupTesting({ testTenant, testCase, mails, canEdit, myE
   testCase: { id: string; name: string; stage?: string } | null; mails: Mail[]; canEdit: boolean; myEmail: string | null;
 }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const [picking, setPicking] = useState(false);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<any[] | null>(null);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { importSheetNow, importSheetRowAs, skipSheetRow, searchTenants } from '@/lib/collections-actions';
 import { Button, Card, CardBody, CardHead, Disclosure, Empty, Figures, LinkButton } from '@/components/ui';
 
@@ -11,7 +11,9 @@ const LABEL: Record<string, string> = { imported: 'Imported', unmatched: 'To mat
 export default function SetupImport({ counts, rows, canImport }: {
   counts: Record<string, number>; rows: any[]; canImport: boolean;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const shown = Object.entries(LABEL).filter(([k]) => counts[k]);
   return (
     <Card clip>

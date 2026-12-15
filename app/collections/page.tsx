@@ -6,7 +6,7 @@ import TodayRefresh from '@/components/collections/TodayRefresh';
 import { caseAsSeen, seesBalances } from '@/lib/collections-parts';
 import { Hidden } from '@/components/Hidden';
 import {
-  NTQ_STAGES, STAGES, casesToday, expiresOn, todayNY, daysBetween, courtStatus, withAttorney, EVICTION_LOW_BALANCE, EVICTION_WARN_DAYS,
+  NTQ_STAGES, STAGES, casesToday, loadOpenCases, expiresOn, todayNY, daysBetween, courtStatus, withAttorney, EVICTION_LOW_BALANCE, EVICTION_WARN_DAYS,
 } from '@/lib/collections';
 import {
   Badge, Band, Card, CardBody, CardHead, Disclosure, Empty, Kpi, Mark, Page, PageHead, QueueRow, fmtDate, fmtDateTime, fmtMoney, plural,
@@ -34,8 +34,8 @@ export default async function CollectionsToday() {
   const sb = await supabaseServer();
   const today = todayNY();
   const s = await loadSettings(sb);
-  const [{ data: cases }, { data: latest }] = await Promise.all([
-    sb.from('collections_cases_seen').select('*').eq('status', 'open'),
+  const [cases, { data: latest }] = await Promise.all([
+    loadOpenCases(sb),
     sb.from('collections_cycles').select('id, month, pulled_at').order('month', { ascending: false }).limit(2),
   ]);
   // The latest month's runs: the 15th's review and the Section 8 run.

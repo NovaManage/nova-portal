@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { caseAction, caseFileUrl } from '@/lib/collections-actions';
 import { Alert, Button, Drawer, Field } from '@/components/ui';
 
@@ -17,7 +17,9 @@ type Facts = {
 export default function LetterPreview({ caseId, name, letter, canEdit, onClose, startEditing }: {
   caseId: string; name: string; letter: any; canEdit: boolean; onClose: () => void; startEditing?: boolean;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const id = useId();
   const [url, setUrl] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
