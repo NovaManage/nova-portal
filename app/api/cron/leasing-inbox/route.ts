@@ -1,7 +1,7 @@
 import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { readLeasingInbox } from '@/lib/leasing-inbox';
+import { alertInboxFailure, readLeasingInbox } from '@/lib/leasing-inbox';
 import { draftAutoReplies } from '@/lib/leasing-autoreply';
 import { researchStep } from '@/lib/leasing-research';
 
@@ -15,7 +15,8 @@ export const maxDuration = 300;
  * Vercel it answers at once and reads nothing, so the schedule is harmless before go-live.
  * Then the automatic replies (lib/leasing-autoreply.ts) to the leads that just came in, while Leasing setup
  * has them on (off by default), within the route's time; and, while one is running, the reading of 24 months of
- * the inbox started on Leasing setup (lib/leasing-research.ts).
+ * the inbox started on Leasing setup (lib/leasing-research.ts). One run at a time; a failed read emails whoever
+ * holds the Overseer job, once a day (lib/leasing-inbox.ts alertInboxFailure).
  */
 export async function GET(req: NextRequest) {
   const refused = cronRefusal(req);
@@ -32,6 +33,7 @@ export async function GET(req: NextRequest) {
   }) });
   // Another run still going: this one stops quietly and the next five-minute run carries on.
   if (!out.ok && 'busy' in out && out.busy) return NextResponse.json({ ok: true, skipped: 'A run is already reading the inbox.' });
-  // Not set up yet is not a failure of the job: it says so and waits.
-  return NextResponse.json(out.ok ? { ...out, ...out.after } : out, { status: out.ok || ('setup' in out && out.setup) ? 200 : 500 });
+  // Not set up yet is not a failure of the job: it says so and waits. A failure emails the Overseer, once a day.
+  if (!out.ok) return NextResponse.json({ ...out, alert: await alertInboxFailure(db, out) }, { status: 'setup' in out && out.setup ? 200 : 500 });
+  return NextResponse.json({ ...out, ...out.after });
 }

@@ -214,3 +214,12 @@ export function stampFirstContact(prev: { stage: Stage; first_contact_at: string
   if (prev.first_contact_at) return prev.first_contact_at;
   return prev.stage === 'new' && next !== 'new' && next !== 'lost' ? at : null;
 }
+
+/**
+ * Whether a scheduled inbox read's answer should email the Overseer (owner, Dec 15 2026): only a read that
+ * failed, never one that found another run going (`busy`) or the inbox not set up yet (`setup`), and only
+ * once a New York day: `lastDay` is the day the last alert went.
+ */
+export function inboxAlertDue(r: { ok: boolean; busy?: boolean; setup?: boolean }, lastDay: string | null, today: string): boolean {
+  return !r.ok && !r.busy && !r.setup && lastDay !== today;
+}

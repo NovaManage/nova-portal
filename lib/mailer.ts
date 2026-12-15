@@ -194,6 +194,20 @@ export const emails = {
   }),
 
   /** The morning Collections Performance run, when it needs a look (lib/collections-dashboard-notify). */
+  /** The scheduled leasing inbox read failed (owner, Dec 15 2026): once a day, to whoever holds the Overseer job. */
+  leasingInboxFailed: (n: { day: string; error: string }, url: string) => ({
+    subject: `Leasing: the inbox couldn’t be read on ${n.day}`,
+    html: shell(
+      'The leasing inbox couldn’t be read',
+      `<p style="margin:0 0 10px">The five-minute read of the leasing inbox failed, so no new Zillow leads came in, and the automatic replies and the inbox reading are waiting for a read that works.</p>`
+        + `<p style="margin:0 0 10px"><strong>What it said:</strong> ${escHtml(n.error)}</p>`
+        + '<p style="margin:0">It tries again every five minutes on its own. Leasing setup shows each read; fix what it says, or press Read the inbox now there to try at once.</p>',
+      { label: 'Open Leasing setup', href: url },
+      'Sent once a day while the read fails, to whoever holds the Overseer job (Permissions › Jobs).',
+      'leasing',
+    ),
+  }),
+
   /** Inventory's weekly run (docs/inventory-plan.md 3.4): ready to look at and post, or posted by itself. */
   inventoryRun: (n: { subject: string; heading: string; lines: string[] }, url: string) => ({
     subject: n.subject,

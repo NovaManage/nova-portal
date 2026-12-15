@@ -334,3 +334,36 @@ async function websiteLead(db: SupabaseClient, w: { name: string | null; email: 
   }, { onConflict: 'gmail_id', ignoreDuplicates: true });
   return Boolean(ins.data?.length);
 }
+
+/**
+ * Emails whoever holds the Overseer job when the scheduled inbox read failed (owner, Dec 15 2026: "notify me
+ * when that happens so I can fix it"), once a New York day (lib/leasing-core.ts inboxAlertDue). The day is
+ * claimed first with one conditional update, so two runs can't both send; it is given back when no email went.
+ * Never throws: an alert that can't go is said in the answer, and the next failing run tries again.
+ */
+export async function alertInboxFailure(db: SupabaseClient, r: InboxResult, now = new Date()): Promise<string | null> {
+  const { inboxAlertDue } = await import('@/lib/leasing-core');
+  const { todayNY, dayWords } = await import('@/lib/dates');
+  const today = todayNY(now);
+  try {
+    const { data: s } = await db.from('leasing_settings').select('inbox_alert_day').eq('id', 1).maybeSingle();
+    const last = (s?.inbox_alert_day as string | null) ?? null;
+    if (!inboxAlertDue(r, last, today)) return null;
+    const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
+    if (!mailerConfigured) return 'Email is not configured.';
+    const { data: to, error } = await db.rpc('security_check_recipients'); // whoever holds the Overseer job
+    const list = ((to ?? []) as unknown[]).map(String).filter(Boolean);
+    if (error || !list.length) return error?.message ?? 'Nobody holds the Overseer job.';
+    const claim = db.from('leasing_settings').update({ inbox_alert_day: today }).eq('id', 1);
+    const { data: won } = await (last ? claim.eq('inbox_alert_day', last) : claim.is('inbox_alert_day', null)).select('id');
+    if (!won?.length) return null; // another run claimed today first
+    const { portalUrl } = await import('@/lib/portal-url');
+    const mail = emails.leasingInboxFailed({ day: dayWords(today), error: 'error' in r ? r.error : 'Unknown' }, `${portalUrl()}/leasing/setup`);
+    let sent = 0;
+    for (const address of list) { try { await sendMail(address, mail.subject, mail.html); sent++; } catch { /* counted below */ } }
+    if (!sent) await db.from('leasing_settings').update({ inbox_alert_day: last }).eq('id', 1).eq('inbox_alert_day', today);
+    return sent ? `alert sent to ${sent} of ${list.length}` : 'The alert would not send; the next failing run tries again.';
+  } catch (e: any) {
+    return `The alert would not send: ${String(e?.message ?? e).slice(0, 200)}`;
+  }
+}
