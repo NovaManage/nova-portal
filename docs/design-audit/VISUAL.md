@@ -1001,3 +1001,15 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | A case `/compliance/violations/[id]` | good (g g g g g g g g) | What's next has "Called the inspector" (or the agency, or "Called again") as the main button once the work is complete, with the number to dial and its calls. Needs attention says to call, or to file the appeal by its last day. An Appeal card on a cited city case shows the citation, the last day, filed, hearing and the decision, with "Filed it" or "Update". Phone numbers in Details dial on a phone and have "Calls" beside them, which opens the calls with that number from Telebroad. Their records opens the sender's own search for the address. |
 | Compliance today `/compliance` | good (g g g g g g g g) | The violations card lists citations to appeal first, then late, due soon, waiting for a work order and to call, each saying what to do. |
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | Violations and Section 8 has Call again after, Days to appeal a citation, and the two Telebroad links; a sender has Link to their records. |
+
+## One property filter for every module (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. The property filters are now the shared `PropertyFilter` (Location, Portfolio, Property group, Property, from the one property foundation; a property includes its parts). Each list counts what the other filters leave and hides itself when it has nothing to offer (one location here, so no Location list).
+
+| Page | Score | What changed |
+|---|---|---|
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared filter; portfolios come from the portal's groups with counts, and a group holding a part now finds that part's cases. On a phone the filters stack full width as before. |
+| A case `/collections/cases/[id]` | good (g g g g g g g g) | The list beside the case uses the same filter and remembers the same choice. |
+| Violations `/compliance/violations` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared filter, as multi-selects with counts; Property lists properties and their parts by id, not by name. The bar still wraps Followed by onto a second row at 1440, as it did before with the same number of controls. |
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | No visible change: groups now come from the foundation, so a part of a part sits in its top property's groups. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | No visible change: an agent who covers a property now covers its parts, so a lead in a part shows its agent. |
