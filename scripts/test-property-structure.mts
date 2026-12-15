@@ -116,7 +116,7 @@ remove_group,,,,,Nova Realty,,,,
   assert.match(dry, /\(903, 24, 'status'\)/, 'a status may bring a property in from Rent Manager\'s list');
   assert.match(dry, /\(903, 19, 'rm'\)/, 'not a property needs only Rent Manager\'s list');
   assert.match(dry, /\(917, 77, 'portal'\)/, 'a counts-under target must be in the portal');
-  for (const s of ['missing', 'blocked', 'needs a decision', 'brought in', 'part renamed', 'part deleted', 'units placed', 'records follow', 'group renamed', 'group removed'])
+  for (const s of ['missing', 'blocked', 'needs a decision', 'brought in', 'part renamed', 'part moved', 'part deleted', 'units placed', 'records follow', 'group renamed', 'group removed'])
     assert.ok(dry.includes(`'${s}'`), s);
   // private.street_key, written out word for word.
   for (const w of ['street', 'avenue', 'road', 'boulevard', 'place', 'court', 'drive', 'lane']) assert.ok(dry.includes(`'\\m${w}\\M'`), w);
@@ -165,6 +165,25 @@ check('the sheet can\'t put an insurance-only property or part in a portfolio or
   const dry = dryRunSql(`${head}part,917,18,Old Condo Level,,,,insurance_only,,\n`);
   assert.ok(dry.includes("'left a group'"));
   assert.ok(dry.includes("'insurance only, so it can''t be in a portfolio or group'"));
+});
+
+check('nested levels: each part names its whole path, and the dry run knows the level above each one, so it reports a part that moves', () => {
+  const csv = `type,location_id,rm_property,part,streets,group,group_kind,status,target_rm,was
+part,917,18,Harbor Condo,,,,,,Harbor Condo Level
+part,917,18,Harbor Condo > North Court,,,,,,
+part,917,18,Harbor Condo > North Court > 9 Quay Street,9 Quay Street,,,,,9 Quay St.
+`;
+  const sql = structureSql(csv);
+  assert.match(sql, /structure_rename_part\(917, 18, 'Harbor Condo Level', 'Harbor Condo'\);\nselect private\.structure_part\(917, 18, array\['Harbor Condo'\], array\[\]::text\[\]\);/);
+  assert.match(sql, /structure_part\(917, 18, array\['Harbor Condo', 'North Court', '9 Quay Street'\], array\['9 Quay Street'\]\);/, 'placed under its level');
+  assert.match(sql, /structure_only_parts\(917, 18, array\['Harbor Condo', 'North Court', '9 Quay Street'\]\)/, 'every level is kept');
+  const dry = dryRunSql(csv);
+  assert.match(dry, /sheet_parent\(loc, rm, part, up\) as \(values\n    \(917, 18, 'Harbor Condo', null\),\n    \(917, 18, 'North Court', 'Harbor Condo'\),\n    \(917, 18, '9 Quay Street', 'North Court'\)\)/);
+  // A level the sheet only renames is the same level: its parts don't count as moved.
+  assert.match(dry, /lower\(k\.was\) = lower\(now_up\.name\)/);
+  const st = readFileSync('scripts/sql/2027-01-28-shared-property-structure.sql', 'utf8');
+  assert.match(st, /if nxt is not null then update properties set parent_property_id = cur where id = nxt; end if;/, 'a part found elsewhere under its property moves under its level');
+  assert.match(st, /delete from property_group_members where group_id = g and property_id <> all \(ids\);/, 'a group holds exactly its listed members');
 });
 
 check('the database: two kinds of group, Nova South a group, and the loaders never make a top-level property', () => {

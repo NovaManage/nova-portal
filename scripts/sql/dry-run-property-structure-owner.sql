@@ -165,6 +165,50 @@ sheet_parts(loc, rm, part, was, street) as (values
     (12, 18, '69 Gillett Street', null, '69 Gillett Street'),
     (12, 18, '34-50 Willard Street', '34 Willard', '34 Willard Street'),
     (12, 18, '34-50 Willard Street', '34 Willard', '50 Willard Street')),
+sheet_parent(loc, rm, part, up) as (values
+    (17, 10, '101 Vine Street', null),
+    (17, 10, '107 Vine Street', null),
+    (17, 13, '2445 Main Street', null),
+    (17, 13, '24 Federal Street', null),
+    (17, 13, '38-42 Federal Street', null),
+    (17, 4, '37-39 Shultas Place', null),
+    (17, 4, '41-43 Shultas Place', null),
+    (17, 12, '858-860 Park Avenue', null),
+    (17, 12, '866-872 Park Avenue', null),
+    (17, 9, '9-15 Vine Street', null),
+    (17, 9, '25 Vine Street', null),
+    (17, 9, '31 Vine Street', null),
+    (3, 13, '11 Acton Street', null),
+    (3, 13, '17 Acton Street', null),
+    (3, 17, '47-49 Alden Street', null),
+    (3, 17, '51-53 Alden Street', null),
+    (3, 17, '57-59 Alden Street', null),
+    (3, 17, '46-48 Dean Street', null),
+    (3, 12, '426 West Main Street', null),
+    (3, 12, '428 West Main Street', null),
+    (3, 12, '430-436 West Main Street', null),
+    (3, 10, '183 Wethersfield Avenue', null),
+    (3, 10, '217 Wethersfield Avenue', null),
+    (3, 10, '149 Wethersfield Avenue', null),
+    (3, 10, '97-99 Wyllys Street', null),
+    (3, 10, '101-103 Wyllys Street', null),
+    (12, 18, 'Carriage Condo', null),
+    (12, 18, 'Forest & Hawthorne', 'Carriage Condo'),
+    (12, 18, 'Woodland & Farmington', 'Carriage Condo'),
+    (12, 18, 'Gillett', 'Carriage Condo'),
+    (12, 18, 'Willard Square', null),
+    (12, 18, '30 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '34 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '36 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '44 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '48 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '50 Forest Street', 'Forest & Hawthorne'),
+    (12, 18, '140 Hawthorne Street', 'Forest & Hawthorne'),
+    (12, 18, '382-390 Farmington Avenue', 'Woodland & Farmington'),
+    (12, 18, '1 Woodland Street', 'Woodland & Farmington'),
+    (12, 18, '7 Woodland Street', 'Woodland & Farmington'),
+    (12, 18, '69 Gillett Street', 'Gillett'),
+    (12, 18, '34-50 Willard Street', 'Willard Square')),
 part_status(loc, rm, part, st) as (select null::int, null::int, null::text, null::text where false),
 listed(loc, rm) as (values
     (17, 10),
@@ -287,6 +331,15 @@ out(section, item, detail, ord) as (
     case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end
       || case when ps.st is null then '' else ', kept as ' || ps.st end, 3
     from matched m left join parts_now n on n.id = m.id left join part_status ps on ps.loc = m.loc and ps.rm = m.rm and lower(ps.part) = lower(m.part)
+  -- An existing part the sheet puts under another level (or right under its property) is moved there, keeping its id.
+  union all select 'part moved', format('location %s #%s %s', m.loc, m.rm, m.part),
+    format('from under %s to under %s', coalesce(now_up.name, 'its property'), coalesce(sp.up, 'its property')), 3
+    from matched m join parts_now n on n.id = m.id join properties cur on cur.id = n.id
+    left join properties now_up on now_up.id = cur.parent_property_id and now_up.parent_property_id is not null
+    join sheet_parent sp on sp.loc = m.loc and sp.rm = m.rm and lower(sp.part) = lower(m.part)
+   where lower(coalesce(now_up.name, '')) is distinct from lower(coalesce(sp.up, ''))
+     -- a level renamed by the sheet counts as the same level
+     and not exists (select 1 from keep_names k where k.loc = m.loc and k.rm = m.rm and lower(k.part) = lower(sp.up) and lower(k.was) = lower(now_up.name))
   union all select 'part deleted', format('location %s #%s %s', i.loc, i.rm, i.name),
     format('%s units, %s cases, %s reviews, %s move-outs move up', (select count(*) from leasing_units x where x.property_id = i.id),
       (select count(*) from collections_cases x where x.property_id = i.id), (select count(*) from collections_reviews x where x.property_id = i.id),

@@ -225,6 +225,7 @@ export function dryRunSql(csv: string, migration = 'the property structure migra
   const status: string[] = [];
   const parts: string[] = [];
   const partStatus: string[] = [];
+  const parent: string[] = [];
   const listed = new Set<string>();
   const members: string[] = [];
   const renames: Array<[string, string]> = [];
@@ -244,6 +245,9 @@ export function dryRunSql(csv: string, migration = 'the property structure migra
       listed.add(`(${loc}, ${rm})`);
       const streets = (r.streets ?? '').split(';').map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       if (r.status) partStatus.push(`(${loc}, ${rm}, ${lit(name)}, ${lit(r.status.toLowerCase())})`);
+      // Where the sheet puts it: the level above it (null: right under its Rent Manager property).
+      const up = path(r.part ?? '').slice(0, -1).at(-1);
+      parent.push(`(${loc}, ${rm}, ${lit(name)}, ${up ? lit(up) : 'null'})`);
       for (const st of streets.length ? streets : ['']) parts.push(`(${loc}, ${rm}, ${lit(name)}, ${was ? lit(was) : 'null'}, ${lit(st)})`);
     } else if (type === 'member') {
       const part = path(r.part ?? '').at(-1);
@@ -271,6 +275,7 @@ with recursive
 ${values('sheet_keys(loc, rm, need)', [...need].map(([k, n]) => `${k}, ${lit(NEEDS[n])})`), 'select null::int, null::int, null::text where false')},
 ${values('sheet_status(loc, rm, kind, says)', status, 'select null::int, null::int, null::text, null::text where false')},
 ${values('sheet_parts(loc, rm, part, was, street)', parts, 'select null::int, null::int, null::text, null::text, null::text where false')},
+${values('sheet_parent(loc, rm, part, up)', parent, 'select null::int, null::int, null::text, null::text where false')},
 ${values('part_status(loc, rm, part, st)', partStatus, 'select null::int, null::int, null::text, null::text where false')},
 ${values('listed(loc, rm)', [...listed], 'select null::int, null::int where false')},
 ${values('sheet_members(grp, loc, rm, part)', members, 'select null::text, null::int, null::int, null::text where false')},
@@ -338,6 +343,15 @@ out(section, item, detail, ord) as (
     case when m.id is null then 'made' when lower(n.name) = lower(m.part) then 'keeps its id' else format('from "%s", keeps its id', n.name) end
       || case when ps.st is null then '' else ', kept as ' || ps.st end, 3
     from matched m left join parts_now n on n.id = m.id left join part_status ps on ps.loc = m.loc and ps.rm = m.rm and lower(ps.part) = lower(m.part)
+  -- An existing part the sheet puts under another level (or right under its property) is moved there, keeping its id.
+  union all select 'part moved', format('location %s #%s %s', m.loc, m.rm, m.part),
+    format('from under %s to under %s', coalesce(now_up.name, 'its property'), coalesce(sp.up, 'its property')), 3
+    from matched m join parts_now n on n.id = m.id join properties cur on cur.id = n.id
+    left join properties now_up on now_up.id = cur.parent_property_id and now_up.parent_property_id is not null
+    join sheet_parent sp on sp.loc = m.loc and sp.rm = m.rm and lower(sp.part) = lower(m.part)
+   where lower(coalesce(now_up.name, '')) is distinct from lower(coalesce(sp.up, ''))
+     -- a level renamed by the sheet counts as the same level
+     and not exists (select 1 from keep_names k where k.loc = m.loc and k.rm = m.rm and lower(k.part) = lower(sp.up) and lower(k.was) = lower(now_up.name))
   union all select 'part deleted', format('location %s #%s %s', i.loc, i.rm, i.name),
     format('%s units, %s cases, %s reviews, %s move-outs move up', (select count(*) from leasing_units x where x.property_id = i.id),
       (select count(*) from collections_cases x where x.property_id = i.id), (select count(*) from collections_reviews x where x.property_id = i.id),
