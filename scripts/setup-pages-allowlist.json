@@ -1,7 +1,6 @@
 {
   "why": "Setup pages not yet built on <SetupPage> (docs/setup-pages-plan.md). This list only shrinks.",
   "pages": [
-    "app/compliance/setup/page.tsx",
     "app/inventory/setup/page.tsx",
     "app/leasing/setup/page.tsx",
     "app/manage/page.tsx",
