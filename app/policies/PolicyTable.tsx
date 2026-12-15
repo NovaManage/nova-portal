@@ -146,7 +146,7 @@ export default function PolicyTable({ rows, foundation, intro, introShort, actio
             items={STATES.map((s) => ({ key: s.key, label: s.label, count: counts[s.key] }))} />
         </Toolbar>
         <DataTable columns={cols} rows={filtered} rowKey={(p) => p.id} rowHref={(p) => `/policies/${p.id}`}
-          stickyKey="ins.policies" caption={`${filtered.length} ${noun}`}
+          stickyKey="ins.policies" caption={`${filtered.length} ${noun}`} pageSize={50}
           // Whatever expires next, first: that is the question this page usually gets opened to answer.
           defaultSort={{ key: 'expiration_date', dir: 'asc' }}
           totalsLabel={(rs) => `Total, ${rs.length} ${rs.length === 1 ? 'policy' : 'policies'}`}
