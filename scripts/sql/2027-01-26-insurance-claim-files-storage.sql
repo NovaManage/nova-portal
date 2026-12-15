@@ -22,34 +22,36 @@
 
 begin;
 
--- The folder rule is written into each policy (the permission check reads each policy's own catalog keys).
+-- The folder rule is written into each policy (the permission check reads each policy's own catalog keys). Each
+-- permission is a (select …), so Postgres works it out once per query, not once per file: bare in the CASE it ran
+-- for every row of storage.objects and made every storage read slow (the security tests timed out).
 drop policy if exists "policy docs read" on storage.objects;
 create policy "policy docs read" on storage.objects for select to authenticated
   using (bucket_id = 'policy-documents' and (case
-    when name like 'claims/%' then private.can('insurance.claims.documents', 'view')
-    when name like 'recs/%' then private.can('insurance.recommendations.items', 'view')
-    else private.can_any(array['insurance.policies.documents', 'insurance.recommendations.letters', 'insurance.renewals.work'], 'view')
+    when name like 'claims/%' then (select private.can('insurance.claims.documents', 'view'))
+    when name like 'recs/%' then (select private.can('insurance.recommendations.items', 'view'))
+    else (select private.can_any(array['insurance.policies.documents', 'insurance.recommendations.letters', 'insurance.renewals.work'], 'view'))
   end));
 
 drop policy if exists "policy docs insert" on storage.objects;
 create policy "policy docs insert" on storage.objects for insert to authenticated
   with check (bucket_id = 'policy-documents' and (case
-    when name like 'claims/%' then private.can('insurance.claims.documents', 'edit')
-    when name like 'recs/%' then private.can('insurance.recommendations.items', 'edit')
-    else private.can('insurance.policies.documents', 'edit')
+    when name like 'claims/%' then (select private.can('insurance.claims.documents', 'edit'))
+    when name like 'recs/%' then (select private.can('insurance.recommendations.items', 'edit'))
+    else (select private.can('insurance.policies.documents', 'edit'))
   end));
 
 drop policy if exists "policy docs update" on storage.objects;
 create policy "policy docs update" on storage.objects for update to authenticated
   using (bucket_id = 'policy-documents' and (case
-    when name like 'claims/%' then private.can('insurance.claims.documents', 'edit')
-    when name like 'recs/%' then private.can('insurance.recommendations.items', 'edit')
-    else private.can('insurance.policies.documents', 'edit')
+    when name like 'claims/%' then (select private.can('insurance.claims.documents', 'edit'))
+    when name like 'recs/%' then (select private.can('insurance.recommendations.items', 'edit'))
+    else (select private.can('insurance.policies.documents', 'edit'))
   end))
   with check (bucket_id = 'policy-documents' and (case
-    when name like 'claims/%' then private.can('insurance.claims.documents', 'edit')
-    when name like 'recs/%' then private.can('insurance.recommendations.items', 'edit')
-    else private.can('insurance.policies.documents', 'edit')
+    when name like 'claims/%' then (select private.can('insurance.claims.documents', 'edit'))
+    when name like 'recs/%' then (select private.can('insurance.recommendations.items', 'edit'))
+    else (select private.can('insurance.policies.documents', 'edit'))
   end));
 
 commit;
