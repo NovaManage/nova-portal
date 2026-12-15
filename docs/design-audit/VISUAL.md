@@ -1075,3 +1075,11 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Monthly review `/collections/review` | good (g g g g g g g g) | The Show tabs are pills; Location and Property are the shared property filter; "Every PM", "Every flag", "Every amount"; 100 rows, then more. The filters wrap to three rows at 1440, as the four selects did before. |
 | Review preview `/collections/review/preview` | good (g g g g g g g g) | The same list and filters as the review; a preview row finds its property the way the database does. |
 | Setup `/collections/setup` | good (g g g g g g g g) | No visible change: amounts use the portal's money format. |
+
+## Collections setup on the shared Setup card (Dec 15 2026)
+
+Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on the standard seed, signed in as the test admin and again as the test viewer.
+
+| Page | Score | What changed |
+|---|---|---|
+| Collections setup `/collections/setup` | good (g g g g g g g g) | Built on the shared Setup page and card (`SetupPage`, `SetupCard`). It looks as before, and the lede drops "Pick a section on the left".<br>• It has 10 cards, and only one opens at a time.<br>• Each card is changed by its section's part, as before.<br>• Save shows "Saved." and closes the card. Checked on the test project: Wait after reinstatement 14 → 15 → 14.<br>• The test viewer sees "View only" on every card, and the line under the head. The old line about changing only some cards is gone, because each card now says so itself. |

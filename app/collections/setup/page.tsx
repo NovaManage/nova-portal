@@ -9,7 +9,6 @@ import { rmConfigured, withRm } from '@/lib/rm-client';
 import SetupForm from './SetupForm';
 import SetupTesting from './SetupTesting';
 import SetupImport from './SetupImport';
-import { Page, PageHead } from '@/components/ui';
 import { MAILS } from '@/lib/collections-emails';
 import { STAGES, stageOf, todayNY, caseDay } from '@/lib/collections';
 
@@ -68,13 +67,9 @@ export default async function SetupPage() {
   const p = await myPermissions();
   const names = [...new Set([...(casePms ?? []), ...(reviewPms ?? []), ...(contacts ?? [])].map((x: any) => x.manager_name).filter(Boolean))].sort() as string[];
   return (
-    <Page template="form">
-      <PageHead crumbs={[{ label: 'Collections', href: '/collections' }, { label: 'Setup' }]} title="Collections setup"
-        lede="The days, the people and the rules collections runs on, and the tools to test it end to end. Pick a section on the left to jump to it." />
-      <SetupForm s={s} pms={names} contacts={contacts ?? []} edits={Object.keys(SETTING_SECTIONS).filter((k) => holds(p, k, 'edit'))} rm={rm}
+    <SetupForm s={s} pms={names} contacts={contacts ?? []} edits={Object.keys(SETTING_SECTIONS).filter((k) => holds(p, k, 'edit'))} rm={rm}
         testing={<SetupTesting testTenant={(s as any).test_tenant ?? null} testCase={test ? { id: test.id, name: test.name, stage: testStage } : null}
           mails={MAILS} canEdit={holds(p, 'collections.settings.testing', 'edit')} myEmail={me.user?.email ?? null} />}
         sheet={<SetupImport counts={counts} rows={(imp ?? []).filter((r: any) => r.status === 'unmatched')} canImport={holds(p, 'collections.review', 'edit') && holds(p, 'collections.import_sheet', 'allow')} />} />
-    </Page>
   );
 }
