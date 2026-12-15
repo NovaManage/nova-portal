@@ -1083,3 +1083,11 @@ Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on th
 | Page | Score | What changed |
 |---|---|---|
 | Collections setup `/collections/setup` | good (g g g g g g g g) | Built on the shared Setup page and card (`SetupPage`, `SetupCard`). It looks as before, and the lede drops "Pick a section on the left".<br>• It has 10 cards, and only one opens at a time.<br>• Each card is changed by its section's part, as before.<br>• Save shows "Saved." and closes the card. Checked on the test project: Wait after reinstatement 14 → 15 → 14.<br>• The test viewer sees "View only" on every card, and the line under the head. The old line about changing only some cards is gone, because each card now says so itself. |
+
+## Compliance setup on the shared Setup card (Dec 15 2026)
+
+Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, on the standard seed, signed in as the test admin and again as the test viewer. `npm run check:layout` passed at every width and phone size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | Before, loose cards with one save bar; now the shared Setup page.<br>• The section list is on the left (Rules: move-out inspections, technicians, violations and Section 8; Reads).<br>• Each subject is a card read as words until Edit, one open at a time, with Cancel and Save on the card. Violations' "Save these" and Undo are gone.<br>• Move-out inspections and technicians are each changed by their own part, the parts the save and the database already checked.<br>• The test viewer sees "View only" on the four cards with settings, and the line under the head.<br>• Checked on the test project: Open too long 7 → 8 → 7, saved each time. |
