@@ -588,9 +588,7 @@ export function digestEmail(due: Array<{ c: any; n: any; st?: StageKey }>, origi
     const path = g === 'ntq' ? 'cases' : 'court';
     return `<h2 style="margin:22px 0 8px;font-size:16px;color:#240c04;font-weight:600">${title} <span style="font-weight:400;color:#8a7a6e">(${mine.length}${lateHere ? `, ${lateHere} late` : ''})</span></h2>`
       + mailTable(['Tenant', 'Unit', 'Next', 'Due'], mine.map(({ c, n }) => [
-        (links && c.id ? `<a href="${origin}/collections/${path}/${c.id}" style="color:#8a6a22;text-decoration:none">${esc(c.name)}</a>` : esc(c.name))
-          // Collections today counts a test case, so the email lists it too, marked (owner, Dec 15 2026: one count).
-          + (c.is_test ? ` ${pill('Test', '#fdf1d8', '#8a6a22')}` : ''),
+        links && c.id ? `<a href="${origin}/collections/${path}/${c.id}" style="color:#8a6a22;text-decoration:none">${esc(c.name)}</a>` : esc(c.name),
         esc(`${c.property_short ?? ''} ${c.unit ?? ''}`),
         `${n.late ? pill('Late', '#fbe4df', '#a23b2a') + ' ' : ''}${esc(n.text)}`, fmtDay(n.due)]));
   }).join('');

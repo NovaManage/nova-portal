@@ -1482,8 +1482,8 @@ export function lowBalanceRmClose(today: string): string {
 /**
  * The morning email's list, from the one sorting (casesToday), so the email, Collections today, Home
  * and the menu always say the same number (owner, Dec 15 2026). Until then the email had its own rule:
- * it left out NTQs running out, evictions soon on a low balance and test cases, and read a
- * stipulation payment its own way. One line per thing that needs a person, `needs` lines in all.
+ * it left out NTQs running out and evictions soon on a low balance, and read a stipulation payment its
+ * own way. One line per thing that needs a person, `needs` lines in all; test cases are in none of them.
  */
 export type DigestItem = { c: any; st: StageKey; n: { text: string; due: string | null; late: boolean } };
 export function digestItems(t: ReturnType<typeof casesToday>, s: CollectionsSettings, today: string): DigestItem[] {
@@ -1575,7 +1575,9 @@ export const money = (n: number | string | null | undefined) => fmtMoney(n);
  * decide are added by each reader from its own count, as one item.
  */
 export function casesToday<T extends CaseRow = any>(cases: T[], s: CollectionsSettings, today: string) {
-  const open = cases.map((c) => { const n = nextStep(c, s, today); return { c, st: stageOf(c, s, today), n, t: stepTiming(n, today) }; });
+  /* A test case is nobody's work (owner, Dec 15 2026): off Today, Home, the menu's count and the morning
+     email alike. It is still on the registers, marked Test, for whoever is trying it. */
+  const open = cases.filter((c) => !(c as any).is_test).map((c) => { const n = nextStep(c, s, today); return { c, st: stageOf(c, s, today), n, t: stepTiming(n, today) }; });
   /* A paid balance is never flagged to close (owner, Nov 2026: a case is kept open, to judgment and
      for as long as it can legally go on, for the leverage). Paid cases follow their own step like
      any other; until then a paid case was listed as "Paid: close it", even on hold. */

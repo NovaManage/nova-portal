@@ -1508,7 +1508,8 @@ t('stipulations still missing from Rent Manager are posted by the morning run an
 
 
 // One rule for "due today" (owner, Dec 15 2026): the morning email lists what casesToday counts,
-// line for line: NTQs running out, evictions soon on a low balance and test cases included.
+// line for line: NTQs running out and evictions soon on a low balance included. Test cases are nobody's
+// work (owner, Dec 15 2026): off Today, Home, the menu and the email alike.
 t('the morning email counts what Collections today, Home and the menu count', () => {
   const { casesToday, digestItems, ntqExpires, lowBalanceEviction } = collectionsLib;
   const running = { ...blank, id: 'run', issued_on: '2026-09-01', served_on: '2026-09-02', quit_on: '2026-10-04',
@@ -1527,7 +1528,10 @@ t('the morning email counts what Collections today, Home and the menu count', ()
   assert.ok(items.some((x) => x.c.id === 'run' && /runs out/.test(x.n.text)), 'and in the email');
   assert.ok(items.some((x) => x.c.id === 'ev' && /^Eviction \w{3} \d+ on a balance of \$1,200\.00: call the tenant/.test(x.n.text)), 'an eviction soon on a low balance');
   assert.ok(items.some((x) => x.c.id === 'late' && x.n.late), 'a late step');
-  assert.ok(items.some((x) => x.c.id === 'test'), 'a test case Today counts is in the email too');
+  assert.ok(!items.some((x) => x.c.id === 'test'), 'a test case is not in the email');
+  assert.ok(!t2.open.some((x) => x.c.id === 'test') && !t2.overdue.some((x) => x.c.id === 'test'), 'nor on Today, Home or the menu');
+  assert.equal(casesToday([test] as any[], S, day).needs, 0, 'a test case alone needs nobody');
+  assert.ok(casesToday([{ ...test, is_test: false }] as any[], S, day).needs > 0, 'the same case, not a test, does');
   assert.equal(digestItems(casesToday([], S, day), S, day).length, 0);
   // The run builds the email from them, and every reader starts from the one open-cases loader.
   const run = readFileSync('lib/collections-run.ts', 'utf8');
