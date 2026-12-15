@@ -31,6 +31,7 @@ export const MADE_LATER: Record<string, string> = {
   leasing_showings: '2026-12-28-leasing-outcomes-phone-calendar.sql',
   leasing_job_runs: '2026-12-28-leasing-outcomes-phone-calendar.sql',
   leasing_unit_types: '2026-12-29-leasing-unit-types-links.sql',
+  module_exclusions: '2027-01-27-shared-module-exclusions.sql',
   appwork_paint_jobs: '2027-01-04-payroll-unit-paint.sql',
   compliance_vio_settings: '2027-01-10-compliance-violations.sql',
   compliance_vio_issuers: '2027-01-10-compliance-violations.sql',

@@ -65,9 +65,13 @@ export default async function Properties() {
       >
         {/* The names to confirm are work, so they come before the reference list of entries kept out. */}
         <PropertyList links={links.data ?? []} properties={all.filter((p: any) => p.active !== false) as any} />
+        {/* Every property of every Rent Manager location: the morning read (lib/rm-properties.ts) asks Rent
+            Manager for its locations, never a list kept here, and adds each real property it finds. */}
         <ManagedList canEdit={canEditList} rows={tops.map((p: any) => ({
           id: p.id, name: p.name, managed: p.active !== false, parts: all.filter((x: any) => x.parent_property_id === p.id).length,
-          where: (p.rm_location_id != null ? rmRows.find((r) => r.location_id === p.rm_location_id)?.location_name : null) ?? 'Not tied yet' }))} />
+          where: (p.rm_location_id != null ? rmRows.find((r) => r.location_id === p.rm_location_id)?.location_name : null) ?? 'Not tied yet' }))
+          .sort((a: any, b: any) => a.where.localeCompare(b.where) || a.name.localeCompare(b.name, undefined, { numeric: true }))}
+          locations={[...new Set(rmRows.map((r) => r.location_name ?? `Location ${r.location_id}`))].sort()} />
       </RmTieUp>
     </Page>
   );

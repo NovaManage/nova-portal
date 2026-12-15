@@ -8,8 +8,11 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, type PropertyPick,
 } from '@/lib/property-foundation';
+import { readFileSync } from 'node:fs';
+import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
+import { PART_BY_KEY } from '@/lib/permissions/pages';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -168,6 +171,49 @@ check('"No longer managed" leaves a property and every part under it out of coun
   // One list of locations: a location where nothing is managed any more says so; one with nothing in the portal yet stays.
   assert.deepEqual(g.locations.map((l) => [l.name, l.managed]), [['Harbor Office', false], ['New Office', true], ['North Office', true]]);
   assert.deepEqual(locationsOf(g, { managedOnly: true }).map((l) => l.id), [904, 902]);
+});
+
+check('a module leaves out a property (with its parts) or one unit, and only that module; no longer managed is every module', () => {
+  // Invented: Collections leaves out North Wing; Compliance leaves out unit 7 of Maple Court; Birch Annex is no longer managed.
+  const g = buildFoundation(props, groups, rm, [
+    { module: 'collections', property_id: 'maple-n', rm_unit_id: null },
+    { module: 'compliance', property_id: 'maple', rm_unit_id: 7, unit_name: '7B' },
+    { module: 'nonsense' as any, property_id: 'elm', rm_unit_id: null },
+  ]);
+  assert.equal(excludedFrom(g, 'collections', 'maple-n'), true);
+  assert.equal(excludedFrom(g, 'collections', 'maple-n-a'), true, 'a part goes with its property');
+  assert.equal(excludedFrom(g, 'collections', 'maple-s'), false, 'a sister part stays');
+  assert.equal(excludedFrom(g, 'collections', 'maple'), false, 'the property above stays');
+  assert.equal(excludedFrom(g, 'payroll', 'maple-n'), false, 'only that module');
+  assert.equal(excludedFrom(g, 'compliance', 'maple', 7), true, 'the unit');
+  assert.equal(excludedFrom(g, 'compliance', 'maple-n-a', 7), true, 'the unit, wherever in the property its record sits');
+  assert.equal(excludedFrom(g, 'compliance', 'maple', 8), false, 'another unit stays');
+  assert.equal(excludedFrom(g, 'compliance', 'maple'), false, 'a unit left out is not the whole property');
+  assert.equal(excludedFrom(g, 'compliance', 'elm', 7), false, 'a unit id belongs to its own property and location only');
+  for (const m of EXCLUSION_MODULES) assert.equal(excludedFrom(g, m, 'birch-old'), true, `no longer managed is out of ${m}`);
+  assert.equal(excludedFrom(g, 'collections', null), false, 'a record with no property is never left out');
+  assert.equal(g.exclusions.length, 2, 'an unknown module is dropped');
+  const rows = [{ p: 'maple-n-a', u: 1 }, { p: 'maple', u: 7 }, { p: 'maple', u: 8 }, { p: 'elm', u: null }];
+  assert.deepEqual(keepFor(g, 'collections', rows, (r) => r.p, (r) => r.u).map((r) => `${r.p}:${r.u}`), ['maple:7', 'maple:8', 'elm:null']);
+  assert.deepEqual(keepFor(g, 'compliance', rows, (r) => r.p, (r) => r.u).map((r) => `${r.p}:${r.u}`), ['maple-n-a:1', 'maple:8', 'elm:null']);
+  assert.ok(!pickerChoices(g, { module: 'collections' }).some((c) => c.id === 'maple-n' || c.id === 'maple-n-a'));
+  assert.ok(pickerChoices(g, { module: 'payroll' }).some((c) => c.id === 'maple-n'));
+  assert.deepEqual(exclusionsOf(g, 'collections').map((e) => e.label), [`North Wing${UNDER}Maple Court`]);
+  // With no exclusions (the table not made yet), nothing is left out but what is no longer managed.
+  assert.equal(excludedFrom(buildFoundation(props, groups, rm), 'collections', 'maple-n'), false);
+});
+
+check('who may leave a property out of a module is the same in the app and the database', () => {
+  const sql = readFileSync('scripts/sql/2027-01-27-shared-module-exclusions.sql', 'utf8');
+  assert.deepEqual(Object.keys(MODULE_EXCLUSION_WRITER).sort(), [...EXCLUSION_MODULES].sort());
+  for (const [m, part] of Object.entries(MODULE_EXCLUSION_WRITER)) {
+    assert.ok(PART_BY_KEY.has(part), `${part} is a part`);
+    assert.equal(PART_BY_KEY.get(part)!.module, m, `${m}'s writer is its own module's part`);
+    assert.match(sql, new RegExp(`when '${m}' then '${part.replace(/\./g, '\\.')}'`), m);
+  }
+  assert.match(sql, /module_exclusions_scope on public\.module_exclusions as restrictive/);
+  assert.match(sql, /references public\.properties \(id\) on delete cascade/);
+  assert.doesNotMatch(sql.slice(sql.indexOf('module_exclusions_insert')), /'view'/, 'a write never needs only View');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

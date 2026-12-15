@@ -61,19 +61,30 @@ export type PropertyNode = {
 };
 /** A Rent Manager location. `managed` is false when every property in it is no longer managed. */
 export type FoundationLocation = { id: number; name: string; managed: boolean };
+
+/** The modules a property or unit can be left out of one at a time (module_exclusions). */
+export const EXCLUSION_MODULES = ['insurance', 'payroll', 'collections', 'compliance', 'leasing', 'inventory'] as const;
+export type ExclusionModule = (typeof EXCLUSION_MODULES)[number];
+/**
+ * A property (with its parts) or one Rent Manager unit of it left out of one module (owner, Dec 15 2026).
+ * `rm_unit_id` is Rent Manager's UnitID in that property's own location; null is the whole property.
+ */
+export type ModuleExclusion = { module: ExclusionModule; property_id: string; rm_unit_id: number | null; unit_name?: string | null };
 export type Foundation = {
   /** In tree order: each Rent Manager property by name, its parts after it. */
   properties: PropertyNode[];
   /** Active groups, by kind then name. */
   groups: Array<{ id: string; name: string; kind: string | null }>;
   locations: FoundationLocation[];
+  /** What each module leaves out (module_exclusions); empty when none, or before the table exists. */
+  exclusions: ModuleExclusion[];
 };
 
 /** The words between a part and its Rent Manager property, everywhere in the portal. */
 export const UNDER = ' — under ';
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
-export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[]): Foundation {
+export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[], exclusions: ModuleExclusion[] = []): Foundation {
   const byId = new Map(props.map((p) => [p.id, p]));
   const rmByKey = new Map(rm.map((r) => [`${r.location_id}|${r.property_id}`, r]));
   const liveGroups = groups.filter((g) => g.active !== false);
@@ -132,6 +143,8 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     groups: liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null }))
       .sort((a, b) => (a.kind === 'portfolio' ? 0 : 1) - (b.kind === 'portfolio' ? 0 : 1) || byName(a, b)),
     locations: [...locations].map(([id, name]) => ({ id, name, managed: locManaged(id) })).sort(byName),
+    exclusions: exclusions.filter((e) => (EXCLUSION_MODULES as readonly string[]).includes(e.module))
+      .map((e) => ({ module: e.module, property_id: e.property_id, rm_unit_id: e.rm_unit_id == null ? null : Number(e.rm_unit_id), unit_name: e.unit_name ?? null })),
   };
 }
 
@@ -191,6 +204,29 @@ export const onlyManaged = <T>(f: Foundation, rows: T[], propertyId: (r: T) => s
 /** The Rent Manager locations, each once; `managedOnly` leaves out a location where nothing is managed any more. */
 export const locationsOf = (f: Foundation, opts: { managedOnly?: boolean } = {}): FoundationLocation[] =>
   f.locations.filter((l) => !opts.managedOnly || l.managed);
+
+/**
+ * Is this record left out of this module? Yes when its property is no longer managed (it is left out of
+ * everything), when the module leaves out its property or any property above it (a part goes with its
+ * property), or when the module leaves out its Rent Manager unit (`rmUnitId`, in that property's own
+ * location). Every module asks this one question instead of keeping a list of its own
+ * (check:properties own-exclusion). A record with no property is never left out.
+ */
+export function excludedFrom(f: Foundation, module: ExclusionModule, propertyId: string | null | undefined, rmUnitId?: number | null): boolean {
+  if (!propertyId) return false;
+  if (!managed(f, propertyId)) return true;
+  const path = nodeOf(f, propertyId)?.path ?? [propertyId];
+  return (f.exclusions ?? []).some((e) => e.module === module && path.includes(e.property_id)
+    && (e.rm_unit_id == null || (rmUnitId != null && e.rm_unit_id === Number(rmUnitId))));
+}
+
+/** Only the records a module keeps: `excludedFrom` for each, by its property and (when it has one) its unit. */
+export const keepFor = <T>(f: Foundation, module: ExclusionModule, rows: T[], propertyId: (r: T) => string | null | undefined,
+  rmUnitId?: (r: T) => number | null | undefined): T[] => rows.filter((r) => !excludedFrom(f, module, propertyId(r), rmUnitId?.(r) ?? null));
+
+/** What a module leaves out, for its setup page: whole properties and single units, each with its property's label. */
+export const exclusionsOf = (f: Foundation, module: ExclusionModule) =>
+  (f.exclusions ?? []).filter((e) => e.module === module).map((e) => ({ ...e, label: propertyLabel(f, e.property_id) }));
 
 /** The Rent Manager property a property belongs to. */
 export const topOf = (f: Foundation, id: string | null | undefined): string | null => nodeOf(f, id)?.topId ?? null;
@@ -290,7 +326,8 @@ export function groupNamesOf(f: Foundation, id: string | null | undefined): { po
 
 /**
  * Properties for a picker in a form: tree order, parts labelled under their property. Properties no
- * longer managed, and their parts, are left out unless asked (`inactive`).
+ * longer managed, and their parts, are left out unless asked (`inactive`); with `module`, so are the
+ * properties that module leaves out.
  */
-export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean } = {}) =>
-  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));
+export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean; module?: ExclusionModule } = {}) =>
+  f.properties.filter((p) => (opts.inactive || p.managed) && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id)) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));

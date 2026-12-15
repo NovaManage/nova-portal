@@ -198,11 +198,19 @@ Built on `claude/sweep-shared` (shared `lib/`, Administration and the database o
 
 **6. Settings** (`lib/settings.ts`): `readSettings(sb, table, defaults)` and `saveSettings(sb, table, patch)` for the eight one-row tables, each keyed its own way once (`SETTINGS_TABLES`). Reads to move: `lib/inventory-rm.ts`, `lib/inventory-run.ts` and the `inventory-weekly` job (no row named), and each module's settings page and actions.
 
-**Questions for the owner (B6).**
-1. Permissions › Jobs promised that the Overseer is "copied when a step stalls". No code does that. Should it be built (which steps, after how long), or is the weekly security check and the Collections Dashboard email all the Overseer should get?
-2. It also promised the Inventory lead "Inventory's morning email". Only the Monday run email exists. Is a daily email wanted, and what should it hold?
-3. Collections setup's excluded properties: once "No longer managed" covers properties Nova left, is there any property Nova still manages that Collections should leave out? If not, that list can go.
-4. Telebroad texts and Gmail sending now have switches, on unless set to `false`. Should either start off?
+**The owner's answers (Dec 15 2026).**
+1. *No longer managed* is on Administration › Properties, over a live read of **every** Rent Manager location and all its properties (the morning read asks Rent Manager for its locations; nothing is kept by hand). Done here.
+2. **Leaving one property or one unit out of one module**: one shared table and one helper, in the property foundation. Done here (below); each module adopts it in a follow-up.
+3. Email and texting stay on: `TELEBROAD_ENABLE_SMS` and `GMAIL_ENABLE_SEND` stay on unless set to `false`.
+4. No daily email for the Inventory lead (Inventory isn't finished).
+5. The Overseer being copied when a step stalls is Payroll's to build (B2).
+6. Still open: does Collections need its own excluded-properties list once these exist? If nothing is left for it, it goes when Collections moves onto `module_exclusions`.
+
+**Leaving a property or unit out of one module** (`module_exclusions`, `scripts/sql/2027-01-27-shared-module-exclusions.sql`).
+- One row per module and property (with its parts), or per module and Rent Manager unit (UnitID in that property's own location). Modules: Insurance, Payroll, Collections, Compliance, Leasing, Inventory. A property left out of everything is *No longer managed* instead.
+- Read with the foundation (`loadPropertyFoundation` fills `f.exclusions`) and asked one way: `excludedFrom(f, module, propertyId, rmUnitId?)` (true too for a property no longer managed), `keepFor(...)` for a list, `pickerChoices(f, { module })`, `exclusionsOf(f, module)` for a setup page.
+- Written with `setModuleExclusion` (`lib/module-exclusion-actions.ts`): Edit on the property list, or on the module's own setup part (`MODULE_EXCLUSION_WRITER`: Payroll setup › Properties, Collections setup › Timeline, Compliance setup › Move-outs, Leasing setup › Inbox and targets, Inventory setup › Rent Manager). Logged under Administration; follows property limits.
+- `check:properties` rule `own-exclusion` keeps each module's own list from growing: Collections' `excluded_properties` and `performance_excluded_properties`, Inventory's `inventory_excluded`, Payroll's `DEAD_LOCATIONS`, and `excludedProperty(...)` (Collections Dashboard, Compliance). Each module's follow-up moves its rows into `module_exclusions` (a migration), reads `excludedFrom`, and takes its files off the allowlist. A whole location Inventory leaves out becomes each of its properties.
 
 ### C. Foundations still to build (after B)
 

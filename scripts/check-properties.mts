@@ -17,6 +17,13 @@
  *                       portfolios from property_groups, "not a building" from rm_properties.is_property
  *   own-filter          a property, portfolio, location or group drop-down built by hand
  *                       (<option value="">Every property</option> and the like): use <PropertyFilter>
+ *   own-exclusion       a module's own list of properties, units or locations it leaves out (Collections'
+ *                       excluded_properties / performance_excluded_properties, Inventory's inventory_excluded,
+ *                       Payroll's DEAD_LOCATIONS, excludedProperty(...)): leave a property or unit out of one
+ *                       module with module_exclusions and ask excludedFrom (lib/property-foundation.ts), and a
+ *                       property Nova no longer manages is switched off on Administration › Properties
+ *                       (owner, Dec 15 2026). Added after the allowlist began: its first counts are the
+ *                       base for it (RULES_ADDED below), and shrink from there.
  *   allowlist-grew      scripts/property-allowlist.json larger than at the base
  *
  * What is left over from before the foundation is in scripts/property-allowlist.json, as counts per
@@ -36,6 +43,9 @@ const ROOT = process.cwd();
 const ALLOW = 'scripts/property-allowlist.json';
 // The foundation itself, and what keeps it: the morning read from Rent Manager and the ties on
 // Administration › Properties write the property list, so they read it as it is stored.
+/** Rules added after the allowlist began, with the day: where the base has none yet, what this branch
+    found is the start (each count then only shrinks). Every other rule is held to the base as always. */
+const RULES_ADDED: Record<string, string> = { 'own-exclusion': '2026-12-15' };
 const HOME = new Set(['lib/property-foundation.ts', 'lib/property-foundation-load.ts', 'lib/rm-properties.ts', 'lib/property-links.ts',
   'lib/property-link-actions.ts', 'app/users/properties/page.tsx']);
 type Finding = { rule: string; file: string; line: number; what: string };
@@ -69,6 +79,8 @@ export function findingsIn(file: string, src: string): Finding[] {
   for (const m of src.matchAll(/\{\s*[1-9]\d{0,2}\s*:\s*['"][A-Z][^'"]*['"]\s*,\s*\d{1,3}\s*:\s*['"][A-Z]/g)) add('hardcoded-places', m.index!, m[0]);
   // A hand-built place picker: its "every / all / any" first choice names properties, portfolios,
   // locations or groups (the shared <PropertyFilter> draws all four, the same on every page).
+  // A module's own exclusion list. The foundation's own table (module_exclusions) is not one of these.
+  if (!file.startsWith('lib/permissions/')) for (const m of src.matchAll(/\b(?:performance_)?excluded_properties\b|\.from\(\s*['"]inventory_excluded['"]\s*\)|\bDEAD_LOCATIONS\b|\bexcludedProperty\s*\(/g)) add('own-exclusion', m.index!, m[0]);
   for (const m of src.matchAll(/<option value=(?:""|\{''\}|\{""\})>\s*(?:\{?['"`])?(?:Every|All|Any)\b[^<]{0,40}\b(propert|portfolio|location|group|building)/gi)) add('own-filter', m.index!, m[0]);
   return out;
 }
@@ -100,7 +112,9 @@ function main() {
     const next: Allow = { rules: {} };
     for (const [r, byFile] of Object.entries(found)) for (const [f, n] of Object.entries(byFile)) {
       const was = allow.rules[r]?.[f];
-      const keep = existsSync(ALLOW) && Object.keys(allow.rules).length ? Math.min(n, was ?? 0) : n;
+      // A rule added after the allowlist began starts from what is found, the first time only.
+      const fresh = r in RULES_ADDED && !allow.rules[r];
+      const keep = !fresh && existsSync(ALLOW) && Object.keys(allow.rules).length ? Math.min(n, was ?? 0) : n;
       if (keep > 0) (next.rules[r] ??= {})[f] = keep;
     }
     writeFileSync(ALLOW, JSON.stringify(next, null, 2) + '\n');
@@ -117,6 +131,7 @@ function main() {
   }
   const base = baseAllow();
   if (base) for (const [r, byFile] of Object.entries(allow.rules)) for (const [f, n] of Object.entries(byFile)) {
+    if (r in RULES_ADDED && !base.rules[r]) continue;   // a rule new on this branch: its first counts are its base
     if (n > (base.rules[r]?.[f] ?? 0)) bad.push(`allowlist-grew: ${ALLOW} allows ${r} ${f} ${n}, the base ${base.rules[r]?.[f] ?? 0}`);
   }
   const left = Object.values(allow.rules).reduce((a, x) => a + Object.values(x).reduce((b, n) => b + n, 0), 0);

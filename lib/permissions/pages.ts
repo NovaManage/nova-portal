@@ -172,8 +172,10 @@ export const PAGES: Page[] = [
     what: 'Properties and what Rent Manager says of them, groups, carriers, brokers, policy types and accounts.',
     paths: ['/manage'],
     parts: [
+      // module_exclusions: a property or unit one module leaves out (2027-01-27-shared-module-exclusions.sql). The
+      // property list owns it; each module's own setup part writes its own rows (the migration's rules).
       part('insurance.lists.properties', 'Properties and buildings', 'The property list every module uses.',
-        { tables: ['properties', 'buildings', 'rm_properties'] }),
+        { tables: ['properties', 'buildings', 'rm_properties', 'module_exclusions'] }),
       part('insurance.lists.groups', 'Property groups', 'Portfolios and location groups.', { tables: ['property_groups', 'property_group_members'] }),
       part('insurance.lists.carriers', 'Carriers and brokers', 'Who we buy from: carriers, brokerages, contacts, finance companies.',
         { tables: ['carriers', 'brokerages', 'broker_contacts', 'finance_companies'] }),
