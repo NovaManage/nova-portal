@@ -187,7 +187,8 @@
     "2027-01-31-shared-property-structure-owner.sql",
     "2027-02-01-insurance-building-cost-by-units.sql",
     "2027-02-02-leasing-units-held-for.sql",
-    "2027-02-03-leasing-offers-no-proration.sql"
+    "2027-02-03-leasing-offers-no-proration.sql",
+    "2027-02-04-leasing-offers-one-special.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

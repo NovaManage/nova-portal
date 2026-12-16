@@ -8541,6 +8541,7 @@ CREATE TABLE public.leasing_offers (
     created_by uuid,
     kind text DEFAULT 'first_month'::text NOT NULL,
     move_in_from date,
+    special_id uuid DEFAULT gen_random_uuid() NOT NULL,
     CONSTRAINT leasing_offers_check CHECK (((starts_on IS NULL) OR (starts_on <= ends_on))),
     CONSTRAINT leasing_offers_first_month_cents_check CHECK (((first_month_cents >= 0) AND (first_month_cents <= 1000000))),
     CONSTRAINT leasing_offers_kind_amount_check CHECK ((((kind = 'first_month'::text) = (first_month_cents IS NOT NULL)) AND ((kind = 'no_proration'::text) = (move_in_from IS NOT NULL)))),
@@ -8567,6 +8568,12 @@ COMMENT ON COLUMN public.leasing_offers.kind IS 'first_month: a lower first mont
 --
 
 COMMENT ON COLUMN public.leasing_offers.move_in_from IS 'For no_proration: the first move-in day the offer covers.';
+
+--
+-- Name: COLUMN leasing_offers.special_id; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_offers.special_id IS 'The special this row belongs to: every row saved together (its properties and units) shares it; Units › Move-in offers shows one line per special and changes or removes it whole.';
 
 --
 -- Name: leasing_places; Type: TABLE; Schema: public; Owner: postgres
@@ -15426,6 +15433,12 @@ CREATE INDEX leasing_leads_stage ON public.leasing_leads USING btree (stage);
 --
 
 CREATE INDEX leasing_offers_property ON public.leasing_offers USING btree (property_id, ends_on);
+
+--
+-- Name: leasing_offers_special; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX leasing_offers_special ON public.leasing_offers USING btree (special_id);
 
 --
 -- Name: leasing_places_property; Type: INDEX; Schema: public; Owner: postgres
