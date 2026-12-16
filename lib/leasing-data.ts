@@ -9,6 +9,7 @@ import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, tallyTodos, type Hours, type TodoTally } from '@/lib/leasing-contacts-core';
 import { englishOf } from '@/lib/leasing-english';
+import { zillowRelay } from '@/lib/leasing-autoreply-core';
 import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
@@ -78,18 +79,20 @@ export type LeadRow = {
   stage: Stage; lost_reason: string | null; agent_id: string | null; agent_name: string | null;
   received_at: string; first_contact_at: string | null; last_activity_at: string; waiting_since: string | null;
   message: string | null; about: Record<string, string> | null; conversation_url: string | null;
+  /** Their Zillow relay address, when they wrote through Zillow Rental Manager: a reply to it lands in the Zillow conversation. */
+  zillow?: string | null;
   /** The message in English when it was written in Spanish (lib/leasing-english.ts); on the lead's own page only. */
   message_english?: string | null;
 };
 
-const LEAD_COLS = 'id, name, email, phone, source, source_detail, property_id, listing_id, stage, lost_reason, agent_id, received_at, first_contact_at, last_activity_at, waiting_since, message, about, conversation_url, property:properties(name), listing:leasing_listings(name), agent:leasing_agents(name)';
+const LEAD_COLS = 'id, name, email, phone, source, source_detail, property_id, listing_id, stage, lost_reason, agent_id, received_at, first_contact_at, last_activity_at, waiting_since, message, about, conversation_url, lead_key, property:properties(name), listing:leasing_listings(name), agent:leasing_agents(name)';
 
 const shape = (r: any): LeadRow => ({
   id: r.id, name: r.name, email: r.email, phone: r.phone, source: r.source, source_detail: r.source_detail,
   property_id: r.property_id, listing_id: r.listing_id, listing_name: r.listing?.name ?? null, property_name: r.property?.name ?? null,
   stage: r.stage, lost_reason: r.lost_reason, agent_id: r.agent_id, agent_name: r.agent?.name ?? null,
   received_at: r.received_at, first_contact_at: r.first_contact_at, last_activity_at: r.last_activity_at, waiting_since: r.waiting_since,
-  message: r.message, about: r.about, conversation_url: r.conversation_url,
+  message: r.message, about: r.about, conversation_url: r.conversation_url, zillow: zillowRelay(r.lead_key),
   ...(r.message_english !== undefined ? { message_english: englishOf(r.message, r.message_english) } : {}),
 });
 

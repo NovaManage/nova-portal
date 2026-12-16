@@ -27,7 +27,7 @@ import { noProrationTerms, offerFor, withCovers } from '@/lib/leasing-closing-co
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedHowMany, budgetInWords, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -228,7 +228,7 @@ function factsForModel(f: FullFacts) {
 
 /* ------------------------------------------------------------------ drafting */
 
-const LEAD_COLS = 'id, name, email, phone, source, stage, message, about, property_id, agent_id, received_at, first_contact_at, listing:leasing_listings(name)';
+const LEAD_COLS = 'id, name, email, phone, source, stage, message, about, property_id, agent_id, received_at, first_contact_at, lead_key, listing:leasing_listings(name)';
 const leadShape = (r: any): LeadForReply => ({ ...r, listing_name: r.listing?.name ?? null });
 
 /**
@@ -249,8 +249,10 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   if (had?.status === 'sent' && !o.by) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
 
   const { facts, agent, lastIn } = await factsFor(db, lead, settings, now);
-  const channel = o.channel && (o.channel === 'email' ? lead.email : lead.phone) ? o.channel : replyChannel(lead, lastIn);
-  if (!channel) return { ok: false, error: 'The lead has no email address or phone number.' };
+  // A Zillow renter with no email of their own is answered by email to their Zillow relay: it lands in the conversation.
+  const mailTo = emailTo({ email: lead.email, zillow: zillowRelay((row as any).lead_key) }, lastIn);
+  const channel = o.channel && (o.channel === 'email' ? mailTo : lead.phone) ? o.channel : replyChannel({ ...lead, email: mailTo }, lastIn);
+  if (!channel) return { ok: false, error: 'The lead has no email address, phone number or Zillow conversation.' };
   const ai = await aiSettings(o.aiDb ?? db);
   let out: { subject: string; body: string; needs_person: boolean; why: string };
   let model: string;
@@ -281,7 +283,7 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   if (out.needs_person) flags.unshift(out.why?.trim() ? `For a person: ${out.why.trim()}` : 'Claude asked for a person to check it.');
   const status: 'draft' | 'held' = flags.length ? 'held' : 'draft';
   const iso = now.toISOString();
-  const record = { lead_id: leadId, status, channel, to_email: channel === 'email' ? lead.email : null, to_phone: channel === 'text' ? lead.phone : null,
+  const record = { lead_id: leadId, status, channel, to_email: channel === 'email' ? mailTo : null, to_phone: channel === 'text' ? lead.phone : null,
     subject, body, flags, model, drafted_at: iso, updated_at: iso, updated_by: o.by ?? null, error: null, sent_at: null, sent_by: null, sent_auto: false,
     gmail_id: null, message_id: null, sms_id: null, facts: { ...facts, agent_id: agent.id, agent_name: agent.name } };
   const saved = had
@@ -398,7 +400,7 @@ export async function sendDraft(db: SupabaseClient, id: string, o: { by: string 
       detail: { title: `${title} (text)`, direction: 'out', line: sent.line, portal: true, autoreply: id, auto: o.auto } }
     : { lead_id: lead.id, at, kind: 'email', source: 'inbox', by: o.by, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: sent.whole,
       email: { from: settings.mailbox, to: sent.to, subject: sent.subject, text: sent.whole },
-      detail: { title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto } });
+      detail: { title: isZillowRelay(sent.to) ? `${title}, on Zillow` : title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto, ...(isZillowRelay(sent.to) ? { via: 'zillow' } : {}) } });
   // An answer like any other: a new lead is Contacted, its first answer stamped, and "wrote again" cleared.
   const patch: Record<string, unknown> = { last_activity_at: at, updated_at: at, waiting_since: null, ...(o.by ? { updated_by: o.by } : {}) };
   if (lead.stage === 'new') {
@@ -418,7 +420,8 @@ async function sendEmail(settings: LeasingSettings, x: { lead: any; to: string |
   Promise<Sent | { ok: false; error: string }> {
   const c = checkEmail({ subject: x.subject, text: x.body });
   if (c.ok === false) { await x.back(x.auto ? 'draft' : 'held', c.error); return { ok: false, error: c.error }; }
-  const to = String(x.lead.email ?? x.to ?? '').trim();
+  // The address chosen when it was drafted (their email, or their Zillow relay), else their email now.
+  const to = String(x.to ?? x.lead.email ?? '').trim();
   if (!to) { await x.back('held', 'The lead has no email address.'); return { ok: false, error: 'The lead has no email address.' }; }
   const whole = signed(c.text, signatureText(settings, x.signer));
   try {

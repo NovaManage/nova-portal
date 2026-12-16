@@ -8,7 +8,7 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedHowMany, budgetInWords, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  alternatives, amountsIn, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
   forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, saysHowMany, signatureHtml, signatureText, signed, slotWords,
   textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
@@ -223,6 +223,21 @@ check('a move-in special goes with its unit, and the budget they named may be wr
   const f = unitFact(U('X-1', 'pA', 1, 110000, { special: 'Move in as early as December 28 with no prorated rent.' }), places[0], TODAY, 'nearby');
   assert.equal(f.special, 'Move in as early as December 28 with no prorated rent.');
   assert.ok(factAmounts([f], null, null, 120000).includes(120000));
+});
+
+check('a Zillow renter is answered in their Zillow conversation: their relay, when they wrote there last or have no email', () => {
+  const relay = zillowRelay('zrelay:3k9x2b7q5m1n8v4c6z0a');
+  assert.equal(relay, ['3k9x2b7q5m1n8v4c6z0a', 'convo.zillow.com'].join('@')); // an invented relay, built so no address sits in the file
+  assert.equal(zillowRelay('email:renter@example.com'), null);
+  assert.equal(zillowRelay('zrelay:short'), null);
+  assert.equal(zillowRelay(null), null);
+  assert.ok(isZillowRelay(relay));
+  assert.ok(!isZillowRelay('renter@example.com'));
+  assert.ok(!isZillowRelay(['rentals', 'convo.zillow.com'].join('@')), 'Zillow’s shared sender is not a renter');
+  assert.equal(emailTo({ email: null, zillow: relay }, null), relay);
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'zillow'), relay);
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'email'), 'renter@example.com');
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: null }, 'zillow'), 'renter@example.com');
 });
 
 check('another city only when the city has too few', () => {

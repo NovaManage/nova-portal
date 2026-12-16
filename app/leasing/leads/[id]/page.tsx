@@ -24,7 +24,7 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   const [p, events, agents, properties, settings, showings, rm, units, offers, { data: reply }] = await Promise.all([
     myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb), loadLeasingSettings(sb),
     loadLeadShowings(sb, id), loadLeadRm(sb, id), loadUnitChoices(sb), loadOffers(sb, today),
-    sb.from('leasing_autoreplies').select('id, status, channel, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
+    sb.from('leasing_autoreplies').select('id, status, channel, to_email, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
   ]);
   // A reply a person sends is signed by them (owner, Dec 14 2026: "with the user's info"): their agent name, title
   // and extension when they are on the leasing team. Shown as the renter will see it.

@@ -180,10 +180,13 @@ async function seed() {
       // A renter who wrote again and was not answered: a few of the open, recent ones.
       const waiting = ['contacted', 'booked', 'showed'].includes(stage) && ageDays < 9 && r.chance(0.08) ? Math.min(now - 30 * 60_000, lastAct + 3 * 3600_000) : null;
 
+      // One Zillow lead in ten came through Zillow Rental Manager: a relay address and no email of their own, so it is
+      // answered in the Zillow conversation (Dec 16 2026). The relay is invented, on Zillow's relay domain.
+      const relay = source === 'zillow' && r.chance(0.1) ? Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.int(0, 35)]).join('') : null;
       leads.push({
-        id, lead_key: source === 'zillow' ? `seed:${n}` : null, source, source_detail: source === 'zillow' ? 'Zillow community listing'
+        id, lead_key: relay ? `zrelay:${relay}` : source === 'zillow' ? `seed:${n}` : null, source, source_detail: relay ? 'Zillow Rental Manager' : source === 'zillow' ? 'Zillow community listing'
           : source === 'other_site' ? 'Facebook Marketplace' : source === 'referral' ? 'A current tenant' : null,
-        listing_id: listing?.id ?? null, property_id: propertyId, name, email, phone, message, about: source === 'zillow' ? r.pick(ABOUT) : null,
+        listing_id: listing?.id ?? null, property_id: propertyId, name, email: relay ? null : email, phone, message, about: source === 'zillow' ? r.pick(ABOUT) : null,
         conversation_url: null, stage, lost_reason: lost, agent_id: agent, received_at: new Date(t).toISOString(),
         first_contact_at: first ? new Date(first).toISOString() : null, last_activity_at: new Date(Math.max(lastAct, waiting ?? 0, t)).toISOString(),
         waiting_since: waiting ? new Date(waiting).toISOString() : null, created_at: new Date(t).toISOString(),

@@ -66,6 +66,28 @@ export function replyChannel(l: { source: string; email: string | null; phone?: 
 }
 export type Channel = 'email' | 'text';
 
+/**
+ * A Zillow renter's relay address (owner, Dec 16 2026: "I want the same seamless experience with Zillow as we have with
+ * Gmail and Telebroad"). Rental Manager writes from a random address at convo.zillow.com, one per renter; an email to it
+ * from the leasing inbox is posted into their Zillow conversation, as replying to Zillow's email does. From the lead's
+ * key (`zrelay:<name>`, lib/leasing-zillow.ts). Only Zillow's own relay domain, never another address.
+ */
+export function zillowRelay(leadKey: string | null | undefined): string | null {
+  const m = String(leadKey ?? '').match(/^zrelay:([a-z0-9]{16,})$/);
+  return m ? `${m[1]}@convo.zillow.com` : null;
+}
+/** Whether an address is a Zillow relay: what was sent to it shows in Zillow, not in an inbox. */
+export const isZillowRelay = (to: string | null | undefined) => /^[a-z0-9]{16,}@convo\.zillow\.com$/i.test(String(to ?? '').trim());
+
+/**
+ * Where an email reply goes: back into Zillow when they wrote to us there last (or that is the only way to reach them),
+ * else their own email.
+ */
+export function emailTo(l: { email: string | null; zillow: string | null }, lastIn: Said['how'] | null): string | null {
+  if (l.zillow && (lastIn === 'zillow' || !l.email)) return l.zillow;
+  return l.email;
+}
+
 /* ------------------------------------------------------------------ the conversation so far */
 
 export type TimelineEvent = { at: string; kind: string; body: string | null; detail: any; email?: any };
