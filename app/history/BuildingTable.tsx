@@ -33,19 +33,22 @@ export default function BuildingTable({ rows, foundation }: { rows: Row[]; found
   const table = useMemo(() => {
     const m = new Map<string, {
       property: string; writtenOn: string; building: string; city: string | null;
-      units: number; totalUnits: number; pct: number; premium: number;
+      units: number; totalUnits: number; pct: number; premium: number; cents: number;
     }>();
     for (const r of rows) {
       if (year !== 'all' && r.policy_year !== year) continue;
       if (property && !rp.inPick(r.property_id)) continue;
-      const k = `${r.property}|${r.building}`;
+      // By the building itself (each row names it), so two levels' "Rest of the property" stay apart.
+      const k = `${r.property_id}|${r.building}`;
       if (!m.has(k)) m.set(k, {
         property: r.property, writtenOn: r.written_on, building: r.building, city: r.city,
         units: r.unit_count, totalUnits: r.total_units,
-        pct: Number(r.pct_of_property), premium: 0,
+        pct: Number(r.pct_of_property), premium: 0, cents: 0,
       });
-      m.get(k)!.premium += Number(r.premium_share);
+      // Added up in whole cents (the view ties each premium to the penny), shown in dollars.
+      m.get(k)!.cents += Math.round(Number(r.premium_share) * 100);
     }
+    for (const v of m.values()) v.premium = v.cents / 100;
     return [...m.values()].sort((a, b) =>
       a.property.localeCompare(b.property) || b.premium - a.premium);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -81,7 +84,7 @@ export default function BuildingTable({ rows, foundation }: { rows: Row[]; found
           totalsLabel={(rs) => `Total, ${rs.length} buildings`}
           empty={<Empty title="Nothing yet">Building costs appear once policies on the parent property go live.</Empty>} />
       </Card>
-      <Footnote>Insurance is written at property level, so these are the property’s premiums spread across its buildings by unit share. It answers which address carries what proportion of the cost; it is not a per-building premium from a carrier, and it is not what posts to the books.</Footnote>
+      <Footnote>Insurance is written at property level, so these are the property’s premiums spread across its buildings by the units Rent Manager lists in each, to the penny; units not placed in a building show as “Rest of the property”, and a property with no buildings is one row. It answers which address carries what proportion of the cost; it is not a per-building premium from a carrier, and it is not what posts to the books.</Footnote>
     </>
   );
 }
