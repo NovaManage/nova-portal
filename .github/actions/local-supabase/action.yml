@@ -1,0 +1,42 @@
+# CI's own throwaway Supabase on the GitHub runner (owner, Dec 16 2026): pull requests are checked against it, never
+# against the shared test project, so they run side by side with no queue and never use up its CPU.
+#   phase: start   installs the pinned Supabase CLI and starts the stack in the background (supabase/config.toml),
+#                  so it comes up while the job installs and builds;
+#   phase: load    waits for it, then fills it (scripts/ci-db/local.mjs load <load-args>): the schema snapshot,
+#                  the setup rows and the test logins with a new password, and the standard seed or a kept copy.
+name: Local Supabase
+description: Start and fill CI's own local Supabase.
+inputs:
+  phase:
+    description: start or load
+    required: true
+  load-args:
+    description: Arguments for scripts/ci-db/local.mjs load (--seed, --dump file, --data file).
+    default: ''
+runs:
+  using: composite
+  steps:
+    - if: inputs.phase == 'start'
+      uses: supabase/setup-cli@v1
+      with:
+        # Pinned: a new CLI can bring new service images. Change it on purpose, in its own pull request.
+        version: 2.122.1
+    - if: inputs.phase == 'start'
+      shell: bash
+      run: |
+        rm -f .supabase-start.exit
+        ( supabase start > .supabase-start.log 2>&1; echo $? > .supabase-start.exit ) &
+        echo "The local Supabase is starting in the background (CLI $(supabase --version))."
+    - if: inputs.phase == 'load'
+      shell: bash
+      run: |
+        began=$(date +%s)
+        until [ -f .supabase-start.exit ]; do
+          if [ $(( $(date +%s) - began )) -gt 600 ]; then
+            echo "::error::The local Supabase did not start within 10 minutes."; tail -50 .supabase-start.log; exit 1
+          fi
+          sleep 2
+        done
+        if [ "$(cat .supabase-start.exit)" != "0" ]; then echo "::error::supabase start failed."; cat .supabase-start.log; exit 1; fi
+        echo "The local Supabase is up (waited $(( $(date +%s) - began )) s for it here)."
+        node scripts/ci-db/local.mjs load ${{ inputs.load-args }}

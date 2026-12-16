@@ -11,6 +11,7 @@
  *  - Rent Manager location 900 (the test project's made-up location) holds every property.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { seedTargetAllowed } from '../ci-db/lib.mjs';
 
 export const TEST_REF = 'xyuivzejlpybxxnwtxic';
 export const TODAY = '2026-11-18';
@@ -20,9 +21,10 @@ export const RM_LOCATION_NAME = 'Test location';
 export function client(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-  // Never anything but the test project: the live portal holds real tenants and money.
-  if (!url.includes(TEST_REF)) {
-    console.error(`Refusing to run: NEXT_PUBLIC_SUPABASE_URL is not the test project (${TEST_REF}).`);
+  // Never anything but the test project, or CI's own local Supabase on its runner (scripts/ci-db/local.mjs):
+  // the live portal holds real tenants and money.
+  if (!seedTargetAllowed(url)) {
+    console.error(`Refusing to run: NEXT_PUBLIC_SUPABASE_URL is neither the test project (${TEST_REF}) nor a local Supabase.`);
     process.exit(2);
   }
   if (!key) { console.error('Refusing to run: SUPABASE_SERVICE_ROLE_KEY is not set.'); process.exit(2); }
@@ -94,7 +96,9 @@ export const weekdayOnOrBefore = (iso: string) => { let d = iso; while (!isWeekd
 /** Insert in batches; stops the run on the first error, naming the table. */
 export async function insertAll(db: SupabaseClient, table: string, rows: any[], size = 500) {
   for (let i = 0; i < rows.length; i += size) {
-    const { error } = await db.from(table).insert(rows.slice(i, i + size));
+    // A field a row leaves out takes the column's default, not null: a bulk insert names every field any row has,
+    // so a column added later with a default (renewal_quotes.structure) failed on the rows that don't set it.
+    const { error } = await db.from(table).insert(rows.slice(i, i + size), { defaultToNull: false });
     if (error) throw new Error(`${table}: ${error.message} (${error.details ?? ''} ${error.hint ?? ''})`);
   }
   return rows.length;

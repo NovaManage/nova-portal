@@ -2,10 +2,14 @@
 #   rules     static: every route, action, key, column and new migration on the permissions model
 #             (npm run check:permissions, allowlist only shrinks), each rule proven on a planted
 #             violation, and the access snapshot (a change of access must say why in the PR).
-#   database  the TEST project only: check-security.sql, the access and security-review tests, the
-#             weekly check's own plant test, every column of a table with hidden parts, and
-#             test:column-parts. Needs the repository secret TEST_DATABASE_URL (the TEST project's
-#             Postgres connection string; never the live one, which the job refuses).
+#   database  CI's own local Supabase on the runner (the schema snapshot in supabase/ci/, the setup rows and
+#             the test logins: scripts/ci-db/local.mjs), never the shared test project (owner, Dec 16 2026):
+#             check-security.sql, the access and security-review tests, the weekly check's own plant test,
+#             every column of a table with hidden parts, and test:column-parts.
+#   snapshot  the schema snapshot covers every dated change in scripts/sql/. When it doesn't, and only then,
+#             it takes a new one from the test project, read only (the repository secret TEST_DATABASE_URL;
+#             never the live project, which the script refuses), attaches it to the run and fails until it is
+#             committed.
 name: Permissions
 
 on:
@@ -79,46 +83,47 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # One run at a time against the shared test project.
-    concurrency:
-      group: permissions-test-database
-      cancel-in-progress: false
-    env:
-      DB: ${{ secrets.TEST_DATABASE_URL }}
+    # Starting, filling and seeding the local database takes a few minutes; the checks themselves stay well under 20.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: The TEST project only
-        id: guard
-        run: |
-          if [ -z "$DB" ]; then
-            echo "::warning::TEST_DATABASE_URL is not set, so the database checks did not run. Add the TEST project's connection string as a repository secret."
-            echo "run=no" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          case "$DB" in
-            *yxdyedbtbedeewjqigwb*) echo "::error::TEST_DATABASE_URL points at the LIVE project. It must be the test project (xyuivzejlpybxxnwtxic)."; exit 1 ;;
-            *xyuivzejlpybxxnwtxic*) echo "run=yes" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::TEST_DATABASE_URL doesn't name the test project (xyuivzejlpybxxnwtxic)."; exit 1 ;;
-          esac
+      - name: Start the local database
+        uses: ./.github/actions/local-supabase
+        with:
+          phase: start
 
       - uses: actions/setup-node@v4
-        if: steps.guard.outputs.run == 'yes'
         with:
           node-version: 22
           cache: npm
 
-      - if: steps.guard.outputs.run == 'yes'
-        run: |
+      - run: |
           npm ci --no-audit --no-fund
           sudo apt-get install -y -qq postgresql-client > /dev/null
 
+      # The schema snapshot, the setup rows, the test logins as they are on the test project (admin@, editor@
+      # limited to one property, viewer@ without Pay and rates, reviewer@ with only the time-card reviewer switch),
+      # and the standard seed: the access tests read real rows (a case, a pay run) as each login, as they did on the
+      # test project.
+      - name: Fill the local database
+        uses: ./.github/actions/local-supabase
+        with:
+          phase: load
+          load-args: --seed
+
+      # As postgres, the role that applies every migration (check-security.sql rule 14 reads its defaults).
+      - name: The local database only
+        run: |
+          case "$LOCAL_DB_URL" in
+            postgresql://postgres:*@127.0.0.1:54322/*) echo "DB=$LOCAL_DB_URL" >> "$GITHUB_ENV" ;;
+            *) echo "::error::LOCAL_DB_URL is not the local database as postgres."; exit 1 ;;
+          esac
+
       - name: check-security.sql (all fourteen rules)
-        if: steps.guard.outputs.run == 'yes'
         run: psql "$DB" -X -q -v ON_ERROR_STOP=1 -f scripts/sql/check-security.sql
 
       - name: The weekly check's function agrees, and fails on its plants
-        if: steps.guard.outputs.run == 'yes'
         run: |
           bad=$(psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "select rule || ': ' || coalesce(detail, '') from private.security_check() where not ok")
           if [ -n "$bad" ]; then echo "::error::private.security_check() fails: $bad"; exit 1; fi
@@ -127,7 +132,6 @@ jobs:
           echo "$out" | grep -o 'RESULTS.*'
 
       - name: test-permissions-access.sql (rolled back)
-        if: steps.guard.outputs.run == 'yes'
         run: |
           psql "$DB" -X -q -At -F '|' -v ON_ERROR_STOP=1 -f scripts/sql/test-permissions-access.sql > access.txt
           rows=$(grep -c '|[tf]$' access.txt || true)
@@ -137,14 +141,12 @@ jobs:
           if [ -n "$bad" ]; then echo "$bad"; echo "::error::test-permissions-access.sql has failing checks"; exit 1; fi
 
       - name: test-security-review.sql (rolled back)
-        if: steps.guard.outputs.run == 'yes'
         run: |
           out=$(psql "$DB" -X -q -f scripts/sql/test-security-review.sql 2>&1 || true)
           echo "$out" | grep -o 'RESULTS([0-9]*): .*' | cut -c1-400
           echo "$out" | grep -qE 'RESULTS\([0-9]+\): all ok' || { echo "::error::test-security-review.sql has failing checks"; exit 1; }
 
       - name: Every column of a table with hidden parts has a part
-        if: steps.guard.outputs.run == 'yes'
         run: |
           # Every public column; the check looks only at the tables lib/permissions/columns.ts lists.
           psql "$DB" -X -At -v ON_ERROR_STOP=1 -c "select table_name || '.' || column_name from information_schema.columns
@@ -152,5 +154,63 @@ jobs:
           npm run check:permissions -- --columns columns.txt
 
       - name: test:column-parts
-        if: steps.guard.outputs.run == 'yes'
         run: npm run test:column-parts
+
+  # The one job that may read the shared test project, and only when a pull request adds a dated change the
+  # snapshot doesn't cover: a schema dump and the setup rows, read only, never the CPU-heavy page checks. It
+  # commits the new snapshot to the pull request's branch (after the private-data check), since sessions here
+  # can't download a run's attachments. Nothing it reads is attached to the run or printed.
+  snapshot:
+    name: Database snapshot
+    runs-on: ubuntu-latest
+    # Seconds on a healthy test project; room for a throttled one (each command gets 8 minutes and a retry).
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The branch itself, so a new snapshot can be committed to it.
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The snapshot covers every dated change in scripts/sql/
+        id: fresh
+        run: |
+          if node scripts/ci-db/fresh.mjs; then echo "stale=no" >> "$GITHUB_OUTPUT"; else echo "stale=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Take the snapshot again from the test project (read only)
+        if: steps.fresh.outputs.stale == 'yes'
+        env:
+          TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+          # pg_dump and psql 17, the test project's Postgres, from the official image.
+          PG_RUN: docker run --rm -i postgres:17.6
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then
+            echo "::error::The snapshot is out of date and TEST_DATABASE_URL is not set to take it again."; exit 1
+          fi
+          node --experimental-strip-types --no-warnings scripts/ci-db/snapshot.mjs --out .database-snapshot
+      - name: Commit the new snapshot to this branch
+        if: steps.fresh.outputs.stale == 'yes'
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [ "$SAME_REPO" != "true" ]; then
+            echo "::error::CI's database snapshot doesn't cover this pull request's database change. A pull request from a fork can't be given it here: take it with scripts/ci-db/snapshot.mjs and commit supabase/ci/."
+            exit 1
+          fi
+          mkdir -p supabase/ci && cp .database-snapshot/* supabase/ci/
+          git add supabase/ci
+          # The repository is public: the snapshot is checked for real people's information before it is committed.
+          # (snapshot.mjs has already put stand-ins in.) In CI it names only the file, line and kind, never the text.
+          rm -rf .database-snapshot
+          if ! node --experimental-strip-types --no-warnings scripts/check-private.mts; then
+            echo "::error::The private-data check refuses the new snapshot, so it was not committed."
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "CI: database snapshot taken again from the test project (scripts/ci-db/snapshot.mjs)"
+          git push -q origin "HEAD:${{ github.event.pull_request.head.ref }}"
+          echo "::error::CI's database snapshot was out of date. A new one, taken from the test project, is now committed to this branch. GitHub doesn't run checks for a commit CI makes, so push again (for example, merge main) to check the pull request with it. If the database change wasn't applied to the test project yet, apply it, then re-run this job."
+          exit 1

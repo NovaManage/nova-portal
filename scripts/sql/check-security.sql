@@ -206,6 +206,9 @@ begin
   select string_agg(n.nspname || '.' || p.proname, ', ') into bad
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'private') and p.prokind = 'f'
+     -- On pg_proc itself, so Postgres drops the extensions' 3,000-odd functions before the pattern below
+     -- (it ran on every function first: 2.3 s on the throttled test project, which timed CI out on Dec 16 2026).
+     and p.pronamespace in ('public'::regnamespace, 'private'::regnamespace)
      and p.proname not in ('current_role_is', 'has_module', 'handle_new_auth_user', 'guard_self_profile_edit')
      -- Comments and quoted strings are taken out first, in one pass so a quote inside a comment can't
      -- throw it: private.shows says "not the old profiles.role" in a comment and was flagged for it on
