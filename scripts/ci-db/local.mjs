@@ -67,7 +67,17 @@ const pgDump = (argv) => must(sh('docker', ['exec', '-i', ...ADMIN.exec, 'pg_dum
 
 /* ----------------------------------------------------------------- schema */
 
+// A new local Supabase gives anon, authenticated and service_role every table, sequence and function created in
+// public; the test project took those defaults away (anon holds nothing: check-security.sql rule 3). So they go
+// before the schema loads, and each object gets exactly the grants the snapshot gives it. The creating role here is
+// the superuser; postgres's own defaults are set to the test project's by the snapshot itself.
+const NO_LOCAL_DEFAULTS = ['supabase_admin', 'postgres'].flatMap((role) => ['TABLES', 'SEQUENCES', 'FUNCTIONS'].flatMap((kind) => [
+  `ALTER DEFAULT PRIVILEGES FOR ROLE ${role} IN SCHEMA public REVOKE ALL ON ${kind} FROM anon, authenticated, service_role;`,
+  `ALTER DEFAULT PRIVILEGES FOR ROLE ${role} REVOKE ALL ON ${kind} FROM anon, authenticated, service_role;`,
+])).join('\n');
+
 let t = Date.now();
+psql(NO_LOCAL_DEFAULTS, 'Taking away the local stack\'s default grants');
 psql(fs.readFileSync(`${DIR}/schema.sql`), 'Loading supabase/ci/schema.sql');
 console.log(`Schema loaded (${took(t)}).`);
 
