@@ -336,7 +336,9 @@ function rmUndoFor(a: string, c: any, outcome?: string): string | null {
 
 const OUTCOME_RM: Record<string, string[]> = {
   paid: ['paid in full'], moved_out: ['vacated'], evicted: ['evicted'], withdrawn: ['withdraw'],
-  stipulation_done: ['stipulation ended'], expired: ['ntq expired', 'withdraw'], reissued: ['withdraw'], low_balance: ['ntq expired', 'withdraw'], other: [],
+  stipulation_done: ['stipulation ended'], expired: ['ntq expired', 'withdraw'], reissued: ['withdraw'], low_balance: ['ntq expired', 'withdraw'],
+  // Rent Manager needs an outcome to close: "Other" (a NTQ opened by mistake) and the sheet close as Withdrawal (owner, Dec 16 2026).
+  other: ['withdraw'], sheet: ['withdraw'],
 };
 
 /** Makes the reinstatement letter for a case, keeps it, and saves it to the tenant's history in Rent Manager. */
@@ -816,6 +818,11 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
           }
           if (c.sent_attorney_on) rs.push(...await w.restore());
         }).catch((e) => rs.push({ step: 'rm', ok: false, text: String(e?.message ?? e) }));
+        /* A Rent Manager step that failed is said as a failure, not inside a "Closed." note that read as
+           done (Dec 16 2026: three closes left their NTQ open in Rent Manager and nobody saw why). */
+        const bad = rs.filter((x) => !x.ok);
+        if (bad.length) { revalidatePath('/collections', 'layout');
+          return { ok: false, error: `Closed in the portal, but Rent Manager was not fully updated: ${bad.map((x) => x.text).join(' · ')}. Close the eviction in Rent Manager by hand.` }; }
         return done(`Closed. ${said(rs)}`);
       }
       case 'letter_keep': {
