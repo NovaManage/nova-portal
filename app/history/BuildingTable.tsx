@@ -19,6 +19,9 @@ type Row = {
  * property's premium spread across its buildings by unit share — a derived
  * proportion, not a figure any carrier quoted.
  */
+/** The row v_building_cost gives for units placed above the buildings (2027-02-01-insurance-building-cost-by-units.sql). */
+export const REST = 'Rest of the property';
+
 export default function BuildingTable({ rows, foundation }: { rows: Row[]; foundation: Foundation }) {
   const years = useMemo(
     () => [...new Set(rows.map((r) => r.policy_year))].sort(), [rows]);
@@ -55,6 +58,9 @@ export default function BuildingTable({ rows, foundation }: { rows: Row[]; found
   }, [rows, year, rp.place, foundation]);
 
   const total = table.reduce((s, r) => s + r.premium, 0);
+  // The view's own row for units placed above the buildings is not a building.
+  const restCount = table.filter((r) => r.building === REST).length;
+  const buildingCount = table.length - restCount;
   const peak = Math.max(...table.map((r) => r.premium), 1);
 
   type B = (typeof table)[number];
@@ -74,7 +80,7 @@ export default function BuildingTable({ rows, foundation }: { rows: Row[]; found
   return (
     <>
       <Card clip>
-        <CardHead title="Cost by building" sub={<>{table.length} buildings&nbsp;· <Money value={total} whole /></>} />
+        <CardHead title="Cost by building" sub={<>{buildingCount} building{buildingCount === 1 ? '' : 's'}{restCount ? `, and units outside a building at ${restCount} propert${restCount === 1 ? 'y' : 'ies'}` : ''}&nbsp;· <Money value={total} whole /></>} />
         <Toolbar>
           <Seg label="Policy year" value={String(year)} onChange={(k) => setYear(k === 'all' ? 'all' : Number(k))}
             items={[{ key: 'all', label: 'All years' }, ...years.map((y) => ({ key: String(y), label: String(y) }))]} />

@@ -1131,3 +1131,13 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Insurance reports `/analytics` | good (g g g g g g g g) | By property over time: each allocation counts once, and the Group view puts a row in the groups the shared foundation gives it, so an Insurance-only part is not counted in its parent's groups. Figures unchanged on the seed. |
 | Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
 | Insurance setup `/manage` | good (g g g g g g g g) | "Add a property Insurance covers" beside Show hidden opens a drawer with the same form; a property Insurance added says "Insurance only, not in Rent Manager" beside its name, one Rent Manager marks insured-only says "Insurance only". At 2752 the link sits at the toolbar's end; on a phone the drawer's fields stack full width. |
+
+## Insurance: cost by building reads the parts (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Every page loaded with no console errors and no sideways scroll at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance reports `/analytics` | good (g g g g g g g g) | By building lists the parts with no parts beneath them, each premium split by the units placed in each, to the penny; a level is never a row, and picking it in the property filter shows its buildings. Units outside a building show as "Rest of the property", only where there are some; the heading says "44 buildings, and units outside a building at 7 properties" and the tab counts buildings only. The footnote says how the split works. On a phone the filters stack full width and the table folds to cards as before. |
+| Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
+| Insurance setup `/manage` | good (g g g g g g g g) | The Buildings column and its expanding list are gone (buildings are parts under their property, edited on Administration › Properties); the card says so in one line. Layout otherwise unchanged at every size. |
