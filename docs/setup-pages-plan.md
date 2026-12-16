@@ -103,6 +103,10 @@ Phase 2 (each after that module's own sweep PR merges, on the parent session's w
 ## 4. Progress
 
 - Dec 15 2026: the pattern, the template example and the check are in the design system. Inventory setup and Leasing setup are moved, and are off `scripts/setup-pages-allowlist.json`.
+- Dec 15–16 2026: Collections, Compliance, Payroll and Insurance setup are moved too. Every Setup page is built on `SetupPage`, and `scripts/setup-pages-allowlist.json` is empty.
+  - Compliance: each card is changed by its own section's part.
+  - Payroll: nothing saves on change any more. The run notices and the employees table save with their card's Save.
+- Still to do: Administration › Properties moves to `useRun`, and Permissions › Jobs into Setup cards. Both are a follow-up now that #86 has merged.
 - The parent session's answers: Administration's pages keep their own templates and take only the shared wording, toasts and empty states. Properties moves to `useRun` and Jobs into Setup cards, after the Properties editor work (#86) merges. Leasing stays under one part, *General*.
 
 ## 5. Questions for the owner
