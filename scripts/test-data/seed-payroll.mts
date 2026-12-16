@@ -201,6 +201,8 @@ function snapshot() {
 
 async function seedRun() {
   await must(db.from('payroll_periods').insert({ id: PERIOD, starts_on: START, ends_on: END, process_on: '2026-10-12', run_type: 'regular' }), 'period');
+  // A note on the period (Payroll's period notes; only the admin may read them: the access tests check that).
+  await must(db.from('payroll_period_notes').insert({ id: PERIOD, note: 'Two new porters start mid-period; their first week is training hours.' }), 'period note');
   await must(db.from('payroll_reminders').insert(REMINDERS), 'reminders');
   await must(db.from('payroll_runs').insert({ id: RUN, period_id: PERIOD, status: 'open', run_type: 'regular', input_source: 'api' }), 'run');
   await must(db.from('payroll_departments').insert(DEPTS.map((d, i) => ({ ...d, active: true, wc_type: 'Maintenance or other', sort_order: 100 + i }))), 'departments');
