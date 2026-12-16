@@ -8,7 +8,7 @@ import { Hidden } from '@/components/Hidden';
 import {
   Alert, Attention, Badge, Band, Button, Card, CardBody, CardFoot, CardHead, Confirm, Count, DataTable, DialogSteps, DL, Drawer,
   Empty, Field, Figures, Footnote, Joined, Kpi, LinkButton, Mark, Money, Page, PageHead, Pills, QueueRow, Section, Seg, Skeleton, PillLinks, TabLinks, Crumbs, Dialog, ServerTable, AuthLayout, AuthNote, Standalone,
-  StepFoot, StepList, Tabs, Timeline, Toolbar, Icon, Levels, SettingRow, fmtDate, fmtTime, fmtPct, type Column,
+  StepFoot, StepList, Tabs, Timeline, Conversation, Toolbar, Icon, Levels, SettingRow, fmtDate, fmtTime, fmtPct, type Column,
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback, Thumbs,
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
@@ -326,6 +326,10 @@ export default function DesignGallery() {
             </CardBody><CardFoot><span className="n-sub">Changed by the office on Nov 2, 4:10 PM</span><TextButton>Undo</TextButton></CardFoot></Card>
             <Card><CardHead title="Latest" /><CardBody>
               <Timeline items={[{ when: 'Oct 19', what: <>Judgment entered for <Money value={7320.4} /></> }, { when: 'Oct 2', what: 'Court date: tenant did not appear', who: 'Logged by the office' }]} />
+            </CardBody></Card>
+            <Card><CardHead title="Conversation" sub="Theirs on the left, ours on the right, oldest first (Leasing's Zillow chat)." /><CardBody>
+              <Conversation items={[{ id: '1', mine: false, text: 'Is the two bedroom on Example Street still available?', meta: 'The renter · Dec 14, 9:12 AM' },
+                { id: '2', mine: true, text: 'It is! Would Saturday at 11 work for a showing?', meta: 'The leasing agent · Dec 14, 9:40 AM' }]} />
             </CardBody></Card>
           </div>
           <div className="n-detail-side">

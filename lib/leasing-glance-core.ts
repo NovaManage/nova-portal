@@ -34,11 +34,12 @@ export type GlancePlace<U extends GlanceUnit> = { property_id: string; property_
  *  available rents from and to. */
 export type GlanceSum = { open: number; held: number; min: number | null; max: number | null };
 /**
- * A row: a town (its summary for each size), then each of its properties (its summary and its units for each size),
- * under the town's Rent Manager location (owner, Dec 16 2026: "sorted by town first and then by property, it should
- * also have a summary for the town and for the property").
+ * A row: a town, the main line with its summary for each size; under it each Rent Manager location that has units
+ * there (a line with its name, as the "Available" sheet had it); under that each property with its summary and its
+ * units (owner, Dec 16 2026: "I want the town to be the main kind of header, and the properties to be listed under it
+ * with their units").
  */
-export type GlanceRow<U extends GlanceUnit> = { key: string; level: 'town' | 'property'; location: string; city: string;
+export type GlanceRow<U extends GlanceUnit> = { key: string; level: 'town' | 'location' | 'property'; location: string; city: string;
   property_id: string | null; property_name: string | null; cells: Partial<Record<SizeKey, U[]>>;
   sums: Partial<Record<SizeKey, GlanceSum>>; count: number; open: number };
 
@@ -51,8 +52,10 @@ export function sumOf(units: GlanceUnit[]): GlanceSum {
 
 /**
  * The sizes on offer (each with how many, how many are available now or on notice, and the rent from and to) and the
- * rows: per Rent Manager location, each town (by name, "Town not known" last) with its summary, then its properties by
- * name, each with its summary and its units. Units held for an applicant are shown but not counted as available.
+ * rows: each town by name ("Town not known" last) with its summary, then each Rent Manager location with units there
+ * ("Location not known" last), then its properties by name, each with its summary and its units. A town in two
+ * locations is one town: they are separate databases, but the team looks for a town. Units held for an applicant are
+ * shown but not counted as available.
  */
 export function glance<U extends GlanceUnit>(units: U[]): { sizes: GlanceSize[]; rows: GlanceRow<U>[] } {
   const on = units.filter(onGlance);
@@ -65,38 +68,33 @@ export function glance<U extends GlanceUnit>(units: U[]): { sizes: GlanceSize[];
   // In a cell: available before held, then the lowest rent, then the unit's name.
   const order = (a: U, b: U) => (a.status === 'reserved' ? 1 : 0) - (b.status === 'reserved' ? 1 : 0)
     || (a.rent_cents ?? 1e12) - (b.rent_cents ?? 1e12) || a.name.localeCompare(b.name, 'en', { numeric: true });
-  const rowOf = (key: string, level: 'town' | 'property', location: string, city: string, us: U[], p?: { id: string; name: string }): GlanceRow<U> => {
+  const rowOf = (key: string, level: GlanceRow<U>['level'], location: string, city: string, us: U[], p?: { id: string; name: string }): GlanceRow<U> => {
     const cells: Partial<Record<SizeKey, U[]>> = {};
     const sums: Partial<Record<SizeKey, GlanceSum>> = {};
     for (const u of us) (cells[sizeOf(u.bedrooms)] ??= []).push(u);
     for (const k of Object.keys(cells) as SizeKey[]) { cells[k]!.sort(order); sums[k] = sumOf(cells[k]!); }
     const open = us.filter((u) => u.status !== 'reserved').length;
     return { key, level, location, city, property_id: p?.id ?? null, property_name: p?.name ?? null,
-      cells: level === 'property' ? cells : {}, sums, count: us.length, open };
+      cells: level === 'property' ? cells : {}, sums: level === 'location' ? {} : sums, count: us.length, open };
   };
-
-  const towns = new Map<string, { location: string; city: string; units: U[] }>();
-  for (const u of on) {
-    const city = u.city?.trim() || 'Town not known';
-    const location = u.location?.trim() || 'Location not known';
-    const key = `${location}|${city}`;
-    const t = towns.get(key) ?? { location, city, units: [] };
-    t.units.push(u);
-    towns.set(key, t);
-  }
+  const by = <K extends string>(us: U[], keyOf: (u: U) => K) => {
+    const m = new Map<K, U[]>();
+    for (const u of us) m.set(keyOf(u), [...(m.get(keyOf(u)) ?? []), u]);
+    return m;
+  };
+  const cityOf = (u: U) => u.city?.trim() || 'Town not known';
+  const locOf = (u: U) => u.location?.trim() || 'Location not known';
   const last = (s: string) => (s === 'Town not known' || s === 'Location not known' ? 1 : 0);
+  const named = (a: string, b: string) => last(a) - last(b) || a.localeCompare(b, 'en', { numeric: true });
   const rows: GlanceRow<U>[] = [];
-  for (const [key, t] of [...towns].sort(([, a], [, b]) => last(a.location) - last(b.location) || a.location.localeCompare(b.location)
-    || last(a.city) - last(b.city) || a.city.localeCompare(b.city))) {
-    rows.push(rowOf(key, 'town', t.location, t.city, t.units));
-    const props = new Map<string, { name: string; units: U[] }>();
-    for (const u of t.units) {
-      const p = props.get(u.property_id) ?? { name: u.property_name, units: [] };
-      p.units.push(u);
-      props.set(u.property_id, p);
+  for (const [city, tu] of [...by(on, cityOf)].sort(([a], [b]) => named(a, b))) {
+    rows.push(rowOf(city, 'town', '', city, tu));
+    for (const [location, lu] of [...by(tu, locOf)].sort(([a], [b]) => named(a, b))) {
+      rows.push(rowOf(`${city}|${location}`, 'location', location, city, lu));
+      const props = [...by(lu, (u) => u.property_id)].map(([id, pu]) => ({ id, name: pu[0].property_name, units: pu }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+      for (const p of props) rows.push(rowOf(`${city}|${location}|${p.id}`, 'property', location, city, p.units, { id: p.id, name: p.name }));
     }
-    for (const [id, p] of [...props].sort(([, a], [, b]) => a.name.localeCompare(b.name, 'en', { numeric: true })))
-      rows.push(rowOf(`${key}|${id}`, 'property', t.location, t.city, p.units, { id, name: p.name }));
   }
   return { sizes, rows };
 }

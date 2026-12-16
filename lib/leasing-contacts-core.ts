@@ -612,3 +612,28 @@ export function looksLikeRenter(message: string | null | undefined): boolean {
   const t = String(message ?? '');
   return RENTER_WORDS.test(t) && !PITCH_WORDS.test(t) && !TENANT_WORDS.test(t);
 }
+
+/** One message of a lead's Zillow conversation, as the chat on the lead page shows it. */
+export type ChatMessage = { id: string; at: string; mine: boolean; text: string; by: string | null };
+
+/**
+ * A Zillow lead's conversation, oldest first (owner, Dec 16 2026: "a way to have Zillow chats in the portal, messages we
+ * send or sent and messages we receive"). Everything on it went through Zillow: their messages reach the leasing inbox
+ * from their relay address at convo.zillow.com (`zillow`, then `zillow_reply` for each one after), and ours went to that
+ * address (from the portal, an automatic reply, or an agent's own Gmail, all read as `email`), which Zillow posts into
+ * the chat. Only for a lead keyed by its relay, where every email on the lead is the conversation. Spanish reads in
+ * English; an email shows what was written, without the quoted earlier messages or the signature.
+ */
+export function zillowChat(events: Array<{ id: string; at: string; kind: string; body: string | null; english?: string | null; detail?: any; by_name?: string | null }>): ChatMessage[] {
+  const out: ChatMessage[] = [];
+  for (const e of events) {
+    const words = e.english ?? e.body;
+    if (!words?.trim()) continue;
+    if (e.kind === 'zillow' || e.kind === 'zillow_reply') out.push({ id: e.id, at: e.at, mine: false, text: words.trim(), by: null });
+    else if (e.kind === 'email') {
+      const mine = e.detail?.direction === 'out';
+      out.push({ id: e.id, at: e.at, mine, text: cleanEmail(words).trim() || words.trim(), by: mine ? e.by_name ?? e.detail?.mailbox ?? null : null });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}

@@ -399,6 +399,23 @@ export function Timeline({ items }: { items: Array<{ when: React.ReactNode; what
   );
 }
 
+/** A conversation with one person, oldest first: theirs on the left, ours (`mine`) on the right, who and when under each.
+ *  `text` keeps its line breaks. For a record of everything that happened, use Timeline. */
+export function Conversation({ items, label = 'Conversation' }: {
+  items: Array<{ id: string; mine: boolean; text: React.ReactNode; meta: React.ReactNode }>; label?: string;
+}) {
+  return (
+    <ol className="n-convo" aria-label={label}>
+      {items.map((m) => (
+        <li key={m.id} className={m.mine ? 'mine' : undefined}>
+          <div className="n-convo-text">{m.text}</div>
+          <div className="n-convo-meta">{m.meta}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /* --------------------------------------------------------------- Steps */
 /** Step progress inside a dialog that works in stages. `at` is the step in hand; steps.length = all done. */
 export function DialogSteps({ steps, at, label = 'Steps' }: { steps: string[]; at: number; label?: string }) {
