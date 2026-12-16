@@ -240,7 +240,7 @@
    in (a right-aligned page head, a centred empty state): a drawer once came out right-aligned (INS-01),
    then a fold's summary (Nov 18 2026). A part that wants another alignment sets it on itself. */
 :where(.n-card, .n-fold, .n-disclosure, .n-alert, .n-figures, .n-kpi, .n-queue-row, .n-field, .n-tabs, .n-pills,
-  .n-seg, .n-reglist, .n-timeline, .n-dl, .n-drawer, .n-modal, .n-menu, .n-marks, .n-steps, .n-journey, .n-barlist,
+  .n-seg, .n-reglist, .n-timeline, .n-convo, .n-dl, .n-drawer, .n-modal, .n-menu, .n-marks, .n-steps, .n-journey, .n-barlist,
   .n-toolbar, .n-linklist, .n-checklist, .n-list, .n-table-wrap, .n-split, .n-detail, .n-flow, .n-months, .n-chart) { text-align: start; }
 .n-card.clip { overflow: hidden; }
 .n-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); flex-wrap: wrap;
@@ -581,6 +581,16 @@ th.num .n-sort { flex-direction: row-reverse; }
 .n-timeline > li { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: var(--space-5); font-size: var(--text-sm); }
 .n-timeline .n-timeline-when { font-family: var(--font-body); font-variant-numeric: tabular-nums; font-size: var(--text-2xs); color: var(--ink-500); padding-top: 2px; }
 .n-timeline .n-timeline-who { color: var(--ink-500); font-size: var(--text-xs); }
+/* A conversation with one person, oldest first (Leasing's Zillow chat, Dec 16 2026): theirs on the left on paper,
+   ours on the right on a gold wash, each with who and when under it, so the back and forth reads like the chat it is. */
+.n-convo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-5); }
+.n-convo > li { display: flex; flex-direction: column; align-items: flex-start; max-width: min(78%, 640px); }
+.n-convo > li.mine { align-self: flex-end; align-items: flex-end; }
+.n-convo-text { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6);
+  font-size: var(--text-sm); color: var(--ink-900); white-space: pre-wrap; overflow-wrap: anywhere; }
+.n-convo > li.mine .n-convo-text { background: var(--gold-wash); border-color: var(--gold-300); }
+.n-convo-meta { color: var(--ink-500); font-size: var(--text-xs); margin-top: var(--space-2); }
+@media (max-width: 680px) { .n-convo > li { max-width: 92%; } }
 
 /* ============================================================ DRAWER / MODAL */
 .n-scrim { position: fixed; inset: 0; background: var(--scrim); z-index: var(--z-drawer); animation: n-fade var(--dur-base) ease-out; }

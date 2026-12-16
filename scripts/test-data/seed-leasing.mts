@@ -202,6 +202,16 @@ async function seed() {
         addEvent(id, first, r.weighted([['call', 5], ['text', 3], ['answered', 3], ['email', 1]] as const), r.pick(CALL), null);
         addEvent(id, first, 'stage', null, { from: 'new', to: 'contacted' });
       }
+      // A Zillow conversation both ways on a relay lead (owner, Dec 16 2026: chats in the portal): our answer sent to their
+      // relay address, which Zillow posts into the chat, and often their answer back.
+      if (relay && first) {
+        addEvent(id, first + 60_000, 'email', r.pick(['Hi! Yes, it is still available. Would you like to see it this week?',
+          'Thanks for reaching out. Heat and hot water are included. When would you like to come by?',
+          'Hello, it is available now. Showings are weekdays until 6 PM and Saturday mornings.']),
+          { title: 'Replied on Zillow', direction: 'out', via: 'zillow', portal: true, subject: `Re: ${listing?.name ?? 'your Zillow inquiry'}` });
+        if (r.chance(0.7)) addEvent(id, first + r.int(20, 600) * 60_000, 'zillow_reply',
+          r.pick(['Great, could I come Thursday after work?', 'Saturday at 10 would be perfect.', 'Thank you! Is a small cat OK?']), { title: 'New Zillow message' }, 'inbox');
+      }
       const path = ['contacted', 'booked', 'showed', 'applied', 'approved', 'lease_sent', 'lease_signed', 'paid', 'moved'];
       const reach = path.indexOf(stage);
       // Each step a day or a few after the one before, never before it (a seed had Lease sent before Approved).
