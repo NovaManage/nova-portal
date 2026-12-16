@@ -4,7 +4,7 @@
  * raising, which rolls back. Passing reads "ALL OK (rolled back)"; anything else names the rule that broke.
  *
  * The fixture: a property with no parts gets a level holding two buildings and a building beside the level, with
- * one unit placed in each building; then a unit on the property itself; then Insurance leaving out a building,
+ * one home placed in each building; parking in one and a storage-only building; then a home on the property itself; then Insurance leaving out a building,
  * then the whole property. A second property with no parts is one building.
  */
 create or replace function pg_temp.as_admin() returns void language plpgsql as $$
@@ -33,7 +33,7 @@ end $$;
 do $$
 declare
   p properties; p2 properties; q policies; ty text; yr int; ent uuid;
-  lvl uuid; ba uuid; bb uuid; bc uuid; alloc uuid;
+  lvl uuid; ba uuid; bb uuid; bc uuid; bd uuid; alloc uuid;
   got text; n int; total numeric; r record;
 begin
   -- Two location 900 properties with no parts and no premium on them yet.
@@ -77,25 +77,43 @@ begin
   if not exists (select 1 from pg_temp.shares(p.name, ty, yr) s where s.property_id = ba) then
     raise exception '1. A row names its building, so the filter finds it under every level'; end if;
 
+  -- 1b. Parking and storage never weigh the split (owner, Dec 16 2026): two parking spaces in B change nothing.
+  insert into leasing_units (rm_location_id, rm_unit_id, rm_property_id, property_id, placed_by, name, status, kind) values
+    (900, 990005, p.rm_property_id, bb, 'address', 'P1', 'occupied', 'parking'),
+    (900, 990006, p.rm_property_id, bb, 'address', 'P2', 'occupied', 'parking');
+  select string_agg(s.premium_share::text || '/' || s.unit_count, ',' order by s.building) into got from pg_temp.shares(p.name, ty, yr) s;
+  if got <> '33.34/1,33.33/1,33.33/1' then raise exception '1b. Parking doesn''t weigh the split or count as units: got %', got; end if;
+
+  -- 1c. A building with only storage keeps its row, at $0.00, and the others still tie to the penny.
+  insert into properties (name, parent_property_id) values ('Zz Building D', p.id) returning id into bd;
+  insert into leasing_units (rm_location_id, rm_unit_id, rm_property_id, property_id, placed_by, name, status, kind)
+  values (900, 990007, p.rm_property_id, bd, 'address', 'S1', 'occupied', 'storage');
+  select count(*), sum(s.premium_share) into n, total from pg_temp.shares(p.name, ty, yr) s;
+  if n <> 4 or total <> 100.00 then raise exception '1c. Four buildings, tied to $100.00: got % rows, %', n, total; end if;
+  select s.premium_share::text into got from pg_temp.shares(p.name, ty, yr) s where s.property_id = bd;
+  if got is distinct from '0.00' then raise exception '1c. A storage-only building shows $0.00: got %', got; end if;
+
   -- 2. A unit placed on the property itself: a "Rest of the property" row, and every share is of four units.
   insert into leasing_units (rm_location_id, rm_unit_id, rm_property_id, property_id, placed_by, name, status)
   values (900, 990004, p.rm_property_id, p.id, 'property', 'R1', 'occupied');
   update policy_allocations set premium = 100.01 where id = alloc;
   select count(*), sum(s.premium_share) into n, total from pg_temp.shares(p.name, ty, yr) s;
-  if n <> 4 or total <> 100.01 then raise exception '2. Three buildings and the rest, tied to $100.01: got % rows, %', n, total; end if;
+  if n <> 5 or total <> 100.01 then raise exception '2. Four buildings and the rest, tied to $100.01: got % rows, %', n, total; end if;
   select s.premium_share::text into got from pg_temp.shares(p.name, ty, yr) s where s.building = 'Rest of the property';
   if got <> '25.00' then raise exception '2. The rest takes its units'' share, after the buildings on a tie: got %', got; end if;
   select s.premium_share::text into got from pg_temp.shares(p.name, ty, yr) s where s.building = 'Zz Building A';
   if got <> '25.01' then raise exception '2. The odd cent goes to the first building by name: got %', got; end if;
-  if exists (select 1 from pg_temp.shares(p.name, ty, yr) s where s.total_units <> 4) then raise exception '2. Shares are of all four units'; end if;
+  if exists (select 1 from pg_temp.shares(p.name, ty, yr) s where s.total_units <> 4) then raise exception '2. Shares are of the four homes, not the parking or storage'; end if;
+  select s.premium_share::text into got from pg_temp.shares(p.name, ty, yr) s where s.property_id = bd;
+  if got is distinct from '0.00' then raise exception '2. The storage-only building stays at $0.00, after the others on the odd cent: got %', got; end if;
 
   -- 3. Insurance leaves out building C: it drops, and so do its units.
   insert into module_exclusions (module, property_id) values ('insurance', bc);
   select count(*), sum(s.premium_share) into n, total from pg_temp.shares(p.name, ty, yr) s;
-  if n <> 3 or total <> 100.01 then raise exception '3. A building left out drops, the rest still tie: got % rows, %', n, total; end if;
+  if n <> 4 or total <> 100.01 then raise exception '3. A building left out drops, the rest still tie: got % rows, %', n, total; end if;
   if exists (select 1 from pg_temp.shares(p.name, ty, yr) s where s.property_id = bc) then raise exception '3. The left-out building shows'; end if;
   select string_agg(s.premium_share::text, ',' order by s.building) into got from pg_temp.shares(p.name, ty, yr) s;
-  if got <> '33.33,33.34,33.34' then raise exception '3. 10001 cents over three: two leftover cents to the buildings: got %', got; end if;
+  if got <> '33.33,33.34,33.34,0.00' then raise exception '3. 10001 cents over three homes: two leftover cents to the buildings, D at $0.00: got %', got; end if;
 
   -- 4. Insurance leaves out the whole property: nothing of it shows.
   insert into module_exclusions (module, property_id) values ('insurance', p.id);
@@ -105,6 +123,13 @@ begin
   insert into policy_allocations (policy_id, entity_id, property_id, premium) values (q.id, ent, p2.id, 50.00);
   select count(*), max(s.premium_share), max(s.property_id::text) into n, total, got from pg_temp.shares(p2.name, ty, yr) s;
   if n <> 1 or total <> 50.00 or got <> p2.id::text then raise exception '5. No parts: one row, the whole premium, the property itself: got % rows, %', n, total; end if;
+
+  -- 6. A property whose units are all parking: still one row with the whole premium, at 0 units (nothing to split it by).
+  update leasing_units set gone_at = now() where leasing_units.property_id = p2.id and gone_at is null;
+  insert into leasing_units (rm_location_id, rm_unit_id, rm_property_id, property_id, placed_by, name, status, kind)
+  values (900, 990008, p2.rm_property_id, p2.id, 'property', 'G1', 'occupied', 'parking');
+  select count(*), max(s.premium_share), max(s.unit_count) into n, total, got from pg_temp.shares(p2.name, ty, yr) s;
+  if n <> 1 or total <> 50.00 or got <> '0' then raise exception '6. All parking: one row, the whole premium, 0 units: got % rows, %, % units', n, total, got; end if;
 
   raise exception 'ALL OK (rolled back)';
 end $$;

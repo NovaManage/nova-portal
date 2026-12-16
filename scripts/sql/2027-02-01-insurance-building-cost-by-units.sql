@@ -8,11 +8,17 @@
   - A building is a part with no parts beneath it (a leaf). A level that holds buildings (Carriage Condo, a
     group of streets) is never a building itself, but its buildings count under it: property_id is the
     building, so the shared filter (matchesPick, by path) finds it under every level above it.
-  - A building's units are the units Rent Manager still lists (gone_at null) placed in it.
+  - A building's units are the homes and commercial units Rent Manager still lists (gone_at null) placed in it.
+    Parking and storage don't weigh the split (owner, Dec 16 2026: "Keep parking and storage out of the
+    building split"): a unit's kind is leasing_units.kind, from its Rent Manager unit type in its own location
+    (the team's choice for that location's type, leasing_unit_types, when set). A building with only parking or
+    storage keeps its row, at $0.00.
   - Units placed above the buildings (on the property or a level, not matched to a building by street) make
     one more row, "Rest of the property", only when there are some, so the shares still add up to the premium.
-  - A property with no parts is one building. A property with no units placed at all is one row with the
-    whole premium and its Rent Manager unit count.
+  - A property with no parts is one building. A property with no homes or commercial units placed is one row
+    with the whole premium: at 0 units when its units were read (all parking or storage), else at its Rent
+    Manager unit count, which counts every kind (Rent Manager's count has no kinds; the share is the whole
+    premium either way, so nothing is split by it).
   - Left out the way the foundation leaves them out for Insurance (excludedFrom): a module_exclusions row for
     'insurance' on the property or one above it (allocation and building), or on the unit. A property's
     status never leaves it out of Insurance, which keeps whatever it insures.
@@ -21,15 +27,15 @@
     the penny (owner rule: splits tie to the penny).
 
   Insurance readers may not read leasing_units (Leasing's table), so the unit counts come from
-  private.insurance_placed_units(), which returns only a count per property, and only to someone who sees
+  private.insurance_unit_counts(), which returns only counts per property, and only to someone who sees
   Insurance › Reports › Premium history.
 
   Apply on the test project, then live; run check-security.sql after.
 */
 begin;
 
-create or replace function private.insurance_placed_units()
-returns table (property_id uuid, units bigint)
+create or replace function private.insurance_unit_counts()
+returns table (property_id uuid, units bigint, other_units bigint)
 language sql stable security definer set search_path = public as $$
   with recursive up as (
     -- every property with itself and each property above it
@@ -37,7 +43,10 @@ language sql stable security definer set search_path = public as $$
     union all
     select up.id, p.parent_property_id from up join properties p on p.id = up.anc where p.parent_property_id is not null
   )
-  select u.property_id, count(*)::bigint
+  -- units: homes and commercial, which weigh the split; other_units: parking and storage, which don't.
+  select u.property_id,
+         count(*) filter (where u.kind in ('residential', 'commercial'))::bigint,
+         count(*) filter (where u.kind not in ('residential', 'commercial'))::bigint
     from leasing_units u
    where u.gone_at is null
      and (select private.can('insurance.analytics.history', 'view'))
@@ -46,8 +55,8 @@ language sql stable security definer set search_path = public as $$
                         and (e.rm_unit_id is null or e.rm_unit_id = u.rm_unit_id))
    group by u.property_id;
 $$;
-revoke all on function private.insurance_placed_units() from public, anon;
-grant execute on function private.insurance_placed_units() to authenticated, service_role;
+revoke all on function private.insurance_unit_counts() from public, anon;
+grant execute on function private.insurance_unit_counts() to authenticated, service_role;
 
 create or replace view public.v_building_cost with (security_invoker = on) as
 with recursive
@@ -81,20 +90,22 @@ below as (
   union all
   select b.top, p.id from below b join properties p on p.parent_property_id = b.id
 ),
-placed as (select property_id, units from private.insurance_placed_units()),
+placed as (select property_id, units, other_units from private.insurance_unit_counts()),
 nodes as (
   select b.top, b.id,
          not exists (select 1 from properties c where c.parent_property_id = b.id) as leaf,
-         coalesce(pl.units, 0) as units
+         coalesce(pl.units, 0) as units,
+         coalesce(pl.units, 0) + coalesce(pl.other_units, 0) as read_units
     from below b left join placed pl on pl.property_id = b.id
    where b.id not in (select id from left_out)
 ),
 tot as (
-  select top, sum(units) as all_units, coalesce(sum(units) filter (where not leaf), 0) as rest
+  select top, sum(units) as all_units, sum(read_units) as all_read,
+         coalesce(sum(units) filter (where not leaf), 0) as rest
     from nodes group by top
 ),
 pieces as (
-  -- the buildings, when any unit is placed
+  -- the buildings, when any home or commercial unit is placed (one with none keeps its row, at $0.00)
   select n.top, n.id as piece_id, false as rest, n.units
     from nodes n join tot t on t.top = n.top
    where n.leaf and t.all_units > 0
@@ -102,8 +113,9 @@ pieces as (
   -- the units placed above the buildings
   select t.top, t.top, true, t.rest from tot t where t.all_units > 0 and t.rest > 0
   union all
-  -- no unit placed: the property is one row, at its Rent Manager unit count
-  select t.top, t.top, false, coalesce(p.unit_count, 0)::bigint
+  -- no home or commercial unit placed: the property is one row with the whole premium, at 0 units when its
+  -- units were read (all parking or storage), else at its Rent Manager unit count
+  select t.top, t.top, false, case when t.all_read > 0 then 0 else coalesce(p.unit_count, 0) end::bigint
     from tot t join properties p on p.id = t.top where t.all_units = 0
 ),
 weighed as (
