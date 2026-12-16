@@ -202,9 +202,10 @@ jobs:
           mkdir -p supabase/ci && cp .database-snapshot/* supabase/ci/
           git add supabase/ci
           # The repository is public: the snapshot is checked for real people's information before it is committed.
-          # (snapshot.mjs has already put stand-ins in.) Its findings are not printed: this log is public too.
-          if ! node --experimental-strip-types --no-warnings scripts/check-private.mts > /dev/null 2>&1; then
-            echo "::error::The private-data check refuses the new snapshot, so it was not committed. Run npm run check:private on it locally to see why."
+          # (snapshot.mjs has already put stand-ins in.) In CI it names only the file, line and kind, never the text.
+          rm -rf .database-snapshot
+          if ! node --experimental-strip-types --no-warnings scripts/check-private.mts; then
+            echo "::error::The private-data check refuses the new snapshot, so it was not committed."
             exit 1
           fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
