@@ -18,7 +18,7 @@
 // Before anything is written, whatever the private-data check (scripts/check-private.mts) would refuse is replaced
 // by a neutral stand-in (scripts/ci-db/scrub.mts), and the files are checked again; nothing found is ever printed.
 //
-// It needs pg_dump and psql 17 (PG_BIN=/usr/lib/postgresql/17/bin), or PG_RUN="docker run --rm -i postgres:17.6"
+// It needs pg_dump and psql 17 (PG_BIN=/usr/lib/postgresql/17/bin), or PG_RUN="docker run --rm -i public.ecr.aws/docker/library/postgres:17.6"
 // to run them in a container. It refuses any database but the test project and changes nothing there.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
