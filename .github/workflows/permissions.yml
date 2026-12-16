@@ -20,13 +20,23 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
+  # Started by the snapshot job for the commit it makes (GitHub runs no checks for a commit CI pushes), with the
+  # pull request's number, so the run checks it as its own pull request run would.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The pull request number to check.
+        required: true
+        type: string
 
 permissions:
   contents: read
+  # The access snapshot reads the PR description; a started run looks it up by number.
+  pull-requests: read
 
 # A newer push or description edit replaces the run still going (only the latest is merged).
 concurrency:
-  group: permissions-${{ github.event.pull_request.number || github.run_id }}
+  group: permissions-${{ github.event.pull_request.number || inputs.pr || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +58,7 @@ jobs:
       - name: Permission rules (allowlist only shrinks)
         run: npm run check:permissions
         env:
-          PERMISSIONS_BASE_REF: origin/${{ github.base_ref }}
+          PERMISSIONS_BASE_REF: origin/${{ github.base_ref || 'main' }}
 
       - name: Each permission rule fails on a planted violation
         run: npm run test:check-permissions
@@ -64,8 +74,12 @@ jobs:
       - name: Access snapshot
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_REF: origin/${{ github.base_ref }}
+          BASE_REF: origin/${{ github.base_ref || 'main' }}
+          PR: ${{ inputs.pr }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # A run started for a pull request reads its description by number.
+          if [ -n "$PR" ]; then PR_BODY=$(gh api "repos/${{ github.repository }}/pulls/$PR" --jq '.body // ""'); fi
           npm run access:snapshot
           # Adding the snapshot for the first time records today's access; only a change to an existing one counts.
           if ! git cat-file -e "$(git merge-base "$BASE_REF" HEAD):scripts/access-snapshot.txt" 2>/dev/null; then
@@ -167,6 +181,8 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: write
+      # To start the checks for the commit it makes.
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -195,6 +211,7 @@ jobs:
         if: steps.fresh.outputs.stale == 'yes'
         env:
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$SAME_REPO" != "true" ]; then
             echo "::error::CI's database snapshot doesn't cover this pull request's database change. A pull request from a fork can't be given it here: take it with scripts/ci-db/snapshot.mjs and commit supabase/ci/."
@@ -212,5 +229,11 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "CI: database snapshot taken again from the test project (scripts/ci-db/snapshot.mjs)"
           git push -q origin "HEAD:${{ github.event.pull_request.head.ref }}"
-          echo "::error::CI's database snapshot was out of date. A new one, taken from the test project, is now committed to this branch. GitHub doesn't run checks for a commit CI makes, so push again (for example, merge main) to check the pull request with it. If the database change wasn't applied to the test project yet, apply it, then re-run this job."
-          exit 1
+          # GitHub runs no checks for a commit CI pushes, so this job starts them, for this pull request, on the new
+          # commit: nobody needs to push again (and nobody may push an empty commit to do it).
+          for wf in design.yml permissions.yml; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/$wf/dispatches" \
+              -f ref="${{ github.event.pull_request.head.ref }}" -f "inputs[pr]=${{ github.event.pull_request.number }}"
+          done
+          echo "::notice::CI's database snapshot was out of date. A new one, taken from the test project, is committed to this branch, and the Design and Permissions checks are started on it. If the database change wasn't applied to the test project yet, apply it, then re-run this job."
+

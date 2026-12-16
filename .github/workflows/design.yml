@@ -26,13 +26,20 @@ on:
       - 'docs/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      pr:
+        description: A pull request number, to check it as its own run would (its pages, the PR widths). Left empty, the full sweep at every width.
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 # A newer push to the same pull request replaces the run still going: only the latest commit is merged.
 concurrency:
-  group: design-${{ github.event.pull_request.number || github.run_id }}
+  # A run started for a pull request (CI's database snapshot job starts one after committing a new snapshot, which
+  # GitHub runs no checks for) shares that pull request's group.
+  group: design-${{ github.event.pull_request.number || inputs.pr || github.run_id }}
   cancel-in-progress: true
 
 # Build and run against CI's own local Supabase (.github/actions/local-supabase), never the live project or the
@@ -82,9 +89,13 @@ jobs:
       # run: always the full sweep.
       - name: Pages to check
         id: scope
+        env:
+          # A pull request, or a run started for one (inputs.pr), checks like a pull request against its base.
+          AS_PR: ${{ github.event_name == 'pull_request' || inputs.pr != '' }}
+          BASE: ${{ github.base_ref || 'main' }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            node --experimental-strip-types --no-warnings scripts/layout-scope.mts --base "origin/${{ github.base_ref }}" --out .layout-scope.json
+          if [ "$AS_PR" = "true" ]; then
+            node --experimental-strip-types --no-warnings scripts/layout-scope.mts --base "origin/$BASE" --out .layout-scope.json
             full=$(node -e "console.log(require('./.layout-scope.json').mode === 'full')")
           else
             echo "A ${{ github.event_name }} run: the full sweep on every page."
@@ -95,12 +106,12 @@ jobs:
           # four run at once, so the parts fill whole waves of four, each within 16 minutes of checking (with
           # install and build, under its job's 25). A pull request checks the PR widths; a manual run
           # checks every width and phone size.
-          if [ "${{ github.event_name }}" = "pull_request" ]; then widths=pr; flag=--pr-widths; else widths=all; flag=; fi
+          if [ "$AS_PR" = "true" ]; then widths=pr; flag=--pr-widths; else widths=all; flag=; fi
           # A pull request's own pages run in this job when they fit its 12 minutes. When they don't (Dec 10
           # 2026: a change to Inventory's layout reaches its 17 pages, about 14 minutes), they go to the sweep,
           # split into parts like it, but only those pages: never refused, and not the whole portal either.
           scoped=false
-          if [ "$full" != "true" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$full" != "true" ] && [ "$AS_PR" = "true" ]; then
             mine=$(node --experimental-strip-types --no-warnings scripts/check-layout.mts --signed-in $flag --select-file .layout-scope.json --plan)
             scoped=$(node -e "console.log(($mine).minutes > 12)")
             echo "This pull request's own pages: $mine."
