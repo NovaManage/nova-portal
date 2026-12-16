@@ -203,6 +203,7 @@ const meta = {
   project: TEST_REF,
   taken: new Date().toISOString().slice(0, 10),
   changes,
+  setupTables: [...SETUP_TABLES].sort(),
   logins,
   setupRows: counts,
 };

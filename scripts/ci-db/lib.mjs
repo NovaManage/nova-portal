@@ -63,13 +63,16 @@ export function datedChanges(files) {
  * Whether the snapshot covers every dated change in scripts/sql/. A change added (or renamed) since the
  * snapshot was taken means the snapshot no longer matches the database the change makes.
  */
-export function snapshotFreshness(files, recorded) {
+export function snapshotFreshness(files, recorded, tables = { now: [], recorded: [] }) {
   const now = datedChanges(files);
   const had = new Set(recorded ?? []);
   const has = new Set(now);
   const missing = now.filter((f) => !had.has(f));
   const gone = [...had].filter((f) => !has.has(f)).sort();
-  return { ok: missing.length === 0 && gone.length === 0, missing, gone };
+  // A setup table added to or taken off SETUP_TABLES changes what the snapshot should hold, as a dated change does.
+  const tablesNow = [...tables.now].sort(), tablesHad = [...(tables.recorded ?? [])].sort();
+  const tablesChanged = tablesNow.join(',') !== tablesHad.join(',');
+  return { ok: missing.length === 0 && gone.length === 0 && !tablesChanged, missing, gone, tablesChanged };
 }
 
 /**
@@ -95,7 +98,7 @@ export const SETUP_TABLES = new Set([
   'public.compliance_mr_crews', 'public.collections_cycles', 'public.leasing_unit_types',
   'public.payroll_run_types', 'public.payroll_rate_kinds', 'public.payroll_wc_types', 'public.payroll_commission_types',
   'public.payroll_gl_accounts', 'public.payroll_departments', 'public.payroll_bill_groups', 'public.payroll_locations',
-  'public.payroll_listing_locations', 'public.payroll_reminders',
+  'public.payroll_listing_locations', 'public.payroll_reminders', 'public.payroll_rates',
   // The properties every module is built on (Rent Manager's, location 900 on the test project).
   'public.rm_properties', 'public.properties', 'public.property_groups', 'public.property_group_members',
   'public.entities', 'public.buildings', 'public.payroll_properties', 'public.payroll_units',

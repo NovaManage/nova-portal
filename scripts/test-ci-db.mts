@@ -76,6 +76,9 @@ check('a dated change the snapshot doesn\'t cover fails; one removed or renamed 
   const renamed = snapshotFreshness(['2026-11-01-a.sql', '2027-01-02-b2.sql'], rec);
   assert.ok(!renamed.ok); assert.deepEqual(renamed.gone, ['2027-01-02-b.sql']);
   assert.ok(!snapshotFreshness(rec, undefined as any).ok);
+  // A setup table added or taken off counts too.
+  assert.ok(snapshotFreshness(rec, rec, { now: ['public.a', 'public.b'], recorded: ['public.b', 'public.a'] }).ok);
+  assert.ok(snapshotFreshness(rec, rec, { now: ['public.a', 'public.c'], recorded: ['public.a'] }).tablesChanged);
 });
 
 check('only setup tables are copied: never logs, tokens, invitations or records', () => {
