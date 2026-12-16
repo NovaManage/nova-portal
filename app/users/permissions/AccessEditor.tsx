@@ -5,16 +5,20 @@ import type { ModuleKey } from '@/lib/permissions/catalog';
 import { PAGES, type Page, type Part } from '@/lib/permissions/pages';
 import { capFor, type Resolved } from '@/lib/permissions/resolve';
 import {
-  Badge, Card, CardBody, CardHead, Disclosure, Empty, Icon, Levels, SettingRow, TextButton, Toolbar, useSticky,
+  Badge, Card, CardBody, CardHead, Disclosure, Empty, Icon, Levels, Seg, SettingRow, TextButton, Toolbar, useSticky,
 } from '@/components/ui';
 import { MODULES, MODULE_LABEL, levelWord, optionsFor } from './perm-view';
 
 /**
- * Every page in one list, one column, grouped by module, each with Edit / View / None (owner, Nov
- * 2026: never side by side, and the parts and actions out of the way). A page's parts follow it on
- * their own; the detail sits behind one closed "Fine-tune" per page: its parts (each with its one
- * line) and its actions. Used for a person (Permissions › By person, an invitation) and for a role
- * (Roles), so all three read and work the same way.
+ * Every page, grouped by module, each with Edit / View / None (owner, Nov 2026: never side by side, and
+ * the parts and actions out of the way). Each module is one folded row saying what it opens ("6 of 8
+ * pages · Edit 4 · View 2") and how many settings differ from the role, so the whole list fits on a
+ * screen (owner, Dec 16 2026: "easier to edit and not have to scroll so much"); opening a module shows
+ * its pages, and with `pickMany`, one row that sets every page of the module at once. Finding a page or
+ * showing only what differs opens the modules that hold a match. A page's parts follow it on their own;
+ * the detail sits behind one closed "Fine-tune" per page: its parts (each with its one line) and its
+ * actions. Used for a person (Permissions › By person, an invitation) and for a role (Roles), so all
+ * three read and work the same way.
  *
  * For a person, `differs` marks what is their own setting rather than their role's: it is badged
  * with what the role gives, can be put back to the role, and can be filtered to; a page whose
@@ -24,11 +28,16 @@ import { MODULES, MODULE_LABEL, levelWord, optionsFor } from './perm-view';
  * A level that can't be had is not offered (a part above its page, an action without the page level
  * it needs, a pay part without Pay and rates): the option says why on hover.
  */
-export default function AccessEditor({ levels, pick, readOnly, idPrefix, title, sub, roleLevels, roleLabel, differs,
+export default function AccessEditor({ levels, pick, pickMany, readOnly, idPrefix, title, sub, roleLevels, roleLabel, differs,
   back, isSet, limited, resetKey }: {
   /** Every key's level as it stands in the draft, before any property limit. */
   levels: Resolved;
   pick: (key: string, level: string) => void;
+  /**
+   * Several pages at once, [key, level] pairs: offers "Every page in <module>" inside each module. Only for
+   * an editor whose `pick` can be called several times in a row (it updates from the latest draft).
+   */
+  pickMany?: (changes: Array<[string, string]>) => void;
   readOnly: boolean;
   idPrefix: string;
   title: React.ReactNode;
@@ -144,33 +153,49 @@ export default function AccessEditor({ levels, pick, readOnly, idPrefix, title, 
           </label>
         )}
       </Toolbar>
-      <CardBody>
-        {!mods.length ? (
+      {!mods.length ? (
+        <CardBody>
           <Empty title={q ? `No page or part matches “${find}”` : 'Matches the role everywhere'}>
             {q ? 'Try “documents”, “pay” or “cases”.' : 'Nothing is set for them on their own.'}
           </Empty>
-        ) : (
-          <div className="n-stack loose" key={resetKey}>
-            {mods.map(({ m, pages }) => {
-              const n = differs ? ownIn(pages) : 0;
-              return (
-                <section key={m} aria-labelledby={`${idPrefix}-mod-${m}`}>
-                  <h3 className="n-h3" id={`${idPrefix}-mod-${m}`}>
-                    {MODULE_LABEL[m as ModuleKey]} {n > 0 && <Badge tone="warn">{n} differ{n === 1 ? 's' : ''} from the role</Badge>}
-                  </h3>
-                  <div>
-                    {pages.map((p) => (
-                      <SettingRow key={p.key} title={p.label} hint={p.what} meta={meta(p.key, false)}
-                        control={control(p.key, p.label)}
-                        more={p.parts.length > 0 && fineTune(p)} />
-                    ))}
-                  </div>
+        </CardBody>
+      ) : (
+        <div key={resetKey}>
+          {mods.map(({ m, pages }) => {
+            const n = differs ? ownIn(pages) : 0;
+            const all = PAGES.filter((p) => p.module === m);
+            const at = (l: string) => all.filter((p) => (levels[p.key]?.level ?? 'none') === l).length;
+            const opens = all.length - at('none');
+            const same = ['none', 'view', 'edit'].find((l) => at(l) === all.length) ?? '';
+            const name = MODULE_LABEL[m as ModuleKey];
+            return (
+              <Disclosure row key={m} open={filtering ? true : undefined}
+                summary={<span className="n-row between n-grow" id={`${idPrefix}-mod-${m}`}>
+                  <span><span className="n-strong">{name}</span>{' '}
+                    {n > 0 && <Badge tone="warn">{n} differ{n === 1 ? 's' : ''} from the role</Badge>}</span>
+                  <span className="n-sub n-tabular">{opens ? `${opens} of ${all.length} page${all.length === 1 ? '' : 's'}` : 'No page'}
+                    {at('edit') > 0 && ` · Edit ${at('edit')}`}{at('view') > 0 && ` · View ${at('view')}`}</span>
+                </span>}>
+                <section aria-labelledby={`${idPrefix}-mod-${m}`}>
+                  {pickMany && !filtering && all.length > 1 && (
+                    <SettingRow sub title={`Every page in ${name}`}
+                      hint={same ? `Every page is ${levelWord(all[0].key, same)}. Pick another level to set them all; parts follow their page.`
+                        : 'The pages differ. Pick a level to set every page to it; parts follow their page.'}
+                      control={<Seg label={`Every page in ${name}`} value={same || null} disabled={readOnly}
+                        items={[{ key: 'none', label: 'None' }, { key: 'view', label: 'View' }, { key: 'edit', label: 'Edit' }]}
+                        onChange={(l) => pickMany(all.filter((p) => (levels[p.key]?.level ?? 'none') !== l).map((p) => [p.key, l]))} />} />
+                  )}
+                  {pages.map((p) => (
+                    <SettingRow key={p.key} title={p.label} hint={p.what} meta={meta(p.key, false)}
+                      control={control(p.key, p.label)}
+                      more={p.parts.length > 0 && fineTune(p)} />
+                  ))}
                 </section>
-              );
-            })}
-          </div>
-        )}
-      </CardBody>
+              </Disclosure>
+            );
+          })}
+        </div>
+      )}
     </Card>
   );
 }

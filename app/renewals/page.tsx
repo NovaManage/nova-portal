@@ -5,6 +5,8 @@ import RenewalsView from './RenewalsView';
 import { insurancePart, renewalStages } from '@/lib/insurance-part';
 import { RenewalsPart } from '../policies/PolicyParts';
 import { Page, PageHead } from '@/components/ui';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { readAll } from '@/lib/supabase/read-all';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +17,7 @@ export default async function Renewals() {
   if (part) return <RenewalsPart part={part} stages={await renewalStages(sb, part)} />;
 
   const [{ data: cfg }, { data: policies }, { data: cycles },
-         { data: excl }, { data: subs }, { data: stds }, { data: ptypes }, refs] = await Promise.all([
+         { data: excl }, { data: subs }, { data: stds }, { data: ptypes }, refs, foundation, { data: allocs }] = await Promise.all([
     sb.from('renewal_settings').select('*').single(),
     sb.from('policies_seen')
       .select(`id, policy_number, effective_date, expiration_date, total_premium, status,
@@ -48,7 +50,21 @@ export default async function Renewals() {
       sb.from('broker_contacts').select('id, name, brokerage_id').eq('active', true).order('name'),
       sb.from('carriers').select('id, name').eq('active', true).order('name'),
     ]),
+    /* The property filter every module shares (owner, Dec 16 2026). Insurance keeps the whole tree (a level is
+       a property it insures), as on Policies. Each policy's properties are read whole, for any list here. */
+    loadPropertyFoundation(sb, { tree: true }),
+    readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, ended_date').order('id')),
   ]);
+  /* The properties each policy is at: those still on it, else (a policy that lapsed with every line ended) the
+     ones it had, so an expired policy is still found under its property. */
+  const placesOf: Record<string, string[]> = {};
+  const live: Record<string, string[]> = {};
+  for (const a of (allocs ?? []) as any[]) {
+    if (!a.property_id) continue;
+    (placesOf[a.policy_id] ??= []).push(a.property_id);
+    if (!a.ended_date) (live[a.policy_id] ??= []).push(a.property_id);
+  }
+  for (const id of Object.keys(placesOf)) placesOf[id] = [...new Set(live[id]?.length ? live[id] : placesOf[id])];
 
   // The last few runs of the reminder job, so a job that is not running is
   // visible on the page that depends on it.
@@ -118,6 +134,8 @@ export default async function Renewals() {
       <RenewalsView
         settings={s}
         rawSettings={cfg}
+        foundation={foundation}
+        placesOf={placesOf}
         runs={runs ?? []}
         upcoming={upcoming}
         gaps={gaps ?? []}

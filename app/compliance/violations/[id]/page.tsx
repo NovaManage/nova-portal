@@ -19,7 +19,7 @@ export default async function ViolationCase({ params }: { params: Promise<{ id: 
   const c = await loadCase(sb, id, today);
   if (!c) notFound();
   const [p, people, issuers, properties, settings] = await Promise.all([
-    myPermissions(), loadPeople(sb), loadIssuers(sb), loadProperties(sb), loadVioSettings(sb),
+    myPermissions(), loadPeople(sb), loadIssuers(sb), loadProperties(sb, [c.row.property_id]), loadVioSettings(sb),
   ]);
   const canEdit = holds(p, 'compliance.violations.cases', 'edit');
   return (

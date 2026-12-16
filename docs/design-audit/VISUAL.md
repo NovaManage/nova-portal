@@ -1242,3 +1242,24 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow relay lead shows the whole Zillow conversation, theirs left and ours right, with a box to answer on Zillow; checked at 1440, 2752 and a phone at 160%. |
 | Design system `/design` | good (g g g g g g g g) | Conversation is in the gallery: a two-sided chat, ours tinted gold. |
 | Lead `/leasing/leads/[id]` | good (g g g g g g g g) | No link opens Zillow's own chat; the Zillow conversation and Reply on Zillow show only where the prospect wrote from Zillow themselves, with every message's words; checked at 1440, 2752 and a phone at 160%. |
+
+## The property filter on every list; permissions fold by module (Dec 16, 2026)
+
+The owner asked for the same location, portfolio, group and property filter on Payroll, Permissions, Leasing reports, Make-ready "and everywhere else", and for each person's permissions to be easier to edit without so much scrolling. Each page below was looked at on the test project at 1440, 2752 and a phone at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Permissions `/users/permissions` | good (g g g g g g g g) | A person fits on one screen at 1440: a summary card (role, what they open, properties, manages permissions, jobs), then tabs for Pages, Switches, Properties, Differences from the role and History. Each module is one folded row ("6 of 6 pages · Edit 6"); opened, a row sets every page in it to None, View or Edit at once. The property limit uses the shared picker (a Rent Manager property carries its buildings). On a phone it stays view only, the tabs wrap. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Properties, Codes & units, Managers and Who covers what each get the shared property filter beside their search (portfolio lists the seed's 4, with counts); shown only, the warnings and splits still count every property. Phone: filters stack full width. |
+| Payroll insights `/payroll/insights` | good (g g g g g g g g) | The four by-property views get the shared filter; their totals are the picked properties' own; every other view is unchanged. |
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | Portfolio, property group and property filters under the heading, kept in the address with the period; every figure and table follows; leasing-line calls with no lead stay whole, said in a footnote. |
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | The property filter is the same size as the crew and task boxes beside it (it was the small size), after the search, on all three tabs; Clear filters clears everything. |
+| Renewals `/renewals` | good (g g g g g g g g) | New property filter above the tabs; a renewal counts at its policy's properties; tab counts follow. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | New property filter beside the status pills, by the unit an appliance is in or meant for. |
+| Leads `/leasing/leads` | good (g g g g g g g g) | The property filter is the same size as the boxes beside it. |
+| Units `/leasing/units` | good (g g g g g g g g) | The property filter is the same size as the boxes beside it on both tabs. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | The property filter is the same size as the boxes beside it. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | The property choice is the shared property drop-down. |
+| Claims `/claims` | good (g g g g g g g g) | The claim form's property choice is the shared property drop-down. |
+| Violation case `/compliance/violations/[id]` | good (g g g g g g g g) | The details' property choice is the shared drop-down, with buildings under their property and condo sections as groups; the case's own property is kept. |
+| Letter file `/compliance/violations/letters/[id]` | good (g g g g g g g g) | A new case's property choice is the shared drop-down. |

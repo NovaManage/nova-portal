@@ -8,7 +8,10 @@
  *
  * Everything here is invented. It adds one pay period, one run on it, one Fingercheck pull,
  * units under the test properties (tied to Rent Manager location 900 already), a few
- * departments, per-person settings, review marks, a send to the reviewer and sign-off answers.
+ * departments, per-person settings, review marks, a send to the reviewer and sign-off answers;
+ * and Payroll's own property list for the seed's properties (seed-insurance.mts adds them first),
+ * each tied by a confirmed Payroll link, with codes, SBM trade coverage and managers, so Payroll's
+ * property filter has something to narrow.
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-payroll.mts
  *   … seed-payroll.mts --remove     takes every row it added back out, and checks it went
@@ -19,6 +22,7 @@ import { createClient } from '@supabase/supabase-js';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { hashOf } from '@/lib/translate';
 import { seedTargetAllowed } from '../ci-db/lib.mjs';
+import { LIVED_IN, MANAGERS } from './_seed-lib.mts';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 // The test project or CI's own local Supabase (scripts/ci-db/local.mjs), never the live project.
@@ -74,6 +78,15 @@ async function remove() {
   await del('payroll_departments', 'code', DEPTS.map((d) => d.code));
   await del('payroll_employee_settings', 'employee_id', PEOPLE.map((p) => p.id));
   await del('payroll_reminders', 'id', REMINDERS.map((r) => r.id));
+  /* The Payroll links first (undoing one clears the property's id, by trigger), with the permissions
+     audit line confirming each one wrote; then the assignments and the properties. */
+  const shorts = PAY_PROPS.map((p) => p.short);
+  await must(db.from('property_links').delete().eq('system', 'payroll').in('ext_id', shorts), 'remove property_links');
+  const linksLeft = await must(db.from('property_links').select('id').eq('system', 'payroll').in('ext_id', shorts), 'count property_links');
+  if (linksLeft.length) throw new Error(`remove property_links: ${linksLeft.length} rows still there`);
+  await del('perm_audit', 'perm_key', shorts.map((x) => `payroll:${x}`));
+  await del('payroll_manager_assignments', 'note', MARK);
+  await del('payroll_properties', 'note', MARK);
   console.log('Removed the payroll seed.');
 }
 
@@ -108,6 +121,14 @@ const UNITS = [
   ...Array.from({ length: 22 }, (_, i) => ({ code: `TP22-${Math.floor(i / 4) + 4}${'ABCD'[i % 4]}`, short_name: 'TestProp22', rm_property: 'TESTP22', rm_unit: `${Math.floor(i / 4) + 4}${'ABCD'[i % 4]}`, street: '22 Sample Avenue' })),
 ].filter((u) => !['TP10-1A', 'TP10-2B', 'TP22-3C'].includes(u.code));
 const JOBS = [...UNITS.map((u) => u.code), 'TP10-1A', 'TP10-2B', 'TP22-3C'];
+
+/* Payroll's own property list for the seed's properties (owner, Dec 16 2026: the property filter on
+   Payroll). Payroll names a property by a short name, here the seed's short code (the one
+   properties.payroll_short_name already carries), and a confirmed Payroll link ties it to the portal
+   property (scripts/sql/2027-02-05-payroll-property-ids.sql fills property_id from it). One in seven is
+   left unlinked, as a short name nobody has tied yet: it shows only while no property is picked. The SBM
+   ones name the seed's trade departments, as SBM properties do. */
+const PAY_PROPS = LIVED_IN.map((p, i) => ({ ...p, linked: i % 7 !== 3, sbm: p.loc === 'sbm' }));
 
 /* The office's reasons for reopening a "not an error": what to fix, said to the reviewer (owner, Dec 1 2026). */
 const REOPEN_NOTES = [
@@ -217,6 +238,31 @@ async function seedRun() {
     period_end: END, mode: 'actual', counts: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, (v as any[]).length])), errors: [], data }), 'snapshot');
 }
 
+async function seedProperties() {
+  const props = await must(db.from('properties').select('id, name').in('name', PAY_PROPS.map((p) => p.name)), 'seed properties');
+  const idOf = new Map<string, string>(props.map((p: any) => [p.name, p.id]));
+  const missing = PAY_PROPS.filter((p) => !idOf.has(p.name));
+  if (missing.length) throw new Error(`Run seed-insurance.mts first: ${missing.length} of the seed's properties are not there (${missing[0].name}, …).`);
+  await must(db.from('payroll_properties').insert(PAY_PROPS.map((p, i) => ({
+    short_name: p.short, rm_property: p.short, units: p.units, listing_location: 'Nova', portfolio: 'Test Portfolio',
+    maintenance_dept: p.sbm ? 'SPM1' : null, janitor_dept: p.sbm && i % 2 ? 'SPJ2' : null, security_dept: p.sbm && i % 3 === 0 ? 'SPS1' : null,
+    // Set here too, so the list works before the dated change is applied; its trigger sets the same from the link.
+    property_id: p.linked ? idOf.get(p.name) : null,
+    active: true, sort_order: 200 + i, note: MARK }))), 'payroll properties');
+  await must(db.from('property_links').insert(PAY_PROPS.filter((p) => p.linked).map((p) => ({
+    system: 'payroll', ext_id: p.short, ext_code: p.short, ext_name: p.name, property_id: idOf.get(p.name),
+    status: 'confirmed', proposed_how: 'code' }))), 'payroll links');
+  // A few codes under each, the way the listing brings them in.
+  await must(db.from('payroll_units').insert(PAY_PROPS.flatMap((p) => Array.from({ length: Math.min(p.units, 6) }, (_, k) => ({
+    code: `${p.short}-${k + 1}${'ABCD'[k % 4]}`, short_name: p.short, rm_property: p.short, rm_unit: `${k + 1}${'ABCD'[k % 4]}`, street: p.street,
+    city: p.city, state: 'CT', zip: p.zip, active: true, origin: 'manual', portfolio: 'Test Portfolio', listing_location: 'Nova', is_property: false, note: MARK })))), 'payroll property units');
+  // Who manages what: each property whole to one manager, and one split between two (as a big property can be).
+  await must(db.from('payroll_manager_assignments').insert(PAY_PROPS.flatMap((p, i) => (i === 1 && p.units > 1
+    ? [{ short_name: p.short, manager_name: MANAGERS[0], units: Math.floor(p.units / 2) }, { short_name: p.short, manager_name: MANAGERS[1], units: p.units - Math.floor(p.units / 2) }]
+    : [{ short_name: p.short, manager_name: MANAGERS[i % MANAGERS.length], units: p.units }]))
+    .map((a, k) => ({ ...a, active: true, sort_order: 200 + k, note: MARK }))), 'manager assignments');
+}
+
 async function seedMarks() {
   const x: any = await loadRunExceptions(db, RUN);
   const flags = x.rules.filter((r: any) => r.reviewer !== false).flatMap((r: any) => r.flags.map((f: any) => ({ ...f, rule: r.key })));
@@ -277,6 +323,7 @@ if (process.argv.includes('--remove')) await remove();
 else {
   await remove();
   await seedRun();
+  await seedProperties();
   await seedMarks();
   void PEOPLE_READY;
 }

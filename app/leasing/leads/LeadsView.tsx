@@ -99,7 +99,7 @@ export default function LeadsView({ leads, todos, todo, agents, properties, foun
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a lead" placeholder="Name, phone, email, listing or property"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <PropertyFilter foundation={foundation} rows={leads.map((l) => l.property_id)} value={place} onChange={setPlace} />
+          <PropertyFilter size="md" foundation={foundation} rows={leads.map((l) => l.property_id)} value={place} onChange={setPlace} />
           <Pills<Show> label="Stage" value={show} onChange={setShow} items={[
             { key: 'due', label: 'To do', count: counts.due },
             { key: 'open', label: 'Open', count: counts.open },

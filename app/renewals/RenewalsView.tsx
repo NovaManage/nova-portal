@@ -10,7 +10,9 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Alert, Badge, Button, Card, CardHead, DataTable, Empty, Footnote, Mark, Tabs, fmtDate, fmtMoney, plural, useSticky, type Column, type MarkState } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardHead, DataTable, Empty, Footnote, Mark, Tabs, TextButton, Toolbar, fmtDate, fmtMoney, plural, usePropertyPick, useSticky, type Column, type MarkState } from '@/components/ui';
+import { NO_PICK } from '@/lib/property-foundation';
+import { PolicyPlaceFilter, policyInPick } from '../policies/usePolicyFilters';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { STAGE_LABEL } from '@/lib/renewal';
@@ -27,9 +29,23 @@ const TABS: Tab[] = ['progress', 'coming', 'expired', 'finished', 'emails'];
 
 export default function RenewalsView(props: any) {
   const {
-    settings, rawSettings, runs = [], upcoming, gaps, cycles, exclusions, sublimits, standards,
-    policyTypes, blocks = [], emails = [], people = {},
+    settings, rawSettings, runs = [], upcoming, gaps: allGaps, cycles: allCycles, exclusions, sublimits, standards,
+    policyTypes, blocks = [], emails: allEmails = [], people = {}, foundation, placesOf = {},
   } = props;
+  /* The property filter every module shares (location, portfolio, group, property; owner, Dec 16 2026), over
+     every tab. A renewal is at the properties its policy covers, so it shows when any of them is picked (a part
+     counts under its property); one at entity level, with no property, only when nothing is picked. */
+  const [place, setPlace, placed] = usePropertyPick('ins.renewals');
+  const idsOf = (policyId: string | null | undefined): string[] => (policyId ? placesOf[policyId] ?? [] : []);
+  const inPlace = (policyId: string | null | undefined) => !placed || policyInPick(foundation, idsOf(policyId), place);
+  const everyPolicy = [...new Set([...(allCycles as any[]).map((c) => c.policy_id), ...(upcoming as any[]).map((p) => p.id),
+    ...(allGaps as any[]).map((g) => g.policy_id)])];
+  const idsPerPolicy = everyPolicy.map(idsOf);
+  const cycles = (allCycles as any[]).filter((c) => inPlace(c.policy_id));
+  const gaps = (allGaps as any[]).filter((g) => inPlace(g.policy_id));
+  const cyclePolicy = new Map((allCycles as any[]).map((c) => [c.id, c.policy_id]));
+  // An email to a broker follows its renewal's policy.
+  const emails = (allEmails as any[]).filter((e) => inPlace(cyclePolicy.get(e.cycle_id)));
   const router = useRouter();
   const { run, busy } = useRun();
   const canEdit = useCan('insurance.renewals', 'edit');
@@ -102,8 +118,10 @@ export default function RenewalsView(props: any) {
     .filter((a) => !a.ended_date).map((a) => a.properties?.name ?? a.entities?.name).filter(Boolean))] as string[];
 
   // A renewal already under way is on In progress, not here.
-  const comingUp = (upcoming as any[]).filter((p) => !p.cycle_id
-    || ['policy_received', 'abandoned'].includes(p.stage));
+  const comingUp = (upcoming as any[]).filter((p) => (!p.cycle_id
+    || ['policy_received', 'abandoned'].includes(p.stage)) && inPlace(p.id));
+
+  const noneHere = <Empty title="Nothing here at the places picked">Pick other places, or press Clear filters.</Empty>;
 
   const startRenewal = async (policyId: string) => {
     const r: any = await run(() => openRenewalCycle(policyId), false);
@@ -203,10 +221,15 @@ export default function RenewalsView(props: any) {
         </Alert>
       )}
 
+      {foundation && <Toolbar>
+        <PolicyPlaceFilter size="md" foundation={foundation} idsPerPolicy={idsPerPolicy} value={place} onChange={setPlace} />
+        {placed && <TextButton onClick={() => setPlace(NO_PICK)}>Clear filters</TextButton>}
+      </Toolbar>}
+
       <Tabs label="Renewals" value={tab} onChange={setTab} idPrefix="rtab" items={[
         { key: 'progress', label: 'In progress', count: openCycles.length },
         { key: 'coming', label: 'Coming up', count: comingUp.length },
-        ...(gaps.length ? [{ key: 'expired' as Tab, label: 'Expired, no renewal', count: gaps.length }] : []),
+        ...(allGaps.length ? [{ key: 'expired' as Tab, label: 'Expired, no renewal', count: gaps.length }] : []),
         { key: 'finished', label: 'Finished', count: finished.length || null },
         { key: 'emails', label: 'Sent emails', count: dueN || null },
       ]} />
@@ -216,7 +239,7 @@ export default function RenewalsView(props: any) {
         <Card clip>
           <DataTable columns={progressCols} rows={openCycles} rowKey={(c) => c.id} rowHref={(c) => `/renewals/${c.id}`}
             stickyKey="ins.renewals.progress" caption="Renewals in progress"
-            empty={<Empty title="No renewal is under way">One opens by itself {settings.days_before_start} days before a policy expires, or start one from Coming up.</Empty>} />
+            empty={placed ? noneHere : <Empty title="No renewal is under way">One opens by itself {settings.days_before_start} days before a policy expires, or start one from Coming up.</Empty>} />
         </Card>
       )}
       {/* The step marks carry no words of their own, so say once what each one means
@@ -230,7 +253,7 @@ export default function RenewalsView(props: any) {
           <CardHead title="Coming up" sub={`A renewal opens ${settings.days_before_start} days before expiry. One already under way is under In progress.`} />
           <DataTable columns={comingCols} rows={comingUp} rowKey={(p) => p.id} stickyKey="ins.renewals.coming" caption="Renewals coming up"
             defaultSort={{ key: 'expiration_date', dir: 'asc' }} totalsLabel={(rs) => `Total, ${rs.length}`}
-            empty={<Empty ok title="Nothing else coming up">Every policy due soon already has a renewal under way.</Empty>} />
+            empty={placed ? noneHere : <Empty ok title="Nothing else coming up">Every policy due soon already has a renewal under way.</Empty>} />
         </Card>
       )}
 
@@ -238,14 +261,14 @@ export default function RenewalsView(props: any) {
         <Card clip>
           <CardHead title="Expired with no renewal recorded" sub="Either the renewal was placed and never recorded (link it on the policy's History tab) or the property is uninsured today." />
           <DataTable columns={gapCols} rows={gaps} rowKey={(g) => g.policy_id} stickyKey="ins.renewals.expired" caption="Expired policies with no renewal"
-            empty={<Empty ok title="Nothing has lapsed" />} />
+            empty={placed ? noneHere : <Empty ok title="Nothing has lapsed" />} />
         </Card>
       )}
 
       {tab === 'finished' && (
         <Card clip>
           <DataTable columns={finishedCols} rows={finished} rowKey={(c) => c.id} rowHref={(c) => `/renewals/${c.id}`}
-            stickyKey="ins.renewals.finished" caption="Finished renewals" empty={<Empty title="No renewal has finished yet" />} />
+            stickyKey="ins.renewals.finished" caption="Finished renewals" empty={placed ? noneHere : <Empty title="No renewal has finished yet" />} />
         </Card>
       )}
 
