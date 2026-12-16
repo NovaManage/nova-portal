@@ -4,7 +4,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import type { ScopeItem } from '@/lib/permission-actions';
 import { PAGES } from '@/lib/permissions/pages';
-import { Alert, Badge, Card, CardBody, CardHead, Icon, Seg } from '@/components/ui';
+import {
+  Alert, Badge, Card, CardBody, CardHead, Disclosure, Field, MultiSelect, PropertyPicker, Seg, type PropertyChoice,
+} from '@/components/ui';
 
 const and = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0] ?? '');
 /** The pages a limit closes (they show every property at once), named once for the hint below. */
@@ -12,18 +14,24 @@ const CLOSED = and(PAGES.filter((p) => p.limitedCap === 'none').map((p) => p.lab
 /** The pages a limit cuts down to their own properties' part. */
 const PART = and(PAGES.filter((p) => p.limitedCap === 'part').map((p) => p.label));
 
+/**
+ * What a limit can be made of (scope-choices.ts): the properties as the shared picker offers them (from the
+ * property foundation, each Rent Manager property with its parts under it), every property group, and the
+ * Rent Manager locations with how many of their properties are in the portal.
+ */
 export type ScopeChoices = {
-  properties: { id: string; name: string; active: boolean | null; parent_property_id: string | null }[];
-  groups: { id: string; name: string; kind: string; active: boolean | null }[];
+  properties: PropertyChoice[];
+  groups: { id: string; name: string; kind: string | null; active: boolean | null }[];
   locations: { id: number; name: string; confirmed: number; total: number }[];
 };
 
+type Kind = ScopeItem['kind'];
 const same = (a: ScopeItem, b: ScopeItem) => a.kind === b.kind && String(a.ref) === String(b.ref);
 
 /** "2 Rent Manager locations, 1 portfolio": what a limit is made of, in a few words. */
 export function describeScope(items: ScopeItem[], choices: ScopeChoices): string {
   if (!items.length) return 'All properties';
-  const n = (k: ScopeItem['kind']) => items.filter((i) => i.kind === k).length;
+  const n = (k: Kind) => items.filter((i) => i.kind === k).length;
   const name = (i: ScopeItem) => i.kind === 'rm_location'
     ? choices.locations.find((l) => String(l.id) === String(i.ref))?.name
     : i.kind === 'group' ? choices.groups.find((g) => g.id === i.ref)?.name
@@ -38,9 +46,12 @@ export function describeScope(items: ScopeItem[], choices: ScopeChoices): string
 }
 
 /**
- * Which properties this person sees. "All properties" is the default; "Only some" lists
- * Rent Manager locations, portfolios and groups, and single properties to tick. What is
- * ticked is part of the draft like every other change.
+ * Which properties this person sees. "All properties" is the default; "Only some" offers the same choices
+ * as every other property choice in the portal (owner, Dec 16 2026), each one line that opens a list:
+ * Rent Manager locations, portfolios, other groups, and the properties in the shared tree picker, where
+ * ticking a Rent Manager property takes its buildings and, with it unticked, a few buildings can be ticked
+ * alone. What is ticked is stored as before (perm_scope: a property, a group or a location per row) and is
+ * part of the draft like every other change.
  */
 export default function PropertyScope({ value, saved, choices, readOnly, onChange }: {
   value: ScopeItem[]; saved: ScopeItem[]; choices: ScopeChoices; readOnly: boolean;
@@ -49,13 +60,6 @@ export default function PropertyScope({ value, saved, choices, readOnly, onChang
   // "Only some" with nothing ticked yet is a state of the page, not something that can be saved.
   const [limitedOpen, setLimitedOpen] = useState(saved.length > 0);
   const limited = value.length > 0 || limitedOpen;
-  const [find, setFind] = useState('');
-  const has = (it: ScopeItem) => value.some((v) => same(v, it));
-  const toggle = (it: ScopeItem) =>
-    onChange(has(it) ? value.filter((v) => !same(v, it)) : [...value, it], true);
-
-  const q = find.trim().toLowerCase();
-  const props = choices.properties.filter((p) => !q || p.name.toLowerCase().includes(q));
   const changed = value.length !== saved.length || value.some((v) => !saved.some((s) => same(s, v)));
 
   const choose = (k: 'all' | 'some') => {
@@ -63,68 +67,65 @@ export default function PropertyScope({ value, saved, choices, readOnly, onChang
     if (k === 'all') { setLimitedOpen(false); onChange([], false); } else { setLimitedOpen(true); onChange(value, true); }
   };
 
+  const portfolio = new Set(choices.groups.filter((g) => g.kind === 'portfolio').map((g) => g.id));
+  const isPortfolio = (ref: string) => portfolio.has(ref);
+  /** The refs of one kind of entry (and, for groups, one side: portfolios or the rest). */
+  const refs = (kind: Kind, side?: boolean) => value.filter((v) => v.kind === kind && (side === undefined || isPortfolio(v.ref) === side))
+    .map((v) => String(v.ref));
+  /** One list changed: everything else in the limit stays exactly as it was, an entry the lists don't show included. */
+  const put = (kind: Kind, next: string[], side?: boolean) => onChange([
+    ...value.filter((v) => !(v.kind === kind && (side === undefined || isPortfolio(v.ref) === side))),
+    ...next.map((ref) => ({ kind, ref })),
+  ], true);
+
+  const groupItem = (g: ScopeChoices['groups'][number]) => ({ key: g.id, label: `${g.name}${g.active === false ? ' (inactive)' : ''}` });
+  const others = choices.groups.filter((g) => !portfolio.has(g.id));
+
   return (
     <Card aria-labelledby="perm-scope-h">
       <CardHead id="perm-scope-h" title={<>Properties {changed && <Badge tone="warn">Changed</Badge>}</>}
-        sub={limited ? 'They see records only at what is ticked, in every module.' : 'They see records at every property, in every module they can open.'}
-        actions={<Seg label="Which properties they see" value={limited ? 'some' : 'all'} onChange={choose}
+        sub={limited ? 'They see records only at what is chosen below, in every module.' : 'They see records at every property, in every module they can open.'}
+        actions={<Seg label="Which properties they see" value={limited ? 'some' : 'all'} onChange={choose} disabled={readOnly}
           items={[{ key: 'all', label: 'All properties' }, { key: 'some', label: 'Only some' }]} />} />
       {limited && (
         <CardBody>
           <div className="n-stack">
-            <div className="n-sub n-measure n-prose">
-              A record whose property isn&rsquo;t tied on the <Link href="/users/properties">property list</Link> is hidden from them.
-              {PART && <> While limited they see only their properties&rsquo; part of {PART}, and can&rsquo;t change them.</>}
-              {CLOSED && <> They can&rsquo;t open {CLOSED}: those show every property at once and can&rsquo;t yet show
-                only their part.</>} Settings that apply to every property they can see but not change.
-            </div>
-            {value.length === 0 && <Alert tone="warn" role="status">Tick at least one, or they would see no records at all.</Alert>}
-            {/* One column, like the rest of Permissions (owner, Nov 2026: never side by side): locations,
-                then portfolios, then the single properties, the long list, in columns of checkboxes. */}
-            <div className="n-stack">
-              <fieldset className="n-stack tight n-fieldset" disabled={readOnly}>
-                <legend className="n-strong">Rent Manager locations</legend>
-                <span className="n-sub">Every property in the location, now and added later.</span>
-                {choices.locations.length === 0 && <span className="n-sub">None yet. Read the property list first.</span>}
-                {choices.locations.map((l) => (
-                  <label key={l.id} className="n-check">
-                    <input type="checkbox" checked={has({ kind: 'rm_location', ref: String(l.id) })}
-                      onChange={() => toggle({ kind: 'rm_location', ref: String(l.id) })} />
-                    <span>{l.name}<span className="n-sub">&nbsp;· {l.total} propert{l.total === 1 ? 'y' : 'ies'}{l.confirmed < l.total ? `, ${l.confirmed} in the portal yet` : ''}</span></span>
-                  </label>
-                ))}
-              </fieldset>
-              <fieldset className="n-stack tight n-fieldset" disabled={readOnly}>
-                <legend className="n-strong">Portfolios and groups</legend>
-                <span className="n-sub">Each member, and the buildings under it.</span>
-                {choices.groups.length === 0 && <span className="n-sub">No portfolios or groups yet.</span>}
-                {choices.groups.map((g) => (
-                  <label key={g.id} className="n-check">
-                    <input type="checkbox" checked={has({ kind: 'group', ref: g.id })}
-                      onChange={() => toggle({ kind: 'group', ref: g.id })} />
-                    <span>{g.name}<span className="n-sub">&nbsp;· {g.kind === 'portfolio' ? 'Portfolio' : 'Group'}{g.active === false ? ', inactive' : ''}</span></span>
-                  </label>
-                ))}
-              </fieldset>
-            </div>
-            <fieldset className="n-stack tight n-fieldset" disabled={readOnly}>
-                <legend className="n-strong">Single properties</legend>
-                <div className="n-search">
-                  <Icon name="search" />
-                  <input className="n-input sm" type="search" placeholder="Find a property" value={find} aria-label="Find a property"
-                    onChange={(e) => setFind(e.target.value)} />
-                </div>
-                <div className="n-checkcols">
-                  {props.map((p) => (
-                    <label key={p.id} className="n-check">
-                      <input type="checkbox" checked={has({ kind: 'property', ref: p.id })}
-                        onChange={() => toggle({ kind: 'property', ref: p.id })} />
-                      <span>{p.name}{p.active === false && <span className="n-sub">&nbsp;· inactive</span>}</span>
-                    </label>
-                  ))}
-                </div>
-                {!props.length && <span className="n-sub">No property matches &ldquo;{find}&rdquo;.</span>}
-            </fieldset>
+            {value.length === 0 && <Alert tone="warn" role="status">Choose at least one, or they would see no records at all.</Alert>}
+            {/* One column, like the rest of Permissions (owner, Nov 2026: never side by side); each list is one
+                line until opened, so a long property list no longer pushes the page down. */}
+            <Field label="Properties" htmlFor="perm-scope-props"
+              hint="A Rent Manager property takes its buildings and parts. With it unticked, tick only the buildings they look after.">
+              <PropertyPicker id="perm-scope-props" choices={choices.properties} value={refs('property')} disabled={readOnly}
+                onChange={(v) => put('property', v)} />
+            </Field>
+            <Field label="Portfolios" htmlFor="perm-scope-portfolios" hint="Each member, and the buildings under it.">
+              {choices.groups.some((g) => portfolio.has(g.id))
+                ? <MultiSelect id="perm-scope-portfolios" form noAll disabled={readOnly} label="Portfolios" all="No portfolio" noun="portfolios"
+                    value={refs('group', true)} onChange={(v) => put('group', v, true)} items={choices.groups.filter((g) => portfolio.has(g.id)).map(groupItem)} />
+                : <span className="n-sub">No portfolios yet.</span>}
+            </Field>
+            <Field label="Groups" htmlFor="perm-scope-groups" hint="Each member, and the buildings under it.">
+              {others.length
+                ? <MultiSelect id="perm-scope-groups" form noAll disabled={readOnly} label="Groups" all="No group" noun="groups"
+                    value={refs('group', false)} onChange={(v) => put('group', v, false)} items={others.map(groupItem)} />
+                : <span className="n-sub">No other groups yet.</span>}
+            </Field>
+            <Field label="Rent Manager locations" htmlFor="perm-scope-locations" hint="Every property in the location, now and added later.">
+              {choices.locations.length
+                ? <MultiSelect id="perm-scope-locations" form noAll disabled={readOnly} label="Rent Manager locations" all="No location"
+                    noun="locations" value={refs('rm_location')} onChange={(v) => put('rm_location', v)}
+                    items={choices.locations.map((l) => ({ key: String(l.id), count: l.total,
+                      label: `${l.name}${l.confirmed < l.total ? ` (${l.confirmed} of ${l.total} in the portal yet)` : ''}` }))} />
+                : <span className="n-sub">None yet. Read the property list first.</span>}
+            </Field>
+            <Disclosure summary="What a limit hides">
+              <p className="n-sub n-measure n-prose n-m0">
+                A record whose property isn&rsquo;t tied on the <Link href="/users/properties">property list</Link> is hidden from them.
+                {PART && <> While limited they see only their properties&rsquo; part of {PART}, and can&rsquo;t change them.</>}
+                {CLOSED && <> They can&rsquo;t open {CLOSED}: those show every property at once and can&rsquo;t yet show
+                  only their part.</>} Settings that apply to every property they can see but not change.
+              </p>
+            </Disclosure>
           </div>
         </CardBody>
       )}

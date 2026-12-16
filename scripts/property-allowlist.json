@@ -29,7 +29,6 @@
     },
     "properties-read": {
       "app/manage/page.tsx": 1,
-      "app/users/permissions/scope-choices.ts": 1,
       "lib/actions.ts": 6,
       "lib/insurance-setup-actions.ts": 1,
       "lib/search-actions.ts": 1
