@@ -8828,14 +8828,6 @@ CREATE TABLE public.module_exclusions (
     CONSTRAINT module_exclusions_rm_unit_id_check CHECK (((rm_unit_id IS NULL) OR (rm_unit_id > 0))),
     CONSTRAINT module_exclusions_why_check CHECK (((why IS NULL) OR (length(why) <= 500)))
 );
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN id SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN module SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN property_id SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN rm_unit_id SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN unit_name SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN why SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN at SET (pg_attver=39862686168);
-ALTER TABLE ONLY public.module_exclusions ALTER COLUMN by SET (pg_attver=39862686168);
 
 ALTER TABLE public.module_exclusions OWNER TO postgres;
 
@@ -10585,9 +10577,6 @@ CREATE TABLE public.properties (
     CONSTRAINT properties_source_kind CHECK ((source = ANY (ARRAY['rent_manager'::text, 'part'::text, 'insurance'::text]))),
     CONSTRAINT properties_status_kind CHECK ((status = ANY (ARRAY['managed'::text, 'insurance_only'::text, 'not_managed'::text])))
 );
-ALTER TABLE ONLY public.properties ALTER COLUMN source SET (pg_attver=39879721112);
-ALTER TABLE ONLY public.properties ALTER COLUMN status SET (pg_attver=39896219736);
-ALTER TABLE ONLY public.properties ALTER COLUMN counts_under_id SET (pg_attver=39896293248);
 
 ALTER TABLE public.properties OWNER TO postgres;
 
@@ -10708,13 +10697,6 @@ CREATE TABLE public.property_streets (
     by uuid DEFAULT auth.uid(),
     CONSTRAINT property_streets_street_check CHECK (((length(btrim(street)) >= 1) AND (length(btrim(street)) <= 200)))
 );
-ALTER TABLE ONLY public.property_streets ALTER COLUMN id SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN property_id SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN top_property_id SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN street SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN street_key SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN at SET (pg_attver=39879549048);
-ALTER TABLE ONLY public.property_streets ALTER COLUMN by SET (pg_attver=39879549048);
 
 ALTER TABLE public.property_streets OWNER TO postgres;
 

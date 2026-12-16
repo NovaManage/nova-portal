@@ -54,7 +54,11 @@ check('a dump is made stable: no random restrict key, no version header, public 
   const out = cleanDump([
     '\\restrict abc123', '-- Dumped from database version 17.6', '-- Dumped by pg_dump version 17.6',
     'CREATE SCHEMA public;', 'CREATE SCHEMA private;', '', '', '', 'CREATE TABLE public.t (id int);', '\\unrestrict abc123',
+    'ALTER TABLE ONLY public.t ALTER COLUMN id SET (pg_attver=39862686168);', 'ALTER TABLE ONLY public.t ALTER COLUMN id SET (n_distinct=5);',
   ].join('\n'));
+  // The hosted project's platform-only column option is dropped (the runner's Postgres refuses it); a real one stays.
+  assert.ok(!/pg_attver/.test(out), out);
+  assert.ok(out.includes('SET (n_distinct=5);'));
   assert.ok(!/restrict|Dumped/.test(out), out);
   assert.ok(out.includes('CREATE SCHEMA IF NOT EXISTS public;'));
   assert.ok(out.includes('CREATE SCHEMA private;'));
