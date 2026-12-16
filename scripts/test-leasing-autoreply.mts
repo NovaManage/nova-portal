@@ -8,7 +8,7 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  alternatives, amountsIn, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, zillowFollowUpDue, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
   forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, saysHowMany, signatureHtml, signatureText, signed, slotWords,
   textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
@@ -84,6 +84,17 @@ check('a position typed by hand, and distances', () => {
 const SETTINGS = { autoreply_draft: true, autoreply_send: false, autoreply_since: '2026-12-10T12:00:00Z', autoreply_sources: ['zillow', 'website', 'email'] };
 const NOW = new Date('2026-12-10T15:00:00Z');
 const LEAD = { source: 'zillow', stage: 'new', email: 'renter@example.com', received_at: '2026-12-10T14:55:00Z', first_contact_at: null };
+check('a Zillow prospect who wrote again is due the next reply, once per message (owner, Dec 16 2026)', () => {
+  const Z = { source: 'zillow', stage: 'contacted', lead_key: `zrelay:${'a'.repeat(20)}`, waiting_since: '2026-12-10T14:50:00Z' };
+  assert.deepEqual(zillowFollowUpDue(Z, { drafted_at: '2026-12-10T13:00:00Z' }, SETTINGS, NOW), { due: true }, 'the reply drafted before their message');
+  assert.deepEqual(zillowFollowUpDue(Z, null, SETTINGS, NOW), { due: true });
+  assert.equal(zillowFollowUpDue(Z, { drafted_at: '2026-12-10T14:52:00Z' }, SETTINGS, NOW).due, false, 'already drafted since');
+  assert.equal(zillowFollowUpDue({ ...Z, waiting_since: null }, null, SETTINGS, NOW).due, false, 'nothing new');
+  assert.equal(zillowFollowUpDue({ ...Z, lead_key: 'email:renter@example.com|x' }, null, SETTINGS, NOW).due, false, 'not a Zillow chat');
+  assert.equal(zillowFollowUpDue({ ...Z, stage: 'lost' }, null, SETTINGS, NOW).due, false);
+  assert.equal(zillowFollowUpDue(Z, null, { ...SETTINGS, autoreply_draft: false }, NOW).due, false, 'automatic replies off');
+  assert.equal(zillowFollowUpDue({ ...Z, waiting_since: '2026-12-08T14:50:00Z' }, null, { ...SETTINGS, autoreply_since: null }, NOW).due, false, 'over a day old');
+});
 check('a new, unanswered Zillow, website or email lead with an email is due a draft', () => {
   assert.deepEqual(autoReplyDue(LEAD, SETTINGS, NOW, false), { due: true });
   assert.deepEqual(autoReplyDue({ ...LEAD, source: 'website' }, SETTINGS, NOW, false), { due: true });
