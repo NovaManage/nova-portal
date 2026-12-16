@@ -1,5 +1,5 @@
-# The full signed-in layout sweep, called by design.yml (its "sweep" job holds the layout-sweep lock, so
-# one sweep runs at a time across pull requests and manual runs). The parts start the portal from the
+# The full signed-in layout sweep, called by design.yml after its "Test database turn" job (one run on the
+# test database at a time across pull requests and manual runs: scripts/ci-wait-turn.mjs). The parts start the portal from the
 # design job's build (the portal-build artifact) rather than building it again. The pages are split into equal
 # shares; each part prints the pages it checks. With `scoped`, only a pull request's own pages are split this way.
 name: Layout sweep
@@ -26,6 +26,8 @@ on:
 
 permissions:
   contents: read
+  # The test database queue reads the other runs' jobs (scripts/ci-wait-turn.mjs).
+  actions: read
 
 # The TEST project only, as in design.yml (public URL and publishable key, public by design).
 env:
@@ -35,8 +37,10 @@ env:
 jobs:
   part:
     runs-on: ubuntu-latest
-    # A part's layout budget is 17 minutes, leaving room for install and build inside the 25.
-    timeout-minutes: 25
+    # A part's layout budget is 17 minutes, leaving room for install inside 25; plus up to 25 minutes
+    # waiting for the test database, which only happens when failed parts are re-run (the first time,
+    # design.yml's "Test database turn" job has already waited for the whole sweep).
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       # No more than four parts ask the test project's sign-in service at once (Nov 20 2026).
@@ -45,6 +49,13 @@ jobs:
         part: ${{ fromJSON(inputs.parts) }}
     steps:
       - uses: actions/checkout@v4
+      # One queue for every job that uses the shared test database (scripts/ci-wait-turn.mjs): waits while
+      # another pull request's run is using it, first come, first served; never cancels anyone.
+      - name: Wait for the test database
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WAIT_LIMIT_MIN: '25'
+        run: node scripts/ci-wait-turn.mjs
       - uses: actions/setup-node@v4
         with:
           node-version: 22
