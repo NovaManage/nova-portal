@@ -75,7 +75,8 @@ export default function PropertyManager({ properties, entities, adding, building
     });
   }, [properties, q, showHidden, entities]);
 
-  const totalUnits = rows.reduce((s, p) => s + (p.unit_count ?? 0), 0);
+  // A part's units are inside its property's: count each Rent Manager property once (Dec 15 2026).
+  const totalUnits = rows.reduce((s, p) => s + (p.parent_property_id ? 0 : p.unit_count ?? 0), 0);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -98,7 +99,7 @@ export default function PropertyManager({ properties, entities, adding, building
     // The name opens the property (as a click on the row does): no Edit button on every row.
     { key: 'name', label: 'Property', render: (p) => <>{canEdit ? <TextButton onClick={() => setDlg({ row: p })}>{p.name}</TextButton> : p.name}{!p.active && <> <Badge>hidden</Badge></>}{p.rm_property_id == null && !p.parent_property_id && <> <Badge tone="warn">not tied to Rent Manager yet</Badge></>}</> },
     { key: 'entity', label: 'Owning entity', sortValue: (p) => entityName(p.entity_id), render: (p) => entityName(p.entity_id) ?? <Badge tone="warn">not assigned</Badge> },
-    { key: 'unit_count', label: 'Units', kind: 'num', total: 'sum', render: (p) => p.unit_count ?? <span className="n-muted">Not recorded</span> },
+    { key: 'unit_count', label: 'Units', kind: 'num', total: totalUnits.toLocaleString('en-US'), render: (p) => p.unit_count ?? <span className="n-muted">Not recorded</span> },
     /* No Rent Manager column (owner, Nov 19 2026): every property is tied now, so it was blank on nearly every
        row. A part is tied through the property it rolls up to (that column says which), and a property not tied
        yet says so beside its name, where the exception is seen. */

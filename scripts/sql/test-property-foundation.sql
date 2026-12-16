@@ -40,5 +40,15 @@ begin
   if private.property_for_rm(900, r.property_id, null, null) is distinct from pid then raise exception 'Rent Manager''s PropertyID finds it'; end if;
   if private.property_for_rm(null, r.property_id, r.short_name, r.name) is not null then raise exception 'No location, no answer'; end if;
 
+  -- Placing again after a structure change runs every step on every table it touches (2027-01-30-shared-
+  -- structure-place-again.sql: the move-out step once joined on a column the table lacks, and PL/pgSQL only
+  -- finds that when the statement runs). Each step returns how many rows it moved.
+  declare placed jsonb := private.structure_place_again(); k text;
+  begin
+    foreach k in array array['leasing_units', 'collections_cases', 'collections_reviews', 'compliance_move_outs'] loop
+      if jsonb_typeof(placed -> k) is distinct from 'number' then raise exception 'Placing again counts %: %', k, placed; end if;
+    end loop;
+  end;
+
   raise exception 'ALL OK (rolled back)';
 end $$;

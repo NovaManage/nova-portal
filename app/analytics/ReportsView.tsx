@@ -13,12 +13,15 @@ import AnalyticsView from './AnalyticsView';
 import MoneyByMonth, { type MoneyData } from './MoneyByMonth';
 import HistoryTable from '../history/HistoryTable';
 import BuildingTable from '../history/BuildingTable';
+import type { Foundation } from '@/lib/property-foundation';
 
 type Tab = 'cash' | 'expense' | 'analytics' | 'history' | 'buildings';
 const TABS: Tab[] = ['cash', 'expense', 'analytics', 'history', 'buildings'];
 
-export default function ReportsView({ analytics, money, history, buildings, hidden, startTab }: {
+export default function ReportsView({ analytics, money, history, buildings, hidden, startTab, foundation }: {
   analytics: any | null; money?: MoneyData | null; history: any[]; buildings: any[]; hidden?: React.ReactNode; startTab?: string;
+  /** The property foundation, for the one property filter every tab shares. */
+  foundation: Foundation;
 }) {
   const [tab, setTab] = useSticky<Tab>('ins.reports.tab', 'cash');
   useEffect(() => {
@@ -37,11 +40,11 @@ export default function ReportsView({ analytics, money, history, buildings, hidd
         { key: 'buildings', label: 'By building', count: new Set(buildings.map((b: any) => b.building)).size || null },
       ]} />
       <div role="tabpanel" id={`rptab-panel-${shown}`} aria-labelledby={`rptab-${shown}`} className="n-stack">
-        {shown === 'cash' && (money ? <MoneyByMonth data={money} mode="cash" /> : hidden)}
-        {shown === 'expense' && (money ? <MoneyByMonth data={money} mode="expense" /> : hidden)}
-        {shown === 'analytics' && (analytics ? <AnalyticsView {...analytics} /> : hidden)}
+        {shown === 'cash' && (money ? <MoneyByMonth data={money} mode="cash" foundation={foundation} /> : hidden)}
+        {shown === 'expense' && (money ? <MoneyByMonth data={money} mode="expense" foundation={foundation} /> : hidden)}
+        {shown === 'analytics' && (analytics ? <AnalyticsView {...analytics} foundation={foundation} /> : hidden)}
         {shown === 'history' && <HistoryTable rows={history} />}
-        {shown === 'buildings' && <BuildingTable rows={buildings} />}
+        {shown === 'buildings' && <BuildingTable rows={buildings} foundation={foundation} />}
       </div>
     </>
   );

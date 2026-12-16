@@ -21,6 +21,7 @@
 import { todayNY } from '@/lib/dates';
 import { assess, milestones, type Settings, type Assessment } from '@/lib/renewal';
 import { quoteCarriers } from '@/lib/renewal-package';
+import { fmtMoney } from '@/components/ui/format';
 
 /** 'now' is the one current step and only it; 'todo' can be worked but is not the step in hand. */
 export type StepStatus = 'done' | 'now' | 'todo' | 'waiting' | 'later' | 'skipped';
@@ -49,7 +50,7 @@ export const comparisonOf = (q: any) =>
   (Array.isArray(q?.renewal_comparisons) ? q.renewal_comparisons[0] : q?.renewal_comparisons)
     ?? null;
 
-const money = (n: unknown) => `$${Math.round(Number(n)).toLocaleString('en-US')}`;
+const money = (n: unknown) => fmtMoney(Number(n), { whole: true });
 
 const days = (iso: string, today: string) =>
   Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);

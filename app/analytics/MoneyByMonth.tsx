@@ -18,9 +18,11 @@
 import { useMemo } from 'react';
 import Link from 'next/link';
 import {
-  Badge, BarChart, Card, CardBody, CardHead, DataTable, Empty, Figures, Footnote, Seg, Toolbar, TextButton,
+  Badge, BarChart, Card, CardBody, CardHead, DataTable, Empty, Figures, Footnote, Toolbar, TextButton,
   fmtDate, fmtMoney, useSticky, type Column,
 } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
+import { ReportPickBar, useReportPick } from './useReportPick';
 import { monthLabel } from '@/lib/format';
 import { shareRows, type Pick, type ShareLine } from '@/lib/cash-share';
 import type { Basis } from '@/lib/renewal-estimate';
@@ -32,33 +34,23 @@ export type MoneyData = {
   renewals: { policy_id: string; due_date: string; kind: string; amount: number; period_month: string; how: string }[];
   renewalBases: Basis[]; renewalCount: number;
   /** Journal lines; `estimated` marks a renewal's estimated premium spread as the journals will spread it. */
-  accrual: { period_month: string; entity: string | null; property: string | null; rollup_property: string | null; policy_type: string | null; amount: unknown; estimated?: boolean }[];
+  accrual: { period_month: string; entity: string | null; property: string | null; rollup_property: string | null; policy_type: string | null; amount: unknown; estimated?: boolean; property_id?: string | null }[];
   shareLines: ShareLine[];
   policies: Record<string, { number: string; type: string | null; carrier: string | null; pay_type: string | null }>;
-  groupsOfProperty: Record<string, string[]>;
 };
 
-const DIMS = [{ key: 'property', label: 'Property' }, { key: 'group', label: 'Group' }, { key: 'entity', label: 'Entity' }] as const;
-type Dim = typeof DIMS[number]['key'];
 const longMonth = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
 const shortMonth = (iso: string) => monthLabel(iso).replace(/\s+\d{2,4}$/, '');
 
-export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'cash' | 'expense' }) {
+export default function MoneyByMonth({ data, mode, foundation }: { data: MoneyData; mode: 'cash' | 'expense'; foundation: Foundation }) {
   // The same filter as the rest of Reports, so moving between tabs keeps what was picked.
-  const [dim, setDim] = useSticky<Dim>('ins.analytics.dim', 'property');
-  const [pickValue, setPick] = useSticky('ins.analytics.pick', '');
+  const rp = useReportPick(foundation);
   const [open, setOpen] = useSticky<string | null>(`ins.reports.${mode}.month`, null);
-  const pick: Pick = pickValue ? { dim, value: pickValue } : null;
-
-  const options = useMemo(() => {
-    const s = new Set<string>();
-    for (const l of data.shareLines) {
-      if (dim === 'property') { if (l.property) s.add(l.property); if (l.parent) s.add(l.parent); }
-      else if (dim === 'entity') { if (l.entity) s.add(l.entity); }
-      else l.groups.forEach((g) => s.add(g));
-    }
-    return [...s].sort((a, b) => a.localeCompare(b));
-  }, [data.shareLines, dim]);
+  /** A test of each policy line, or nothing (the whole payment) when nothing is picked. */
+  const pick: Pick = rp.active ? { match: (l: ShareLine) => rp.inPick(l.property_id, l.entity) } : null;
+  const pickKey = JSON.stringify([rp.place, rp.entity]);
+  const entities = useMemo(() => [...new Set(data.shareLines.map((l) => l.entity).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)), [data.shareLines]);
+  const placeIds = useMemo(() => data.shareLines.filter((l) => !rp.entity || l.entity === rp.entity).map((l) => l.property_id), [data.shareLines, rp.entity]);
 
   const linesOf = useMemo(() => {
     const m = new Map<string, ShareLine[]>();
@@ -70,14 +62,13 @@ export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'c
   const payments = useMemo(() => mode !== 'cash' ? [] : [
     ...shareRows(data.scheduled.map((r) => ({ ...r, source: 'scheduled' as const, how: '' })), linesOf, pick),
     ...shareRows(data.renewals.map((r) => ({ ...r, source: 'renewal' as const })), linesOf, pick),
-  ], [mode, data.scheduled, data.renewals, linesOf, dim, pickValue]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [mode, data.scheduled, data.renewals, linesOf, pickKey, foundation]);
 
-  /* Expense: the journal lines for the pick (a group by its properties). */
-  const expense = useMemo(() => mode !== 'expense' ? [] : data.accrual.filter((r) => !pick
-    || (pick.dim === 'property' ? r.property === pick.value || r.rollup_property === pick.value
-      : pick.dim === 'entity' ? r.entity === pick.value
-      : [r.property, r.rollup_property].some((p) => p && (data.groupsOfProperty[p] ?? []).includes(pick.value)))),
-  [mode, data.accrual, data.groupsOfProperty, dim, pickValue]);
+  /* Expense: the journal lines for the pick (a part counts under its property; a group holds its members' parts). */
+  const expense = useMemo(() => mode !== 'expense' ? [] : data.accrual.filter((r) => !pick || rp.inPick(r.property_id, r.entity)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [mode, data.accrual, pickKey, foundation]);
 
   type Row = { period_month: string; scheduled: number; renewal: number; total: number };
   const rows: Row[] = data.months.map((m) => {
@@ -94,7 +85,7 @@ export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'c
   });
   const total = rows.reduce((t, r) => t + r.total, 0);
   const peak = rows.reduce<Row | null>((b, r) => (!b || r.total > b.total ? r : b), null);
-  const who = pick ? pick.value : 'the whole programme';
+  const who = pick ? rp.words : 'the whole programme';
   const anyEqual = mode === 'cash' && payments.some((p) => p.share < 1 && p.equal);
 
   const monthCols: Column<Row>[] = [
@@ -144,7 +135,7 @@ export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'c
         } },
         // What the payment is for: the pick, or the policy's properties and entities on its date.
         { key: 'for', label: 'For', noSort: true, render: (p) => {
-          if (pick) return pick.value;
+          if (pick) return rp.words;
           const f = forOf(p.policy_id, p.due_date);
           return <>{f.places.join(', ') || 'Entity level'}{f.entities.length > 0 && <div className="n-sub">{f.entities.join(', ')}</div>}</>;
         } },
@@ -171,12 +162,8 @@ export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'c
   return (
     <div className="n-stack">
       <Card clip>
-        <Toolbar end={pick ? <TextButton onClick={() => setPick('')}>Show the whole programme</TextButton> : undefined}>
-          <Seg label="Look at" value={dim} onChange={(k) => { setDim(k); setPick(''); }} items={DIMS.map((d) => ({ key: d.key, label: d.label }))} />
-          <select className="n-select sm" value={pickValue} onChange={(e) => setPick(e.target.value)} aria-label={`Which ${dim}`}>
-            <option value="">Everything: the whole programme</option>
-            {options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+        <Toolbar end={pick ? <TextButton onClick={rp.clear}>Show the whole programme</TextButton> : undefined}>
+          <ReportPickBar foundation={foundation} pick={rp} propertyIds={placeIds} entities={entities} />
         </Toolbar>
       </Card>
 
@@ -206,7 +193,7 @@ export default function MoneyByMonth({ data, mode }: { data: MoneyData; mode: 'c
       {mode === 'cash' && <RenewalBasis bases={data.renewalBases} count={data.renewalCount} />}
       <Footnote>
         {mode === 'cash'
-          ? `A month opens with every payment in it. ${pick ? 'Narrowed to one property, group or entity, a policy that covers others too counts for the share of its premium the pick carries, as the journals split it; a property taken off before a payment carries none of it.' : ''}${anyEqual ? ' Where a policy’s shares are not all entered, it is shared equally until they are.' : ''}`
+          ? `A month opens with every payment in it. ${pick ? 'Narrowed to properties, groups or an entity, a policy that covers others too counts for the share of its premium the pick carries, as the journals split it; a property taken off before a payment carries none of it.' : ''}${anyEqual ? ' Where a policy’s shares are not all entered, it is shared equally until they are.' : ''}`
           : 'The journals spread each premium evenly over the policy’s months, whoever pays it and however, so this is the monthly cost, not the cash. A policy expiring in the window carries on at its renewal’s estimated premium, spread the same way and marked as an estimate, until the renewal is entered. Cash by month shows what actually goes out.'}
       </Footnote>
     </div>

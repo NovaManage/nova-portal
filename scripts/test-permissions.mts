@@ -493,28 +493,27 @@ check('the change log is an Administration page with a part per section; the old
 });
 
 checkAsync('a change\'s section is the module of the part that owns its table, in the app and in the database', async () => {
-  const { changeLogSection, CHANGE_SECTIONS } = await import('../lib/change-log.ts');
+  const { changeLogSection, changeLogSectionSql, CHANGE_SECTIONS, ADMIN_LOG_TABLES, PROPERTY_LOG_TABLES } = await import('../lib/change-log.ts');
   for (const [t, owner] of TABLE_OWNER) {
-    // AppWork's tables belong to Payroll and Compliance parts but are never in the change log (the reads rewrite them).
-    if (t.startsWith('appwork_')) continue;
+    // The property foundation and Administration's own tables are Administration's whoever edits them.
+    if ([...ADMIN_LOG_TABLES, ...PROPERTY_LOG_TABLES].includes(t)) { assert.equal(changeLogSection(t), 'admin', t); continue; }
     assert.equal(changeLogSection(t), PART_BY_KEY.get(owner)!.module, t);
   }
+  // By owner, never by name (Dec 15 2026): tub and paint pay are Payroll's, the property list Administration's.
+  assert.equal(changeLogSection('appwork_tub_jobs'), 'payroll');
+  assert.equal(changeLogSection('appwork_paint_jobs'), 'payroll');
+  for (const t of ['properties', 'rm_properties', 'buildings', 'property_groups', 'property_group_members']) assert.equal(changeLogSection(t), 'admin', t);
+  // A table no part owns: by prefix, else Insurance (the retired carrier logins).
   assert.equal(changeLogSection('portal_credentials'), 'insurance');
+  assert.equal(changeLogSection('payroll_something_new'), 'payroll');
+  assert.equal(changeLogSection('perm_catalog'), 'admin');
   assert.deepEqual(CHANGE_SECTIONS.map((x) => x.part), PAGE_BY_KEY.get('admin.changelog')!.parts.map((x) => x.key));
-  // The database's function names the same Administration tables and prefixes.
-  const { ADMIN_LOG_TABLES } = await import('../lib/change-log.ts');
-  // The latest migration that defines the function (Leasing added its section, Dec 2026).
+  // The newest migration that defines the database's function holds exactly the generated one, so a table
+  // given to another part moves section in both places at once (a new migration carries the new list).
   const file = fs.readdirSync('scripts/sql').filter((f) => /^\d{4}-\d\d-\d\d-.*\.sql$/.test(f)).sort()
     .filter((f) => fs.readFileSync(`scripts/sql/${f}`, 'utf8').includes('create or replace function private.change_log_section')).pop()!;
   const sql = fs.readFileSync(`scripts/sql/${file}`, 'utf8');
-  const at = sql.indexOf('create or replace function private.change_log_section');
-  const fn = sql.slice(at, sql.indexOf('$$;', at));
-  assert.match(fn, /t in \(([^)]*)\)/);
-  const listed = fn.match(/t in \(([^)]*)\)/)![1].split(',').map((x) => x.trim().replace(/'/g, ''));
-  assert.deepEqual(listed, ADMIN_LOG_TABLES);
-  for (const [pre, sec] of [['payroll', 'payroll'], ['collections', 'collections'], ['compliance', 'compliance'], ['leasing', 'leasing'], ['inventory', 'inventory'], ['perm', 'admin']]) {
-    assert.match(fn, new RegExp(`t like '${pre}\\\\_%' then '${sec}'|t like '${pre}\\\\_%' or`), pre);
-  }
+  assert.ok(sql.includes(changeLogSectionSql()), `${file} must hold changeLogSectionSql() word for word (lib/change-log.ts); write a new migration with it`);
 });
 
 check('the change log move renames an open invitation\'s plan with its guard set aside for that statement only, keeping who planned it', () => {

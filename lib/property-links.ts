@@ -102,6 +102,8 @@ export function refreshPlan(proposals: Proposal[], stored: StoredLink[], now = n
 export type RmProperty = { location_id: number; property_id: number; name: string; short_name: string | null;
   location_name?: string | null; is_property?: boolean; gone_at?: string | null };
 export type PortalTop = { id: string; name: string; rm_location_id: number | null; rm_property_id: number | null;
+  /** 'insurance': Insurance's own, not in Rent Manager yet; it never holds up the morning's additions. */
+  source?: string | null;
   parent_property_id: string | null };
 
 export const rmKey = (r: { location_id: number; property_id: number }) => `${r.location_id}|${r.property_id}`;
@@ -151,7 +153,9 @@ export function syncPlan(rm: RmProperty[], portal: PortalTop[]) {
     .map((p) => ({ p, r: byRm.get(rmKey({ location_id: p.rm_location_id!, property_id: p.rm_property_id! })) }))
     .filter(({ p, r }) => r && r.name.trim() && r.name.trim() !== p.name)
     .map(({ p, r }) => ({ id: p.id, name: r!.name.trim() }));
-  const untied = portal.filter((p) => p.parent_property_id == null && p.rm_property_id == null);
+  // Insurance's own properties wait to be tied on purpose (Rent Manager doesn't have them yet), so they never
+  // hold back adding what Rent Manager has.
+  const untied = portal.filter((p) => p.parent_property_id == null && p.rm_property_id == null && p.source !== 'insurance');
   const tied = new Set(portal.filter((p) => p.rm_property_id != null)
     .map((p) => rmKey({ location_id: p.rm_location_id!, property_id: p.rm_property_id! })));
   const waiting = rm.filter((r) => r.is_property !== false && !r.gone_at && !tied.has(rmKey(r)));

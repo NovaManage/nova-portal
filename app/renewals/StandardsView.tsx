@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, Button, DataTable, DL, Drawer, Pills, fmtMoney, type Tone } from '@/components/ui';
+import { Badge, Button, DataTable, DL, Drawer, Empty, Pills, fmtMoney, type Tone } from '@/components/ui';
 /**
  * What Nova requires, by kind of policy.
  *
@@ -84,10 +84,11 @@ export default function StandardsView({ settings, policyTypes, standards, exclus
           <div className="n-row">{edit('standard')}</div>
         </div>
         {myStandards.length === 0 ? (
-          <div className="n-empty">Nothing required on this kind of policy yet. Add what every quote
-            must have — ordinance or law, replacement cost, an occurrence form.</div>
+          <Empty title="Nothing required on this kind of policy yet">Add what every quote
+            must have — ordinance or law, replacement cost, an occurrence form.</Empty>
         ) : (
           <DataTable rows={myStandards} rowKey={(st: any) => st.id} stickyKey="ins.standards" caption="What we require"
+            empty={<Empty title="Nothing required on this kind of policy yet" />}
             columns={[
               { key: 'name', label: 'Standard' },
               { key: 'requirement', label: 'What we require', render: (st: any) => (<>{st.requirement ?? '—'}
@@ -109,10 +110,11 @@ export default function StandardsView({ settings, policyTypes, standards, exclus
           <div className="n-row">{edit('exclusion')}</div>
         </div>
         {myExclusions.length === 0 ? (
-          <div className="n-empty">No exclusions are listed for this kind of policy.</div>
+          <Empty title="No exclusions are listed for this kind of policy" />
         ) : (
           <DataTable rows={['never', 'prefer_not', 'acceptable'].flatMap((stance) => myExclusions.filter((e) => e.stance === stance))}
             rowKey={(e: any) => e.id} stickyKey="ins.exclusions" caption="Exclusions"
+            empty={<Empty title="No exclusions are listed for this kind of policy" />}
             columns={[
               { key: 'name', label: 'Exclusion' },
               { key: 'stance', label: 'Our stance', render: (e: any) => <Badge tone={STANCE_TONE[e.stance] ?? 'neutral'}>{STANCE_LABEL[e.stance]}</Badge> },
@@ -133,9 +135,10 @@ export default function StandardsView({ settings, policyTypes, standards, exclus
           <div className="n-row">{edit('sublimit')}</div>
         </div>
         {mySublimits.length === 0 ? (
-          <div className="n-empty">No sub-limits are listed for this kind of policy.</div>
+          <Empty title="No sub-limits are listed for this kind of policy" />
         ) : (
           <DataTable rows={mySublimits} rowKey={(sl: any) => sl.id} stickyKey="ins.sublimits" caption="Sub-limits we ask for"
+            empty={<Empty title="No sub-limits are listed for this kind of policy" />}
             columns={[
               { key: 'name', label: 'Sub-limit' },
               { key: 'minimum_amount', label: 'Minimum', kind: 'num', sortValue: (sl: any) => (sl.minimum_amount == null ? null : Number(sl.minimum_amount)),

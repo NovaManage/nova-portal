@@ -14,12 +14,7 @@
       "components/Shell.tsx": 1
     },
     "raw-table": {
-      "app/collections/performance/DashboardView.tsx": 1,
-      "app/policies/[id]/FinancePanel.tsx": 2,
-      "app/policies/[id]/NoteOverview.tsx": 3,
-      "app/policies/[id]/PolicyRecord.tsx": 3,
-      "app/policies/[id]/forms.tsx": 2,
-      "app/renewals/[id]/RenewalFlow.tsx": 2
+      "app/collections/performance/DashboardView.tsx": 1
     }
   }
 }

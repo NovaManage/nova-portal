@@ -172,8 +172,10 @@ export const PAGES: Page[] = [
     what: 'Properties and what Rent Manager says of them, groups, carriers, brokers, policy types and accounts.',
     paths: ['/manage'],
     parts: [
+      // module_exclusions: a property or unit one module leaves out (2027-01-27-shared-module-exclusions.sql). The
+      // property list owns it; each module's own setup part writes its own rows (the migration's rules).
       part('insurance.lists.properties', 'Properties and buildings', 'The property list every module uses.',
-        { tables: ['properties', 'buildings', 'rm_properties'] }),
+        { tables: ['properties', 'buildings', 'rm_properties', 'module_exclusions', 'property_streets'] }),
       part('insurance.lists.groups', 'Property groups', 'Portfolios and location groups.', { tables: ['property_groups', 'property_group_members'] }),
       part('insurance.lists.carriers', 'Carriers and brokers', 'Who we buy from: carriers, brokerages, contacts, finance companies.',
         { tables: ['carriers', 'brokerages', 'broker_contacts', 'finance_companies'] }),
@@ -671,7 +673,7 @@ export const COLUMN_PART: ReadonlyMap<string, string> = new Map(
  * everywhere (owner's rule 2). Writing still needs Edit on the owning part.
  */
 export const REFERENCE: Record<string, 'any' | ModuleKey> = {
-  properties: 'any', buildings: 'any', entities: 'any', rm_properties: 'any', gl_accounts: 'any',
+  properties: 'any', property_streets: 'any', buildings: 'any', entities: 'any', rm_properties: 'any', gl_accounts: 'any',
   property_groups: 'any', property_group_members: 'any',
   carriers: 'insurance', brokerages: 'insurance', broker_contacts: 'insurance', finance_companies: 'insurance',
   policy_types: 'insurance', coverage_standards: 'insurance', exclusions: 'insurance', sublimits: 'insurance',

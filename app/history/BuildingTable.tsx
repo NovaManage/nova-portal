@@ -2,12 +2,16 @@
 
 import { useMemo } from 'react';
 import { Card, CardHead, DataTable, Empty, Footnote, Money, Seg, Toolbar, fmtMoney, fmtPct, useSticky, type Column } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
+import { ReportPickBar, useReportPick } from '../analytics/useReportPick';
 
 type Row = {
   policy_year: number; property: string; written_on: string;
   building: string; city: string | null;
   unit_count: number; total_units: number; pct_of_property: string;
   category: string; policy_type: string; premium_share: string;
+  /** The Rent Manager property the building's premium is written under (for the shared property filter). */
+  property_id: string;
 };
 
 /**
@@ -15,14 +19,16 @@ type Row = {
  * property's premium spread across its buildings by unit share — a derived
  * proportion, not a figure any carrier quoted.
  */
-export default function BuildingTable({ rows }: { rows: Row[] }) {
+export default function BuildingTable({ rows, foundation }: { rows: Row[]; foundation: Foundation }) {
   const years = useMemo(
     () => [...new Set(rows.map((r) => r.policy_year))].sort(), [rows]);
   const [year, setYear] = useSticky<number | 'all'>('ins.buildings.year', 'all');
-  const [property, setProperty] = useSticky('ins.buildings.property', '');
-
-  const properties = useMemo(
-    () => [...new Set(rows.map((r) => r.property))].sort(), [rows]);
+  // The Reports pick, shared with the other tabs (the entity is not on a building, so it is not offered here).
+  const rp = useReportPick(foundation);
+  const property = rp.placed;
+  /** One property picked and nothing else: its name is the card's subject, so the column goes. */
+  const oneProperty = rp.place.properties.length === 1 && !rp.place.portfolios.length && !rp.place.groups.length && !rp.place.locations.length;
+  const placeIds = useMemo(() => rows.filter((r) => year === 'all' || r.policy_year === year).map((r) => r.property_id), [rows, year]);
 
   const table = useMemo(() => {
     const m = new Map<string, {
@@ -31,7 +37,7 @@ export default function BuildingTable({ rows }: { rows: Row[] }) {
     }>();
     for (const r of rows) {
       if (year !== 'all' && r.policy_year !== year) continue;
-      if (property && r.property !== property) continue;
+      if (property && !rp.inPick(r.property_id)) continue;
       const k = `${r.property}|${r.building}`;
       if (!m.has(k)) m.set(k, {
         property: r.property, writtenOn: r.written_on, building: r.building, city: r.city,
@@ -42,7 +48,8 @@ export default function BuildingTable({ rows }: { rows: Row[] }) {
     }
     return [...m.values()].sort((a, b) =>
       a.property.localeCompare(b.property) || b.premium - a.premium);
-  }, [rows, year, property]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, year, rp.place, foundation]);
 
   const total = table.reduce((s, r) => s + r.premium, 0);
   const peak = Math.max(...table.map((r) => r.premium), 1);
@@ -50,7 +57,7 @@ export default function BuildingTable({ rows }: { rows: Row[] }) {
   type B = (typeof table)[number];
   const cols: Column<B>[] = [
     { key: 'building', label: 'Building', render: (r) => <>{r.building}{r.city && <div className="n-sub">{r.city}</div>}</> },
-    ...(!property ? [{ key: 'property', label: 'Property', render: (r: B) => (
+    ...(!oneProperty ? [{ key: 'property', label: 'Property', render: (r: B) => (
       <>{r.property}{r.writtenOn !== r.property && <div className="n-sub">written on {r.writtenOn}</div>}</>) }] : []),
     { key: 'units', label: 'Units', kind: 'num', total: 'sum', render: (r) => r.units ?? <span className="n-sub">Not recorded</span> },
     { key: 'pct', label: 'Share of property', kind: 'num', render: (r) => fmtPct(r.pct) },
@@ -68,10 +75,7 @@ export default function BuildingTable({ rows }: { rows: Row[] }) {
         <Toolbar>
           <Seg label="Policy year" value={String(year)} onChange={(k) => setYear(k === 'all' ? 'all' : Number(k))}
             items={[{ key: 'all', label: 'All years' }, ...years.map((y) => ({ key: String(y), label: String(y) }))]} />
-          <select className="n-select sm" value={property} onChange={(e) => setProperty(e.target.value)} aria-label="Property">
-            <option value="">All properties</option>
-            {properties.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          <ReportPickBar foundation={foundation} pick={rp} propertyIds={placeIds} />
         </Toolbar>
         <DataTable columns={cols} rows={table} rowKey={(r) => `${r.property}|${r.building}`} stickyKey="ins.history.buildings" caption="Cost by building"
           totalsLabel={(rs) => `Total, ${rs.length} buildings`}

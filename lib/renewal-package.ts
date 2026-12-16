@@ -18,6 +18,7 @@
  */
 
 export const PACKAGE_CODES = ['BOP', 'PKG', 'CPKG'];
+import { fmtMoney } from '@/components/ui/format';
 export const PROPERTY_CODES = ['PROP'];
 export const LIABILITY_CODES = ['GL'];
 
@@ -321,7 +322,7 @@ export function partsTotal(parts: StructurePart[] | null | undefined): number | 
   return ps.reduce((c, p) => c + Math.round(Number(p.premium) * 100), 0) / 100;
 }
 
-const usd = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (n: number) => fmtMoney(Math.round(n * 100) / 100);
 
 /** The words for what a combined offer takes from another policy: "CGL 2 ($3,100.00 today)", "100 Benton Street of CGL 2". */
 function takenWords(e: CombineWith, other: OtherPolicy | null | undefined): string {

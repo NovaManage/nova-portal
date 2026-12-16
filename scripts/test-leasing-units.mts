@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
+import { glance, onGlance, sizeOf, type GlanceUnit } from '../lib/leasing-glance-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -247,6 +248,33 @@ check('any other unit status is off the market, with its reason and the officeâ€
 check('a status type the location doesnâ€™t list leaves it off the market with no reason', () => {
   assert.deepEqual(readUnitStatus(OCC(9), [{ UnitStatusID: 9, UnitStatusTypeID: 99 }], TYPES), { ready: false, reason: null, note: null, until: null });
   assert.equal(readUnitStatus({ OccupancyType: 'CurrentOccupant' }, [], TYPES), null);
+});
+
+check('at a glance: offered apartments open or held, by portfolio, city and property, a column per size (owner, Dec 15 2026)', () => {
+  const u = (x: Partial<GlanceUnit> & { id: string }): GlanceUnit => ({ name: x.id, property_id: 'p1', property_name: 'Sample Court', city: 'Hartford',
+    kind: 'residential', bedrooms: 1, rent_cents: 115000, status: 'vacant', move_out_date: null, offer: true, ...x });
+  const units = [
+    u({ id: '101', rent_cents: 120000 }), u({ id: '102', rent_cents: 110000 }), u({ id: '103', status: 'reserved', rent_cents: 99000 }),
+    u({ id: '104', status: 'notice', bedrooms: 2, rent_cents: 135000 }),
+    u({ id: '105', status: 'occupied' }), u({ id: '106', offer: false }), u({ id: '107', kind: 'commercial' }),
+    u({ id: 'A1', property_id: 'p2', property_name: 'Example Gardens', city: 'New Britain', bedrooms: 0, rent_cents: 99500 }),
+    u({ id: 'B1', property_id: 'p3', property_name: 'Demo Towers', city: null, bedrooms: 5, rent_cents: 175000 }),
+    u({ id: 'C1', property_id: 'p4', property_name: 'Loose Lot', bedrooms: null, rent_cents: null }),
+  ];
+  assert.deepEqual(units.filter(onGlance).map((x) => x.id), ['101', '102', '103', '104', 'A1', 'B1', 'C1']);
+  assert.equal(sizeOf(5), '4+');
+  const g = glance(units, (p) => (p === 'p4' ? null : p === 'p3' ? 'Nova South' : 'Carriage'));
+  // Sizes: count every unit shown, rents from the open ones only (a held unit is not on offer).
+  const one = g.sizes.find((s) => s.key === '1')!;
+  assert.deepEqual([one.count, one.ready, one.min, one.max], [3, 2, 110000, 120000]);
+  assert.deepEqual(g.sizes.map((s) => s.key), ['0', '1', '2', '4+', '?']);
+  // Rows: portfolio, then city, then property; no portfolio and no town last.
+  assert.deepEqual(g.rows.map((r) => `${r.portfolio}/${r.city}/${r.property_name}`),
+    ['Carriage/Hartford/Sample Court', 'Carriage/New Britain/Example Gardens', 'Nova South/Town not known/Demo Towers', 'No portfolio/Hartford/Loose Lot']);
+  // A cell: open first, cheapest first, the held one last.
+  assert.deepEqual(g.rows[0].cells['1']!.map((x) => x.id), ['102', '101', '103']);
+  assert.deepEqual(g.rows[0].cells['2']!.map((x) => x.id), ['104']);
+  assert.equal(g.rows[0].count, 4);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

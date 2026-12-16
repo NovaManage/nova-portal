@@ -16,6 +16,8 @@
  * Pure except readRenewalEstimates, which reads with the person's own session. Money in cents.
  */
 import { apportionCents } from '@/lib/accrual';
+import { readAll } from '@/lib/supabase/read-all';
+import { fmtMoney } from '@/components/ui/format';
 
 export type RenewedPair = { code: string | null; units: number | null; beforeCents: number; afterCents: number };
 export type Expiring = {
@@ -35,7 +37,7 @@ export function sizeBand(units: number | null): string {
   return '60 units or more';
 }
 
-const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (c: number) => fmtMoney(c / 100);
 const pctText = (p: number) => `${p >= 0 ? '+' : '−'}${Math.abs(p * 100).toFixed(1)}%`;
 
 function basisOf(label: string, pairs: RenewedPair[]): Basis {
@@ -119,10 +121,12 @@ export async function readRenewalEstimates(sb: any, months: string[], today: str
   const end = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
   const yearAgo = addMonths(today, -12);
 
+  // Read whole: one read stops at 1,000 rows whatever .limit asks, and a policy past it got no estimate.
   const [{ data: pols }, { data: links }] = await Promise.all([
-    sb.from('policies_seen').select('id, policy_number, pay_type, status, is_draft, effective_date, expiration_date, total_premium, policy_types(code, name), carriers(name)')
-      .eq('is_draft', false).not('status', 'in', '(cancelled,rewritten)').limit(5000),
-    sb.from('policy_links').select('predecessor_id, successor_id, kind').neq('kind', 'property_move').limit(5000),
+    readAll(() => sb.from('policies_seen').select('id, policy_number, pay_type, status, is_draft, effective_date, expiration_date, total_premium, policy_types(code, name), carriers(name)')
+      .eq('is_draft', false).not('status', 'in', '(cancelled,rewritten)').order('id')),
+    readAll(() => sb.from('policy_links').select('predecessor_id, successor_id, kind').neq('kind', 'property_move')
+      .order('predecessor_id').order('successor_id')),
   ]);
   const all = (pols ?? []) as any[];
   const byId = new Map(all.map((p) => [p.id, p]));
@@ -179,17 +183,17 @@ export function estimateRows(estimates: Estimate[], months: string[]) {
  * the properties still on the policy by their premium (equally when the breakdown isn't entered).
  */
 export function estimateAccrualRows(estimates: Estimate[], months: string[],
-  linesOf: Map<string, { property: string | null; parent: string | null; entity: string | null; premiumCents: number | null; ended_date: string | null }[]>) {
+  linesOf: Map<string, { property: string | null; parent: string | null; entity: string | null; premiumCents: number | null; ended_date: string | null; property_id?: string | null }[]>) {
   const inWindow = new Set(months);
   const out: { period_month: string; policy_id: string; entity: string | null; property: string | null; rollup_property: string | null;
-    policy_type: string | null; amount: number; estimated: true }[] = [];
+    policy_type: string | null; amount: number; estimated: true; property_id: string | null }[] = [];
   for (const e of estimates) {
     const total = e.estimateCents;
     if (!total) continue;
     const base = Math.trunc(total / 12);
     const start = `${e.policy.expiration_date.slice(0, 7)}-01`;
     const lines = (linesOf.get(e.policy.id) ?? []).filter((l) => !l.ended_date);
-    const use = lines.length ? lines : [{ property: null, parent: null, entity: null, premiumCents: null, ended_date: null }];
+    const use = lines.length ? lines : [{ property: null, parent: null, entity: null, premiumCents: null, ended_date: null, property_id: null }];
     const equal = use.some((l) => l.premiumCents == null) || use.every((l) => !l.premiumCents);
     for (let i = 0; i < 12; i++) {
       const month = `${addMonths(start, i).slice(0, 7)}-01`;
@@ -198,7 +202,8 @@ export function estimateAccrualRows(estimates: Estimate[], months: string[],
       const parts = apportionCents(cents, use.map((l) => (equal ? 1 : l.premiumCents ?? 0)));
       use.forEach((l, k) => {
         if (parts[k]) out.push({ period_month: month, policy_id: e.policy.id, entity: l.entity, property: l.property,
-          rollup_property: l.parent ?? l.property, policy_type: e.policy.code, amount: parts[k] / 100, estimated: true });
+          rollup_property: l.parent ?? l.property, policy_type: e.policy.code, amount: parts[k] / 100, estimated: true,
+          property_id: l.property_id ?? null });
       });
     }
   }

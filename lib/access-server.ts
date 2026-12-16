@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { holds, myPermissions } from '@/lib/permissions/server';
 import { isReviewer, landingFor, moduleOpen, reviewsAsOffice } from '@/lib/access';
+import { signedIn } from '@/lib/supabase/who';
 
 /**
  * A module's layout, or a page, sends away someone who can't open it. Row level
@@ -12,8 +13,9 @@ import { isReviewer, landingFor, moduleOpen, reviewsAsOffice } from '@/lib/acces
  * switch decides nothing any more.
  */
 export async function requireModule(sb: any, module: string): Promise<void> {
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) redirect('/login');
+  // From the session's signed token (lib/supabase/who), not a call to the sign-in service: a module's
+  // layout runs on every page in it, and the database decides every permission from the same token.
+  if (!(await signedIn(sb))) redirect('/login');
   const perms = await myPermissions();
   if (!Object.keys(perms).length) redirect('/account');
   if (!moduleOpen(perms, module)) redirect(landingFor(perms));

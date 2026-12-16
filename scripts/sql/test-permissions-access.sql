@@ -490,6 +490,56 @@ begin
   perform pg_temp.as_postgres();
 end $$;
 
+-- Insurance files by folder (security fix, Dec 15 2026; 2027-01-26-insurance-claim-files-storage.sql): a claim's
+-- files follow Claims, a recommendation's follow Recommendations, everything else keeps the policy files' rule.
+-- Before, Renewals or Recommendations › Letters read every claim's files, and Claims alone could not.
+select pg_temp.mk('t-ins-claims@test.novaportal.invalid', 'no_access', '{"insurance.claims": "edit"}', false);
+select pg_temp.mk('t-ins-renewals@test.novaportal.invalid', 'no_access', '{"insurance.renewals": "view"}', false);
+select pg_temp.mk('t-ins-recs@test.novaportal.invalid', 'no_access', '{"insurance.recommendations": "edit"}', false);
+insert into storage.objects (bucket_id, name) values
+  ('policy-documents', 'claims/access-test/claim.pdf'),
+  ('policy-documents', 'recs/access-test/rec.pdf'),
+  ('policy-documents', 'access-test/policy.pdf');
+
+create or replace function pg_temp.sees_file(p text) returns text language sql as $$
+  select case when exists (select 1 from storage.objects where bucket_id = 'policy-documents' and name = p) then 'yes' else 'no' end;
+$$;
+create or replace function pg_temp.puts_file(p text) returns text language plpgsql as $$
+begin
+  begin
+    insert into storage.objects (bucket_id, name) values ('policy-documents', p);
+    raise exception 'rollback' using errcode = 'P0001';
+  exception
+    when sqlstate 'P0001' then return 'yes';
+    when insufficient_privilege then return 'no';
+  end;
+end $$;
+grant execute on function pg_temp.sees_file(text), pg_temp.puts_file(text) to authenticated;
+
+do $$
+declare
+  -- who, then expected: claim file read, claim file upload, rec file read, rec file upload, policy file read, policy file upload
+  cases text[][] := array[
+    array['admin@test.novaportal.invalid',        'yes','yes','yes','yes','yes','yes'],
+    array['t-ins-claims@test.novaportal.invalid', 'yes','yes','no', 'no', 'no', 'no'],
+    array['t-ins-renewals@test.novaportal.invalid','no','no', 'no', 'no', 'yes','no'],
+    array['t-ins-recs@test.novaportal.invalid',   'no', 'no', 'yes','yes','yes','no'],
+    array['reviewer@test.novaportal.invalid',     'no', 'no', 'no', 'no', 'no', 'no']
+  ];
+  c text[];
+begin
+  foreach c slice 1 in array cases loop
+    perform pg_temp.as_user(c[1]);
+    perform pg_temp.expect(c[1], 'insurance files: a claim''s, read',          c[2], pg_temp.sees_file('claims/access-test/claim.pdf'));
+    perform pg_temp.expect(c[1], 'insurance files: a claim''s, upload',        c[3], pg_temp.puts_file('claims/access-test/new.pdf'));
+    perform pg_temp.expect(c[1], 'insurance files: a recommendation''s, read', c[4], pg_temp.sees_file('recs/access-test/rec.pdf'));
+    perform pg_temp.expect(c[1], 'insurance files: a recommendation''s, upload', c[5], pg_temp.puts_file('recs/access-test/new.pdf'));
+    perform pg_temp.expect(c[1], 'insurance files: a policy''s, read',         c[6], pg_temp.sees_file('access-test/policy.pdf'));
+    perform pg_temp.expect(c[1], 'insurance files: a policy''s, upload',       c[7], pg_temp.puts_file('access-test/new.pdf'));
+    perform pg_temp.as_postgres();
+  end loop;
+end $$;
+
 -- Signed out sees nothing.
 do $$
 begin

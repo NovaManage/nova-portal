@@ -456,3 +456,89 @@ export async function withRm<T>(fn: (rm: RmClient) => Promise<T>,
   try { return await fn(rm); }
   finally { await rm.close().catch(() => {}); }
 }
+
+/* ---------------------------------------------------------------- reading every record, safely */
+/*
+ * The general reader, moved here from the Collections Dashboard (lib/collections-dashboard.ts
+ * getWithRetry / keyed; portal consistency sweep B6, Dec 15 2026) so every module pages and retries
+ * Rent Manager the same way. The dashboard still has its own copy until Collections moves over
+ * (docs/portal-consistency-plan.md, B6 follow-ups). Each call names its own location: nothing read
+ * from one location is used for another.
+ */
+
+/** Waits before trying a read again after a gateway error or no answer (Rent Manager's 502s pass in seconds). */
+export const RM_RETRY_MS = [2_000, 5_000, 10_000];
+const RM_PAGE = 1000;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** A gateway error (502/503/504) or no answer: worth one more try. A 4xx or a closed period is not. */
+export const rmTransient = (e: any) => [502, 503, 504].includes(Number(e?.status))
+  || (!e?.status && /did not answer|could not reach/i.test(String(e?.message ?? '')));
+
+/** One read from Rent Manager, tried again on a gateway error or no answer. */
+export async function rmGetWithRetry(rm: Pick<RmClient, 'request'>, path: string, locationId: number,
+  query: Record<string, string | number>, waits: number[] = RM_RETRY_MS) {
+  for (let i = 0; ; i++) {
+    try { return await rm.request('GET', path, { locationId, query }); }
+    catch (e) {
+      if (i >= waits.length || !rmTransient(e)) throw e;
+      await wait(waits[i]);
+    }
+  }
+}
+
+/**
+ * Every record of a resource in one location, the way the Rent Manager connector reads it:
+ *
+ *  1. A thousand at a time by ID (ID greater than the last one read), sorted with `orderby`: page
+ *     numbers over a list being written to can skip or repeat records. Every page is checked to really
+ *     be in ascending ID order (Rent Manager does not always honour the sort: Charges with their
+ *     allocations, for one), since paging by ID on an unsorted answer skips records.
+ *  2. If it is not sorted, or Rent Manager refuses the sort (HTTP 400), the whole read starts again by
+ *     page number, with repeats dropped by ID.
+ *
+ * Either way the count read must equal Rent Manager's own total, or it throws rather than give a
+ * number short. Each page is retried on a gateway error (`rmGetWithRetry`).
+ */
+export async function rmReadAllById(rm: Pick<RmClient, 'request'>, path: string, locationId: number, idField: string,
+  query: Record<string, string> = {}, waits: number[] = RM_RETRY_MS): Promise<any[]> {
+  const fields = query.fields && !query.fields.split(',').includes(idField) ? `${idField},${query.fields}` : query.fields;
+  const base = { ...query, ...(fields ? { fields } : {}) };
+  const id = (x: any) => Number(x?.[idField]);
+  const check = (n: number, total: number | null, how: string) => {
+    if (total != null && n !== total) throw new RmError(`${path} in location ${locationId}: read ${n} of ${total} records (${how}); nothing was saved`);
+  };
+
+  // 1. By ID, sorted by ID.
+  try {
+    const rows: any[] = []; let last: number | null = null; let total: number | null = null;
+    for (let i = 0; i < 500; i++) {
+      const filters = [query.filters, last !== null ? `${idField},gt,${last}` : null].filter(Boolean).join(';');
+      const r = await rmGetWithRetry(rm, path, locationId,
+        { ...base, ...(filters ? { filters } : {}), orderby: idField, pagesize: RM_PAGE, pagenumber: 1 }, waits);
+      const got: any[] = Array.isArray(r.data) ? r.data : [];
+      if (i === 0) total = r.total;
+      if (got.length && !Number.isFinite(id(got[0]))) throw new Error('unsorted');
+      for (let k = 1; k < got.length; k++) if (!(id(got[k]) > id(got[k - 1]))) throw new Error('unsorted');
+      if (last !== null && got.length && !(id(got[0]) > last)) throw new Error('unsorted');
+      rows.push(...got);
+      if (got.length < RM_PAGE) break;
+      last = id(got[got.length - 1]);
+    }
+    check(rows.length, total, `by ${idField}`);
+    return rows;
+  } catch (e: any) {
+    if (!(e?.message === 'unsorted' || e?.status === 400)) throw e;
+  }
+
+  // 2. By page number, repeats dropped.
+  const out = new Map<number, any>(); let total: number | null = null;
+  for (let page = 1; page < 500; page++) {
+    const r = await rmGetWithRetry(rm, path, locationId, { ...base, pagesize: RM_PAGE, pagenumber: page }, waits);
+    const got: any[] = Array.isArray(r.data) ? r.data : [];
+    total = r.total ?? total;
+    for (const x of got) out.set(id(x), x);
+    if (got.length < RM_PAGE || (total != null && page * RM_PAGE >= total)) break;
+  }
+  check(out.size, total, 'by page number');
+  return [...out.values()];
+}
