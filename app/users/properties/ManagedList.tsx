@@ -58,7 +58,7 @@ export default function ManagedList({ rows, canEdit, canTies, locations }: { row
       </select>
     ) },
     // Only another Rent Manager property in the same location, never one that itself counts under another.
-    { key: 'countsUnder', label: 'Counts under', sortValue: (r) => (r.countsUnder ? nameOf.get(r.countsUnder) ?? '' : ''), render: (r) => {
+    { key: 'countsUnder', label: 'Counts under', phoneWide: true, sortValue: (r) => (r.countsUnder ? nameOf.get(r.countsUnder) ?? '' : ''), render: (r) => {
       if (!canTies || r.locationId == null) return r.countsUnder ? nameOf.get(r.countsUnder) ?? '' : '';
       const targets = rows.filter((x) => x.id !== r.id && x.locationId === r.locationId && !x.countsUnder);
       return (
