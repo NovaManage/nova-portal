@@ -123,11 +123,11 @@ export async function answerApproval(token: string, answer: 'approved' | 'questi
   let told = false;
   let why: string | null = null;
   try {
-    const { data } = await admin!.from('payroll_settings').select('key, value').eq('key', 'notify_email').maybeSingle();
-    const { recipientsOf } = await import('@/lib/payroll-notify');
-    const to = recipientsOf(data?.value ?? null);
+    // The notice list and the Run preparer, as every run notice (lib/payroll-notify noticeList).
+    const { noticeList } = await import('@/lib/payroll-notify');
+    const to = await noticeList(admin!);
     const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
-    if (!to.length) why = 'nobody is on the notice list (Payroll setup › People and emails)';
+    if (!to.length) why = 'nobody is on the notice list and nobody holds the Run preparer job (Payroll setup › People and emails)';
     else if (!mailerConfigured) why = 'the portal has no mail server set up';
     else {
       const { subject, html } = emails.payrollApprovalAnswered({ who, period: opened.view.period,

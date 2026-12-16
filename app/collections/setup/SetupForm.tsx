@@ -8,7 +8,7 @@ import { saveSettings, savePmContacts, testTelebroad } from '@/lib/collections-a
 import type { CollectionsSettings } from '@/lib/collections';
 import { CC_KEYS, CC_LABELS, type CcKey } from '@/lib/collections-cc';
 import {
-  Badge, Button, Card, CardBody, CardHead, Chip, DataTable, DL, DropZone, Field, Footnote, Joined, PageSection, Sections, Skeleton, Switch,
+  Badge, Button, Card, CardBody, CardHead, Chip, DataTable, DL, DropZone, Field, Footnote, Joined, PageSection, SetupCard, SetupPage, Skeleton, Switch, useSetupCards,
   fmtMoney, type Column, type SectionGroup,
 } from '@/components/ui';
 
@@ -61,9 +61,6 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   /** Sections that keep their own state and save on their own. */
   testing?: React.ReactNode; sheet?: React.ReactNode;
 }) {
-  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
-  const { run: runIt, busy } = useRun();
-  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const tb = useRun();
   // Each section is its own part: a field is editable only when its section is (owner, Nov 2026).
   const may = (k: string) => { const sec = sectionOf(k); return !!sec && edits.includes(sec); };
@@ -72,8 +69,10 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   const [initial, setInitial] = useState<CollectionsSettings>({ ...s, email_cc: s.email_cc ?? {} });
   const [v, setV] = useState<CollectionsSettings>({ ...s, email_cc: s.email_cc ?? {} });
   const set = <K extends keyof CollectionsSettings>(k: K, val: CollectionsSettings[K]) => setV((x) => ({ ...x, [k]: val }));
-  /* Every field is read-only until its card's Edit is pressed; one card at a time. */
-  const [edit, setEdit] = useState<string | null>(null);
+  /* Every field is read-only until its card's Edit is pressed; one card at a time (the shared Setup card,
+     components/ui/Setup.tsx). The cards draw their fields themselves from which one is open. */
+  const cards = useSetupCards();
+  const edit = cards.open;
 
   const pm0 = Object.fromEntries(pms.map((n) => { const c = contacts.find((x) => x.manager_name === n);
     return [n, { email: c?.email ?? '', phone: c?.phone ?? '' }]; })) as Record<string, { email: string; phone: string }>;
@@ -83,7 +82,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   const dirty = JSON.stringify(v) !== JSON.stringify(initial) || pmChanged.length > 0;
 
   /** Saves the settings (the server keeps only the sections this person may change) and any changed PM details. */
-  const save = () => {
+  const save = async (): Promise<Res> => {
     const fd = new FormData();
     for (const [k, val] of Object.entries(v)) {
       if (Array.isArray(val)) fd.set(k, val.join(','));
@@ -93,18 +92,17 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
     }
     const changed = pmChanged.map((n) => ({ name: n, email: pmv[n].email, phone: pmv[n].phone }));
     const settingsChanged = JSON.stringify(v) !== JSON.stringify(initial);
-    return run(async () => {
-      if (settingsChanged) { const r = await saveSettings(fd); if (!r.ok || !changed.length) return r; }
-      return changed.length ? savePmContacts(changed) : { ok: true, message: 'Saved.' } as any;
-    }).then((ok) => { if (ok) { setInitial({ ...v }); setPmInitial({ ...pmv }); setEdit(null); } return ok; });
+    let r: Res = { ok: true, message: 'Saved.' };
+    if (settingsChanged) r = await saveSettings(fd);
+    if (r.ok && changed.length) r = await savePmContacts(changed);
+    if (r.ok) { setInitial({ ...v }); setPmInitial({ ...pmv }); }
+    return r;
   };
-  const cancel = () => { setV({ ...initial }); setPmv({ ...pmInitial }); setEdit(null); };
+  const cancel = () => { setV({ ...initial }); setPmv({ ...pmInitial }); };
   const canCard = (card: string) => (card === 'pms' ? canPeople : CARD_FIELDS[card].some((f) => may(String(f))));
   const locked = (card: string) => edit !== card;
-  /** The card's button, or while it is open, Cancel and Save. Add when nothing is set yet, Edit otherwise. */
-  const editActions = (card: string, word: 'Add' | 'Edit' = 'Edit') => (!canCard(card) ? null : edit === card
-    ? <><Button size="sm" onClick={cancel}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
-    : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(card)}>{word}</Button>);
+  /** What each card shares: who may change it (its section's part), the one save and Cancel. */
+  const card = (k: string) => ({ canEdit: canCard(k), dirty, onSave: save, onCancel: cancel });
   const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
   const plural = (n: number | '' | null | undefined, one: string, many = `${one}s`) => (n === '' || n == null ? shown(null) : `${n} ${Number(n) === 1 ? one : many}`);
   const money = (n: number | null | undefined) => (n == null || (n as any) === '' ? shown(null) : fmtMoney(Number(n)));
@@ -157,14 +155,10 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
   ];
 
   return (
-    <>
-      {!edits.length ? <Footnote>You can see these settings but not change them. Ask an admin.</Footnote>
-        : edits.length < 5 && <Footnote>You can change only the cards with an Edit button; the rest you can see but not change.</Footnote>}
-      <Sections groups={groups} label="Collections setup sections">
+    <SetupPage module="Collections" href="/collections" groups={groups} cards={cards} canEditAny={edits.length > 0}
+      lede="The days, the people and the rules collections runs on, and the tools to test it end to end.">
         <PageSection id="timeline" title="Timeline" sub="The days the process runs on. A change applies to every open case from its next read.">
-          <Card>
-            <CardHead title="The days" level={3} actions={editActions('timeline')} />
-            <CardBody>
+          <SetupCard id="timeline" title="The days" {...card('timeline')}>
               {locked('timeline') ? <DL items={[
                 { label: 'Review day', value: v.review_day ? `The ${ordinal(Number(v.review_day))} of the month` : shown(null) },
                 { label: 'A Friday review day', value: v.review_friday_to_monday !== false ? 'Moves to the Monday after' : 'Runs on the Friday' },
@@ -181,14 +175,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 {num('validity_days', 'NTQ good for', 'days', 'From service. After this the NTQ cannot be used.', 10, 365)}
                 {num('reinstatement_wait_days', 'Wait after reinstatement', 'days', 'Before a new NTQ can go out.', 0, 90)}
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="review" title="What is reviewed" sub="Who lands on the review day’s list.">
-          <Card>
-            <CardHead title="Who is listed" level={3} actions={editActions('review')} />
-            <CardBody>
+          <SetupCard id="review" title="Who is listed" {...card('review')}>
               <div className="n-stack loose">
                 {locked('review') ? <DL items={[
                   { label: 'Smallest balance', value: <>{money(v.min_balance)}: never list a tenant owing less, whatever the rent</> },
@@ -244,14 +236,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                   </>;
                 }}</FromRm></Suspense>
               </div>
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="payments" title="Online payments" sub="Which payments the allocation check looks at, and whether it fixes them.">
-          <Card>
-            <CardHead title="The allocation check" level={3} actions={editActions('payments')} />
-            <CardBody>
+          <SetupCard id="payments" title="The allocation check" {...card('payments')}>
               {locked('payments') ? <DL items={[
                 { label: 'Online payment types', value: v.online_refs?.length ? v.online_refs.join(', ') : shown(null) },
                 { label: 'Look back', value: <>{plural(v.alloc_lookback_days, 'day')} before the 1st</> },
@@ -263,14 +253,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 <Field label="Fix automatically" hint="Every morning, after the check, write each fix to Rent Manager. Off: fixes wait in “To fix” for a person.">
                   <Switch label="Fix automatically" on={v.alloc_auto_fix} disabled={!may('alloc_auto_fix')} onChange={(x) => set('alloc_auto_fix', x)} /></Field>
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="automation" title="Automation" sub="What the portal does by itself every morning.">
-          <Card>
-            <CardHead title="Every morning" level={3} actions={editActions('automation')} />
-            <CardBody>
+          <SetupCard id="automation" title="Every morning" {...card('automation')}>
               {locked('automation') ? <DL items={[
                 { label: 'Run every morning', value: v.automation_on ? 'On: the review, rechecks, Rent Manager reads, call lists, the payment check and the emails' : 'Off: nothing runs by itself' },
                 { label: 'Read notes with AI', value: v.ai_on ? 'On: promises and tone are read from the history notes' : 'Off: plain rules only' },
@@ -280,15 +268,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 <Field label="Read notes with AI" hint="Promises and tone from history notes. Off: plain rules only.">
                   <Switch label="Read notes with AI" on={v.ai_on} disabled={!may('ai_on')} onChange={(x) => set('ai_on', x)} /></Field>
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="people" title="Who gets what" sub="Who each email goes to, and who is copied on it.">
-          <Card>
-            <CardHead title="The people" level={3} actions={editActions('people', initial.lead_email || initial.supervisor_email || initial.attorney_email ? 'Edit' : 'Add')}
-              sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list, and the attorney “Email the attorney” from a case." />
-            <CardBody>
+          <SetupCard id="people" title="The people" sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list, and the attorney “Email the attorney” from a case." {...card('people')} word={initial.lead_email || initial.supervisor_email || initial.attorney_email ? 'Edit' : 'Add'}>
               {locked('people') ? <DL items={[
                 { label: 'Collections lead', value: shown(v.lead_email) },
                 { label: 'PM supervisor', value: shown(v.supervisor_email) },
@@ -299,12 +284,9 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 {text('supervisor_email', 'PM supervisor', 'The pre-quit call list.', 'name@novamanage.com')}
                 {text('attorney_email', 'Attorney', 'Used by “Email the attorney”.', 'attorney@firm.com')}
               </div>}
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHead title="Copied on each email" level={3} actions={editActions('cc', ccCount ? 'Edit' : 'Add')}
-              sub="Everyone here gets a copy of that email, every time it goes. An email sent from a case is also copied to whoever sends it." />
-            <CardBody>
+            
+          </SetupCard>
+          <SetupCard id="cc" title="Copied on each email" sub="Everyone here gets a copy of that email, every time it goes. An email sent from a case is also copied to whoever sends it." {...card('cc')} word={ccCount ? 'Edit' : 'Add'}>
               {locked('cc') ? <DL items={CC_KEYS.map((k) => ({
                 label: CC_LABELS[k],
                 value: cc[k]?.length ? cc[k]!.join(', ') : <span className="n-sub">Nobody copied</span>,
@@ -316,13 +298,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                   </Field>
                 ))}
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="pms" title="Property managers" sub="Each tenant’s PM comes from Rent Manager: the unit’s “Property Manager” field where it has one (Carriage-Regency), else the manager on the property. The email is where the reinstatement letter goes for the PM to send.">
-          <Card clip>
-            <CardHead title="Their email and phone" level={3} actions={editActions('pms')} />
+          <SetupCard id="pms" title="Their email and phone" {...card('pms')} clip>
             <DataTable cards={false} compact stickyKey="coll.setup.pms" caption="Property managers" rows={pms.map((n) => ({ n }))} rowKey={(r) => r.n}
               empty="No PM yet: they appear here as Rent Manager names them on cases and reviews."
               columns={[
@@ -334,13 +315,11 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                   : <input className="n-input sm" type="tel" value={pmv[r.n]?.phone ?? ''} aria-label={`${r.n} phone`}
                     onChange={(e) => setPmv({ ...pmv, [r.n]: { ...pmv[r.n], phone: e.target.value } })} />) },
               ] as Column<{ n: string }>[]} />
-          </Card>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="letters" title="Letters" sub="The portal makes the NTQ the way Rent Manager’s NTQ template does, with the letterhead of the last NTQ Rent Manager printed in that location. These lines are filled in on it.">
-          <Card>
-            <CardHead title="On the NTQ" level={3} actions={editActions('letters')} />
-            <CardBody>
+          <SetupCard id="letters" title="On the NTQ" {...card('letters')}>
               {locked('letters') ? <div className="n-stack loose">
                 <DL items={[
                   { label: 'Signed by', value: shown(lp.signer) },
@@ -362,14 +341,12 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 <Field label="Right to Counsel notice" hint="A PDF added after every NTQ the portal makes (English and Spanish).">
                   <RtcUpload path={v.right_to_counsel_path} disabled={!may('right_to_counsel_path')} onDone={(p) => set('right_to_counsel_path', p)} /></Field>
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         <PageSection id="rm" title="Rent Manager" sub="Names as they appear in Rent Manager, and how the portal links to it.">
-          <Card>
-            <CardHead title="Templates, fee and links" level={3} actions={editActions('rm')} />
-            <CardBody>
+          <SetupCard id="rm" title="Templates, fee and links" {...card('rm')}>
               {locked('rm') ? <DL items={[
                 { label: 'NTQ letter template', value: shown(v.ntq_template_name) },
                 { label: 'Reinstatement letter template', value: shown(v.reinstatement_template_name) },
@@ -383,8 +360,8 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
                 {num('ntq_fee', 'NTQ fee', 'dollars', 'Posted when the NTQ is issued from the portal.', 0, 1000)}
                 {text('rm_tenant_url', 'Link to a tenant', 'Open any tenant in Rent Manager in your browser, copy the address, and put {tenantId} where that tenant’s number is (and {locationId} for the location, if it is in the address). The portal then links every tenant to Rent Manager.', 'https://…{tenantId}…', 'url')}
               </div>}
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
           <Card>
             <CardHead title="Open in the right location" level={3}
               sub="Every Rent Manager link from the portal carries the tenant’s location. With this Chrome helper installed, Rent Manager switches to that location first, whatever location you were in." />
@@ -403,17 +380,15 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
         </PageSection>
 
         <PageSection id="phone" title="Phone calls" sub="Calls with each tenant are read from Telebroad with the API key stored in Vercel (TELEBROAD_API_KEY).">
-          <Card>
-            <CardHead title="Telebroad" level={3} actions={editActions('phone')} />
-            <CardBody>
+          <SetupCard id="phone" title="Telebroad" {...card('phone')}>
               <div className="n-stack loose">
                 {locked('phone') ? <DL items={[{ label: 'Calls read per morning', value: plural(v.calls_per_run, 'tenant') }]} />
                   : num('calls_per_run', 'Calls read per morning', 'tenants', 'How many tenants’ calls are read from Telebroad in each morning run.', 0, 500)}
                 <Field label="Check the connection" hint="Reads the last 3 days of calls and one AI summary. Changes nothing.">
                   <div><Button busy={tb.busy} onClick={() => tb.run(() => testTelebroad())}>Test Telebroad</Button></div></Field>
               </div>
-            </CardBody>
-          </Card>
+            
+          </SetupCard>
         </PageSection>
 
         {testing && <PageSection id="testing" title="Testing and emails" sub="Test cases on the test tenant, and every email collections sends, previewed or sent to you.">
@@ -422,8 +397,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
         {sheet && <PageSection id="import" title="Sheet import" sub="The old Eviction Status sheet, brought into the portal.">
           {sheet}
         </PageSection>}
-      </Sections>
-    </>
+    </SetupPage>
   );
 }
 

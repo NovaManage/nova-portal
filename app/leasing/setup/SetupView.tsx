@@ -10,8 +10,8 @@ import SheetImport from '@/components/leasing/SheetImport';
 import AutoReplySetup from '@/components/leasing/AutoReplySetup';
 import ResearchCard, { type ResearchRun } from '@/components/leasing/ResearchCard';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHead, Chip, Confirm, DataTable, DL, Drawer, Empty, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
-  fmtDateTime, plural, type Column, type SectionGroup,
+  Alert, Badge, Button, Card, CardHead, Chip, Confirm, DataTable, DL, Drawer, Empty, Field, PageSection, SettingRow, Switch,
+  SetupPage, SetupCard, orNotSet, fmtDateTime, plural, type Column, type SectionGroup,
 } from '@/components/ui';
 import { plainError } from '@/lib/plain-error';
 
@@ -54,39 +54,47 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const [parking, setParking] = useState('');
   const [sender, setSender] = useState('');
   const [agent, setAgent] = useState<Partial<Agent> | null>(null);
-  /* Every field is read-only until its section's Change is pressed (owner, Dec 7 2026: "make all editable
-     fields need an edit button, it looks better and prevents mistakes"); one section at a time. */
-  const [edit, setEdit] = useState<string | null>(null);
+  /* Every field reads as words until its card's Edit (Add, Change) is pressed, one card at a time, with
+     Cancel and Save on the card (owner, Dec 7 2026: "make all editable fields need an edit button, it looks
+     better and prevents mistakes"): the shared Setup card (components/ui/Setup.tsx, docs/setup-pages-plan.md).
+     The settings row is saved whole; only the open card's fields can have changed. */
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const set = <K extends keyof V>(k: K, x: V[K]) => setV({ ...v, [k]: x });
-  const save = () => run(() => saveLeasingSettings({ ...v, first_contact_minutes: Number(v.first_contact_minutes), follow_up_days: Number(v.follow_up_days) }))
-    .then((r) => { if (r?.ok) { setInitial(v); setEdit(null); } });
-  const cancel = () => { setV(initial); setReason(''); setParking(''); setSender(''); setEdit(null); };
-  /** A section's fields are locked unless it is the one being changed: shown as words, not as greyed boxes (owner, Dec 7 2026). */
-  const locked = (id: string) => !can.general || edit !== id;
-  const shown = (x: string | number | null | undefined, none = 'Not set') => (x === '' || x == null ? <span className="n-sub">{none}</span> : String(x));
-  /**
-   * The section's button, or while it is open, Cancel and Save. Its word says what it does (owner, Dec 7
-   * 2026: "Edit, Change, or Add based on what make sense for that field"; Dec 8 2026: the inbox, the
-   * targets and the calendar say Edit, a listing's "Assign a property"): Add when nothing is set yet,
-   * Edit otherwise.
-   */
-  const editActions = (id: string, word: 'Add' | 'Change' | 'Edit') => (!can.general ? null : edit === id
-    ? <><Button size="sm" onClick={cancel}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
-    : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>{word}</Button>);
+  const save = async () => {
+    const r = await saveLeasingSettings({ ...v, first_contact_minutes: Number(v.first_contact_minutes), follow_up_days: Number(v.follow_up_days) });
+    if (r.ok) setInitial(v);
+    return r;
+  };
+  const cancel = () => { setV(initial); setReason(''); setParking(''); setSender(''); };
+  /** What every settings card shares: Leasing › General decides who changes them, and the one save. */
+  const card = { canEdit: can.general, dirty, onSave: save, onCancel: cancel };
+  const shown = (x: string | number | null | undefined, none = 'Not set') => orNotSet(x === '' || x == null ? null : String(x), none);
   const addParking = () => { const r = parking.trim(); if (r && !v.parking_types.includes(r)) set('parking_types', [...v.parking_types, r]); setParking(''); };
   const addSender = () => { const r = sender.trim().toLowerCase().replace(/^@/, ''); if (r && !v.not_renter_senders.includes(r)) set('not_renter_senders', [...v.not_renter_senders, r]); setSender(''); };
   const addReason = () => { const r = reason.trim(); if (r && !v.lost_reasons.includes(r)) set('lost_reasons', [...v.lost_reasons, r]); setReason(''); };
   const propName = new Map(properties.map((p) => [p.id, p.name]));
   const untied = listings.filter((l) => !l.property_id).length;
+  /* Each listing's property, chosen while the card is open and saved together with its Save (a listing
+     used to be tied the moment its select changed; nothing on a Setup page saves without Save). */
+  const [tying, setTying] = useState(false);
+  const [ties, setTies] = useState<Record<string, string | null>>({});
+  const tieChanges = listings.filter((l) => l.id in ties && (ties[l.id] ?? null) !== (l.property_id ?? null));
+  const saveTies = async () => {
+    for (const l of tieChanges) {
+      const r = await tieListing(l.id, ties[l.id] ?? null);
+      if (!r.ok) return r;
+    }
+    setTying(false); setTies({});
+    return { ok: true as const, message: tieChanges.length === 1 ? 'Tied.' : `${tieChanges.length} listings tied.` };
+  };
   const last = runs[0] ?? null;
 
   const listingCols: Column<Listing>[] = [
     { key: 'name', label: 'Zillow listing', render: (l) => <span className="n-strong">{l.name}</span> },
-    { key: 'property_id', label: 'Property', sortValue: (l) => (l.property_id ? propName.get(l.property_id) ?? '' : ''), render: (l) => (edit !== 'listings'
+    { key: 'property_id', label: 'Property', sortValue: (l) => (l.property_id ? propName.get(l.property_id) ?? '' : ''), render: (l) => (!tying
       ? (l.property_id ? propName.get(l.property_id) ?? 'A property' : <Badge tone="warn">Not tied yet</Badge>) :
-      <select className="n-select" aria-label={`Property for ${l.name}`} value={l.property_id ?? ''} disabled={busy}
-        onChange={(e) => run(() => tieListing(l.id, e.target.value || null))}>
+      <select className="n-select" aria-label={`Property for ${l.name}`} value={(l.id in ties ? ties[l.id] : l.property_id) ?? ''}
+        onChange={(e) => setTies({ ...ties, [l.id]: e.target.value || null })}>
         <option value="">Not tied yet</option>
         {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>) },
@@ -146,234 +154,212 @@ export default function SetupView({ settings, listings, agents, properties, runs
     ] },
   ];
 
+  /* What Telebroad has been read for: the same on the card closed and open. */
+  const phoneReads = <DL items={[
+    { label: 'Calls', value: lastJob('phone') ? `Last read ${fmtDateTime(lastJob('phone')!.started_at)}` : 'Not read yet' },
+    { label: 'Texts', value: webhook ? 'Telebroad sends each text to the portal as it happens.' : 'Waiting for Telebroad’s webhook to be set up (an admin sets TELEBROAD_WEBHOOK_SECRET in Vercel and the address in Telebroad).' },
+    { label: 'Texts read', value: lastJob('texts') ? (lastJob('texts')!.status === 'failed' ? `Couldn’t be read: ${plainError(lastJob('texts')!.error ?? 'Telebroad refused')}` : `Read ${fmtDateTime(lastJob('texts')!.started_at)}`) : 'Not read yet' },
+    { label: 'Texting a lead from the portal', value: sendWords(jobs.find((j) => j.job === 'texts' && j.counts?.send)?.counts.send ?? null) },
+  ]} />;
+  const listingTable = <DataTable columns={listingCols} rows={listings} rowKey={(l) => l.id} defaultSort={{ key: 'last_seen_at', dir: 'desc' }}
+    stickyKey="leasing.setup.listings" attention={(l) => !l.property_id} pageSize={10}
+    empty={<Empty title="No listing yet">Each Zillow listing appears here with its first inquiry.</Empty>} />;
+  /** A list of words on a card: chips, each removable only while the card is open. */
+  const chips = (list: string[], label: (r: string) => string, remove?: (r: string) => void) => list.map((r) => (
+    <Chip key={r} removeLabel={label(r)} onRemove={remove ? () => remove(r) : undefined}>{r}</Chip>
+  ));
+
   return (
-    <Page template="form">
-      <PageHead crumbs={[{ label: 'Leasing', href: '/leasing' }, { label: 'Setup' }]} title="Leasing setup"
-        lede="Where leads come in from, who works them and when, and what the portal reads. Pick a section on the left to jump to it."
-        actions={can.read ? <Button variant="primary" busy={busy} title="Zillow’s inbox, the calendar’s showings, calls, emails, texts and Rent Manager, with the leads’ earlier calls and emails. Takes up to five minutes."
-          onClick={() => run(() => readEverythingNow())}>Read everything now</Button> : null} />
-      {!can.general && <Footnote>You can see this setup but not change it. Ask an admin.</Footnote>}
-      <Sections groups={groups} label="Leasing setup sections">
+    <SetupPage module="Leasing" href="/leasing" groups={groups} canEditAny={can.general || can.listings || can.agents}
+      lede="Where leads come in from, who works them and when, and what the portal reads."
+      actions={can.read ? <Button variant="primary" busy={busy} title="Zillow’s inbox, the calendar’s showings, calls, emails, texts and Rent Manager, with the leads’ earlier calls and emails. Takes up to five minutes."
+        onClick={() => run(() => readEverythingNow())}>Read everything now</Button> : null}>
         <PageSection id="inbox" title="The leasing inbox" sub={last ? `Read every five minutes: Zillow’s emails become leads; the website form’s renters become leads too, and any other email that may be a renter is listed on Leasing today. Last read ${fmtDateTime(last.started_at)}.` : 'Not read yet.'}>
           {!google && <Alert tone="warn" title="The inbox isn’t connected yet">
             The portal reads the leasing inbox through Google Workspace. Until an admin adds the service account’s key in Vercel
             (GOOGLE_SERVICE_ACCOUNT_JSON), Zillow’s leads don’t arrive here: add them by hand on Leads.
           </Alert>}
-          <Card>
-            <CardHead title="The address and its label" level={3} actions={editActions('inbox', 'Edit')} />
-            <CardBody>
-              {locked('inbox') ? <DL items={[
-                { label: 'Inbox address', value: shown(v.mailbox) },
-                { label: 'Label for Zillow emails read', value: shown(v.import_label) },
-                { label: 'Archiving', value: archiving ? 'On: each Zillow email read is filed under the label.' : 'Off (LEASING_ARCHIVE_EMAILS): emails stay in the inbox.' },
-              ]} /> : <div className="n-form-grid">
-                <Field label="Inbox address" htmlFor="s-mailbox" hint="Where Zillow sends inquiries. Every email with a lead in it, both ways, goes on the lead’s timeline.">
-                  <input id="s-mailbox" className="n-input" type="email" value={v.mailbox} onChange={(e) => set('mailbox', e.target.value)} />
-                </Field>
-                <Field label="Label for Zillow emails read" htmlFor="s-label"
-                  hint={archiving ? 'Each Zillow email read is taken out of the inbox and filed under this label. Nothing is deleted.'
-                    : 'Archiving is off (LEASING_ARCHIVE_EMAILS), so emails stay in the inbox. Once on, each Zillow email read is filed under this label.'}>
-                  <input id="s-label" className="n-input" value={v.import_label} onChange={(e) => set('import_label', e.target.value)} />
-                </Field>
-              </div>}
-            </CardBody>
-          </Card>
+          <SetupCard id="inbox" title="The address and its label" sub="Where Zillow’s inquiries arrive, and where a read one is filed." {...card}
+            view={<DL items={[
+              { label: 'Inbox address', value: shown(v.mailbox) },
+              { label: 'Label for Zillow emails read', value: shown(v.import_label) },
+              { label: 'Archiving', value: archiving ? 'On: each Zillow email read is filed under the label.' : 'Off (LEASING_ARCHIVE_EMAILS): emails stay in the inbox.' },
+            ]} />}>
+            <div className="n-form-grid">
+              <Field label="Inbox address" htmlFor="s-mailbox" hint="Where Zillow sends inquiries. Every email with a lead in it, both ways, goes on the lead’s timeline.">
+                <input id="s-mailbox" className="n-input" type="email" value={v.mailbox} onChange={(e) => set('mailbox', e.target.value)} />
+              </Field>
+              <Field label="Label for Zillow emails read" htmlFor="s-label"
+                hint={archiving ? 'Each Zillow email read is taken out of the inbox and filed under this label. Nothing is deleted.'
+                  : 'Archiving is off (LEASING_ARCHIVE_EMAILS), so emails stay in the inbox. Once on, each Zillow email read is filed under this label.'}>
+                <input id="s-label" className="n-input" value={v.import_label} onChange={(e) => set('import_label', e.target.value)} />
+              </Field>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="listings" title="Zillow listings"
-          sub={untied ? `${untied} not tied to a property yet: their leads have no property until it is.` : 'Each listing is tied to its property. A new one appears here with its first inquiry.'}
->
-          <Card clip>
-            <CardHead title="Each listing’s property" level={3}
-              actions={!can.listings ? null : edit === 'listings' ? <Button size="sm" variant="primary" onClick={() => setEdit(null)}>Done</Button>
-                : <Button size="sm" disabled={edit !== null || !listings.length} onClick={() => setEdit('listings')}>Assign a property</Button>} />
-            <DataTable columns={listingCols} rows={listings} rowKey={(l) => l.id} defaultSort={{ key: 'last_seen_at', dir: 'desc' }}
-              stickyKey="leasing.setup.listings" attention={(l) => !l.property_id} pageSize={10}
-              empty={<Empty title="No listing yet">Each Zillow listing appears here with its first inquiry.</Empty>} />
-          </Card>
+          sub={untied ? `${untied} not tied to a property yet: their leads have no property until it is.` : 'Each listing is tied to its property. A new one appears here with its first inquiry.'}>
+          {/* Owner, Dec 8 2026: a listing's button says "Assign a property". */}
+          <SetupCard id="listings" title="Each listing’s property" sub="A lead from a listing belongs to the listing’s property." clip
+            canEdit={can.listings} word="Assign a property" nothingYet={!listings.length} dirty={tieChanges.length > 0}
+            onOpen={() => { setTies({}); setTying(true); }} onCancel={() => { setTies({}); setTying(false); }} onSave={saveTies}
+            view={listingTable}>
+            {listingTable}
+          </SetupCard>
         </PageSection>
 
         <PageSection id="phone" title="Phone, texts and voicemail"
           sub="Calls and texts are read from Telebroad every five minutes, and texts also arrive as they are sent; voicemails come from Telebroad’s emails.">
-          <Card>
-            <CardHead title="Telebroad" level={3} actions={editActions('phone', initial.voicemail_mailbox || initial.telebroad_link || initial.telebroad_text_link || initial.text_line ? 'Edit' : 'Add')} />
-            <CardBody>
-              <div className="n-stack loose">
-                <DL items={[
-                  { label: 'Calls', value: lastJob('phone') ? `Last read ${fmtDateTime(lastJob('phone')!.started_at)}` : 'Not read yet' },
-                  { label: 'Texts', value: webhook ? 'Telebroad sends each text to the portal as it happens.' : 'Waiting for Telebroad’s webhook to be set up (an admin sets TELEBROAD_WEBHOOK_SECRET in Vercel and the address in Telebroad).' },
-                  { label: 'Texts read', value: lastJob('texts') ? (lastJob('texts')!.status === 'failed' ? `Couldn’t be read: ${plainError(lastJob('texts')!.error ?? 'Telebroad refused')}` : `Read ${fmtDateTime(lastJob('texts')!.started_at)}`) : 'Not read yet' },
-                  { label: 'Texting a lead from the portal', value: sendWords(jobs.find((j) => j.job === 'texts' && j.counts?.send)?.counts.send ?? null) },
-                ]} />
-                {locked('phone') ? <DL items={[
-                  { label: 'Voicemail emails arrive at', value: shown(v.voicemail_mailbox, v.mailbox ? `The leasing inbox (${v.mailbox})` : 'The leasing inbox') },
-                  { label: 'Open a call in Telebroad', value: v.telebroad_link ? v.telebroad_link : shown('', 'Not set: calls show their Telebroad id') },
-                  { label: 'Open a text conversation in Telebroad', value: v.telebroad_text_link ? v.telebroad_text_link : shown('', 'Not set: texts show their Telebroad id') },
-                  { label: 'Texts from the portal go from', value: shown(v.text_line, 'Not set: a lead who never texted can’t be texted from the portal') },
-                ]} /> : <div className="n-form-grid">
-                  <Field label="Texts from the portal go from" htmlFor="s-line" optional
-                    hint="The Telebroad text line a lead is texted from on their page, when they never texted on one. Otherwise their own line.">
-                    <input id="s-line" className="n-input" type="tel" value={v.text_line} onChange={(e) => set('text_line', e.target.value)} />
-                  </Field>
-                  <Field label="Voicemail emails arrive at" htmlFor="s-vm" optional
-                    hint="Telebroad emails each voicemail, with its transcript, to the mailbox’s owner. Left empty, the leasing inbox.">
-                    <input id="s-vm" className="n-input" type="email" value={v.voicemail_mailbox} placeholder={v.mailbox || undefined}
-                      onChange={(e) => set('voicemail_mailbox', e.target.value)} />
-                  </Field>
-                  <Field label="Open a call in Telebroad" htmlFor="s-tb" optional
-                    hint="A call’s address in Telebroad, with {id} where the call’s id goes (or {phone} for the number). Each call on a lead’s timeline links to it.">
-                    <input id="s-tb" className="n-input" type="url" value={v.telebroad_link} placeholder="https://…{id}"
-                      onChange={(e) => set('telebroad_link', e.target.value)} />
-                  </Field>
-                  <Field label="Open a text conversation in Telebroad" htmlFor="s-tbx" optional
-                    hint="A text conversation’s address in Telebroad, with {phone} where the renter’s number goes and {line} for ours. Each text on a lead’s timeline links to it.">
-                    <input id="s-tbx" className="n-input" type="url" value={v.telebroad_text_link} placeholder="https://…{phone}"
-                      onChange={(e) => set('telebroad_text_link', e.target.value)} />
-                  </Field>
-                </div>}
+          <SetupCard id="phone" title="Telebroad" sub="The text line, where voicemails arrive, and the links into Telebroad." {...card}
+            word={initial.voicemail_mailbox || initial.telebroad_link || initial.telebroad_text_link || initial.text_line ? 'Edit' : 'Add'}
+            view={<div className="n-stack loose">{phoneReads}<DL items={[
+              { label: 'Voicemail emails arrive at', value: shown(v.voicemail_mailbox, v.mailbox ? `The leasing inbox (${v.mailbox})` : 'The leasing inbox') },
+              { label: 'Open a call in Telebroad', value: v.telebroad_link ? v.telebroad_link : shown('', 'Not set: calls show their Telebroad id') },
+              { label: 'Open a text conversation in Telebroad', value: v.telebroad_text_link ? v.telebroad_text_link : shown('', 'Not set: texts show their Telebroad id') },
+              { label: 'Texts from the portal go from', value: shown(v.text_line, 'Not set: a lead who never texted can’t be texted from the portal') },
+            ]} /></div>}>
+            <div className="n-stack loose">
+              {phoneReads}
+              <div className="n-form-grid">
+                <Field label="Texts from the portal go from" htmlFor="s-line" optional
+                  hint="The Telebroad text line a lead is texted from on their page, when they never texted on one. Otherwise their own line.">
+                  <input id="s-line" className="n-input" type="tel" value={v.text_line} onChange={(e) => set('text_line', e.target.value)} />
+                </Field>
+                <Field label="Voicemail emails arrive at" htmlFor="s-vm" optional
+                  hint="Telebroad emails each voicemail, with its transcript, to the mailbox’s owner. Left empty, the leasing inbox.">
+                  <input id="s-vm" className="n-input" type="email" value={v.voicemail_mailbox} placeholder={v.mailbox || undefined}
+                    onChange={(e) => set('voicemail_mailbox', e.target.value)} />
+                </Field>
+                <Field label="Open a call in Telebroad" htmlFor="s-tb" optional
+                  hint="A call’s address in Telebroad, with {id} where the call’s id goes (or {phone} for the number). Each call on a lead’s timeline links to it.">
+                  <input id="s-tb" className="n-input" type="url" value={v.telebroad_link} placeholder="https://…{id}"
+                    onChange={(e) => set('telebroad_link', e.target.value)} />
+                </Field>
+                <Field label="Open a text conversation in Telebroad" htmlFor="s-tbx" optional
+                  hint="A text conversation’s address in Telebroad, with {phone} where the renter’s number goes and {line} for ours. Each text on a lead’s timeline links to it.">
+                  <input id="s-tbx" className="n-input" type="url" value={v.telebroad_text_link} placeholder="https://…{phone}"
+                    onChange={(e) => set('telebroad_text_link', e.target.value)} />
+                </Field>
               </div>
-            </CardBody>
-          </Card>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="senders" title="Not renters" sub="Emails from these domains and addresses are never listed on Leasing today: the outside leasing agents, agencies, vendors. Tenants in Rent Manager are left off by themselves.">
-          <Card>
-            <CardHead title="The senders" level={3} actions={editActions('senders', initial.not_renter_senders.length ? 'Edit' : 'Add')} />
-            <CardBody>
-              <div className="n-stack">
-                {v.not_renter_senders.length ? <div className="n-chips">
-                  {v.not_renter_senders.map((r) => (
-                    <Chip key={r} removeLabel={`Take ${r} off the list`}
-                      onRemove={!locked('senders') ? () => set('not_renter_senders', v.not_renter_senders.filter((x) => x !== r)) : undefined}>{r}</Chip>
-                  ))}
-                </div> : <p className="n-sub">None yet. Add one here, or press “Never list” on an email on Leasing today.</p>}
-                {!locked('senders') && <div className="n-inline-form">
-                  <input className="n-input" aria-label="A domain or an email address" placeholder="example.com or someone@example.com" value={sender} maxLength={120}
-                    onChange={(e) => setSender(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSender(); } }} />
-                  <Button onClick={addSender} disabled={!sender.trim()}>Add the sender</Button>
-                </div>}
+          <SetupCard id="senders" title="The senders" sub="Never listed as a possible renter." {...card} word={initial.not_renter_senders.length ? 'Edit' : 'Add'}
+            view={v.not_renter_senders.length ? <div className="n-chips">{chips(v.not_renter_senders, (r) => `Take ${r} off the list`)}</div>
+              : <p className="n-sub n-m0">None yet. Add one here, or press “Never list” on an email on Leasing today.</p>}>
+            <div className="n-stack">
+              {v.not_renter_senders.length > 0 && <div className="n-chips">
+                {chips(v.not_renter_senders, (r) => `Take ${r} off the list`, (r) => set('not_renter_senders', v.not_renter_senders.filter((x) => x !== r)))}
+              </div>}
+              <div className="n-inline-form">
+                <input className="n-input" aria-label="A domain or an email address" placeholder="example.com or someone@example.com" value={sender} maxLength={120}
+                  onChange={(e) => setSender(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSender(); } }} />
+                <Button onClick={addSender} disabled={!sender.trim()}>Add the sender</Button>
               </div>
-            </CardBody>
-          </Card>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="targets" title="Targets" sub="What Leasing today holds each lead to.">
-          <Card>
-            <CardHead title="How fast" level={3} actions={editActions('targets', 'Edit')} />
-            <CardBody>
-              {locked('targets') ? <DL items={[
-                { label: 'Answer a new lead within', value: `${v.first_contact_minutes} minutes` },
-                { label: 'Follow up a contacted lead after', value: plural(Number(v.follow_up_days), 'day') },
-              ]} /> : <div className="n-form-grid">
-                <Field label="Answer a new lead within" htmlFor="s-target" hint="Past this, a new lead shows as late.">
-                  <span className="n-with-unit"><input id="s-target" className="n-input" type="number" inputMode="numeric" min={5} max={1440}
-                    value={String(v.first_contact_minutes)}
-                    onChange={(e) => set('first_contact_minutes', e.target.value === '' ? '' : Number(e.target.value))} /><span>minutes</span></span>
-                </Field>
-                <Field label="Follow up a contacted lead after" htmlFor="s-follow" hint="With no showing booked and nothing done for this long, it comes back on Today.">
-                  <span className="n-with-unit"><input id="s-follow" className="n-input" type="number" inputMode="numeric" min={1} max={30}
-                    value={String(v.follow_up_days)}
-                    onChange={(e) => set('follow_up_days', e.target.value === '' ? '' : Number(e.target.value))} /><span>days</span></span>
-                </Field>
-              </div>}
-            </CardBody>
-          </Card>
+          <SetupCard id="targets" title="How fast" sub="When a lead shows as late, and when it comes back." {...card}
+            view={<DL items={[
+              { label: 'Answer a new lead within', value: `${v.first_contact_minutes} minutes` },
+              { label: 'Follow up a contacted lead after', value: plural(Number(v.follow_up_days), 'day') },
+            ]} />}>
+            <div className="n-form-grid">
+              <Field label="Answer a new lead within" htmlFor="s-target" hint="Past this, a new lead shows as late.">
+                <span className="n-with-unit"><input id="s-target" className="n-input" type="number" inputMode="numeric" min={5} max={1440}
+                  value={String(v.first_contact_minutes)}
+                  onChange={(e) => set('first_contact_minutes', e.target.value === '' ? '' : Number(e.target.value))} /><span>minutes</span></span>
+              </Field>
+              <Field label="Follow up a contacted lead after" htmlFor="s-follow" hint="With no showing booked and nothing done for this long, it comes back on Today.">
+                <span className="n-with-unit"><input id="s-follow" className="n-input" type="number" inputMode="numeric" min={1} max={30}
+                  value={String(v.follow_up_days)}
+                  onChange={(e) => set('follow_up_days', e.target.value === '' ? '' : Number(e.target.value))} /><span>days</span></span>
+              </Field>
+            </div>
+          </SetupCard>
         </PageSection>
 
-        <AutoReplySetup settings={settings} canEdit={can.general} edit={edit} setEdit={setEdit} google={google} ai={ai}
-          sampleAgent={agents.find((a) => a.active) ?? null} />
+        <AutoReplySetup settings={settings} canEdit={can.general} google={google} ai={ai} sampleAgent={agents.find((a) => a.active) ?? null} />
 
         <PageSection id="agents" title="Agents and their hours"
-          sub="A new Zillow lead goes to the first agent taking leads who covers its property. Their hours are the free showing times on the calendar and when booking."
->
-          <Card clip>
-            <CardHead title="The team" level={3} sub="Edit an agent to set their hours and properties, pause them or remove them."
-              actions={can.agents ? <Button size="sm" onClick={() => setAgent({ name: '', email: '', phone: '', active: true, property_ids: [], hours: {} })}>Add an agent</Button> : null} />
+          sub="A new Zillow lead goes to the first agent taking leads who covers its property. Their hours are the free showing times on the calendar and when booking.">
+          <SetupCard id="agents" title="The team" sub="Edit an agent to set their hours and properties, pause them or remove them." clip canEdit={can.agents}
+            actions={<Button size="sm" onClick={() => setAgent({ name: '', email: '', phone: '', active: true, property_ids: [], hours: {} })}>Add an agent</Button>}>
             <DataTable columns={agentCols} rows={agents} rowKey={(a) => a.id} stickyKey="leasing.setup.agents"
               empty={<Empty title="No agent yet">Add the leasing agents so leads can be given to them.</Empty>} />
-          </Card>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="showings" title="Showings" sub="Booked on the leasing Google Calendar, with the agent invited so it is on their own calendar.">
-          <Card>
-            <CardHead title="The calendar and a showing’s length" level={3} actions={editActions('showings', 'Edit')} />
-            <CardBody>
-              {locked('showings') ? <DL items={[
-                { label: 'Leasing calendar', value: shown(v.calendar, v.mailbox ? `The inbox’s own calendar (${v.mailbox})` : 'The inbox’s own calendar') },
-                { label: 'A showing usually takes', value: v.showing_minutes < 60 ? `${v.showing_minutes} minutes` : v.showing_minutes === 60 ? '1 hour' : '1½ hours' },
-              ]} /> : <div className="n-form-grid">
-                <Field label="Leasing calendar" htmlFor="s-calendar" optional hint="The calendar the agents’ calendars are synced into. Left empty, the inbox address’s own calendar.">
-                  <input id="s-calendar" className="n-input" type="email" value={v.calendar} placeholder={v.mailbox || undefined} onChange={(e) => set('calendar', e.target.value)} />
-                </Field>
-                <Field label="A showing usually takes" htmlFor="s-showing">
-                  <select id="s-showing" className="n-select" value={String(v.showing_minutes)} onChange={(e) => set('showing_minutes', Number(e.target.value))}>
-                    {[15, 20, 30, 45, 60, 90].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : '1½ hours'}</option>)}
-                  </select>
-                </Field>
-              </div>}
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHead title="Properties not shown" level={3} actions={editActions('hidden', v.hidden_property_ids.length ? 'Edit' : 'Add')}
-              sub="Never offered for a showing: the office, or a property not rented through leasing." />
-            <CardBody>
-              {locked('hidden') ? (v.hidden_property_ids.length
-                ? <p>{v.hidden_property_ids.map((id) => propName.get(id) ?? 'A property no longer in the portal').join(', ')}</p>
-                : <p className="n-sub">None: every property can be shown.</p>)
-                : <fieldset className="n-fieldset">
-                  <legend>Leave these out of showings</legend>
-                  <div className="n-checks">
-                    {properties.map((p) => (
-                      <label key={p.id} className="n-check"><input type="checkbox" checked={v.hidden_property_ids.includes(p.id)}
-                        onChange={() => set('hidden_property_ids', v.hidden_property_ids.includes(p.id) ? v.hidden_property_ids.filter((x) => x !== p.id) : [...v.hidden_property_ids, p.id])} /> {p.name}</label>
-                    ))}
-                  </div>
-                </fieldset>}
-            </CardBody>
-          </Card>
+          <SetupCard id="showings" title="The calendar and a showing’s length" sub="Where showings are booked, and how long one is held for." {...card}
+            view={<DL items={[
+              { label: 'Leasing calendar', value: shown(v.calendar, v.mailbox ? `The inbox’s own calendar (${v.mailbox})` : 'The inbox’s own calendar') },
+              { label: 'A showing usually takes', value: v.showing_minutes < 60 ? `${v.showing_minutes} minutes` : v.showing_minutes === 60 ? '1 hour' : '1½ hours' },
+            ]} />}>
+            <div className="n-form-grid">
+              <Field label="Leasing calendar" htmlFor="s-calendar" optional hint="The calendar the agents’ calendars are synced into. Left empty, the inbox address’s own calendar.">
+                <input id="s-calendar" className="n-input" type="email" value={v.calendar} placeholder={v.mailbox || undefined} onChange={(e) => set('calendar', e.target.value)} />
+              </Field>
+              <Field label="A showing usually takes" htmlFor="s-showing">
+                <select id="s-showing" className="n-select" value={String(v.showing_minutes)} onChange={(e) => set('showing_minutes', Number(e.target.value))}>
+                  {[15, 20, 30, 45, 60, 90].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : '1½ hours'}</option>)}
+                </select>
+              </Field>
+            </div>
+          </SetupCard>
+          <SetupCard id="hidden" title="Properties not shown" sub="Never offered for a showing: the office, or a property not rented through leasing." {...card}
+            word={initial.hidden_property_ids.length ? 'Edit' : 'Add'}
+            view={v.hidden_property_ids.length
+              ? <p className="n-m0">{v.hidden_property_ids.map((id) => propName.get(id) ?? 'A property no longer in the portal').join(', ')}</p>
+              : <p className="n-sub n-m0">None: every property can be shown.</p>}>
+            <fieldset className="n-fieldset">
+              <legend>Leave these out of showings</legend>
+              <div className="n-checks">
+                {properties.map((p) => (
+                  <label key={p.id} className="n-check"><input type="checkbox" checked={v.hidden_property_ids.includes(p.id)}
+                    onChange={() => set('hidden_property_ids', v.hidden_property_ids.includes(p.id) ? v.hidden_property_ids.filter((x) => x !== p.id) : [...v.hidden_property_ids, p.id])} /> {p.name}</label>
+                ))}
+              </div>
+            </fieldset>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="lost" title="Why a lead is lost" sub="Chosen from this list when a lead is marked lost, so the reasons can be counted.">
-          <Card>
-            <CardHead title="The reasons" level={3} actions={editActions('lost', 'Edit')} />
-            <CardBody>
-              <div className="n-stack">
-                <div className="n-chips">
-                  {v.lost_reasons.map((r) => (
-                    <Chip key={r} removeLabel={`Take “${r}” off the list`}
-                      onRemove={!locked('lost') && v.lost_reasons.length > 1 ? () => set('lost_reasons', v.lost_reasons.filter((x) => x !== r)) : undefined}>{r}</Chip>
-                  ))}
-                </div>
-                {!locked('lost') && <div className="n-inline-form">
-                  <input className="n-input" aria-label="A new reason" placeholder="Another reason" value={reason} maxLength={80}
-                    onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addReason(); } }} />
-                  <Button onClick={addReason} disabled={!reason.trim()}>Add the reason</Button>
-                </div>}
+          <SetupCard id="lost" title="The reasons" sub="At least one is kept." {...card}
+            view={<div className="n-chips">{chips(v.lost_reasons, (r) => `Take “${r}” off the list`)}</div>}>
+            <div className="n-stack">
+              <div className="n-chips">
+                {chips(v.lost_reasons, (r) => `Take “${r}” off the list`, v.lost_reasons.length > 1 ? (r) => set('lost_reasons', v.lost_reasons.filter((x) => x !== r)) : undefined)}
               </div>
-            </CardBody>
-          </Card>
+              <div className="n-inline-form">
+                <input className="n-input" aria-label="A new reason" placeholder="Another reason" value={reason} maxLength={80}
+                  onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addReason(); } }} />
+                <Button onClick={addReason} disabled={!reason.trim()}>Add the reason</Button>
+              </div>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="parking" title="Kinds of parking" sub="Chosen on a unit in Units when parking comes with it, so renters can be told what they get.">
-          <Card>
-            <CardHead title="The kinds" level={3} actions={editActions('parking', initial.parking_types.length ? 'Edit' : 'Add')} />
-            <CardBody>
-              <div className="n-stack">
-                <div className="n-chips">
-                  {v.parking_types.map((r) => (
-                    <Chip key={r} removeLabel={`Take “${r}” off the list`}
-                      onRemove={!locked('parking') ? () => set('parking_types', v.parking_types.filter((x) => x !== r)) : undefined}>{r}</Chip>
-                  ))}
-                  {!v.parking_types.length && <span className="n-sub">None yet: units can still say parking is included.</span>}
-                </div>
-                {!locked('parking') && <div className="n-inline-form">
-                  <input className="n-input" aria-label="A new kind of parking" placeholder="Another kind of parking" value={parking} maxLength={60}
-                    onChange={(e) => setParking(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addParking(); } }} />
-                  <Button onClick={addParking} disabled={!parking.trim()}>Add the kind</Button>
-                </div>}
+          <SetupCard id="parking" title="The kinds" sub="Offered on a unit when parking comes with it." {...card} word={initial.parking_types.length ? 'Edit' : 'Add'}
+            view={v.parking_types.length ? <div className="n-chips">{chips(v.parking_types, (r) => `Take “${r}” off the list`)}</div>
+              : <p className="n-sub n-m0">None yet: units can still say parking is included.</p>}>
+            <div className="n-stack">
+              {v.parking_types.length > 0 && <div className="n-chips">
+                {chips(v.parking_types, (r) => `Take “${r}” off the list`, (r) => set('parking_types', v.parking_types.filter((x) => x !== r)))}
+              </div>}
+              <div className="n-inline-form">
+                <input className="n-input" aria-label="A new kind of parking" placeholder="Another kind of parking" value={parking} maxLength={60}
+                  onChange={(e) => setParking(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addParking(); } }} />
+                <Button onClick={addParking} disabled={!parking.trim()}>Add the kind</Button>
               </div>
-            </CardBody>
-          </Card>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="reads" title="What the portal read"
@@ -395,10 +381,9 @@ export default function SetupView({ settings, listings, agents, properties, runs
         {can.general && can.leads && <PageSection id="sheet" title="The old inquiries sheet" sub="Brings the inquiries kept in the old Google Sheet in as leads, once.">
           <SheetImport properties={properties} />
         </PageSection>}
-      </Sections>
       {/* A property left out of Leasing isn't one to cover (owner, Dec 8 2026: "Make sure the excluded properties do not show on the agent edit page"). */}
       {agent && <AgentDrawer agent={agent} properties={properties.filter((p) => !settings.hidden_property_ids.includes(p.id))} onClose={() => setAgent(null)} />}
-    </Page>
+    </SetupPage>
   );
 }
 
