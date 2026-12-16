@@ -79,6 +79,9 @@ export const NOT_COPIED = new Set([
   'private.security_check_runs',
   'public.rm_session',        // a Rent Manager sign-in token
   'public.signup_invites',    // invitations name the people invited
+  // Caches and run records: made again by the portal or the seed, and large (whole pulls kept as JSON).
+  'public.payroll_run_cache', 'public.payroll_fc_snapshots', 'public.collections_dashboard_runs',
+  'public.leasing_job_runs', 'public.leasing_inbox_runs', 'public.compliance_runs',
 ]);
 
 /**

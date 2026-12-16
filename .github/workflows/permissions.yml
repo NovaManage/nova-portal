@@ -183,13 +183,13 @@ jobs:
           fi
           node scripts/ci-db/snapshot.mjs --out .database-snapshot
       - name: Attach the new snapshot
-        if: steps.fresh.outputs.stale == 'yes'
+        if: always() && steps.fresh.outputs.stale == 'yes'
         uses: actions/upload-artifact@v4
         with:
           name: database-snapshot
           path: .database-snapshot/
           include-hidden-files: true
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
       - name: Commit the new snapshot
         if: steps.fresh.outputs.stale == 'yes'

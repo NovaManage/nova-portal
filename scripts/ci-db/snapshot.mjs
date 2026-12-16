@@ -166,12 +166,15 @@ for (const line of out.split('\n')) {
 
 const blocks = [];
 const counts = {};
+const bytes = {};
 for (const t of copied) {
   const lines = dataOf.get(t.name);
   if (!lines) { console.error(`No rows section came back for ${t.name}.`); process.exit(1); }
   if (!lines.length) continue;
   counts[t.name] = lines.length;
-  blocks.push(copyBlock(t.name, colsOf.get(t.name), lines.join('\n') + '\n'));
+  const block = copyBlock(t.name, colsOf.get(t.name), lines.join('\n') + '\n');
+  bytes[t.name] = Buffer.byteLength(block);
+  blocks.push(block);
 }
 
 const setup = [
@@ -183,13 +186,6 @@ const setup = [
   'SET session_replication_role = DEFAULT;',
   '',
 ].join('\n');
-
-if (Buffer.byteLength(setup) > SETUP_LIMIT_BYTES) {
-  const big = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => `${t} ${n}`).join(', ');
-  console.error(`The setup rows come to ${(Buffer.byteLength(setup) / 1e6).toFixed(1)} MB, over ${SETUP_LIMIT_BYTES / 1e6} MB. `
-    + `The biggest: ${big}. Leave the seed's tables out (SEED_FILLED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
-  process.exit(1);
-}
 
 const logins = rows(`${RO}select id || '|' || email from auth.users where email like '%@${LOGIN_DOMAIN}' order by email`)
   .map((l) => { const [id, email] = l.split('|'); return { id, email }; });
@@ -211,4 +207,13 @@ fs.writeFileSync(path.join(OUT, 'snapshot.json'), JSON.stringify(meta, null, 2) 
 console.log(`Snapshot written to ${OUT}: schema ${(Buffer.byteLength(schema) / 1e3).toFixed(0)} kB, `
   + `setup rows ${(Buffer.byteLength(setup) / 1e3).toFixed(0)} kB over ${Object.keys(counts).length} tables, `
   + `${logins.length} test logins, ${changes.length} dated changes covered.`);
-for (const [t, n] of Object.entries(counts)) console.log(`  ${t}: ${n}`);
+for (const [t, n] of Object.entries(counts)) console.log(`  ${t}: ${n} rows, ${(bytes[t] / 1e3).toFixed(0)} kB`);
+// Written either way, so an oversized snapshot can be looked at; it still fails.
+if (Buffer.byteLength(setup) > SETUP_LIMIT_BYTES) {
+  const big = Object.entries(bytes).sort((a, b) => b[1] - a[1]).slice(0, 15)
+    .map(([t, n]) => `${t} ${(n / 1e3).toFixed(0)} kB (${counts[t]} rows)`).join(', ');
+  console.error(`The setup rows come to ${(Buffer.byteLength(setup) / 1e6).toFixed(1)} MB, over ${SETUP_LIMIT_BYTES / 1e6} MB. `
+    + `The biggest: ${big}. Leave the seed's tables out (SEED_FILLED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
+  process.exitCode = 1;
+}
+
