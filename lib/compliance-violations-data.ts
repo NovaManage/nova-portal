@@ -102,8 +102,10 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
   const ids = cases.map((c) => c.id);
   const items: (Item & { case_id: string })[] = [];
   const orders: (Order & { case_id: string })[] = [];
-  for (let i = 0; i < ids.length; i += 300) {
-    const part = ids.slice(i, i + 300);
+  // A hundred case ids at a time: each is a 36-character uuid in the request's address, and 300 of them (about
+  // 11 kB) is more than a gateway may take ("URI too long" on CI's local Supabase, Dec 16 2026).
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
     items.push(...await all(() => sb.from('compliance_vio_items').select('id, case_id, responsible, paperwork, due_on, state, order_word, order_checked_at').in('case_id', part).order('id')));
     orders.push(...await all(() => sb.from('compliance_vio_orders').select('case_id, order_id, ticket, state, status, assigned_to, completed_at').in('case_id', part).order('order_id')));
   }
