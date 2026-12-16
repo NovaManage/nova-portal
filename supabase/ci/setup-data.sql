@@ -510,6 +510,36 @@ week_starts_on	Week starts on	Which day begins the overtime week. Overtime is a 
 workers_comp_hourly	Contractor workers comp	Charged on contractors' hours: a flat amount per hour worked, not a percentage of pay.	money_per_hour	30	t	2026-11-15 16:20:57.723065+00
 \.
 
+COPY public.payroll_rates (id, kind_key, value, effective_from, note, created_at) FROM stdin;
+067b82ab-1175-4c7b-9153-d695e5d6856e	tub_pay_tub	200.000000	2026-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+073b95d9-88d4-4a2d-bcbf-4b5a121d3f73	week_starts_on	0.000000	2020-01-01	Sunday.	2026-11-15 16:20:57.723065+00
+09d31898-f84e-4b2c-a7c3-43fbaee79994	paint_bill_upcharge	150.000000	2026-11-01	Owner, 8 December 2026: owners are billed the painter's pay plus $150 per unit.	2026-12-08 17:25:58.091251+00
+18179779-cb22-41f5-8cd8-882814e81f10	punch_day_end	1020.000000	2020-01-01	\N	2026-11-15 16:20:57.723065+00
+1a1c991f-c1d6-4068-b3a0-047256e2db5c	management_fee_pct	0.150000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+362ca7d7-324b-4a90-9d4b-26f18a079af8	punch_grace_minutes	20.000000	2020-01-01	\N	2026-11-15 16:20:57.723065+00
+3678049d-0cd9-4235-9ff6-b16d5f8d46c6	workers_comp_hourly	1.000000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+3dc22d08-e678-48d5-a3f5-c0ea19ac5864	tub_pay_tile	100.000000	2026-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+41fe43f6-9c78-4e5c-90c5-e023c609eb89	head_maintenance_per_unit	1.500000	2026-11-09	Copied from live config.	2026-11-15 16:20:57.723065+00
+4a245314-2b11-40de-8751-5356078e32a5	tub_bill_surround	550.000000	2026-10-07	Copied from live config.	2026-11-15 16:20:57.723065+00
+62fff873-8a3c-418d-b0f7-5d2f7f2d099c	punch_day_start	480.000000	2020-01-01	\N	2026-11-15 16:20:57.723065+00
+694654d0-881c-4ed1-b4e4-8b1b584aef80	employer_tax_pct	0.090000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+6bc0ee1c-0742-4d86-a5c8-f7459890e871	paint_pay_3br	1100.000000	2026-11-01	Owner, 8 December 2026: one coat.	2026-12-08 17:25:58.091251+00
+7faf4e88-ba0e-4acf-9410-24f7415e6973	paint_pay_second_coat	100.000000	2026-11-01	Owner, 8 December 2026: two coats are $100 more than one, for every unit type.	2026-12-08 17:25:58.091251+00
+805a233d-b5ad-48cc-9a2e-babd162b2a31	paint_pay_studio	600.000000	2026-11-01	Owner, 8 December 2026: one coat.	2026-12-08 17:25:58.091251+00
+9967a694-e068-458b-b095-163cc588e4a4	ot_multiplier	1.500000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+9a8cfd2b-5f9f-43a6-8222-f0c296b80670	wc_departments	0.014710	2020-01-01	1.471 per $100.	2026-11-15 16:20:57.723065+00
+a0b53838-5cfc-446a-b923-6f47a81ea0fc	wc_managers	0.000530	2020-01-01	0.053 per $100.	2026-11-15 16:20:57.723065+00
+a46a62b1-51c7-4453-8eb4-da0c19854ed8	tub_bill_tile	150.000000	2026-10-07	Copied from live config.	2026-11-15 16:20:57.723065+00
+a581f473-333c-4a17-a550-eacc7a7809e1	tub_pay_full	400.000000	2026-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+af33e201-937c-4b4d-95a2-c70e29e1ac14	tub_bill_tub	550.000000	2026-10-07	Copied from live config.	2026-11-15 16:20:57.723065+00
+b87d2ac7-b2d5-4e06-bf21-742a68af3075	ot_threshold_hours	40.000000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+bcc34009-ddcf-4f06-afdb-ab8e32f195ef	paint_pay_1br	700.000000	2026-11-01	Owner, 8 December 2026: one coat.	2026-12-08 17:25:58.091251+00
+c58347bb-d5b2-45df-a0bf-a2a1f1a22b10	tub_bill_full	800.000000	2026-10-07	Copied from live config.	2026-11-15 16:20:57.723065+00
+c6ab9da1-ae1c-4e6b-a294-7215e8a443dd	tub_pay_surround	300.000000	2026-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+d960e093-c383-4f66-a0f7-97af0aca0a05	head_maintenance_per_unit	1.000000	2020-01-01	Copied from live config.	2026-11-15 16:20:57.723065+00
+fb0ba0ac-dfa8-4cd7-b46a-e31a308afec3	paint_pay_2br	900.000000	2026-11-01	Owner, 8 December 2026: one coat.	2026-12-08 17:25:58.091251+00
+\.
+
 COPY public.payroll_reminders (id, text, step_key, run_type, active, sort_order, created_at, created_by, updated_at, updated_by, period_ids) FROM stdin;
 5eed0000-0000-4000-8000-0000000000a1	Email Fingercheck the wire confirmation with the payroll run number.	wire	regular	t	50	2026-12-03 17:44:04.387373+00	\N	\N	\N	\N
 5eed0000-0000-4000-8000-0000000000a2	Pay the uniform service invoice for the maintenance crews.	entry	regular	f	51	2026-12-03 17:44:04.387373+00	\N	\N	\N	\N
