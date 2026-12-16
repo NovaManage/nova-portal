@@ -73,7 +73,7 @@ const extensions = rows(`${RO}select format('create extension if not exists %I w
 
 // Default privileges of postgres across every schema (rule 14 of check-security.sql reads them), set to exactly
 // the test project's: what postgres creates later goes to nobody unless granted.
-const acl = rows(`${RO}select d.defaclobjtype || '|' || coalesce(nullif(g.grantee::regrole::text, '-'), 'PUBLIC') || '|' || g.privilege_type
+const acl = rows(`${RO}select d.defaclobjtype::text || '|' || coalesce(nullif(g.grantee::regrole::text, '-'), 'PUBLIC') || '|' || g.privilege_type
   from pg_default_acl d cross join lateral aclexplode(d.defaclacl) g
  where d.defaclnamespace = 0 and d.defaclrole = 'postgres'::regrole and g.grantee <> d.defaclrole
  order by 1`);
