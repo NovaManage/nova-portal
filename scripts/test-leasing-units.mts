@@ -20,6 +20,11 @@ check('nobody on a unit is vacant; Rent Manager sends an empty object for it', (
 check('a prospect holding a unit is reserved, from the day they took it', () => {
   const s = unitStatus({ OccupancyType: 'CurrentProspectReservation', ProspectID: 7, StartDate: '2026-11-27T00:00:00' }, TODAY);
   assert.deepEqual([s.status, s.since], ['reserved', '2026-11-27']);
+  // The prospect it is held for, so the units page can name them (owner, Dec 16 2026).
+  assert.equal(s.prospect, 7);
+  const row = unitRow({ UnitID: 5, PropertyID: 18, Name: '5', CurrentOccupancyStatus: { OccupancyType: 'CurrentProspectReservation', ProspectID: 7, StartDate: '2026-11-27T00:00:00' } }, 12, TODAY);
+  assert.equal(row.rm_prospect_id, 7);
+  assert.equal(unitRow({ UnitID: 6, PropertyID: 18, Name: '6', CurrentOccupancyStatus: {} }, 12, TODAY).rm_prospect_id, null);
 });
 check('a unit status (an office, a model, down) is off the market', () => {
   assert.equal(unitStatus({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 47, StartDate: '2022-07-21T00:00:00' }, TODAY).status, 'off');
@@ -250,7 +255,7 @@ check('a status type the location doesn’t list leaves it off the market with n
   assert.equal(readUnitStatus({ OccupancyType: 'CurrentOccupant' }, [], TYPES), null);
 });
 
-check('at a glance: offered apartments open or held, by portfolio, city and property, a column per size (owner, Dec 15 2026)', () => {
+check('at a glance: offered apartments open or held, by city and property, a column per size (owner, Dec 15 and 16 2026)', () => {
   const u = (x: Partial<GlanceUnit> & { id: string }): GlanceUnit => ({ name: x.id, property_id: 'p1', property_name: 'Sample Court', city: 'Hartford',
     kind: 'residential', bedrooms: 1, rent_cents: 115000, status: 'vacant', move_out_date: null, offer: true, ...x });
   const units = [
@@ -263,18 +268,19 @@ check('at a glance: offered apartments open or held, by portfolio, city and prop
   ];
   assert.deepEqual(units.filter(onGlance).map((x) => x.id), ['101', '102', '103', '104', 'A1', 'B1', 'C1']);
   assert.equal(sizeOf(5), '4+');
-  const g = glance(units, (p) => (p === 'p4' ? null : p === 'p3' ? 'Nova South' : 'Carriage'));
+  const g = glance(units);
   // Sizes: count every unit shown, rents from the open ones only (a held unit is not on offer).
   const one = g.sizes.find((s) => s.key === '1')!;
   assert.deepEqual([one.count, one.ready, one.min, one.max], [3, 2, 110000, 120000]);
   assert.deepEqual(g.sizes.map((s) => s.key), ['0', '1', '2', '4+', '?']);
-  // Rows: portfolio, then city, then property; no portfolio and no town last.
-  assert.deepEqual(g.rows.map((r) => `${r.portfolio}/${r.city}/${r.property_name}`),
-    ['Carriage/Hartford/Sample Court', 'Carriage/New Britain/Example Gardens', 'Nova South/Town not known/Demo Towers', 'No portfolio/Hartford/Loose Lot']);
-  // A cell: open first, cheapest first, the held one last.
-  assert.deepEqual(g.rows[0].cells['1']!.map((x) => x.id), ['102', '101', '103']);
-  assert.deepEqual(g.rows[0].cells['2']!.map((x) => x.id), ['104']);
-  assert.equal(g.rows[0].count, 4);
+  // Rows: one per town, no town last; in a cell, the town's properties by name.
+  assert.deepEqual(g.rows.map((r) => r.city), ['Hartford', 'New Britain', 'Town not known']);
+  const hartford = g.rows[0];
+  assert.equal(hartford.count, 5);
+  assert.deepEqual(hartford.cells['?']!.map((p) => p.property_name), ['Loose Lot']);
+  // A property's units: open first, cheapest first, the held one last.
+  assert.deepEqual(hartford.cells['1']!.map((p) => [p.property_name, p.units.map((x) => x.id)]), [['Sample Court', ['102', '101', '103']]]);
+  assert.deepEqual(hartford.cells['2']![0].units.map((x) => x.id), ['104']);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

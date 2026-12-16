@@ -49,7 +49,8 @@ function when(u: UnitView, today: string): string {
     return d === null ? 'Now' : d === 0 ? `Now${SEP}empty since today` : `Now${SEP}empty ${plural(d, 'day')}`;
   }
   if (u.status === 'notice') return u.move_out_date ? `Moves out ${fmtDate(u.move_out_date)}` : `Notice given ${fmtDate(u.notice_date)}, no move-out date`;
-  if (u.status === 'reserved') return u.status_since ? `Held since ${fmtDate(u.status_since)}` : 'Held';
+  // Who it is held for, as Rent Manager names the prospect (owner, Dec 16 2026).
+  if (u.status === 'reserved') return [u.held_for ? `Held for ${u.held_for}` : 'Held', u.status_since && `since ${fmtDate(u.status_since)}`].filter(Boolean).join(' ');
   if (u.status === 'off') return [rmStatus(u), u.status_since && `since ${fmtDate(u.status_since)}`].filter(Boolean).join(' ')
     + (u.rm_status_note ? `: ${u.rm_status_note}` : '');
   return '';

@@ -509,6 +509,8 @@ async function seedUnits() {
         rm_status_until: rmStatus === 'Make Ready' ? dayOff(r.int(2, 14)) : null,
         // One in forty has no asking rent set in Rent Manager.
         rent_cents: r.chance(0.025) ? null : Math.round(r.int(ty.rent[0], ty.rent[1]) / 5) * 500,
+        // A held unit carries the Rent Manager prospect's name it is reserved for (an invented one here).
+        rm_prospect_id: status === 'reserved' ? 70000 + n : null, held_for: status === 'reserved' ? personName(r) : null,
         status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900)) : status === 'notice' ? dayOff(-r.int(5, 40))
           : status === 'occupied' ? dayOff(-r.int(30, 3000)) : null,
         notice_date: status === 'notice' ? dayOff(-r.int(5, 40)) : null,

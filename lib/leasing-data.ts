@@ -215,6 +215,8 @@ export type UnitView = {
   unit_type: string | null; unit_type_note: string | null; bedrooms: number | null; bathrooms: number | null; sqft: number | null;
   kind: UnitKind; den: boolean; heat_included: boolean | null;
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
+  /** Held for an applicant: their name as Rent Manager's prospect (null when not held, or the name couldn't be read). */
+  held_for: string | null;
   last_move_out: string | null; placed_by: string; rm_status: string | null; rm_status_note: string | null; rm_status_until: string | null;
   floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
   parking_included: boolean | null; parking_type: string | null; held_reason: string | null;
@@ -284,7 +286,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -293,7 +295,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
       out.push({ id: r.id, name: r.name, street: r.street, property_id: r.property_id, property_name: r.property?.name ?? 'A property',
         building_name: r.building?.name ?? null, city: r.place?.city ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
         bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), kind: r.kind ?? 'residential', den: !!r.den, heat_included: r.heat_included,
-        rent_cents: num(r.rent_cents), status: r.status,
+        rent_cents: num(r.rent_cents), status: r.status, held_for: r.status === 'reserved' ? r.held_for ?? null : null,
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
         rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
         floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,

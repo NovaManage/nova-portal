@@ -7,45 +7,54 @@
  */
 import { useMemo } from 'react';
 import type { OfferView, UnitView } from '@/lib/leasing-data';
-import { groupNamesOf, type Foundation } from '@/lib/property-foundation';
+import type { Foundation } from '@/lib/property-foundation';
 import { glance, type GlanceRow, type SizeKey } from '@/lib/leasing-glance-core';
 import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import { SEP } from '@/lib/leasing-units-core';
 import { Card, CardHead, DataTable, Figures, TextButton, fmtDate, fmtMoney, plural, type Column } from '@/components/ui';
 
-const rent = (c: number | null) => (c === null ? 'Rent not set' : fmtMoney(c / 100));
+const rent = (c: number | null) => (c === null ? 'Rent not set' : fmtMoney(c / 100, { whole: c % 100 === 0 }));
 const range = (min: number | null, max: number | null) => (min === null ? 'Rent not set'
   : min === max ? rent(min) : `${rent(min)} to ${rent(max)}`);
 
-/** A unit's line under its rent: when it is free, and the move-in offer if there is one. */
+/** What a unit's entry says when pointed at: when it is free, who it is held for, and the move-in offer if there is one. */
 function status(u: UnitView, offers: OfferView[], today: string): string {
   const free = u.status === 'notice' ? (u.move_out_date ? `Free ${fmtDate(u.move_out_date)}` : 'On notice')
-    : u.status === 'reserved' ? 'Held for an applicant' : 'Vacant now';
+    : u.status === 'reserved' ? (u.held_for ? `Held for ${u.held_for}` : 'Held for an applicant') : 'Vacant now';
   const o = offerFor(offers, u, today);
   return [free, o && offerWords(o, fmtDate(o.ends_on))].filter(Boolean).join(SEP);
 }
+
+/** The short date on a unit on notice: "12/30", as the sheet wrote it. */
+const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 export default function AtAGlance({ units, foundation, offers, today, onOpen }: {
   /** The units under the page's property filter and search; the snapshot keeps the offered ones that can be rented. */
   units: UnitView[]; foundation: Foundation; offers: OfferView[]; today: string; onOpen: (u: UnitView) => void;
 }) {
-  const { sizes, rows } = useMemo(() => glance(units, (id) => groupNamesOf(foundation, id).portfolios[0] ?? null), [units, foundation]);
+  const { sizes, rows } = useMemo(() => glance(units), [units]);
 
+  // One look, like the sheet (owner, Dec 16 2026: "see it in one look what we have available, which City, what unit
+  // type, and which property, shouldn't be a long list to scroll through"): each unit is one short entry, its name and
+  // rent, side by side in its size's cell; on notice adds the day it frees up, held is grey with who it is held for.
+  const entry = (u: UnitView, place: string) => (
+    <span key={u.id} className={u.status === 'reserved' ? 'n-muted' : undefined} title={status(u, offers, today)}>
+      <TextButton size="sm" onClick={() => onOpen(u)} aria-label={`Open ${u.name}, ${place}: ${status(u, offers, today)}`}>{u.name}</TextButton>
+      {' '}<span className={u.status === 'reserved' ? undefined : 'n-strong'}>{u.rent_cents === null ? 'no rent' : rent(u.rent_cents)}</span>
+      {u.status === 'notice' && <span className="n-muted">{' '}{u.move_out_date ? short(u.move_out_date) : 'notice'}</span>}
+      {u.status === 'reserved' && <span>{' '}{u.held_for ? `held, ${u.held_for}` : 'held'}</span>}
+      {offerFor(offers, u, today) && <span className="n-muted">{' '}offer</span>}
+    </span>);
   const cell = (k: SizeKey) => (r: GlanceRow<UnitView>) => {
-    const list = r.cells[k];
-    if (!list?.length) return null;
-    return <div className="n-stack tight">{list.map((u) => (
-      <div key={u.id}>
-        <TextButton size="sm" onClick={() => onOpen(u)} aria-label={`Open ${u.name}, ${r.property_name}`}>{u.name}</TextButton>
-        {' '}<span className="n-strong">{rent(u.rent_cents)}</span>
-        <div className="n-sub">{status(u, offers, today)}</div>
-      </div>))}</div>;
+    const places = r.cells[k];
+    if (!places?.length) return null;
+    return <div className="n-stack tight">{places.map((p) => (
+      <div key={p.property_id} className="n-chips"><span className="n-muted">{p.property_name}</span>{p.units.map((u) => entry(u, p.property_name))}</div>))}</div>;
   };
 
   const cols: Column<GlanceRow<UnitView>>[] = [
-    { key: 'property_name', label: 'Property', render: (r) => <>
-      <div className="n-strong">{r.property_name}</div><div className="n-sub">{plural(r.count, 'unit')}</div></> },
-    ...sizes.map((s) => ({ key: `size_${s.key}`, label: s.label, sortValue: (r: GlanceRow<UnitView>) => r.cells[s.key]?.length ?? null, render: cell(s.key) })),
+    { key: 'city', label: 'Town', render: (r) => <span className="n-strong">{r.city}</span> },
+    ...sizes.map((s) => ({ key: `size_${s.key}`, label: s.label, sortValue: (r: GlanceRow<UnitView>) => r.cells[s.key]?.reduce((n, p) => n + p.units.length, 0) ?? null, render: cell(s.key) })),
   ];
 
   const open = sizes.reduce((n, s) => n + s.ready, 0);
@@ -55,10 +64,9 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       sub: `${range(s.min, s.max)}${s.count > s.ready ? `${SEP}${s.count - s.ready} held` : ''}` }))} />
     <Card>
       <CardHead title="What we have to offer"
-        sub={all ? `${plural(open, 'unit')} vacant or on notice${all > open ? `, ${all - open} held for an applicant` : ''}, by portfolio and town. Open a unit for its details.`
+        sub={all ? `${plural(open, 'unit')} vacant or on notice${all > open ? `, ${all - open} held` : ''}, by town and property. A date is when a unit on notice frees up. Open a unit for its details.`
           : 'Nothing offered is vacant or on notice under these filters.'} />
-      <DataTable columns={cols} rows={rows} rowKey={(r) => r.key} stickyKey="leasing.units.glance"
-        groupBy={(r) => `${r.portfolio}${SEP}${r.city}`}
+      <DataTable compact columns={cols} rows={rows} rowKey={(r) => r.key} stickyKey="leasing.units.glance"
         empty="No offered unit is vacant, on notice or held. Clear the filters, or switch units on under Every unit." />
     </Card>
   </>;
