@@ -132,17 +132,21 @@ psql(`update auth.users set encrypted_password = extensions.crypt(${lit(password
 
 if (flag('--seed')) {
   const env = { ...process.env, NEXT_PUBLIC_SUPABASE_URL: API_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: ANON, SUPABASE_SERVICE_ROLE_KEY: SERVICE };
-  for (const s of SEEDS) {
+  const seed = (s, extra = []) => {
     t = Date.now();
-    const r = sh('node', ['--import', './scripts/alias.mjs', '--experimental-strip-types', '--no-warnings', `scripts/test-data/seed-${s}.mts`],
+    const r = sh('node', ['--import', './scripts/alias.mjs', '--experimental-strip-types', '--no-warnings', `scripts/test-data/seed-${s}.mts`, ...extra],
       { env, stdio: ['ignore', 'pipe', 'pipe'] });
     if (r.status !== 0) {
-      console.error(`seed-${s} failed (exit ${r.status}):\n${r.stdout.slice(-3000)}\n${r.stderr.slice(-3000)}`);
+      console.error(`seed-${s} ${extra.join(' ')} failed (exit ${r.status}):\n${r.stdout.slice(-3000)}\n${r.stderr.slice(-3000)}`);
       process.exit(1);
     }
     const last = r.stdout.trim().split('\n').pop() ?? '';
-    console.log(`seed-${s} (${took(t)}): ${last.slice(0, 200)}`);
-  }
+    console.log(`seed-${s} ${extra.join(' ')} (${took(t)}): ${last.slice(0, 200)}`);
+  };
+  // The setup rows can hold rows a seed made on the test project (its properties, a group of them): each seed first
+  // takes away what it made, last seed first, as a re-seed of the test project would, then they all run in order.
+  for (const s of [...SEEDS].reverse()) seed(s, ['--remove']);
+  for (const s of SEEDS) seed(s);
 }
 
 /* ------------------------------------------------------------------- dump */
