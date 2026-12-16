@@ -1,6 +1,7 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import RecsView from './RecsView';
 import { Page } from '@/components/ui';
+import { insurancePropertyChoices } from '@/lib/insurance-properties';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export const dynamic = 'force-dynamic';
@@ -56,8 +57,8 @@ export default async function Recs() {
           ...r,
           documents: (r.recommendation_documents ?? []).filter((d: any) => d.active),
         }))}
-        // Managed properties for the form's picker, parts labelled under their property.
-        properties={foundation.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label }))}
+        // What Insurance may cover, and every property a recommendation already names (lib/insurance-properties).
+        properties={insurancePropertyChoices(foundation, (recs.data ?? []).map((r: any) => r.property_id))}
         foundation={foundation}
         carriers={carriers.data ?? []}
         policies={policies.data ?? []}
