@@ -27,7 +27,7 @@ import { offerFor, withCovers } from '@/lib/leasing-closing-core';
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedHowMany, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, placeInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -120,9 +120,14 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
   const range = listingRange(firstText);
   const addr = listingAddress(firstText) ?? listingAddress(lead.listing_name);
   // A community listing's address is the office's: it names no one building, so nothing is matched to it.
-  const asked = range?.community ? { place: null, unit: null, property_id: lead.property_id } : askedPlace(addr, places, units, lead.property_id);
   // The size they want: Zillow's details, else their own words, latest first ("The studio apartment").
   const theirWords = [...conversation].reverse().filter((c) => c.who === 'them').map((c) => c.words).join('\n');
+  let asked = range?.community ? { place: null, unit: null, property_id: lead.property_id } : askedPlace(addr, places, units, lead.property_id);
+  // No listing named a building: the street they wrote ("one bedrooms on Sumner Street").
+  if (!range?.community && !asked.place && !asked.unit) {
+    const named = placeInWords([theirWords, lead.message].filter(Boolean).join('\n'), places, units);
+    if (named) asked = { place: named, unit: null, property_id: units.find((u) => u.place_id === named.id)?.property_id ?? asked.property_id };
+  }
   const bedrooms = bedroomsAsked(lead.about, theirWords || lead.message);
   const placeOf = (u: Unit | null) => (u?.place_id ? places.find((p) => p.id === u.place_id) ?? null : null);
   const askedUnit = asked.unit ? unitFact(asked.unit, placeOf(asked.unit), today, 'asked') : null;

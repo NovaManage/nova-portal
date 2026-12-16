@@ -185,8 +185,8 @@ export type Unit = {
   heat_included?: boolean | null; parking?: string | null;
 };
 /**
- * A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there: the
- * team sees it on the draft, and the reply says it only when the renter asked how many (askedHowMany).
+ * A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there, the
+ * one they asked about included: the team sees it on the draft, and the reply says it only when the renter asked how many (askedHowMany).
  */
 export type UnitFact = {
   id: string; name: string; bedrooms: number | null; bathrooms: number | null; rent_cents: number | null; first_month_cents: number | null;
@@ -287,7 +287,33 @@ export function alternatives(o: { asked: { unit: Unit | null; place: Place | nul
     const rest = lines.filter((l) => !first.includes(l));
     return [...first, ...rest].slice(0, max).map((l) => l.f);
   }
+  // The unit they asked about counts among those like it in its building (Dec 16 2026: asked how many one-bedrooms a
+  // building had, a draft said 4 where there were 5, the asked one being left out of the count).
+  const a = o.asked.unit;
+  if (a && isOpen(a)) {
+    const fa = unitFact(a, a.place_id ? byId.get(a.place_id) ?? null : null, o.today, 'asked');
+    const key = [a.place_id ?? a.id, fa.bedrooms, fa.bathrooms, fa.rent_cents, fa.first_month_cents, fa.available].join('|');
+    const same = lines.find((l) => l.key === key);
+    if (same) same.f.count = (same.f.count ?? 1) + 1;
+  }
   return lines.slice(0, max).map((l) => l.f);
+}
+
+/**
+ * The building a renter names by its street alone ("one bedrooms on Sumner Street"), when no listing names one
+ * (Dec 16 2026: such a lead was told nothing was known about Sumner Street, where four one-bedrooms were open).
+ * Their house number decides when they gave one; else, of the buildings on that street, the one with the most
+ * open units. None when they name two different streets, or none of ours.
+ */
+export function placeInWords(words: string | null | undefined, places: Place[], units: Unit[]): Place | null {
+  const text = ` ${normStreet(words)} `;
+  const nameOf = (p: Place) => normStreet(p.street).replace(/^\d+[a-z]?\s+/, '');
+  const hits = places.filter((p) => p.street && nameOf(p).includes(' ') && text.includes(` ${nameOf(p)} `));
+  if (!hits.length || new Set(hits.map(nameOf)).size > 1) return null;
+  const exact = hits.find((p) => text.includes(` ${normStreet(p.street)} `));
+  if (exact) return exact;
+  const open = (p: Place) => units.filter((u) => u.place_id === p.id && isOpen(u)).length;
+  return [...hits].sort((a, b) => open(b) - open(a))[0];
 }
 
 export function unitFact(u: Unit, p: Place | null, todayIso: string, where: UnitFact['where'], miles: number | null = null): UnitFact {
