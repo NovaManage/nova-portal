@@ -207,7 +207,7 @@ export default function TradesPanel({ departments, properties, groups, foundatio
             { key: 'short_name', label: 'Property', render: (p) => <span className="n-strong">{p.short_name}</span> },
             { key: 'units', label: 'Units', kind: 'num', render: (p) => p.units ?? '—' },
             ...SLOTS.map(([k, label]): Column<any> => ({ key: k, label, sortValue: (p) => slotText(p, k),
-              render: (p) => (!p[k] ? '—' : known.has(p[k])
+              render: (p) => (!p[k] ? null : known.has(p[k])
                 ? <span className="n-mono n-small">{p[k]}</span>
                 : <span className="n-small" title="Not a department — nothing extra is charged">{slotText(p, k)}</span>) })),
             { key: 'act', label: '', noSort: true, className: 'num', render: (p) => (canEdit && (

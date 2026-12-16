@@ -105,7 +105,7 @@ export default function ManagersPanel({ assignments, properties, foundation }: a
             { key: 'has', label: 'Property has', kind: 'num',
               sortValue: (a) => properties.find((x: any) => x.short_name === a.short_name)?.units ?? null,
               render: (a) => <span className="n-muted">{properties.find((x: any) => x.short_name === a.short_name)?.units ?? '—'}</span> },
-            { key: 'note', label: 'Note', render: (a) => <span className="n-sub">{a.note == null ? '—' : <WithHidden text={a.note} />}</span> },
+            { key: 'note', label: 'Note', render: (a) => <span className="n-sub">{a.note == null ? null : <WithHidden text={a.note} />}</span> },
             { key: 'act', label: '', noSort: true, className: 'num n-nowrap', render: (a) => (canEdit && (
               <>
                 <Button size="sm" onClick={() => setEditing(a)}>Edit</Button>{' '}
