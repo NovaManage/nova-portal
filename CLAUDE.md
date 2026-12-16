@@ -78,7 +78,7 @@ When you change a rule, add or update a case in its test script. Never skip or w
 
 Each change is a new dated file `scripts/sql/YYYY-MM-DD-<what>.sql`, applied once and never edited afterwards. After any schema change, run `scripts/sql/check-security.sql` against the database and resolve what it reports.
 
-CI checks every pull request against its own database, built from a snapshot of the test project's (`supabase/ci/`), so a new dated file also needs a new snapshot, or the `Database snapshot` check fails: apply the file to the test project, then let that check run (it takes the snapshot read-only and commits it to the pull request's branch; GitHub runs no checks for that commit, so pull it and push again). With `TEST_DATABASE_URL` you can run `scripts/ci-db/snapshot.mjs` yourself instead.
+CI checks every pull request against its own database, built from a snapshot of the test project's (`supabase/ci/`), so a new dated file also needs a new snapshot, or the `Database snapshot` check fails: apply the file to the test project, then let that check run (it takes the snapshot read-only and commits it to the pull request's branch; GitHub runs no checks for that commit, so pull it and push again). With `TEST_DATABASE_URL` you can run `node --experimental-strip-types scripts/ci-db/snapshot.mjs` yourself instead.
 
 ## The test project
 

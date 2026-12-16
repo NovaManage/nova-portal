@@ -9,6 +9,8 @@ import {
   LIVE_REF, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
   sessionPoolerUrl, setupRowFilter, snapshotFreshness, snapshotUrlRefusal,
 } from './ci-db/lib.mjs';
+import { scrub, standIn } from './ci-db/scrub.mts';
+import { check as privateCheck } from './check-private.mts';
 
 // A connection string from its parts (written whole, the private-data check reads it as an email address).
 const pg = (cred: string, host: string) => `postgresql://${cred}${'@'}${host}`;
@@ -95,6 +97,26 @@ check('the setup rows leave out the seed\'s rows and every person but the test l
 check('a table\'s rows load in the COPY format', () => {
   assert.equal(copyBlock('public.t', ['id', 'Name'], '1\ta\n'), 'COPY public.t (id, "Name") FROM stdin;\n1\ta\n\\.\n');
   assert.equal(copyBlock('public.t', ['id'], '1'), 'COPY public.t (id) FROM stdin;\n1\n\\.\n');
+});
+
+check('the snapshot gets stand-ins for what the private-data check refuses, and the same text the same stand-in', () => {
+  // Written in pieces, so this file itself holds no name, address or policy number.
+  const name = ['Quorval', 'Brinsk'].join(' ');
+  const mail = ['someone.real', 'mail-provider.com'].join('@');
+  const policy = ['QX', '4821937'].join('');
+  const allow = { salt: 's', names: [], notPeople: [], policies: [], staff: [] };
+  const files = [{ path: 'supabase/ci/setup-data.sql', text: `1\t${name}\t${mail}\n2\t${policy}\t${name}\n3\tfine row\n` }];
+  assert.ok(privateCheck(files, allow, new Set()).length >= 3, 'the plants are found');
+  const out = scrub(files, allow, new Set());
+  assert.equal(privateCheck(out.files, allow, new Set()).length, 0, 'nothing left');
+  const t = out.files[0].text;
+  assert.ok(!t.includes(name) && !t.includes(mail) && !t.includes(policy));
+  const lines = t.split('\n');
+  assert.equal(lines[0].split('\t')[1], lines[1].split('\t')[2], 'the same name, the same stand-in');
+  assert.ok(lines[2] === '3\tfine row');
+  assert.match(standIn('policy', 7), /^TEST-0+7$/);
+  assert.equal(privateCheck([{ path: 'x.sql', text: [standIn('name', 1), standIn('staff', 2), standIn('email', 3), standIn('policy', 4)].join('\n') }], allow, new Set()).length, 0,
+    'the stand-ins pass the check themselves');
 });
 
 if (failures) { console.log(`\n${failures} failing`); process.exit(1); }

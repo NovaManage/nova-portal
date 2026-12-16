@@ -13,17 +13,22 @@
 // database is. When a pull request adds a dated file, apply it to the test project as usual, then take the
 // snapshot again (CI's "Database snapshot" job does it and commits the files to the branch; or run this with the URL):
 //
-//   TEST_DATABASE_URL=postgresql://... node scripts/ci-db/snapshot.mjs
+//   TEST_DATABASE_URL=postgresql://... node --experimental-strip-types --no-warnings scripts/ci-db/snapshot.mjs
+//
+// Before anything is written, whatever the private-data check (scripts/check-private.mts) would refuse is replaced
+// by a neutral stand-in (scripts/ci-db/scrub.mts), and the files are checked again; nothing found is ever printed.
 //
 // It needs pg_dump and psql 17 (PG_BIN=/usr/lib/postgresql/17/bin), or PG_RUN="docker run --rm -i postgres:17.6"
 // to run them in a container. It refuses any database but the test project and changes nothing there.
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   LOGIN_DOMAIN, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
   snapshotUrlRefusal,
 } from './lib.mjs';
+import { ALLOWLIST_PATH, check, commonWords } from '../check-private.mts';
+import { scrub } from './scrub.mts';
 
 const OUT = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : 'supabase/ci';
 // The setup rows stay small: anything bigger is the seed's work, or a table that should be left out.
@@ -200,10 +205,29 @@ const meta = {
   setupRows: counts,
 };
 
+// No real people: what the private-data check would refuse is replaced, then checked again. Judged as the
+// committed files are (their paths in supabase/ci/, the codebase's ordinary words), and never printed.
+const allow = JSON.parse(fs.readFileSync(ALLOWLIST_PATH, 'utf8'));
+const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean);
+const common = commonWords(tracked.flatMap((f) => { try { const t = fs.readFileSync(f, 'utf8'); return t.includes('\u0000') ? [] : [t]; } catch { return []; } }));
+const named = [['supabase/ci/schema.sql', schema], ['supabase/ci/setup-data.sql', setup], ['supabase/ci/snapshot.json', JSON.stringify(meta, null, 2) + '\n']]
+  .map(([p, text]) => ({ path: p, text }));
+const clean = scrub(named, allow, common);
+const left = check(clean.files, allow, common);
+if (left.length) {
+  const byRule = {};
+  for (const f of left) byRule[`${f.file} ${f.rule}`] = (byRule[`${f.file} ${f.rule}`] ?? 0) + 1;
+  console.error(`The snapshot still holds ${left.length} thing(s) the private-data check refuses, after the stand-ins: `
+    + `${Object.entries(byRule).map(([k, n]) => `${k} ×${n}`).join(', ')}. Nothing was written.`);
+  process.exit(1);
+}
+console.log(`Stand-ins for what the private-data check refuses: ${Object.entries(clean.replaced).map(([k, n]) => `${k} ${n}`).join(', ')}.`);
+const text = (p) => clean.files.find((f) => f.path === p).text;
+
 fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(OUT, 'schema.sql'), schema);
-fs.writeFileSync(path.join(OUT, 'setup-data.sql'), setup);
-fs.writeFileSync(path.join(OUT, 'snapshot.json'), JSON.stringify(meta, null, 2) + '\n');
+fs.writeFileSync(path.join(OUT, 'schema.sql'), text('supabase/ci/schema.sql'));
+fs.writeFileSync(path.join(OUT, 'setup-data.sql'), text('supabase/ci/setup-data.sql'));
+fs.writeFileSync(path.join(OUT, 'snapshot.json'), text('supabase/ci/snapshot.json'));
 console.log(`Snapshot written to ${OUT}: schema ${(Buffer.byteLength(schema) / 1e3).toFixed(0)} kB, `
   + `setup rows ${(Buffer.byteLength(setup) / 1e3).toFixed(0)} kB over ${Object.keys(counts).length} tables, `
   + `${logins.length} test logins, ${changes.length} dated changes covered.`);

@@ -86,9 +86,17 @@ export const NOT_COPIED = new Set([
 
 /**
  * Tables the standard seed fills (scripts/test-data/): their rows are the seed's work at live volume, made again on
- * every CI run, so none of them is copied (38 MB on Dec 16 2026, against a few hundred kB of setup rows).
+ * every CI run, so none of them is copied (38 MB on Dec 16 2026, against a few hundred kB of setup rows). Also the
+ * tables of people and insurance records, which the seed fills too: the test project's own older rows there are
+ * where real-looking names and policy numbers turned up.
  */
 export const SEED_FILLED = new Set([
+  'public.policies', 'public.policy_allocations', 'public.policy_actions', 'public.policy_documents',
+  'public.policy_finance_terms', 'public.policy_links', 'public.policy_notices', 'public.finance_agreement_policies',
+  'public.renewal_cycles', 'public.renewal_events', 'public.renewal_quotes', 'public.renewal_tasks',
+  'public.claims', 'public.claim_communications', 'public.recommendations', 'public.broker_contacts',
+  'public.payroll_employee_settings', 'public.payroll_employees', 'public.payroll_exception_reviews',
+  'public.payroll_exception_sends', 'public.payroll_review_rows',
   'public.accrual_entries', 'public.cash_events',
   'public.collections_alloc_groups', 'public.collections_calls', 'public.collections_cases', 'public.collections_events',
   'public.collections_reviews',
