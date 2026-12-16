@@ -27,6 +27,7 @@ export { FileDrop, Fold } from './FileDrop';
 export { default as DropZone } from './DropZone';
 export { default as MultiSelect } from './MultiSelect';
 export { default as PropertyFilter, usePropertyPick } from './PropertyFilter';
+export { default as PropertyPicker, PropertySelect, type PropertyChoice } from './PropertyPicker';
 export { default as Menu, type MenuItem } from './Menu';
 export { default as DatePicker } from './DatePicker';
 export { DayGrid, DayCell, DayStack, type DayGridDay, type DayGridRow } from './DayGrid';

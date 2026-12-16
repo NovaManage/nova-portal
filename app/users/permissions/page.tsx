@@ -56,7 +56,7 @@ export default async function Permissions({ searchParams }:
 
   // The company's own (owner, Dec 15 2026): read only for its tab.
   const own = tab === 'own' ? await (async () => {
-    const f = await loadPropertyFoundation(sb);
+    const f = await loadPropertyFoundation(sb, { tree: true });
     return { canEdit: !(await refusal(sb, 'admin.permissions.ties', 'edit')), choices: pickerChoices(f, { inactive: true }),
       rows: exclusionsOf(f, OUR_OWN).map((e) => ({ key: `${e.property_id}|${e.rm_unit_id ?? ''}`, propertyId: e.property_id, label: e.label,
         rmUnitId: e.rm_unit_id, unitName: e.unit_name ?? null })) };

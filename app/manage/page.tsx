@@ -61,7 +61,7 @@ export default async function Setup() {
     .map((p: any) => ({ ...p, milestones: milestones(p.expiration_date, settings) }));
   const rmChanges = await rmDetailsChanges(sb);
   // Rent Manager's locations, for a property Insurance adds (the shared foundation's list).
-  const { locations } = await loadPropertyFoundation(sb);
+  const { locations } = await loadPropertyFoundation(sb, { tree: true });
 
   return (
     <SetupView

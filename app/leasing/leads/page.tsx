@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
 import { loadAgents, loadLeads, loadLeasingSettings, loadBookedShowings, loadPropertyChoices } from '@/lib/leasing-data';
 import { leadTodo, TODO_KINDS, type Todo, type TodoKey } from '@/lib/leasing-contacts-core';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import LeadsView, { type ListLead } from './LeadsView';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +18,8 @@ export default async function LeasingLeads({ searchParams }: { searchParams: Pro
   if (await refusal(sb, 'leasing.leads', 'view')) notFound();
   const sp = await searchParams;
   const now = new Date();
-  const [p, leads, agents, properties, settings, showings] = await Promise.all([myPermissions(), loadLeads(sb), loadAgents(sb),
-    loadPropertyChoices(sb), loadLeasingSettings(sb), loadBookedShowings(sb)]);
+  const [p, leads, agents, properties, settings, showings, foundation] = await Promise.all([myPermissions(), loadLeads(sb), loadAgents(sb),
+    loadPropertyChoices(sb), loadLeasingSettings(sb), loadBookedShowings(sb), loadPropertyFoundation(sb)]);
   const byLead = new Map<string, typeof showings>();
   for (const s of showings) byLead.set(s.lead_id, [...(byLead.get(s.lead_id) ?? []), s]);
   const todos: Record<string, Todo | null> = {};
@@ -26,12 +27,12 @@ export default async function LeasingLeads({ searchParams }: { searchParams: Pro
   const todo = TODO_KINDS.some((k) => k.key === sp.todo) ? sp.todo as TodoKey : null;
   // Only what the list shows and searches goes to the browser (owner, Dec 16 2026: "Make sure all pages load quick"):
   // every lead whole (their message, Zillow's details) was over 3 MB a page; the lead's own page has the rest.
-  const list: ListLead[] = leads.map((l) => ({ id: l.id, name: l.name, phone: l.phone, email: l.email, property_name: l.property_name,
+  const list: ListLead[] = leads.map((l) => ({ id: l.id, name: l.name, phone: l.phone, email: l.email, property_id: l.property_id, property_name: l.property_name,
     listing_name: l.listing_name, stage: l.stage, lost_reason: l.lost_reason, waiting_since: l.waiting_since, source: l.source,
     agent_name: l.agent_name, received_at: l.received_at }));
   return (
     <LeadsView leads={list} todos={todos} todo={todo} agents={agents.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids }))}
-      properties={properties} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
+      properties={properties} foundation={foundation} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       startAdding={sp.add === '1'} stage={sp.stage ?? null} />
   );
 }

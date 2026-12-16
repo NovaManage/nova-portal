@@ -3,6 +3,7 @@
 import { groupNamesOf, type Foundation } from '@/lib/property-foundation';
 import { useMemo, useState } from 'react';
 import { CATEGORY_SHORT } from '@/lib/format';
+import { ReportPickBar, useReportPick } from '../analytics/useReportPick';
 import {
   Badge, Band, Card, CardHead, DataTable, Empty, Figures, Footnote, Icon, Money, Seg, Spark, Toolbar, fmtMoney, fmtPct, useSticky, type Column,
 } from '@/components/ui';
@@ -24,10 +25,14 @@ const GRAINS = [
   { k: 'category', label: 'Coverage' },
 ] as const;
 
+const EMPTY: Foundation = { properties: [], groups: [], locations: [], exclusions: [], levels: 'properties' };
+
 export default function HistoryTable({ rows, foundation }: { rows: Row[]; foundation?: Foundation }) {
   const [grain, setGrain] = useSticky<'property' | 'entity' | 'group' | 'category'>('ins.history.grain', 'property');
   const [split, setSplit] = useSticky<'total' | 'type'>('ins.history.split', 'total');
   const [q, setQ] = useSticky('ins.history.q', '');
+  // The same filter as every other Reports tab (owner, Dec 16 2026: every list has the same portfolio, group and property filter).
+  const rp = useReportPick(foundation ?? EMPTY);
   const [open, setOpen] = useState<string | null>(null);
   // Every column sorts in the table itself (remembered for the session); this is the starting order.
   const sortKey = 'name' as string; const sortDir = 'asc' as 'asc' | 'desc';
@@ -54,7 +59,7 @@ export default function HistoryTable({ rows, foundation }: { rows: Row[]; founda
      its parent's groups (owner, Dec 15 2026). */
   const source = useMemo(() => {
     const seen = new Set<string>();
-    const once = rows.filter((r) => {
+    const once = rows.filter((r) => rp.inPick(r.property_id ?? null, r.entity)).filter((r) => {
       const k = r.allocation_id ?? `${r.policy_id}|${r.property ?? r.entity}|${r.policy_type}`;
       if (seen.has(k)) return false;
       seen.add(k);
@@ -67,7 +72,7 @@ export default function HistoryTable({ rows, foundation }: { rows: Row[]; founda
       const names = [...g.portfolios, ...g.groups];
       return names.length ? names.map((n) => ({ ...r, group_name: n })) : [{ ...r, group_name: null }];
     });
-  }, [rows, grain, foundation]);
+  }, [rows, grain, foundation, rp.place, rp.entity]);
 
   /** grain → year → total, plus a per-policy-type split for the drill-down. */
   const table = useMemo(() => {
@@ -193,6 +198,8 @@ export default function HistoryTable({ rows, foundation }: { rows: Row[]; founda
           <div className="n-search"><Icon name="search" />
             <input className="n-input sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Filter by ${grainLabel.toLowerCase()}`} aria-label={`Filter by ${grainLabel.toLowerCase()}`} />
           </div>
+          {foundation && <ReportPickBar foundation={foundation} pick={rp} propertyIds={rows.map((r) => r.property_id)}
+            entities={[...new Set(rows.map((r) => r.entity).filter(Boolean))].sort()} />}
           <Seg label="Group by" value={grain} onChange={(k) => { setGrain(k); setOpen(null); }} items={GRAINS.map((g) => ({ key: g.k, label: g.label }))} />
           <Seg label="Show" value={split} onChange={setSplit} items={[{ key: 'total', label: 'Year on year' }, { key: 'type', label: 'By policy type' }]} />
           <span className="n-row">

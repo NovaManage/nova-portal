@@ -14,7 +14,7 @@ import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import AutoReplyCard, { type AutoReply } from '@/components/leasing/AutoReplyCard';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, Seg, TextButton, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, PropertySelect, Seg, TextButton, Timeline,
   type JourneyStep,
   fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
@@ -195,10 +195,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                 <Field label="Phone" htmlFor="d-phone"><input id="d-phone" className="n-input" type="tel" value={d.phone} onChange={(e) => setD({ ...d, phone: e.target.value })} /></Field>
                 <Field label="Email" htmlFor="d-email"><input id="d-email" className="n-input" type="email" value={d.email} onChange={(e) => setD({ ...d, email: e.target.value })} /></Field>
                 <Field label="Property" htmlFor="d-property">
-                  <select id="d-property" className="n-select" value={d.property_id} onChange={(e) => setD({ ...d, property_id: e.target.value })}>
-                    <option value="">Not chosen yet</option>
-                    {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
+                  <PropertySelect id="d-property" choices={properties} value={d.property_id || null} none="Not chosen yet"
+                    onChange={(v) => setD({ ...d, property_id: v ?? '' })} />
                 </Field>
                 <div className="n-row">
                   <Button variant="primary" busy={busy} onClick={() => run(() => saveLeadDetails(lead.id, { ...d, property_id: d.property_id || null })).then((r) => { if (r?.ok) setEditing(false); })}>Save the details</Button>
@@ -210,7 +208,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
           {!canEdit && <Alert tone="info">You can see this lead but not change it.</Alert>}
         </>} />
 
-      {booking && <ShowingDrawer leadId={lead.id} showing={booking === 'new' ? null : booking} agents={agents} units={units}
+      {booking && <ShowingDrawer pathOf={Object.fromEntries(properties.map((c) => [c.id, c.path ?? [c.id]]))} leadId={lead.id} showing={booking === 'new' ? null : booking} agents={agents} units={units}
         propertyId={lead.property_id} defaultAgent={lead.agent_id} minutes={showingMinutes} onClose={() => setBooking(null)} />}
 
       {losing && <Dialog title="Why was this lead lost?" onClose={() => setLosing(false)}

@@ -30,7 +30,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
     readAll(() => sb.from('v_history').select('*').order('policy_year').order('allocation_id').order('group_name')),
     readAll(() => sb.from('v_building_cost').select('*').order('policy_year').order('property_id').order('building')
       .order('written_on').order('policy_type').order('category').order('premium_share')),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
   ]);
   // The analytics are premiums and costs: Policies › Money and accruals (security review H2).
   if (await refusal(sb, 'insurance.policies.money', 'view')) {

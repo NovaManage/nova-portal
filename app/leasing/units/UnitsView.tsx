@@ -230,8 +230,8 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
       <UnitTypes types={types} canEdit={can.types} />
       {open && <UnitDrawer offers={offersOn(offers, open, today)} unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)}
         onOffer={() => { setAdding({ property_id: open.property_id, unit_id: open.id }); setOpen(null); }} />}
-      {adding && <OfferDrawer units={units} start={adding} onClose={() => setAdding(null)} />}
-      {changing && <OfferDrawer units={units} special={changing} onClose={() => setChanging(null)} />}
+      {adding && <OfferDrawer units={units} foundation={foundation} start={adding} onClose={() => setAdding(null)} />}
+      {changing && <OfferDrawer units={units} foundation={foundation} special={changing} onClose={() => setChanging(null)} />}
     </Page>
   );
 }

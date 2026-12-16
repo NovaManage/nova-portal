@@ -21,8 +21,11 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   // Everything at once, the lead itself included (owner, Dec 16 2026: "Make sure all pages load quick"): reading the
   // lead first, then the rest, then who is signed in, was three waits in a row before the page could draw.
   // Row level security decides: a lead at a property outside the person's limit reads as no lead.
+  // The property choices keep the lead's own property even when Leasing leaves it out (#108), so they wait on the lead alone.
+  const leadP = loadLead(sb, id);
   const [lead, me, p, events, agents, properties, settings, showings, rm, units, offers, { data: reply }] = await Promise.all([
-    loadLead(sb, id), signedIn(sb), myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb), loadLeasingSettings(sb),
+    leadP, signedIn(sb), myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }),
+    leadP.then((l) => loadPropertyChoices(sb, l?.property_id ? [l.property_id] : [])), loadLeasingSettings(sb),
     loadLeadShowings(sb, id), loadLeadRm(sb, id), loadUnitChoices(sb), loadOffers(sb, today),
     sb.from('leasing_autoreplies').select('id, status, channel, to_email, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
   ]);

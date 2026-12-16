@@ -7,7 +7,8 @@ import { useRun } from '@/lib/useRun';
 import { noProrationTerms, offerWords, specialsOf, whereWords, type Special as SpecialOf } from '@/lib/leasing-closing-core';
 export type { Special };
 type Special = SpecialOf<OfferView>;
-import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, Seg, TextButton, fmtDate, type Column } from '@/components/ui';
+import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, PropertyPicker, Seg, TextButton, fmtDate, type Column } from '@/components/ui';
+import { formChoices, nodeOf, type Foundation } from '@/lib/property-foundation';
 
 /*
  * Move-in offers, on a property or one unit, until an end date. Two kinds:
@@ -59,11 +60,18 @@ export default function Offers({ offers, canEdit, onAdd, onChange }: { offers: O
 export const OFFER_LINE = 'A lower first month, or no prorated rent, for properties or units, until a date. It shows on the units and the leads, and the automatic replies tell renters about it. Nothing is posted to Rent Manager: charge the rent there as the offer says.';
 
 /** Add offers on one or more properties and units; from a unit's drawer it starts on that unit. */
-export function OfferDrawer({ units, onClose, start, special }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string };
+export function OfferDrawer({ units, foundation, onClose, start, special }: { units: UnitView[]; foundation: Foundation; onClose: () => void; start?: { property_id: string; unit_id: string };
   /** The special being changed: its terms, properties and units filled in. */
   special?: Special | null }) {
   const { run, busy } = useRun();
-  const properties = [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // The one property list (owner, Dec 16 2026): Rent Manager properties with their buildings folded in, and the
+  // property groups; only those with a unit here. An offer on a property covers its buildings (withCovers).
+  const pathOf = (id: string) => nodeOf(foundation, id)?.path ?? [id];
+  const withUnits = new Set(units.flatMap((u) => pathOf(u.property_id)));
+  const keep = [...(start ? [start.property_id] : []), ...(special?.properties.map((p) => p.id) ?? [])];
+  const choices = formChoices(foundation, { module: 'leasing', keep }).filter((c) => withUnits.has(c.id) || keep.includes(c.id));
+  // "Every property" is every Rent Manager property with a unit here (not its buildings or the groups, which it covers).
+  const everyProperty = choices.filter((c) => !c.parent && !c.level).map((c) => c.id);
   const f = special?.first;
   const [x, setX] = useState(f ? {
     property_ids: special!.properties.map((p) => p.id), unit_ids: special!.rows.map((o) => o.unit_id).filter((id): id is string => !!id),
@@ -73,7 +81,8 @@ export function OfferDrawer({ units, onClose, start, special }: { units: UnitVie
     kind: 'first_month' as 'first_month' | 'no_proration', first_month: '99', move_in_from: '', starts_on: '', ends_on: '', note: '' });
   const many = x.property_ids.length > 1;
   // The units of the properties chosen, each named with its property when there are several.
-  const here = units.filter((u) => x.property_ids.includes(u.property_id))
+  const under = (u: UnitView, ids: string[]) => pathOf(u.property_id).some((p) => ids.includes(p));
+  const here = units.filter((u) => under(u, x.property_ids))
     .sort((a, b) => a.property_name.localeCompare(b.property_name) || a.name.localeCompare(b.name, 'en', { numeric: true }));
   const save = async () => {
     const r = await run(() => saveOffer({ ...x, special_id: special?.id ?? null, starts_on: x.starts_on || null, move_in_from: x.move_in_from || null }));
@@ -89,10 +98,9 @@ export function OfferDrawer({ units, onClose, start, special }: { units: UnitVie
             items={[{ key: 'first_month', label: 'Lower first month' }, { key: 'no_proration', label: 'No prorated rent' }]} />
         </Field>
         <Field label="Properties" htmlFor="o-prop" hint={<>Choose one or more.{' '}
-          <TextButton size="sm" onClick={() => setX({ ...x, property_ids: properties.map(([id]) => id), unit_ids: [] })}>Choose every property</TextButton></>}>
-          <MultiSelect id="o-prop" form noAll label="Properties" all="Choose the properties" noun="properties" value={x.property_ids}
-            items={properties.map(([id, name]) => ({ key: id, label: name }))}
-            onChange={(v) => setX({ ...x, property_ids: v, unit_ids: x.unit_ids.filter((id) => v.includes(units.find((u) => u.id === id)?.property_id ?? '')) })} />
+          <TextButton size="sm" onClick={() => setX({ ...x, property_ids: everyProperty, unit_ids: [] })}>Choose every property</TextButton></>}>
+          <PropertyPicker id="o-prop" choices={choices} value={x.property_ids}
+            onChange={(v) => setX({ ...x, property_ids: v, unit_ids: x.unit_ids.filter((id) => { const u = units.find((y) => y.id === id); return !!u && under(u, v); }) })} />
         </Field>
         <Field label="Units" htmlFor="o-unit" optional hint="None chosen: every unit at the properties. A property with units chosen has the offer on those units only; a unit’s own offer comes first.">
           <MultiSelect id="o-unit" form noAll disabled={!x.property_ids.length} label="Units" all="Every unit" noun="units" value={x.unit_ids}

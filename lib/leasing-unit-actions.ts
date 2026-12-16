@@ -13,6 +13,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { readLeasingUnits } from '@/lib/leasing-units';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
 import { UNIT_KINDS, type UnitKind } from '@/lib/leasing-units-core';
 import type { Result as Done } from '@/lib/actions';
 
@@ -163,9 +165,13 @@ export async function saveOffer(x: { special_id?: string | null; property_ids: s
   if (unitIds.length) {
     const { data } = await me.sb.from('leasing_units').select('id, property_id').in('id', unitIds);
     units = (data ?? []) as any[];
-    if (units.length !== unitIds.length || units.some((u) => !props.includes(u.property_id))) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
   }
-  const withUnit = new Set(units.map((u) => u.property_id));
+  // A unit is at a property chosen when it sits in it or in a building under it (the one property foundation).
+  const f = units.length ? await loadPropertyFoundation(me.sb) : null;
+  const holders = (u: { property_id: string }) => props.filter((p) => (f ? nodeOf(f, u.property_id)?.path ?? [u.property_id] : [u.property_id]).includes(p));
+  if (units.length !== unitIds.length || units.some((u) => !holders(u).length)) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
+  // A property chosen with units of its own chosen has the offer on those units only.
+  const withUnit = new Set(units.flatMap(holders));
   const base = { kind, first_month_cents: cents, move_in_from: kind === 'no_proration' ? x.move_in_from : null, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
   // One special, however many properties and units (owner, Dec 16 2026): its rows share a special_id. Changing it saves
   // the new rows first and then takes the old ones off, so the special is never missing in between; a refused delete

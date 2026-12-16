@@ -4,7 +4,7 @@
  */
 import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
-import { nodeOf, withParts, type Foundation } from '@/lib/property-foundation';
+import { formChoices, nodeOf, withParts, type Foundation } from '@/lib/property-foundation';
 import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, tallyTodos, type Hours, type TodoTally } from '@/lib/leasing-contacts-core';
@@ -185,13 +185,16 @@ export async function loadListings(sb: SupabaseClient): Promise<Listing[]> {
 }
 
 /**
- * The portal's properties a lead can be for: Rent Manager properties and their parts, from the one
- * property foundation, each part after its property as "Part — under Property". `path` runs from the
- * Rent Manager property down to it, so an agent covering a property covers its parts too.
+ * The portal's properties a lead can be for, from the one property foundation (`formChoices`): Rent Manager
+ * properties Leasing keeps, each building after its property as "Building — under Property", then the levels
+ * (a condo of buildings) as property groups (owner, Dec 16 2026). `path` runs from the Rent Manager property down
+ * to it, so an agent covering a property or a group covers what is under it. `keep` keeps ids records already
+ * point at (an agent's, a listing's) on the list even when it would leave them out, so a form never drops them.
  */
-export async function loadPropertyChoices(sb: SupabaseClient): Promise<{ id: string; name: string; path: string[] }[]> {
+export type LeasingPropertyChoice = { id: string; name: string; path: string[]; depth: number; parent: string | null; short: string; level?: boolean };
+export async function loadPropertyChoices(sb: SupabaseClient, keep: Iterable<string> = []): Promise<LeasingPropertyChoice[]> {
   const f = await loadPropertyFoundation(sb);
-  return f.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label, path: p.path }));
+  return formChoices(f, { module: 'leasing', keep }).map((c) => ({ ...c, path: nodeOf(f, c.id)?.path ?? [c.id] }));
 }
 
 export type InboxRun = { id: string; started_at: string; finished_at: string | null; status: string; trigger: string; counts: any; error: string | null };

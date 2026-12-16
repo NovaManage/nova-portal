@@ -696,6 +696,10 @@ th.num .n-sort { flex-direction: row-reverse; }
 .n-multi-text { flex: 1 1 auto; min-width: 0; }
 .n-multi-count { margin-left: auto; padding-left: var(--space-6); color: var(--ink-500); font-size: var(--text-sm); font-weight: 400; }
 .n-multi-item.on .n-multi-count { color: var(--gold-800); }
+/* A line its ticked parent takes along (a building with its property): shown included, not clickable alone. */
+.n-multi-item.with { cursor: default; font-weight: 400; }
+.n-multi-item.with:hover { background: var(--gold-wash); }
+.n-multi-with { color: var(--ink-500); font-size: var(--text-sm); }
 @media (max-width: 680px) { .n-multi, .n-multi .n-multi-button { width: 100%; } .n-multi .n-multi-list { white-space: normal; } }
 /* A drop target around an upload's own button: outlined, with what dropping does, while a file is over it. */
 .n-dropzone { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); border-radius: var(--radius-lg); }

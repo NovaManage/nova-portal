@@ -1,4 +1,4 @@
-import { buildFoundation, type Foundation, type FoundationGroup, type FoundationProperty, type FoundationRm, type ModuleExclusion, type FoundationStreet } from '@/lib/property-foundation';
+import { buildFoundation, type LevelsAs, type Foundation, type FoundationGroup, type FoundationProperty, type FoundationRm, type ModuleExclusion, type FoundationStreet } from '@/lib/property-foundation';
 
 /**
  * The property foundation, read once (docs/property-foundation-plan.md): every portal property with its
@@ -7,8 +7,13 @@ import { buildFoundation, type Foundation, type FoundationGroup, type Foundation
  * list are readable by anyone signed in; a limited person's records are cut by row level security).
  *
  * Every module reads properties through this, never a query of its own (npm run check:properties).
+ *
+ * `tree` keeps every level a property (Insurance, which insures a condo or a block as one, and the
+ * administration pages that edit the structure). Every other page leaves it out: there a level is a group
+ * of the buildings under it (owner, Dec 16 2026), and its pickers offer Rent Manager properties and buildings.
  */
-export async function loadPropertyFoundation(sb: any): Promise<Foundation> {
+export async function loadPropertyFoundation(sb: any, opts: { tree?: boolean } = {}): Promise<Foundation> {
+  const levels: LevelsAs = opts.tree ? 'properties' : 'groups';
   const page = async <T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> => {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {
@@ -27,7 +32,7 @@ export async function loadPropertyFoundation(sb: any): Promise<Foundation> {
   const [exclusions, streets] = await Promise.all([moduleExclusions(sb), propertyStreets(sb)]);
   const by = new Map<string, string[]>();
   for (const m of members) by.set(m.group_id, [...(by.get(m.group_id) ?? []), m.property_id]);
-  return buildFoundation(props, groups.map((g) => ({ ...g, members: by.get(g.id) ?? [] })), rm, exclusions, streets);
+  return buildFoundation(props, groups.map((g) => ({ ...g, members: by.get(g.id) ?? [] })), rm, exclusions, streets, { levels });
 }
 
 /**

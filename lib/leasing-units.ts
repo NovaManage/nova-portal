@@ -20,6 +20,7 @@ import { locatePlaces, savePlaces } from '@/lib/leasing-places';
 import { placeUnit, readTypeAlone, unitRow, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
 import type { Result as Done } from '@/lib/actions';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { partForStreet } from '@/lib/property-foundation';
 
 export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
   unplaced: number; byName: number; problems: string[] };
@@ -112,7 +113,8 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
 
         const out: any[] = [];
         for (const r of rows) {
-          const place = placeUnit({ location_id: loc, rm_property_id: r.rm_property_id, name: r.name, street: r.street }, portal, buildings);
+          const place = placeUnit({ location_id: loc, rm_property_id: r.rm_property_id, name: r.name, street: r.street }, portal, buildings,
+            (top, st) => partForStreet(foundation, top, st));
           if (!place) { counts.unplaced++; continue; }
           if (place.how === 'unit name') counts.byName++;
           out.push({ ...r, property_id: place.property_id, building_id: place.building_id, placed_by: place.how,

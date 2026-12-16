@@ -219,8 +219,9 @@ jobs:
         if: steps.fresh.outputs.stale == 'yes'
         env:
           TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
-          # pg_dump and psql 17, the test project's Postgres, from the official image.
-          PG_RUN: docker run --rm -i postgres:17.6
+          # pg_dump and psql 17, the test project's Postgres, from the official image. Taken from its
+          # public mirror on AWS: Docker Hub refused anonymous pulls on the runner (Dec 16 2026).
+          PG_RUN: docker run --rm -i public.ecr.aws/docker/library/postgres:17.6
         run: |
           if [ -z "$TEST_DATABASE_URL" ]; then
             echo "::error::The snapshot is out of date and TEST_DATABASE_URL is not set to take it again."; exit 1

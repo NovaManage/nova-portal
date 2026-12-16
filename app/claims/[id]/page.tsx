@@ -42,7 +42,7 @@ export default async function ClaimDetail(
       .order('created_at', { ascending: false }),
     sb.from('claim_documents').select('*').eq('claim_id', id).eq('active', true)
       .order('uploaded_at', { ascending: false }),
-    loadPropertyFoundation(sb).then((f) => ({ data: insurancePropertyChoices(f, [(claim as any).property_id].filter(Boolean)) })),
+    loadPropertyFoundation(sb, { tree: true }).then((f) => ({ data: insurancePropertyChoices(f, [(claim as any).property_id].filter(Boolean)) })),
     sb.from('carriers').select('id, name').eq('active', true).order('name'),
   ]);
 

@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { importSheetTab, sheetTabs, type TabResult } from '@/lib/leasing-sheet';
-import { Alert, Button, Card, CardBody, CardHead, Field, plural } from '@/components/ui';
+import { Alert, Button, Card, CardBody, CardHead, Field, plural, PropertySelect, type PropertyChoice } from '@/components/ui';
 import { plainError } from '@/lib/plain-error';
 
-type Choice = { id: string; name: string };
+type Choice = PropertyChoice;
 type Tab = { title: string; rows: number; property: string; on: boolean; result?: TabResult };
 
 /** The property a tab is most likely for: the property whose name starts with the tab's first word. */
@@ -71,11 +71,9 @@ export default function SheetImport({ properties }: { properties: Choice[] }) {
                       onChange={(e) => setTabs(tabs.map((x, k) => (k === i ? { ...x, on: e.target.checked } : x)))} /> <span className="n-strong">{t.title}</span>
                       <span className="n-sub">&nbsp;· up to {t.rows.toLocaleString('en-US')} rows</span></label>
                     {t.on && <Field label="Property" htmlFor={`tab-${i}`}>
-                      <select id={`tab-${i}`} className="n-select" value={t.property} disabled={busy}
-                        onChange={(e) => setTabs(tabs.map((x, k) => (k === i ? { ...x, property: e.target.value } : x)))}>
-                        <option value="">No property (one the portal doesn’t manage)</option>
-                        {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                      </select>
+                      <PropertySelect id={`tab-${i}`} choices={properties} value={t.property || null} disabled={busy}
+                        none="No property (one the portal doesn’t manage)"
+                        onChange={(v) => setTabs(tabs.map((x, k) => (k === i ? { ...x, property: v ?? '' } : x)))} />
                     </Field>}
                     {t.result && <span className={t.result.ok ? 'n-sub' : 'n-strong'}>{line(t.result)}</span>}
                   </div>

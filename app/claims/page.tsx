@@ -20,7 +20,7 @@ export default async function Claims() {
     sb.from('policies_seen')
       .select('id, policy_number, effective_date, expiration_date, record_only, carriers(name), policy_types(code)')
       .order('expiration_date', { ascending: false }),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     sb.from('carriers').select('id, name').eq('active', true).order('name'),
   ]);
 

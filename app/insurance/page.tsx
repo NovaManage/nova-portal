@@ -97,7 +97,7 @@ export default async function Overview() {
     // Read whole (one read stops at 1,000 rows whatever .limit asks); the property filter is the shared one.
     readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, properties(name)').order('id')),
     sb.from('policy_types').select('code, category'),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     // Payments not decided after a property came off or a policy was cancelled (owner, Nov 26 2026).
     seesMoney ? undecidedPayments(sb) : Promise.resolve([]),
   ]);

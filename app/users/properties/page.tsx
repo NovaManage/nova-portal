@@ -37,7 +37,7 @@ export default async function Properties() {
     sb.from('properties').select('*').order('name'),
     sb.from('rm_properties').select('location_id, property_id, location_name, short_name, name, is_property, gone_at')
       .order('location_name').order('name'),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     // The editor's own rows: every group (active or not) and its direct members, as stored.
     sb.from('property_groups').select('id, name, kind, note').order('name'),
     readAll(() => sb.from('property_group_members').select('group_id, property_id').order('group_id').order('property_id')),
