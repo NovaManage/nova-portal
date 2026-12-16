@@ -32,7 +32,10 @@ export default async function ComplianceSetup() {
   // Violations and Section 8: its own part of Setup (compliance.settings.violations).
   const vio = holds(p, 'compliance.settings.violations', 'view');
   const [vioSettings, issuers] = vio ? await Promise.all([loadVioSettings(sb), loadIssuers(sb)]) : [null, []];
-  return <SetupView settings={settings} canEdit={holds(p, 'compliance.settings', 'edit')} canRefresh={['compliance.today_refresh', 'compliance.refresh', 'compliance.tech_refresh'].some((k) => holds(p, k, 'allow'))} runs={runs ?? []} techs={techs} places={places}
+  return <SetupView settings={settings}
+    can={{ moveOuts: holds(p, 'compliance.settings.move_outs', 'edit'), techs: holds(p, 'compliance.settings.technicians', 'edit'),
+      violations: holds(p, 'compliance.settings.violations', 'edit') }}
+    canRefresh={['compliance.today_refresh', 'compliance.refresh', 'compliance.tech_refresh'].some((k) => holds(p, k, 'allow'))} runs={runs ?? []} techs={techs} places={places}
     violations={vioSettings ? <ViolationsSetup settings={vioSettings} issuers={issuers} canEdit={holds(p, 'compliance.settings.violations', 'edit')}
       canIssuers={holds(p, 'compliance.violations.cases', 'edit')}
       canConnect={holds(p, 'compliance.settings.violations', 'edit') && holds(p, 'compliance.create_orders', 'allow')} /> : null} />;

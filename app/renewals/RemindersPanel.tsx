@@ -1,5 +1,5 @@
 'use client';
-import { Badge, Button, DL, DataTable, Field, fmtDateTime, fmtDate } from '@/components/ui';
+import { Badge, Button, DL, DataTable, Field, SetupCard, fmtDateTime, fmtDate } from '@/components/ui';
 
 /**
  * The reminder emails and the switching hurdle: when the renewal notices go
@@ -7,7 +7,7 @@ import { Badge, Button, DL, DataTable, Field, fmtDateTime, fmtDate } from '@/com
  * renewals were made a guided flow — it only moved to its own file.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { orderedBands, bandLabel, type Settings, type HurdleBand } from '@/lib/renewal';
@@ -21,7 +21,11 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
   const { run, busy } = useRun();
   const canSettings = useCan('insurance.renewal_settings', 'allow');
   const canTest = useCan('insurance.send_test_reminder', 'allow');
-  const [editSettings, setEditSettings] = useState(false);
+  /* The reminder settings are a Setup card (components/ui/Setup.tsx): words until Edit settings, then the
+     form, saved with the card's Save. The form keeps its own fields; Save reads them from it. */
+  const form = useRef<HTMLFormElement>(null);
+  const [touched, setTouched] = useState(false);
+  const saveSettings = () => saveRenewalSettings(new FormData(form.current!)).then((r) => { if (r.ok) setTouched(false); return r; });
   const [bands, setBands] = useState<HurdleBand[]>(() => orderedBands(settings));
   const [testFor, setTestFor] = useState('');
   const [testKind, setTestKind] = useState('start');
@@ -29,21 +33,12 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
 
   return (
     <>
-      <div className="n-card">
-        <div className="n-card-head">
-          <h2>Reminder emails</h2>
-          <div className="n-row">
-            <span className={`n-badge ${rawSettings?.reminders_active ? 'ok' : 'mute'}`}>
-              {rawSettings?.reminders_active ? 'on' : 'off'}
-            </span>
-            {canSettings && !editSettings && (
-              <Button size="sm"
-                onClick={() => setEditSettings(true)}>Edit settings</Button>
-            )}
-          </div>
-        </div>
-        {!editSettings ? (
-          <div className="n-card-body">
+      <SetupCard id="reminders" title="Reminder emails" sub="When a renewal’s reminders go out, to whom, and the switching hurdle."
+        canEdit={canSettings} word="Edit" dirty={touched} onSave={saveSettings}
+        onCancel={() => { setTouched(false); setBands(orderedBands(settings)); }}
+        meta={<span className={`n-badge ${rawSettings?.reminders_active ? 'ok' : 'mute'}`}>{rawSettings?.reminders_active ? 'on' : 'off'}</span>}
+        view={(
+          <div className="n-stack">
             <DL className="n-cols-4" items={[
               { label: 'Send to', value: (rawSettings?.recipients ?? []).join(', ') || 'Nobody yet' },
               { label: 'Start shopping', value: `${settings.days_before_start} days before expiry` },
@@ -57,14 +52,9 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
             </div>
             <DL className="n-cols-4" items={orderedBands(settings).map((b, i, all) => ({ label: bandLabel(b, all[i - 1]), value: `${b.pct}%`, mono: true }))} />
           </div>
-        ) : (
-        <div className="n-card-body">
-          <form className="n-stack" onSubmit={async (e) => {
-            e.preventDefault();
-            const r = await run(() => saveRenewalSettings(new FormData(e.currentTarget)));
-            if (r.ok) setEditSettings(false);
-          }}>
-            <fieldset disabled={!canSettings} className="n-fieldset">
+        )}>
+          <form ref={form} className="n-stack" onChange={() => setTouched(true)} onSubmit={(e) => e.preventDefault()}>
+            <fieldset className="n-fieldset">
               <div className="n-field">
                 <label htmlFor="rem-recipients">Send to</label>
                 <input id="rem-recipients" name="recipients"
@@ -129,7 +119,7 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
                     <span className="n-sub n-self-end">{bandLabel(b, bands[i - 1])}</span>
                     <Button size="sm" className="n-self-end"
                       disabled={bands.length < 2}
-                      onClick={() => setBands(bands.filter((_, j) => j !== i))}>
+                      onClick={() => { setBands(bands.filter((_, j) => j !== i)); setTouched(true); }}>
                       Remove the band
                     </Button>
                   </div>
@@ -140,7 +130,7 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
                   const bounded = bands.filter((b) => b.upTo != null);
                   const open = bands.filter((b) => b.upTo == null);
                   const last = (bounded[bounded.length - 1]?.upTo as number) ?? 0;
-                  setBands([...bounded, { upTo: last * 2 || 10000, pct: 5 }, ...open]);
+                  setBands([...bounded, { upTo: last * 2 || 10000, pct: 5 }, ...open]); setTouched(true);
                 }}>Add a band</Button>
 
               <label className="n-check">
@@ -161,27 +151,14 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
                 </span>
               </label>
 
-              <div className="n-row">
-                <Button variant="primary" type="submit" disabled={busy || !canSettings}>Save settings</Button>
-                <Button
-                  onClick={() => { setEditSettings(false); setBands(orderedBands(settings)); }}>
-                  Cancel
-                </Button>
-              </div>
             </fieldset>
           </form>
-        </div>
-        )}
-      </div>
+      </SetupCard>
 
 
-      <div className="n-card">
-        <div className="n-card-head"><h2>Test it</h2></div>
-        <div className="n-card-body">
-          <p className="n-sub">
-            Reminders run automatically each weekday morning. These two let you check the
-            wiring without waiting for a date to come round.
-          </p>
+      <SetupCard id="reminders-test" title="Test it" canEdit={canTest}
+        sub="Reminders run automatically each weekday morning. These let you check the wiring without waiting for a date to come round.">
+        <div className="n-stack">
           <div className="n-row">
             <div>
               <label>Policy</label>
@@ -248,7 +225,7 @@ export default function RemindersPanel({ settings, rawSettings, runs = [], upcom
             {!canTest && ' You don’t have permission to send a test reminder, so these are switched off.'}
           </div>
         </div>
-      </div>
+      </SetupCard>
     </>
   );
 }
