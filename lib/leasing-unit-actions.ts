@@ -132,7 +132,8 @@ export async function saveUnitType(typeId: string, x: UnitTypeInput): Promise<Re
  * unit dropdown for the special able to select more than one"). A unit chosen gets its own offer; a property with
  * none of its units chosen gets one offer for every unit there. All are saved together or none.
  */
-export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]; first_month: string; starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
+export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]; kind?: 'first_month' | 'no_proration'; first_month?: string; move_in_from?: string | null;
+  starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
   const me = await who([['leasing.units.units', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   const props = [...new Set(Array.isArray(x.property_ids) ? x.property_ids : [])];
@@ -140,11 +141,20 @@ export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]
   if (!props.length || !props.every(isId)) return { ok: false, error: 'Choose at least one property.' };
   if (!unitIds.every(isId)) return { ok: false, error: 'Choose the units from the list.' };
   if (props.length > 200 || unitIds.length > 500) return { ok: false, error: 'That is more than one offer can be saved on at once.' };
-  const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
-  const cents = Math.round(Number(typed) * 100);
-  if (cents > 1_000_000) return { ok: false, error: 'The first month is at most $10,000.' };
+  // Two kinds (Dec 16 2026): a lower first month, or no prorated rent moving in from a day (the rest of that month free,
+  // the next month and the deposit paid in full).
+  const kind = x.kind === 'no_proration' ? 'no_proration' : 'first_month';
   const day = /^\d{4}-\d{2}-\d{2}$/;
+  let cents: number | null = null;
+  if (kind === 'first_month') {
+    const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
+    cents = Math.round(Number(typed) * 100);
+    if (cents > 1_000_000) return { ok: false, error: 'The first month is at most $10,000.' };
+  } else {
+    if (!day.test(String(x.move_in_from ?? ''))) return { ok: false, error: 'Give the first move-in day the offer covers.' };
+    if (x.move_in_from! > x.ends_on) return { ok: false, error: 'The first move-in day is after the offer ends.' };
+  }
   if (!day.test(String(x.ends_on ?? ''))) return { ok: false, error: 'Give the last day of the offer.' };
   if (x.starts_on && !day.test(x.starts_on)) return { ok: false, error: 'The first day isn’t a date.' };
   if (x.starts_on && x.starts_on > x.ends_on) return { ok: false, error: 'The offer starts after it ends.' };
@@ -155,7 +165,7 @@ export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]
     if (units.length !== unitIds.length || units.some((u) => !props.includes(u.property_id))) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
   }
   const withUnit = new Set(units.map((u) => u.property_id));
-  const base = { first_month_cents: cents, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
+  const base = { kind, first_month_cents: cents, move_in_from: kind === 'no_proration' ? x.move_in_from : null, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
   const rows = [...units.map((u) => ({ ...base, property_id: u.property_id, unit_id: u.id })),
     ...props.filter((p) => !withUnit.has(p)).map((p) => ({ ...base, property_id: p, unit_id: null }))];
   const ins = await me.sb.from('leasing_offers').insert(rows).select('id');

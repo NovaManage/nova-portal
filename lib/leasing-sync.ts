@@ -151,7 +151,7 @@ async function readClosing(db: SupabaseClient, items: { lead: any; p: any }[], n
   const counts = { lease_sent: 0, lease_signed: 0, paid: 0 };
   if (!items.length) return counts;
   const today = todayNY();
-  const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today);
+  const { data: offerRows } = await db.from('leasing_offers').select('id, property_id, unit_id, kind, first_month_cents, move_in_from, starts_on, ends_on').gte('ends_on', today);
   const offers = withCovers((offerRows ?? []) as Offer[], await loadPropertyFoundation(db));
   // The unit a lead is renting: the one on its latest showing.
   const { data: shows } = await db.from('leasing_showings').select('lead_id, unit_id, starts_at').in('lead_id', items.map((x) => x.lead.id)).not('unit_id', 'is', null)

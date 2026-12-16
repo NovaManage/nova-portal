@@ -30,7 +30,7 @@ import { plainError } from '@/lib/plain-error';
 export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' } }: {
   /** The lead's reply draft, and the signature an email (HTML) or a text (a line) from the portal ends with (Leasing setup). */
   reply?: AutoReply | null; signature?: { html: string; text: string };
-  /** A first-month offer on their unit or property, in words ("First month $99 until Jan 31"). */
+  /** The move-in offers on their unit or property, in words ("First month $99 until Jan 31", "No prorated rent moving in from Dec 28 ..."). */
   offer?: string | null;
   telebroadLink: string | null;
   /** Where a text conversation opens in Telebroad (Leasing setup), with {phone} and {line}. */
@@ -397,7 +397,7 @@ function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text'
       <div className="n-stack">
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
-        {offer && <Alert tone="info" title={`${offer} on this unit. Mention it if it helps.`} />}
+        {offer && <Alert tone="info" title={`On this unit now: ${offer}. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
         <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
           <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />

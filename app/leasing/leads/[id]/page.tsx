@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
 import { loadAgents, loadEvents, loadLead, loadLeadRm, loadLeadShowings, loadLeasingSettings, loadOffers, loadPropertyChoices, loadUnitChoices } from '@/lib/leasing-data';
-import { offerFor, offerWords } from '@/lib/leasing-closing-core';
+import { noProrationTerms, offerWords, offersOn } from '@/lib/leasing-closing-core';
 import { todayNY, dayWords } from '@/lib/dates';
 import { signatureHtml, textSignOff } from '@/lib/leasing-autoreply-core';
 import { signerFor } from '@/lib/leasing-autoreply';
@@ -34,12 +34,13 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   // A first-month offer on the unit they saw last, else on their property (owner, Dec 8 2026).
   const lastUnit = [...showings].filter((s) => s.unit_id).sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0]?.unit_id ?? null;
   const { data: lastUnitRow } = lastUnit ? await sb.from('leasing_units').select('property_id').eq('id', lastUnit).maybeSingle() : { data: null };
-  const offer = offerFor(offers, { id: lastUnit, property_id: [lastUnitRow?.property_id ?? null, lead.property_id] }, today);
+  // Every kind on now: a lower first month and no prorated rent (Dec 16 2026), so the agent sees what they may offer.
+  const on = offersOn(offers, { id: lastUnit, property_id: [lastUnitRow?.property_id ?? null, lead.property_id] }, today);
   return (
     <LeadView lead={lead} events={events} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       agents={agents.filter((a) => a.active || a.id === lead.agent_id).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids, hours: a.hours }))}
       properties={properties} lostReasons={settings.lost_reasons} targetMin={settings.first_contact_minutes}
       showings={showings} rm={rm} units={units} showingMinutes={settings.showing_minutes} telebroadLink={settings.telebroad_link} telebroadTextLink={settings.telebroad_text_link}
-      offer={offer ? offerWords(offer, dayWords(offer.ends_on)) : null} reply={reply ?? null} signature={signature} />
+      offer={on.length ? on.map((o) => o.kind === 'no_proration' ? `${offerWords(o, dayWords)}. ${noProrationTerms(o, dayWords)}` : offerWords(o, dayWords)).join('. ') : null} reply={reply ?? null} signature={signature} />
   );
 }

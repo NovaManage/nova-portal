@@ -9,9 +9,9 @@ import { useMemo } from 'react';
 import type { OfferView, UnitView } from '@/lib/leasing-data';
 import type { Foundation } from '@/lib/property-foundation';
 import { glance, type GlanceRow, type SizeKey } from '@/lib/leasing-glance-core';
-import { offerFor, offerWords } from '@/lib/leasing-closing-core';
+import { offerFor, offersOn, offerWords } from '@/lib/leasing-closing-core';
 import { SEP } from '@/lib/leasing-units-core';
-import { Card, CardHead, DataTable, Figures, TextButton, fmtDate, fmtMoney, plural, type Column } from '@/components/ui';
+import { Alert, Card, CardHead, DataTable, Figures, TextButton, fmtDate, fmtMoney, plural, type Column } from '@/components/ui';
 
 const rent = (c: number | null) => (c === null ? 'Rent not set' : fmtMoney(c / 100, { whole: c % 100 === 0 }));
 const range = (min: number | null, max: number | null) => (min === null ? 'Rent not set'
@@ -21,8 +21,7 @@ const range = (min: number | null, max: number | null) => (min === null ? 'Rent 
 function status(u: UnitView, offers: OfferView[], today: string): string {
   const free = u.status === 'notice' ? (u.move_out_date ? `Free ${fmtDate(u.move_out_date)}` : 'On notice')
     : u.status === 'reserved' ? (u.held_for ? `Held for ${u.held_for}` : 'Held for an applicant') : 'Vacant now';
-  const o = offerFor(offers, u, today);
-  return [free, o && offerWords(o, fmtDate(o.ends_on))].filter(Boolean).join(SEP);
+  return [free, ...offersOn(offers, u, today).map((o) => offerWords(o, fmtDate))].join(SEP);
 }
 
 /** The short date on a unit on notice: "12/30", as the sheet wrote it. */
@@ -43,7 +42,7 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       {' '}<span className={u.status === 'reserved' ? undefined : 'n-strong'}>{u.rent_cents === null ? 'no rent' : rent(u.rent_cents)}</span>
       {u.status === 'notice' && <span className="n-muted">{' '}{u.move_out_date ? short(u.move_out_date) : 'notice'}</span>}
       {u.status === 'reserved' && <span>{' '}{u.held_for ? `held, ${u.held_for}` : 'held'}</span>}
-      {offerFor(offers, u, today) && <span className="n-muted">{' '}offer</span>}
+      {offerFor(offers, u, today) && <span className="n-muted">{' '}{offerWords(offerFor(offers, u, today)!, fmtDate).replace(/ until .*/, '').toLowerCase()}</span>}
     </span>);
   const cell = (k: SizeKey) => (r: GlanceRow<UnitView>) => {
     const places = r.cells[k];
@@ -57,6 +56,8 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
     ...sizes.map((s) => ({ key: `size_${s.key}`, label: s.label, sortValue: (r: GlanceRow<UnitView>) => r.cells[s.key]?.reduce((n, p) => n + p.units.length, 0) ?? null, render: cell(s.key) })),
   ];
 
+  // A move-in special is usually on every property (the December promotion): said once above the grid, not on each unit.
+  const specials = [...new Set(units.flatMap((u) => offersOn(offers, u, today)).filter((o) => o.kind === 'no_proration').map((o) => offerWords(o, fmtDate)))];
   const open = sizes.reduce((n, s) => n + s.ready, 0);
   const all = sizes.reduce((n, s) => n + s.count, 0);
   return <>
@@ -66,6 +67,7 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       <CardHead title="What we have to offer"
         sub={all ? `${plural(open, 'unit')} vacant or on notice${all > open ? `, ${all - open} held` : ''}, by town and property. A date is when a unit on notice frees up. Open a unit for its details.`
           : 'Nothing offered is vacant or on notice under these filters.'} />
+      {specials.length > 0 && <Alert tone="info" title={`${specials.join('; ')}.`}>Open a unit for the terms; the automatic replies tell renters about it.</Alert>}
       <DataTable compact columns={cols} rows={rows} rowKey={(r) => r.key} stickyKey="leasing.units.glance"
         empty="No offered unit is vacant, on notice or held. Clear the filters, or switch units on under Every unit." />
     </Card>

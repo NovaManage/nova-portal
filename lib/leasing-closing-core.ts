@@ -149,21 +149,30 @@ export function letterVerdict(r: FileReading, pay: Payments | null): { ok: boole
 
 /* ------------------------------------------------------------------ a first-month offer */
 
-export type Offer = { id: string; property_id: string; unit_id: string | null; first_month_cents: number; starts_on: string | null; ends_on: string;
+export type OfferKind = 'first_month' | 'no_proration';
+export type Offer = { id: string; property_id: string; unit_id: string | null; first_month_cents: number | null; starts_on: string | null; ends_on: string;
+  /** A lower first month (the Dec 8 2026 offer), or no prorated rent moving in from `move_in_from` (Dec 16 2026). Missing is the first. */
+  kind?: OfferKind; move_in_from?: string | null;
   /** The property and every part under it (`withCovers`). */
   covers?: string[] };
 
 /**
- * The first-month offer on a unit on a day: the unit's own, else its property's (owner, Dec 8 2026: per
- * property or unit, with an end date). The last day it is on is its end date.
+ * The offer of one kind that applies to a unit on a day: the unit's own first, else its property's (or the property
+ * of a part it sits in). The first-month kind is the default, as it was the only one: it is the money the Payments
+ * received step expects, and no-proration never changes that (they pay the full next month).
  */
-export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | (string | null)[] | null }, day: string): O | null {
-  const on = offers.filter((o) => o.ends_on >= day && (!o.starts_on || o.starts_on <= day));
+export function offerFor<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | (string | null)[] | null }, day: string, kind: OfferKind = 'first_month'): O | null {
+  const on = offers.filter((o) => (o.kind ?? 'first_month') === kind && o.ends_on >= day && (!o.starts_on || o.starts_on <= day));
   const props = (Array.isArray(unit.property_id) ? unit.property_id : [unit.property_id]).filter(Boolean) as string[];
   // A property's offer is on its buildings too: a unit is often filed under a building of the property the offer names.
   const covers = (o: O, pid: string) => o.property_id === pid || !!o.covers?.includes(pid);
   return (unit.id ? on.find((o) => o.unit_id === unit.id) : null)
     ?? props.map((pid) => on.find((o) => !o.unit_id && covers(o, pid))).find(Boolean) ?? null;
+}
+
+/** Every kind of offer on a unit on a day, first month first. */
+export function offersOn<O extends Offer>(offers: O[], unit: { id: string | null; property_id: string | (string | null)[] | null }, day: string): O[] {
+  return (['first_month', 'no_proration'] as const).map((k) => offerFor(offers, unit, day, k)).filter((o): o is O => !!o);
 }
 
 /** Each offer with the properties it covers: its own and every part under it (buildings, and theirs). */
@@ -172,7 +181,24 @@ export function withCovers<O extends Offer>(offers: O[], foundation: Foundation)
   return offers.map((o) => ({ ...o, covers: [...withParts(foundation, [o.property_id])] }));
 }
 
-/** An offer in words: "First month $99 until Jan 31". */
-export function offerWords(o: Pick<Offer, 'first_month_cents' | 'ends_on'>, endsWords: string): string {
-  return `First month ${fmtMoney(o.first_month_cents / 100, { whole: o.first_month_cents % 100 === 0 })} until ${endsWords}`;
+/** An offer in words: "First month $99 until Jan 31", or "No prorated rent moving in from Dec 28, until Dec 31". `day` writes a date. */
+export function offerWords(o: Pick<Offer, 'first_month_cents' | 'ends_on' | 'kind' | 'move_in_from'>, day: (d: string) => string): string {
+  if (o.kind === 'no_proration') return `No prorated rent moving in from ${day(o.move_in_from ?? o.ends_on)}, until ${day(o.ends_on)}`;
+  const c = o.first_month_cents ?? 0;
+  return `First month ${fmtMoney(c / 100, { whole: c % 100 === 0 })} until ${day(o.ends_on)}`;
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * A no-proration offer as a renter is told it, with its terms (owner, Dec 16 2026: "move in as early as December 28th
+ * with no prorated rent charged, provided their unit is move-in ready. To qualify, tenants must pay their security
+ * deposit in full along with January's rent"). The month after the move-in day is the one paid in full.
+ */
+export function noProrationTerms(o: Pick<Offer, 'move_in_from' | 'ends_on'>, day: (d: string) => string): string {
+  const from = o.move_in_from ?? o.ends_on;
+  const m = Number(from.slice(5, 7));
+  const month = MONTHS[(m - 1) % 12], next = MONTHS[m % 12];
+  return `Move in as early as ${day(from)} with no prorated rent charged for the rest of ${month}, if the unit is ready to move in. `
+    + `To qualify, the security deposit is paid in full together with ${next}’s rent. The offer is on until ${day(o.ends_on)}.`;
 }
