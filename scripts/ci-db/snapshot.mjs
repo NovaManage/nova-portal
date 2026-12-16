@@ -2,9 +2,9 @@
 //   schema.sql     the portal's schemas (public, private) with every function, view, policy, grant and trigger,
 //                  plus what lives outside them: the extensions they use, the default privileges of postgres
 //                  (check-security rule 14), the triggers on auth.users, the storage buckets and their policies;
-//   setup-data.sql the setup rows the portal and the seed expect (catalog, templates, settings, lists, the
-//                  original properties, the test logins' profiles and access), never a log, a token, an
-//                  invitation, another account or a row the seed makes itself (scripts/ci-db/lib.mjs);
+//   setup-data.sql the rows of the setup tables only (SETUP_TABLES in scripts/ci-db/lib.mjs: catalog, templates,
+//                  settings, reference lists, properties, the test logins' profiles and access), never another
+//                  account or a row the seed makes itself; every record comes from the seed;
 //   snapshot.json  when it was taken, the dated scripts/sql/ changes it covers, the test logins (id and email
 //                  only: CI gives them a new password every run) and how many rows each table brought.
 //
@@ -24,7 +24,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  LOGIN_DOMAIN, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
+  LOGIN_DOMAIN, SETUP_TABLES, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
   snapshotUrlRefusal,
 } from './lib.mjs';
 import { ALLOWLIST_PATH, check, commonWords } from '../check-private.mts';
@@ -154,7 +154,9 @@ const colsOf = new Map(rows(`${RO}select format('%I.%I', n.nspname, c.relname) |
  group by n.nspname, c.relname order by 1`).map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), l.slice(i + 1).split(',')]; }));
 
 const MARK = '@@ci-db-snapshot-table@@';
-const copied = tables.filter((t) => !NOT_COPIED.has(t.name) && !SEED_FILLED.has(t.name));
+const copied = tables.filter((t) => SETUP_TABLES.has(t.name));
+const missing = [...SETUP_TABLES].filter((n) => !tables.some((t) => t.name === n));
+if (missing.length) { console.error(`Setup tables not in the test project: ${missing.join(', ')} (SETUP_TABLES in scripts/ci-db/lib.mjs).`); process.exit(1); }
 const script = ['set statement_timeout = 0;', 'set default_transaction_read_only = on;'];
 for (const t of copied) {
   const where = setupRowFilter({ hasUuidId: t.hasUuidId, personCols: personCols.get(t.name) ?? [] });
@@ -237,7 +239,7 @@ if (Buffer.byteLength(setup) > SETUP_LIMIT_BYTES) {
   const big = Object.entries(bytes).sort((a, b) => b[1] - a[1]).slice(0, 15)
     .map(([t, n]) => `${t} ${(n / 1e3).toFixed(0)} kB (${counts[t]} rows)`).join(', ');
   console.error(`The setup rows come to ${(Buffer.byteLength(setup) / 1e6).toFixed(1)} MB, over ${SETUP_LIMIT_BYTES / 1e6} MB. `
-    + `The biggest: ${big}. Leave the seed's tables out (SEED_FILLED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
+    + `The biggest: ${big}. Copy fewer tables (SETUP_TABLES in scripts/ci-db/lib.mjs) rather than raise the limit.`);
   process.exitCode = 1;
 }
 

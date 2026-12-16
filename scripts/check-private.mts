@@ -175,7 +175,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const what = { email: 'email address', name: 'name of a person', staff: 'staff first name', policy: 'policy number' };
   console.error(`check:private found ${found.length} thing(s) that look like real people's information:`);
-  for (const f of found.slice(0, process.argv.includes('--all') ? Infinity : 200)) console.error(`  ${f.file}:${f.line}  ${what[f.rule]}: ${f.rule === 'staff' ? '(a staff first name)' : f.text}`);
+  // In CI the log is public (this repository is), so it names the place and the kind, never what was found
+  // (Dec 16 2026: a run's log printed names it had refused).
+  const quiet = !!process.env.CI;
+  for (const f of found.slice(0, process.argv.includes('--all') ? Infinity : 200)) {
+    console.error(`  ${f.file}:${f.line}  ${what[f.rule]}${quiet ? '' : `: ${f.rule === 'staff' ? '(a staff first name)' : f.text}`}`);
+  }
+  if (quiet) console.error('(What was found is not printed in CI, whose log is public: run npm run check:private locally to see it.)');
   console.error('Use invented people, addresses and policy numbers instead (scripts/test-data/README.md). If one of these '
     + `is invented, or is a street, firm or product, add it to ${ALLOWLIST_PATH} (names, notPeople or policies). `
     + 'Never add a real person or a real policy.');

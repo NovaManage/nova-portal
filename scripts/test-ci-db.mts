@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  LIVE_REF, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
+  LIVE_REF, SETUP_TABLES, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
   sessionPoolerUrl, setupRowFilter, snapshotFreshness, snapshotUrlRefusal,
 } from './ci-db/lib.mjs';
 import { scrub, standIn } from './ci-db/scrub.mts';
@@ -76,14 +76,12 @@ check('a dated change the snapshot doesn\'t cover fails; one removed or renamed 
   assert.ok(!snapshotFreshness(rec, undefined as any).ok);
 });
 
-check('the setup rows leave out logs, tokens and invitations', () => {
-  for (const t of ['public.change_log', 'public.perm_audit', 'public.rm_session', 'public.signup_invites']) assert.ok(NOT_COPIED.has(t), t);
-});
-
-check('the seed\'s big tables are left to the seed, never copied', () => {
-  for (const t of ['public.leasing_events', 'public.compliance_work_orders', 'public.collections_events']) assert.ok(SEED_FILLED.has(t), t);
-  for (const t of SEED_FILLED) assert.match(t, /^(public|private)\./, 'schema-qualified, as the snapshot names tables');
-  for (const t of NOT_COPIED) assert.match(t, /^(public|private)\./, 'schema-qualified, as the snapshot names tables');
+check('only setup tables are copied: never logs, tokens, invitations or records', () => {
+  for (const t of ['public.change_log', 'public.perm_audit', 'public.rm_session', 'public.signup_invites', 'public.policies',
+    'public.collections_cases', 'public.leasing_leads', 'public.payroll_employee_settings', 'public.payroll_run_cache'])
+    assert.ok(!SETUP_TABLES.has(t), t);
+  for (const t of ['public.perm_catalog', 'public.profiles', 'public.properties']) assert.ok(SETUP_TABLES.has(t), t);
+  for (const t of SETUP_TABLES) assert.match(t, /^(public|private)\./, 'schema-qualified, as the snapshot names tables');
 });
 
 check('the setup rows leave out the seed\'s rows and every person but the test logins', () => {

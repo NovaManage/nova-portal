@@ -72,39 +72,33 @@ export function snapshotFreshness(files, recorded) {
   return { ok: missing.length === 0 && gone.length === 0, missing, gone };
 }
 
-/** Tables whose rows never go into the setup data: logs, sign-in sessions with another system, invitations. */
-export const NOT_COPIED = new Set([
-  'public.change_log',        // the change log: the seed writes a year of invented history
-  'public.perm_audit',        // who changed whose access
-  'private.security_check_runs',
-  'public.rm_session',        // a Rent Manager sign-in token
-  'public.signup_invites',    // invitations name the people invited
-  // Caches and run records: made again by the portal or the seed, and large (whole pulls kept as JSON).
-  'public.payroll_run_cache', 'public.payroll_fc_snapshots', 'public.collections_dashboard_runs',
-  'public.leasing_job_runs', 'public.leasing_inbox_runs', 'public.compliance_runs',
-]);
-
 /**
- * Tables the standard seed fills (scripts/test-data/): their rows are the seed's work at live volume, made again on
- * every CI run, so none of them is copied (38 MB on Dec 16 2026, against a few hundred kB of setup rows). Also the
- * tables of people and insurance records, which the seed fills too: the test project's own older rows there are
- * where real-looking names and policy numbers turned up.
+ * The only tables whose rows go into CI's setup data (Dec 16 2026: setup tables only, never records): settings, the
+ * permission catalog and templates, reference lists, the properties every module is built on, and the test logins'
+ * own profiles and access. Everything else (policies, cases, leads, work orders, people, logs, caches, tokens,
+ * invitations) is left to the standard seed, which CI runs on every database it starts. A table is added here on
+ * purpose, and the private-data check still applies to its rows (scripts/ci-db/scrub.mts).
  */
-export const SEED_FILLED = new Set([
-  'public.policies', 'public.policy_allocations', 'public.policy_actions', 'public.policy_documents',
-  'public.policy_finance_terms', 'public.policy_links', 'public.policy_notices', 'public.finance_agreement_policies',
-  'public.renewal_cycles', 'public.renewal_events', 'public.renewal_quotes', 'public.renewal_tasks',
-  'public.claims', 'public.claim_communications', 'public.recommendations', 'public.broker_contacts',
-  'public.payroll_employee_settings', 'public.payroll_employees', 'public.payroll_exception_reviews',
-  'public.payroll_exception_sends', 'public.payroll_review_rows',
-  'public.accrual_entries', 'public.cash_events',
-  'public.collections_alloc_groups', 'public.collections_calls', 'public.collections_cases', 'public.collections_events',
-  'public.collections_reviews',
-  'public.compliance_inspections', 'public.compliance_make_readies', 'public.compliance_move_outs', 'public.compliance_mr_cards',
-  'public.compliance_mr_items', 'public.compliance_tech_inspections', 'public.compliance_vio_cases', 'public.compliance_vio_docs',
-  'public.compliance_vio_events', 'public.compliance_vio_items', 'public.compliance_vio_orders', 'public.compliance_work_orders',
-  'public.leasing_calls', 'public.leasing_events', 'public.leasing_knowledge', 'public.leasing_lead_rm', 'public.leasing_leads',
-  'public.leasing_research_threads', 'public.leasing_showings', 'public.leasing_units',
+export const SETUP_TABLES = new Set([
+  // The permission model and what it reads.
+  'public.modules', 'public.perm_catalog', 'public.perm_templates', 'public.perm_template_grants',
+  'private.perm_migrations', 'private.hidden_columns', 'private.change_log_exempt',
+  // The test logins (rows naming anyone else are filtered out: setupRowFilter).
+  'public.profiles', 'public.perm_overrides', 'public.perm_scope',
+  // Settings, one row each.
+  'public.ai_settings', 'public.collections_settings', 'public.compliance_settings', 'public.compliance_vio_settings',
+  'public.compliance_mr_state', 'public.inventory_settings', 'public.leasing_settings', 'public.rec_settings',
+  'public.renewal_settings', 'public.payroll_settings', 'public.payroll_options', 'public.payroll_data_stamp',
+  'public.payroll_run_guide',
+  // Reference lists the portal and the seed read.
+  'public.policy_types', 'public.carriers', 'public.finance_companies', 'public.gl_accounts', 'public.inventory_items',
+  'public.compliance_mr_crews', 'public.collections_cycles', 'public.leasing_unit_types',
+  'public.payroll_run_types', 'public.payroll_rate_kinds', 'public.payroll_wc_types', 'public.payroll_commission_types',
+  'public.payroll_gl_accounts', 'public.payroll_departments', 'public.payroll_bill_groups', 'public.payroll_locations',
+  'public.payroll_listing_locations', 'public.payroll_reminders',
+  // The properties every module is built on (Rent Manager's, location 900 on the test project).
+  'public.rm_properties', 'public.properties', 'public.property_groups', 'public.property_group_members',
+  'public.entities', 'public.buildings', 'public.payroll_properties', 'public.payroll_units',
 ]);
 
 /** Test logins live at this invented domain (CLAUDE.md, "The test project"). */
