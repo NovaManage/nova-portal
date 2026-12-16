@@ -1771,6 +1771,17 @@ t('a NTQ letter is suggested to remove when the tenant paid, paid most, or promi
   assert.equal(letterRemoval({ ...base, owed_now: null, auto: null }, S, today), null);
 });
 
+// Rent Manager refuses a close with no outcome: "Other" left three NTQs open there (owner, Dec 16 2026).
+t('an eviction is always closed with an outcome, Withdrawal when none asked for is in the location', async () => {
+  const { closeOutcome } = await import('@/lib/collections-stages');
+  const loc3 = new Map([['tenant paid in full', 1], ['tenant vacated', 2], ['evicted', 9], ['withdrawal', 10], ['ntq expired', 11]]);
+  assert.equal(closeOutcome(loc3, ['paid in full']), 1);
+  assert.equal(closeOutcome(loc3, ['ntq expired', 'withdraw']), 11);
+  assert.equal(closeOutcome(loc3, []), 10);                      // "Other": Withdrawal
+  assert.equal(closeOutcome(loc3, ['stipulation ended']), 10);   // a location without the outcome asked
+  assert.equal(closeOutcome(new Map([['evicted', 9]]), []), null); // nothing to close with: said, never sent without one
+});
+
 // Send once, really once: the log row is claimed before the email goes (owner, Dec 15 2026).
 await (async () => {
   const { once } = await import('@/lib/collections-once');

@@ -161,3 +161,19 @@ export function rmUndoPlan(writes: LoggedWrite[]): RmUndoPlan {
 
 /** Whether an undo has anything to do in Rent Manager. */
 export const rmUndoNeeded = (p: RmUndoPlan) => Boolean(p.reopen || p.lateOff || p.recurringToUo.length);
+
+/**
+ * The Rent Manager outcome an eviction is closed with: the first of the names asked that the
+ * location has, else Withdrawal. Rent Manager refuses a close with no outcome ("EvictionOutcomeID
+ * must be specified if CloseDate is specified"), so before Dec 16 2026 a case closed as "Other"
+ * left its eviction open at Notice To Quit (owner: three NTQs opened by mistake at Nova South kept
+ * their NTQ in Rent Manager). Names are matched lower-case, as part of the outcome's name, in the
+ * case's own location's list. Pure (tested in scripts/test-collections.mts).
+ */
+export function closeOutcome(outcomes: Map<string, number>, names: string[]): number | null {
+  for (const n of [...names, 'withdraw']) {
+    const hit = [...outcomes].find(([k]) => k.includes(n.toLowerCase()));
+    if (hit) return hit[1];
+  }
+  return null;
+}
