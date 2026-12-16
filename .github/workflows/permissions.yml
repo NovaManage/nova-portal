@@ -19,6 +19,8 @@ on:
 
 permissions:
   contents: read
+  # The test database queue reads the other runs' jobs (scripts/ci-wait-turn.mjs).
+  actions: read
 
 # A newer push or description edit replaces the run still going (only the latest is merged).
 concurrency:
@@ -79,15 +81,21 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # One run at a time against the shared test project.
-    concurrency:
-      group: permissions-test-database
-      cancel-in-progress: false
+    # Up to 35 minutes waiting for the test database (the turn below), then the checks themselves, which
+    # stay well under 20.
+    timeout-minutes: 60
     env:
       DB: ${{ secrets.TEST_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
+
+      # One queue for every job that uses the shared test database (scripts/ci-wait-turn.mjs): waits while
+      # another pull request's run is using it, first come, first served; never cancels anyone.
+      - name: Wait for the test database
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WAIT_LIMIT_MIN: '35'
+        run: node scripts/ci-wait-turn.mjs
 
       - name: The TEST project only
         id: guard

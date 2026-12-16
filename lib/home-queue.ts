@@ -6,6 +6,7 @@
  * from where the module's pages take them, so Home never counts differently. Server only.
  */
 import { holds } from '@/lib/permissions/server';
+import { signedIn } from '@/lib/supabase/who';
 import { todayNY } from '@/lib/dates';
 import { daysPast, nextProcessing } from '@/lib/next-processing';
 
@@ -240,8 +241,8 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         href: '/compliance/violations/letters', go: 'Check them' });
       /* A finished work order that did not settle every repair (owner, Dec 14 2026): the person who follows
          the case is asked, and so is everyone when nobody follows it. */
-      const { data: u } = await sb.auth.getUser();
-      const mine = open.filter((c) => c.toSet > 0 && (!c.follow_by || c.follow_by === u?.user?.id));
+      const u = await signedIn(sb);
+      const mine = open.filter((c) => c.toSet > 0 && (!c.follow_by || c.follow_by === u?.id));
       const toSet = mine.reduce((t, c) => t + c.toSet, 0);
       if (toSet) items.push({ module: 'compliance', late: null, count: toSet,
         title: `${plural(toSet, 'repair needs', 'repairs need')} your word after the work order`,
@@ -249,14 +250,14 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         href: mine.length === 1 ? `/compliance/violations/${mine[0].id}` : '/compliance/violations?show=toset', go: 'Set them' });
       /* A citation for a missed due date while the work isn't finished: appeal within the days set on Setup;
          and a case to call the inspector or agency about (owner, Dec 14 2026). */
-      const appeal = open.filter((c) => c.appeal?.state === 'to_file' && (!c.follow_by || c.follow_by === u?.user?.id));
+      const appeal = open.filter((c) => c.appeal?.state === 'to_file' && (!c.follow_by || c.follow_by === u?.id));
       if (appeal.length) {
         const first = appeal.map((c) => c.appeal!.due!).sort()[0];
         items.push({ module: 'compliance', late: appeal.some((c) => c.appeal!.late) ? 1 : 0, count: appeal.length,
           title: `${plural(appeal.length, 'citation')} to appeal`, line: `The work isn’t finished; the first is due ${new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`, tone: 'stop', state: 'blocked',
           href: appeal.length === 1 ? `/compliance/violations/${appeal[0].id}` : '/compliance/violations?show=appeal', go: 'See them' });
       }
-      const call = open.filter((c) => c.call && (!c.follow_by || c.follow_by === u?.user?.id));
+      const call = open.filter((c) => c.call && (!c.follow_by || c.follow_by === u?.id));
       if (call.length) items.push({ module: 'compliance', late: null, count: call.length,
         title: `${plural(call.length, 'violation case')} to call for the re-inspection`, line: 'The work is done, or the inspector hasn’t come or set a date', tone: 'warn', state: 'attention',
         href: call.length === 1 ? `/compliance/violations/${call[0].id}` : '/compliance/violations?show=tocall', go: 'See them' });
