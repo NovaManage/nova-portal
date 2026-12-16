@@ -189,7 +189,8 @@
     "2027-02-02-leasing-units-held-for.sql",
     "2027-02-02-shared-property-fields.sql",
     "2027-02-03-leasing-offers-no-proration.sql",
-    "2027-02-04-leasing-offers-one-special.sql"
+    "2027-02-04-leasing-offers-one-special.sql",
+    "2027-02-05-payroll-property-ids.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
@@ -302,14 +303,14 @@
     "public.payroll_listing_locations": 1,
     "public.payroll_locations": 1,
     "public.payroll_options": 1,
-    "public.payroll_properties": 2,
+    "public.payroll_properties": 44,
     "public.payroll_rate_kinds": 26,
     "public.payroll_rates": 27,
     "public.payroll_reminders": 4,
     "public.payroll_run_guide": 1,
     "public.payroll_run_types": 2,
     "public.payroll_settings": 4,
-    "public.payroll_units": 42,
+    "public.payroll_units": 286,
     "public.payroll_wc_types": 2,
     "public.perm_catalog": 973,
     "public.perm_overrides": 72,
