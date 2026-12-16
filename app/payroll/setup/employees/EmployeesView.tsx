@@ -5,49 +5,78 @@ import { useState } from 'react';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { setPayrollSetting, setEmployeeSetting, setOffHoursExclusion, setCtsRequired } from '@/lib/payroll-review-actions';
-import { Alert, Badge, Button, Card, CardBody, CardHead, Field, TextButton, DataTable, Drawer as Modal, fmtDate } from '@/components/ui';
+import { Alert, Badge, Button, DL, Field, SetupCard, TextButton, DataTable, Drawer as Modal, fmtDate, orNotSet, useSetupOpen } from '@/components/ui';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { plainHidden } from '@/lib/permissions/redact';
 
 const is1099 = (tax: string) => tax.toUpperCase().startsWith('NEC');
 
-/** The email notices: a list of addresses, each kind on or off. */
-function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }: any) {
+/**
+ * The run notices: which kinds go, and to whom. One Setup card (components/ui/Setup.tsx): read as words
+ * until Edit, then the boxes and the addresses together, saved with the card's Save (a ticked box used to
+ * save at once; nothing on a Setup page saves without Save, owner Dec 15 2026).
+ */
+function Notices({ notices, settings, canSettings, adminEmails = [], preparerJob = null }: any) {
   const get = (k: string) => settings.find((s: any) => s.key === k)?.value ?? null;
-  const [to, setTo] = useState(String(get('notify_email') ?? '').split(/[\s,;]+/).filter(Boolean).join('\n'));
-  const list = String(get('notify_email') ?? '').split(/[\s,;]+/).filter(Boolean);
-  const anAdmin = list.some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
-  /* Which notices go is saved as each box is ticked; the addresses are saved with the card's button,
-     so the boxes come first and the addresses sit right above the button that saves them. */
+  const words = (raw: unknown) => String(raw ?? '').split(/[\s,;]+/).filter(Boolean);
+  const startOn = Object.fromEntries(notices.map((n: any) => [n.key, get(n.key) !== 'off'])) as Record<string, boolean>;
+  const startTo = words(get('notify_email')).join('\n');
+  const [was, setWas] = useState({ on: startOn, to: startTo });
+  const [on, setOn] = useState(startOn);
+  const [to, setTo] = useState(startTo);
+  const list = words(was.to);
+  // The Run preparer job's holder gets every run notice too (owner, Dec 16 2026), shown with the list.
+  const preparer: string | null = preparerJob?.email ?? null;
+  const preparerExtra = preparer && !list.some((a) => a.toLowerCase() === preparer.toLowerCase()) ? preparer : null;
+  const sentTo = [...list, ...(preparerExtra ? [`${preparerExtra} (Run preparer)`] : [])];
+  const anAdmin = [...list, ...(preparer ? [preparer] : [])]
+    .some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
+  const preparerNote = preparer
+    ? <>Whoever holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a> gets every notice too: now {preparerJob?.name ?? preparer}.</>
+    : <>Nobody holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a>; whoever does will get every notice too.</>;
+  const dirty = to !== was.to || JSON.stringify(on) !== JSON.stringify(was.on);
+  const offList = notices.filter((n: any) => !was.on[n.key]);
+  const save = async () => {
+    for (const n of notices) {
+      if (on[n.key] === was.on[n.key]) continue;
+      const r = await setPayrollSetting(n.key, on[n.key] ? 'on' : 'off');
+      if (!r.ok) return r;
+    }
+    const r = to !== was.to ? await setPayrollSetting('notify_email', to) : { ok: true as const, message: 'Saved.' };
+    if (r.ok) setWas({ on, to });
+    return r;
+  };
   return (
-    <div className="n-stack">
-        <h3 className="n-h3">Run notices</h3>
-        <div className="n-stack">
-          <div className="n-row">
-            <strong className="n-strong">Sent to:</strong>
-            {list.length ? list.map((a) => <Badge key={a} tone="info">{a}</Badge>) : <Badge tone="stop">Nobody</Badge>}
-          </div>
-          {list.length > 0 && !anAdmin && (
-            <Alert tone="warn">No admin’s own address is on the list ({adminEmails.join(', ')}), so no admin gets these notices directly.</Alert>
-          )}
-          <p className="n-m0">Who the portal tells what happened on a run. The packet to the approver is never sent from here,
-            and each event is sent once per run.</p>
-          {/* One notice per line: as a run of inline checkboxes they wrapped mid-sentence. */}
-          <div className="n-checks" role="group" aria-label="Which notices are sent">
-            {notices.map((n: any) => (
-              <label key={n.key} className="n-check">
-                <input className="n-check" type="checkbox" disabled={!canSettings || busy} checked={get(n.key) !== 'off'}
-                  onChange={(e) => act(() => setPayrollSetting(n.key, e.target.checked ? 'on' : 'off'))} /> {n.label}
-              </label>
-            ))}
-          </div>
-          <Field label="Addresses, one per line" htmlFor="notify-to" hint="A ticked notice is saved at once; the addresses with their button.">
-            <textarea id="notify-to" className="n-textarea" rows={Math.max(2, to.split('\n').length)} value={to} disabled={!canSettings} placeholder="name@example.com"
-              onChange={(e) => setTo(e.target.value)} />
-          </Field>
-          {canSettings && <div><Button size="sm" disabled={busy} onClick={() => act(() => setPayrollSetting('notify_email', to))}>Save the addresses</Button></div>}
+    <SetupCard id="notices" title="Run notices" sub="Who the portal tells what happened on a run. The packet to the approver is never sent from here, and each event is sent once per run."
+      canEdit={canSettings} word={list.length ? 'Edit' : 'Add'} dirty={dirty} onSave={save} onCancel={() => { setOn(was.on); setTo(was.to); }}
+      view={<div className="n-stack">
+        {(list.length > 0 || preparer) && !anAdmin && (
+          <Alert tone="warn">No admin’s own address is on the list ({adminEmails.join(', ')}), so no admin gets these notices directly.</Alert>
+        )}
+        <DL items={[
+          { label: 'Sent to', value: sentTo.length ? sentTo.join(', ') : orNotSet(null, 'Nobody') },
+          // A count, and only the ones switched off by name: the full list, one per line, is under Edit.
+          { label: 'Notices sent', value: offList.length === 0 ? `All ${notices.length}` : offList.length === notices.length ? orNotSet(null, 'None')
+            : `${notices.length - offList.length} of ${notices.length}` },
+          offList.length > 0 && offList.length < notices.length ? { label: 'Not sent', value: <ul className="n-bullets">{offList.map((n: any) => <li key={n.key}>{n.label}</li>)}</ul> } : null,
+        ]} />
+        <p className="n-m0">{preparerNote}</p>
+      </div>}>
+      <div className="n-stack">
+        {/* One notice per line: as a run of inline checkboxes they wrapped mid-sentence. */}
+        <div className="n-checks" role="group" aria-label="Which notices are sent">
+          {notices.map((n: any) => (
+            <label key={n.key} className="n-check">
+              <input className="n-check" type="checkbox" checked={on[n.key]} onChange={(e) => setOn({ ...on, [n.key]: e.target.checked })} /> {n.label}
+            </label>
+          ))}
         </div>
-    </div>
+        <Field label="Addresses, one per line" htmlFor="notify-to" hint="Whoever holds the Run preparer job gets every notice too, without being listed here.">
+          <textarea id="notify-to" className="n-textarea" rows={Math.max(2, to.split('\n').length)} value={to} placeholder="name@example.com"
+            onChange={(e) => setTo(e.target.value)} />
+        </Field>
+      </div>
+    </SetupCard>
   );
 }
 
@@ -56,7 +85,7 @@ function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }
  * is each employee's defaults. They sit in two sections of the one setup page (owner, Nov 23 2026).
  */
 export default function EmployeesView({ people, positions, settings, reviewEmail, approverEmail = '', approverName = '',
-  reviewerJob = null, approverJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
+  reviewerJob = null, approverJob = null, preparerJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
   // Every setting here, the run's and each employee's, is Change payroll settings.
   const canSettings = useCan('payroll.manage_settings', 'allow');
   const canGas = useCan('payroll.people.payroll_employee_settings.gas_eligible', 'edit');
@@ -75,6 +104,27 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
   const [ctsFor, setCtsFor] = useState<any>(null);
   const [ctsValue, setCtsValue] = useState<'required' | 'not_required'>('required');
   const [ctsReason, setCtsReason] = useState('');
+  /* The two choices in the employees table change only while its card is open, and are saved together with
+     its Save (each select used to save the moment it changed; nothing on a Setup page saves without Save). */
+  const editing = useSetupOpen().open === 'people';
+  type Pick = 'billAs' | 'gasEligible';
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  const pickOf = (id: string, k: Pick, saved: string) => picks[`${id}|${k}`] ?? saved;
+  const pick = (id: string, k: Pick, value: string, saved: string) => setPicks((x) => {
+    const n = { ...x };
+    if (value === saved) delete n[`${id}|${k}`]; else n[`${id}|${k}`] = value;
+    return n;
+  });
+  const savePicks = async () => {
+    const changes = Object.entries(picks);
+    for (const [key, value] of changes) {
+      const [id, k] = key.split('|') as [string, Pick];
+      const r = await setEmployeeSetting(id, k === 'billAs' ? { billAs: value || null } : { gasEligible: (value || null) as any });
+      if (!r.ok) return r;
+    }
+    setPicks({});
+    return { ok: true as const, message: changes.length === 1 ? 'Saved.' : `${changes.length} changes saved.` };
+  };
 
   return (
     <>
@@ -105,56 +155,53 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
         </Modal>
       )}
 
-      {part === 'contacts' && (
-        /* Every address in one card (owner, Nov 23 2026): the reviewer, the approver and the notice list,
-           each saved with its own button, then which notices go. */
-        <Card>
-          <CardBody>
-            <div className="n-stack loose">
-              <div className="n-stack tight">
-                <JobHolder job={reviewerJob} label="Exception reviewer" />
-                <Field label="Exception reviewer’s address, while nobody holds the job" htmlFor="review-email"
-                  hint="The day’s exceptions and the sign-off go to the exception reviewer; the morning pull sends them by itself. They sign in with a Payroll reviewer account (People, under Administration).">
-                  <span className="n-row">
-                    <input id="review-email" className="n-input" type="email" value={email} disabled={!canSettings} placeholder="name@example.com"
-                      onChange={(e) => setEmail(e.target.value)} />
-                    {canSettings && <Button size="sm" disabled={busy} onClick={() => act(() => setPayrollSetting('review_email', email))}>Save</Button>}
-                  </span>
-                </Field>
-              </div>
-              <div className="n-stack tight">
-                <JobHolder job={approverJob} label="Approver" />
-                <Field label="Approver’s address, while nobody holds the job" htmlFor="tovi-email"
-                  hint="Step 7 sends the approval link here. No account is needed: the link opens the run’s figures and has the Approve button, and stops if the figures change.">
-                  <input id="tovi-email" className="n-input" type="email" value={tEmail} disabled={!canSettings} placeholder="name@example.com"
-                    onChange={(e) => setTEmail(e.target.value)} />
-                </Field>
-                <Field label="How to greet them" htmlFor="tovi-name">
-                  <span className="n-row">
-                    <input id="tovi-name" className="n-input" value={tName} disabled={!canSettings} onChange={(e) => setTName(e.target.value)} />
-                    {canSettings && <Button size="sm" disabled={busy} onClick={() => act(async () => {
-                      const r = await setPayrollSetting('tovi_email', tEmail);
-                      return r.ok ? setPayrollSetting('tovi_name', tName) : r;
-                    })}>Save</Button>}
-                  </span>
-                </Field>
-              </div>
-              <Notices notices={notices} settings={allSettings} canSettings={canSettings} act={act} busy={busy} adminEmails={adminEmails} />
+      {part === 'contacts' && (<>
+        {/* The reviewer, the approver and the notice list (owner, Nov 23 2026), each its own Setup card. */}
+        <SetupCard id="reviewer" title="Exception reviewer" sub="Gets the day’s exceptions and the sign-off; the morning pull sends them by itself."
+          canEdit={canSettings} word={reviewEmail ? 'Edit' : 'Add'} dirty={email !== (reviewEmail ?? '')} onCancel={() => setEmail(reviewEmail ?? '')}
+          onSave={() => setPayrollSetting('review_email', email)}
+          view={<div className="n-stack tight">
+            <JobHolder job={reviewerJob} label="Exception reviewer" />
+            <DL items={[{ label: 'Address while nobody holds the job', value: orNotSet(reviewEmail) }]} />
+          </div>}>
+          <div className="n-stack tight">
+            <JobHolder job={reviewerJob} label="Exception reviewer" />
+            <Field label="Exception reviewer’s address, while nobody holds the job" htmlFor="review-email"
+              hint="They sign in with a Payroll reviewer account (People, under Administration).">
+              <input id="review-email" className="n-input" type="email" value={email} placeholder="name@example.com" onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+          </div>
+        </SetupCard>
+        <SetupCard id="approver" title="Approver" sub="Step 7 sends the approval link. No account is needed: the link opens the run’s figures and has the Approve button, and stops if the figures change."
+          canEdit={canSettings} word={approverEmail ? 'Edit' : 'Add'} dirty={tEmail !== (approverEmail ?? '') || tName !== (approverName ?? '')}
+          onCancel={() => { setTEmail(approverEmail ?? ''); setTName(approverName ?? ''); }}
+          onSave={async () => { const r = await setPayrollSetting('tovi_email', tEmail); return r.ok ? setPayrollSetting('tovi_name', tName) : r; }}
+          view={<div className="n-stack tight">
+            <JobHolder job={approverJob} label="Approver" />
+            <DL items={[{ label: 'Address while nobody holds the job', value: orNotSet(approverEmail) }, { label: 'How to greet them', value: orNotSet(approverName) }]} />
+          </div>}>
+          <div className="n-stack tight">
+            <JobHolder job={approverJob} label="Approver" />
+            <div className="n-form-grid">
+              <Field label="Approver’s address, while nobody holds the job" htmlFor="tovi-email">
+                <input id="tovi-email" className="n-input" type="email" value={tEmail} placeholder="name@example.com" onChange={(e) => setTEmail(e.target.value)} />
+              </Field>
+              <Field label="How to greet them" htmlFor="tovi-name">
+                <input id="tovi-name" className="n-input" value={tName} onChange={(e) => setTName(e.target.value)} />
+              </Field>
             </div>
-          </CardBody>
-        </Card>
-      )}
+          </div>
+        </SetupCard>
+        <Notices notices={notices} settings={allSettings} canSettings={canSettings} adminEmails={adminEmails} preparerJob={preparerJob} />
+      </>)}
 
-      {part === 'people' && <div className="n-card" id="excluded">
-        <header className="n-card-head">
-          <h2>Employees <span className="n-tabular n-sub">{people.length}</span></h2>
-          <input className="n-input auto" type="search" placeholder="Find" aria-label="Find a person" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </header>
-        <div className="n-card-body">
-          <p className="n-sub n-m0">People as of the latest Fingercheck pull.{' '}
-            {excluded.length ? `${excluded.length} left out of the early/late punch check (Early/late column); ` : 'Nobody is left out of the early/late punch check; '}
-            security is left out by position. Every change here is kept on the Change log.</p>
-        </div>
+      {part === 'people' && <div id="excluded"><SetupCard id="people" clip canEdit={canSettings}
+        title={<>Employees <span className="n-tabular n-sub">{people.length}</span></>}
+        sub={<>People as of the latest Fingercheck pull.{' '}
+          {excluded.length ? `${excluded.length} left out of the early/late punch check (Early/late column); ` : 'Nobody is left out of the early/late punch check; '}
+          security is left out by position. Every change here is kept on the Change log.</>}
+        meta={<input className="n-input auto" type="search" placeholder="Find" aria-label="Find a person" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        dirty={Object.keys(picks).length > 0} onCancel={() => setPicks({})} onSave={savePicks}>
         {/* A person billed as another position than Fingercheck has them is tinted. */}
         <DataTable<any> compact stickyKey="payroll.setup.people" caption="People"
           rows={shown} rowKey={(p) => p.id} attention={(p) => Boolean(by.get(p.id)?.bill_as_position)}
@@ -170,9 +217,9 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
             { key: 'billAs', label: 'Always bill as position', sortValue: (p) => by.get(p.id)?.bill_as_position ?? null, render: (p) => {
               const s = by.get(p.id) ?? {};
               return (
-                <select className="n-select" value={s.bill_as_position ?? ''} disabled={!canSettings || busy}
+                <select className="n-select" value={pickOf(p.id, 'billAs', s.bill_as_position ?? '')} disabled={!editing}
                   aria-label={`Always bill ${p.name} as`}
-                  onChange={(e) => act(() => setEmployeeSetting(p.id, { billAs: e.target.value || null }))}>
+                  onChange={(e) => pick(p.id, 'billAs', e.target.value, s.bill_as_position ?? '')}>
                   <option value="">— as Fingercheck has it —</option>
                   {positions.map((c: string) => <option key={c} value={c}>{c}</option>)}
                 </select>
@@ -189,11 +236,10 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
                  Gas eligibility is a field of its own: hidden from someone who may not see it,
                  read-only for someone who may see it but not change it. */
               return s.__hidden?.includes('gas_eligible') ? <Hidden /> : (
-                <select className="n-select" value={s.gas_eligible ?? ''} disabled={!canSettings || !canGas || busy}
+                <select className="n-select" value={pickOf(p.id, 'gasEligible', s.gas_eligible ?? '')} disabled={!editing || !canGas}
                   aria-label={`Gas eligible, ${p.name}`}
                   title={ten99 ? 'On a 1099, gas is flagged every run unless it is agreed here' : undefined}
-                  onChange={(e) => act(() => setEmployeeSetting(p.id,
-                    { gasEligible: (e.target.value || null) as any }))}>
+                  onChange={(e) => pick(p.id, 'gasEligible', e.target.value, s.gas_eligible ?? '')}>
                   <option value="">Not set</option>
                   <option value="yes">{ten99 ? 'Yes — agreed for them' : 'Yes'}</option>
                   <option value="no">No</option>
@@ -256,7 +302,7 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
               );
             } },
           ]} />
-      </div>}
+      </SetupCard></div>}
     </>
   );
 }

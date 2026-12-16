@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRun } from '@/lib/useRun';
 import { useToast } from '@/components/Toast';
-import { Page, PageHead, Sections, PageSection, Card, CardHead, CardBody, DataTable, Badge, Button, Dialog, Switch, Footnote, Empty, TextButton,
-  Alert, DL, Field, Fold, type Column, type SectionGroup } from '@/components/ui';
+import { PageSection, CardBody, DataTable, Badge, Button, Dialog, Switch, Footnote, Empty, TextButton,
+  Alert, DL, Field, Fold, SetupPage, SetupCard, useSetupCards, type Column, type SectionGroup } from '@/components/ui';
 import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
 import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, findCustomers,
@@ -111,31 +111,22 @@ export default function SetupView({ can, items, settings, locations, properties,
   settings: { cap: string; autoPost: boolean; staleDays: number; billingLocation: number | null };
   locations: Location[]; properties: Prop[]; customers: Customer[]; excluded: ExcludedRow[]; notBuildings: NotBuilding[]; lastRead: string | null;
 }) {
-  const router = useRouter();
+  const { run, busy } = useRun();
   const toast = useToast();
-  const [, start] = useTransition();
-  const [busy, setBusy] = useState(false);
-  /** Runs an action, says how it went, and reads the page again. True when it worked. */
+  /** Runs an action that is not a card's Save (an item, a Clear, a read), through useRun with its own words. True when it worked. */
   const act = async (f: () => Promise<{ ok: boolean; error?: string; message?: string }>, done?: string | ((r: any) => string)) => {
-    setBusy(true);
-    try {
-      const r = await f();
-      if (!r.ok) { toast(r.error ?? 'That didn’t work.', false); return false; }
-      toast(typeof done === 'function' ? done(r) : done ?? r.message ?? 'Saved.');
-      start(() => router.refresh());
-      return true;
-    } catch (e: any) { toast(plainError(String(e?.message ?? e)), false); return false; }
-    finally { setBusy(false); }
+    const r = await run(async () => {
+      const x = await f();
+      return x.ok ? { ok: true, message: typeof done === 'function' ? done(x) : done ?? x.message ?? 'Saved.' } : { ok: false, error: plainError(x.error ?? 'That didn’t work.') };
+    });
+    return r.ok;
   };
 
-  /* Every field is read-only until its card's Edit is pressed, one card at a time, as on the other setup
-     pages (owner, Dec 2026: "match all others including the field's edits"). */
-  const [edit, setEdit] = useState<string | null>(null);
-  const editActions = (id: string, allowed: boolean, word: 'Add' | 'Change' | 'Edit', dirty: boolean, save: () => Promise<boolean>, cancel: () => void) => (!allowed ? null
-    : edit === id
-      ? <><Button size="sm" onClick={() => { cancel(); setEdit(null); }}>Cancel</Button>
-        <Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={async () => { if (await save()) setEdit(null); }}>Save</Button></>
-      : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>{word}</Button>);
+  /* Every field reads as words until its card's Edit (Add, Change) is pressed, one card at a time, as on
+     every setup page (owner, Dec 2026: "match all others including the field's edits"): the shared Setup
+     card (components/ui/Setup.tsx). The page holds which card is open, for the units dialog and the Clears. */
+  const cards = useSetupCards();
+  const edit = cards.open;
 
   /* ---------------------------------------------------------------- catalog */
   const [editing, setEditing] = useState<ItemInput | null>(null);
@@ -157,7 +148,7 @@ export default function SetupView({ can, items, settings, locations, properties,
   /* ---------------------------------------------------------------- billing switches */
   const [s, setS] = useState(settings);
   const sDirty = JSON.stringify(s) !== JSON.stringify(settings);
-  const saveS = () => act(() => saveSettings(s));
+  const saveS = () => saveSettings(s);
   const billingId = settings.billingLocation;
   const locName = (id: number) => locations.find((l) => l.id === id)?.name ?? notBuildings.find((n) => n.locationId === id)?.locationName ?? `Location ${id}`;
 
@@ -185,7 +176,7 @@ export default function SetupView({ can, items, settings, locations, properties,
   const openUnits = async (property: Prop) => {
     setUnitsOf({ property, units: null, find: '' });
     const r = await propertyUnits(property.id);
-    if (!r.ok) { setUnitsOf(null); toast(r.error, false); return; }
+    if (!r.ok) { setUnitsOf(null); toast(plainError(r.error), false); return; }
     setUnitProp((m) => ({ ...m, ...Object.fromEntries(r.units.map((u) => [u.id, property.id])) }));
     setUnitsOf({ property, units: r.units, find: '' });
   };
@@ -196,6 +187,19 @@ export default function SetupView({ can, items, settings, locations, properties,
   /* ---------------------------------------------------------------- own accounts */
   const [own, setOwn] = useState<{ property: string; id: number | null; name: string | null }>({ property: '', id: null, name: null });
   const propName = new Map(properties.map((p) => [p.id, p.name]));
+  const saveOwn = async () => {
+    const r = await saveCustomer(own.property, own.id);
+    if (r.ok) setOwn({ property: '', id: null, name: null });
+    return r;
+  };
+  const ownList = customers.length === 0 ? <p className="n-sub">None: every property is invoiced to its location’s account.</p> : (
+                  <ul className="n-list">
+                    {customers.map((c) => (
+                      <li key={c.propertyId}><span className="n-grow">{propName.get(c.propertyId) ?? 'A property'}&nbsp;· {c.name ?? <>customer <span className="n-tabular">{c.id}</span></>}</span>
+                        {can.rm && <TextButton disabled={busy || edit !== null} onClick={() => act(() => saveCustomer(c.propertyId, null), 'Back on its location’s account.')}>Clear</TextButton>}</li>
+                    ))}
+                  </ul>
+                );
 
   const notReady = shown.filter((l) => !l.confirmedAt).length;
   const groups: SectionGroup[] = [
@@ -209,35 +213,32 @@ export default function SetupView({ can, items, settings, locations, properties,
   ];
 
   return (
-    <Page template="form">
-      <PageHead crumbs={[{ label: 'Inventory', href: '/inventory' }, { label: 'Setup' }]} title="Inventory setup"
-        lede="What is stocked and how it is billed, the Rent Manager accounts each location posts to, and the places Inventory serves. Pick a section on the left to jump to it."
-        actions={can.readNow ? <Button variant="primary" busy={busy} title="Reads each location’s name, properties and units. It never writes to Rent Manager."
-          onClick={() => act(readRentManagerNow, (r) => r.message ?? 'Read.')}>Read Rent Manager now</Button> : null} />
-      {!can.catalog && !can.billing && !can.rm && <Footnote>You can see this setup but not change it. Ask an admin.</Footnote>}
-      <Sections groups={groups} label="Inventory setup sections">
+    <SetupPage module="Inventory" href="/inventory" groups={groups} cards={cards} canEditAny={can.catalog || can.billing || can.rm}
+      lede="What is stocked and how it is billed, the Rent Manager accounts each location posts to, and the places Inventory serves."
+      actions={can.readNow ? <Button variant="primary" busy={busy} title="Reads each location’s name, properties and units. It never writes to Rent Manager."
+        onClick={() => act(readRentManagerNow, (r) => r.message ?? 'Read.')}>Read Rent Manager now</Button> : null}>
 
         <PageSection id="catalog" title="Catalog and prices"
           sub="Appliances are a type and a size only; brand, model and serial belong to each appliance. A price rule changes what is billed from the next run on.">
           {noRm > 0 && <Alert tone="warn" slim title={noRm === stocked
             ? 'No stocked item has a Rent Manager item yet, so what is taken is held back from billing.'
             : `${plural(noRm, 'stocked item has', 'stocked items have')} no Rent Manager item yet, so what is taken of ${noRm === 1 ? 'it' : 'them'} is held back from billing.`} />}
-          <Card clip>
-            <CardHead title="Items" level={3} actions={can.catalog ? <Button size="sm" disabled={edit !== null} onClick={() => setEditing(blank())}>Add an item</Button> : null} />
-            {items.length === 0 ? <CardBody><Empty title="No items yet" /></CardBody> :
+          <SetupCard id="catalog" title="Items" sub="Each item’s Spanish name, how it is billed, and its Rent Manager item." clip canEdit={can.catalog}
+            actions={<Button size="sm" disabled={edit !== null} onClick={() => setEditing(blank())}>Add an item</Button>}>
+            {items.length === 0 ? <CardBody><Empty title="No items yet">Add an item to offer it to the field.</Empty></CardBody> :
               <DataTable columns={itemColumns} rows={items} rowKey={(i) => i.id} defaultSort={{ key: 'category', dir: 'asc' }} stickyKey="inventory-catalog" caption="Catalog" />}
-          </Card>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="billing" title="Billing switches" sub="How each Monday’s run is cut into checks and posted.">
-          <Card>
-            <CardHead title="Checks and posting" level={3} actions={editActions('billing', can.billing, 'Edit', sDirty, saveS, () => setS(settings))} />
-            <CardBody>
-              {edit !== 'billing' ? <DL items={[
+          <SetupCard id="billing" title="Checks and posting" sub="The most on one check, whether Monday posts by itself, and when an appliance waits too long."
+            canEdit={can.billing} dirty={sDirty} onSave={saveS} onCancel={() => setS(settings)}
+            view={<DL items={[
                 { label: 'Most on one check', value: fmtMoney(Number(settings.cap)) },
                 { label: 'Posting', value: settings.autoPost ? 'Each Monday, without a click' : 'Waits for someone to press Post on the run’s page' },
                 { label: 'An appliance waits too long after', value: `${settings.staleDays} days` },
-              ]} /> : <div className="n-form-grid">
+              ]} />}>
+            <div className="n-form-grid">
                 <Field label="Most on one check" htmlFor="s-cap" hint="A location’s week of one item type is cut into checks of no more than this.">
                   <input id="s-cap" className="n-input n-tabular" inputMode="decimal" value={s.cap} onChange={(e) => setS({ ...s, cap: e.target.value })} />
                 </Field>
@@ -248,51 +249,37 @@ export default function SetupView({ can, items, settings, locations, properties,
                   <Switch on={s.autoPost} label="Post each Monday without a click" onChange={(v) => setS({ ...s, autoPost: v })} />
                   <span>Post each Monday without a click</span>
                 </div>
-              </div>}
-            </CardBody>
-          </Card>
+              </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="rm" title="Rent Manager accounts"
           sub={`Each location’s accounts are picked by name from that location itself: each location is its own Rent Manager. A location with everything it needs is ready; nothing posts for one that isn’t. ${lastRead ? `Units last read ${fmtDateTime(lastRead)}; they are read each morning.` : 'Not read from Rent Manager yet.'}`}>
-          <Card>
-            <CardHead title="The billing location" level={3} sub="Invoices to the properties, and Nova’s purchases, are made here. The customer accounts are in it."
-              actions={editActions('home', can.billing, billingId == null ? 'Add' : 'Change', sDirty, saveS, () => setS(settings))} />
-            <CardBody>
-              {edit !== 'home' ? <DL items={[{ label: 'Billing location', value: billingId == null ? none('Not picked: nothing posts until it is') : locName(billingId) }]} />
-                : <div className="n-form-grid">
+          <SetupCard id="home" title="The billing location" sub="Invoices to the properties, and Nova’s purchases, are made here. The customer accounts are in it."
+            canEdit={can.billing} word={billingId == null ? 'Add' : 'Change'} dirty={sDirty} onSave={saveS} onCancel={() => setS(settings)}
+            view={<DL items={[{ label: 'Billing location', value: billingId == null ? none('Not picked: nothing posts until it is') : locName(billingId) }]} />}>
+            <div className="n-form-grid">
                   <Field label="Billing location" htmlFor="s-home" hint={locations.some((l) => l.confirmedAt) ? 'Moving it means each location’s customer account is picked again.' : undefined}>
                     <select id="s-home" className="n-select" value={s.billingLocation ?? ''} onChange={(e) => setS({ ...s, billingLocation: e.target.value ? Number(e.target.value) : null })}>
                       <option value="">Pick a location</option>
                       {shown.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                     </select>
                   </Field>
-                </div>}
-            </CardBody>
-          </Card>
+                </div>
+          </SetupCard>
           {shown.length === 0 && <Empty title="No locations yet">Read Rent Manager to list them.</Empty>}
-          {shown.map((l) => <RmCard key={l.id} l={l} home={l.id === billingId} homeSet={billingId != null} can={can.rm} edit={edit} setEdit={setEdit} busy={busy}
-            save={(x) => act(() => saveRmMap({ locationId: l.id, ...x }))} />)}
+          {shown.map((l) => <RmCard key={l.id} l={l} home={l.id === billingId} homeSet={billingId != null} can={can.rm} />)}
           {leftOutNames.length > 0 && <Footnote>Left out of Inventory, so not asked about here: {leftOutNames.join(', ')}. Put them back under Places.</Footnote>}
         </PageSection>
 
         <PageSection id="own" title="Properties billed to their own account"
           sub="A portfolio inside a location: its takes are invoiced to its own customer account in the billing location, not its location’s.">
-          <Card>
-            <CardHead title="The properties" level={3} actions={editActions('own', can.rm, 'Add', own.property !== '' && own.id != null,
-              () => act(() => saveCustomer(own.property, own.id)).then((ok) => { if (ok) setOwn({ property: '', id: null, name: null }); return ok; }),
-              () => setOwn({ property: '', id: null, name: null }))} />
-            <CardBody>
-              <div className="n-stack">
-                {customers.length === 0 ? <p className="n-sub">None: every property is invoiced to its location’s account.</p> : (
-                  <ul className="n-list">
-                    {customers.map((c) => (
-                      <li key={c.propertyId}><span className="n-grow">{propName.get(c.propertyId) ?? 'A property'}&nbsp;· {c.name ?? <>customer <span className="n-tabular">{c.id}</span></>}</span>
-                        {can.rm && <TextButton disabled={busy || edit !== null} onClick={() => act(() => saveCustomer(c.propertyId, null), 'Back on its location’s account.')}>Clear</TextButton>}</li>
-                    ))}
-                  </ul>
-                )}
-                {edit === 'own' && <div className="n-form-grid">
+          <SetupCard id="own" title="The properties" sub="Each one’s customer account in the billing location." canEdit={can.rm} word="Add"
+            dirty={own.property !== '' && own.id != null} onSave={saveOwn} onCancel={() => setOwn({ property: '', id: null, name: null })}
+            view={ownList}>
+            <div className="n-stack">
+              {ownList}
+              <div className="n-form-grid">
                   <Field label="Property" htmlFor="o-prop">
                     <select id="o-prop" className="n-select" value={own.property} onChange={(e) => setOwn({ ...own, property: e.target.value })}>
                       <option value="">Pick a property</option>
@@ -300,10 +287,9 @@ export default function SetupView({ can, items, settings, locations, properties,
                     </select>
                   </Field>
                   <CustomerPick id="o-cust" value={own.id} label={own.name} onChange={(id, name) => setOwn({ ...own, id, name })} />
-                </div>}
-              </div>
-            </CardBody>
-          </Card>
+                </div>
+            </div>
+          </SetupCard>
         </PageSection>
 
         <PageSection id="places" title="Places Inventory serves"
@@ -318,20 +304,8 @@ export default function SetupView({ can, items, settings, locations, properties,
             const inCount = props.filter((p) => p.active && !out.properties.has(p.id)).length;
             const changes = placeChanges(id);
             const inPortal = props.length > 0 || locations.some((l) => l.id === id);
-            return (
-              <Card key={id}>
-                <CardHead title={locName(id)} level={3}
-                  sub={!inPortal ? 'No property of this location is in the portal.'
-                    : off ? 'Left out: not read from Rent Manager and not offered to the field.'
-                    : `${inCount} of ${props.length} ${props.length === 1 ? 'property' : 'properties'} in Inventory.`}
-                  actions={inPortal ? <>
-                    {open ? <Switch on={!off} label={`${locName(id)} in Inventory`} onChange={(v) => setOut({ ...out, locations: flip(out.locations, id, v) })} />
-                      : off ? <Badge tone="neutral">Left out</Badge> : null}
-                    {editActions(id_, can.rm, 'Change', changes.length > 0,
-                      () => act(() => savePlaces(changes), (r) => `${r.saved} saved.`), () => setOut(saved))}
-                  </> : undefined} />
-                {(props.length > 0 && !off || kept.length > 0) && (
-                  <CardBody>
+            // The same rows closed and open: a property's switch shows only while its location's card is open.
+            const placeBody = (props.length > 0 && !off || kept.length > 0) ? (
                     <div className="n-stack">
                       {!off && props.length > 0 && <ul className="n-list">
                         {props.map((p) => {
@@ -359,13 +333,23 @@ export default function SetupView({ can, items, settings, locations, properties,
                         </Fold>
                       )}
                     </div>
-                  </CardBody>
-                )}
-              </Card>
+            ) : null;
+            return (
+              <SetupCard key={id} id={id_} title={locName(id)}
+                sub={!inPortal ? 'No property of this location is in the portal.'
+                  : off ? 'Left out: not read from Rent Manager and not offered to the field.'
+                  : `${inCount} of ${props.length} ${props.length === 1 ? 'property' : 'properties'} in Inventory.`}
+                canEdit={can.rm} word="Change" dirty={changes.length > 0}
+                meta={!inPortal ? null : open ? <Switch on={!off} label={`${locName(id)} in Inventory`} onChange={(v) => setOut({ ...out, locations: flip(out.locations, id, v) })} />
+                  : off ? <Badge tone="neutral">Left out</Badge> : null}
+                onSave={inPortal ? async () => { const r = await savePlaces(changes); return r.ok ? { ok: true, message: `${r.saved} saved.` } : r; } : undefined}
+                onCancel={() => setOut(saved)}
+                view={placeBody} >
+                {placeBody}
+              </SetupCard>
             );
           })}
         </PageSection>
-      </Sections>
 
       {unitsOf && (
         <Dialog title={`Units of ${unitsOf.property.name}`} onClose={() => setUnitsOf(null)}
@@ -443,7 +427,7 @@ export default function SetupView({ can, items, settings, locations, properties,
           <div className="n-row"><Switch on={editing.active} label="Stocked" onChange={(v) => setEditing({ ...editing, active: v })} /><span>Stocked (shown on the phones)</span></div>
         </Dialog>
       )}
-    </Page>
+    </SetupPage>
   );
 }
 
@@ -453,12 +437,8 @@ type Draft = { customerId: number | null; vendorId: number | null; bankId: numbe
  * One location's Rent Manager accounts. Read as names; Edit reads that location's own lists from Rent
  * Manager and offers them to pick from, with a suggestion where exactly one name points at the type.
  */
-function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
-  l: Location; home: boolean; homeSet: boolean; can: boolean; edit: string | null; setEdit: (id: string | null) => void; busy: boolean;
-  save: (x: Draft) => Promise<boolean>;
-}) {
+function RmCard({ l, home, homeSet, can }: { l: Location; home: boolean; homeSet: boolean; can: boolean }) {
   const id = `rm${l.id}`;
-  const open = edit === id;
   const start: Draft = { customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: l.gl, chargeTypes: l.chargeTypes };
   const [d, setD] = useState<Draft>(start);
   const [customerName, setCustomerName] = useState<string | null>(l.labels.customer ?? null);
@@ -469,7 +449,7 @@ function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
   const dirty = JSON.stringify(d) !== JSON.stringify(start);
 
   const begin = async () => {
-    setEdit(id); setError(null); setLoading(true);
+    setError(null); setLoading(true);
     const r = await rmChoices(l.id);
     setLoading(false);
     if (!r.ok) { setError(plainError(r.error)); setLists(undefined); return; }
@@ -486,23 +466,23 @@ function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
       setD({ ...start, vendorId: l.vendorId ?? suggestVendor(c.vendors), gl, chargeTypes: ct });
     }
   };
-  const cancel = () => { setD(start); setCustomerName(l.labels.customer ?? null); setLists(undefined); setError(null); setEdit(null); };
+  const cancel = () => { setD(start); setCustomerName(l.labels.customer ?? null); setLists(undefined); setError(null); };
+  const save = async () => {
+    const r = await saveRmMap({ locationId: l.id, ...d });
+    if (r.ok) setLists(undefined);
+    return r;
+  };
   const setGl = (k: string, v: number | null) => { const gl = { ...d.gl }; if (v == null) delete gl[k]; else gl[k] = v; setD({ ...d, gl }); };
   const setCt = (k: string, v: number | null) => { const ct = { ...d.chargeTypes }; if (v == null) delete ct[k]; else ct[k] = v; setD({ ...d, chargeTypes: ct }); };
   const lab = (k: string) => l.labels[k];
 
-  const actions = !can ? null : open
-    ? <><Button size="sm" onClick={cancel}>Cancel</Button>
-      <Button size="sm" variant="primary" busy={busy} disabled={!dirty || loading || lists === undefined} onClick={async () => { if (await save(d)) { setLists(undefined); setEdit(null); } }}>Save</Button></>
-    : <Button size="sm" disabled={edit !== null} onClick={begin}>{l.vendorId == null && l.customerId == null ? 'Add' : 'Edit'}</Button>;
-
   return (
-    <Card>
-      <CardHead title={l.name} level={3}
-        sub={home ? 'The billing location: invoices to the properties and Nova’s purchases are made here.' : undefined}
-        actions={<>{l.confirmedAt ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">Not ready</Badge>}{actions}</>} />
-      <CardBody>
-        {!open ? (
+    <SetupCard id={id} title={l.name} canEdit={can}
+      sub={home ? 'The billing location: invoices to the properties and Nova’s purchases are made here.' : 'Its customer account, Nova’s vendor, its bank and its accounts.'}
+      meta={l.confirmedAt ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">Not ready</Badge>}
+      word={l.vendorId == null && l.customerId == null ? 'Add' : 'Edit'}
+      dirty={dirty && !loading && lists !== undefined} onOpen={begin} onCancel={cancel} onSave={save}
+      view={
           <div className="n-stack">
             {!l.confirmedAt && needs.length > 0 && <p className="n-sub">Still needs {needs.join(', ')}.</p>}
             <DL items={[
@@ -516,8 +496,8 @@ function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
                 ...CATS.map((c) => ({ label: `Charge type: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.chargeTypes[c], lab(`ct:${c}`)) })),
               ] : []),
             ]} />
-          </div>
-        ) : loading ? <p className="n-muted">Reading {l.name}’s vendors, banks and accounts from Rent Manager…</p>
+          </div>}>
+        {loading ? <p className="n-muted">Reading {l.name}’s vendors, banks and accounts from Rent Manager…</p>
           : error ? <p className="n-sub">{error} Press Cancel and try again.</p> : (
           <div className="n-stack">
             <p className="n-sub">{lists ? `Every list here is read from ${l.name} itself. A suggestion is filled in where one name fits; check it before you save.`
@@ -548,7 +528,6 @@ function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
             </>}
           </div>
         )}
-      </CardBody>
-    </Card>
+    </SetupCard>
   );
 }

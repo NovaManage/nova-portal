@@ -4,8 +4,7 @@ import { useState } from 'react';
 import type { LeasingSettings } from '@/lib/leasing-data';
 import { AUTOREPLY_SOURCES, emailHtml, type Signer } from '@/lib/leasing-autoreply-core';
 import { saveAutoReplySettings, saveSignature } from '@/lib/leasing-autoreply-actions';
-import { useRun } from '@/lib/useRun';
-import { Alert, Button, Card, CardBody, CardHead, DL, Field, PageSection, SettingRow, Switch, fmtDateTime } from '@/components/ui';
+import { Alert, DL, Field, PageSection, SettingRow, SetupCard, Switch, fmtDateTime } from '@/components/ui';
 
 /**
  * Leasing setup › Automatic replies and Signature (owner, Dec 10 2026). Off by default: drafting first, a
@@ -13,10 +12,10 @@ import { Alert, Button, Card, CardBody, CardHead, DL, Field, PageSection, Settin
  * is the one every email from the portal ends with, signed by the lead's agent (here, the first agent).
  * Locked until the section's Edit is pressed, one section at a time, like the rest of Leasing setup.
  */
-export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampleAgent, google, ai }: {
-  settings: LeasingSettings; canEdit: boolean; edit: string | null; setEdit: (id: string | null) => void; sampleAgent: Signer | null; google: boolean; ai: boolean;
+/** Leasing setup's Automatic replies and Signature: two Setup cards (components/ui/Setup.tsx), one open at a time with the page's others. */
+export default function AutoReplySetup({ settings, canEdit, sampleAgent, google, ai }: {
+  settings: LeasingSettings; canEdit: boolean; sampleAgent: Signer | null; google: boolean; ai: boolean;
 }) {
-  const { run, busy } = useRun();
   const startA = { draft: settings.autoreply_draft, send: settings.autoreply_send, sources: settings.autoreply_sources };
   const startS = { closing: settings.signature_closing, company: settings.signature_company, phone: settings.signature_phone ?? '',
     website: settings.signature_website ?? '', email: settings.signature_email ?? '', address: settings.signature_address ?? '', fax: settings.signature_fax ?? '' };
@@ -24,16 +23,17 @@ export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampl
   const [aWas, setAWas] = useState(startA);
   const [s, setS] = useState(startS);
   const [sWas, setSWas] = useState(startS);
-  const open = (id: string) => canEdit && edit === id;
-  const actions = (id: string, dirty: boolean, save: () => void, cancel: () => void) => (!canEdit ? null : edit === id
-    ? <><Button size="sm" onClick={() => { cancel(); setEdit(null); }}>Cancel</Button><Button size="sm" variant="primary" busy={busy} disabled={!dirty} onClick={save}>Save</Button></>
-    : <Button size="sm" disabled={edit !== null} onClick={() => setEdit(id)}>Edit</Button>);
-  const saveA = () => run(() => saveAutoReplySettings(a)).then((r) => { if (r?.ok) { setAWas(a); setEdit(null); } });
-  const saveS = () => run(() => saveSignature(s)).then((r) => { if (r?.ok) { setSWas(s); setEdit(null); } });
+  const saveA = async () => { const r = await saveAutoReplySettings(a); if (r.ok) setAWas(a); return r; };
+  const saveS = async () => { const r = await saveSignature(s); if (r.ok) setSWas(s); return r; };
   // The email as a renter gets it: a sample line, then the signature with its logo (sent inside each email).
-  const preview = emailHtml('Hi Jordan,\n\nThanks for reaching out. Here is when we can show you the apartment.', {
+  const html = emailHtml('Hi Jordan,\n\nThanks for reaching out. Here is when we can show you the apartment.', {
     signature_closing: s.closing, signature_company: s.company, signature_phone: s.phone || null, signature_website: s.website || null,
     signature_email: s.email || null, mailbox: settings.mailbox, signature_address: s.address || null, signature_fax: s.fax || null }, sampleAgent, '/nova-mark.png');
+  const preview = (
+    <Field label="How it looks" hint={sampleAgent?.name ? `With ${sampleAgent.name}’s name, title and extension (Agents, below); each email carries its sender’s, or the lead’s agent’s when it goes by itself.` : 'With the agent’s name in place of “The leasing team” once agents are added.'}>
+      <iframe className="n-docframe sig" title="The signature as a renter sees it" sandbox="" srcDoc={html} />
+    </Field>
+  );
   const sourceWords = a.sources.length ? AUTOREPLY_SOURCES.filter((x) => a.sources.includes(x.key)).map((x) => x.label).join(', ') : 'None';
   const status = !a.draft ? 'Off: new leads are answered by people only.' : a.send ? 'On: new leads are answered by themselves when a reply passes every check.' : 'Drafts only: each new lead gets a draft for a person to read and send.';
 
@@ -44,15 +44,15 @@ export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampl
         {(!google || !ai) && <Alert tone="warn" title="Replies can’t be sent yet">
           {!google ? 'The leasing inbox isn’t connected (GOOGLE_SERVICE_ACCOUNT_JSON in Vercel), so nothing can be sent from it.' : 'No Claude key is set on the server, so no draft can be written.'}
         </Alert>}
-        <Card>
-          <CardHead title="When a new lead comes in" level={3} actions={actions('autoreply', JSON.stringify(a) !== JSON.stringify(aWas), saveA, () => setA(aWas))} />
-          <CardBody>
-            {!open('autoreply') ? <DL items={[
+        <SetupCard id="autoreply" title="When a new lead comes in" sub="Whether a reply is drafted, sent by itself, and for which leads." canEdit={canEdit}
+          dirty={JSON.stringify(a) !== JSON.stringify(aWas)} onSave={saveA} onCancel={() => setA(aWas)}
+          view={<DL items={[
               { label: 'Now', value: status },
               { label: 'Answered', value: `${sourceWords}. Only leads nobody has answered yet, from the last day: by text to one who texted or called, else by email.` },
               settings.autoreply_since && a.draft ? { label: 'Since', value: fmtDateTime(settings.autoreply_since) } : null,
               { label: 'Held for a person', value: 'A question only a person can answer, a price that isn’t in the portal, or wording the Fair Housing rules forbid.' },
-            ]} /> : <div className="n-stack loose">
+            ]} />}>
+          <div className="n-stack loose">
               <SettingRow title="Draft a reply to each new lead" hint="Shown on the lead’s page for a person to read, change and send. Leads that came in before this is turned on are left to people."
                 control={<Switch label="Draft a reply to each new lead" on={a.draft} onChange={(on) => setA({ ...a, draft: on, send: on ? a.send : false })} />} />
               <SettingRow title="Send without approval" hint="A draft that passes every check goes at once, any hour. One that doesn’t waits for a person. A lead is never answered twice."
@@ -66,17 +66,16 @@ export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampl
                   ))}
                 </div>
               </fieldset>
-            </div>}
-          </CardBody>
-        </Card>
+            </div>
+        </SetupCard>
       </PageSection>
 
       <PageSection id="signature" title="Signature" sub="Every email sent from the portal ends with it, laid out like the team’s own: signed by the person sending it, or by the lead’s agent when a reply goes by itself. A text ends with their first name and the company.">
-        <Card>
-          <CardHead title="The signature" level={3} actions={actions('signature', JSON.stringify(s) !== JSON.stringify(sWas), saveS, () => setS(sWas))} />
-          <CardBody>
-            <div className="n-stack loose">
-              {open('signature') && <div className="n-form-grid">
+        <SetupCard id="signature" title="The signature" sub="How every email from the portal ends." canEdit={canEdit}
+          dirty={JSON.stringify(s) !== JSON.stringify(sWas)} onSave={saveS} onCancel={() => setS(sWas)}
+          view={preview}>
+          <div className="n-stack loose">
+            <div className="n-form-grid">
                 <Field label="Sign-off" htmlFor="sig-closing" optional hint="The line above the name.">
                   <input id="sig-closing" className="n-input" value={s.closing} maxLength={60} onChange={(e) => setS({ ...s, closing: e.target.value })} />
                 </Field>
@@ -99,13 +98,10 @@ export default function AutoReplySetup({ settings, canEdit, edit, setEdit, sampl
                   <input id="sig-email" className="n-input" type="email" value={s.email} placeholder={settings.mailbox ?? undefined} maxLength={320}
                     onChange={(e) => setS({ ...s, email: e.target.value })} />
                 </Field>
-              </div>}
-              <Field label="How it looks" hint={sampleAgent?.name ? `With ${sampleAgent.name}’s name, title and extension (Agents, below); each email carries its sender’s, or the lead’s agent’s when it goes by itself.` : 'With the agent’s name in place of “The leasing team” once agents are added.'}>
-                <iframe className="n-docframe sig" title="The signature as a renter sees it" sandbox="" srcDoc={preview} />
-              </Field>
-            </div>
-          </CardBody>
-        </Card>
+              </div>
+            {preview}
+          </div>
+        </SetupCard>
       </PageSection>
     </>
   );

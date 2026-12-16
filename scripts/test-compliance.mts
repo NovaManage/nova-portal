@@ -444,5 +444,19 @@ check('move-outs are read where Administration › Properties says: managed Rent
   assert.ok(/if \(notManaged\) issues\.push/.test(run), 'what is left out is said on the run');
 });
 
+check('a move-out sits in the part its unit is in, through the shared resolver, never across locations', () => {
+  const sql = readFileSync('scripts/sql/2027-01-30-compliance-move-outs-in-parts.sql', 'utf8');
+  // The one resolver Collections uses, from the move-out's Rent Manager property; no walk of its own.
+  assert.ok(/coalesce\(private\.part_for_rm_unit\(loc, coalesce\(rm_id, p\.rm_property_id\), unit_id, unit_name\), top\.id\)/.test(sql));
+  assert.ok(/create trigger compliance_move_outs_property before insert or update on public\.compliance_move_outs\s+for each row execute function private\.fill_property_move_out\(\);/.test(sql));
+  // Placed again when its keys change or while it sits at the Rent Manager property; a property a writer set is kept.
+  assert.ok(/new\.location_id, new\.rm_property_id, new\.property, new\.unit, new\.rm_unit_id/.test(sql));
+  assert.ok(/if new\.property_id is distinct from old\.property_id then return new; end if;/.test(sql));
+  // The shared stamp is carried whole: Collections' lines unchanged, the move-outs line placed in parts.
+  assert.ok(/update collections_cases\s+set property_id = private\.collections_place\(/.test(sql));
+  assert.ok(/update compliance_move_outs\s+set property_id = private\.compliance_move_out_place\(location_id, rm_property_id, rm_unit_id, unit, property\)/.test(sql));
+  assert.ok(!/fill_property_rm\(\)/.test(sql.replace(/\/\*[\s\S]*?\*\//g, '')), 'the shared rm fill stays as it is for collections_alloc_groups');
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');

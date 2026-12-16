@@ -21,6 +21,8 @@ export type Column<R> = {
   total?: 'sum' | React.ReactNode;
   /** Hide on a phone's card view (still in the table on a desk). */
   phoneHide?: boolean;
+  /** On a phone's card view, take the card's whole width (a choice whose words would be cut at half width). */
+  phoneWide?: boolean;
   className?: string;
   width?: number | string;
 };
@@ -163,7 +165,7 @@ export default function DataTable<R extends Record<string, any>>({
                 } : undefined}>
                 {columns.map((c) => (
                   <td key={c.key} data-label={c.label}
-                    className={[numeric(c) && 'num', c.kind === 'money' && 'money', c.className].filter(Boolean).join(' ') || undefined}>
+                    className={[numeric(c) && 'num', c.kind === 'money' && 'money', c.phoneWide && 'n-phone-wide', c.className].filter(Boolean).join(' ') || undefined}>
                     {cell(c, r)}
                   </td>
                 ))}

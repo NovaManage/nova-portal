@@ -8,6 +8,7 @@ import { useState } from 'react';
 import {
   Attention, Badge, Button, Card, CardBody, CardHead, DataTable, Detail, DL, Field, Figures, Footnote, Kpi, Page,
   PageHead, QueueRow, Icon, RegList, StepFoot, StepList, Tabs, Timeline, Toolbar, Band, Money, type Column, type PageTemplate,
+  SetupPage, SetupCard, PageSection, Switch, orNotSet,
 } from '@/components/ui';
 
 type Row = { id: string; tenant: string; property: string; unit: string; owed: number; days: number; stage: string };
@@ -80,7 +81,53 @@ const HEAD: Record<PageTemplate, { title: string; lede: string | string[]; short
   reading: { title: 'How the monthly review works', lede: 'Long text keeps its measure.' },
 };
 
-export default function TemplateExample({ template }: { template: PageTemplate }) {
+
+/**
+ * A Setup page (components/ui/Setup.tsx): the sections on the left, a card per subject read as words until
+ * its Edit is pressed, one card at a time, Cancel and Save on the card. The last card shows what someone
+ * with View only on its part sees. Saving here changes nothing: it only shows the toast.
+ */
+function SetupExample() {
+  const saved = { days: '14', from: 'collections@example.com', weekly: true };
+  const [v, setV] = useState(saved);
+  const [kept, setKept] = useState(saved);
+  const dirty = JSON.stringify(v) !== JSON.stringify(kept);
+  const save = async () => { setKept(v); return { ok: true, message: 'Saved. (An example: nothing was sent.)' }; };
+  return (
+    <SetupPage module="Design system" href="/design" title="Collections setup" lede="The days, the people and the rules collections runs on."
+      groups={[{ title: 'How it runs', items: [{ id: 'tpl-timeline', label: 'Timeline' }, { id: 'tpl-email', label: 'Emails' }] },
+        { title: 'Who', items: [{ id: 'tpl-people', label: 'People' }] }]}>
+      <PageSection id="tpl-timeline" title="Timeline" sub="How long each step waits.">
+        <SetupCard id="tpl-days" title="The notice" sub="Days a tenant has after the notice before the case moves on." canEdit
+          dirty={dirty} onSave={save} onCancel={() => setV(kept)}
+          view={<DL items={[{ label: 'Days after the notice', value: `${kept.days} days` }]} />}>
+          <div className="n-form-grid">
+            <Field label="Days after the notice" htmlFor="tpl-f-days" hint="Counted in business days.">
+              <span className="n-affix"><input id="tpl-f-days" className="n-input" inputMode="numeric" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value })} /><span>days</span></span>
+            </Field>
+          </div>
+        </SetupCard>
+      </PageSection>
+      <PageSection id="tpl-email" title="Emails" sub="What is sent, and from where.">
+        <SetupCard id="tpl-send" title="Sending" sub="The address emails come from and the weekly summary." canEdit
+          dirty={dirty} onSave={save} onCancel={() => setV(kept)}
+          view={<DL items={[{ label: 'Sent from', value: orNotSet(kept.from) }, { label: 'Weekly summary', value: kept.weekly ? 'On' : 'Off' }]} />}>
+          <div className="n-form-grid">
+            <Field label="Sent from" htmlFor="tpl-f-from"><input id="tpl-f-from" className="n-input" type="email" value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} /></Field>
+            <Field label="Weekly summary" hint="Each Monday morning."><Switch label="Weekly summary" on={v.weekly} onChange={(x) => setV({ ...v, weekly: x })} /></Field>
+          </div>
+        </SetupCard>
+      </PageSection>
+      <PageSection id="tpl-people" title="People" sub="Who each email goes to: whoever holds the job on Permissions › Jobs.">
+        <SetupCard id="tpl-who" title="Who is told" sub="Changed on Permissions › Jobs." canEdit={false}
+          view={<DL items={[{ label: 'The collections lead', value: 'Pat Example' }, { label: 'The attorney', value: orNotSet(null, 'Nobody holds this job') }]} />} />
+      </PageSection>
+    </SetupPage>
+  );
+}
+
+export default function TemplateExample({ template }: { template: PageTemplate | 'setup' }) {
+  if (template === 'setup') return <SetupExample />;
   const h = HEAD[template];
   const head = <PageHead crumbs={[{ label: 'Design system', href: '/design' }, { label: 'Templates' }]} title={h.title} lede={h.lede} short={h.short}
     actions={template === 'list' ? <Button variant="primary">Open a case</Button> : undefined} />;

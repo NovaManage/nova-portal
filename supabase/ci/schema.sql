@@ -1616,33 +1616,6 @@ end $$;
 ALTER FUNCTION private.insurance_only_here(p uuid) OWNER TO postgres;
 
 --
--- Name: insurance_unit_counts(); Type: FUNCTION; Schema: private; Owner: postgres
---
-
-CREATE FUNCTION private.insurance_unit_counts() RETURNS TABLE(property_id uuid, units bigint, other_units bigint)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-  with recursive up as (
-    select p.id, p.id as anc from properties p
-    union all
-    select up.id, p.parent_property_id from up join properties p on p.id = up.anc where p.parent_property_id is not null
-  )
-  select u.property_id,
-         count(*) filter (where u.kind in ('residential', 'commercial'))::bigint,
-         count(*) filter (where u.kind not in ('residential', 'commercial'))::bigint
-    from leasing_units u
-   where u.gone_at is null
-     and (select private.can('insurance.analytics.history', 'view'))
-     and not exists (select 1 from module_exclusions e join up on up.anc = e.property_id
-                      where up.id = u.property_id and e.module = 'insurance'
-                        and (e.rm_unit_id is null or e.rm_unit_id = u.rm_unit_id))
-   group by u.property_id;
-$$;
-
-ALTER FUNCTION private.insurance_unit_counts() OWNER TO postgres;
-
---
 -- Name: is_perm_admin(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -11692,183 +11665,72 @@ COMMENT ON VIEW public.v_property_root IS 'For every property, the top-level pro
 --
 
 CREATE VIEW public.v_building_cost WITH (security_invoker='on') AS
- WITH RECURSIVE up AS (
-         SELECT p.id,
-            p.id AS anc
-           FROM public.properties p
+ WITH RECURSIVE tree AS (
+         SELECT properties.id AS root_id,
+            properties.id
+           FROM public.properties
         UNION ALL
-         SELECT up.id,
-            p.parent_property_id
-           FROM (up
-             JOIN public.properties p ON ((p.id = up.anc)))
-          WHERE (p.parent_property_id IS NOT NULL)
-        ), left_out AS (
-         SELECT DISTINCT up.id
-           FROM (up
-             JOIN public.module_exclusions e ON ((e.property_id = up.anc)))
-          WHERE ((e.module = 'insurance'::text) AND (e.rm_unit_id IS NULL))
+         SELECT t_1.root_id,
+            p.id
+           FROM (public.properties p
+             JOIN tree t_1 ON ((p.parent_property_id = t_1.id)))
+        ), folded AS (
+         SELECT COALESCE(b.part_of_id, b.id) AS building_id,
+            b.unit_count
+           FROM public.buildings b
+          WHERE b.active
+        ), building_units AS (
+         SELECT b.id AS building_id,
+            b.name,
+            b.city,
+            b.property_id,
+            sum(f.unit_count) AS unit_count
+           FROM (public.buildings b
+             JOIN folded f ON ((f.building_id = b.id)))
+          WHERE (b.active AND (b.part_of_id IS NULL))
+          GROUP BY b.id, b.name, b.city, b.property_id
+        ), scope AS (
+         SELECT t_1.root_id AS property_id,
+            bu.building_id,
+            bu.name,
+            bu.city,
+            bu.unit_count
+           FROM (tree t_1
+             JOIN building_units bu ON ((bu.property_id = t_1.id)))
         ), alloc AS (
-         SELECT pa.id AS allocation_id,
-            (EXTRACT(year FROM pol.effective_date))::integer AS policy_year,
+         SELECT (EXTRACT(year FROM pol.effective_date))::integer AS policy_year,
             pa.property_id,
-            (round((h.premium * (100)::numeric)))::bigint AS cents,
+            (private.hidden_policy_allocations(pa.id)).premium AS premium,
             pt.code AS policy_type,
             (pt.category)::text AS category
-           FROM (((public.policy_allocations pa
+           FROM ((public.policy_allocations pa
              JOIN public.policies pol ON ((pol.id = pa.policy_id)))
              JOIN public.policy_types pt ON ((pt.id = pol.policy_type_id)))
-             CROSS JOIN LATERAL ( SELECT (private.hidden_policy_allocations(pa.id)).premium AS premium) h(premium))
-          WHERE ((pol.is_draft = false) AND (pa.property_id IS NOT NULL) AND (h.premium IS NOT NULL) AND (NOT (pa.property_id IN ( SELECT left_out.id
-                   FROM left_out))))
-        ), below AS (
-         SELECT t.id AS top,
-            t.id
-           FROM ( SELECT DISTINCT alloc.property_id AS id
-                   FROM alloc) t
-        UNION ALL
-         SELECT b.top,
-            p.id
-           FROM (below b
-             JOIN public.properties p ON ((p.parent_property_id = b.id)))
-        ), placed AS (
-         SELECT insurance_unit_counts.property_id,
-            insurance_unit_counts.units,
-            insurance_unit_counts.other_units
-           FROM private.insurance_unit_counts() insurance_unit_counts(property_id, units, other_units)
-        ), nodes AS (
-         SELECT b.top,
-            b.id,
-            (NOT (EXISTS ( SELECT 1
-                   FROM public.properties c
-                  WHERE (c.parent_property_id = b.id)))) AS leaf,
-            COALESCE(pl.units, (0)::bigint) AS units,
-            (COALESCE(pl.units, (0)::bigint) + COALESCE(pl.other_units, (0)::bigint)) AS read_units
-           FROM (below b
-             LEFT JOIN placed pl ON ((pl.property_id = b.id)))
-          WHERE (NOT (b.id IN ( SELECT left_out.id
-                   FROM left_out)))
-        ), tot AS (
-         SELECT nodes.top,
-            sum(nodes.units) AS all_units,
-            sum(nodes.read_units) AS all_read,
-            COALESCE(sum(nodes.units) FILTER (WHERE (NOT nodes.leaf)), (0)::numeric) AS rest
-           FROM nodes
-          GROUP BY nodes.top
-        ), pieces AS (
-         SELECT n.top,
-            n.id AS piece_id,
-            false AS rest,
-            n.units
-           FROM (nodes n
-             JOIN tot t ON ((t.top = n.top)))
-          WHERE (n.leaf AND (t.all_units > (0)::numeric))
-        UNION ALL
-         SELECT t.top,
-            t.top,
-            true,
-            t.rest
-           FROM tot t
-          WHERE ((t.all_units > (0)::numeric) AND (t.rest > (0)::numeric))
-        UNION ALL
-         SELECT t.top,
-            t.top,
-            false,
-            (
-                CASE
-                    WHEN (t.all_read > (0)::numeric) THEN 0
-                    ELSE COALESCE(p.unit_count, 0)
-                END)::bigint AS "coalesce"
-           FROM (tot t
-             JOIN public.properties p ON ((p.id = t.top)))
-          WHERE (t.all_units = (0)::numeric)
-        ), weighed AS (
-         SELECT pc.top,
-            pc.piece_id,
-            pc.rest,
-            pc.units,
-            sum(pc.units) OVER (PARTITION BY pc.top) AS weight,
-            count(*) OVER (PARTITION BY pc.top) AS n
-           FROM pieces pc
-        ), split AS (
-         SELECT a.allocation_id,
-            a.policy_year,
-            a.property_id,
-            a.cents,
-            a.policy_type,
-            a.category,
-            w.piece_id,
-            w.rest,
-            w.units,
-            w.weight,
-            bp.name AS piece_name,
-            bp.city,
-            bp.parent_property_id,
-                CASE
-                    WHEN (w.weight > (0)::numeric) THEN (floor((((a.cents)::numeric * w.units) / w.weight)))::bigint
-                    ELSE
-                    CASE
-                        WHEN (w.n = 1) THEN a.cents
-                        ELSE (0)::bigint
-                    END
-                END AS base,
-                CASE
-                    WHEN (w.weight > (0)::numeric) THEN (((a.cents)::numeric * w.units) - (floor((((a.cents)::numeric * w.units) / w.weight)) * w.weight))
-                    ELSE (0)::numeric
-                END AS remainder
-           FROM ((alloc a
-             JOIN weighed w ON ((w.top = a.property_id)))
-             JOIN public.properties bp ON ((bp.id = w.piece_id)))
-        ), ranked AS (
-         SELECT s.allocation_id,
-            s.policy_year,
-            s.property_id,
-            s.cents,
-            s.policy_type,
-            s.category,
-            s.piece_id,
-            s.rest,
-            s.units,
-            s.weight,
-            s.piece_name,
-            s.city,
-            s.parent_property_id,
-            s.base,
-            s.remainder,
-            ((s.cents)::numeric - sum(s.base) OVER (PARTITION BY s.allocation_id)) AS leftover,
-            row_number() OVER (PARTITION BY s.allocation_id ORDER BY s.remainder DESC, s.rest, s.piece_name, s.piece_id) AS rnk
-           FROM split s
+          WHERE ((pol.is_draft = false) AND ((private.hidden_policy_allocations(pa.id)).premium IS NOT NULL))
+        ), totals AS (
+         SELECT scope.property_id,
+            sum(scope.unit_count) AS total_units
+           FROM scope
+          GROUP BY scope.property_id
         )
- SELECT r.policy_year,
+ SELECT a.policy_year,
     wp.name AS written_on,
     root.name AS property,
-        CASE
-            WHEN r.rest THEN 'Rest of the property'::text
-            WHEN ((par.name IS NOT NULL) AND (r.piece_name ~~ (par.name || ' - %'::text))) THEN substr(r.piece_name, (length(par.name) + 4))
-            ELSE r.piece_name
-        END AS building,
-        CASE
-            WHEN r.rest THEN NULL::text
-            ELSE r.city
-        END AS city,
-    (r.units)::bigint AS unit_count,
-    r.weight AS total_units,
-        CASE
-            WHEN (r.weight > (0)::numeric) THEN round(((100.0 * r.units) / r.weight), 1)
-            ELSE 100.0
-        END AS pct_of_property,
-    r.category,
-    r.policy_type,
-    round((((r.base +
-        CASE
-            WHEN ((r.rnk)::numeric <= r.leftover) THEN 1
-            ELSE 0
-        END))::numeric / (100)::numeric), 2) AS premium_share,
-    r.piece_id AS property_id
-   FROM ((((ranked r
-     JOIN public.properties wp ON ((wp.id = r.property_id)))
-     JOIN public.v_property_root vr ON ((vr.id = wp.id)))
-     JOIN public.properties root ON ((root.id = vr.root_id)))
-     LEFT JOIN public.properties par ON ((par.id = r.parent_property_id)));
+    s.name AS building,
+    s.city,
+    s.unit_count,
+    t.total_units,
+    round(((100.0 * (s.unit_count)::numeric) / NULLIF(t.total_units, (0)::numeric)), 1) AS pct_of_property,
+    a.category,
+    a.policy_type,
+    round(((a.premium * (s.unit_count)::numeric) / NULLIF(t.total_units, (0)::numeric)), 2) AS premium_share,
+    root.id AS property_id
+   FROM (((((alloc a
+     JOIN scope s ON ((s.property_id = a.property_id)))
+     JOIN totals t ON ((t.property_id = a.property_id)))
+     JOIN public.properties wp ON ((wp.id = a.property_id)))
+     JOIN public.v_property_root r ON ((r.id = wp.id)))
+     JOIN public.properties root ON ((root.id = r.root_id)));
 
 ALTER VIEW public.v_building_cost OWNER TO postgres;
 
@@ -26431,14 +26293,6 @@ GRANT ALL ON FUNCTION private.hidden_renewal_cycles(rid uuid) TO service_role;
 REVOKE ALL ON FUNCTION private.insurance_only_here(p uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO authenticated;
 GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO service_role;
-
---
--- Name: FUNCTION insurance_unit_counts(); Type: ACL; Schema: private; Owner: postgres
---
-
-REVOKE ALL ON FUNCTION private.insurance_unit_counts() FROM PUBLIC;
-GRANT ALL ON FUNCTION private.insurance_unit_counts() TO authenticated;
-GRANT ALL ON FUNCTION private.insurance_unit_counts() TO service_role;
 
 --
 -- Name: FUNCTION is_perm_admin(); Type: ACL; Schema: private; Owner: postgres

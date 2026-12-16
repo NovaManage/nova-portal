@@ -26,6 +26,9 @@
  *   jsx-escape     a \u escape in a JSX attribute string (label="a\u00a0b" shows the backslash)
  *   gallery        a component exported by components/ui that the /design gallery doesn't show
  *   template       a page.tsx not built on a page template (<Page template>, AuthLayout, Standalone, or a redirect)
+ *   setup-page     a Setup page (any app/…/setup/page.tsx, and Insurance's /manage) not built on <SetupPage>
+ *                  (components/ui/Setup.tsx; owner, Dec 15 2026: "Make all setup pages match"). The pages not
+ *                  moved yet are listed in scripts/setup-pages-allowlist.json, which only shrinks.
  *   legacy-grew    app/styles/legacy.css longer than at the base
  *   allowlist-grew scripts/design-allowlist.json larger than at the base
  *
@@ -49,6 +52,9 @@ const ts = createRequire(import.meta.url)('typescript');
 
 const ROOT = process.cwd();
 const ALLOW = 'scripts/design-allowlist.json';
+const SETUP_ALLOW = 'scripts/setup-pages-allowlist.json';
+/** Setup pages that are not under a /setup folder. */
+const SETUP_ALSO = ['app/manage/page.tsx'];
 const STYLES = new Set(['app/styles/tokens.css', 'app/styles/legacy.css', 'app/styles/system.css', 'app/globals.css']);
 type Finding = { rule: string; file: string; line: number; what: string };
 
@@ -271,8 +277,13 @@ export function scan(): Finding[] {
     let text = readFileSync(p, 'utf8');
     for (const m of text.matchAll(/from ['"]\.\/([^'"]+)['"]/g)) for (const ext of ['.tsx', '.ts', '/index.tsx']) if (existsSync(`${dir}/${m[1]}${ext}`)) text += readFileSync(`${dir}/${m[1]}${ext}`, 'utf8');
     for (const m of text.matchAll(/from ['"]@\/(components\/[^'"]+)['"]/g)) for (const ext of ['.tsx', '/index.tsx']) if (existsSync(`${m[1]}${ext}`) && !m[1].startsWith('components/ui')) text += readFileSync(`${m[1]}${ext}`, 'utf8');
-    const ok = /<Page\b[^>]*\btemplate=/.test(text) || /<AuthLayout\b|<Standalone\b|<TemplateExample\b|<DesignGallery\b/.test(text) || /^\s*(return\s+)?(redirect|notFound|permanentRedirect)\(/m.test(readFileSync(p, 'utf8')) && !/<Page\b/.test(text);
+    const ok = /<Page\b[^>]*\btemplate=|<SetupPage\b/.test(text) || /<AuthLayout\b|<Standalone\b|<TemplateExample\b|<DesignGallery\b/.test(text) || /^\s*(return\s+)?(redirect|notFound|permanentRedirect)\(/m.test(readFileSync(p, 'utf8')) && !/<Page\b/.test(text);
     if (!ok) f.push({ rule: 'template', file: r, line: 1, what: 'no <Page template="…">' });
+    // A Setup page is built on SetupPage, unless it only sends people on (Payroll's old setup tabs).
+    const own = readFileSync(p, 'utf8');
+    const isSetup = /\/setup\/page\.tsx$/.test(r) || SETUP_ALSO.includes(r);
+    const sendsOn = /^\s*(return\s+)?(redirect|permanentRedirect)\(/m.test(own) && !/<\w/.test(own.replace(/<[A-Z]\w*\s*\/?>(?=\s*[;)])/g, ''));
+    if (isSetup && !sendsOn && !/<SetupPage\b/.test(text)) f.push({ rule: 'setup-page', file: r, line: 1, what: 'a Setup page not built on <SetupPage> (components/ui/Setup.tsx)' });
   }
   return f;
 }
@@ -312,7 +323,12 @@ function legacyAt(ref: string | null): number | null {
 }
 
 function main() {
-  const findings = scan();
+  const all = scan();
+  /* The Setup pages not moved yet have their own list (it started after the design allowlist, so a
+     page on it is not a new finding); it only shrinks, like the design allowlist. */
+  const setupAllowed: string[] = existsSync(SETUP_ALLOW) ? JSON.parse(readFileSync(SETUP_ALLOW, 'utf8')).pages : [];
+  const setupLeft = all.filter((x) => x.rule === 'setup-page').map((x) => x.file);
+  const findings = all.filter((x) => x.rule !== 'setup-page' || !setupAllowed.includes(x.file));
   const legacyLines = existsSync('app/styles/legacy.css') ? readFileSync('app/styles/legacy.css', 'utf8').split('\n').length : 0;
   const now: Allow = { legacyCssLines: legacyLines, rules: count(findings) };
 
@@ -354,6 +370,10 @@ function main() {
     }
     if (allowed.legacyCssLines > base.legacyCssLines) problems.push(`allowlist-grew: legacyCssLines ${base.legacyCssLines} → ${allowed.legacyCssLines}`);
   }
+  const setupBase = atBase<{ pages: string[] }>(ref, SETUP_ALLOW);
+  if (setupBase) for (const pg of setupAllowed) if (!setupBase.pages.includes(pg)) problems.push(`allowlist-grew: ${SETUP_ALLOW} adds ${pg}. Build it on <SetupPage> instead; the list only shrinks.`);
+  const setupStale = setupAllowed.filter((pg) => !setupLeft.includes(pg));
+  if (setupStale.length) console.log(`Setup pages now on <SetupPage>: take them off ${SETUP_ALLOW}:\n  ${setupStale.join('\n  ')}`);
   const baseLegacy = legacyAt(ref);
   if (baseLegacy != null && legacyLines > baseLegacy) problems.push(`legacy-grew: app/styles/legacy.css ${baseLegacy} → ${legacyLines} lines. Nothing new goes in legacy.css.`);
 

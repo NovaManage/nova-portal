@@ -68,6 +68,7 @@ export async function loadEmployees(sb: any) {
     settings: rows, states: stripWorkStates(rawStates ?? [], reader.perms),
     reviewEmail: get('review_email'), approverEmail: get('tovi_email'), approverName: get('tovi_name'),
     reviewerJob: holders.get('exception_reviewer') ?? null, approverJob: holders.get('approver') ?? null,
+    preparerJob: holders.get('run_preparer') ?? null,
     notices: NOTICES.map((n) => ({ ...n })), allSettings: settings ?? [],
     adminEmails: ((admins ?? []) as any[]).map((a: any) => (typeof a === 'string' ? a : a.permission_manager_emails)).filter(Boolean),
   };

@@ -9,7 +9,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Alert, Badge, Button, Card, DataTable, Page, PageHead, PageSection, Sections, type SectionGroup } from '@/components/ui';
+import { Alert, Badge, Button, Card, DataTable, DL, Field, PageSection, SetupCard, SetupPage, orNotSet, type SectionGroup } from '@/components/ui';
 import { useCan } from '@/components/Session';
 import { useRun } from '@/lib/useRun';
 import { saveRecSettings } from '@/lib/actions';
@@ -42,6 +42,9 @@ export default function SetupView(p: any) {
   const canShared = useCan('insurance.lists.properties', 'edit');
   const canLists = useCan('insurance.lists', 'edit');
   const canProps = useCan('insurance.lists.properties', 'edit');
+  // Someone who may change nothing here sees one line saying so (each section's own rule, as its part checks).
+  const canEditAny = [useCan('insurance.lists', 'edit'), useCan('insurance.lists.properties', 'edit'), useCan('insurance.lists.types', 'edit'),
+    useCan('insurance.renewals.standards', 'edit'), useCan('insurance.renewals.reminders', 'edit'), useCan('insurance.recommendations.settings', 'edit')].some(Boolean);
   const [adding, setAdding] = useState<Record<string, number>>({});
   const add = (k: string) => setAdding((m) => ({ ...m, [k]: (m[k] ?? 0) + 1 }));
   const count = (k: string) => (listsData[k] ?? []).filter((r: any) => r.active !== false).length;
@@ -66,10 +69,8 @@ export default function SetupView(p: any) {
   ];
 
   return (
-    <Page template="form">
-      <PageHead crumbs={[{ label: 'Insurance', href: '/insurance' }, { label: 'Setup' }]} title="Insurance setup"
-        lede="Every insurance setting and list on one page: properties and what Rent Manager says of them, the carriers and brokers policies point at, our standards and reminders for renewals, and who new recommendations go to. Pick a section on the left to jump to it." />
-      <Sections groups={groupsNav} label="Insurance setup sections">
+    <SetupPage module="Insurance" href="/insurance" groups={groupsNav} canEditAny={canEditAny}
+      lede="Every insurance setting and list on one page: properties and what Rent Manager says of them, the carriers and brokers policies point at, our standards and reminders for renewals, and who new recommendations go to.">
         {seesLists && (
           <PageSection id="properties" title="Properties" actions={addButton('properties', 'Add a part', canShared)}>
             <PropertyManager key={properties.length} properties={properties} entities={entities} locations={locations}
@@ -124,8 +125,7 @@ export default function SetupView(p: any) {
             <RecDefault settings={recSettings} />
           </PageSection>
         )}
-      </Sections>
-    </Page>
+    </SetupPage>
   );
 }
 
@@ -170,22 +170,20 @@ function RmReview({ changes, error, canApply }: { changes: DetailsChange[]; erro
   );
 }
 
-/** Who new recommendations are assigned to unless someone else is picked (was on Recommendations). */
+/** Who new recommendations are assigned to unless someone else is picked (was on Recommendations). A Setup card. */
 function RecDefault({ settings }: { settings: any }) {
-  const { run, busy } = useRun();
   const canEdit = useCan('insurance.recommendations.settings', 'edit');
+  const saved = settings?.default_assignee ?? '';
+  const [who, setWho] = useState(saved);
+  const save = () => { const fd = new FormData(); fd.set('default_assignee', who); return saveRecSettings(fd); };
   return (
-    <Card>
-      <form className="n-card-body n-stack" onSubmit={async (e) => { e.preventDefault(); await run(() => saveRecSettings(new FormData(e.currentTarget))); }}>
-        <div className="n-field">
-          <label htmlFor="setup-default-assignee">Default person</label>
-          <input id="setup-default-assignee" name="default_assignee" disabled={!canEdit}
-            defaultValue={settings?.default_assignee ?? ''} placeholder="A name" />
-          <div className="n-hint">New items are assigned to them unless someone else is picked. Items already on the register
-            are not touched, and anything can still be reassigned one by one.</div>
-        </div>
-        {canEdit && <div className="n-row end"><Button variant="primary" type="submit" disabled={busy}>Save</Button></div>}
-      </form>
-    </Card>
+    <SetupCard id="recommendations" title="Default person" sub="New items are assigned to them unless someone else is picked."
+      canEdit={canEdit} word={saved ? 'Change' : 'Add'} dirty={who !== saved} onSave={save} onCancel={() => setWho(saved)}
+      view={<DL items={[{ label: 'Default person', value: orNotSet(saved) }]} />}>
+      <Field label="Default person" htmlFor="setup-default-assignee"
+        hint="Items already on the register are not touched, and anything can still be reassigned one by one.">
+        <input id="setup-default-assignee" className="n-input" value={who} placeholder="A name" onChange={(e) => setWho(e.target.value)} />
+      </Field>
+    </SetupCard>
   );
 }

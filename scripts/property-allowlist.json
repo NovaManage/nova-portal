@@ -2,7 +2,7 @@
   "rules": {
     "own-exclusion": {
       "app/collections/setup/SetupForm.tsx": 10,
-      "app/compliance/setup/SetupView.tsx": 12,
+      "app/compliance/setup/SetupView.tsx": 7,
       "app/inventory/setup/page.tsx": 1,
       "app/payroll/setup/load.ts": 2,
       "lib/collections-actions.ts": 4,
@@ -36,9 +36,6 @@
     },
     "groups-read": {
       "app/manage/page.tsx": 1
-    },
-    "hardcoded-places": {
-      "lib/collections-dashboard.ts": 1
     }
   }
 }
