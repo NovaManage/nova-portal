@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { tallyTodos,
-  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
+  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf, zillowChat,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -16,6 +16,22 @@ const check = (name: string, fn: () => void) => {
   try { fn(); console.log('ok  ', name); }
   catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
 };
+
+/* Zillow chat (owner, Dec 16 2026) */
+check('a Zillow conversation: theirs and ours in order, notes and stages left out, our emails without quotes', () => {
+  const chat = zillowChat([
+    { id: 'c', at: '2026-12-14T15:00:00Z', kind: 'email', body: 'Saturday at 11 works.\n\nOn Mon, Dec 14, 2026 at 9:12 AM Renter <x> wrote:\n> Can I see it?', detail: { direction: 'out' }, by_name: 'Agent One' },
+    { id: 'a', at: '2026-12-14T14:12:00Z', kind: 'zillow', body: 'Is the 2 bedroom still available?' },
+    { id: 'n', at: '2026-12-14T14:30:00Z', kind: 'note', body: 'Called, no answer' },
+    { id: 'b', at: '2026-12-14T14:20:00Z', kind: 'zillow_reply', body: 'Hola', english: 'Hello' },
+    { id: 'd', at: '2026-12-14T16:00:00Z', kind: 'email', body: 'Thanks!', detail: { direction: 'in' } },
+    { id: 'e', at: '2026-12-14T16:10:00Z', kind: 'zillow_reply', body: '   ' },
+  ]);
+  assert.deepEqual(chat.map((m) => [m.id, m.mine]), [['a', false], ['b', false], ['c', true], ['d', false]]);
+  assert.equal(chat[1].text, 'Hello', 'Spanish reads in English');
+  assert.equal(chat[2].text, 'Saturday at 11 works.', 'the quoted message is left off');
+  assert.equal(chat[2].by, 'Agent One');
+});
 
 /* emails */
 check('every address in a header, lower case, once', () => {

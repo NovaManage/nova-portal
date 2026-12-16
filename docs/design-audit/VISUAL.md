@@ -1238,6 +1238,9 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Payments `/collections/payments` | good (g g g g g g g g) | Before and after has the full property filter (it had Location only); the by-location table follows the pick. |
 | Insurance reports `/analytics` | good (g g g g g g g g) | By property over time has the same property and entity filter as the other tabs, beside its own search. |
 | Design system `/design` | good (g g g g g g g g) | PropertyPicker and PropertySelect are in the gallery, and the property filter's example has a part with buildings under it, shown as a property group. |
+| Units `/leasing/units` | good (g g g g g g g g) | At a glance as the Available sheet: the town is the header with its summary, then its Rent Manager location, then each property with its units; checked at 1440, 2752 and a phone at 160%. |
+| Lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow relay lead shows the whole Zillow conversation, theirs left and ours right, with a box to answer on Zillow; checked at 1440, 2752 and a phone at 160%. |
+| Design system `/design` | good (g g g g g g g g) | Conversation is in the gallery: a two-sided chat, ours tinted gold. |
 
 ## The property filter on every list; permissions fold by module (Dec 16, 2026)
 

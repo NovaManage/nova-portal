@@ -296,27 +296,33 @@ check('at a glance: offered apartments open or held, by city and property, a col
   const one = g.sizes.find((s) => s.key === '1')!;
   assert.deepEqual([one.count, one.ready, one.min, one.max], [3, 2, 110000, 120000]);
   assert.deepEqual(g.sizes.map((s) => s.key), ['0', '1', '2', '4+', '?']);
-  // Rows: each town (no town last) with its summary, then its properties by name, each with its summary and units
-  // (owner, Dec 16 2026: "sorted by town first and then by property ... a summary for the town and for the property").
-  assert.deepEqual(g.rows.map((r) => `${r.level}:${r.property_name ?? r.city}`),
-    ['town:Hartford', 'property:Loose Lot', 'property:Sample Court', 'town:New Britain', 'property:Example Gardens', 'town:Town not known', 'property:Demo Towers']);
+  // Rows: each town (no town last) with its summary, then its location, then its properties by name, each with its
+  // summary and units (owner, Dec 16 2026: "the town to be the main kind of header, and the properties to be listed
+  // under it with their units").
+  assert.deepEqual(g.rows.map((r) => `${r.level}:${r.property_name ?? (r.level === 'location' ? r.location : r.city)}`),
+    ['town:Hartford', 'location:Location not known', 'property:Loose Lot', 'property:Sample Court', 'town:New Britain', 'location:Location not known',
+      'property:Example Gardens', 'town:Town not known', 'location:Location not known', 'property:Demo Towers']);
   const hartford = g.rows[0];
   assert.equal(hartford.count, 5);
   assert.equal(hartford.open, 4);
   assert.deepEqual(hartford.sums['1'], { open: 2, held: 1, min: 110000, max: 120000 });
   assert.deepEqual(hartford.cells, {}, 'a town row shows its summary only');
   // A property's units: available first, cheapest first, the held one last; its own summary.
-  const court = g.rows[2];
+  const court = g.rows[3];
   assert.deepEqual(court.cells['1']!.map((x) => x.id), ['102', '101', '103']);
   assert.deepEqual(court.cells['2']!.map((x) => x.id), ['104']);
   assert.deepEqual(court.sums['2'], { open: 1, held: 0, min: 135000, max: 135000 });
   assert.equal(court.sums['0'], undefined, 'no studio there: the page says None available');
 });
-check('at a glance: towns under their Rent Manager location, the same town in two locations twice (owner, Dec 16 2026)', () => {
+check('at a glance: a town once, its Rent Manager locations under it, each with its own properties (owner, Dec 16 2026)', () => {
   const u = (x: Partial<GlanceUnit> & { id: string }): GlanceUnit => ({ name: x.id, property_id: 'p1', property_name: 'Sample Court', city: 'Hartford',
     kind: 'residential', bedrooms: 1, rent_cents: 115000, status: 'vacant', move_out_date: null, offer: true, location: 'North Example', ...x });
   const g = glance([u({ id: '1' }), u({ id: '2', property_id: 'p2', location: 'Alpha Sample' }), u({ id: '3', city: 'Bristol' }), u({ id: '4', location: null })]);
-  assert.deepEqual(g.rows.filter((r) => r.level === 'town').map((r) => `${r.location}|${r.city}`), ['Alpha Sample|Hartford', 'North Example|Bristol', 'North Example|Hartford', 'Location not known|Hartford']);
+  assert.deepEqual(g.rows.map((r) => `${r.level}:${r.level === 'town' ? r.city : r.level === 'location' ? r.location : r.property_name}`),
+    ['town:Bristol', 'location:North Example', 'property:Sample Court', 'town:Hartford', 'location:Alpha Sample', 'property:Sample Court',
+      'location:North Example', 'property:Sample Court', 'location:Location not known', 'property:Sample Court']);
+  assert.equal(g.rows[3].count, 3, 'the town counts every location in it');
+  assert.deepEqual(g.rows[4].sums, {}, 'a location line is a heading, the summaries are on the town and the properties');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

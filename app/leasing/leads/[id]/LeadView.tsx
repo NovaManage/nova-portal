@@ -9,12 +9,12 @@ import {
 import { assignAgent, checkAgencyLetter, findSignedLease, logContact, markAnswered, markLeaseSent, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
 import { useRun } from '@/lib/useRun';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
-import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
+import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown, zillowChat } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import AutoReplyCard, { type AutoReply } from '@/components/leasing/AutoReplyCard';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, PropertySelect, Seg, TextButton, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Conversation, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, PropertySelect, Seg, TextButton, Timeline,
   type JourneyStep,
   fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
@@ -81,7 +81,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             channels={[lead.email || lead.zillow ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
             canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} emailOnZillow={!lead.email && !!lead.zillow} />
           {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
-          <Card aria-label="What they asked">
+          {lead.zillow ? <ZillowChatCard lead={lead} events={events} canEdit={canEdit} offer={offer} about={about} /> : <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
               actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
             <CardBody>
@@ -91,7 +91,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                 {about.length > 0 && <DL items={about.map(([k, v]) => ({ label: k, value: String(v) }))} />}
               </div>
             </CardBody>
-          </Card>
+          </Card>}
 
           <Card aria-label="Timeline">
             <CardHead title="Timeline" sub={plural(events.length, 'entry', 'entries')} />
@@ -343,7 +343,7 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
               {tel && <Button size="sm" onClick={() => onWrite('text')}>Text them</Button>}
               {lead.zillow && <Button size="sm" onClick={() => onWrite('zillow')}>Reply on Zillow</Button>}
               {lead.email && <Button size="sm" onClick={() => onWrite('email')}>Email them</Button>}
-              {lead.conversation_url && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
+              {lead.conversation_url && !lead.zillow && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
             </div>
             {(!tel || !lead.email) && <p className="n-sub">{!tel && !lead.email ? 'No phone or email yet: add them in the details to call, text or email.'
               : !tel ? 'No phone number yet: add one in the details to call or text.' : 'No email address yet: add one in the details to email.'}</p>}
@@ -401,13 +401,54 @@ function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text'
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
           : how === 'zillow' ? 'Sent from the leasing inbox to their Zillow conversation, ending with your name; they read it in Zillow. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
-        {offer && <Alert tone="info" title={`On this unit now: ${offer}. Mention it if it helps.`} />}
+        {offer && <Alert tone="info" title={`On this unit now: ${offer.replace(/\.+$/, "")}. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
         <Field label={how === 'text' ? 'The text' : how === 'zillow' ? 'The message' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
           <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />
         </Field>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The Zillow conversation in the portal (owner, Dec 16 2026): what they wrote and what we sent, in order, and a box to
+ * answer. Zillow has no way to read or write its chats from outside (its lead API only delivers the first message), so
+ * this works the way Zillow itself offers: their messages come to the leasing inbox from their relay address, and an
+ * email to that address is posted into their chat. An answer typed in Zillow's own inbox is never emailed to us, so it
+ * can't show here: answering here keeps the whole conversation in one place.
+ */
+function ZillowChatCard({ lead, events, canEdit, offer, about }: { lead: LeadRow; events: LeadEvent[]; canEdit: boolean; offer: string | null; about: Array<[string, unknown]> }) {
+  const { run, busy } = useRun();
+  const [text, setText] = useState('');
+  const chat = zillowChat(events);
+  // Their first message is on the lead itself when the email that brought it isn't on the timeline.
+  const first = lead.message_english ?? lead.message;
+  if (first?.trim() && !chat.some((m) => !m.mine && m.at <= lead.received_at)) chat.unshift({ id: 'first', at: lead.received_at, mine: false, text: first.trim(), by: null });
+  const them = lead.name ?? 'They';
+  const send = () => run(() => sendLeadEmail(lead.id, `Re: ${lead.listing_name ?? 'your Zillow inquiry'}`, text, 'zillow')).then((r) => { if (r?.ok) setText(''); });
+  return (
+    <Card aria-label="Zillow conversation">
+      <CardHead title="Zillow conversation" sub={[lead.listing_name ? `On Zillow: ${lead.listing_name}` : null, plural(chat.length, 'message')].filter(Boolean).join(' · ')}
+        actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
+      <CardBody>
+        <div className="n-stack">
+          {chat.length === 0 ? <p className="n-sub">No messages yet.</p>
+            : <Conversation label={`Zillow conversation with ${them}`} items={chat.map((m) => ({
+              id: m.id, mine: m.mine, text: m.text, meta: `${m.mine ? m.by ?? 'Us' : them} · ${fmtDateTime(m.at)}`,
+            }))} />}
+          {about.length > 0 && <DL items={about.map(([k, v]) => ({ label: k, value: String(v) }))} />}
+          {canEdit && <>
+            {offer && <Alert tone="info" title={`On this unit now: ${offer.replace(/\.+$/, "")}. Mention it if it helps.`} />}
+            <Field label="Your answer" htmlFor="zc-body" hint="Goes into their Zillow chat from the leasing inbox, ending with your name.">
+              <textarea id="zc-body" className="n-textarea" rows={3} value={text} maxLength={10_000} onChange={(e) => setText(e.target.value)} />
+            </Field>
+            <div className="n-row"><Button variant="primary" size="sm" busy={busy} disabled={!text.trim()} onClick={send}>Send on Zillow</Button></div>
+          </>}
+          <p className="n-sub">Answer here rather than in Zillow’s own inbox: Zillow doesn’t pass on answers typed there, so they wouldn’t show in the portal.</p>
+        </div>
+      </CardBody>
+    </Card>
   );
 }
 

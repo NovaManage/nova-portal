@@ -306,6 +306,7 @@ Appears only while something has changed, sticky at the foot of the window. Simp
 
 ### Added by the finish pass
 - `<ServerTable>`: `DataTable` for a page rendered on the server, which cannot hand functions to the browser. Each row carries its `id`, the value each column sorts on (`row[key]`) and, where the cell is drawn, the drawing in `row[show]` (a node made on the server). `attention`, `rowClass` and `href` ride on the row. Everything else is DataTable.
+- `Conversation`: a back and forth with one person, oldest first: theirs on the left, ours (`mine`) on the right on a gold wash, who and when under each (Leasing's Zillow chat). A record of everything that happened is a `Timeline`.
 - `DataTable` `rowClass`: `dim` (a row with nothing in it yet, or one that no longer applies), `strong` (a header row among its lines), `total` (a summary row heading its lines that must catch the eye, such as a town over its properties: tinted and bold), `gone` (a row left out: dim and struck through).
 - `ConfirmSpec` (from `@/components/ui`): a confirmation held in state until answered; render it with `<Confirm>`. The old `components/Confirm.tsx` and `components/Modal.tsx` are gone.
 - Fields typed straight into a table cell: `.n-input.cell` (a floor on its width, `wide` for names), `.n-input.narrow` (a short figure), `.n-input.changed` (a corrected value, gold edge). `.n-toolbar-form` lays a short form in one wrapping row; `.n-inline-form.n-top` / `.n-wrap` for a textarea or two inputs beside their button.
