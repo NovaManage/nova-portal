@@ -109,10 +109,13 @@ export type Placement = { property_id: string; building_id: string | null; how: 
  *   2. else, the one building whose street number begins the unit's name ("140-6"), when exactly one
  *      does (a typo in the address: live data has "Hawthrone");
  *   3. else the Rent Manager property itself, with no building.
+ * The property is the building part whose street address the unit's is (`partFor`, the foundation's
+ * `partForStreet`, owner Dec 16 2026: a unit sits in its building, not in the condo or the block above it),
+ * by the unit's address, else by the building found; else the property the building row names.
  * Null when no portal property is tied to the unit's Rent Manager property.
  */
 export function placeUnit(unit: { location_id: number; rm_property_id: number; name: string; street: string | null },
-  props: PortalProperty[], buildings: PortalBuilding[]): Placement | null {
+  props: PortalProperty[], buildings: PortalBuilding[], partFor?: (topId: string, street: string | null) => string | null): Placement | null {
   const top = props.find((p) => p.rm_location_id === unit.location_id && p.rm_property_id === unit.rm_property_id && !p.parent_property_id);
   if (!top) return null;
   const family = new Set([top.id]);
@@ -121,17 +124,21 @@ export function placeUnit(unit: { location_id: number; rm_property_id: number; n
     for (const p of props) if (p.parent_property_id && family.has(p.parent_property_id) && !family.has(p.id)) { family.add(p.id); grew = true; }
   }
   const mine = buildings.filter((b) => family.has(b.property_id) && /^\d/.test(b.name.trim()));
+  // The part a street is in, never the Rent Manager property itself (that is the last resort below).
+  const part = (st: string | null) => { const p = partFor?.(top.id, st) ?? null; return p && p !== top.id ? p : null; };
   const street = normStreet(unit.street);
   if (street) {
     const hit = mine.map((b) => ({ b, n: normStreet(b.name) }))
       .filter(({ n }) => n && (street === n || street.startsWith(`${n} `)))
       .sort((a, b) => b.n.length - a.n.length)[0];
-    if (hit) return { property_id: hit.b.property_id, building_id: hit.b.id, how: 'address' };
+    if (hit) return { property_id: part(unit.street) ?? part(hit.b.name) ?? hit.b.property_id, building_id: hit.b.id, how: 'address' };
+    const byPart = part(unit.street);
+    if (byPart) return { property_id: byPart, building_id: null, how: 'address' };
   }
   const num = /^(\d+)\s*-/.exec(unit.name.trim())?.[1];
   if (num) {
     const hits = mine.filter((b) => normStreet(b.name).split(' ')[0] === num);
-    if (hits.length === 1) return { property_id: hits[0].property_id, building_id: hits[0].id, how: 'unit name' };
+    if (hits.length === 1) return { property_id: part(hits[0].name) ?? hits[0].property_id, building_id: hits[0].id, how: 'unit name' };
   }
   return { property_id: top.id, building_id: null, how: 'property' };
 }

@@ -1205,3 +1205,17 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Legal cases `/collections/court` | good (g g g g g g g g) | Dec 16 2026: no visible change; the list reads less (only the SSN and date-of-birth flags) and its four reads run together. |
 | Monthly review `/collections/review` | good (g g g g g g g g) | Dec 16 2026: the decide buttons no longer grey out while a decision saves; the review moves to the next tenant at once and the help says the NTQ is issued just after. |
 | Legal case `/collections/cases/[id]` | good (g g g g g g g g) | Dec 16 2026: opening a case reads Rent Manager in the background with no "Reading…" banner; the page simply updates, and only a failed read says so (checked locally, where Rent Manager is not connected, so the failure banner shows). The calls and the case list beside it load together with the case. Checked at 1440, 2752 and a phone at 160% text: layout as before. |
+
+## Properties with their buildings folded in; one filter everywhere (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the standard seed (which now has a level: Parkside Village - Phase II with two buildings under it). No page scrolled sideways at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Leads `/leasing/leads` | good (g g g g g g g g) | The shared property filter (portfolio, property group, property) sits beside the search; the stage counts follow it. On a phone the lists stack full width. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | An agent's "Properties they cover" is one picker instead of a switch per property and part: Rent Manager properties with their buildings under them (ticking a property ticks its buildings, shown "with" it and not clickable alone; unticked, single buildings can be chosen), and a second list of property groups (a condo or block of buildings). "Properties not shown" uses the same picker; a listing's property is one select with the groups after the properties. |
+| Lead `/leasing/leads/[id]` | good (g g g g g g g g) | The property select in Details is the shared one; booking a showing lists the agents covering the unit's building or the property above it. |
+| Units `/leasing/units` | good (g g g g g g g g) | The offer drawer's Properties is the shared picker; its units follow what is under the properties chosen. |
+| Payments `/collections/payments` | good (g g g g g g g g) | Before and after has the full property filter (it had Location only); the by-location table follows the pick. |
+| Insurance reports `/analytics` | good (g g g g g g g g) | By property over time has the same property and entity filter as the other tabs, beside its own search. |
+| Design system `/design` | good (g g g g g g g g) | PropertyPicker and PropertySelect are in the gallery, and the property filter's example has a part with buildings under it, shown as a property group. |

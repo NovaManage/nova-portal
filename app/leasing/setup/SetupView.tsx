@@ -11,11 +11,11 @@ import AutoReplySetup from '@/components/leasing/AutoReplySetup';
 import ResearchCard, { type ResearchRun } from '@/components/leasing/ResearchCard';
 import {
   Alert, Badge, Button, Card, CardHead, Chip, Confirm, DataTable, DL, Drawer, Empty, Field, PageSection, SettingRow, Switch,
-  SetupPage, SetupCard, orNotSet, fmtDateTime, plural, type Column, type SectionGroup,
+  SetupPage, SetupCard, orNotSet, PropertyPicker, PropertySelect, type PropertyChoice, fmtDateTime, plural, type Column, type SectionGroup,
 } from '@/components/ui';
 import { plainError } from '@/lib/plain-error';
 
-type Choice = { id: string; name: string };
+type Choice = PropertyChoice;
 
 const JOB_LABEL: Record<JobRun['job'], string> = { phone: 'Calls from Telebroad', email: 'Emails and voicemails', texts: 'Texts from Telebroad', outcomes: 'Outcomes from Rent Manager', calendar: 'Showings on the leasing and agents’ calendars' };
 /** What a read found, in words. */
@@ -93,11 +93,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { key: 'name', label: 'Zillow listing', render: (l) => <span className="n-strong">{l.name}</span> },
     { key: 'property_id', label: 'Property', sortValue: (l) => (l.property_id ? propName.get(l.property_id) ?? '' : ''), render: (l) => (!tying
       ? (l.property_id ? propName.get(l.property_id) ?? 'A property' : <Badge tone="warn">Not tied yet</Badge>) :
-      <select className="n-select" aria-label={`Property for ${l.name}`} value={(l.id in ties ? ties[l.id] : l.property_id) ?? ''}
-        onChange={(e) => setTies({ ...ties, [l.id]: e.target.value || null })}>
-        <option value="">Not tied yet</option>
-        {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>) },
+      <PropertySelect label={`Property for ${l.name}`} choices={properties} value={(l.id in ties ? ties[l.id] : l.property_id) ?? null}
+        none="Not tied yet" onChange={(v) => setTies({ ...ties, [l.id]: v })} />) },
     { key: 'leads', label: 'Leads', kind: 'num' },
     { key: 'last_seen_at', label: 'Last inquiry', kind: 'date', render: (l) => fmtDateTime(l.last_seen_at) },
   ];
@@ -317,15 +314,10 @@ export default function SetupView({ settings, listings, agents, properties, runs
             view={v.hidden_property_ids.length
               ? <p className="n-m0">{v.hidden_property_ids.map((id) => propName.get(id) ?? 'A property no longer in the portal').join(', ')}</p>
               : <p className="n-sub n-m0">None: every property can be shown.</p>}>
-            <fieldset className="n-fieldset">
-              <legend>Leave these out of showings</legend>
-              <div className="n-checks">
-                {properties.map((p) => (
-                  <label key={p.id} className="n-check"><input type="checkbox" checked={v.hidden_property_ids.includes(p.id)}
-                    onChange={() => set('hidden_property_ids', v.hidden_property_ids.includes(p.id) ? v.hidden_property_ids.filter((x) => x !== p.id) : [...v.hidden_property_ids, p.id])} /> {p.name}</label>
-                ))}
-              </div>
-            </fieldset>
+            <Field label="Leave these out of showings" htmlFor="s-hidden" hint="A property takes its buildings; leave the property unticked to leave out only some of them.">
+              <PropertyPicker id="s-hidden" label="Leave these out of showings" choices={properties} value={v.hidden_property_ids}
+                onChange={(x) => set('hidden_property_ids', x)} />
+            </Field>
           </SetupCard>
         </PageSection>
 
@@ -397,7 +389,6 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
     if (v && v.length) hours[k] = v; else delete hours[k];
     setA({ ...a, hours });
   };
-  const toggle = (id: string) => setA({ ...a, property_ids: a.property_ids.includes(id) ? a.property_ids.filter((x) => x !== id) : [...a.property_ids, id] });
   const save = async () => {
     const r = await run(() => saveAgent({ id: agent.id ?? null, ...a }));
     if (r?.ok) onClose();
@@ -442,15 +433,11 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
             })}
           </div>
         </fieldset>
-        <fieldset className="n-fieldset">
-          <legend>Properties they cover</legend>
-          <div className="n-stack tight">
-            {properties.map((p) => (
-              <SettingRow key={p.id} title={p.name}
-                control={<Switch label={`Covers ${p.name}`} on={a.property_ids.includes(p.id)} onChange={() => toggle(p.id)} />} />
-            ))}
-          </div>
-        </fieldset>
+        <Field label="Properties they cover" htmlFor="a-covers"
+          hint="A property takes its buildings; leave it unticked to give them only some buildings. A property group is every building in it.">
+          <PropertyPicker id="a-covers" label="Properties they cover" choices={properties} value={a.property_ids}
+            onChange={(ids) => setA({ ...a, property_ids: ids })} />
+        </Field>
         {agent.id && <fieldset className="n-fieldset">
           <legend>Pause or remove</legend>
           <p className="n-sub">{agent.active !== false

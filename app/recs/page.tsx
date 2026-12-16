@@ -16,7 +16,7 @@ export default async function Recs() {
                policies:policies_seen(id, policy_number, policy_types(code), carriers(name)),
                recommendation_documents(id, file_name, storage_path, kind, active)`)
       .order('rec_number', { nullsFirst: false }),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     sb.from('carriers').select('id, name').eq('active', true).order('name'),
     sb.from('policies_seen')
       .select('id, policy_number, policy_types(code), carriers(name), policy_allocations:policy_allocations_seen(property_id)')

@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, statusOf, STATUS_LABEL, PROPERTY_STATUSES, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, statusOf, STATUS_LABEL, PROPERTY_STATUSES, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, levelChoices, LEVEL_KIND, type PropertyPick,
 } from '@/lib/property-foundation';
 import { readFileSync } from 'node:fs';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
@@ -394,6 +394,58 @@ check('a Rent Manager property that counts under another in its location: its re
   const bad = buildFoundation([...props, { ...P('x', 'Odd', null, 900, 8), counts_under_id: 'maple-n' }], groups, rm);
   assert.equal(nodeOf(bad, 'x')!.countsUnder, null);
   assert.equal(nodeOf(bad, 'x')!.topId, 'x');
+});
+
+// Owner, Dec 16 2026: a level (a part with parts under it, here North Wing over Building A) is a property only
+// for Insurance; everywhere else it is a group of what is under it, and pickers offer Rent Manager properties
+// with their buildings folded in.
+const lv = buildFoundation(props, groups, rm, [], [], { levels: 'groups' });
+check('a part with parts under it is a level; a building is not', () => {
+  assert.equal(nodeOf(f, 'maple-n')!.isLevel, true);
+  assert.equal(nodeOf(f, 'maple-n-a')!.isLevel, false);
+  assert.equal(nodeOf(f, 'maple-s')!.isLevel, false);
+  assert.equal(nodeOf(f, 'maple')!.isLevel, false, 'a Rent Manager property is never a level');
+});
+
+check('Insurance keeps the whole tree: a level is a property and no group', () => {
+  assert.equal(f.levels, 'properties');
+  assert.ok(!f.groups.some((g) => g.kind === LEVEL_KIND));
+  assert.ok(pickerChoices(f).some((c) => c.id === 'maple-n'));
+  assert.ok(pickOptions(f, ['maple-n-a'], NO_PICK).properties.some((o) => o.key === 'maple-n'));
+  assert.deepEqual(levelChoices(f), []);
+});
+
+check('elsewhere a level is a group holding itself and everything under it', () => {
+  assert.deepEqual(lv.groups.find((g) => g.id === 'maple-n'), { id: 'maple-n', name: 'North Wing', kind: LEVEL_KIND });
+  assert.ok(nodeOf(lv, 'maple-n-a')!.groupIds.includes('maple-n'));
+  assert.ok(nodeOf(lv, 'maple-n')!.groupIds.includes('maple-n'), 'a record still on the level counts in it');
+  assert.ok(!nodeOf(lv, 'maple-s')!.groupIds.includes('maple-n'));
+  assert.ok(matchesPick(lv, 'maple-n-a', pick({ groups: ['maple-n'] })));
+  assert.ok(!matchesPick(lv, 'maple-s', pick({ groups: ['maple-n'] })));
+  const o = pickOptions(lv, ['maple-n-a', 'maple-n', 'maple-s'], NO_PICK);
+  assert.deepEqual(o.groups.find((g) => g.key === 'maple-n')!.count, 2);
+  assert.deepEqual(levelChoices(lv), [{ id: 'maple-n', label: 'North Wing', under: 'Maple Court' }]);
+});
+
+check('elsewhere pickers offer the Rent Manager property and its buildings, never the level', () => {
+  const o = pickOptions(lv, ['maple-n-a', 'maple-n', 'maple-s', 'elm'], NO_PICK);
+  assert.deepEqual(o.properties.map((x) => x.key), ['elm', 'maple', 'maple-n-a', 'maple-s']);
+  const a = o.properties.find((x) => x.key === 'maple-n-a')!;
+  assert.equal(a.parent, 'maple', 'a building under a level sits straight under its Rent Manager property');
+  assert.equal(a.depth, 1);
+  assert.equal(o.properties.find((x) => x.key === 'maple')!.count, 3, 'the property counts the record still on the level');
+  assert.equal(o.properties.find((x) => x.key === 'maple')!.parent, null);
+  const c = pickerChoices(lv);
+  assert.ok(!c.some((x) => x.id === 'maple-n'));
+  assert.deepEqual(c.find((x) => x.id === 'maple-n-a'), { id: 'maple-n-a', label: `Building A${UNDER}Maple Court`, parent: 'maple', depth: 1 });
+  // A level still ticked from an older pick stays on the list, to untick.
+  assert.ok(pickOptions(lv, ['maple-n-a'], pick({ properties: ['maple-n'] })).properties.some((x) => x.key === 'maple-n'));
+});
+
+check('an insurance-only property\'s levels are no group', () => {
+  const io = buildFoundation(props.map((p) => (p.id === 'maple' ? { ...p, status: 'insurance_only' } : p)), groups, rm, [], [], { levels: 'groups' });
+  assert.ok(!io.groups.some((g) => g.id === 'maple-n'));
+  assert.deepEqual(nodeOf(io, 'maple-n-a')!.groupIds, []);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

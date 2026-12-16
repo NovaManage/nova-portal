@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
 import { loadAgents, loadLeads, loadLeasingSettings, loadBookedShowings, loadPropertyChoices } from '@/lib/leasing-data';
 import { leadTodo, TODO_KINDS, type Todo, type TodoKey } from '@/lib/leasing-contacts-core';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import LeadsView from './LeadsView';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +18,8 @@ export default async function LeasingLeads({ searchParams }: { searchParams: Pro
   if (await refusal(sb, 'leasing.leads', 'view')) notFound();
   const sp = await searchParams;
   const now = new Date();
-  const [p, leads, agents, properties, settings, showings] = await Promise.all([myPermissions(), loadLeads(sb), loadAgents(sb),
-    loadPropertyChoices(sb), loadLeasingSettings(sb), loadBookedShowings(sb)]);
+  const [p, leads, agents, properties, settings, showings, foundation] = await Promise.all([myPermissions(), loadLeads(sb), loadAgents(sb),
+    loadPropertyChoices(sb), loadLeasingSettings(sb), loadBookedShowings(sb), loadPropertyFoundation(sb)]);
   const byLead = new Map<string, typeof showings>();
   for (const s of showings) byLead.set(s.lead_id, [...(byLead.get(s.lead_id) ?? []), s]);
   const todos: Record<string, Todo | null> = {};
@@ -26,7 +27,7 @@ export default async function LeasingLeads({ searchParams }: { searchParams: Pro
   const todo = TODO_KINDS.some((k) => k.key === sp.todo) ? sp.todo as TodoKey : null;
   return (
     <LeadsView leads={leads} todos={todos} todo={todo} agents={agents.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids }))}
-      properties={properties} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
+      properties={properties} foundation={foundation} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
       startAdding={sp.add === '1'} stage={sp.stage ?? null} />
   );
 }

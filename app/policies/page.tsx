@@ -17,7 +17,7 @@ export default async function Policies() {
   const part = await insurancePart(sb, 'insurance.policies');
   if (part) return (
     <Page template="list">
-      <PolicyTable rows={part.policies as any} foundation={await loadPropertyFoundation(sb)}
+      <PolicyTable rows={part.policies as any} foundation={await loadPropertyFoundation(sb, { tree: true })}
         intro="You are limited to certain properties: each policy shows only your properties, and its premium is the share allocated to them."
         introShort="Only your properties, and their share of each premium." />
     </Page>
@@ -31,7 +31,7 @@ export default async function Policies() {
       sb.from('broker_contacts').select('id, name, brokerage_id').eq('active', true).order('name'),
       sb.from('entities').select('id, name').eq('active', true).order('name'),
     ]),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     sb.from('v_policy_list').select('*').order('effective_date', { ascending: false }),
   ]);
 

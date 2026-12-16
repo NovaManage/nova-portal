@@ -56,6 +56,12 @@ export type PropertyNode = {
   path: string[];
   depth: number;
   isPart: boolean;
+  /**
+   * A part with parts under it (a condo of buildings, a block of a condo). Owner, Dec 16 2026: such a level is a
+   * property only for Insurance, which insures it as one; every other module treats it as a group of the
+   * buildings under it, so its pickers offer the Rent Manager property and its buildings, never the level.
+   */
+  isLevel: boolean;
   /** Made by Insurance from what is bound, not in Rent Manager yet (properties.source 'insurance'). */
   insuranceOnly: boolean;
   /**
@@ -111,14 +117,24 @@ export type Foundation = {
   locations: FoundationLocation[];
   /** What each module leaves out (module_exclusions); empty when none, or before the table exists. */
   exclusions: ModuleExclusion[];
+  /**
+   * How levels (`PropertyNode.isLevel`) show: `properties` keeps the whole tree (Insurance, and the
+   * administration pages that edit the structure); `groups` makes each level a group (kind `level`) holding
+   * everything under it, and pickers offer only Rent Manager properties and the buildings under them.
+   */
+  levels: LevelsAs;
 };
+export type LevelsAs = 'groups' | 'properties';
+/** The kind of group a level becomes outside Insurance; not a row of property_groups, so never stored as a group. */
+export const LEVEL_KIND = 'level';
 
 /** The words between a part and its Rent Manager property, everywhere in the portal. */
 export const UNDER = ' — under ';
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
 export function buildFoundation(props: FoundationProperty[], groups: FoundationGroup[], rm: FoundationRm[], exclusions: ModuleExclusion[] = [],
-  streets: FoundationStreet[] = []): Foundation {
+  streets: FoundationStreet[] = [], opts: { levels?: LevelsAs } = {}): Foundation {
+  const levelsAs: LevelsAs = opts.levels ?? 'properties';
   const streetsOf = new Map<string, string[]>();
   for (const x of streets) streetsOf.set(x.property_id, [...(streetsOf.get(x.property_id) ?? []), x.street]);
   const byId = new Map(props.map((p) => [p.id, p]));
@@ -164,10 +180,24 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
     nodes.set(p.id, {
       id: p.id, name: p.name, label: up.length > 1 ? `${p.name}${UNDER}${top.name}` : p.name,
       parentId: p.parent_property_id, topId: top.id, topName: top.name, path: up.map((x) => x.id), depth: up.length - 1,
-      isPart: up.length > 1 && !countsUnder, insuranceOnly: top.source === 'insurance', status, countsUnder, streets: streetsOf.get(p.id) ?? [],
+      isPart: up.length > 1 && !countsUnder, isLevel: false, insuranceOnly: top.source === 'insurance', status, countsUnder, streets: streetsOf.get(p.id) ?? [],
       active: p.active !== false, managed: status === 'managed', locationId: loc, locationName: locName,
       rmPropertyId: p.rm_location_id != null ? p.rm_property_id : null, shortName: own?.short_name ?? null, groupIds: [...gids],
     });
+  }
+
+  // A level is a part with a part under it.
+  for (const n of nodes.values()) {
+    const parent = n.parentId ? nodes.get(n.parentId) : undefined;
+    if (parent?.isPart) parent.isLevel = true;
+  }
+  // Outside Insurance a level is a group of what is under it, itself included (a record still on the level
+  // counts in it), at every depth. An insurance-only property is in no group, so neither are its levels.
+  const levelGroups: Array<{ id: string; name: string; kind: string }> = [];
+  if (levelsAs === 'groups') {
+    for (const l of nodes.values()) if (l.isLevel && l.status !== 'insurance_only') levelGroups.push({ id: l.id, name: l.name, kind: LEVEL_KIND });
+    const isGroup = new Set(levelGroups.map((g) => g.id));
+    for (const n of nodes.values()) if (n.status !== 'insurance_only') for (const a of n.path) if (isGroup.has(a)) n.groupIds.push(a);
   }
 
   // Tree order: Rent Manager properties by name, each followed by its parts (by name, depth first).
@@ -193,12 +223,26 @@ export function buildFoundation(props: FoundationProperty[], groups: FoundationG
   const locManaged = (id: number) => { const here = tops.filter((n) => n.locationId === id); return !here.length || here.some((n) => n.managed); };
   return {
     properties: ordered,
-    groups: liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null }))
+    groups: [...liveGroups.map((g) => ({ id: g.id, name: g.name, kind: g.kind ?? null })), ...levelGroups]
       .sort((a, b) => (a.kind === 'portfolio' ? 0 : 1) - (b.kind === 'portfolio' ? 0 : 1) || byName(a, b)),
     locations: [...locations].map(([id, name]) => ({ id, name, managed: locManaged(id) })).sort(byName),
     exclusions: exclusions.filter((e) => e.module === OUR_OWN || (EXCLUSION_MODULES as readonly string[]).includes(e.module))
       .map((e) => ({ module: e.module, property_id: e.property_id, rm_unit_id: e.rm_unit_id == null ? null : Number(e.rm_unit_id), unit_name: e.unit_name ?? null })),
+    levels: levelsAs,
   };
+}
+
+/** Is this property offered as a property in a picker? Everything in Insurance's tree; elsewhere, not a level. */
+export const pickable = (f: Foundation, n: PropertyNode): boolean => f.levels !== 'groups' || !n.isLevel;
+
+/**
+ * Where a property sits in a picker: the nearest property above it the picker offers (`parent`, null for a
+ * Rent Manager property) and how deep that puts it. Outside Insurance a building under a condo's levels sits
+ * straight under its Rent Manager property; ticking that property takes the building with it.
+ */
+export function pickPlace(f: Foundation, n: PropertyNode): { parent: string | null; depth: number } {
+  const above = n.path.slice(0, -1).map((id) => nodeOf(f, id)).filter((x): x is PropertyNode => !!x && pickable(f, x));
+  return { parent: above.length ? above[above.length - 1].id : null, depth: above.length };
 }
 
 /* ---------------------------------------------------------------- lookups */
@@ -372,8 +416,11 @@ export function matchesPick(f: Foundation, propertyId: string | null | undefined
   return true;
 }
 
-/** `depth` and `short` (the name alone) let a property list show parts indented under their property, level by level. */
-export type PickOption = { key: string; label: string; count: number; depth?: number; short?: string };
+/**
+ * `depth` and `short` (the name alone) let a property list show parts indented under their property, level by level;
+ * `parent` is the option above it, so ticking a property takes its parts (MultiSelect shows them as included).
+ */
+export type PickOption = { key: string; label: string; count: number; depth?: number; short?: string; parent?: string | null };
 export type PickOptions = Record<PickDim, PickOption[]>;
 
 /**
@@ -393,7 +440,7 @@ export function pickOptions(f: Foundation, rowPropertyIds: Array<string | null |
       const keys = dim === 'locations' ? (node.locationId == null ? [] : [String(node.locationId)])
         : dim === 'portfolios' ? node.groupIds.filter((g) => portfolio.has(g))
         : dim === 'groups' ? node.groupIds.filter((g) => !portfolio.has(g))
-        : node.path;
+        : node.path.filter((p) => { const x = nodeOf(f, p); return !x || pickable(f, x); });
       for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1);
     }
     for (const k of pick[dim]) if (!n.has(k)) n.set(k, 0);
@@ -412,7 +459,9 @@ export function pickOptions(f: Foundation, rowPropertyIds: Array<string | null |
     // Tree order, so each part follows its property.
     // Tree order, each part indented under the one above it, at any depth (a building under a group of buildings
     // under a condo under the Rent Manager property).
-    properties: f.properties.filter((p) => prop.has(p.id)).map((p) => ({ key: p.id, label: p.label, count: prop.get(p.id) ?? 0, depth: p.depth, short: p.name })),
+    // Outside Insurance a level is a group, so it is not offered here unless an older pick still has it ticked.
+    properties: f.properties.filter((p) => prop.has(p.id) && (pickable(f, p) || pick.properties.includes(p.id)))
+      .map((p) => ({ key: p.id, label: p.label, count: prop.get(p.id) ?? 0, ...pickPlace(f, p), short: p.name })),
   };
 }
 const byLabel = (a: PickOption, b: PickOption) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' });
@@ -434,7 +483,36 @@ export function groupNamesOf(f: Foundation, id: string | null | undefined): { po
  * Rent Manager yet) are left out. A property that counts under another is never offered: its records go to that one.
  */
 export const pickerChoices = (f: Foundation, opts: { inactive?: boolean; topOnly?: boolean; module?: ExclusionModule; rmOnly?: boolean } = {}) =>
-  f.properties.filter((p) => !p.countsUnder
+  f.properties.filter((p) => !p.countsUnder && pickable(f, p)
     && (opts.inactive || (opts.module === 'insurance' ? p.status !== 'not_managed' : p.managed))
     && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id))
-    && (!opts.rmOnly || !p.insuranceOnly) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, depth: p.depth }));
+    && (!opts.rmOnly || !p.insuranceOnly) && (!opts.topOnly || !p.isPart)).map((p) => ({ id: p.id, label: p.label, ...pickPlace(f, p) }));
+
+/**
+ * The levels a form can offer as groups outside Insurance (a condo, a block of buildings): choosing one is
+ * choosing everything under it. Same rules as `pickerChoices` for status and the module's exclusions.
+ */
+export const levelChoices = (f: Foundation, opts: { inactive?: boolean; module?: ExclusionModule } = {}) =>
+  f.levels !== 'groups' ? [] : f.properties.filter((p) => p.isLevel && (opts.inactive || p.managed)
+    && (!opts.module || opts.inactive || !excludedFrom(f, opts.module, p.id))).map((p) => ({ id: p.id, label: p.name, under: p.topName }));
+
+/**
+ * Every property choice a form offers, for `PropertyPicker` / `PropertySelect` (components/ui): the properties
+ * (`pickerChoices`, each building with its Rent Manager property as `parent`), then the levels as property groups
+ * (`levelChoices`) outside Insurance. `keep` adds ids a record already points at that the list would leave out,
+ * so a form never loses what is saved.
+ */
+export function formChoices(f: Foundation, opts: { inactive?: boolean; module?: ExclusionModule; keep?: Iterable<string> } = {}) {
+  const out: Array<{ id: string; name: string; depth: number; parent: string | null; short: string; level?: boolean }> = [
+    ...pickerChoices(f, opts).map((c) => ({ id: c.id, name: c.label, depth: c.depth, parent: c.parent, short: nodeOf(f, c.id)?.name ?? c.label })),
+    ...levelChoices(f, opts).map((c) => ({ id: c.id, name: `${c.label}${UNDER}${c.under}`, depth: 0, parent: null, short: c.label, level: true })),
+  ];
+  const have = new Set(out.map((c) => c.id));
+  for (const id of opts.keep ?? []) {
+    const n = nodeOf(f, id);
+    if (!n || have.has(id)) continue;
+    have.add(id);
+    out.push({ id, name: n.label, depth: 0, parent: null, short: n.name, level: f.levels === 'groups' && n.isLevel ? true : undefined });
+  }
+  return out;
+}

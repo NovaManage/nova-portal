@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { addLead } from '@/lib/leasing-actions';
 import { MANUAL_SOURCES, SOURCE_IS_CONTACT, type Source } from '@/lib/leasing-core';
 import { useRun } from '@/lib/useRun';
-import { Alert, Button, Drawer, Field } from '@/components/ui';
+import { Alert, Button, Drawer, Field, PropertySelect, type PropertyChoice } from '@/components/ui';
 
-export type Choice = { id: string; name: string; /** From the Rent Manager property down to this one (lib/property-foundation.ts). */ path?: string[] };
+export type Choice = PropertyChoice & { /** From the Rent Manager property down to this one (lib/property-foundation.ts). */ path?: string[] };
 export type AgentChoice = { id: string; name: string; property_ids: string[]; hours?: import('@/lib/leasing-contacts-core').Hours };
 
 /** What each way in means for the lead, said under its choice. */
@@ -99,10 +99,8 @@ export default function AddLead({ agents, properties, onClose, onAdded }: {
         </div>
         <div className="n-form-grid">
           <Field label="Property" htmlFor="lead-property" optional hint="Leave it empty if they haven’t said which.">
-            <select id="lead-property" className="n-select" value={property} onChange={(e) => { setProperty(e.target.value); setAgent(''); }}>
-              <option value="">Not chosen yet</option>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <PropertySelect id="lead-property" choices={properties} value={property || null} none="Not chosen yet"
+              onChange={(v) => { setProperty(v ?? ''); setAgent(''); }} />
           </Field>
           <Field label="Agent" htmlFor="lead-agent" optional>
             <select id="lead-agent" className="n-select" value={agent} onChange={(e) => setAgent(e.target.value)}>

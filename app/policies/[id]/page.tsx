@@ -206,7 +206,7 @@ export default async function PolicyDetail(
     sb.from('policy_links')
       .select('predecessor_id, kind, effective_date, note, policies:policies_seen!policy_links_predecessor_id_fkey(policy_number, total_premium, record_only, carriers(name), policy_types(code))')
       .eq('successor_id', id),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
     // Policies a note could also finance, with enough detail to tell them apart
     // in the picker. One entry per destructured name above — an extra query here
     // shifts every result after it onto the wrong variable.
