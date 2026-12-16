@@ -83,8 +83,8 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
-    # Starting and filling the local database takes a few minutes; the checks themselves stay well under 20.
-    timeout-minutes: 20
+    # Starting, filling and seeding the local database takes a few minutes; the checks themselves stay well under 20.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -102,14 +102,15 @@ jobs:
           npm ci --no-audit --no-fund
           sudo apt-get install -y -qq postgresql-client > /dev/null
 
-      # The schema snapshot, the setup rows and the test logins as they are on the test project (admin@, editor@
-      # limited to one property, viewer@ without Pay and rates, reviewer@ with only the time-card reviewer switch).
-      # These checks read the schema, the rules and the logins' access, and make their own rows in transactions
-      # they roll back, so the standard seed isn't loaded here.
+      # The schema snapshot, the setup rows, the test logins as they are on the test project (admin@, editor@
+      # limited to one property, viewer@ without Pay and rates, reviewer@ with only the time-card reviewer switch),
+      # and the standard seed: the access tests read real rows (a case, a pay run) as each login, as they did on the
+      # test project.
       - name: Fill the local database
         uses: ./.github/actions/local-supabase
         with:
           phase: load
+          load-args: --seed
 
       # As postgres, the role that applies every migration (check-security.sql rule 14 reads its defaults).
       - name: The local database only

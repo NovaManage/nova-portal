@@ -5,6 +5,8 @@
  * Run with: npm run test:ci-db
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import {
   LIVE_REF, SETUP_TABLES, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
   sessionPoolerUrl, setupRowFilter, snapshotFreshness, snapshotUrlRefusal,
@@ -120,6 +122,17 @@ check('the snapshot gets stand-ins for what the private-data check refuses, and 
   assert.equal(privateCheck(more.files, allow, new Set()).length, 0, 'accented and run-on names are replaced too');
   assert.equal(privateCheck([{ path: 'x.sql', text: [standIn('name', 1), standIn('staff', 2), standIn('email', 3), standIn('policy', 4)].join('\n') }], allow, new Set()).length, 0,
     'the stand-ins pass the check themselves');
+});
+
+check('every seed loads (CI runs them all): with no database named, each refuses rather than failing to load', () => {
+  // Two seeds had stopped loading unnoticed (a name declared twice, an import that had moved, Dec 16 2026).
+  const bad: string[] = [];
+  for (const f of fs.readdirSync('scripts/test-data').filter((x) => /^seed-.*\.mts$/.test(x))) {
+    const r = spawnSync('node', ['--import', './scripts/alias.mjs', '--experimental-strip-types', '--no-warnings', `scripts/test-data/${f}`],
+      { encoding: 'utf8', env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '' }, timeout: 60_000 });
+    if (!/Refusing/.test(`${r.stdout}${r.stderr}`)) bad.push(`${f}: ${(r.stderr.match(/\w*Error: .*/) ?? ['no refusal'])[0]}`);
+  }
+  assert.deepEqual(bad, []);
 });
 
 if (failures) { console.log(`\n${failures} failing`); process.exit(1); }
