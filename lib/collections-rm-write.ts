@@ -22,7 +22,7 @@
 import { RmClient, RmError, rmPostingEnabled, rmManagementFeeOverride } from '@/lib/rm-client';
 import { nowNY } from '@/lib/dates';
 import { DO_NOT_NTQ, addDays, fmtDay, money, todayNY } from '@/lib/collections';
-import { NTQ_STAGE, keepsLateFee, type RmUndoPlan } from '@/lib/collections-stages';
+import { NTQ_STAGE, keepsLateFee, closeOutcome, type RmUndoPlan } from '@/lib/collections-stages';
 export { keepsLateFee };
 
 type Db = any;
@@ -372,9 +372,10 @@ export class CaseWriter {
     const c = await codes(this.rm, this.loc);
     const ev = await this.openEviction();
     if (!ev) return { step: 'close', ok: true, skipped: true, text: 'No open eviction in RM' };
-    const oid = outcomeNames.map((n) => [...c.outcomes].find(([k]) => k.includes(norm(n)))?.[1]).find((x) => x != null);
+    const oid = closeOutcome(c.outcomes, outcomeNames.map(norm));
+    if (oid == null) return { step: 'close', ok: false, text: 'Rent Manager has no eviction outcome to close with in this location (not even Withdrawal): close the eviction there by hand' };
     await this.send('close_eviction', 'POST', `Tenants/${this.tid}/Evictions`, [{ ...ev, IsClosed: true,
-      CloseDate: todayNY(), ...(oid ? { EvictionOutcomeID: oid } : {}) }]);
+      CloseDate: todayNY(), EvictionOutcomeID: oid }]);
     if (noteText) {
       try {
         await this.note_('close_note', ['Eviction', 'Legal', 'Note'], noteText.slice(0, 1000));
