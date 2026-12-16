@@ -30,6 +30,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 |---|---|
 | Insurance accruals | `npm run test:accrual` |
 | Insurance renewals (steps, exclusions, binder check, package/split) | `npm run test:renewal` |
+| Insurance cost by building (leaf parts, split by placed units, to the penny) | `scripts/sql/test-insurance-building-cost.sql` on the test database (rolled back; CI's `permissions` job runs it) |
 | Insurance past policies (for the record; link and date rules) | `npm run test:past-policy` |
 | Payroll engine / GL | `npm run test:engine`, `npm run test:gl` |
 | Payroll approval page (pay types, time cards) | `npm run test:approval-paytypes` |

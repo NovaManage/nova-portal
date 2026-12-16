@@ -1176,3 +1176,13 @@ Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, signe
 |---|---|---|
 | Performance `/collections/performance` | good (g g g g g g g g) | Who still owes has a fourth filter, "Every balance" / "Open charges from this month" / "Open rent from this month" (499 of 797 on the seed), after the property filter and before Take out subsidy; the email's link opens it on open rent, and the download says which was picked. On a phone it stacks full width with the others, no sideways scroll. Fixed while looking: at 160% text the % pills in Collected, by where broke inside the figure ("63.5 / 0%"); a badge holding a figure (`.n-tabular`) now stays on one line and the table scrolls inside its card. Rows by manager now come from the units' PMs for any property, not only Carriage-Regency's (no visible change on the seed). |
 | Setup `/collections/setup` | good (g g g g g g g g) | Copied on each email has a seventh email, "Who still owes, the 11th and the 14th" (to the supervisor), and the emails list under Testing and emails has "Who still owes this month" (Automatic) with Preview and Send me a test. The People card and the supervisor field say the supervisor gets it. Four to a row at 1440 (three on the second row, as a definition list), one a row on a phone. |
+
+## Insurance: cost by building reads the parts (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Every page loaded with no console errors and no sideways scroll at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Insurance reports `/analytics` | good (g g g g g g g g) | By building lists the parts with no parts beneath them, each premium split by the units placed in each, to the penny; a level is never a row, and picking it in the property filter shows its buildings. Units outside a building show as "Rest of the property", only where there are some; the heading says "44 buildings, and units outside a building at 7 properties" and the tab counts buildings only. The footnote says how the split works. On a phone the filters stack full width and the table folds to cards as before. |
+| Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
+| Insurance setup `/manage` | good (g g g g g g g g) | The Buildings column and its expanding list are gone (buildings are parts under their property, edited on Administration › Properties); the card says so in one line. Layout otherwise unchanged at every size. |

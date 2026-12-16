@@ -172,6 +172,13 @@ jobs:
           echo "$out" | grep -o 'RESULTS([0-9]*): .*' | cut -c1-400
           echo "$out" | grep -qE 'RESULTS\([0-9]+\): all ok' || { echo "::error::test-security-review.sql has failing checks"; exit 1; }
 
+      - name: test-insurance-building-cost.sql (rolled back)
+        run: |
+          # Cost by building: buildings are leaf parts, split by placed units, tied to the penny.
+          out=$(psql "$DB" -X -q -f scripts/sql/test-insurance-building-cost.sql 2>&1 || true)
+          echo "$out" | grep -q 'ALL OK (rolled back)' || { echo "$out"; echo "::error::test-insurance-building-cost.sql failed"; exit 1; }
+          echo "Cost by building: ALL OK (rolled back)"
+
       - name: Every column of a table with hidden parts has a part
         run: |
           # Every public column; the check looks only at the tables lib/permissions/columns.ts lists.

@@ -37,7 +37,7 @@ export default function ReportsView({ analytics, money, history, buildings, hidd
         { key: 'expense', label: 'Expense by month' },
         { key: 'analytics', label: 'What it costs' },
         { key: 'history', label: 'By property over time' },
-        { key: 'buildings', label: 'By building', count: new Set(buildings.map((b: any) => b.building)).size || null },
+        { key: 'buildings', label: 'By building', count: new Set(buildings.filter((b: any) => b.building !== 'Rest of the property').map((b: any) => b.property_id)).size || null },
       ]} />
       <div role="tabpanel" id={`rptab-panel-${shown}`} aria-labelledby={`rptab-${shown}`} className="n-stack">
         {shown === 'cash' && (money ? <MoneyByMonth data={money} mode="cash" foundation={foundation} /> : hidden)}

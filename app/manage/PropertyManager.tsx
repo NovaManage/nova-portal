@@ -23,20 +23,17 @@ type Prop = {
   /** Managed by Nova, Insurance only (insured, not managed), or no longer managed. */
   status?: 'managed' | 'insurance_only' | 'not_managed' | null;
 };
-type Building = { id: string; name: string; city: string | null; unit_count: number | null; property_id: string | null; note: string | null; active: boolean };
 
 /**
  * Properties are the spine of this system — policies allocate to them, accruals
  * post against them, and analytics group by them. Adding one is a bigger act
  * than adding a carrier, so it gets its own tab and its own dialog.
  */
-export default function PropertyManager({ properties, entities, adding, buildings = [], headless, locations = [] }: {
+export default function PropertyManager({ properties, entities, adding, headless, locations = [] }: {
   headless?: boolean;
   /** Rent Manager's locations, for a property Insurance adds. */
   locations?: Array<{ id: number; name: string }>;
   properties: Prop[]; entities: { id: string; name: string }[];
-  /** The buildings under each property, shown in its row (owner, Nov 26 2026: no Buildings tab). */
-  buildings?: Building[];
   /** Presses of the page head's "Add a part". */
   adding?: number;
 }) {
@@ -51,9 +48,7 @@ export default function PropertyManager({ properties, entities, adding, building
   const [q, setQ] = useSticky('ins.lists.properties.q', '');
   const [dlg, setDlg] = useState<null | { row?: Prop }>(null);
   const [confirmSpec, setConfirmSpec] = useState<ConfirmSpec | null>(null);
-  const [openBuildings, setOpenBuildings] = useState<string | null>(null);
   useAddSignal(adding, () => setDlg({}));
-  const buildingsOf = (id: string) => buildings.filter((b) => b.active && b.property_id === id);
   /** Owner and units come from Rent Manager on a tied property once reviewed (Setup › Properties). */
   const fromRm = (p?: Prop) => !!p && p.rm_property_id != null && !p.parent_property_id && !!p.rm_synced_at;
 
@@ -116,18 +111,13 @@ export default function PropertyManager({ properties, entities, adding, building
     /* No Rent Manager column (owner, Nov 19 2026): every property is tied now, so it was blank on nearly every
        row. A part is tied through the property it rolls up to (that column says which), and a property not tied
        yet says so beside its name, where the exception is seen. */
-    ...(buildings.length ? [{ key: 'buildings', label: 'Buildings', noSort: true, render: (p: Prop) => {
-      const n = buildingsOf(p.id).length;
-      return n ? <TextButton className="n-nowrap" onClick={(e: any) => { e.stopPropagation?.(); setOpenBuildings(openBuildings === p.id ? null : p.id); }}
-        aria-expanded={openBuildings === p.id}>{openBuildings === p.id ? 'Hide' : `${n} building${n === 1 ? '' : 's'}`}</TextButton> : <span className="n-muted">None</span>;
-    } } as Column<Prop>] : []),
     ...(rows.some((p) => p.parent_property_id) ? [{ key: 'parent', label: 'Rolls up to', sortValue: (p: Prop) => parentName(p.parent_property_id), render: (p: Prop) => parentName(p.parent_property_id) ?? null } as Column<Prop>] : []),
   ];
 
   return (
     <>
       <Card clip>
-        {headless ? <div className="n-card-body"><p className="n-sub n-measure n-m0">{totalUnits.toLocaleString('en-US')} units. Every policy allocates to properties and every accrual posts against one; they come from Rent Manager, and a part sits under one. A property’s buildings open from its row.</p></div>
+        {headless ? <div className="n-card-body"><p className="n-sub n-measure n-m0">{totalUnits.toLocaleString('en-US')} units. Every policy allocates to properties and every accrual posts against one; they come from Rent Manager, and a part sits under one. A building is a part under its property, from Administration › Properties.</p></div>
           : <CardHead title={`Properties\u00a0· ${rows.length}`} sub={<>{totalUnits.toLocaleString('en-US')} units. Every policy allocates to properties and every accrual posts against one; they come from Rent Manager, and a part sits under one.</>} />}
         <Toolbar end={<>
           {canAddInsured && <TextButton onClick={() => setAddingInsured(true)}>Add a property Insurance covers</TextButton>}
@@ -139,13 +129,6 @@ export default function PropertyManager({ properties, entities, adding, building
         </Toolbar>
         <DataTable columns={cols} rows={rows} rowKey={(p) => p.id} stickyKey="ins.lists.properties" caption="Properties"
           onRowClick={canEdit ? (p) => setDlg({ row: p }) : undefined} totalsLabel={(rs) => `Total, ${rs.length} properties`}
-          expanded={(p) => (openBuildings === p.id ? (
-            <ul className="n-bullets">
-              {buildingsOf(p.id).map((b) => <li key={b.id}>{b.name}{b.city ? `, ${b.city}` : ''}
-                {b.unit_count != null ? <span className="n-sub">&nbsp;· {b.unit_count} units</span> : null}
-                {b.note ? <span className="n-sub">&nbsp;· {b.note}</span> : null}</li>)}
-            </ul>
-          ) : null)}
           empty={<Empty title="Nothing matches">Clear the filter, or add a part.</Empty>} />
       </Card>
       <Footnote>Every property comes from Rent Manager; a part is tied through the property it rolls up to. A property is rarely deleted: accruals and allocations point at it. Hiding one takes it out of the pickers and leaves every policy that uses it intact. Delete works only when nothing points at it.</Footnote>
