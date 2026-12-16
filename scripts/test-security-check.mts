@@ -72,11 +72,12 @@ check('only the server runs it; it emails the Overseer job; only people who mana
   assert.doesNotMatch(MIGRATION, /@[a-z0-9-]+\.(com|invalid|org)/i, 'no address in the migration');
   const route = fs.readFileSync('app/api/cron/security-check/route.ts', 'utf8');
   assert.match(route, /const refused = cronRefusal\(req\);\s*if \(refused\) return refused;/);   // the scheduler's shared check (lib/cron-auth.ts)
-  assert.match(route, /security_check_recipients/);
+  assert.match(route, /recipients\(db, 'overseer'\)/);   // the Overseer job, through lib/notify
+  assert.match(route, /sendOnce\(db, `security-check:\$\{run.ran_at\}`/);   // once per run
   assert.doesNotMatch(route, /@[a-z0-9-]+\.(com|invalid|org)/i, 'no address in the route');
 });
 
-check('the function holds the same twelve rules as check-security.sql (the patterns each rule matches)', () => {
+check('the function holds the same thirteen rules as check-security.sql (the patterns each rule matches)', () => {
   const by = fs.readFileSync('scripts/sql/check-security.sql', 'utf8');
   const fn = RULES.slice(RULES.indexOf('create or replace function private.security_check()'), RULES.indexOf('revoke all on function private.security_check()'));
   // Every quoted pattern or name a rule matches on must be in both, so the two can't drift apart.
@@ -84,7 +85,7 @@ check('the function holds the same twelve rules as check-security.sql (the patte
   const inCheck = quoted(by.slice(by.indexOf('do $$')));
   const missing = [...inCheck].filter((x) => !fn.includes(`'${x}'`));
   assert.deepEqual(missing, []);
-  assert.equal((fn.match(/rule := \d+;/g) ?? []).length, 12);
+  assert.equal((fn.match(/rule := \d+;/g) ?? []).length, 13);
 });
 
 check('rule 12 names a column the session can\'t read unless it is hidden on purpose, and the invitation token is', () => {
@@ -99,6 +100,26 @@ check('rule 12 names a column the session can\'t read unless it is hidden on pur
   // The People page reads exactly these columns; each must be readable (only the token is not).
   const cols = fs.readFileSync('lib/invite-columns.ts', 'utf8');
   assert.match(cols, /time_card_reviewer/);
+});
+
+check('rule 13 fails a table people can write with no change-log trigger, unless it is exempt with why', () => {
+  const fn = RULES.slice(RULES.indexOf('-- 13.'));
+  assert.match(fn, /has_table_privilege\('authenticated', c\.oid, 'INSERT'\) or has_any_column_privilege\('authenticated', c\.oid, 'UPDATE'\)/);
+  assert.match(fn, /insert\\s\+into\\s\+\(public\\\.\)\?change_log/);
+  assert.match(fn, /private\.change_log_exempt e where e\.tbl = c\.relname/);
+  const by = fs.readFileSync('scripts/sql/check-security.sql', 'utf8');
+  assert.match(by, /-- 15\. Every table people can write keeps a change log/);
+  // Every exemption says which kind it is and why; "to review" is what was there before the rule.
+  const ex = fs.readFileSync('scripts/sql/2027-01-26-shared-change-log.sql', 'utf8');
+  const rows = [...ex.matchAll(/^\s+\('([a-z_]+)', '([a-z_]+)', '((?:[^']|'')+)'\),?$/gm)];
+  assert.ok(rows.length > 50, `${rows.length} exemptions read`);
+  for (const r of rows) assert.ok(['own_record', 'permissions', 'progress', 'copy', 'secret', 'to_review'].includes(r[2]), r[1]);
+  // The tables people edit that had no log before (Dec 15 2026) now have a trigger, not an exemption.
+  for (const t of ['rm_properties', 'leasing_unit_types', 'leasing_lead_rm', 'compliance_vio_docs', 'inventory_documents',
+    'inventory_rm_postings', 'appwork_tub_jobs', 'appwork_paint_jobs', 'property_group_members', 'payroll_settings']) {
+    assert.ok(!rows.some((r) => r[1] === t), `${t} is not exempt`);
+    assert.match(ex, new RegExp(`\\('${t}',\\s+'(only|except)'`), `${t} has a trigger`);
+  }
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

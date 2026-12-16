@@ -66,7 +66,7 @@ export default function RunList({ runs, types, periods, lede, readError = null }
             { key: 'closed', label: 'Closed', count: rows.length - openN },
           ]} />
         </Toolbar>
-        <DataTable caption="Pay runs" columns={columns} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/payroll/runs/${r.id}`}
+        <DataTable caption="Pay runs" pageSize={50} columns={columns} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/payroll/runs/${r.id}`}
           /* Newest run date (the process date) first, not the period's start (owner, Dec 8 2026): runs of
              other types cover other periods, so by period they did not read in the order they were run.
              A new sticky key, so a sort remembered from the old default does not keep it. */

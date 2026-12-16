@@ -18,8 +18,9 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { awProperties } from '@/lib/appwork';
 import { syncRmProperties } from '@/lib/rm-properties';
 import { propose, refreshPlan, type Seen } from '@/lib/property-links';
-
-export type Result = { ok: true; message?: string } | { ok: false; error: string };
+import { refusal } from '@/lib/permissions/server';
+import type { Result } from '@/lib/actions';
+import { PROPERTY_STATUSES, type PropertyStatus } from '@/lib/property-foundation';
 
 const PATH = '/users/properties';
 
@@ -184,4 +185,52 @@ export async function confirmProposed(ids: string[]): Promise<Result> {
   if (error) return { ok: false, error: error.message };
   revalidatePath(PATH);
   return { ok: true, message: `${changed?.length ?? 0} confirmed.` };
+}
+
+const STATUS_SAID: Record<PropertyStatus, string> = {
+  managed: 'is managed. It shows in every module again.',
+  insurance_only: 'is insurance only. It and its parts show in Insurance and are left out of every other module.',
+  not_managed: 'is no longer managed. It and its parts are left out of every list, count, run and email.',
+};
+
+/**
+ * A Rent Manager property's status (owner, Dec 15 2026): Managed, Insurance only (Nova insures it but doesn't
+ * manage it, so only Insurance shows it) or No longer managed. Records stay whatever the status. Needs Edit on
+ * the property list, the same as the switch it replaces. Before 2027-01-30-shared-property-status.sql the
+ * status column isn't there: Managed and No longer managed still work through the older switch.
+ */
+export async function setPropertyStatus(propertyId: string, status: PropertyStatus): Promise<Result> {
+  if (!(PROPERTY_STATUSES as readonly string[]).includes(status)) return { ok: false, error: 'Choose Managed, Insurance only or No longer managed.' };
+  const sb = await supabaseServer();
+  const no = await refusal(sb, 'insurance.lists.properties', 'edit');
+  if (no) return { ok: false, error: no };
+  let res = await sb.from('properties').update({ status }).eq('id', propertyId).is('parent_property_id', null).select('name');
+  if (res.error && (res.error.code === '42703' || /status/.test(String(res.error.message)))) {
+    if (status === 'insurance_only') return { ok: false, error: 'Insurance only is not ready on this database yet. Ask the portal admin to apply the status update.' };
+    res = await sb.from('properties').update({ active: status === 'managed' }).eq('id', propertyId).is('parent_property_id', null).select('name');
+  }
+  if (res.error) return { ok: false, error: dbError(res.error) };
+  // Row level security refuses an update without an error: say so rather than claim it took.
+  if (!res.data?.length) return { ok: false, error: 'Nothing was changed. Reload: you may not be able to edit the property list.' };
+  revalidatePath(PATH);
+  return { ok: true, message: `${res.data[0].name} ${STATUS_SAID[status]}` };
+}
+
+/**
+ * A Rent Manager property that counts as another in the same location (owner, Dec 15 2026: a basement Rent
+ * Manager keeps as its own property counts under the building's). Its records go to that property from then
+ * on. Only someone who manages permissions sets it; the database refuses another location, a part, itself and
+ * a chain (private.guard_counts_under), and its words come back as they are.
+ */
+export async function setCountsUnder(propertyId: string, targetId: string | null): Promise<Result> {
+  const sb = await supabaseServer();
+  const no = await refusal(sb, 'admin.permissions.ties', 'edit');
+  if (no) return { ok: false, error: no };
+  const { data, error } = await sb.from('properties').update({ counts_under_id: targetId || null })
+    .eq('id', propertyId).is('parent_property_id', null).select('name');
+  if (error) return { ok: false, error: dbError(error) };
+  if (!data?.length) return { ok: false, error: 'Nothing was changed. Reload: you may not be able to edit the property list.' };
+  revalidatePath(PATH);
+  return { ok: true, message: targetId ? `${data[0].name} now counts under the property you chose. Its records go there from now on.`
+    : `${data[0].name} counts as its own property again.` };
 }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { isHiddenText, noteSeed } from '@/lib/permissions/redact';
-import { Button, DataTable, Drawer as Modal, Confirm, type Column, type ConfirmSpec, Menu } from '@/components/ui';
+import { Button, DataTable, Drawer as Modal, Confirm, type Column, type ConfirmSpec, Menu, Empty } from '@/components/ui';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import {
@@ -176,7 +176,7 @@ export default function TradesPanel({ departments, properties, groups, onDept = 
         <DataTable<any> stickyKey="payroll.setup.trades" caption="Maintenance, janitors and security"
           rows={trades} rowKey={(d) => d.code} onRowClick={(d) => setEditing(d)}
           rowClass={(d) => (d.active ? undefined : 'dim')}
-          empty={<div className="n-empty">No trade departments yet.</div>}
+          empty={<Empty title="No trade departments yet." />}
           columns={deptColumns(true)} />
       </div>
 

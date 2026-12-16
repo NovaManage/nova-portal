@@ -16,7 +16,9 @@ import { readTimeCard, sentToReviewer } from '@/lib/payroll-timecard-load';
 import { fingercheckWritesEnabled } from '@/lib/fingercheck-write';
 import type { TimeCard } from '@/lib/payroll-timecard';
 
-export type CardResult = { ok: true; card: TimeCard; ms: number; canEdit: boolean; editsOn: boolean } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
+/** The portal's one action answer, carrying the time card. */
+export type CardResult = (Extract<Result, { ok: true }> & { card: TimeCard; ms: number; canEdit: boolean; editsOn: boolean }) | Extract<Result, { ok: false }>;
 
 export async function openTimeCard(runId: string, employeeId: string): Promise<CardResult> {
   const t0 = Date.now();

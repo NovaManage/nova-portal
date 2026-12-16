@@ -11,9 +11,9 @@
 
 /**
  * Every email in the renewal process asks for replies to the office mailbox, whoever sends it and
- * however it goes (owner, Nov 26 2026). Fixed here, not a setting, so it can't drift.
+ * however it goes (owner, Nov 26 2026). One constant for the portal (lib/office-mailbox.ts).
  */
-export const OFFICE_MAILBOX = 'office@novamanage.com';
+export { OFFICE_MAILBOX } from '@/lib/office-mailbox';
 
 export type EmailKind =
   | 'shop_request' | 'new_broker_request' | 'market_list_request' | 'reminder'

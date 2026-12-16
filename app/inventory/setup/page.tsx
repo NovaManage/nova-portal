@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadItems, loadRmMap, loadSettings } from '@/lib/inventory-data';
 import SetupView from './SetupView';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,10 +16,10 @@ export default async function SetupPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.setup', 'view')) notFound();
   const p = await myPermissions();
-  const [items, settings, map, { data: properties }, { data: customers }, { data: units }, { data: excluded }, notBuildings] = await Promise.all([
+  const [items, settings, map, foundation, { data: customers }, { data: units }, { data: excluded }, notBuildings] = await Promise.all([
     loadItems(sb, { all: true }), loadSettings(sb), loadRmMap(sb),
-    // Every property tied to Rent Manager, inactive ones too, so Places shows the whole location.
-    sb.from('properties').select('id, name, rm_location_id, active').not('rm_property_id', 'is', null).order('name'),
+    // Every property tied to Rent Manager, inactive ones too, so Places shows the whole location (the one property foundation).
+    loadPropertyFoundation(sb),
     sb.from('inventory_rm_customers').select('*'),
     sb.from('inventory_units').select('seen_at').is('gone_at', null).order('seen_at', { ascending: false }).limit(1),
     sb.from('inventory_excluded').select('location_id, property_id, unit_id'),
@@ -34,7 +35,8 @@ export default async function SetupPage() {
     settings={{ cap: (settings.cap_cents / 100).toFixed(2), autoPost: settings.auto_post, staleDays: settings.stale_days, billingLocation: settings.billing_location }}
     locations={map.map((m) => ({ id: m.location_id, name: m.location_name, customerId: m.customer_id, vendorId: m.vendor_id, bankId: m.bank_id,
       gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, labels: m.labels ?? {}, confirmedAt: m.confirmed_at }))}
-    properties={(properties ?? []) as { id: string; name: string; rm_location_id: number; active: boolean }[]}
+    properties={foundation.properties.filter((n) => n.rmPropertyId != null).map((n) => ({ id: n.id, name: n.name, rm_location_id: n.locationId!, active: n.active }))
+      .sort((a, b) => a.name.localeCompare(b.name))}
     customers={(customers ?? []).map((c: any) => ({ propertyId: c.property_id as string, id: c.customer_id as number, name: (c.customer_name ?? null) as string | null }))}
     excluded={(excluded ?? []) as { location_id: number | null; property_id: string | null; unit_id: string | null }[]}
     notBuildings={((notBuildings.data ?? []) as any[]).map((r) => ({ locationId: r.location_id as number,

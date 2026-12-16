@@ -1,3 +1,4 @@
+import { fmtMoney } from '@/components/ui/format';
 /**
  * The commission run checked against Rent Manager: each line (one unit and commission type)
  * held against what Rent Manager says happened in that unit.
@@ -96,7 +97,7 @@ export const monthsBetween = (a: string, b: string) => {
 const fold = (s: string) => String(s ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
 const usDay = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US',
   { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : 'no date');
-const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => fmtMoney(n);
 const cents = (n: number) => Math.round(n * 100);
 
 /** Which Rent Manager charge types are rent, by their own name in their own location. */

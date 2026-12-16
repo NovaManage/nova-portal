@@ -54,5 +54,16 @@ check('a property, portfolio, location or group drop-down built by hand is refus
   assert.deepEqual(rules('app/x/View.tsx', '<option value="">Every stage</option>'), [], 'other filters are not places');
 });
 
+check('own-exclusion: a module\'s own list of what it leaves out, never the foundation\'s table', () => {
+  assert.deepEqual(rules('lib/x.ts', "const skip = new Set(settings.excluded_properties);"), ['own-exclusion']);
+  assert.deepEqual(rules('lib/x.ts', "s.performance_excluded_properties.includes(k)"), ['own-exclusion']);
+  assert.deepEqual(rules('lib/x.ts', "await sb.from('inventory_excluded').select('*')"), ['own-exclusion']);
+  assert.deepEqual(rules('lib/x.ts', "if (DEAD_LOCATIONS.has(loc)) continue;"), ['own-exclusion']);
+  assert.deepEqual(rules('lib/x.ts', "if (excludedProperty(p.name)) continue;"), ['own-exclusion']);
+  assert.deepEqual(rules('lib/x.ts', "if (excludedFrom(f, 'collections', c.property_id, c.rm_unit_id)) continue;"), [], 'the foundation\'s question is the way');
+  assert.deepEqual(rules('lib/x.ts', "await sb.from('module_exclusions').insert(row)"), []);
+  assert.deepEqual(rules('lib/permissions/catalog.ts', "collections_settings: 'excluded_properties paid_threshold'"), [], 'a column list is not an exclusion');
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall ok');

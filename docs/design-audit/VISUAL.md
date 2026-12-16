@@ -125,6 +125,7 @@ at 160% text.
 
 | Page | Score | What changed |
 |---|---|---|
+| Payroll overview `/payroll` | good (g g g g g g g g) | No visible change: the Properties count in Reference comes from the property foundation instead of reading the property list by hand. |
 | Payroll setup `/payroll/setup` | good | A "Reminders on every run" list under the checklist: each reminder, the step it is ticked on, On or Paused; Add, Change and Remove for whoever has Edit on Emails and notices |
 | A pay run `/payroll/runs/[id]` | good | Thirteen steps: Send the wire to Fingercheck is Step 9, locked until processing, then the wire and any reminders set on it to tick. Payroll Entry opens with "Every payroll", the standing reminders. Step 2's links open the review page instead of Step 2 again; "To accept" says the reviewer said "not an error" |
 | Time-card review `/payroll/runs/[id]/exceptions` | good | A "To accept" figure for the office; figures, rules, departments and locations offered only when the list has something for them; people keep their place while their items are answered, and an answered item stays in view with its new state. The sign-off shows each person's defaults (gets gas, usual position and department, the SBM properties their department covers), with Not answered and Needs change offered only when they have someone; the people needing a change are listed by name with the reviewer's note at the top, instead of an "Open the sign-off" jump |
@@ -1013,6 +1014,51 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Violations `/compliance/violations` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared filter, as multi-selects with counts; Property lists properties and their parts by id, not by name. The bar still wraps Followed by onto a second row at 1440, as it did before with the same number of controls. |
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | No visible change: groups now come from the foundation, so a part of a part sits in its top property's groups. |
 | A lead `/leasing/leads/[id]` | good (g g g g g g g g) | No visible change: an agent who covers a property now covers its parts, so a lead in a part shows its agent. |
+| Properties `/users/properties` | good (g g g g g g g g) | New card *No longer managed* (Dec 15 2026): one switch per Rent Manager property, with Pills for the ones switched off, managed and all (opening on the ones switched off when there are any). Looked at with one property switched off on test, at 1440, 2752 and a phone at 160% text: the switch is the state, so there is no separate state column; at 2752 the card holds its short table to reading width, as every short table's card does. The new State meanings row in `/design` › Badges reads as one line of eight badges. |
+| Properties `/users/properties` (every location) | good (g g g g g g g g) | The *No longer managed* card now names every Rent Manager location the morning read found, with how many of its properties Nova still manages, and lists properties by location. Looked at on test (one location, 48 properties) at 1440, 2752 and a phone at 160% text: the location line wraps as one joined line, and on a phone each row is the system's stacked row with its switch. |
+| Properties `/users/properties` (structure editor) | fair (g g g g g g g f) | New cards *Portfolios and groups* (5 on test) and *Building breakdowns* (88 parts), each a table with Edit and Delete, adding and editing in a drawer, deleting through a confirm that says what moves. Looked at on test at 1440, 2752 and a phone at 160% text; `check:layout` passes (a part with no street shows an empty cell, not a repeated "None"). Open: on a phone the page is very long, since 48 properties and 88 parts stack as rows; next, fold each property's parts under it, or open the editor as its own tab. |
+| Permissions `/users/permissions` (The company's own) | good (g g g g g g g g) | New tab: a short form (property, then its Rent Manager units loaded for it, and why) and the list of what is marked, each with Remove behind a confirm. Empty on test, as the owner sets it on live. Looked at at 1440, 2752 and a phone at 160% text. |
+
+## Payroll: emails to the job holders, and the portal's one way for money, names and empty lists (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed (no one holds a job there, so the old addresses stand in; a temporary Approver job was added to check the held state, then removed). `check:layout` passes on every page below.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Email addresses says, above each address, who holds the Exception reviewer and Approver jobs on Permissions › Jobs (an info notice naming them), or that nobody does and the address below stands in (a warning), each with a link to Jobs. The fields read "…’s address, while nobody holds the job". On a phone the notices wrap with the link under the words. The Properties count comes from the property foundation. Run notices has one more box: a step has waited past its due time, with the Overseer copied. |
+| Setup › Employees `/payroll/setup/employees` | good (g g g g g g g g) | Opens Payroll setup (as before); the change is the one above. |
+| Setup › MyCTSavings `/payroll/setup/myctsavings` | good (g g g g g g g g) | Opens Payroll setup (as before). A flat contribution reads in the portal's money format ("$1,250.00"). |
+| Insights `/payroll/insights` | good (g g g g g g g g) | Which runs, what to look at and the search are remembered for the visit. Every amount is the portal's money format. |
+| Pay runs `/payroll/runs` | good (g g g g g g g g) | The list shows 50 runs, then "Show more". |
+| A run `/payroll/runs/[id]` | good (g g g g g g g g) | A bill whose register and checks agree shows a difference of $0.00, not a dash. Without an exception reviewer or approver, the step says "Nobody is the …" and its button goes to Permissions › Jobs. Empty states use the shared empty block. |
+| Time-card review `/payroll/runs/[id]/exceptions` | good (g g g g g g g g) | "Answered by" and "Done by" show the first name for a "Last, First" name too. With nobody to send to, the line says nobody is the exception reviewer, with a link to Jobs. |
+| As the reviewer `/payroll/runs/[id]/as-reviewer` | good (g g g g g g g g) | The email preview's address is the exception reviewer's, from the job. |
+
+## Leasing and Inventory: one way with every module (Dec 15 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Saving now goes through the shared `useRun` (its toast says a refusal in plain words), so the drawers no longer repeat the error inside them; the one exception is a lead or showing that looks like one already there, still said in the drawer with its "anyway" button.
+
+| Page | Score | What changed |
+|---|---|---|
+| Leasing today `/leasing` | good (g g g g g g g g) | The counts come from one function shared with Home and the menu: Home's five Leasing rows add up to the 53 the lede and the new menu status ("53 leads waiting on the team, 12 late") say. No layout change. |
+| Leads `/leasing/leads` | good (g g g g g g g g) | The last stage pill says "Every lead" instead of "All". |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | Writing a text or email no longer shows the error twice; an unreadable email says so in plain words. |
+| Units `/leasing/units` | good (g g g g g g g g) | Portfolio, Property group and Property are the shared property filter (a portfolio holding a part finds its units); "Every unit" replaces "All"; the offer's Remove is the shared confirm. What renters are told remembers its Show choice and says "Every fact". Empty lists say so in the shared empty block. The filters wrap to two rows at 1440, as before. |
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | No visible change: every unit is read, past 1,000. |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | Removing an agent is the shared confirm; listings, agents and reads say "No … yet" in the shared empty block; a read's failure is said in plain words. |
+| Inventory today `/inventory` | good (g g g g g g g g) | Counts what needs someone with the function Home and the new menu status use, and only the kinds the person can open. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | The week is filtered on the page: the shared property filter, then Every person, Every item and Every kind of entry, each remembered, with Clear filters. Fits on one row at 1440; stacks on a phone. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | The Show choice is remembered and its first pill reads "Every appliance (43)". |
+| An appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Billing `/inventory/billing` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| A weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | An upload that fails says why in plain words. No layout change. |
+| Check a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Stock `/inventory/stock` | good (g g g g g g g g) | A refusal is said in plain words. No layout change. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | Places reads the properties from the one property foundation; same list. A refusal is said in plain words. |
+| Count (phone) `/inventory/field/count` | good (g g g g g g g g) | A failure is said in plain words (in English) after the page’s own Spanish or English words for it. No layout change. |
+| Find (phone) `/inventory/field/find` | good (g g g g g g g g) | As Count. |
+| Take (phone) `/inventory/field/take` | good (g g g g g g g g) | As Count. |
 
 ## Compliance on the shared foundation (consistency sweep, Dec 15, 2026)
 
@@ -1049,3 +1095,24 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Monthly review `/collections/review` | good (g g g g g g g g) | The Show tabs are pills; Location and Property are the shared property filter; "Every PM", "Every flag", "Every amount"; 100 rows, then more. The filters wrap to three rows at 1440, as the four selects did before. |
 | Review preview `/collections/review/preview` | good (g g g g g g g g) | The same list and filters as the review; a preview row finds its property the way the database does. |
 | Setup `/collections/setup` | good (g g g g g g g g) | No visible change: amounts use the portal's money format. |
+| Units `/leasing/units` | good (g g g g g g g g) | Opens on "At a glance" (a Seg beside "Every unit"): the search and the shared property filter, a figure for each size (how many, the rent from and to, how many held), and "What we have to offer": one row per property under its portfolio and town, a column per size, each unit its name (opens its drawer), rent, and when it is free or that it is held, with a first-month offer when there is one. Every unit is the list as before. Checked at 1440, 2752 and a phone at 160% text; on a phone the figures go two across and the table folds to cards. |
+
+## Insurance on the shared foundation (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
+
+| Page | Score | What changed |
+|---|---|---|
+| Policies `/policies` | good (g g g g g g g g) | Portfolio, Property group and Property replace the one "All properties" select, with counts; long lists show 50 at a time with Show more. On a phone the three filters stack full width above the state pills. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | The list beside the policy has the same filter and remembers the same pick. The note, schedule-check and add-policies tables are `DataTable`; a missing down payment or fee reads $0.00, not a dash. |
+| Claims `/claims` | good (g g g g g g g g) | The shared filter beside Open; a claim with no property of its own is found under its policy's properties. Shows 50 at a time. |
+| A claim `/claims/[id]` | good (g g g g g g g g) | What was said is the shared `Timeline`; an entry's files sit above who logged it. The property picker labels a part "Part — under Property". |
+| Recommendations `/recs` | good (g g g g g g g g) | The shared filter between Outstanding and Anyone; a link from a policy still opens on its property. Shows 100 at a time. |
+| Insurance reports `/analytics` | good (g g g g g g g g) | Every tab shares one pick: the shared filter plus Every entity, instead of "Look at" and one select; By building has the same filter. |
+| Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before; By property over time shows $0.00 where a year had nothing, not a dash. |
+| Insurance today `/insurance` | good (g g g g g g g g) | The worklist's property select is the shared filter; it shows 50 at a time. |
+| Worklist (old link) `/worklist` | good (g g g g g g g g) | Redirects to Today's worklist as before, with the shared filter. |
+| Insurance setup `/manage` | good (g g g g g g g g) | The units total counts each Rent Manager property once (a part's units are inside its property's); the Buildings column reads every building, not the first thousand. |
+| Renewals `/renewals` | good (g g g g g g g g) | Our standards: each empty list is an `Empty` and each table has one. |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
+

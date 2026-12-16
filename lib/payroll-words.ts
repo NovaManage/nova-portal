@@ -24,6 +24,20 @@ export function personName(lastFirst: unknown): string {
   return first ? `${t(last)}, ${t(first)}` : t(last);
 }
 
+/**
+ * The first name, for "Answered by Rufus, Tue 2:14 PM". Names come as "First Last" (an account's name) or
+ * "Last, First" (Fingercheck's LastFirst); splitting on the comma alone showed "Last, First" as the last
+ * name (consistency plan B2). The one way for every payroll screen; `none` when there is no name.
+ */
+export function firstName(n: unknown, none = 'someone'): string {
+  const s = String(n ?? '').replace(/\s+/g, ' ').trim();
+  if (!s) return none;
+  const [before, ...after] = s.split(',');
+  const first = after.join(',').trim() ? after.join(',').trim() : before.trim();
+  const word = first.split(' ').find(Boolean) ?? '';
+  return word ? titleWord(word) : none;
+}
+
 /** Title case for a place written in capitals ("NOVA SOUTH" → "Nova South"); mixed case is left alone. */
 export function placeName(s: unknown): string {
   const t = String(s ?? '').trim();

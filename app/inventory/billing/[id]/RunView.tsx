@@ -6,6 +6,7 @@ import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Ale
 import { fmtDate, fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { postRunNow, checkPostingNow, confirmFirst, markDone } from '@/lib/inventory-billing-actions';
 import { RUN_STATUS, POST_KIND, POST_STATE } from '../words';
+import { plainError } from '@/lib/plain-error';
 
 type Line = { id: string; item: string; unit: string; qty: number; each: number; total: number };
 type Post = { id: string; kind: string; state: string; ref: string | null; error: string | null; paidAt: string | null };
@@ -31,7 +32,7 @@ export default function RunView({ run, bills, canPost }: {
     setBusy(key); setError(null); setNote(null);
     const r = await f();
     setBusy(null);
-    if (!r.ok) setError(r.error ?? 'It didn’t work.'); else { setNote(done?.(r) ?? null); router.refresh(); }
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setNote(done?.(r) ?? null); router.refresh(); }
   };
 
   const checks = bills.filter((b) => b.kind === 'bill');

@@ -404,6 +404,12 @@ function recommendOne(f: ReviewFacts, today: string): Recommendation {
 /** "Do NOT issue NTQ — reason: …", however the PM typed it. */
 export const DO_NOT_NTQ = /\b(do\s*not|don'?t|dont|no)\s*(issue|send|serve|give)?\s*(an?\s*|the\s*)?(ntq|notice\s*to\s*quit)\b/i;
 
+/** Numbers as the letters write them out. */
+const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  fifteen: 15, twenty: 20, thirty: 30, forty: 40, 'forty-five': 45, sixty: 60, ninety: 90 };
+const NUM = Object.keys(WORDS).sort((a, b) => b.length - a.length).join('|');
+const toNum = (w: string) => (/^\d+$/.test(w) ? Number(w) : WORDS[w] ?? null);
+
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const lastOfMonth = (d: string) => addDays(monthStart(addDays(monthStart(d), 32)), -1);
@@ -420,6 +426,18 @@ export function noteDate(text: string, on: string): string | null {
   const ahead = (d: string) => (d < on ? `${Number(d.slice(0, 4)) + 1}${d.slice(4)}` : d);
   const ok = (d: string) => (!Number.isNaN(Date.parse(d + 'T12:00:00Z')) ? d : null);
   const pad = (n: number | string) => String(n).padStart(2, '0');
+  /* A window — "check to follow within 15-30 business days", "within thirty business days", "within
+     2-3 weeks" — is promised by its far end. Read first: a letter's own date ("approved on 11/4/26 …
+     within thirty business days") is not the day the money is due (owner, Dec 2026: 100-312's
+     assistance letter never counted as a promise). Business days skip weekends and court holidays. */
+  const win = t.match(new RegExp(`\\bwithin\\s+(?:the\\s+next\\s+)?(${NUM}|\\d{1,3})(?:\\s*(?:-|–|to|or)\\s*(${NUM}|\\d{1,3}))?\\s+(business\\s+|working\\s+|calendar\\s+)?(day|week)s?\\b`));
+  if (win) {
+    const n = toNum(win[2] ?? win[1]);
+    if (n != null && n > 0 && n <= 120) {
+      if (win[4] === 'week') return addDays(on, n * 7);
+      return win[3] && !/calendar/.test(win[3]) ? addWorkdays(on, n) : addDays(on, n);
+    }
+  }
   const md = t.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
   if (md && Number(md[1]) <= 12 && Number(md[2]) <= 31) {
     const yy = md[3] ? Number(md[3].length === 2 ? '20' + md[3] : md[3]) : y0;
@@ -475,24 +493,64 @@ const FULL = /\b(the rest|rest of|remaining|remainder|balance|in full|full amoun
 /** Words that make a payment a hope, not a promise. */
 const HOPE = /\b((?:may|might)\s+(?:be\s+able\s+to\s+)?(?:pay|send|bring|have|get|come|drop)|maybe|possibly|hopefully|hoping|hopes?\s+to|trying\s+to|will\s+try|try\s+to|not\s+sure|if\s+(?:she|he|they|i)\s+can)\b/i;
 
+/**
+ * Money someone else has committed and is sending: a rental assistance program's "check to follow
+ * within 15-30 business days", "you can expect to receive the check within thirty business days",
+ * "check is on the way" (owner, Dec 2026: 100-312's letter was never read as a promise).
+ */
+const CHECK_COMING = /\b(check|payment|funds)\s+(?:is\s+|will\s+be\s+)?(?:on\s+(?:the|its)\s+way|in\s+the\s+mail|to\s+follow|(?:sent|mailed|issued|released)\s+within)|\b(?:receive|expect)\w*\s+(?:to\s+receive\s+)?(?:the|a|their|its)\s+(?:check|payment)\b/i;
+
+/**
+ * A note the portal wrote itself ("Case closed in the Nova portal on Nov 25: Paid in full — check
+ * from program on the way", "Uploaded from the Nova portal"): a record of what staff did, never a
+ * promise by the tenant. Read as one, 100-312's close note became a promise to clear the balance by
+ * Nov 25 that was "not kept", and that alone suggested a NTQ (owner, Dec 2026).
+ */
+export const PORTAL_NOTE = /\b(?:in|from|by)\s+the\s+Nova\s+portal\b/i;
+
 export function findPromises(note: string, noted: string): Promise_[] {
-  if (!PAY.test(note)) return [];
+  if (PORTAL_NOTE.test(note)) return [];
+  if (!PAY.test(note) && !CHECK_COMING.test(note)) return [];
+  // The one dollar figure in the note: what a check coming is for, when its own sentence has none.
+  const figures = note.match(/\$\s?[\d,]+(?:\.\d{1,2})?/g) ?? [];
+  const only = figures.length === 1 ? Number(figures[0].replace(/[$,\s]/g, '')) : null;
   // "… and the rest next week", "… then the balance by Friday": each part is its own promise.
   const parts = note.split(/(?:[.;!]\s+|,?\s+(?:and\s+)?then\s+|,?\s+and\s+(?=(?:pay\s+|send\s+)?(?:the\s+)?(?:rest|remaining|remainder|balance)\b))/i)
     .map((x) => x.trim()).filter(Boolean);
   const out: Promise_[] = [];
   for (const part of parts) {
-    if (!PAY.test(part) && !FULL.test(part)) continue;
+    const coming = CHECK_COMING.test(part);
+    if (!PAY.test(part) && !FULL.test(part) && !coming) continue;
     /* A hope is not a promise (owner, Nov 2026: Tavon Fenwick, 107-05, "may pay sometime next
        week, hopefully" earned a wait). "Will pay in 2 weeks" still is one (860-05). */
     if (HOPE.test(part)) continue;
     const amt = part.match(/\$\s?([\d,]+(?:\.\d{1,2})?)|\b(\d{2,5}(?:\.\d{2})?)\s*(?:dollars|\$)/i);
-    const amount = amt ? Number(String(amt[1] ?? amt[2]).replace(/,/g, '')) : null;
+    const amount = amt ? Number(String(amt[1] ?? amt[2]).replace(/,/g, '')) : coming ? only : null;
     const date = noteDate(part, noted);
     if (!date && amount == null) continue;
     out.push({ date, amount, text: note.slice(0, 200), noted_on: noted, full: amount == null && FULL.test(part) });
   }
   return out;
+}
+
+/**
+ * The promise in a relevant file, if it has one. A file read before Dec 2026 kept a window ("check
+ * to follow within 15-30 business days") as no date at all; its summary is read by the plain rules
+ * for the date, counted from the file's own date.
+ */
+export function filePromise(f: { relevant?: boolean; promise_date?: string | null; promise_amount?: number | null;
+  name?: string; summary?: string; at?: string; doc_date?: string | null }): Promise_ | null {
+  if (!f.relevant) return null;
+  const noted = String(f.at ?? '').slice(0, 10);
+  const text = `${f.name}: ${f.summary}`;
+  let date = f.promise_date ?? null;
+  let amount = f.promise_amount ?? null;
+  if (!date) {
+    const byRule = findPromises(String(f.summary ?? ''), f.doc_date ?? noted).find((p) => p.date);
+    if (byRule) { date = byRule.date; amount = amount ?? byRule.amount; }
+  }
+  if (!date && amount == null) return null;
+  return { date, amount, text, noted_on: noted };
 }
 
 /** The first promise in a note (see findPromises). */
@@ -590,13 +648,41 @@ export function checkPromise(p: Promise_, payments: Payment[], today: string, le
   // The day the running total reached the promise (or, with no amount, the first payment).
   let run = 0; let reached: string | null = null;
   for (const x of mine) { run += cents(x.amt); if (!reached && (want == null ? run > 0 : run >= want)) reached = x.on; }
-  const out = { ...base, ...money0, paid_on: reached };
+  /* A payment of exactly the promised amount is that promise paid: a program's $1,000 check is the
+     $1,000 that came in, not an earlier payment of the tenant's own that happened to add up to it. */
+  const exact = want != null ? mine.find((x) => cents(x.amt) === want) : undefined;
   const kept = want == null ? byC > 0 : byC >= want;
+  // Kept on time stays kept on time: the exact payment is named only when it fits the status.
+  if (exact && (exact.on <= p.date! || !kept)) reached = exact.on;
+  const out = { ...base, ...money0, paid_on: reached };
   if (kept) return { ...out, status: 'kept' };
   if (p.date >= today) return { ...out, status: 'open' };
   if (want == null ? afterC > 0 : byC + afterC >= want) return { ...out, status: 'late' };
   if (byC + afterC > 0) return { ...out, status: 'partly' };
   return { ...out, status: 'broken' };
+}
+
+/**
+ * A promise of an amount that has come in: kept, with a payment of exactly that amount since the
+ * note. It is done, so it is no reason to wait. Only an exact payment counts, so a tenant's rent
+ * payment that merely adds up to a promise does not end it.
+ */
+export function promiseCameIn(p: Promise_ | null, payments: Payment[], today: string, ledger?: Ledger | null): boolean {
+  if (!p || p.amount == null || p.amount <= 0) return false;
+  if (checkPromise(p, payments, today, ledger).status !== 'kept') return false;
+  return payments.some((x) => cents(x.amt) === cents(p.amount!) && (!p.noted_on || x.on >= p.noted_on) && x.on <= today);
+}
+
+/**
+ * The promises that count against a tenant: those not kept on time since the last one they kept.
+ * A kept promise shows they keep their word now, so what they missed before it no longer stops a
+ * wait (owner, Dec 2026: 65-305 paid in full by its Nov 20 promise, yet two October promises paid
+ * ten days late still made every new promise a NTQ). A promise still open counts for nothing.
+ */
+export function brokenSinceKept(checks: Pick<PromiseCheck, 'status' | 'date' | 'noted_on'>[]): number {
+  const day = (c: Pick<PromiseCheck, 'date' | 'noted_on'>) => String(c.date ?? c.noted_on ?? '');
+  const lastKept = checks.filter((c) => c.status === 'kept').map(day).sort().pop() ?? '';
+  return checks.filter((c) => notKept(c) && day(c) > lastKept).length;
 }
 
 /** The promises a tenant made, each once: the same date and amount noted twice is one promise. */
@@ -617,7 +703,9 @@ export function promiseLine(c: PromiseCheck): string {
   const paid = (n: number) => money(n);
   const still = c.full && c.owed_at_date != null ? `, still owed ${paid(c.owed_at_date)} on ${fmtDay(c.date)}` : '';
   switch (c.status) {
-    case 'kept': return `${head}: kept${c.full ? ' — balance cleared' : ` — ${paid(c.paid_by_date)} paid`}${c.paid_on ? ` by ${fmtDay(c.paid_on)}` : ''}`;
+    // What reached the promise, not every payment since the note: a $1,150 promise kept by a $1,150
+    // check reads "$1,150.00 paid by Nov 23", not "$2,150.00 paid" with a later payment added in.
+    case 'kept': return `${head}: kept${c.full ? ' — balance cleared' : ` — ${paid(c.amount ? Math.min(c.paid_by_date, c.amount) : c.paid_by_date)} paid`}${c.paid_on ? ` by ${fmtDay(c.paid_on)}` : ''}`;
     case 'late': return `${head}: not kept on time — ${c.full ? 'cleared' : 'paid'} ${c.paid_on ? `on ${fmtDay(c.paid_on)}` : `${paid(c.paid_after)} after the date`}`;
     case 'partly': return `${head}: not kept — ${paid(c.paid_by_date + c.paid_after)} paid${still}`;
     case 'broken': return `${head}: not kept — nothing paid`;
@@ -815,7 +903,9 @@ export const intakeReady = (c: Pick<CaseRow, 'checks' | 'auto'>) => INTAKE_FILE.
 
 /* -------------------------------------------- the quit-day outreach audit */
 
-export type NoteLite = { at: string; category: string; text: string };
+export type NoteLite = { at: string; category: string; text: string;
+  /** An email in the history (often the tenant's own), not a note staff typed. */
+  email?: boolean };
 
 export type Audit = {
   calls: number; spacedCalls: number; reached: boolean;

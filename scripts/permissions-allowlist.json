@@ -1,7 +1,7 @@
 {
   "rules": {
     "action-unguarded": {
-      "lib/actions.ts": 64,
+      "lib/actions.ts": 62,
       "lib/collections-actions.ts": 1,
       "lib/compliance-make-ready-actions.ts": 1,
       "lib/payroll-approval-actions.ts": 1,

@@ -22,7 +22,7 @@ import { bindProblems } from '@/lib/renewal-bind-check';
 import { learnFacts, ruleSuggestions, mergeSuggestions, type LearnCycle, type Suggestion } from '@/lib/renewal-learning';
 import { LEARNING_SYSTEM, LEARNING_SCHEMA, learningText, suggestionsFromRaw, type SuggestionRaw } from '@/lib/renewal-ai-prompts';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 const fail = (e: any): Result => ({ ok: false, error: e?.message ?? String(e) });
 
 /** Every renewal with its quotes, in pages (a read stops at a thousand rows). */

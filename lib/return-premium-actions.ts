@@ -14,11 +14,12 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusalAll } from '@/lib/permissions/server';
 import { recordRefund } from '@/lib/actions';
 import { planReturnPremium, type HowBack, type ReturnLine, type Installment } from '@/lib/return-premium';
+import { fmtMoney } from '@/components/ui/format';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 const fail = (e: any): Result => ({ ok: false, error: e?.message ?? String(e) });
 const cents = (v: unknown) => Math.round(Number(v) * 100);
-const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (c: number) => fmtMoney(c / 100);
 function centsOf(v: FormDataEntryValue | null): number | null {
   if (v === null || String(v).trim() === '') return null;
   const n = parseFloat(String(v).replace(/[$,\s]/g, ''));

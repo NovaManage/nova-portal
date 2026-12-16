@@ -8,8 +8,9 @@ import { fileEditRefusal, payReader } from '@/lib/permissions/pay-reader';
 import { pullSummary } from '@/lib/fingercheck-classify';
 import { logEvent } from '@/lib/payroll-notify';
 import { keptNote, keptNoteBy, noteTooLong } from '@/lib/permissions/redact';
+import { fmtMoney } from '@/components/ui/format';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 async function who(sb: any) {
   const { data: me } = await sb.auth.getUser();
@@ -190,8 +191,8 @@ export async function uploadPreviewRegister(runId: string, base64: string, fileN
     `Loaded the Preview register ${fileName || ''}: ${rows.length} checks${lineCount ? ` and ${lineCount} line items` : ''}, `
       + `${ties.ok ? 'ties to its totals' : 'does NOT tie to its totals'}`);
   revalidatePath(`/payroll/runs/${runId}`);
-  return { ok: true, message: `${rows.length} checks read${lineCount ? ` with ${lineCount} line items` : ''}: gross $${ties.gross.toFixed(2)}, employer tax `
-    + `$${ties.er.toFixed(2)}${ties.ok ? ' — they add up to the register’s totals.' : ' — they do NOT add up to the register’s totals.'}` };
+  return { ok: true, message: `${rows.length} checks read${lineCount ? ` with ${lineCount} line items` : ''}: gross ${fmtMoney(ties.gross)}, employer tax `
+    + `${fmtMoney(ties.er)}${ties.ok ? ' — they add up to the register’s totals.' : ' — they do NOT add up to the register’s totals.'}` };
 }
 
 export async function clearPreviewRegister(runId: string): Promise<Result> {

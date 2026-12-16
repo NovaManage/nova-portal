@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import type { OfferView, UnitView } from '@/lib/leasing-data';
 import { removeOffer, saveOffer } from '@/lib/leasing-unit-actions';
-import { useAct } from '@/components/leasing/useAct';
-import { Alert, Button, DataTable, Dialog, Drawer, Field, Fold, MultiSelect, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import { useRun } from '@/lib/useRun';
+import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, fmtDate, fmtMoney, type Column } from '@/components/ui';
 
 /*
  * First-month offers (owner, Dec 8 2026: "a feature that we can turn on that we offer sometimes that the
@@ -13,7 +13,7 @@ import { Alert, Button, DataTable, Dialog, Drawer, Field, Fold, MultiSelect, fmt
  */
 export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]; canEdit: boolean; onAdd: () => void }) {
   const [removing, setRemoving] = useState<OfferView | null>(null);
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   if (!offers.length && !canEdit) return null;
   const cols: Column<OfferView>[] = [
     { key: 'where', label: 'On', sortValue: (o) => `${o.property_name} ${o.unit_name ?? ''}`, render: (o) => <>
@@ -33,12 +33,11 @@ export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]
         ? <DataTable rows={offers} rowKey={(o) => o.id} columns={cols} defaultSort={{ key: 'ends_on', dir: 'asc' }} stickyKey="leasing.offers" />
         : <p className="n-sub">No offer on now. {canEdit ? <>Add one to charge less for the first month at a property or a unit. <Button size="sm" onClick={onAdd}>Add a first-month offer</Button></> : null}</p>}
       <p className="n-footnote">Nothing is posted to Rent Manager: charge the first month there as usual.</p>
-      {removing && <Dialog title="Remove this offer?" onClose={() => setRemoving(null)}
-        footer={<><Button onClick={() => setRemoving(null)}>Keep it</Button>
-          <Button variant="danger" busy={busy} onClick={() => run(() => removeOffer(removing.id)).then((r) => { if (r?.ok) setRemoving(null); })}>Remove</Button></>}>
+      {removing && <Confirm danger title="Remove this offer?" confirmLabel="Remove" busy={busy} onClose={() => setRemoving(null)}
+        onConfirm={() => run(() => removeOffer(removing.id)).then((r) => { if (r.ok) setRemoving(null); })}>
         <p>{removing.unit_name ? `Unit ${removing.unit_name}` : 'Every unit'} at {removing.property_name} goes back to the full first month. A lead already
           signed keeps what Rent Manager charged them.</p>
-      </Dialog>}
+      </Confirm>}
     </Fold>
   );
 }
@@ -49,25 +48,22 @@ export const OFFER_LINE = 'A lower first month for properties or units, until a 
 
 /** Add offers on one or more properties and units; from a unit's drawer it starts on that unit. */
 export function OfferDrawer({ units, onClose, start }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string } }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const properties = [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const [x, setX] = useState({ property_ids: start?.property_id ? [start.property_id] : [] as string[], unit_ids: start?.unit_id ? [start.unit_id] : [] as string[],
     first_month: '99', starts_on: '', ends_on: '', note: '' });
-  const [error, setError] = useState<string | null>(null);
   const many = x.property_ids.length > 1;
   // The units of the properties chosen, each named with its property when there are several.
   const here = units.filter((u) => x.property_ids.includes(u.property_id))
     .sort((a, b) => a.property_name.localeCompare(b.property_name) || a.name.localeCompare(b.name, 'en', { numeric: true }));
   const save = async () => {
-    setError(null);
-    const r = await run(() => saveOffer({ ...x, starts_on: x.starts_on || null }), { quiet: true });
-    if (r?.ok) onClose(); else if (r && r.ok === false) setError(r.error);
+    const r = await run(() => saveOffer({ ...x, starts_on: x.starts_on || null }));
+    if (r?.ok) onClose();
   };
   return (
     <Drawer title="Add a first-month offer" context="Units" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the offer</Button></>}>
       <div className="n-stack loose">
-        {error && <Alert tone="stop" title={error} />}
         <p className="n-sub">{OFFER_LINE}</p>
         <Field label="Properties" htmlFor="o-prop" hint="Choose one or more.">
           <MultiSelect id="o-prop" form noAll label="Properties" all="Choose the properties" noun="properties" value={x.property_ids}

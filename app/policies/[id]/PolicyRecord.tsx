@@ -569,13 +569,14 @@ export default function PolicyRecord(props: any) {
               </div>
             ) : (
               <div className="n-card">
-                <div className="n-empty">
+                <Empty title={payType === 'escrow' ? 'Escrowed: no cash schedule to keep'
+                  : payType === 'paid_in_full' ? 'Paid in full' : 'No pay type set'}>
                   {payType === 'escrow'
-                    ? 'Escrowed. The premium leaves through the servicer, not Nova’s account, so there is no cash schedule to keep.'
+                    ? 'The premium leaves through the servicer, not Nova’s account.'
                     : payType === 'paid_in_full'
-                    ? 'Paid in full — a single payment at inception, generated when the policy goes live.'
+                    ? 'A single payment at inception, generated when the policy goes live.'
                     : 'Set a pay type on the Record tab and the schedule appears here.'}
-                </div>
+                </Empty>
               </div>
             )
           )}
@@ -628,10 +629,10 @@ export default function PolicyRecord(props: any) {
           {tab === 'journal' && (
             journal.length ? <JournalBreakdown entries={journal} projected={projected} /> : (
               <div className="n-card">
-                <div className="n-empty">
-                  Nothing to post yet. Complete the policy and the twelve months of entries
+                <Empty title="Nothing to post yet">
+                  Complete the policy and the twelve months of entries
                   appear here, ready to key into Rent Manager.
-                </div>
+                </Empty>
               </div>
             )
           )}
@@ -728,6 +729,7 @@ export default function PolicyRecord(props: any) {
               </div>
               {chain.length > 1 ? (
                 <DataTable rows={chainRows} rowKey={(t: any) => t.policy_id} stickyKey="ins.policy.chain" caption="Every term of this coverage"
+                  empty={<Empty title="No earlier or later terms" />}
                   defaultSort={null} selected={(t: any) => t.policy_id === policy.id}
                   columns={[
                     { key: 'effective_date', label: 'Term', render: (t: any) => (<span className="n-nowrap">{fmtDate(t.effective_date)}<div className="n-sub">{fmtDate(t.expiration_date)}</div></span>) },
@@ -1149,8 +1151,7 @@ export default function PolicyRecord(props: any) {
                     </Row>
                     {isCarrierPlan ? (
                       <Row label="Fee per installment">
-                        <span className="n-tabular">{Number(ft.installment_fee ?? 0)
-                          ? fmtMoney(ft.installment_fee) : '—'}</span>
+                        <span className="n-tabular">{fmtMoney(Number(ft.installment_fee ?? 0))}</span>
                       </Row>
                     ) : (
                       <Row label="Lender">
@@ -1400,64 +1401,59 @@ export default function PolicyRecord(props: any) {
             <input type="hidden" name="id" value={agreement.id ?? ''} />
             <div className={`n-field${isCarrierPlan && schedulePolicies.length <= 1 ? ' n-hidden' : ''}`}>
               <label>Policies on this note</label>
-              <div className="n-table-wrap n-boxed-flush">
-                <table className="n-table">
-                  <thead>
-                    <tr><th>Policy</th><th>Carrier</th><th>Effective</th>
-                      <th className="num">Premium on the note</th><th></th></tr>
-                  </thead>
-                  <tbody>
-                    {schedulePolicies.map((row, i) => {
+              <div className="n-boxed-flush">
+                <DataTable<typeof schedulePolicies[number]> cards={false} caption="Policies on this note"
+                  stickyKey="ins.policy.note.policies"
+                  rows={schedulePolicies} rowKey={(row) => row.policyId}
+                  empty={<Empty title="No policies on this note"
+                    action={<Button size="sm" onClick={() => { setPicks([]); setPickQuery(''); setPickingPolicies(true); }}>+ Add a policy</Button>} />}
+                  totalsLabel={() => (
+                    <Button size="sm"
+                      onClick={() => { setPicks([]); setPickQuery(''); setPickingPolicies(true); }}>
+                      + Add a policy</Button>
+                  )}
+                  columns={[
+                    { key: 'policy', label: 'Policy', className: 'n-small n-nowrap', noSort: true, render: (row) => {
                       const info = policyInfo(row.policyId);
                       const self = row.policyId === policy.id;
-                      return (
-                        <tr key={row.policyId}>
-                          <td className="n-small n-nowrap">
-                            {/* Hidden, not a disabled checkbox: a disabled field is
-                                left out of the form, which is what dropped this policy
-                                from its own note. */}
-                            <input type="hidden" name="covered_ids" value={row.policyId} />
-                            {info.number}
-                            {info.type && <span className="n-badge">
-                              {info.type}</span>}
-                            {self && <span className="n-sub">
-                              {'\u00a0'}· this one</span>}
-                          </td>
-                          <td className="n-small">{info.carrier || '—'}</td>
-                          <td className="n-small n-nowrap">
-                            {info.effective ? fmtDate(info.effective) : '—'}
-                          </td>
-                          <td className="num n-col-md">
-                            <input className="n-input money" name={`covered_premium_${row.policyId}`}
-                              value={row.premium} required
-                              onChange={(e) => setSchedulePolicies(schedulePolicies.map((x, j) =>
-                                j === i ? { ...x, premium: e.target.value } : x))} />
-                          </td>
-                          <td className="num n-col-xs">
-                            {!self && (
-                              <Button size="sm"
-                                aria-label={`Take ${info.number} off the note`}
-                                onClick={() => setSchedulePolicies(
-                                  schedulePolicies.filter((_, j) => j !== i))}>×</Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <td colSpan={3}>
+                      return <>
+                        {/* Hidden, not a disabled checkbox: a disabled field is
+                            left out of the form, which is what dropped this policy
+                            from its own note. */}
+                        <input type="hidden" name="covered_ids" value={row.policyId} />
+                        {info.number}
+                        {info.type && <span className="n-badge">
+                          {info.type}</span>}
+                        {self && <span className="n-sub">
+                          {' '}· this one</span>}
+                      </>;
+                    } },
+                    { key: 'carrier', label: 'Carrier', className: 'n-small', noSort: true, render: (row) => policyInfo(row.policyId).carrier || '—' },
+                    { key: 'effective', label: 'Effective', className: 'n-small n-nowrap', noSort: true, render: (row) => {
+                      const info = policyInfo(row.policyId);
+                      return info.effective ? fmtDate(info.effective) : '—';
+                    } },
+                    { key: 'premium', label: 'Premium on the note', kind: 'money', className: 'n-col-md', noSort: true,
+                      total: fmtMoney(noteTotalCents / 100),
+                      render: (row) => {
+                        const i = schedulePolicies.indexOf(row);
+                        return (
+                          <input className="n-input money" name={`covered_premium_${row.policyId}`}
+                            value={row.premium} required aria-label={`Premium on the note, ${policyInfo(row.policyId).number}`}
+                            onChange={(e) => setSchedulePolicies(schedulePolicies.map((x, j) =>
+                              j === i ? { ...x, premium: e.target.value } : x))} />
+                        );
+                      } },
+                    { key: 'remove', label: '', noSort: true, className: 'n-col-xs', render: (row) => {
+                      const i = schedulePolicies.indexOf(row);
+                      return row.policyId === policy.id ? null : (
                         <Button size="sm"
-                          onClick={() => { setPicks([]); setPickQuery(''); setPickingPolicies(true); }}>
-                          + Add a policy</Button>
-                      </td>
-                      <td className="num n-mono" >
-                        {fmtMoney(noteTotalCents / 100)}</td>
-                      <td></td>
-                    </tr>
-                  </tfoot>
-                </table>
+                          aria-label={`Take ${policyInfo(row.policyId).number} off the note`}
+                          onClick={() => setSchedulePolicies(
+                            schedulePolicies.filter((_, j) => j !== i))}>×</Button>
+                      );
+                    } },
+                  ]} />
               </div>
               <div className="n-hint">
                 Each premium starts at the policy&rsquo;s own premium. Match it to the note&rsquo;s
@@ -1579,74 +1575,72 @@ export default function PolicyRecord(props: any) {
             A policy with no schedule yet is ticked. Anything already saved is left alone
             unless you tick it.
           </p>
-          <div className="n-table-wrap">
-            <table className="n-table">
-              <thead>
-                <tr><th></th><th>Policy</th>
-                  <th className="num">Down payment</th><th className="num">Installment</th>
-                  <th className="num">Total</th></tr>
-              </thead>
-              <tbody>
-                {scheduleCheck.lines.map((l) => {
-                  const down = l.plan.find((p) => p.kind === 'down_payment');
+          <DataTable<typeof scheduleCheck.lines[number]> cards={false} caption="Payment schedules from these terms"
+            stickyKey="ins.policy.schedule.check"
+            rows={scheduleCheck.lines} rowKey={(l) => l.policyId}
+            empty={<Empty title="No policies on these terms" />}
+            columns={[
+              { key: 'tick', label: '', noSort: true, className: 'n-col-xs', render: (l) => {
+                const can = l.state === 'new' || l.state === 'differs';
+                const on = scheduleChecks.includes(l.policyId);
+                return (
+                  <input type="checkbox" disabled={!can}
+                    checked={on} aria-label={`Save the schedule on ${l.number}`}
+                    onChange={() => setScheduleChecks(on
+                      ? scheduleChecks.filter((x) => x !== l.policyId)
+                      : [...scheduleChecks, l.policyId])} />
+                );
+              } },
+              // The state and what ticking would do to it, in the policy's own
+              // cell: a chip alone left "differs" to be guessed at.
+              { key: 'number', label: 'Policy', className: 'n-small', render: (l) => <>
+                <div className="n-nowrap">
+                  {l.number}{l.policyId === policy.id && (
+                    <span className="n-sub">&nbsp;· this one</span>
+                  )}
+                </div>
+                <div>
+                  {l.state === 'new' && <span className="n-badge info">no schedule yet</span>}
+                  {l.state === 'same' && <span className="n-badge ok">already matches</span>}
+                  {l.state === 'live' && <span className="n-badge">live</span>}
+                  {l.state === 'differs' && <span className="n-badge warn">differs</span>}
+                </div>
+                <div className="n-footnote n-measure-sm">
+                  {l.state === 'new'
+                    && 'Nothing is saved here yet — the payments on the right will be.'}
+                  {l.state === 'same'
+                    && 'The payments saved here are already these. Nothing to do.'}
+                  {l.state === 'live'
+                    && 'Live policies keep the payments they went live with. '
+                      + 'Change this one from its own page.'}
+                  {l.state === 'differs' && (
+                    <>Payments totalling {fmtMoney(l.savedCents / 100)} are saved here and
+                      they are not these. Ticking deletes them and saves the payments
+                      on the right instead. Billing fees you entered by hand are kept,
+                      and nothing is posted to the ledger either way.</>
+                  )}
+                </div>
+              </> },
+              { key: 'down', label: 'Down payment', kind: 'money',
+                sortValue: (l) => l.plan.find((p) => p.kind === 'down_payment')?.premiumCents ?? 0,
+                // No down payment is a down payment of $0.
+                render: (l) => fmtMoney((l.plan.find((p) => p.kind === 'down_payment')?.premiumCents ?? 0) / 100) },
+              { key: 'installment', label: 'Installment', kind: 'money',
+                sortValue: (l) => { const f = l.plan.find((p) => p.kind === 'installment'); return f ? f.premiumCents + f.chargeCents : 0; },
+                render: (l) => {
                   const first = l.plan.find((p) => p.kind === 'installment');
-                  const total = l.plan.reduce((t, p) => t + p.premiumCents + p.chargeCents, 0);
-                  const can = l.state === 'new' || l.state === 'differs';
-                  const on = scheduleChecks.includes(l.policyId);
-                  return (
-                    <tr key={l.policyId}>
-                      <td className="n-col-xs">
-                        <input type="checkbox" disabled={!can}
-                          checked={on} aria-label={`Save the schedule on ${l.number}`}
-                          onChange={() => setScheduleChecks(on
-                            ? scheduleChecks.filter((x) => x !== l.policyId)
-                            : [...scheduleChecks, l.policyId])} />
-                      </td>
-                      {/* The state and what ticking would do to it, in the policy's own
-                          cell: a chip alone left "differs" to be guessed at. */}
-                      <td className="n-small">
-                        <div className="n-nowrap">
-                          {l.number}{l.policyId === policy.id && (
-                            <span className="n-sub">&nbsp;· this one</span>
-                          )}
-                        </div>
-                        <div>
-                          {l.state === 'new' && <span className="n-badge info">no schedule yet</span>}
-                          {l.state === 'same' && <span className="n-badge ok">already matches</span>}
-                          {l.state === 'live' && <span className="n-badge">live</span>}
-                          {l.state === 'differs' && <span className="n-badge warn">differs</span>}
-                        </div>
-                        <div className="n-footnote n-measure-sm">
-                          {l.state === 'new'
-                            && 'Nothing is saved here yet — the payments on the right will be.'}
-                          {l.state === 'same'
-                            && 'The payments saved here are already these. Nothing to do.'}
-                          {l.state === 'live'
-                            && 'Live policies keep the payments they went live with. '
-                              + 'Change this one from its own page.'}
-                          {l.state === 'differs' && (
-                            <>Payments totalling {fmtMoney(l.savedCents / 100)} are saved here and
-                              they are not these. Ticking deletes them and saves the payments
-                              on the right instead. Billing fees you entered by hand are kept,
-                              and nothing is posted to the ledger either way.</>
-                          )}
-                        </div>
-                      </td>
-                      <td className="num n-mono">{down ? fmtMoney(down.premiumCents / 100) : '—'}</td>
-                      <td className="num n-mono">
-                        {first ? fmtMoney((first.premiumCents + first.chargeCents) / 100) : '—'}
-                        {first && first.chargeCents > 0 && (
-                          <div className="n-sub">
-                            incl. {fmtMoney(first.chargeCents / 100)} charge</div>
-                        )}
-                      </td>
-                      <td className="num n-mono" >{fmtMoney(total / 100)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  return <>
+                    {fmtMoney(first ? (first.premiumCents + first.chargeCents) / 100 : 0)}
+                    {first && first.chargeCents > 0 && (
+                      <div className="n-sub">
+                        incl. {fmtMoney(first.chargeCents / 100)} charge</div>
+                    )}
+                  </>;
+                } },
+              { key: 'total', label: 'Total', kind: 'money',
+                sortValue: (l) => l.plan.reduce((t, p) => t + p.premiumCents + p.chargeCents, 0),
+                render: (l) => fmtMoney(l.plan.reduce((t, p) => t + p.premiumCents + p.chargeCents, 0) / 100) },
+            ]} />
           <div className="n-row end">
             <Button onClick={() => setScheduleCheck(null)}>
               Not now</Button>
@@ -1690,57 +1684,44 @@ export default function PolicyRecord(props: any) {
             <input placeholder="Search by policy number, carrier or property"
               value={pickQuery} onChange={(e) => setPickQuery(e.target.value)}
               autoFocus />
-            <div className="n-table-wrap n-boxed-flush n-scroll tall">
-              <table className="n-table">
-                <thead>
-                  <tr><th></th><th>Policy</th><th>Carrier</th><th>Properties</th>
-                    <th>Term</th><th>Plan</th><th className="num">Premium</th></tr>
-                </thead>
-                <tbody>
-                  {options.map(({ p, info, samePlace, otherNote }: any) => {
+            <div className="n-boxed-flush n-scroll tall">
+              <DataTable<any> cards={false} caption="Policies that can be added" stickyKey="ins.policy.note.pick"
+                rows={options} rowKey={(o) => o.p.id}
+                onRowClick={(o) => setPicks(picks.includes(o.p.id) ? picks.filter((x) => x !== o.p.id) : [...picks, o.p.id])}
+                selected={(o) => picks.includes(o.p.id)}
+                empty={<Empty title={q ? 'No financed or carrier-plan policy matches that'
+                  : 'Every financed or carrier-plan policy is already on this note'} />}
+                columns={[
+                  { key: 'tick', label: '', noSort: true, className: 'n-col-xs', render: ({ p, info }) => {
                     const on = picks.includes(p.id);
-                    const toggle = () => setPicks(on
-                      ? picks.filter((x) => x !== p.id) : [...picks, p.id]);
                     return (
-                      <tr key={p.id} onClick={toggle} className={on ? 'link selected' : 'link'}>
-                        <td className="n-col-xs">
-                          <input type="checkbox" checked={on} onChange={toggle}
-                            onClick={(e) => e.stopPropagation()}
-                            aria-label={`Add ${info.number}`} />
-                        </td>
-                        <td className="n-small n-nowrap">
-                          {info.number}
-                          {info.type && <span className="n-badge">
-                            {info.type}</span>}
-                          <div className="n-row">
-                            {p.is_draft && <span className="n-badge">draft</span>}
-                            {samePlace && <span className="n-badge ok">same property</span>}
-                            {otherNote && <span className="n-badge warn"
-                              title="Already on another active finance agreement">
-                              on another note</span>}
-                          </div>
-                        </td>
-                        <td className="n-small">{info.carrier || '—'}</td>
-                        <td className="n-small">{info.properties.join(', ') || '—'}</td>
-                        <td className="n-small n-nowrap">
-                          {info.effective ? fmtDate(info.effective) : '—'}
-                          {info.expiration ? <> – {fmtDate(info.expiration)}</> : null}
-                        </td>
-                        <td className="n-small">
-                          {PAY_TYPE_LABEL[p.pay_type] ?? p.pay_type}</td>
-                        <td className="num n-mono">
-                          {info.premium != null ? fmtMoney(info.premium) : '—'}</td>
-                      </tr>
+                      <input type="checkbox" checked={on}
+                        onChange={() => setPicks(on ? picks.filter((x) => x !== p.id) : [...picks, p.id])}
+                        aria-label={`Add ${info.number}`} />
                     );
-                  })}
-                  {!options.length && (
-                    <tr><td colSpan={7} className="n-sub">
-                      {q ? 'No financed or carrier-plan policy matches that.'
-                        : 'Every financed or carrier-plan policy is already on this note.'}
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
+                  } },
+                  { key: 'number', label: 'Policy', className: 'n-small n-nowrap', sortValue: (o) => o.info.number, render: ({ p, info, samePlace, otherNote }) => <>
+                    {info.number}
+                    {info.type && <span className="n-badge">
+                      {info.type}</span>}
+                    <div className="n-row">
+                      {p.is_draft && <span className="n-badge">draft</span>}
+                      {samePlace && <span className="n-badge ok">same property</span>}
+                      {otherNote && <span className="n-badge warn"
+                        title="Already on another active finance agreement">
+                        on another note</span>}
+                    </div>
+                  </> },
+                  { key: 'carrier', label: 'Carrier', className: 'n-small', sortValue: (o) => o.info.carrier || null, render: ({ info }) => info.carrier || '—' },
+                  { key: 'properties', label: 'Properties', className: 'n-small', sortValue: (o) => o.info.properties[0] ?? null, render: ({ info }) => info.properties.join(', ') || '—' },
+                  { key: 'term', label: 'Term', className: 'n-small n-nowrap', sortValue: (o) => o.info.effective || null, render: ({ info }) => <>
+                    {info.effective ? fmtDate(info.effective) : '—'}
+                    {info.expiration ? <> – {fmtDate(info.expiration)}</> : null}
+                  </> },
+                  { key: 'plan', label: 'Plan', className: 'n-small', sortValue: (o) => PAY_TYPE_LABEL[o.p.pay_type] ?? o.p.pay_type, render: ({ p }) => PAY_TYPE_LABEL[p.pay_type] ?? p.pay_type },
+                  // A premium not yet known stays a dash: it is missing, not zero.
+                  { key: 'premium', label: 'Premium', kind: 'money', sortValue: (o) => o.info.premium, render: ({ info }) => (info.premium != null ? fmtMoney(info.premium) : '—') },
+                ]} />
             </div>
             <div className="n-row end">
               <Button
@@ -1876,9 +1857,7 @@ export default function PolicyRecord(props: any) {
           </p>
           <div className="n-picklist n-scroll">
             {linkable.length === 0 && (
-              <div className="n-empty">
-                {isPast ? 'No other past policy covers these properties.' : 'No other policies cover these properties.'}
-              </div>
+              <Empty title={isPast ? 'No other past policy covers these properties' : 'No other policies cover these properties'} />
             )}
             {linkable.map((sb: any) => {
               const on = linkPicks.includes(sb.id);
@@ -1931,10 +1910,10 @@ export default function PolicyRecord(props: any) {
           </p>
           <div className="n-picklist n-scroll" role="radiogroup" aria-label="The policy that came after it">
             {siblings.length === 0 && (
-              <div className="n-empty">
-                No other policy covers these properties. Add the property to this policy first
+              <Empty title="No other policy covers these properties">
+                Add the property to this policy first
                 (Actions › Add a property), the one the later policy covers.
-              </div>
+              </Empty>
             )}
             {(siblings as any[]).map((sb: any) => {
               const why = pastLinkProblem(policy, sb);

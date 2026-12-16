@@ -27,7 +27,7 @@ import { pullFingercheckForRun } from '@/lib/fingercheck-pull';
 import { startPosting } from '@/lib/rm-post-actions';
 import { setRunStatus } from '@/lib/payroll-run-actions';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 async function me(sb: any) {
   const { data: u } = await sb.auth.getUser();

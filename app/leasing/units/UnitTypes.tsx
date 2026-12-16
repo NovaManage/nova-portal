@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { UnitTypeView } from '@/lib/leasing-data';
 import { SEP, UNIT_KINDS, kindLabel, typeLabel, type UnitKind } from '@/lib/leasing-units-core';
 import { saveUnitType } from '@/lib/leasing-unit-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Badge, Button, Card, CardHead, DataTable, Drawer, Field, plural, type Column } from '@/components/ui';
 
 const BEDS = [0, 1, 2, 3, 4, 5, 6];
@@ -56,7 +56,7 @@ export default function UnitTypes({ types, canEdit }: { types: UnitTypeView[]; c
 }
 
 function TypeDrawer({ type: t, onClose }: { type: UnitTypeView; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const c = current(t);
   const [kind, setKind] = useState<UnitKind>(c.kind);
   const [beds, setBeds] = useState(c.unitsOwn || c.bedrooms === null ? 'own' : String(c.bedrooms));

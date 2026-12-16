@@ -23,10 +23,12 @@ import { LEFT_OUT, placeLeftOut } from '@/lib/inventory-scope';
 import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
+import type { Result as Done } from '@/lib/actions';
 
 // The error fields are named on success too: with strict off, TypeScript can't narrow on `ok` alone.
-type Ok<T = {}> = { ok: true; error?: undefined; code?: undefined; n?: undefined } & T;
-type No = { ok: false; error: string; code?: string; n?: number };
+// The shared answer (lib/actions.ts), with what each action hands back, and why a field entry was refused (`code`, `n`).
+type Ok<T = {}> = Extract<Done, { ok: true }> & { error?: undefined; code?: undefined; n?: undefined } & T;
+type No = Extract<Done, { ok: false }> & { code?: string; n?: number };
 type Result<T = {}> = Ok<T> | No;
 
 const FIELD: Array<[string, Need]> = [['inventory.field.entries', 'edit']];

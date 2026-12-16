@@ -9,7 +9,9 @@ import {
 
 export type RmRow = { location_id: number; property_id: number; location_name: string | null; short_name: string | null;
   name: string; is_property: boolean; gone_at: string | null };
-export type TieRow = { id: string; name: string; guess: string | null; how: 'name' | 'near' | null; parts: number };
+export type TieRow = { id: string; name: string; guess: string | null; how: 'name' | 'near' | null; parts: number;
+  /** Made by Insurance from what is bound, not in Rent Manager yet: tied when Rent Manager has it, and it holds nothing up. */
+  insurance?: boolean };
 
 const key = (r: { location_id: number; property_id: number }) => `${r.location_id}|${r.property_id}`;
 const where = (r: RmRow) => r.location_name ?? `Location ${r.location_id}`;
@@ -31,6 +33,8 @@ export default function RmTieUp({ untied, free, waiting, notProperty, gone, coun
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
+  // Only the properties that should already be in Rent Manager hold back the morning's additions.
+  const blocking = untied.filter((u) => !u.insurance).length;
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -49,7 +53,8 @@ export default function RmTieUp({ untied, free, waiting, notProperty, gone, coun
 
   const tieCols: Column<TieRow>[] = [
     { key: 'name', label: 'In the portal', render: (u) => <><span className="n-strong">{u.name}</span>
-      {u.parts > 0 && <span className="n-sub">{u.parts} part{u.parts === 1 ? '' : 's'} under it</span>}</> },
+      {u.parts > 0 && <span className="n-sub">{u.parts} part{u.parts === 1 ? '' : 's'} under it</span>}
+      {u.insurance && <span className="n-sub">Made by Insurance; tie it once Rent Manager has it</span>}</> },
     { key: 'guess', label: 'Rent Manager property', sortValue: (u) => rmByKey.get(pick[u.id] ?? u.guess ?? '')?.name ?? null,
       render: (u) => {
         const choice = pick[u.id] ?? u.guess ?? '';
@@ -136,7 +141,7 @@ export default function RmTieUp({ untied, free, waiting, notProperty, gone, coun
       <Figures label="The property list" items={[
         { label: 'Tied to Rent Manager', value: <>{counts.tied}<span className="n-sub"> of {counts.total}</span></>, sub: 'Properties in the portal' },
         { label: 'To tie', value: untied.length, sub: 'In the portal, not yet tied', tone: untied.length ? 'warn' : undefined },
-        { label: 'New in Rent Manager', value: waiting.length, sub: untied.length ? 'Added once every property is tied' : 'Added every morning' },
+        { label: 'New in Rent Manager', value: waiting.length, sub: blocking ? 'Added once every property is tied' : 'Added every morning' },
         { label: 'Kept out', value: notProperty.length, sub: 'Rent Manager entries that aren’t real buildings' },
       ]} />
 
@@ -176,7 +181,7 @@ export default function RmTieUp({ untied, free, waiting, notProperty, gone, coun
             <CardBody>
               <div className="n-stack tight"><h3 className="n-h3">In Rent Manager, not in the portal</h3>
               <div className="n-sub n-measure">
-                {untied.length
+                {blocking
                   ? 'These are added by themselves once every property above is tied, so none is added twice. Mark any that aren’t real buildings.'
                   : 'Added by themselves every morning. Mark any that aren’t real buildings.'}
               </div></div>

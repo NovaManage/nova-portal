@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { plainError } from '@/lib/plain-error';
 import { useRouter } from 'next/navigation';
 import { DropZone, Alert } from '@/components/ui';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -32,7 +33,7 @@ export default function UploadDocument() {
       if (!res.ok) throw new Error(r.error);
       router.push(r.status === 'saved' ? '/inventory/purchases' : `/inventory/purchases/review/${r.id}`);
     } catch (e: any) {
-      setProblem(String(e?.message ?? e));
+      setProblem(plainError(String(e?.message ?? e)));
       setBusy(null);
     }
   }

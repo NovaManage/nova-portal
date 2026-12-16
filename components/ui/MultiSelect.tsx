@@ -15,7 +15,9 @@ import Icon from './Icon';
  * (owner, Nov 30 2026). It opens below the button, or above it when the window has more room there.
  */
 export default function MultiSelect<K extends string>({ items, value, onChange, label, all, noun, form, noAll, id: givenId, disabled, size = 'sm' }: {
-  items: Array<{ key: K; label: string; count?: number }>;
+  /** `depth` indents a line under the one above it (a property's parts, level by level); the list then shows `short`
+   *  (the name alone), and the button keeps `label`, which says where it sits. */
+  items: Array<{ key: K; label: string; count?: number; depth?: number; short?: string }>;
   /** What is ticked; empty means every one. */
   value: K[];
   onChange: (v: K[]) => void;
@@ -77,7 +79,8 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
           style={at ? { '--x': `${at.x}px`, '--y': `${at.y}px`, '--w': `${at.w}px`, '--h': `${at.h}px` } as React.CSSProperties : undefined}>
           {!noAll && <Item on={!chosen.length} onClick={() => onChange([])}>{all}</Item>}
           {items.map((x) => (
-            <Item key={x.key} on={value.includes(x.key)} onClick={() => flip(x.key)} count={x.count}>{x.label}</Item>))}
+            <Item key={x.key} on={value.includes(x.key)} onClick={() => flip(x.key)} count={x.count} depth={x.depth}>
+              {x.depth && x.short ? x.short : x.label}</Item>))}
         </div>
       )}
     </div>
@@ -85,9 +88,10 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
 }
 
 /** One line of the list: a small check and the gold wash when chosen, the count on the right. */
-function Item({ on, onClick, count, children }: { on: boolean; onClick: () => void; count?: number; children: React.ReactNode }) {
+function Item({ on, onClick, count, depth, children }: { on: boolean; onClick: () => void; count?: number; depth?: number; children: React.ReactNode }) {
   return (
-    <button type="button" className={`n-multi-item${on ? ' on' : ''}`} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`n-multi-item${on ? ' on' : ''}${depth ? ' deep' : ''}`} aria-pressed={on} onClick={onClick}
+      style={depth ? { '--depth': Math.min(depth, 6) } as React.CSSProperties : undefined}>
       <span className="n-multi-tick" aria-hidden="true">{on && <Icon name="check" size={14} strokeWidth={2.5} />}</span>
       <span className="n-multi-text">{children}</span>
       {count != null && <span className="n-multi-count n-tabular">{count}</span>}

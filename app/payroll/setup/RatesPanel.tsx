@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, DataTable, Drawer as Modal, Confirm, type ConfirmSpec, Menu } from '@/components/ui';
+import { Button, DataTable, Drawer as Modal, Confirm, type ConfirmSpec, Menu, Empty } from '@/components/ui';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { Hidden, WithHidden } from '@/components/Hidden';
@@ -75,7 +75,7 @@ export default function RatesPanel({ kinds, rates }: { kinds: RateKind[]; rates:
 
         <DataTable<RateKind> stickyKey="payroll.setup.rates" caption="Rates in force today"
           rows={shown} rowKey={(k) => k.key} rowClass={(k) => (k.active ? undefined : 'dim')}
-          empty={<div className="n-empty">No rates yet.</div>}
+          empty={<Empty title="No rates yet." />}
           columns={[
             { key: 'label', label: 'Rate', render: (k) => {
               const future = historyOf(k.key).filter((r) => r.effective_from > today);

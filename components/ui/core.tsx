@@ -45,8 +45,10 @@ export function LinkButton({ href, variant, size, block, className, children, ..
 /* ------------------------------------------------------------ Badge, Mark */
 export type Tone = 'neutral' | 'ok' | 'warn' | 'stop' | 'info' | 'gold' | 'plum' | 'teal' | 'rose' | 'slate' | 'outline';
 /** A short state or category word. State colours (ok/warn/stop) mean state, never category. */
-export function Badge({ tone = 'neutral', children, className }: Children & { tone?: Tone; className?: string }) {
-  return <span className={cx('n-badge', tone !== 'neutral' && tone, className)}>{glue(children)}</span>;
+/** `mute` is accepted as `neutral` (older pages and BarList say mute for "nothing to say"). */
+export function Badge({ tone = 'neutral', children, className }: Children & { tone?: Tone | 'mute'; className?: string }) {
+  const t = tone === 'mute' ? 'neutral' : tone;
+  return <span className={cx('n-badge', t !== 'neutral' && t, className)}>{glue(children)}</span>;
 }
 /** A count beside a label: amber when it is work waiting, quiet otherwise. */
 export function Count({ n, tone = 'warn', label }: { n: number; tone?: 'warn' | 'quiet' | 'stop'; label?: string }) {

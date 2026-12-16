@@ -2,7 +2,7 @@
 
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Detail, Drawer, Figures, LinkButton, Mark, Money, Page, PageHead,
-  StepList, Tabs, DataTable, fmtMoney, plural, useSticky, type Tone, TextButton, RowButton, Joined, Menu as SysMenu, fmtDate } from '@/components/ui';
+  StepList, Tabs, DataTable, Empty, Timeline, fmtMoney, plural, useSticky, type Tone, TextButton, RowButton, Joined, Menu as SysMenu, fmtDate } from '@/components/ui';
 /**
  * One renewal, one step at a time.
  *
@@ -369,23 +369,16 @@ export default function RenewalFlow(props: any) {
                     <div className="n-stack">
                       {editable && <div className="n-row end"><Button size="sm" onClick={() => setEventDlg({})}>Add a note</Button></div>}
                       {(c.renewal_events ?? []).length === 0 ? <p className="n-sub">Nothing yet.</p> : (
-                        <ol className="n-timeline">
-                          {[...(c.renewal_events ?? [])]
-                            .sort((a: any, b: any) => +new Date(b.occurred_at) - +new Date(a.occurred_at))
-                            .map((ev: any) => (
-                              <li key={ev.id}>
-                                <span className="n-timeline-when">{day(ev.occurred_at)}</span>
-                                <span>{ev.body ?? ev.kind.replace('_', ' ')}
-                                  {ev.indicated_premium != null && <>&nbsp;· <Money value={ev.indicated_premium} /></>}
-                                  {(ev.profiles?.full_name || editable) && (
-                                    <div className="n-timeline-who">{ev.profiles?.full_name ?? ''}
-                                      {editable && <> {ev.profiles?.full_name ? '· ' : ''}<TextButton onClick={() => setEventDlg({ row: ev })}>Edit</TextButton></>}
-                                    </div>
-                                  )}
-                                </span>
-                              </li>
-                            ))}
-                        </ol>
+                        <Timeline items={[...(c.renewal_events ?? [])]
+                          .sort((a: any, b: any) => +new Date(b.occurred_at) - +new Date(a.occurred_at))
+                          .map((ev: any) => ({
+                            when: day(ev.occurred_at),
+                            what: <>{ev.body ?? ev.kind.replace('_', ' ')}
+                              {ev.indicated_premium != null && <>&nbsp;· <Money value={ev.indicated_premium} /></>}</>,
+                            who: (ev.profiles?.full_name || editable) ? <>{ev.profiles?.full_name ?? ''}
+                              {editable && <> {ev.profiles?.full_name ? '· ' : ''}<TextButton onClick={() => setEventDlg({ row: ev })}>Edit</TextButton></>}
+                            </> : null,
+                          }))} />
                       )}
                     </div>
                   )}
@@ -1201,54 +1194,35 @@ export default function RenewalFlow(props: any) {
           </span>
         </div>
         {f?.headline && <p>{f.headline}</p>}
-        <div className="n-table-wrap" tabIndex={0} role="region" aria-label={label}>
-          <table className="n-table compact">
-            <thead>
-              <tr>
-                <th />
-                <th>Today<span className="n-sub n-block">{policy.carriers?.name ?? ''}</span></th>
-                {cols.map((q) => <th key={q.id}>{head(q)}<span className="n-sub n-block">via {q.brokerages?.name ?? '—'}</span></th>)}
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td>Price</td>
-                <td>{seesMoney ? fmtMoney(policy.total_premium) : <Hidden />}</td>
-                {cols.map((q) => {
-                  if (!seesMoney) return <td key={q.id}>{fmtMoney(q.premium)}</td>;
-                  // A combined offer is compared for this policy alone: its price less what it takes in costs today.
-                  const own = priceFor(q);
-                  if (own == null) return <td key={q.id}>{fmtMoney(q.premium)}<span className="n-sub n-block">not comparable</span></td>;
-                  const d = own - Number(policy.total_premium);
-                  return <td key={q.id} className={d < 0 ? 'better' : d > 0 ? 'worse' : 'same'}>
-                    {fmtMoney(q.premium)}<span className="n-sub n-block">{q.structure === 'package' ? `${fmtMoney(own)} for this policy, ` : q.structure === 'onto' ? 'a year added, ' : ''}{d === 0 ? 'same' : `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`}</span></td>;
-                })}
-              </tr>
-              {cols.some((q) => q.structure && q.structure !== 'same') && (
-                <tr>
-                  <td>How it is offered</td>
-                  <td>{policy.policy_types?.name ?? 'As today'}</td>
-                  {cols.map((q) => <td key={q.id}>{offeredNote(q) ?? 'As today'}</td>)}
-                </tr>
-              )}
-              <tr>
-                <td>Exclusions</td>
-                <td>—</td>
-                {cols.map((q) => <td key={q.id}>{exclNames(q).join('; ') || 'none stated'}
-                  <span className="n-sub n-block">{q.exclusions_confirmed_at ? 'confirmed with the broker' : 'not confirmed'}</span></td>)}
-              </tr>
-              {(f?.rows ?? []).map((row: any, i: number) => (
-                <tr key={i}>
-                  <td>{row.item}</td>
-                  <td>{row.today}</td>
-                  {cols.map((q) => {
-                    const o = cell(row, q);
-                    return <td key={q.id} className={o?.direction ?? ''}>{o?.value ?? '—'}</td>;
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div role="region" aria-label={label}>
+          <DataTable<{ key: string; item: React.ReactNode; today: React.ReactNode; at: (q: any) => React.ReactNode }>
+            cards={false} compact caption={label} stickyKey="ins.renewal.compare"
+            empty={<Empty title="Nothing to compare yet" />}
+            rows={[
+              { key: 'price', item: 'Price', today: seesMoney ? fmtMoney(policy.total_premium) : <Hidden />, at: (q) => {
+                if (!seesMoney) return fmtMoney(q.premium);
+                // A combined offer is compared for this policy alone: its price less what it takes in costs today.
+                const own = priceFor(q);
+                if (own == null) return <>{fmtMoney(q.premium)}<span className="n-sub n-block">not comparable</span></>;
+                const d = own - Number(policy.total_premium);
+                return <>{fmtMoney(q.premium)}<span className="n-sub n-block">{q.structure === 'package' ? `${fmtMoney(own)} for this policy, ` : q.structure === 'onto' ? 'a year added, ' : ''}{d === 0 ? 'same' : `${d < 0 ? '−' : '+'}${fmtMoney(Math.abs(d))}`}</span></>;
+              } },
+              ...(cols.some((q) => q.structure && q.structure !== 'same') ? [
+                { key: 'offered', item: 'How it is offered', today: policy.policy_types?.name ?? 'As today', at: (q: any) => offeredNote(q) ?? 'As today' },
+              ] : []),
+              { key: 'excl', item: 'Exclusions', today: '—', at: (q) => <>{exclNames(q).join('; ') || 'none stated'}
+                <span className="n-sub n-block">{q.exclusions_confirmed_at ? 'confirmed with the broker' : 'not confirmed'}</span></> },
+              ...(f?.rows ?? []).map((row: any, i: number) => ({ key: `r${i}`, item: row.item, today: row.today,
+                at: (q: any) => cell(row, q)?.value ?? '—' })),
+            ]}
+            rowKey={(r) => r.key}
+            columns={[
+              // The rows read in the order Claude wrote them; the grid doesn't re-sort.
+              { key: 'item', label: '', noSort: true, render: (r) => r.item },
+              { key: 'today', label: `Today${policy.carriers?.name ? `, ${policy.carriers.name}` : ''}`, noSort: true, render: (r) => r.today },
+              ...cols.map((q) => ({ key: `q${q.id}`, label: `${head(q)}${q.brokerages?.name ? ` via ${q.brokerages.name}` : ''}`, noSort: true,
+                render: (r: { at: (q: any) => React.ReactNode }) => r.at(q) })),
+            ]} />
         </div>
         {!f && !siding && <p className="n-hint">Once Claude has read the quotes, the limits, cover and
           endorsements appear here next to today’s policy.</p>}
@@ -1344,22 +1318,16 @@ export default function RenewalFlow(props: any) {
       <Drawer title={`${q.brokerages?.name ?? 'This quote'}, compared`} wide onClose={() => setCmpDlg(null)}>
         {f.position && <p>{f.position}</p>}
         {(f.differences ?? []).length > 0 && (
-          <div className="n-table-wrap">
-            <table className="n-table">
-              <thead><tr><th>What</th><th>Today</th><th>This quote</th></tr></thead>
-              <tbody>
-                {f.differences.map((d: any, i: number) => (
-                  <tr key={i} className={`dir-${d.direction}`}>
-                    <td>{d.item}</td>
-                    <td>{d.expiring || <span className="n-hint">not known</span>}</td>
-                    <td>{d.offered || <span className="n-hint">not stated</span>}
-                      {d.direction === 'worse' && <> <Badge tone="stop">worse</Badge></>}
-                      {d.direction === 'better' && <> <Badge tone="ok">better</Badge></>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<any> cards={false} caption="What differs from today" stickyKey="ins.renewal.compare.diff"
+            rows={f.differences.map((d: any, i: number) => ({ ...d, _i: i }))} rowKey={(d) => String(d._i)}
+            empty={<Empty title="No differences found" />}
+            columns={[
+              { key: 'item', label: 'What' },
+              { key: 'expiring', label: 'Today', render: (d) => d.expiring || <span className="n-hint">not known</span> },
+              { key: 'offered', label: 'This quote', render: (d) => <>{d.offered || <span className="n-hint">not stated</span>}
+                {d.direction === 'worse' && <> <Badge tone="stop">worse</Badge></>}
+                {d.direction === 'better' && <> <Badge tone="ok">better</Badge></>}</> },
+            ]} />
         )}
         {gaps.length > 0 && (
           <><h4>Our standards it does not show</h4>
@@ -1801,6 +1769,7 @@ function BindCheckDialog({ cycle, chosen, terms, budget, which, newPolicyDocs, o
       {items && (
         <>
           <DataTable caption={`The ${what} against the quote`} compact defaultSort={null}
+            empty={<Empty title={`Nothing on the ${what} to check`} />}
             rows={items.map((i, n) => ({ ...i, n }))} rowKey={(r: any) => String(r.n)}
             columns={[
               { key: 'item', label: 'What', noSort: true },

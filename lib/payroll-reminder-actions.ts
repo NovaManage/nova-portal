@@ -12,7 +12,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusalAll } from '@/lib/permissions/server';
 import { isReminderStep } from '@/lib/payroll-reminder-steps';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions'; // the portal's one action answer
 
 /** `periodIds`: the pay periods whose runs show it (this run, or chosen runs to come); null is every run of `runType`. */
 export type ReminderInput = { text: string; stepKey: string; runType: 'regular' | 'commission' | 'both'; active: boolean;

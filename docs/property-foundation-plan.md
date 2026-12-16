@@ -179,6 +179,7 @@ Most of them repeat what `rm_properties.is_property` already says.
 - One Rent Manager unit mirror. `leasing_units` becomes the shared `rm_units` (one placement rule, a stored top property), and `inventory_units` and the extra Rent Manager reads in make-ready and move-outs go.
 - `property_exclusions` replaces the four ways of leaving properties out.
 - `buildings` and `leasing_places` become parts, or point at one. The group editor moves out of Insurance › Setup to Administration › Properties, beside the ties, since every module and every permission limit uses the groups.
+  - **Buildings: waiting on the owner's final list** (Dec 15 2026). The owner set the rules (some multi-address buildings are one building; everything else with several addresses splits by building; an extra level under one property goes; three named clusters of buildings become property groups, not parts) and is approving a spreadsheet. The final data change is generated from it. A first version of the migration, its dry run, the rule in code and the readers' changes are kept on the branch `claude/insurance-buildings-parts` until then. Until it lands, Insurance's cost by building still reads `buildings`, and Setup still shows each property's buildings.
 
 ## 4. Rules for every future module (enforced)
 
@@ -198,5 +199,5 @@ These don't block phase 1.
 
 1. **Hartford Towers (Rent Manager location 14).** Payroll bills five of its properties: HT, OT, TT, 296 and 749, about 500 units. In Administration › Properties they are marked "not a property", and AppWork's Hartford Towers and Tov Towers are too, which covers 252 work orders. Should they become portal properties? Until they are, nothing at them can be filtered or limited by property.
 2. **Portfolios in the morning collections email and on move-outs.** Today they come from a hard-coded list. Moving them onto the portal's portfolio groups changes how the figures are grouped. OK to switch, and are the groups right as they stand?
-3. **Buildings vs parts.** May every `buildings` row become a part, so there is one way to split a property? Insurance's building cost report would then read parts.
+3. **Buildings vs parts.** May every `buildings` row become a part, so there is one way to split a property? Insurance's building cost report would then read parts. *Answered Dec 15 2026: yes; a building that repeats its property's name is dropped. The final list is with the owner (phase 4 above).*
 4. **Collections in a part.** Carriage-Regency is one Rent Manager property split into parts. Should Collections place each tenant in its part by the unit's address, the way Leasing does, so a portfolio holding only a part shows its cases?

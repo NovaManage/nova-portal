@@ -3,6 +3,10 @@ import { supabaseServer } from '@/lib/supabase/server';
 import PermissionEditor from './PermissionEditor';
 import Jobs from './Jobs';
 import WhoCan from './WhoCan';
+import OurOwn from './OurOwn';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { exclusionsOf, pickerChoices, OUR_OWN } from '@/lib/property-foundation';
+import { refusal } from '@/lib/permissions/server';
 import { loadScopeChoices } from './scope-choices';
 import { Page, PageHead, TabLinks } from '@/components/ui';
 
@@ -23,7 +27,7 @@ export const dynamic = 'force-dynamic';
 export default async function Permissions({ searchParams }:
   { searchParams: Promise<{ p?: string; tab?: string }> }) {
   const { p, tab: rawTab } = await searchParams;
-  const tab = rawTab === 'jobs' ? 'jobs' : rawTab === 'who' ? 'who' : 'people';
+  const tab = rawTab === 'jobs' ? 'jobs' : rawTab === 'who' ? 'who' : rawTab === 'own' ? 'own' : 'people';
   const sb = await supabaseServer();
   const { data: canManage, error } = await sb.rpc('can_manage_permissions');
   if (error || !canManage) redirect('/account');
@@ -50,10 +54,19 @@ export default async function Permissions({ searchParams }:
         .eq('profile_id', selected.id).order('at', { ascending: false }).limit(8)
     : { data: [] };
 
+  // The company's own (owner, Dec 15 2026): read only for its tab.
+  const own = tab === 'own' ? await (async () => {
+    const f = await loadPropertyFoundation(sb);
+    return { canEdit: !(await refusal(sb, 'admin.permissions.ties', 'edit')), choices: pickerChoices(f, { inactive: true }),
+      rows: exclusionsOf(f, OUR_OWN).map((e) => ({ key: `${e.property_id}|${e.rm_unit_id ?? ''}`, propertyId: e.property_id, label: e.label,
+        rmUnitId: e.rm_unit_id, unitName: e.unit_name ?? null })) };
+  })() : null;
+
   const tabs = [
     { href: `/users/permissions${selected ? `?p=${selected.id}` : ''}`, label: 'By person', key: 'people' },
     { href: '/users/permissions?tab=who', label: 'Who can see what', key: 'who' },
     { href: '/users/permissions?tab=jobs', label: 'Jobs', key: 'jobs' },
+    { href: '/users/permissions?tab=own', label: 'The company’s own', key: 'own' },
     { href: '/users/roles', label: 'Roles', key: 'roles' },
   ];
 
@@ -64,7 +77,9 @@ export default async function Permissions({ searchParams }:
         lede="Each person starts from a role and can differ from it on any page. Changes are a draft until you review and apply them." />
       <TabLinks label="Permissions sections" current={tabs.find((t) => t.key === tab)!.href}
         items={tabs.map(({ href, label }) => ({ href, label }))} />
-      {tab === 'jobs' ? (
+      {tab === 'own' && own ? (
+        <OurOwn rows={own.rows} choices={own.choices} canEdit={own.canEdit} />
+      ) : tab === 'jobs' ? (
         <Jobs jobs={(jobs.data ?? []) as any} people={list.filter((x: any) => x.active) as any} />
       ) : tab === 'who' ? (
         <WhoCan people={list as any} templates={(templates.data ?? []) as any} grants={(grants.data ?? []) as any}

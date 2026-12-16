@@ -5,7 +5,8 @@ import { runDashboardMorning } from '@/lib/collections-dashboard-run';
 import { describeDashboardRun } from '@/lib/collections-dashboard-notify';
 import { addDays, todayNY } from '@/lib/collections';
 import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
-import { portalUrl } from '@/lib/payroll-notify';
+import { portalUrl } from '@/lib/portal-url';
+import { recipients, sendOnce } from '@/lib/notify/send';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -52,13 +53,12 @@ async function tell(db: any, out: Awaited<ReturnType<typeof runDashboardMorning>
     }
     if (!notice.send) return { sent: 0, why: 'nothing needs a look' };
     if (!mailerConfigured) return { sent: 0, why: 'Email is not configured.' };
-    const { data: to, error } = await db.rpc('security_check_recipients'); // whoever holds the Overseer job
-    const list = ((to ?? []) as unknown[]).map(String).filter(Boolean);
-    if (error || !list.length) return { sent: 0, why: error?.message ?? 'Nobody holds the Overseer job.' };
+    const who = await recipients(db, 'overseer');
+    if (who.error || !who.to.length) return { sent: 0, why: who.error ?? 'Nobody holds the Overseer job.' };
     const mail = emails.collectionsDashboard(notice, `${portalUrl()}/collections/performance`);
-    let sent = 0;
-    for (const address of list) { try { await sendMail(address, mail.subject, mail.html); sent++; } catch { /* counted below */ } }
-    return { sent, failed: list.length - sent };
+    // Once per morning and outcome: the schedule calls twice, and a second call must not email again.
+    const told = await sendOnce(db, `collections-dashboard:${asOf}:${out.ok ? 'done' : 'failed'}`, who.to, (address) => sendMail(address, mail.subject, mail.html));
+    return { sent: told.sent.length, already: told.already.length, failed: told.failed.length };
   } catch (e: any) {
     return { sent: 0, why: String(e?.message ?? e) };
   }

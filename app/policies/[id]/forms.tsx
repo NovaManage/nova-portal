@@ -53,46 +53,31 @@ export function Allocations({ policyId, rows, totalPremium, editing, onDone }: {
 
   return (
     <>
-      <div className="n-table-wrap">
-        <table className="n-table">
-          <thead>
-            <tr><th>Property</th><th>Entity</th><th className="num">Units</th>
-              <th className="num n-col-md">Premium</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.properties?.name ?? <em className="n-sub">entity level</em>}</td>
-                <td className="n-small">{r.entities?.name}</td>
-                <td className="num n-mono">{r.properties?.unit_count ?? '—'}</td>
-                {/* The figure sits in the cell itself, on the row's baseline: wrapped in a padded
-                    block it stood about 8px below the property name beside it. */}
-                {editing ? (
-                  <td>
-                    <input className="n-input money" inputMode="decimal" value={vals[r.id] ?? ''}
-                      placeholder="0.00"
-                      onChange={(e) => setVals({ ...vals, [r.id]: e.target.value })} />
-                  </td>
-                ) : (
-                  <td className="num">
-                    {vals[r.id] ? fmtMoney(parseFloat(vals[r.id])) : <Badge tone="warn">Not set</Badge>}
-                  </td>
-                )}
-              </tr>
-            ))}
-            <tr className="strong">
-              {/* Words in the body font: mono is for the figures down a column only. */}
-              <td colSpan={3}>Total allocated</td>
-              <td className="num">
-                {fmtMoney(sum)}
-                <span className={`n-sub ${Math.abs(diff) < 0.005 ? 'n-tone-ok' : 'n-tone-warn'}`}>
-                  {Math.abs(diff) < 0.005 ? 'Matches the premium' : `${fmtMoney(diff)} to allocate`}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <DataTable<any> cards={false} caption="Premium by property" stickyKey="ins.policy.alloc"
+        rows={rows} rowKey={(r) => r.id}
+        empty={<Empty title="No properties on this policy" />}
+        totalsLabel={() => 'Total allocated'}
+        columns={[
+          { key: 'property', label: 'Property', sortValue: (r) => r.properties?.name ?? null,
+            render: (r) => r.properties?.name ?? <em className="n-sub">entity level</em> },
+          { key: 'entity', label: 'Entity', className: 'n-small', sortValue: (r) => r.entities?.name ?? null, render: (r) => r.entities?.name },
+          { key: 'units', label: 'Units', kind: 'num', sortValue: (r) => r.properties?.unit_count ?? null, render: (r) => r.properties?.unit_count ?? '—' },
+          // The figure sits in the cell itself, on the row's baseline: wrapped in a padded
+          // block it stood about 8px below the property name beside it.
+          { key: 'premium', label: 'Premium', kind: 'money', className: 'n-col-md', noSort: editing,
+            sortValue: (r) => (vals[r.id] ? parseFloat(vals[r.id]) : null),
+            render: (r) => editing ? (
+              <input className="n-input money" inputMode="decimal" value={vals[r.id] ?? ''}
+                placeholder="0.00" aria-label={`Premium, ${r.properties?.name ?? r.entities?.name ?? 'entity level'}`}
+                onChange={(e) => setVals({ ...vals, [r.id]: e.target.value })} />
+            ) : (vals[r.id] ? fmtMoney(parseFloat(vals[r.id])) : <Badge tone="warn">Not set</Badge>),
+            total: <>
+              {fmtMoney(sum)}
+              <span className={`n-sub ${Math.abs(diff) < 0.005 ? 'n-tone-ok' : 'n-tone-warn'}`}>
+                {Math.abs(diff) < 0.005 ? 'Matches the premium' : `${fmtMoney(diff)} to allocate`}
+              </span>
+            </> },
+        ]} />
       {editing && (
         <div className="n-row">
           <div >
@@ -186,6 +171,7 @@ export function Documents({ policyId, docs }: { policyId: string; docs: any[] })
       <CardHead id="pdocs-h" title="Documents" sub={`${docs.length} attached`} />
         {docs.length > 0 && (
           <DataTable rows={docs} rowKey={(d: any) => d.id} stickyKey="ins.policy.docs" caption="Documents on this policy"
+            empty={<Empty title="No documents attached" />}
             onRowClick={(d: any) => open(d.storage_path)}
             columns={[
               { key: 'file_name', label: 'File', render: (d: any) => <TextButton onClick={() => open(d.storage_path)}>{d.file_name}</TextButton> },
@@ -340,6 +326,7 @@ function AgreementCheck({ check, onClose }: { check: any; onClose: () => void })
               {unknown.length > 0 ? `${unknown.length} could not be compared.` : null}
             </Alert>
             <DataTable rows={checks.map((c, i) => ({ ...c, i }))} rowKey={(c: any) => String(c.i)} caption="The agreement against the portal"
+              empty={<Empty title="Nothing on the agreement to compare" />}
               defaultSort={null} attention={(c: any) => c.agrees === false}
               columns={[
                 { key: 'item', label: 'Figure' },
@@ -489,79 +476,56 @@ export function InstallmentPlan({ policyId, premium, existing, payType }: {
 
         {rows.length > 0 && (
           <>
-            <div className="n-table-wrap">
-              <table className="n-table">
-                <thead><tr><th className="n-col-xs">#</th><th>Due</th><th>Kind</th>
-                  <th className="num n-col-md">Amount</th>
-                  <th className="num n-col-sm">Fee</th><th></th></tr></thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={i}>
-                      <td className="n-mono" >{i + 1}</td>
-                      <td>
-                        {editing ? (
-                          <input type="date" value={r.due} onChange={(e) => {
-                            const n = [...rows]; n[i] = { ...n[i], due: e.target.value }; setRows(n);
-                          }} />
-                        ) : fmtDate(r.due)}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <select className="n-select" value={r.kind} onChange={(e) => {
-                            const n = [...rows]; n[i] = { ...n[i], kind: e.target.value }; setRows(n);
-                          }}>
-                            <option value="installment">Installment</option>
-                            <option value="down_payment">Down payment</option>
-                            <option value="full_payment">Full payment</option>
-                            <option value="refund">Refund</option>
-                          </select>
-                        ) : <span className="n-badge">{r.kind.replace('_', ' ')}</span>}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <input className="n-input money" inputMode="decimal" value={r.amt}
-                            onChange={(e) => {
-                              const n = [...rows]; n[i] = { ...n[i], amt: e.target.value }; setRows(n);
-                            }} />
-                        ) : <div className="num n-mono">{fmtMoney(parseFloat(r.amt) || 0)}</div>}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <input className="n-input money" inputMode="decimal" value={r.fee} placeholder="0.00"
-                            onChange={(e) => {
-                              const n = [...rows]; n[i] = { ...n[i], fee: e.target.value }; setRows(n);
-                            }} />
-                        ) : <div className="num n-mono">
-                              {fmtMoney(r.fee ? parseFloat(r.fee) : 0)}</div>}
-                      </td>
-                      <td className="num">
-                        {editing && (
-                          <Button size="sm"
-                            onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  <tr className="strong">
-                    <td colSpan={3} className="num">
-                      Scheduled / policy premium
-                    </td>
-                    <td className={`num n-mono ${Math.abs(diff) < 0.005 ? 'n-tone-ok' : 'n-tone-warn'}`}>
-                      {fmtMoney(total)}<br />
-                      <span className="n-note">
-                        {Math.abs(diff) < 0.005 ? 'matches premium'
-                          : diff > 0 ? `${fmtMoney(diff)} unscheduled`
-                          : `${fmtMoney(-diff)} over premium`}
-                      </span>
-                    </td>
-                    <td className="num n-mono" >
-                      {fmtMoney(feeTotal)}
-                    </td>
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <DataTable<{ r: typeof rows[number]; i: number }> cards={false} caption="Payment schedule" stickyKey="ins.policy.plan"
+              rows={rows.map((r, i) => ({ r, i }))} rowKey={(x) => String(x.i)}
+              empty={<Empty title="No payments in this schedule" />}
+              totalsLabel={() => 'Scheduled / policy premium'}
+              columns={[
+                { key: 'n', label: '#', className: 'n-col-xs n-mono', noSort: true, render: ({ i }) => i + 1 },
+                { key: 'due', label: 'Due', noSort: editing, sortValue: (x) => x.r.due || null, render: ({ r, i }) => editing ? (
+                  <input type="date" value={r.due} aria-label="Due" onChange={(e) => {
+                    const n = [...rows]; n[i] = { ...n[i], due: e.target.value }; setRows(n);
+                  }} />
+                ) : fmtDate(r.due) },
+                { key: 'kind', label: 'Kind', noSort: editing, sortValue: (x) => x.r.kind, render: ({ r, i }) => editing ? (
+                  <select className="n-select" value={r.kind} aria-label="Kind" onChange={(e) => {
+                    const n = [...rows]; n[i] = { ...n[i], kind: e.target.value }; setRows(n);
+                  }}>
+                    <option value="installment">Installment</option>
+                    <option value="down_payment">Down payment</option>
+                    <option value="full_payment">Full payment</option>
+                    <option value="refund">Refund</option>
+                  </select>
+                ) : <span className="n-badge">{r.kind.replace('_', ' ')}</span> },
+                { key: 'amt', label: 'Amount', kind: 'money', className: 'n-col-md', noSort: editing,
+                  sortValue: (x) => parseFloat(x.r.amt) || 0,
+                  render: ({ r, i }) => editing ? (
+                    <input className="n-input money" inputMode="decimal" value={r.amt} aria-label="Amount"
+                      onChange={(e) => {
+                        const n = [...rows]; n[i] = { ...n[i], amt: e.target.value }; setRows(n);
+                      }} />
+                  ) : fmtMoney(parseFloat(r.amt) || 0),
+                  total: <span className={Math.abs(diff) < 0.005 ? 'n-tone-ok' : 'n-tone-warn'}>
+                    {fmtMoney(total)}<br />
+                    <span className="n-note">
+                      {Math.abs(diff) < 0.005 ? 'matches premium'
+                        : diff > 0 ? `${fmtMoney(diff)} unscheduled`
+                        : `${fmtMoney(-diff)} over premium`}
+                    </span>
+                  </span> },
+                { key: 'fee', label: 'Fee', kind: 'money', className: 'n-col-sm', noSort: editing,
+                  sortValue: (x) => (x.r.fee ? parseFloat(x.r.fee) : 0),
+                  render: ({ r, i }) => editing ? (
+                    <input className="n-input money" inputMode="decimal" value={r.fee} placeholder="0.00" aria-label="Fee"
+                      onChange={(e) => {
+                        const n = [...rows]; n[i] = { ...n[i], fee: e.target.value }; setRows(n);
+                      }} />
+                  ) : fmtMoney(r.fee ? parseFloat(r.fee) : 0),
+                  total: fmtMoney(feeTotal) },
+                ...(editing ? [{ key: 'remove', label: '', noSort: true, render: ({ i }: { i: number }) => (
+                  <Button size="sm" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</Button>
+                ) }] : []),
+              ]} />
             {editing && (
             <div className="n-row">
               <div >
@@ -600,9 +564,9 @@ export function InstallmentPlan({ policyId, premium, existing, payType }: {
           </>
         )}
         {!editing && rows.length === 0 && (
-          <div className="n-empty">
-            {canEdit ? 'No schedule yet. Press Edit to build one.' : 'No schedule recorded.'}
-          </div>
+          <Empty title={canEdit ? 'No schedule yet' : 'No schedule recorded'}>
+            {canEdit ? 'Press Edit to build one.' : null}
+          </Empty>
         )}
       </div>
     </div>

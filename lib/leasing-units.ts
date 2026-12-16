@@ -18,10 +18,13 @@ import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
 import { locatePlaces, savePlaces } from '@/lib/leasing-places';
 import { placeUnit, readTypeAlone, unitRow, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
+import type { Result as Done } from '@/lib/actions';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
   unplaced: number; byName: number; problems: string[] };
-export type UnitReadResult = { ok: true; counts: UnitCounts } | { ok: false; error: string; setup?: boolean };
+/** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet. */
+export type UnitReadResult = (Done & { ok: true; counts: UnitCounts }) | (Done & { ok: false; setup?: boolean });
 
 const FIELDS = 'UnitID,PropertyID,UnitTypeID,Name,Bedrooms,Bathrooms,SquareFootage,UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
 const EMBEDS = 'UnitType,PrimaryAddress,MarketRent,CurrentOccupancyStatus,UnitStatuses';
@@ -32,12 +35,13 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).', setup: true };
   const now = o.now ?? new Date();
   const today = todayNY(now);
-  const [{ data: props, error: pe }, { data: blds, error: be }] = await Promise.all([
-    db.from('properties').select('id, parent_property_id, rm_location_id, rm_property_id, active'),
-    db.from('buildings').select('id, property_id, name, active'),
-  ]);
-  if (pe || be) return { ok: false, error: `The portal's properties could not be read: ${(pe ?? be)!.message}` };
-  const portal = (props ?? []).filter((p: any) => p.active !== false) as (PortalProperty & { active: boolean })[];
+  let foundation: Awaited<ReturnType<typeof loadPropertyFoundation>>;
+  try { foundation = await loadPropertyFoundation(db); } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+  const { data: blds, error: be } = await db.from('buildings').select('id, property_id, name, active');
+  if (be) return { ok: false, error: `The portal's buildings could not be read: ${be.message}` };
+  // The portal's properties from the one foundation: a Rent Manager property with its own tie, each part under it.
+  const portal: PortalProperty[] = foundation.properties.filter((n) => n.active).map((n) => ({ id: n.id, parent_property_id: n.parentId,
+    rm_location_id: n.isPart ? null : n.locationId, rm_property_id: n.rmPropertyId }));
   const buildings = (blds ?? []).filter((b: any) => b.active !== false) as PortalBuilding[];
   const tops = portal.filter((p) => !p.parent_property_id && p.rm_location_id && p.rm_property_id);
   const byLocation = new Map<number, number[]>();
