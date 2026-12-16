@@ -48,6 +48,7 @@
     "test:search": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-search.mts",
     "test:commission": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-commission.mts",
     "access:snapshot": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/access-snapshot.mts",
+    "test:ci-turn": "node --experimental-strip-types --no-warnings scripts/test-ci-turn.mts",
     "test:layout-rules": "node --experimental-strip-types --no-warnings scripts/test-layout-rules.mts",
     "test:layout-scope": "node --experimental-strip-types --no-warnings scripts/test-layout-scope.mts",
     "check:gates": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/check-gates.mts",
