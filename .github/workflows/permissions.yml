@@ -156,14 +156,22 @@ jobs:
         run: npm run test:column-parts
 
   # The one job that may read the shared test project, and only when a pull request adds a dated change the
-  # snapshot doesn't cover: a schema dump (catalog reads, seconds), never the CPU-heavy page checks.
+  # snapshot doesn't cover: a schema dump and the setup rows, read only, never the CPU-heavy page checks. It
+  # commits the new snapshot to the pull request's branch (after the private-data check), since sessions here
+  # can't download a run's attachments; a fork's pull request gets the files attached instead.
   snapshot:
     name: Database snapshot
     runs-on: ubuntu-latest
     # Seconds on a healthy test project; room for a throttled one (each command gets 8 minutes and a retry).
     timeout-minutes: 25
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The branch itself, so a new snapshot can be committed to it.
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -191,8 +199,21 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
-      - name: Commit the new snapshot
+      - name: Commit the new snapshot to this branch
         if: steps.fresh.outputs.stale == 'yes'
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          echo "::error::CI's database snapshot doesn't cover this pull request's database change. If the change is applied to the test project, the new snapshot is attached to this run as 'database-snapshot': put its three files in supabase/ci/, check them, and commit them. If it isn't applied yet, apply it first and re-run this job."
+          if [ "$SAME_REPO" != "true" ]; then
+            echo "::error::CI's database snapshot doesn't cover this pull request's database change. The new snapshot is attached to this run as 'database-snapshot': put its three files in supabase/ci/ and commit them."
+            exit 1
+          fi
+          mkdir -p supabase/ci && cp .database-snapshot/* supabase/ci/
+          git add supabase/ci
+          # The repository is public: the snapshot is checked for real people's information before it is committed.
+          node --experimental-strip-types --no-warnings scripts/check-private.mts
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "CI: database snapshot taken again from the test project (scripts/ci-db/snapshot.mjs)"
+          git push -q origin "HEAD:${{ github.event.pull_request.head.ref }}"
+          echo "::error::CI's database snapshot was out of date. A new one, taken from the test project, is now committed to this branch. GitHub doesn't run checks for a commit CI makes, so push again (for example, merge main) to check the pull request with it. If the database change wasn't applied to the test project yet, apply it, then re-run this job."
           exit 1

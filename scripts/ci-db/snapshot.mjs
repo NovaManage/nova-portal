@@ -11,7 +11,7 @@
 // Why a snapshot and not the dated files replayed: those were applied by hand over months, some edited data the
 // test project no longer has, and they aren't promised to run from an empty database. The snapshot is what the
 // database is. When a pull request adds a dated file, apply it to the test project as usual, then take the
-// snapshot again (CI's "Database snapshot" job does it and hands the files over; or run this with the URL):
+// snapshot again (CI's "Database snapshot" job does it and commits the files to the branch; or run this with the URL):
 //
 //   TEST_DATABASE_URL=postgresql://... node scripts/ci-db/snapshot.mjs
 //
