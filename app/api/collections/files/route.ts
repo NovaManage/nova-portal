@@ -11,7 +11,8 @@ export const maxDuration = 60;
  * look at it before it goes to the attorney (owner, Nov 30 2026: "a preview button to check the
  * document, for a human's second eyes").
  *
- * GET ?case=<case id>&note=<HistoryID>[&file=<FileID>] (a note can carry several files)
+ * GET ?case=<case id>&note=<HistoryID>[&file=<FileID>] (a note can carry several files); a negative
+ * note is a signing packet (minus its id) and needs the file: a lease signed in Rent Manager is kept there.
  * The file is read fresh from Rent Manager under Nova's login (its links expire), so the check is
  * made here: the case must be one the person can see, and the note must belong to that case's
  * tenant (`rmFileBytes` refuses any other). Nothing is written anywhere.
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
   const fileParam = req.nextUrl.searchParams.get('file');
   const fileId = fileParam == null ? null : Number(fileParam);
   if (fileId != null && (!Number.isInteger(fileId) || fileId <= 0)) return fileRefused(req, back, 400, 'That link names no file. Open the file again from the case.');
-  if (!/^[0-9a-f-]{36}$/.test(caseId) || !Number.isInteger(note) || note <= 0) return fileRefused(req, back, 400, 'That link names no file. Open the file again from the case.');
+  if (!/^[0-9a-f-]{36}$/.test(caseId) || !Number.isInteger(note) || note === 0 || (note < 0 && fileId == null)) return fileRefused(req, back, 400, 'That link names no file. Open the file again from the case.');
 
   // Read through the case view: a case the person may not see is simply not found.
   const { data: c } = await sb.from('collections_cases_seen').select('id, location_id, tenant_id').eq('id', caseId).maybeSingle();

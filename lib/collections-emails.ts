@@ -193,12 +193,17 @@ export async function buildCaseMail(db: Db, c: any, key: CaseMailKey, opts: { pm
 /* ------------------------------------------ files from the tenant's history in Rent Manager */
 
 
-import { historyFiles, historyFileBytes, type RmFile } from '@/lib/rm-history-files';
+import { historyFiles, historyFileBytes, signedFiles, type RmFile } from '@/lib/rm-history-files';
 export type { RmFile };
 
 /** Files on the tenant's history notes, every attachment of every note; `pattern` marks the likely ones (a lease, the recission notice). */
 export async function rmHistoryFiles(c: any, pattern: RegExp, since?: string | null): Promise<RmFile[]> {
   return historyFiles(Number(c.location_id), 'Tenant', Number(c.tenant_id), pattern, since);
+}
+
+/** The documents of the tenant's completed e-signing packets: a lease signed in Rent Manager is there, not on a note. */
+export async function rmSignedFiles(c: any, pattern: RegExp): Promise<RmFile[]> {
+  return signedFiles(Number(c.location_id), 'Tenant', Number(c.tenant_id), pattern);
 }
 
 /** The served NTQ found in the tenant's history in Rent Manager: by its note, or by its file. */
