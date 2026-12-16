@@ -107,12 +107,14 @@ export default function PropertiesPanel({ properties, departments, options, list
                   )}</>)
               : <span className="n-badge warn">not mapped</span>) },
             { key: 'units', label: 'Units', kind: 'num', total: 'sum', render: (p) => p.units ?? <span className="n-muted">Not recorded</span> },
+            /* A property no department covers in a trade leaves its cell blank: most aren't SBM, and a dash on
+               every row would read as missing data (the layout rules, Dec 16 2026). */
             { key: 'maintenance_dept', label: 'Maintenance', sortValue: (p) => tradeLabel(p.maintenance_dept, p),
-              render: (p) => <span className="n-mono n-small">{tradeLabel(p.maintenance_dept, p) ?? '—'}</span> },
+              render: (p) => <span className="n-mono n-small">{tradeLabel(p.maintenance_dept, p)}</span> },
             { key: 'janitor_dept', label: 'Janitor', sortValue: (p) => tradeLabel(p.janitor_dept, p),
-              render: (p) => <span className="n-small">{tradeLabel(p.janitor_dept, p) ?? '—'}</span> },
+              render: (p) => <span className="n-small">{tradeLabel(p.janitor_dept, p)}</span> },
             { key: 'security_dept', label: 'Security', sortValue: (p) => tradeLabel(p.security_dept, p),
-              render: (p) => <span className="n-mono n-small">{tradeLabel(p.security_dept, p) ?? '—'}</span> },
+              render: (p) => <span className="n-mono n-small">{tradeLabel(p.security_dept, p)}</span> },
             { key: 'act', label: '', noSort: true, className: 'num n-nowrap', render: (p) => (canEdit && (
               <>
                 {/* The row's one common action, and the rare ones behind "⋯" (as on People), so a
