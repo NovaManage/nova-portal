@@ -83,8 +83,9 @@ export default function DataTable<R extends Record<string, any>>({
   /** Show this many rows, then "Show more". Sorting and totals still cover every row. */
   pageSize?: number;
   /** A row's own look: 'dim' (a row with nothing in it yet, or one that no longer applies), 'strong'
-   *  (a header row among its lines), 'gone' (a row left out: dim and struck through). */
-  rowClass?: (r: R) => 'dim' | 'strong' | 'gone' | undefined;
+   *  (a header row among its lines), 'total' (a summary row that heads its lines and must catch the
+   *  eye: tinted and bold), 'gone' (a row left out: dim and struck through). */
+  rowClass?: (r: R) => 'dim' | 'strong' | 'total' | 'gone' | undefined;
 }) {
   const [shown, setShown] = useState(pageSize ?? Infinity);
   /* A tint marks the exception (owner, Nov 19 2026): when more than a fifth of the rows would be tinted it

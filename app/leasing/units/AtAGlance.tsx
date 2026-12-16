@@ -12,7 +12,7 @@ import { glance, type GlanceRow, type GlanceSum, type SizeKey } from '@/lib/leas
 import { nodeOf } from '@/lib/property-foundation';
 import { offerFor, offersOn, offerWords } from '@/lib/leasing-closing-core';
 import { SEP } from '@/lib/leasing-units-core';
-import { Alert, Card, CardHead, DataTable, Figures, TextButton, fmtDate, fmtMoney, plural, type Column } from '@/components/ui';
+import { Alert, Badge, Card, CardHead, DataTable, Figures, TextButton, fmtDate, fmtMoney, plural, type Column } from '@/components/ui';
 
 const rent = (c: number | null) => (c === null ? 'Rent not set' : fmtMoney(c / 100, { whole: c % 100 === 0 }));
 const range = (min: number | null, max: number | null) => (min === null ? 'Rent not set'
@@ -35,33 +35,38 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
   // Each unit under its Rent Manager location, from the property foundation (a part counts under its property's).
   const { sizes, rows } = useMemo(() => glance(units.map((u) => ({ ...u, location: nodeOf(foundation, u.property_id)?.locationName ?? null }))), [units, foundation]);
 
-  // One look, like the sheet (owner, Dec 16 2026: "see it in one look what we have available, which City, what unit
-  // type, and which property, shouldn't be a long list to scroll through"): each unit is one short entry, its name and
-  // rent, side by side in its size's cell; on notice adds the day it frees up, held is grey with who it is held for.
-  const entry = (u: UnitView, place: string) => (
-    <span key={u.id} className={u.status === 'reserved' ? 'n-muted' : undefined} title={status(u, offers, today)}>
-      <TextButton size="sm" onClick={() => onOpen(u)} aria-label={`Open ${u.name}, ${place}: ${status(u, offers, today)}`}>{u.name}</TextButton>
-      {' '}<span className={u.status === 'reserved' ? undefined : 'n-strong'}>{u.rent_cents === null ? 'no rent' : rent(u.rent_cents)}</span>
-      {u.status === 'notice' && <span className="n-muted">{' '}{u.move_out_date ? short(u.move_out_date) : 'notice'}</span>}
-      {u.status === 'reserved' && <span>{' '}{u.held_for ? `held, ${u.held_for}` : 'held'}</span>}
-      {offerFor(offers, u, today) && <span className="n-muted">{' '}{offerWords(offerFor(offers, u, today)!, fmtDate).replace(/ until .*/, '').toLowerCase()}</span>}
-    </span>);
-  // A town's size at a glance first (owner, Dec 16 2026: "I need a summary for each town by unit type"): how many are
-  // open and their rents, then each property the same way every time: its name on its own line, its units under it.
-  const summary = (m: GlanceSum) => (
-    <span><span className="n-strong">{m.open ? `${m.open} open` : 'None open'}</span>
-      <span className="n-muted">{m.open ? ` ${SEP}${range(m.min, m.max)}` : ''}{m.held ? `${SEP}${m.held} held` : ''}</span></span>);
-  const cell = (k: SizeKey) => (r: GlanceRow<UnitView>) => {
-    const places = r.cells[k];
-    if (!places?.length) return null;
-    return <div className="n-stack tight">{summary(r.sums[k]!)}{places.map((p) => (
-      <div key={p.property_id}><span className="n-sub">{p.property_name}</span>
-        <div className="n-chips">{p.units.map((u) => entry(u, p.property_name))}</div></div>))}</div>;
+  // Easy to read (owner, Dec 16 2026: "it somehow makes me dizzy looking at it ... maybe because of the different
+  // colors"): one unit a line, in one ink: its name (opens it), its rent, then in grey when it frees up, who it is
+  // held for, or its offer. A held unit is grey throughout.
+  const entry = (u: UnitView, place: string) => {
+    const offer = offerFor(offers, u, today);
+    const notes = [u.status === 'notice' ? (u.move_out_date ? `free ${short(u.move_out_date)}` : 'on notice') : null,
+      u.status === 'reserved' ? (u.held_for ? `held for ${u.held_for}` : 'held') : null,
+      offer ? offerWords(offer, fmtDate).replace(/ until .*/, '').toLowerCase() : null].filter(Boolean);
+    return (
+      <div key={u.id} className={u.status === 'reserved' ? 'n-muted' : undefined} title={status(u, offers, today)}>
+        <TextButton size="sm" onClick={() => onOpen(u)} aria-label={`Open ${u.name}, ${place}: ${status(u, offers, today)}`}>{u.name}</TextButton>
+        {' '}<span className="n-tabular">{u.rent_cents === null ? 'no rent' : rent(u.rent_cents)}</span>
+        {notes.length > 0 && <span className="n-muted">{` ${SEP}${notes.join(SEP)}`}</span>}
+      </div>);
   };
+  // The summary catches the eye (owner, Dec 16 2026: "a little more visible"): a green badge with how many are available,
+  // the rents beside it; "None available" where there are none, never an empty cell.
+  const summary = (m: GlanceSum | undefined) => (!m || (!m.open && !m.held) ? <span className="n-muted">None available</span> : (
+    <span className="n-chips">
+      <Badge tone={m.open ? 'ok' : 'neutral'}>{m.open ? `${m.open} available` : 'None available'}</Badge>
+      {m.open > 0 && <span className="n-strong n-tabular">{range(m.min, m.max)}</span>}
+      {m.held > 0 && <span className="n-muted">{`${m.held} held`}</span>}
+    </span>));
+  const cell = (k: SizeKey) => (r: GlanceRow<UnitView>) => (
+    <div className="n-stack tight">{summary(r.sums[k])}
+      {r.level === 'property' && (r.cells[k] ?? []).map((u) => entry(u, r.property_name ?? ''))}</div>);
+
   const cols: Column<GlanceRow<UnitView>>[] = [
-    { key: 'city', label: 'Town', render: (r) => <><span className="n-strong">{r.city}</span>
-      <span className="n-sub">{r.open} open{r.count > r.open ? `${SEP}${r.count - r.open} held` : ''}</span></> },
-    ...sizes.map((s) => ({ key: `size_${s.key}`, label: s.label, sortValue: (r: GlanceRow<UnitView>) => r.cells[s.key]?.reduce((n, p) => n + p.units.length, 0) ?? null, render: cell(s.key) })),
+    { key: 'place', label: 'Town and property', noSort: true, render: (r) => r.level === 'town'
+      ? <><span className="n-strong">{r.city}</span><span className="n-sub">{`${r.open} available${r.count > r.open ? `${SEP}${r.count - r.open} held` : ''}`}</span></>
+      : <span>{r.property_name}</span> },
+    ...sizes.map((s) => ({ key: `size_${s.key}`, label: s.label, noSort: true, render: cell(s.key) })),
   ];
 
   // A move-in special is usually on every property (the December promotion): said once above the grid, not on each unit.
@@ -73,12 +78,13 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       sub: `${range(s.min, s.max)}${s.count > s.ready ? `${SEP}${s.count - s.ready} held` : ''}` }))} />
     <Card>
       <CardHead title="What we have to offer"
-        sub={all ? `${plural(open, 'unit')} vacant or on notice${all > open ? `, ${all - open} held` : ''}, by Rent Manager location, town and property. A date is when a unit on notice frees up. Open a unit for its details.`
+        sub={all ? `${plural(open, 'unit')} available (vacant or on notice)${all > open ? `, ${all - open} held` : ''}, by Rent Manager location, then town, then property. Open a unit for its details.`
           : 'Nothing offered is vacant or on notice under these filters.'} />
       {specials.length > 0 && <Alert tone="info" title={`${specials.join('; ')}.`}>Open a unit for the terms; the automatic replies tell renters about it.</Alert>}
       <DataTable compact columns={cols} rows={rows} rowKey={(r) => r.key} stickyKey="leasing.units.glance"
+        rowClass={(r) => (r.level === 'town' ? 'total' : undefined)}
         groupBy={(r) => r.location} groupBand={(loc, rs) => <><span className="n-strong">{loc}</span>
-          <span className="n-muted">{`${SEP}${plural(rs.reduce((n, r) => n + r.open, 0), 'unit')} open`}</span></>}
+          <span className="n-muted">{`${SEP}${rs.filter((r) => r.level === 'town').reduce((n, r) => n + r.open, 0)} available`}</span></>}
         empty="No offered unit is vacant, on notice or held. Clear the filters, or switch units on under Every unit." />
     </Card>
   </>;

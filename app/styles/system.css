@@ -1687,6 +1687,8 @@ button.n-barlist-row[aria-pressed="true"] { background: var(--gold-wash); box-sh
 /* DataTable rowClass: a row with nothing in it yet is quiet; a header row among its lines is bold. */
 .n-table tr.dim > td { color: var(--ink-500); }
 .n-table tr.strong > td { font-weight: 600; }
+/* A summary row heading its lines (a town over its properties): tinted so the eye lands on it first. */
+.n-table tr.total > td { font-weight: 600; background: var(--gold-wash); border-top: 2px solid var(--gold-300); }
 .n-table tr.gone > td { color: var(--ink-500); text-decoration: line-through; }
 /* A field typed straight into a table cell: a floor on its width so it stays usable; a changed
    value carries a gold edge (what it was is in its title). */
