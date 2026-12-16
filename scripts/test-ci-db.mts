@@ -113,6 +113,11 @@ check('the snapshot gets stand-ins for what the private-data check refuses, and 
   assert.equal(lines[0].split('\t')[1], lines[1].split('\t')[2], 'the same name, the same stand-in');
   assert.ok(lines[2] === '3\tfine row');
   assert.match(standIn('policy', 7), /^TEST-0+7$/);
+  // An accented name, and three names in a row.
+  const accented = ['Zoë', 'Quorvál'].join(' ');
+  const three = ['Brask', 'Quorval', 'Lindvik'].join(' ');
+  const more = scrub([{ path: 'supabase/ci/setup-data.sql', text: `1\t${accented}\n2\t${three}\n` }], allow, new Set());
+  assert.equal(privateCheck(more.files, allow, new Set()).length, 0, 'accented and run-on names are replaced too');
   assert.equal(privateCheck([{ path: 'x.sql', text: [standIn('name', 1), standIn('staff', 2), standIn('email', 3), standIn('policy', 4)].join('\n') }], allow, new Set()).length, 0,
     'the stand-ins pass the check themselves');
 });
