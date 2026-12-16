@@ -420,6 +420,8 @@ export type ReplyFacts = {
     listing?: { community: boolean; rent_from_cents: number | null; beds_min: number | null; beds_max: number | null; name: string | null } | null };
   alternatives: UnitFact[];
   slots: { start: string; words: string }[];
+  /** The renter's own showings booked in the portal from now on: the only ones a reply may call booked or confirmed. */
+  booked?: { start: string; words: string }[];
   /** What the team confirmed renters may be told, for every building and for the buildings above (leasing_knowledge). */
   known?: KnownFacts;
   /** Amounts the reply may write, in cents: rents and first-month offers above, and amounts in what the team confirmed (fees). */
@@ -499,7 +501,21 @@ export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, 
   if (stray.length) flags.push(`It names an amount that isn’t a rent or offer in the portal (${stray.map((c) => fmtMoney(c / 100, { whole: c % 100 === 0 })).join(', ')}).`);
   flags.push(...fairHousingFlags(text));
   if (!howManyAsked && saysHowMany(text)) flags.push('It says how many units like it there are, and the renter didn’t ask.');
+  if (!f.booked?.length && saysBooked(text)) flags.push('It says a showing is booked, and none is booked in the portal: book it first, or change the words.');
   return flags;
+}
+
+/**
+ * A draft that tells the renter their showing is set ("is confirmed", "you're all set", "see you Thursday"), not one
+ * that says it will be ("once it is confirmed", "the agent will confirm"). Dec 16 2026.
+ */
+export function saysBooked(text: string): boolean {
+  const re = /\b(?:(?:is|are|has been|have been)\s+(?:now\s+)?(?:confirmed|booked|scheduled)|confirmed for|you(?:'|’)?re all set|you are all set|we(?:'|’)?ll see you|see you (?:then|on|this|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow)|(?:queda|est[aá]) (?:confirmad[ao]|agendad[ao]|programad[ao]))\b/gi;
+  for (const m of text.matchAll(re)) {
+    const before = text.slice(Math.max(0, m.index! - 30), m.index!).toLowerCase();
+    if (!/\b(?:once|when|until|after|before|if|as soon as|una vez|cuando)\b[^.!?]*$/.test(before)) return true;
+  }
+  return false;
 }
 
 /** A draft that tells the renter how many alike units there are ("2 available", "three of them", "only one left"). */

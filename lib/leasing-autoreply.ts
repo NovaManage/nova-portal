@@ -54,7 +54,7 @@ What to cover, in this order, as short paragraphs:
 1. Their questions: answer every question they asked, in order, from the facts. KNOWN lists what the team confirmed about every building and about the buildings in the facts (heat, parking, laundry, how to apply, the application fee...): use it. Asked how to apply, give the steps or link in KNOWN; if KNOWN has none, say the agent will send the application.
 2. What they asked about: if facts.asked.listing.community is true, the listing covers several buildings: say what is available now in the sizes they want (or the listing's sizes) from the alternatives; never call the listing's address a unit. Else, if facts.asked.status says the unit is available (or from a date), say so with its rent. If it is "not available", say so plainly and without any reason (never mention another applicant or a tenant). If "unknown" and alternatives are given, lead with the alternatives instead.
 3. Alternatives: a short list, one line each: bedrooms and bathrooms, the street and city, the rent and when it is available. Never say how many units of a kind there are ("2 available", "several", "a few left") unless a unit's facts give count, which they do only when the renter asked how many: then say it. Add heat included or the parking from the unit's facts when given. A first-month offer goes on its unit's line ("first month $99"). Say "nearby" only for units marked nearby or same building; name the other city for units in another city.
-4. A showing: if facts.showing_times has times, offer them and ask which works, or another time that suits them. If none, ask what days and times suit them.
+4. A showing: if facts.booked_showings lists one, it stands: say it is booked for that time and don't offer others unless they asked to change it. Else, if facts.showing_times has times, offer them and ask which works, or another time that suits them; if none, ask what days and times suit them. Never say a showing is confirmed, booked, scheduled or set unless booked_showings lists it: when they choose a time, thank them and say the agent will confirm it shortly.
 5. For an email, one line inviting them to reply or call with any questions.
 
 A TEXT is at most 600 characters: no subject, the greeting, two to four short lines, the showing times on one line, no list of more than three units, no closing line. Never write a signature, a sign-off or the agent's name: the portal adds it.
@@ -163,6 +163,11 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
     }
     slots = pickSlots(cleanHours(agent.hours), busy, { now, minutes: settings.showing_minutes }).map((s) => ({ start: s.start, words: slotWords(s) }));
   }
+  // Their own booked showings from now on: only these may be called booked or confirmed (Dec 16 2026: a draft told a
+  // renter who picked a time that the showing was confirmed, with nothing booked and no agent expecting them).
+  const { data: mine } = await db.from('leasing_showings').select('starts_at, ends_at').eq('lead_id', lead.id).eq('status', 'booked')
+    .gte('ends_at', now.toISOString()).order('starts_at');
+  const booked = ((mine ?? []) as any[]).map((b) => ({ start: b.starts_at, words: slotWords({ start: b.starts_at, end: b.ends_at }) }));
   const message = cleanEmail(lead.message || firstText, 3000);
   const listing = range ? { ...range, name: lead.listing_name } : null;
   return {
@@ -170,9 +175,11 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
       renter: { first_name: String(lead.name ?? '').trim().split(/\s+/)[0] || null, message, source: lead.source },
       conversation,
       asked: { unit: askedUnit, status: range?.community ? 'several buildings' : askedStatus(asked.unit, today),
-        street: range?.community ? null : addr?.street ?? placeOf(asked.unit)?.street ?? null, city: addr?.city ?? null, bedrooms, listing },
+        street: range?.community ? null : addr?.street ?? asked.place?.street ?? placeOf(asked.unit)?.street ?? null,
+        city: addr?.city ?? asked.place?.city ?? null, bedrooms, listing },
       alternatives: alts,
       slots,
+      booked,
       known: knownNow,
       amounts: factAmounts([askedUnit, ...alts], knownNow, range),
     },
@@ -199,6 +206,7 @@ function factsForModel(f: FullFacts) {
       listing: l ? { name: l.name, community: l.community, rent_from: money(l.rent_from_cents), sizes: l.beds_min === null ? null : [size(l.beds_min), size(l.beds_max)].filter((x, i, a) => x && a.indexOf(x) === i).join(' to ') } : null },
     alternatives: f.alternatives.map(unit),
     showing_times: f.slots.map((s) => s.words),
+    booked_showings: (f.booked ?? []).map((b) => b.words),
   };
 }
 
