@@ -210,6 +210,8 @@ export async function loadUnreadable(sb: SupabaseClient): Promise<Skipped[]> {
 
 export type UnitView = {
   id: string; name: string; street: string | null; property_id: string; property_name: string; building_name: string | null;
+  /** The town of its building (Leasing's places, from Rent Manager's address). */
+  city: string | null;
   unit_type: string | null; unit_type_note: string | null; bedrooms: number | null; bathrooms: number | null; sqft: number | null;
   kind: UnitKind; den: boolean; heat_included: boolean | null;
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
@@ -282,14 +284,14 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
       if (hidden.has(r.property_id)) continue;
       const f = Array.isArray(r.facts) ? r.facts[0] : r.facts;
       out.push({ id: r.id, name: r.name, street: r.street, property_id: r.property_id, property_name: r.property?.name ?? 'A property',
-        building_name: r.building?.name ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
+        building_name: r.building?.name ?? null, city: r.place?.city ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
         bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), kind: r.kind ?? 'residential', den: !!r.den, heat_included: r.heat_included,
         rent_cents: num(r.rent_cents), status: r.status,
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,

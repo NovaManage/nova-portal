@@ -27,7 +27,7 @@ import { offerFor, withCovers } from '@/lib/leasing-closing-core';
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -53,7 +53,7 @@ Say only what the FACTS say. Never invent a unit, a price, a fee, a date, a time
 What to cover, in this order, as short paragraphs:
 1. Their questions: answer every question they asked, in order, from the facts. KNOWN lists what the team confirmed about every building and about the buildings in the facts (heat, parking, laundry, how to apply, the application fee...): use it. Asked how to apply, give the steps or link in KNOWN; if KNOWN has none, say the agent will send the application.
 2. What they asked about: if facts.asked.listing.community is true, the listing covers several buildings: say what is available now in the sizes they want (or the listing's sizes) from the alternatives; never call the listing's address a unit. Else, if facts.asked.status says the unit is available (or from a date), say so with its rent. If it is "not available", say so plainly and without any reason (never mention another applicant or a tenant). If "unknown" and alternatives are given, lead with the alternatives instead.
-3. Alternatives: a short list, one line each: bedrooms and bathrooms, the street and city, the rent, when it is available, and "N available" when count is more than 1. Add heat included or the parking from the unit's facts when given. A first-month offer goes on its unit's line ("first month $99"). Say "nearby" only for units marked nearby or same building; name the other city for units in another city.
+3. Alternatives: a short list, one line each: bedrooms and bathrooms, the street and city, the rent and when it is available. Never say how many units of a kind there are ("2 available", "several", "a few left") unless a unit's facts give count, which they do only when the renter asked how many: then say it. Add heat included or the parking from the unit's facts when given. A first-month offer goes on its unit's line ("first month $99"). Say "nearby" only for units marked nearby or same building; name the other city for units in another city.
 4. A showing: if facts.showing_times has times, offer them and ask which works, or another time that suits them. If none, ask what days and times suit them.
 5. For an email, one line inviting them to reply or call with any questions.
 
@@ -178,11 +178,13 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
 
 /** The facts as Claude reads them: rents in dollars, nothing it doesn't need (no ids, no coordinates). */
 function factsForModel(f: FullFacts) {
+  // How many alike units there are is said only when they asked (owner, Dec 15 2026): the team chooses what to push.
+  const howMany = askedHowMany([f.renter.message, ...f.conversation.filter((c) => c.who === 'them').map((c) => c.words)]);
   const money = (c: number | null | undefined) => (c == null ? null : fmtMoney(c / 100, { whole: c % 100 === 0 }));
   const unit = (u: ReturnType<typeof unitFact> | null) => u && {
     bedrooms: u.bedrooms === 0 ? 'studio' : u.bedrooms, bathrooms: u.bathrooms, rent: money(u.rent_cents), first_month_offer: money(u.first_month_cents),
     street: u.street, city: u.city, neighbourhood: u.neighbourhood, available: u.available, where: u.where, miles_away: u.miles,
-    count: u.count && u.count > 1 ? u.count : undefined, heat_included: u.heat_included === true ? true : undefined, parking: u.parking ?? undefined,
+    count: howMany && u.count && u.count > 1 ? u.count : undefined, heat_included: u.heat_included === true ? true : undefined, parking: u.parking ?? undefined,
   };
   const l = f.asked.listing;
   const size = (n: number | null) => (n === null ? null : n === 0 ? 'studio' : `${n} bedroom`);
@@ -242,7 +244,7 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   }
   const subject = channel === 'text' ? '' : String(out.subject ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
   const body = String(out.body ?? '').trim().slice(0, 10_000);
-  const flags = checkDraft({ subject, body }, facts, channel);
+  const flags = checkDraft({ subject, body }, facts, channel, askedHowMany([facts.renter.message, ...facts.conversation.filter((c) => c.who === 'them').map((c) => c.words)]));
   // What only a person answers (asking for a person, vouchers, income and credit, background checks), from their own
   // words only: Zillow's form fields ("Credit score", "Yearly income") are in every inquiry and say nothing about what they asked.
   const theirs = facts.conversation.filter((c) => c.who === 'them' && c.how !== 'zillow').map((c) => c.words).join('\n');

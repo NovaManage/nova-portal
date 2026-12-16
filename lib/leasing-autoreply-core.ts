@@ -166,6 +166,16 @@ export function bedroomsAsked(about: Record<string, string> | null | undefined, 
   return /\d/.test(m[1]) ? Number(m[1]) : words[m[1]];
 }
 
+/**
+ * Whether the renter asked how many units there are (owner, Dec 15 2026: "I don't want the auto replies to tell the
+ * prospect how many units of that type is available in a property without them asking for it, this way we can push
+ * whichever unit we want to"). Read from what they wrote, in English or Spanish.
+ */
+export function askedHowMany(texts: (string | null | undefined)[]): boolean {
+  const re = /\bhow many\b|\bnumber of (?:units|apartments|vacanc)|\bany (?:other|more) (?:units|apartments|ones)\b|\bcu[aá]nt[oa]s\b/i;
+  return texts.some((t) => re.test(String(t ?? '')));
+}
+
 /* ------------------------------------------------------------------ the units */
 
 export type Place = { id: string; street: string; city: string | null; state: string | null; zip: string | null; lat: number | null; lng: number | null; neighbourhood: string | null };
@@ -174,7 +184,10 @@ export type Unit = {
   den: boolean | null; rent_cents: number | null; status: string; move_out_date: string | null; offer: boolean; first_month_cents?: number | null;
   heat_included?: boolean | null; parking?: string | null;
 };
-/** A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there. */
+/**
+ * A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there: the
+ * team sees it on the draft, and the reply says it only when the renter asked how many (askedHowMany).
+ */
 export type UnitFact = {
   id: string; name: string; bedrooms: number | null; bathrooms: number | null; rent_cents: number | null; first_month_cents: number | null;
   street: string | null; city: string | null; neighbourhood: string | null; available: string; miles: number | null; where: Tier | 'asked';
@@ -449,7 +462,7 @@ export function knownFacts(rows: KnowledgeRow[], places: { id: string; street: s
  * offer in the facts, it says nothing the Fair Housing rules forbid, it is not empty or too long, and it has no
  * place-holder left unfilled. Each problem is a reason to hold it for a person.
  */
-export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, channel: Channel = 'email'): string[] {
+export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, channel: Channel = 'email', howManyAsked = false): string[] {
   const flags: string[] = [];
   const text = `${d.subject}\n${d.body}`;
   if ((channel === 'email' && !d.subject.trim()) || !d.body.trim()) flags.push('The draft is empty.');
@@ -459,7 +472,14 @@ export function checkDraft(d: { subject: string; body: string }, f: ReplyFacts, 
   const stray = amountsIn(text).filter((a) => !allowed.has(a));
   if (stray.length) flags.push(`It names an amount that isn’t a rent or offer in the portal (${stray.map((c) => fmtMoney(c / 100, { whole: c % 100 === 0 })).join(', ')}).`);
   flags.push(...fairHousingFlags(text));
+  if (!howManyAsked && saysHowMany(text)) flags.push('It says how many units like it there are, and the renter didn’t ask.');
   return flags;
+}
+
+/** A draft that tells the renter how many alike units there are ("2 available", "three of them", "only one left"). */
+export function saysHowMany(text: string): boolean {
+  const n = '(?:\\d+|two|three|four|five|six|several|a few|multiple)';
+  return new RegExp(`\\(\\s*\\d+\\s+(?:available|left)\\s*\\)|\\b${n}\\s+(?:of (?:them|these)|like (?:it|this|that|this one))\\b|\\bonly (?:one|\\d+|two|three|a few) (?:\\w+ )?left\\b|\\b${n} (?:more |other )?(?:identical |similar )?(?:units|apartments|ones) (?:just )?like\\b|\\b${n} (?:units|apartments) of (?:this|that|the same) (?:type|size|kind)\\b`, 'i').test(text);
 }
 
 /** A text reply is at most this long: about four text messages. */

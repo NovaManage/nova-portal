@@ -8,12 +8,13 @@ import { offerFor, offerWords } from '@/lib/leasing-closing-core';
 import UnitTypes from './UnitTypes';
 import Places from './Places';
 import RentersTold from './RentersTold';
+import AtAGlance from './AtAGlance';
 import { SEP, UNIT_KINDS, daysEmpty, isAvailable, statusLabel, unitShape, type UnitStatus } from '@/lib/leasing-units-core';
 import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-actions';
 import { useRun } from '@/lib/useRun';
 import {
   Alert, Badge, Button, Card, DataTable, Drawer, Field, Figures, Page, PageHead, Pills, Toolbar, fmtDate, fmtDateTime, fmtMoney, plural,
-  PropertyFilter, Switch, usePropertyPick, useSticky, type Column, type Tone,
+  PropertyFilter, Seg, Switch, usePropertyPick, useSticky, type Column, type Tone,
 } from '@/components/ui';
 import { plainError } from '@/lib/plain-error';
 
@@ -72,6 +73,8 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
 }) {
   const { run, busy } = useRun();
   const [show, setShow] = useSticky<Show>('leasing.units.show', 'available');
+  // At a glance (the "Available" sheet's view: by size, portfolio, town and property) or every unit, one row each.
+  const [view, setView] = useSticky<'glance' | 'list'>('leasing.units.view', 'glance');
   // The property filter every module shares (location, portfolio, group, property): a part counts under its property.
   const [place, setPlace, placed] = usePropertyPick('leasing.units');
   const [beds, setBeds] = useSticky('leasing.units.beds', '');
@@ -106,6 +109,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
   // The figures and status counts follow every filter but the status.
   const inScope = except('status');
   const rows = units.filter((u) => Object.values(filters).every((f) => f(u)));
+  const glanceUnits = units.filter((u) => filters.place(u) && filters.words(u));
   const n = (s: UnitStatus) => inScope.filter((u) => u.status === s).length;
   const vacant = inScope.filter((u) => u.status === 'vacant');
   const empties = vacant.map((u) => daysEmpty(u.last_move_out, today)).filter((d): d is number => d !== null).sort((a, b) => a - b);
@@ -169,14 +173,27 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         </>} />
       {!rm && <Alert tone="warn" title="Rent Manager isn’t connected">The units are read from Rent Manager; until its settings are in Vercel, this list doesn’t change.</Alert>}
       {lastRead?.status === 'failed' && <Alert tone="stop" title="The last read of Rent Manager failed">{lastRead.error ? plainError(lastRead.error) : 'Try “Read units now”.'}</Alert>}
-      <Figures items={[
-        { label: 'Vacant', value: String(n('vacant')), sub: median === null ? 'Ready to offer' : `Empty a median of ${plural(median, 'day')}`,
-          onClick: () => setShow('available'), pressed: show === 'available' },
-        { label: 'On notice', value: String(n('notice')), sub: 'Can be shown before they leave' },
-        { label: 'Held for an applicant', value: String(n('reserved')), onClick: () => setShow('reserved'), pressed: show === 'reserved' },
-        { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered',
-          onClick: () => { setShow('available'); setOffered('no'); }, pressed: show === 'available' && offered === 'no' },
+      <Seg label="Show the units" value={view} onChange={setView} items={[
+        { key: 'glance', label: 'At a glance', title: 'What is free to offer, by size, portfolio, town and property' },
+        { key: 'list', label: 'Every unit', title: 'One row for each unit, with every filter' },
       ]} />
+      {view === 'glance' ? <>
+        <Toolbar>
+          <input className="n-input n-search" type="search" aria-label="Find a unit" placeholder="Unit, street, property or note"
+            value={q} onChange={(e) => setQ(e.target.value)} />
+          <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+          {(placed || words) && <Button size="sm" onClick={() => { setPlace(NO_PICK); setQ(''); }}>Clear filters</Button>}
+        </Toolbar>
+        <AtAGlance units={glanceUnits} foundation={foundation} offers={offers} today={today} onOpen={setOpen} />
+      </> : <>
+        <Figures items={[
+          { label: 'Vacant', value: String(n('vacant')), sub: median === null ? 'Ready to offer' : `Empty a median of ${plural(median, 'day')}`,
+            onClick: () => setShow('available'), pressed: show === 'available' },
+          { label: 'On notice', value: String(n('notice')), sub: 'Can be shown before they leave' },
+          { label: 'Held for an applicant', value: String(n('reserved')), onClick: () => setShow('reserved'), pressed: show === 'reserved' },
+          { label: 'Held back by the team', value: String(held), sub: 'Vacant or on notice, not offered',
+            onClick: () => { setShow('available'); setOffered('no'); }, pressed: show === 'available' && offered === 'no' },
+        ]} />
       {show === 'off' && <Alert tone="info" title="Off the market: a unit status in Rent Manager">
         The office has put these units in a unit status in Rent Manager (Down, Unrentable, Inactive, Construction, Remodel and the like), so
         they can’t be rented. To bring one back, end its unit status in Rent Manager (the unit’s Status tab); it returns here as vacant on the
@@ -205,6 +222,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
           empty={units.length ? 'No unit matches. Clear the filters or choose another status.'
             : 'No units yet. They arrive with the next read of Rent Manager.'} />
       </Card>
+      </>}
       <RentersTold rows={knowledge} places={places} canEdit={can.edit} />
       <Places places={places} canEdit={can.edit} />
       <UnitTypes types={types} canEdit={can.types} />
