@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  LOGIN_DOMAIN, NOT_COPIED, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
+  LOGIN_DOMAIN, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
   snapshotUrlRefusal,
 } from './lib.mjs';
 
@@ -38,12 +38,12 @@ const bin = (name) => (process.env.PG_BIN ? path.join(process.env.PG_BIN, name) 
 // The test project can be slow when its CPU is throttled (Dec 16 2026): each command may take up to 8 minutes and
 // is tried twice, then the script fails saying which one, rather than hang. pg_dump turns the statement timeout
 // off for its own session; the psql reads do the same below.
-function run(name, args) {
+function run(name, args, input) {
   const cmd = prefix.length ? prefix[0] : bin(name);
   const full = prefix.length ? [...prefix.slice(1), name, ...args] : args;
   let r;
   for (let attempt = 1; attempt <= 2; attempt++) {
-    r = spawnSync(cmd, full, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 8 * 60 * 1000 });
+    r = spawnSync(cmd, full, { encoding: 'utf8', input, maxBuffer: 512 * 1024 * 1024, timeout: 8 * 60 * 1000 });
     if (r.status === 0) break;
     if (attempt === 1) console.error(`${name} failed (${r.signal ? 'took over 8 minutes' : `exit ${r.status}`}); trying once more.`);
   }
@@ -125,33 +125,53 @@ const schema = [
 
 /* -------------------------------------------------------------- setup rows */
 
-const tables = rows(`${RO}select c.oid::regclass::text || '|' || exists (
+// Always schema-qualified (a bare regclass drops `public.`, which the lists in lib.mjs name).
+const tables = rows(`${RO}select format('%I.%I', n.nspname, c.relname) || '|' || exists (
     select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'id' and a.atttypid = 'uuid'::regtype and not a.attisdropped)
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
  where n.nspname in ('public', 'private') and c.relkind in ('r', 'p') and not c.relispartition
  order by 1`).map((l) => { const [name, uuid] = l.split('|'); return { name, hasUuidId: uuid === 't' }; });
 
-const personFks = rows(`${RO}select f.conrelid::regclass::text || '|' || a.attname
+const personFks = rows(`${RO}select format('%I.%I', n.nspname, c.relname) || '|' || a.attname
   from pg_constraint f join pg_attribute a on a.attrelid = f.conrelid and a.attnum = any (f.conkey)
+  join pg_class c on c.oid = f.conrelid join pg_namespace n on n.oid = c.relnamespace
  where f.contype = 'f' and f.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and array_length(f.conkey, 1) = 1
  order by 1`);
 const personCols = new Map();
 for (const l of personFks) { const [t, c] = l.split('|'); personCols.set(t, [...(personCols.get(t) ?? []), c]); }
 
+// Every table's columns in one read, then every table's rows in one psql session: a connection per table is
+// minutes on a throttled test project (Dec 16 2026: about 400 connections ran past the job's limit).
+const colsOf = new Map(rows(`${RO}select format('%I.%I', n.nspname, c.relname) || '|' || string_agg(a.attname, ',' order by a.attnum)
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+ where n.nspname in ('public', 'private') and c.relkind in ('r', 'p') and not c.relispartition
+ group by n.nspname, c.relname order by 1`).map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), l.slice(i + 1).split(',')]; }));
+
+const MARK = '@@ci-db-snapshot-table@@';
+const copied = tables.filter((t) => !NOT_COPIED.has(t.name) && !SEED_FILLED.has(t.name));
+const script = ['set statement_timeout = 0;', 'set default_transaction_read_only = on;'];
+for (const t of copied) {
+  const where = setupRowFilter({ hasUuidId: t.hasUuidId, personCols: personCols.get(t.name) ?? [] });
+  const colList = colsOf.get(t.name).map((c) => `"${c}"`).join(', ');
+  script.push(`\\echo ${MARK} ${t.name}`, `\\copy (select ${colList} from ${t.name} x where ${where} order by x::text) to stdout`);
+}
+const out = run('psql', [url, '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], script.join('\n') + '\n');
+const dataOf = new Map();
+let current = null;
+for (const line of out.split('\n')) {
+  if (line.startsWith(`${MARK} `)) { current = line.slice(MARK.length + 1); dataOf.set(current, []); continue; }
+  if (current && line !== '') dataOf.get(current).push(line);
+}
+
 const blocks = [];
 const counts = {};
-for (const t of tables) {
-  if (NOT_COPIED.has(t.name)) continue;
-  const cols = rows(`${RO}select attname from pg_attribute where attrelid = '${t.name}'::regclass and attnum > 0
-    and not attisdropped and attgenerated = '' order by attnum`);
-  const where = setupRowFilter({ hasUuidId: t.hasUuidId, personCols: personCols.get(t.name) ?? [] });
-  const colList = cols.map((c) => `"${c}"`).join(', ');
-  const data = run('psql', [url, '-X', '-q', '-v', 'ON_ERROR_STOP=1', ...NO_TIMEOUT, '-c',
-    `\\copy (select ${colList} from ${t.name} x where ${where} order by x::text) to stdout`]);
-  const n = data ? data.split('\n').filter((l) => l !== '').length : 0;
-  if (!n) continue;
-  counts[t.name] = n;
-  blocks.push(copyBlock(t.name, cols, data));
+for (const t of copied) {
+  const lines = dataOf.get(t.name);
+  if (!lines) { console.error(`No rows section came back for ${t.name}.`); process.exit(1); }
+  if (!lines.length) continue;
+  counts[t.name] = lines.length;
+  blocks.push(copyBlock(t.name, colsOf.get(t.name), lines.join('\n') + '\n'));
 }
 
 const setup = [
@@ -167,7 +187,7 @@ const setup = [
 if (Buffer.byteLength(setup) > SETUP_LIMIT_BYTES) {
   const big = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => `${t} ${n}`).join(', ');
   console.error(`The setup rows come to ${(Buffer.byteLength(setup) / 1e6).toFixed(1)} MB, over ${SETUP_LIMIT_BYTES / 1e6} MB. `
-    + `The biggest: ${big}. Leave the seed's tables out (NOT_COPIED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
+    + `The biggest: ${big}. Leave the seed's tables out (SEED_FILLED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
   process.exit(1);
 }
 

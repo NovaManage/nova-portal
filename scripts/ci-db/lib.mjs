@@ -81,6 +81,21 @@ export const NOT_COPIED = new Set([
   'public.signup_invites',    // invitations name the people invited
 ]);
 
+/**
+ * Tables the standard seed fills (scripts/test-data/): their rows are the seed's work at live volume, made again on
+ * every CI run, so none of them is copied (38 MB on Dec 16 2026, against a few hundred kB of setup rows).
+ */
+export const SEED_FILLED = new Set([
+  'public.accrual_entries', 'public.cash_events',
+  'public.collections_alloc_groups', 'public.collections_calls', 'public.collections_cases', 'public.collections_events',
+  'public.collections_reviews',
+  'public.compliance_inspections', 'public.compliance_make_readies', 'public.compliance_move_outs', 'public.compliance_mr_cards',
+  'public.compliance_mr_items', 'public.compliance_tech_inspections', 'public.compliance_vio_cases', 'public.compliance_vio_docs',
+  'public.compliance_vio_events', 'public.compliance_vio_items', 'public.compliance_vio_orders', 'public.compliance_work_orders',
+  'public.leasing_calls', 'public.leasing_events', 'public.leasing_knowledge', 'public.leasing_lead_rm', 'public.leasing_leads',
+  'public.leasing_research_threads', 'public.leasing_showings', 'public.leasing_units',
+]);
+
 /** Test logins live at this invented domain (CLAUDE.md, "The test project"). */
 export const LOGIN_DOMAIN = 'test.novaportal.invalid';
 

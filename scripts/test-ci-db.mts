@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import {
-  LIVE_REF, NOT_COPIED, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
+  LIVE_REF, NOT_COPIED, SEED_FILLED, TEST_REF, cleanDump, copyBlock, datedChanges, isLocalSupabase, seedTargetAllowed,
   sessionPoolerUrl, setupRowFilter, snapshotFreshness, snapshotUrlRefusal,
 } from './ci-db/lib.mjs';
 
@@ -76,6 +76,12 @@ check('a dated change the snapshot doesn\'t cover fails; one removed or renamed 
 
 check('the setup rows leave out logs, tokens and invitations', () => {
   for (const t of ['public.change_log', 'public.perm_audit', 'public.rm_session', 'public.signup_invites']) assert.ok(NOT_COPIED.has(t), t);
+});
+
+check('the seed\'s big tables are left to the seed, never copied', () => {
+  for (const t of ['public.leasing_events', 'public.compliance_work_orders', 'public.collections_events']) assert.ok(SEED_FILLED.has(t), t);
+  for (const t of SEED_FILLED) assert.match(t, /^(public|private)\./, 'schema-qualified, as the snapshot names tables');
+  for (const t of NOT_COPIED) assert.match(t, /^(public|private)\./, 'schema-qualified, as the snapshot names tables');
 });
 
 check('the setup rows leave out the seed\'s rows and every person but the test logins', () => {
