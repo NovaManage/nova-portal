@@ -1,5 +1,5 @@
 'use client';
-import { Button, Seg, fmtMoney, fmtDate } from '@/components/ui';
+import { Button, DataTable, Empty, Seg, fmtMoney, fmtDate } from '@/components/ui';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRun } from '@/lib/useRun';
@@ -172,8 +172,6 @@ export default function FinancePanel({
 
   const lender = finCos.find((f) => f.id === agreement?.finance_company_id)?.name;
 
-  const cols = editing ? 7 : 6;
-
   return (
     <div className="n-card">
       <div className="n-card-head">
@@ -303,163 +301,91 @@ export default function FinancePanel({
         )}
 
         {rows.length === 0 ? (
-          <div className="n-empty">
-            {canEdit ? 'No payments yet. Press Edit to build the schedule.'
-              : 'No payments recorded.'}
-          </div>
+          <Empty title={canEdit ? 'No payments yet' : 'No payments recorded'}>
+            {canEdit ? 'Press Edit to build the schedule.' : null}
+          </Empty>
         ) : (
-          <div className="n-table-wrap">
-            <table className="n-table">
-              <thead>
-                <tr>
-                  <th className="n-col-date">Due</th>
-                  <th className="n-col-date">Kind</th>
-                  <th className="num">Premium</th>
-                  <th className="num" title="The lender's or carrier's interest — posts to 6003">
-                    Finance charge</th>
-                  <th className="num" title="A flat per-invoice fee — posts to 5010">
-                    Billing fee</th>
-                  <th className="num">Payment</th>
-                  {editing && <th className="n-col-xs"></th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.flatMap((r, i) => {
-                  const total = n(r.premium) + n(r.charge) + n(r.billing);
-                  // The whole row opens the property split, not just the figure.
-                  const canOpen = !editing && allocations.length > 1;
-                  const out = [
-                    <tr key={i} className={canOpen ? 'link' : undefined}
-                      onClick={canOpen ? () => setOpenRow(openRow === i ? null : i) : undefined}>
-                      <td>
-                        {editing ? (
-                          <input type="date" value={r.due} onChange={(e) => {
-                            const x = [...rows]; x[i] = { ...x[i], due: e.target.value };
-                            setRows(x);
-                          }} />
-                        ) : fmtDate(r.due)}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <select className="n-select" value={r.kind} onChange={(e) => {
-                            const x = [...rows]; x[i] = { ...x[i], kind: e.target.value };
-                            setRows(x);
-                          }}>
-                            <option value="installment">Installment</option>
-                            <option value="down_payment">Down payment</option>
-                            <option value="full_payment">Full payment</option>
-                            <option value="refund">Refund</option>
-                          </select>
-                        ) : <span className="n-badge">{r.kind.replace('_', ' ')}</span>}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <input className="n-input money" inputMode="decimal" value={r.premium}
-                            onChange={(e) => {
-                              const x = [...rows]; x[i] = { ...x[i], premium: e.target.value };
-                              setRows(x);
-                            }} />
-                        ) : <div className="num n-mono">{fmtMoney(n(r.premium))}</div>}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <input className="n-input money" inputMode="decimal" value={r.charge}
-                            placeholder="0.00" onChange={(e) => {
-                              const x = [...rows]; x[i] = { ...x[i], charge: e.target.value };
-                              setRows(x);
-                            }} />
-                        ) : (
-                          <div className="num n-mono" >
-                            {r.charge ? fmtMoney(n(r.charge)) : '—'}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        {editing ? (
-                          <input className="n-input money" inputMode="decimal" value={r.billing}
-                            placeholder="0.00" onChange={(e) => {
-                              const x = [...rows]; x[i] = { ...x[i], billing: e.target.value };
-                              setRows(x);
-                            }} />
-                        ) : (
-                          <div className="num n-mono" >
-                            {r.billing ? fmtMoney(n(r.billing)) : '—'}
-                          </div>
-                        )}
-                      </td>
-                      <td className="num n-mono" >
-                        {fmtMoney(total)}
-                      </td>
-                      {editing && (
-                        <td className="num">
-                          <Button size="sm"
-                            onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-                            Remove
-                          </Button>
-                        </td>
-                      )}
-                    </tr>,
-                  ];
-
-                  if (openRow === i && !editing && allocations.length > 1) {
-                    const pSplit = splitOf(n(r.premium));
-                    const cSplit = splitOf(n(r.charge));
-                    const bSplit = splitOf(n(r.billing));
-                    out.push(
-                      <tr key={`${i}-split`}>
-                        <td colSpan={cols} className="n-expanded">
-                          <div className="n-label">
-                            How this payment splits by property
-                          </div>
-                          <table className="n-table n-maxw">
-                            <thead>
-                              <tr><th>Property</th><th className="num">Premium</th>
-                                <th className="num">Finance charge</th>
-                                <th className="num">Billing fee</th>
-                                <th className="num">Payment</th></tr>
-                            </thead>
-                            <tbody>
-                              {pSplit.map((sp, k) => (
-                                <tr key={sp.name}>
-                                  <td className="n-small">{sp.name}</td>
-                                  <td className="num n-mono">{fmtMoney(sp.amount)}</td>
-                                  <td className="num n-mono" >
-                                    {cSplit[k] ? fmtMoney(cSplit[k].amount) : '—'}
-                                  </td>
-                                  <td className="num n-mono" >
-                                    {bSplit[k] ? fmtMoney(bSplit[k].amount) : '—'}
-                                  </td>
-                                  <td className="num n-mono" >
-                                    {fmtMoney(sp.amount + (cSplit[k]?.amount ?? 0)
-                                      + (bSplit[k]?.amount ?? 0))}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </td>
-                      </tr>,
-                    );
-                  }
-                  return out;
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={2} className="n-strong">Total</td>
-                  <td className="num n-mono" >{fmtMoney(premiumTotal)}</td>
-                  <td className="num n-mono" >
-                    {chargeTotal ? fmtMoney(chargeTotal) : '—'}
-                  </td>
-                  <td className="num n-mono" >
-                    {billingTotal ? fmtMoney(billingTotal) : '—'}
-                  </td>
-                  <td className="num n-mono" >{fmtMoney(paidTotal)}</td>
-                  {editing && <td />}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          <DataTable<{ r: Row; i: number }> cards={false} stickyKey="ins.policy.finance"
+            caption="Payment schedule"
+            rows={rows.map((r, i) => ({ r, i }))} rowKey={(x) => String(x.i)}
+            // The whole row opens the property split, not just the figure.
+            onRowClick={!editing && allocations.length > 1 ? (x) => setOpenRow(openRow === x.i ? null : x.i) : undefined}
+            expanded={(x) => {
+              if (openRow !== x.i || editing || allocations.length <= 1) return null;
+              const r = x.r;
+              const pSplit = splitOf(n(r.premium));
+              const cSplit = splitOf(n(r.charge));
+              const bSplit = splitOf(n(r.billing));
+              return (
+                <>
+                  <div className="n-label">How this payment splits by property</div>
+                  <div className="n-maxw">
+                    <DataTable<{ name: string; p: number; c: number; b: number }> cards={false}
+                      caption="How this payment splits by property" stickyKey="ins.policy.finance.split"
+                      rows={pSplit.map((sp, k) => ({ name: sp.name, p: sp.amount, c: cSplit[k]?.amount ?? 0, b: bSplit[k]?.amount ?? 0 }))}
+                      rowKey={(s) => s.name}
+                      empty={<Empty title="Nothing to split" />}
+                      columns={[
+                        { key: 'name', label: 'Property', render: (s) => <span className="n-small">{s.name}</span> },
+                        { key: 'p', label: 'Premium', kind: 'money' },
+                        { key: 'c', label: 'Finance charge', kind: 'money' },
+                        { key: 'b', label: 'Billing fee', kind: 'money' },
+                        { key: 'total', label: 'Payment', kind: 'money', sortValue: (s) => s.p + s.c + s.b, render: (s) => fmtMoney(s.p + s.c + s.b) },
+                      ]} />
+                  </div>
+                </>
+              );
+            }}
+            empty={<Empty title="No payments recorded" />}
+            totalsLabel={() => <span className="n-strong">Total</span>}
+            columns={[
+              { key: 'due', label: 'Due', className: 'n-col-date', noSort: editing, sortValue: (x) => x.r.due || null, render: ({ r, i }) => editing ? (
+                <input type="date" value={r.due} aria-label="Due" onChange={(e) => {
+                  const x = [...rows]; x[i] = { ...x[i], due: e.target.value };
+                  setRows(x);
+                }} />
+              ) : fmtDate(r.due) },
+              { key: 'kind', label: 'Kind', className: 'n-col-date', noSort: editing, sortValue: (x) => x.r.kind, render: ({ r, i }) => editing ? (
+                <select className="n-select" value={r.kind} aria-label="Kind" onChange={(e) => {
+                  const x = [...rows]; x[i] = { ...x[i], kind: e.target.value };
+                  setRows(x);
+                }}>
+                  <option value="installment">Installment</option>
+                  <option value="down_payment">Down payment</option>
+                  <option value="full_payment">Full payment</option>
+                  <option value="refund">Refund</option>
+                </select>
+              ) : <span className="n-badge">{r.kind.replace('_', ' ')}</span> },
+              { key: 'premium', label: 'Premium', kind: 'money', noSort: editing, total: fmtMoney(premiumTotal), sortValue: (x) => n(x.r.premium), render: ({ r, i }) => editing ? (
+                <input className="n-input money" inputMode="decimal" value={r.premium} aria-label="Premium"
+                  onChange={(e) => {
+                    const x = [...rows]; x[i] = { ...x[i], premium: e.target.value };
+                    setRows(x);
+                  }} />
+              ) : fmtMoney(n(r.premium)) },
+              // The lender's or carrier's interest — posts to 6003.
+              { key: 'charge', label: 'Finance charge', kind: 'money', noSort: editing, total: fmtMoney(chargeTotal), sortValue: (x) => n(x.r.charge), render: ({ r, i }) => editing ? (
+                <input className="n-input money" inputMode="decimal" value={r.charge} aria-label="Finance charge"
+                  placeholder="0.00" onChange={(e) => {
+                    const x = [...rows]; x[i] = { ...x[i], charge: e.target.value };
+                    setRows(x);
+                  }} />
+              ) : fmtMoney(n(r.charge)) },
+              // A flat per-invoice fee — posts to 5010.
+              { key: 'billing', label: 'Billing fee', kind: 'money', noSort: editing, total: fmtMoney(billingTotal), sortValue: (x) => n(x.r.billing), render: ({ r, i }) => editing ? (
+                <input className="n-input money" inputMode="decimal" value={r.billing} aria-label="Billing fee"
+                  placeholder="0.00" onChange={(e) => {
+                    const x = [...rows]; x[i] = { ...x[i], billing: e.target.value };
+                    setRows(x);
+                  }} />
+              ) : fmtMoney(n(r.billing)) },
+              { key: 'payment', label: 'Payment', kind: 'money', noSort: editing, total: fmtMoney(paidTotal),
+                sortValue: (x) => n(x.r.premium) + n(x.r.charge) + n(x.r.billing),
+                render: ({ r }) => fmtMoney(n(r.premium) + n(r.charge) + n(r.billing)) },
+              ...(editing ? [{ key: 'remove', label: '', noSort: true, className: 'n-col-xs', render: ({ i }: { i: number }) => (
+                <Button size="sm" onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</Button>
+              ) }] : []),
+            ]} />
         )}
 
         {editing && (

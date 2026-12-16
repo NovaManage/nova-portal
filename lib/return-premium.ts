@@ -23,6 +23,7 @@
  */
 
 import { spreadCents } from '@/lib/renewal-package';
+import { fmtMoney } from '@/components/ui/format';
 
 export type HowBack = 'check' | 'credited' | 'reset';
 
@@ -49,7 +50,7 @@ export type ReturnPlan =
       accruals: { line: ReturnLine; month: string; amountCents: number }[];
     };
 
-const usd = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (c: number) => fmtMoney(c / 100);
 
 export function planReturnPremium(input: {
   how: HowBack;

@@ -3,14 +3,15 @@ import { OFFICE_MAILBOX } from '@/lib/broker-emails';
 import { mailerConfigured, sendMail, emails } from '@/lib/mailer';
 import { milestones, hurdlePct, hurdleBand, DEFAULTS, type Settings } from '@/lib/renewal';
 import { recordAgreed } from '@/lib/renewal-carry';
+import { fmtMoney } from '@/components/ui/format';
 
 const fmt = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US',
     { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-const money = (n: number) =>
-  n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const money = (n: number) => fmtMoney(n);
 
+// A scheduled run's report (what it looked at and sent), not a server action's answer: it stays its own shape.
 export type RunResult = {
   ok: boolean;
   checked: number;
@@ -93,7 +94,7 @@ export async function runRenewalReminders(opts: {
   const { data: cfg } = await admin.from('renewal_settings').select('*').single();
   const s: Settings = { ...DEFAULTS, ...(cfg ?? {}) };
   const recipients: string[] = cfg?.recipients?.length
-    ? cfg.recipients : ['Office@NovaManage.com'];
+    ? cfg.recipients : [OFFICE_MAILBOX];
 
   /* Every policy with an expiration ahead of us and no successor recorded —
      drafts included. A policy nobody finished still runs out on its own date,

@@ -1,7 +1,7 @@
 'use client';
 
 import { docTooBig } from '@/lib/doc-limit';
-import { Attention, Button, Card, CardBody, CardHead, DL, Detail, Drawer, Empty, Joined, Money, fmtDate, Field, Menu, RowButton, TextButton } from '@/components/ui';
+import { Attention, Button, Card, CardBody, CardHead, DL, Detail, Drawer, Empty, Joined, Money, fmtDate, Field, Menu, RowButton, TextButton, Timeline } from '@/components/ui';
 import { Hidden } from '@/components/Hidden';
 import { todayNY } from '@/lib/dates';
 import { useRef, useState } from 'react';
@@ -125,10 +125,9 @@ export default function ClaimRecord({ claim, comms, docs, properties, carriers }
               <Empty title="Nothing logged">Every call with the adjuster, every letter from an attorney: this is what the claim is argued from later.</Empty>
             ) : (
               <CardBody>
-                <ol className="n-timeline">
-                  {comms.map((c) => (
-                    <li key={c.id}>
-                      <span className="n-timeline-when">{fmtDate(c.occurred_on, { year: false })}</span>
+                <Timeline items={comms.map((c) => ({
+                  when: fmtDate(c.occurred_on, { year: false }),
+                  what: (
                       <span className="n-stack tight">
                         {/* An entry's actions sit behind one "⋯" beside who it was with: written out
                             under every entry, Edit · Attach a file · Remove repeated down the whole log. */}
@@ -148,7 +147,6 @@ export default function ClaimRecord({ claim, comms, docs, properties, carriers }
                           )}
                         </span>
                         <span className="n-measure">{c.summary}</span>
-                        <span className="n-timeline-who">{c.channel ?? 'note'}{c.profiles?.full_name && `\u00a0· logged by ${c.profiles.full_name}`}</span>
                         {docsFor(c.id).length > 0 && (
                           <span className="n-row">
                             {docsFor(c.id).map((d) => (
@@ -157,9 +155,9 @@ export default function ClaimRecord({ claim, comms, docs, properties, carriers }
                           </span>
                         )}
                       </span>
-                    </li>
-                  ))}
-                </ol>
+                  ),
+                  who: <>{c.channel ?? 'note'}{c.profiles?.full_name && `\u00a0· logged by ${c.profiles.full_name}`}</>,
+                }))} />
               </CardBody>
             )}
           </Card>

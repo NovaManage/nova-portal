@@ -14,11 +14,18 @@
 export type ShareLine = {
   policy_id: string; property: string | null; parent: string | null; entity: string | null; groups: string[];
   premiumCents: number | null; ended_date: string | null;
+  /** The property or part the line is on, for the shared property filter (lib/property-foundation). */
+  property_id?: string | null;
 };
-export type Pick = { dim: 'property' | 'group' | 'entity'; value: string } | null;
+/**
+ * What is picked: one property, group or entity by name, or (Reports, since Dec 15 2026) a test of each line,
+ * so the shared property filter's pick (several properties, portfolios, groups, a location) can be used as is.
+ */
+export type Pick = { dim: 'property' | 'group' | 'entity'; value: string } | { match: (l: ShareLine) => boolean } | null;
 
 const matches = (l: ShareLine, pick: NonNullable<Pick>) =>
-  pick.dim === 'property' ? l.property === pick.value || l.parent === pick.value
+  'match' in pick ? pick.match(l)
+    : pick.dim === 'property' ? l.property === pick.value || l.parent === pick.value
     : pick.dim === 'entity' ? l.entity === pick.value
     : l.groups.includes(pick.value);
 

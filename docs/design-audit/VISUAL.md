@@ -1092,3 +1092,23 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Review preview `/collections/review/preview` | good (g g g g g g g g) | The same list and filters as the review; a preview row finds its property the way the database does. |
 | Setup `/collections/setup` | good (g g g g g g g g) | No visible change: amounts use the portal's money format. |
 | Units `/leasing/units` | good (g g g g g g g g) | Opens on "At a glance" (a Seg beside "Every unit"): the search and the shared property filter, a figure for each size (how many, the rent from and to, how many held), and "What we have to offer": one row per property under its portfolio and town, a column per size, each unit its name (opens its drawer), rent, and when it is free or that it is held, with a first-month offer when there is one. Every unit is the list as before. Checked at 1440, 2752 and a phone at 160% text; on a phone the figures go two across and the table folds to cards. |
+
+## Insurance on the shared foundation (Dec 15, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Each property filter is the shared `PropertyFilter` (Portfolio, Property group, Property; a property includes its parts), the hand-written tables are `DataTable`, and the empty blocks are `Empty`.
+
+| Page | Score | What changed |
+|---|---|---|
+| Policies `/policies` | good (g g g g g g g g) | Portfolio, Property group and Property replace the one "All properties" select, with counts; long lists show 50 at a time with Show more. On a phone the three filters stack full width above the state pills. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | The list beside the policy has the same filter and remembers the same pick. The note, schedule-check and add-policies tables are `DataTable`; a missing down payment or fee reads $0.00, not a dash. |
+| Claims `/claims` | good (g g g g g g g g) | The shared filter beside Open; a claim with no property of its own is found under its policy's properties. Shows 50 at a time. |
+| A claim `/claims/[id]` | good (g g g g g g g g) | What was said is the shared `Timeline`; an entry's files sit above who logged it. The property picker labels a part "Part — under Property". |
+| Recommendations `/recs` | good (g g g g g g g g) | The shared filter between Outstanding and Anyone; a link from a policy still opens on its property. Shows 100 at a time. |
+| Insurance reports `/analytics` | good (g g g g g g g g) | Every tab shares one pick: the shared filter plus Every entity, instead of "Look at" and one select; By building has the same filter. |
+| Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before; By property over time shows $0.00 where a year had nothing, not a dash. |
+| Insurance today `/insurance` | good (g g g g g g g g) | The worklist's property select is the shared filter; it shows 50 at a time. |
+| Worklist (old link) `/worklist` | good (g g g g g g g g) | Redirects to Today's worklist as before, with the shared filter. |
+| Insurance setup `/manage` | good (g g g g g g g g) | The units total counts each Rent Manager property once (a part's units are inside its property's); the Buildings column reads every building, not the first thousand. |
+| Renewals `/renewals` | good (g g g g g g g g) | Our standards: each empty list is an `Empty` and each table has one. |
+| A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
+

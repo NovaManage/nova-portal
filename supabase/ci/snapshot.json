@@ -166,6 +166,8 @@
     "2027-01-25-property-foundation-security-check.sql",
     "2027-01-26-collections-unit-parts.sql",
     "2027-01-26-compliance-one-run.sql",
+    "2027-01-26-insurance-claim-files-storage.sql",
+    "2027-01-26-insurance-report-property-ids.sql",
     "2027-01-26-leasing-inbox-one-run.sql",
     "2027-01-26-payroll-job-holders.sql",
     "2027-01-27-collections-performance-company-left-out.sql",

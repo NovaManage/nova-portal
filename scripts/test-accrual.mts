@@ -506,6 +506,13 @@ check('a draft premium change moves its own one-policy plan, and nothing a perso
     assert.equal(rows.length, 1);
     assert.equal(rows[0].partCents, Math.round(100001 * 0.75));
   });
+  check('the shared property filter picks by a test of each line (Reports, Dec 15 2026), with the same shares', () => {
+    const byId = lines.map((l, i) => ({ ...l, property_id: ['laurel', 'benton', 'fales'][i] }));
+    const pick = { match: (l: any) => ['laurel', 'benton'].includes(l.property_id) };
+    assert.equal(C.shareOf(byId, '2026-03-01', pick).share, 400000 / 500000);
+    assert.equal(C.shareOf(byId, '2026-05-01', pick).share, 300000 / 400000);
+    assert.equal(C.shareOf(byId, '2026-05-01', { match: () => false }).share, 0);
+  });
 }
 
 /* A renewal's estimated premium spread as the journals will spread it, by property, marked estimated. */

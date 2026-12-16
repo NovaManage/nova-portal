@@ -20,6 +20,7 @@
  */
 
 export type PayType = 'escrow' | 'financed' | 'carrier_installment' | 'paid_in_full';
+import { fmtMoney as money } from '@/components/ui/format';
 export type CancellationBasis = 'pro_rata' | 'short_rate' | 'flat';
 export type AccrualCategory = 'premium' | 'finance_charge';
 export type AccrualSource = 'schedule' | 'refund_writeoff' | 'cancellation_adjustment';
@@ -321,8 +322,7 @@ export function noteGap(coversPremium: number | null, members: NoteMember[]): nu
   return toDollars(toCents(coversPremium) - listed);
 }
 
-const fmtMoney = (d: number) =>
-  `$${Math.abs(d).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmtMoney = (d: number) => money(Math.abs(d));
 
 /** First of the month containing `iso`, as yyyy-mm-01. */
 function monthStart(iso: string): string {

@@ -17,6 +17,7 @@
  */
 
 import { pastKey, type PastAnswers, type ReviewOutcome } from '@/lib/renewal-review';
+import { fmtMoney } from '@/components/ui/format';
 
 export type AnswerRow = { quote_id: string; point_key: string; outcome: ReviewOutcome; note: string | null; answered_at: string | null };
 
@@ -176,7 +177,7 @@ export function learnFacts(cycles: LearnCycle[], ours: Ours): Facts {
   return f;
 }
 
-const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+const usd = (n: number) => fmtMoney(n, { whole: true });
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 
 /**

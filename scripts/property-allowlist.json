@@ -1,32 +1,18 @@
 {
   "rules": {
+    "own-filter": {
+      "app/leasing/units/RentersTold.tsx": 1,
+      "components/payroll/ExceptionsBoard.tsx": 1
+    },
     "properties-read": {
-      "app/analytics/page.tsx": 1,
-      "app/claims/[id]/page.tsx": 1,
-      "app/claims/page.tsx": 1,
       "app/manage/page.tsx": 1,
-      "app/policies/[id]/page.tsx": 1,
-      "app/policies/page.tsx": 1,
-      "app/recs/page.tsx": 1,
       "app/users/permissions/scope-choices.ts": 1,
       "lib/actions.ts": 6,
       "lib/insurance-setup-actions.ts": 1,
       "lib/search-actions.ts": 1
     },
     "groups-read": {
-      "app/analytics/page.tsx": 1,
-      "app/manage/page.tsx": 1,
-      "app/policies/[id]/page.tsx": 1,
-      "app/policies/page.tsx": 1
-    },
-    "own-filter": {
-      "app/claims/ClaimsView.tsx": 1,
-      "app/history/BuildingTable.tsx": 1,
-      "app/leasing/units/RentersTold.tsx": 1,
-      "app/policies/usePolicyFilters.tsx": 1,
-      "app/recs/RecsView.tsx": 1,
-      "app/worklist/WorklistView.tsx": 1,
-      "components/payroll/ExceptionsBoard.tsx": 1
+      "app/manage/page.tsx": 1
     },
     "hardcoded-places": {
       "lib/collections-dashboard.ts": 1

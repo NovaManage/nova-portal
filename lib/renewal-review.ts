@@ -12,6 +12,7 @@
 
 export type ReviewArea = 'Exclusions' | 'Our standards' | 'Sub-limits' | 'Additional insured' | 'Cover'
   | 'How it is offered' | 'Price' | 'Terms' | 'From Claude’s comparison';
+import { fmtMoney } from '@/components/ui/format';
 export type ReviewLevel = 'stop' | 'warn' | 'info';
 /**
  * Each point has a key that stays the same while the fact behind it does (std:<id>, sub:<id>, excl:<id>,
@@ -73,7 +74,7 @@ export type ReviewInput = {
 /** The point's key for a named item: its id, or its name when it has none (a test, an old record). */
 const idOf = (x: { id?: string; name: string }) => x.id ?? x.name.toLowerCase();
 
-const usd = (n: number) => `$${(Math.round(n * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usd = (n: number) => fmtMoney(Math.round(n * 100) / 100);
 
 export function reviewPoints(r: ReviewInput): ReviewPoint[] {
   const out: ReviewPoint[] = [];

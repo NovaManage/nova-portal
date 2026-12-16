@@ -2,12 +2,13 @@
 
 import { docTooBig } from '@/lib/doc-limit';
 import {
-  Alert, Badge, Button, Card, DataTable, Drawer, Empty, Figures, Icon, PageHead, Seg, Toolbar, fmtDate, useSticky, type Column, type Tone, TextButton} from '@/components/ui';
+  Alert, Badge, Button, Card, DataTable, Drawer, Empty, Figures, Icon, PageHead, PropertyFilter, Seg, Toolbar, fmtDate, usePropertyPick, useSticky, type Column, type Tone, TextButton} from '@/components/ui';
+import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 
 /* The chips the recommendation rules return (lib-side words) as system badge tones. */
 const toneOf = (c: string | undefined): Tone => (c === 'mute' || !c ? 'neutral' : c === 'umber' ? 'slate' : c as Tone);
 import { todayNY } from '@/lib/dates';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useCan } from '@/components/Session';
@@ -158,10 +159,10 @@ export const EVENT_LABEL: Record<string, string> = {
 };
 
 export default function RecsView({
-  recs, properties, carriers, policies, documents, letters, brokerages, contacts,
+  recs, properties, carriers, policies, documents, letters, brokerages, contacts, foundation,
   events = [], submissions = [], settings = null,
 }: {
-  recs: any[]; properties: any[]; carriers: any[]; policies: any[]; documents: any[];
+  recs: any[]; properties: any[]; carriers: any[]; policies: any[]; documents: any[]; foundation: Foundation;
   letters: any[]; brokerages: any[]; contacts: any[];
   events?: any[]; submissions?: any[]; settings?: any;
 }) {
@@ -171,7 +172,14 @@ export default function RecsView({
   const toast = useToast();
   const { run, busy } = useRun();
 
-  const [property, setProperty] = useState<string>(params.get('property') ?? '');
+  // The property filter every module shares (location, portfolio, group, property; a part counts under its
+  // property). A link that names a property (from a policy) picks it.
+  const [place, setPlace, property] = usePropertyPick('ins.recs');
+  useEffect(() => {
+    const asked = params.get('property');
+    if (asked) setPlace({ ...NO_PICK, properties: [asked] });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   // Remembered for the session, so opening a policy and coming back keeps the view.
   const [mode, setMode] = useSticky<'property' | 'letter'>('ins.recs.mode', 'property');
   const [assignee, setAssignee] = useSticky<string>('ins.recs.assignee', '');
@@ -216,13 +224,13 @@ export default function RecsView({
   const waiting = recs.map(waitingDays).filter((d): d is number => d != null);
   const waitingLate = recs.filter((r) => (waitingDays(r) ?? 0) >= WAIT_FLAG);
 
-  const shown = useMemo(() => recs.filter((r) => {
+  // Every filter but the property filter, which counts its own choices from what these leave.
+  const others = useMemo(() => recs.filter((r) => {
     if (show === 'open' && !isOutstanding(r)) return false;
     if (show === 'overdue'
         && !(isOutstanding(r) && r.due_date && daysUntil(r.due_date) < 0)) return false;
     if (show === 'waiting' && (waitingDays(r) ?? -1) < WAIT_FLAG) return false;
     if (show === 'closed' && !closedWithoutWork(r)) return false;
-    if (property && r.property_id !== property) return false;
     if (assignee && (r.assigned_to ?? '') !== assignee) return false;
     if (q) {
       const hay = [r.rec_text, r.notes, r.assigned_to, r.properties?.name,
@@ -230,7 +238,10 @@ export default function RecsView({
       if (!hay.includes(q.toLowerCase())) return false;
     }
     return true;
-  }), [recs, show, property, assignee, q, letters]);
+  }), [recs, show, assignee, q, letters]);
+  const placeRows = useMemo(() => others.map((r) => r.property_id), [others]);
+  const shown = useMemo(() => (property ? others.filter((r) => matchesPick(foundation, r.property_id, place)) : others),
+    [others, property, place, foundation]);
 
   /* Grouped the way the sheet groups them — a property, then its list — or by
      the letter the broker is chasing, which is the other way the same items
@@ -666,10 +677,7 @@ export default function RecsView({
             <option value="closed">Closed without work</option>
             <option value="all">Everything</option>
           </select>
-          <select className="n-select sm" value={property} onChange={(e) => setProperty(e.target.value)} aria-label="Property">
-            <option value="">Every property</option>
-            {properties.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <PropertyFilter size="sm" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
           {assignees.length > 0 && (
             <select className="n-select sm" value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Who has it">
               <option value="">Anyone</option>
@@ -688,7 +696,7 @@ export default function RecsView({
               {recs.length === 0 ? 'Record the letter that arrived, then add its items: they appear here grouped by property.' : 'Clear the filters to see more.'}
             </Empty>
           ) : (
-            <DataTable columns={recCols} rows={groupRows} rowKey={(r) => r.id}
+            <DataTable columns={recCols} rows={groupRows} rowKey={(r) => r.id} pageSize={100}
               caption={`Recommendations, grouped ${mode === 'letter' ? 'by letter' : 'by property'}`}
               stickyKey={`ins.recs.${mode}`} groupBy={groupOf}
               groupBand={(key) => { const g = groupFor(key); return (
