@@ -8,6 +8,7 @@
 
 import { portalUrl } from '@/lib/portal-url';
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -93,6 +94,11 @@ const done = (msg?: string): Result => {
   revalidatePath('/collections', 'layout');
   return { ok: true, message: msg };
 };
+/* The review's decisions answer without re-rendering: revalidatePath in a server action renders the page
+   before it answers, so each decision waited for the whole month's list to load again (owner, Dec 16 2026:
+   "the process should be easy and quick"). The review page refreshes behind it (useRun), and every
+   Collections page is dynamic, so the others read fresh when opened. */
+const decided = (msg?: string): Result => ({ ok: true, message: msg });
 const fail = async (e: any): Promise<Result> => ({ ok: false, error: plainRmError(String(e?.message ?? e)) });
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -169,7 +175,7 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
       await sb.from('collections_reviews').update({ decision: null, wait_until: null, case_id: null,
         decided_by: null, decided_at: null, decision_note: null }).eq('id', reviewId);
       await event(sb, { review_id: reviewId, by: id, kind: 'undo', text: `Decision undone — ${reason}` });
-      return done('Back to decide.');
+      return decided('Back to decide.');
     }
     if (decision === 'rewait') {
       if (r.decision !== 'wait') return { ok: false, error: 'Only a wait has a date to change.' };
@@ -180,7 +186,7 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
         decided_by: id, decided_at: new Date().toISOString() }).eq('id', reviewId);
       await event(sb, { review_id: reviewId, by: id, kind: 'decision',
         text: `Wait moved from ${r.wait_until ? fmtDay(r.wait_until) : 'no date'} to ${fmtDay(waitUntil!)} — ${reason}` });
-      return done(`Will come back on ${fmtDay(waitUntil!)}.`);
+      return decided(`Will come back on ${fmtDay(waitUntil!)}.`);
     }
     if (decision === 'wait' && !isDate(waitUntil)) return { ok: false, error: 'Pick the date to recheck.' };
     if (decision === 'wait' && waitUntil! < todayNY()) return { ok: false, error: 'The wait date cannot be in the past.' };
@@ -206,19 +212,25 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
       text: `${LABEL[decision]}${decision === 'wait' ? ` until ${fmtDay(waitUntil!)}` : ''}`
         + `${override ? ` (suggested ${LABEL[r.recommendation] ?? r.recommendation})` : ''}${reason ? ` — ${reason}` : ''}` });
     if (caseId) {
-      const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', caseId).single();
-      if (decision === 'intake') {
-        // Signed off: the eviction starts in Rent Manager; the attorney does the NTQ from the intake.
-        const res = await issueIntake(w, c, id, await nameOf(sb, id));
-        return res.ok ? done('Signed off to the attorney · eviction started in Rent Manager. Fill out the intake from the case.')
-          : done(`Signed off to the attorney, but the eviction is not started in Rent Manager yet: ${res.text}`);
-      }
-      // Approved means issued: the eviction starts in Rent Manager and the letter is made, now.
-      const res = await issueCase(w, c, await loadSettings(sb), id, await nameOf(sb, id));
-      return res.ok ? done(`NTQ issued in Rent Manager · letter ready.`)
-        : done(`NTQ approved, but not issued yet: ${res.text}`);
+      /* The review never waits on Rent Manager or the letter (owner, Dec 16 2026: "the whole idea of the
+         review" is to be quick). The decision and the case are saved now; the eviction, the fee, the note and
+         the letter are done just after the answer, with the service writer (it does not need this request).
+         What happens is in the case's activity; a NTQ that could not be issued says why on the case, and the
+         morning run (issuePending) tries again. */
+      const who = await nameOf(sb, id);
+      const s = decision === 'intake' ? null : await loadSettings(sb);
+      after(async () => {
+        try {
+          const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', caseId).single();
+          if (!c) return;
+          if (decision === 'intake') await issueIntake(w, c, id, who);
+          else await issueCase(w, c, s!, id, who);
+        } catch (e) { console.error('collections: issuing after the review decision', e); }
+      });
+      return decided(decision === 'intake' ? 'Signed off to the attorney. The eviction is being started in Rent Manager; fill out the intake from the case.'
+        : 'NTQ approved. It is being issued in Rent Manager and the letter made; the case shows when it is done.');
     }
-    return done(decision === 'wait' ? `Will come back on ${fmtDay(waitUntil!)}.` : 'Skipped.');
+    return decided(decision === 'wait' ? `Will come back on ${fmtDay(waitUntil!)}.` : 'Skipped.');
   } catch (e) { return fail(e); }
 }
 
@@ -260,19 +272,24 @@ export async function acceptSuggestions(ids: string[]): Promise<Result> {
       if (caseId) (r.recommendation === 'intake' ? intakes : made).push(caseId);
       n++;
     }
-    // Every NTQ is issued in Rent Manager right away; any left over is issued by the morning run.
+    /* Every NTQ is issued in Rent Manager just after the answer, not while the review waits (owner, Dec 16
+       2026); one that fails says why on its case, and the morning run tries again. */
     const who = await nameOf(sb, id);
-    const iss = made.length ? await issuePending(sb, await loadSettings(sb), id, who, made) : { issued: 0, failed: [] as string[] };
-    let started = 0; const notStarted: string[] = [];
-    for (const cid of intakes) {
-      const { data: c } = await sb.from('collections_cases_seen').select('*').eq('id', cid).single();
-      const r = await issueIntake(sb, c, id, who);
-      if (r.ok) started++; else notStarted.push(`${c?.name}: ${r.text}`);
+    if (made.length || intakes.length) {
+      const s = made.length ? await loadSettings(sb) : null;
+      const w = reviewWriter(sb);
+      after(async () => {
+        try {
+          if (made.length) await issuePending(w, s!, id, who, made);
+          for (const cid of intakes) {
+            const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', cid).single();
+            if (c) await issueIntake(w, c, id, who);
+          }
+        } catch (e) { console.error('collections: issuing after accepting suggestions', e); }
+      });
     }
-    return done(`${n} decided as suggested${made.length ? ` · ${iss.issued} NTQ${iss.issued === 1 ? '' : 's'} issued in Rent Manager` : ''}`
-      + `${intakes.length ? ` · ${started} signed off to the attorney` : ''}`
-      + `${iss.failed.length ? ` · not issued: ${iss.failed.join('; ')}` : ''}`
-      + `${notStarted.length ? ` · eviction not started: ${notStarted.join('; ')}` : ''}`
+    return decided(`${n} decided as suggested${made.length ? ` · ${made.length} NTQ${made.length === 1 ? '' : 's'} being issued in Rent Manager` : ''}`
+      + `${intakes.length ? ` · ${intakes.length} being signed off to the attorney` : ''}`
       + `${leftIntake ? ` · ${leftIntake} intake${leftIntake === 1 ? '' : 's'} left to decide (you may not hand cases to the attorney)` : ''}.`);
   } catch (e) { return fail(e); }
 }

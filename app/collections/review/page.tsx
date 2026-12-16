@@ -21,27 +21,32 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const sb = await supabaseServer();
   const { month, run } = await searchParams;
   const kind: ReviewKind = run === 'section8' ? 'section8' : 'regular';
-  const s = await loadSettings(sb);
-  const { data: all } = await sb.from('collections_cycles').select('*').order('month', { ascending: false }).limit(24);
+  // What doesn't depend on another read is read together: one after another, each one waited on the last.
+  const [s, { data: all }, foundation, p, callReader] = await Promise.all([
+    loadSettings(sb),
+    sb.from('collections_cycles').select('*').order('month', { ascending: false }).limit(24),
+    loadPropertyFoundation(sb),
+    myPermissions(),
+    /* The calls are Monthly review › Tenant details' own (owner's rule 2: not Cases'): read as that part
+       shows them (tableReader via), and none at all when it is None. */
+    tableReader(sb, 'collections_calls', 'collections.review.tenant'),
+  ]);
   const cycles = (all ?? []).filter((c: any) => (c.kind ?? 'regular') === kind);
   const cycle = cycles.find((c: any) => c.month === month) ?? cycles[0] ?? null;
   // To decide this month, per run, for the tabs.
   const now = monthStart(todayNY());
   const thisMonth = (all ?? []).filter((c: any) => c.month === now);
-  const { data: undecided } = thisMonth.length ? await sb.from('collections_reviews').select('cycle_id').in('cycle_id', thisMonth.map((c: any) => c.id))
-    .is('decision', null).is('left_on', null).eq('in_case', false) : { data: [] as any[] };
+  const [{ data: undecided }, list] = await Promise.all([
+    thisMonth.length ? sb.from('collections_reviews').select('cycle_id').in('cycle_id', thisMonth.map((c: any) => c.id))
+      .is('decision', null).is('left_on', null).eq('in_case', false) : Promise.resolve({ data: [] as any[] }),
+    // Every row of the run (Supabase stops at 1,000).
+    cycle ? readAll(() => sb.from('collections_reviews').select('*').eq('cycle_id', cycle.id).order('owed', { ascending: false }).order('id')) : Promise.resolve(null),
+  ]);
   const count = (k: ReviewKind) => (undecided ?? []).filter((r: any) => thisMonth.find((c: any) => c.id === r.cycle_id && (c.kind ?? 'regular') === k)).length;
   const next = todayNY() <= reviewDateFor(now, s) ? now : monthStart(addDays(now, 32));
-  const foundation = await loadPropertyFoundation(sb);
-  // Every row of the run (Supabase stops at 1,000), without a property no longer managed (owner, Dec 15 2026).
-  const rows = cycle
-    ? (await readAll(() => sb.from('collections_reviews').select('*').eq('cycle_id', cycle.id).order('owed', { ascending: false }).order('id'))).data
-      .filter((r: any) => isManaged(foundation, r.property_id))
-    : [];
+  // Without a property no longer managed (owner, Dec 15 2026).
+  const rows = list ? list.data.filter((r: any) => isManaged(foundation, r.property_id)) : [];
   const ids = [...new Set((rows ?? []).map((r: any) => r.tenant_id))];
-  /* The calls are Monthly review › Tenant details' own (owner's rule 2: not Cases'): read as that part
-     shows them (tableReader via), and none at all when it is None. */
-  const callReader = await tableReader(sb, 'collections_calls', 'collections.review.tenant');
   const { data: found } = ids.length && !callReader.refused ? await callReader.db.from('collections_calls').select('*').in('tenant_id', ids)
     .gte('at', new Date(Date.now() - 92 * 86400000).toISOString()).order('at', { ascending: false }) : { data: [] as any[] };
   /* A tenant id is only unique inside its Rent Manager location: the same number is a
@@ -49,7 +54,6 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
      in that tenant's own location. */
   const pairs = new Set((rows ?? []).map((r: any) => `${r.location_id}|${r.tenant_id}`));
   const calls = (found ?? []).filter((c: any) => pairs.has(`${c.location_id}|${c.tenant_id}`));
-  const p = await myPermissions();
 
   const monthName = cycle ? new Date(cycle.month + 'T12:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
   const what = kind === 'section8' ? 'Section 8 run' : 'Monthly review';
