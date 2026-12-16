@@ -601,6 +601,9 @@ export function overBudget(paths: string[], runs: { texts: number[] }[], budgetM
  * night on main. Pass `--widths` with these, or `--pr-widths`.
  */
 export const PR_WIDTHS = [390, 768, 1440, 2752];
+/** In a reach check (scripts/layout-scope.mts: permissions, the module list, a shared helper changed, which
+ *  draw nothing) a page the change doesn't draw is opened once, signed in, at this desk width. */
+export const REACH_WIDTH = 1440;
 /** How many parallel parts a set of pages needs so each stays within `perPartMin` minutes (at least one). */
 /** How CI splits a sweep (owner, Nov 20 2026). At most `cap` parts run at once, because the test project's
  *  sign-in service stalls when many runners ask it at the same time. Under that cap the sweep's wall time is
@@ -760,7 +763,7 @@ async function main() {
   const only = arg('--only')?.split(',');
   const signedIn = has('--signed-in') || has('--templates');
   /* A pull request's own pages (scripts/layout-scope.mts): only these, each said with why. */
-  const scope = arg('--select-file') ? JSON.parse(readFileSync(arg('--select-file')!, 'utf8')) as { mode: string; pages: string[]; reasons: Record<string, string[]> } : null;
+  const scope = arg('--select-file') ? JSON.parse(readFileSync(arg('--select-file')!, 'utf8')) as { mode: string; pages: string[]; reasons: Record<string, string[]>; wide?: string[] } : null;
   const chosen = (p: string) => !scope || scope.mode === 'full' || scope.pages.includes(p) || scope.pages.some((x) => p.startsWith(`${x}/`));
   // --plan prints its one line of JSON alone: the workflow reads it.
   if (scope && !has('--plan')) {
@@ -775,17 +778,31 @@ async function main() {
   const part = arg('--part')?.match(/^(\d+)\/(\d+)$/);
   if (part) { const [k, n] = [+part[1], +part[2]]; entries = entries.filter((_, i) => i % n === k - 1); }
   const runs = runList();
-  const est = estimateMinutes(entries.map((e) => e.path), runs);
+  // A reach check: the pages a drawing change reaches (and the smoke set) at every width of this run, the
+  // rest opened once at REACH_WIDTH (or this run's first desk width, if it has no 1440).
+  const wide = scope?.mode === 'reach' ? new Set(scope.wide ?? []) : null;
+  const once = (() => {
+    const desk = runs.filter((r) => !r.device);
+    const r = desk.find((x) => x.width === REACH_WIDTH) ?? desk[0] ?? runs[0];
+    return r ? [{ ...r, texts: [r.texts[0]] }] : [];
+  })();
+  const runsOf = (path: string) => (wide && !wide.has(path) ? once : runs);
+  const est = [...new Set(entries.map((e) => runsOf(e.path)))].reduce((a, rs) => {
+    const e = estimateMinutes(entries.filter((x) => runsOf(x.path) === rs).map((x) => x.path), rs);
+    return { checks: a.checks + e.checks, minutes: a.minutes + e.minutes };
+  }, { checks: 0, minutes: 0 });
   if (has('--plan')) { const minutes = Math.round(est.minutes * 10) / 10; console.log(JSON.stringify({ pages: entries.length, checks: est.checks, minutes, ...sweepPlan(minutes) })); return; }
   console.log(`Planned ${entries.length} page(s)${part ? ` (part ${part[1]} of ${part[2]})` : ''}: ${entries.map((e) => e.path).join(', ')}`);
   const budget = arg('--budget-min') ? Number(arg('--budget-min')) : null;
   console.log(`Estimated ${est.checks} checks, about ${Math.round(est.minutes)} minutes${budget != null ? ` (budget ${budget})` : ''}.`);
   if (budget != null) {
-    const over = overBudget(entries.map((e) => e.path), runs, budget);
+    const over = wide
+      ? (est.minutes > budget ? `this run would take about ${Math.round(est.minutes)} minutes (${est.checks} checks), over its ${budget}-minute budget.` : null)
+      : overBudget(entries.map((e) => e.path), runs, budget);
     if (over) { console.error(`::error::Layout check over budget, refused before loading anything: ${over}`); process.exit(1); }
   }
   const started = Date.now();
-  let pages: { path: string; working: boolean }[] = entries;
+  let pages: { path: string; working: boolean; entry?: string }[] = entries;
   mkdirSync(OUT, { recursive: true });
   // Behind a proxy (a cloud session, some CI), the browser goes through it to reach Supabase;
   // the portal itself on localhost is reached directly (VER-05).
@@ -814,12 +831,12 @@ async function main() {
   if (signedIn) {
     await signIn(page);
     // Record pages are opened from their lists now; signed in, the signed-out pages are checked signed out only.
-    const list: { path: string; working: boolean }[] = [];
+    const list: { path: string; working: boolean; entry?: string }[] = [];
     for (const p of entries) {
       const real = await resolve(page, p.path).catch(() => null);
       if (!real) { console.log(`skip ${p.path}: no record to open`); continue; }
       if (only && !only.includes(p.path) && !only.includes(real)) continue;
-      list.push({ path: real, working: p.working });
+      list.push({ path: real, working: p.working, entry: p.path });
     }
     pages = list;
   }
@@ -828,7 +845,8 @@ async function main() {
 
   const results: Result[] = [];
   for (const p of pages) {
-    for (const run of runs) {
+    const pageRuns = runsOf(p.entry ?? p.path);
+    for (const run of pageRuns) {
       const { width, device } = run;
       const page = await pageFor(device);
       const height = device ? devices[device].viewport.height : width <= 768 ? 900 : 1000;
@@ -890,7 +908,7 @@ async function main() {
       }
       // After the screenshot, once per page on its last desk width: a click must not leave a ring (rule 14).
       // Last, because a tab a page remembers would otherwise open in place of the default at the widths after.
-      if (run === runs[runs.length - 1] && width > 1000 && !device && text === run.texts[0]) {
+      if (run === pageRuns[pageRuns.length - 1] && width > 1000 && !device && text === run.texts[0]) {
         const f = await timed(clickFocusProblem(page), 15000).catch(() => null);
         if (f) problems.push(f);
       }

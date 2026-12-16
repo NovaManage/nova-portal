@@ -4,8 +4,10 @@
 # (owner, Nov 19 2026):
 #   - a pull request checks, signed in, only the pages its changes can reach (scripts/layout-scope.mts
 #     follows each changed file through the imports to the pages that use it) plus a smoke set;
-#   - a pull request that changes a shared design file (the styles, components/ui, the shell, permissions,
-#     modules, this check) runs the full sweep instead, split into parts that run four at a time
+#   - a pull request that changes a file every page runs through but that draws nothing (permissions, the
+#     module list, the middleware, a shared helper) opens every page once at one desk width (Dec 16 2026);
+#   - a pull request that changes a shared design file (the styles, components/ui, the shell, this check)
+#     runs the full sweep instead, split into parts that run four at a time
 #     (layout-sweep.yml), one run on the test database at a time across pull requests (ci-wait-turn.mjs);
 #   - nothing runs on a schedule: the checks run only when something changes (owner, Nov 22 2026, after the
 #     nightly sweep alone used more than the month's 2,000 free Actions minutes). A full check of every page

@@ -61,13 +61,42 @@ check('a change no page draws (a document, a test): the smoke set only', () => {
   assert.deepEqual([...s.pages].sort(), [...SMOKE].sort());
 });
 for (const f of ['app/styles/system.css', 'app/styles/tokens.css', 'components/ui/DataTable.tsx', 'components/Shell.tsx',
-  'app/layout.tsx', 'lib/permissions/pages.ts', 'lib/modules.ts', 'scripts/check-layout.mts']) {
+  'app/layout.tsx', 'package-lock.json', 'scripts/check-layout.mts']) {
   check(`a shared design file (${f}): the full sweep`, () => {
     const s = scopeFor(['app/compliance/make-ready/page.tsx', f]);
     assert.equal(s.mode, 'full');
     assert.ok(s.pages.includes('/collections/court') && s.pages.includes('/design/templates/list'), 'not every page');
   });
 }
+/* Files every page runs through that draw nothing (owner, Dec 16 2026: nearly every PR touched one and ran the
+   whole sweep, which used up the test project's processor): every page is opened once at 1440, and only the
+   pages a drawing change reaches, with the smoke set, keep every width. */
+for (const f of ['lib/permissions/pages.ts', 'lib/modules.ts', 'middleware.ts', 'package.json', 'lib/actions.ts']) {
+  check(`a file that draws nothing but every page runs through (${f}): every page opened once`, () => {
+    const s = scopeFor(['app/compliance/make-ready/page.tsx', f]);
+    assert.equal(s.mode, 'reach');
+    assert.ok(s.pages.includes('/collections/court') && s.pages.includes('/design/templates/list'), 'not every page');
+    assert.deepEqual([...(s.wide ?? [])].sort(), [...SMOKE, '/compliance/make-ready'].sort(), 'the drawing change keeps every width, nothing else does');
+  });
+}
+check('a change to CI alone (a workflow, the scope itself): the smoke set only', () => {
+  const s = scopeFor(['.github/workflows/design.yml', 'scripts/layout-scope.mts', 'scripts/ci-wait-turn.mjs']);
+  assert.equal(s.mode, 'pages');
+  assert.deepEqual([...s.pages].sort(), [...SMOKE].sort());
+});
+check('a stylesheet wins over a reach file: the full sweep', () => {
+  assert.equal(scopeFor(['lib/permissions/pages.ts', 'app/styles/system.css']).mode, 'full');
+});
+check('a reach check is a fraction of the full sweep', () => {
+  const s = scopeFor(['lib/permissions/pages.ts']);
+  const runs = runsFor(PR_WIDTHS);
+  const once = runs.filter((r) => !r.device && r.width === 1440).map((r) => ({ ...r, texts: [r.texts[0]] }));
+  const wide = new Set(s.wide);
+  const reach = estimateMinutes(s.pages.filter((p) => wide.has(p)), runs).minutes + estimateMinutes(s.pages.filter((p) => !wide.has(p)), once).minutes;
+  const full = estimateMinutes(s.pages, runs).minutes;
+  assert.ok(once.length === 1, 'the PR widths have one 1440 desk run');
+  assert.ok(reach < full * 0.35, `reach ${reach.toFixed(1)} min vs full ${full.toFixed(1)} min`);
+});
 check('every page picked says why', () => {
   for (const files of [['app/compliance/make-ready/page.tsx'], ['app/styles/system.css'], ['docs/x.md']]) {
     const s = scopeFor(files);
