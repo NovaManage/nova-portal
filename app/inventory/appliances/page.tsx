@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadItems, loadOpenFlags, loadPeople, loadPieces, loadSettings, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import { todayNY } from '@/lib/dates';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import AppliancesView from './AppliancesView';
 
 export const dynamic = 'force-dynamic';
@@ -10,11 +11,13 @@ export const dynamic = 'force-dynamic';
 /**
  * Every appliance by its own serial number (plan 3.2): where it is, how long it has waited, what it cost, and
  * what the field flagged (a box nothing expected, one not in the portal, one installed somewhere unplanned).
+ * The list has the property filter every module shares, by the unit an appliance is in or meant for.
  */
 export default async function AppliancesPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.appliances', 'view')) notFound();
-  const [pieces, items, flags, settings, p] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions()]);
+  const [pieces, items, flags, settings, p, foundation] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions(),
+    loadPropertyFoundation(sb)]);
   const { data: costs } = await sb.from('inventory_piece_costs').select('piece_id, cents');
   const cost = new Map<string, number>((costs ?? []).map((c: any) => [c.piece_id, c.cents]));
   const units = await loadUnitsById(sb, [...new Set([...pieces.flatMap((x) => [x.current_unit_id, x.intended_unit_id]), ...flags.map((f) => f.unit_id)]
@@ -24,9 +27,11 @@ export default async function AppliancesPage() {
   const today = todayNY();
   const days = (iso: string | null) => (iso ? Math.round((Date.parse(today) - Date.parse(iso.slice(0, 10))) / 86400000) : null);
 
-  return <AppliancesView canEdit={holds(p, 'inventory.appliances.appliances', 'edit')} staleDays={settings.stale_days}
+  return <AppliancesView foundation={foundation} canEdit={holds(p, 'inventory.appliances.appliances', 'edit')} staleDays={settings.stale_days}
     rows={pieces.map((x) => ({
       id: x.id, kind: name.get(x.item_id) ?? '', serial: x.serial ?? '', model: [x.brand, x.model].filter(Boolean).join(' '), status: x.status,
+      // Where it is for the property filter: the unit it is in, else the one it is meant for; one in the warehouse has none.
+      property_id: units.get(x.current_unit_id ?? x.intended_unit_id ?? '')?.property_id ?? null,
       unit: x.current_unit_id ? unitLabel(units.get(x.current_unit_id)) : x.intended_unit_id ? `Planned: ${unitLabel(units.get(x.intended_unit_id))}` : '',
       cost: (cost.get(x.id) ?? 0) / 100,
       waiting: x.status === 'in_stock' ? days(x.received_at) : x.status === 'ordered' ? days(x.created_at) : null,

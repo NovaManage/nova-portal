@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Drawer, Field, fmtDate } from '@/components/ui';
+import { Button, Drawer, Field, PropertySelect, fmtDate } from '@/components/ui';
 import { useId, useState } from 'react';
 import { useRun } from '@/lib/useRun';
 import { saveClaim } from '@/lib/actions';
@@ -35,6 +35,7 @@ export default function ClaimForm({ claim, policyId, policies, properties, carri
   const [policy, setPolicy] = useState<string>(
     claim.policy_id ?? policyId ?? (policies?.[0]?.id ?? ''));
   const [status, setStatus] = useState<string>(claim.status ?? 'open');
+  const [property, setProperty] = useState<string>(claim.property_id ?? '');
 
   const fid = useId();
   const id = (k: string) => `${fid}-${k}`;
@@ -89,12 +90,10 @@ export default function ClaimForm({ claim, policyId, policies, properties, carri
 
         <div className="n-grid c3">
           <Field label="Property" htmlFor={id('property')}>
-            <select id={id('property')} className="n-select" name="property_id" defaultValue={claim.property_id ?? ''}>
-              <option value="">Not tied to one property</option>
-              {properties.map((p: any) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
+            {/* The property choice every form has (PropertySelect), each part under its property; the form posts it. */}
+            <PropertySelect id={id('property')} choices={properties} value={property || null} none="Not tied to one property"
+              onChange={(v) => setProperty(v ?? '')} />
+            <input type="hidden" name="property_id" value={property} />
           </Field>
           <Field label="Handled by" htmlFor={id('carrier')}>
             <select id={id('carrier')} className="n-select" name="carrier_id" defaultValue={claim.carrier_id ?? ''}>

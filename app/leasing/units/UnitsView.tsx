@@ -183,7 +183,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a unit" placeholder="Unit, street, property or note"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+          <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
           {(placed || words) && <Button size="sm" onClick={() => { setPlace(NO_PICK); setQ(''); }}>Clear filters</Button>}
         </Toolbar>
         <AtAGlance units={glanceUnits} foundation={foundation} offers={offers} today={today} onOpen={setOpen} />
@@ -207,7 +207,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a unit" placeholder="Unit, street, property or note"
             value={q} onChange={(e) => setQ(e.target.value)} />
-          <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+          <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
           {select('Kind of unit', kind, setKind, 'Every kind', kindChoices.map((k) => [k.key, k.label]))}
           {select('Bedrooms', beds, setBeds, 'Any bedrooms', bedChoices.map((b) => [String(b), b === 0 ? 'Studio' : `${b} bedroom${b === 1 ? '' : 's'}`]))}
           <select className="n-select" aria-label="Offered" value={offered} onChange={(e) => setOffered(e.target.value)}>
