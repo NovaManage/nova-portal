@@ -1117,6 +1117,21 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
 
 
+## Insurance: properties Insurance covers that Rent Manager doesn't have (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, signed in as the test admin, on the standard seed. Every page loaded with no console errors and no sideways scroll at any size. Every Insurance property picker now offers what Insurance may cover, whatever its status (managed, insured but not managed, the company's own), from the shared foundation.
+
+| Page | Score | What changed |
+|---|---|---|
+| Policies `/policies` | good (g g g g g g g g) | New policy can add a property Rent Manager doesn't have yet, inline under the property list (name, street, city, state, zip, Rent Manager location if known, owning entity, units); the new property is ticked for the policy. On a phone the form stacks full width above Create draft. |
+| A policy `/policies/[id]` | good (g g g g g g g g) | Its property pickers offer the same choices, and keep any property already on the policy even if it is no longer managed. |
+| Claims `/claims` | good (g g g g g g g g) | The new-claim property picker offers what Insurance covers; no visible change otherwise. |
+| A claim `/claims/[id]` | good (g g g g g g g g) | The property picker offers the same choices and keeps the claim's own property. |
+| Recommendations `/recs` | good (g g g g g g g g) | The property picker offers what Insurance covers; no visible change otherwise. |
+| Insurance reports `/analytics` | good (g g g g g g g g) | By property over time: each allocation counts once, and the Group view puts a row in the groups the shared foundation gives it, so an Insurance-only part is not counted in its parent's groups. Figures unchanged on the seed. |
+| Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
+| Insurance setup `/manage` | good (g g g g g g g g) | "Add a property Insurance covers" beside Show hidden opens a drawer with the same form; a property Insurance added says "Insurance only, not in Rent Manager" beside its name, one Rent Manager marks insured-only says "Insurance only". At 2752 the link sits at the toolbar's end; on a phone the drawer's fields stack full width. |
+
 ## Collections performance: every location, who still owes this month (Dec 16, 2026)
 
 Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, signed in as the test admin, on the standard seed; the list also opened from the 11th/14th email's link (`?owes=rent`).

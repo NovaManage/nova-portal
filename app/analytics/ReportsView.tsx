@@ -43,7 +43,7 @@ export default function ReportsView({ analytics, money, history, buildings, hidd
         {shown === 'cash' && (money ? <MoneyByMonth data={money} mode="cash" foundation={foundation} /> : hidden)}
         {shown === 'expense' && (money ? <MoneyByMonth data={money} mode="expense" foundation={foundation} /> : hidden)}
         {shown === 'analytics' && (analytics ? <AnalyticsView {...analytics} foundation={foundation} /> : hidden)}
-        {shown === 'history' && <HistoryTable rows={history} />}
+        {shown === 'history' && <HistoryTable rows={history} foundation={foundation} />}
         {shown === 'buildings' && <BuildingTable rows={buildings} foundation={foundation} />}
       </div>
     </>

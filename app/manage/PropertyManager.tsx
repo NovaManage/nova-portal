@@ -2,6 +2,7 @@
 
 import { Badge, Button, Card, CardHead, DataTable, Drawer, Empty, Footnote, Icon, TextButton, Toolbar, useSticky, type Column } from '@/components/ui';
 import { useAddSignal } from './addSignal';
+import AddInsuranceProperty from '../policies/AddInsuranceProperty';
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/Toast';
@@ -17,6 +18,10 @@ type Prop = {
   rm_property_id?: number | null;
   /** When its owner and unit count were first taken from Rent Manager (then kept in step). */
   rm_synced_at?: string | null;
+  /** Where it came from: Rent Manager, a part, or made by Insurance for what it binds (not in Rent Manager yet). */
+  source?: 'rent_manager' | 'part' | 'insurance' | null;
+  /** Managed by Nova, Insurance only (insured, not managed), or no longer managed. */
+  status?: 'managed' | 'insurance_only' | 'not_managed' | null;
 };
 type Building = { id: string; name: string; city: string | null; unit_count: number | null; property_id: string | null; note: string | null; active: boolean };
 
@@ -25,8 +30,10 @@ type Building = { id: string; name: string; city: string | null; unit_count: num
  * post against them, and analytics group by them. Adding one is a bigger act
  * than adding a carrier, so it gets its own tab and its own dialog.
  */
-export default function PropertyManager({ properties, entities, adding, buildings = [], headless }: {
+export default function PropertyManager({ properties, entities, adding, buildings = [], headless, locations = [] }: {
   headless?: boolean;
+  /** Rent Manager's locations, for a property Insurance adds. */
+  locations?: Array<{ id: number; name: string }>;
   properties: Prop[]; entities: { id: string; name: string }[];
   /** The buildings under each property, shown in its row (owner, Nov 26 2026: no Buildings tab). */
   buildings?: Building[];
@@ -36,6 +43,9 @@ export default function PropertyManager({ properties, entities, adding, building
   const toast = useToast();
   const router = useRouter();
   const canEdit = useCan('admin.properties', 'edit');
+  // Insurance adds a property it covers that Rent Manager doesn't have yet (owner, Dec 15 2026).
+  const canAddInsured = useCan('insurance.lists.properties', 'edit');
+  const [addingInsured, setAddingInsured] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showHidden, setShowHidden] = useSticky('ins.lists.hidden', false);
   const [q, setQ] = useSticky('ins.lists.properties.q', '');
@@ -97,7 +107,10 @@ export default function PropertyManager({ properties, entities, adding, building
 
   const cols: Column<Prop>[] = [
     // The name opens the property (as a click on the row does): no Edit button on every row.
-    { key: 'name', label: 'Property', render: (p) => <>{canEdit ? <TextButton onClick={() => setDlg({ row: p })}>{p.name}</TextButton> : p.name}{!p.active && <> <Badge>hidden</Badge></>}{p.rm_property_id == null && !p.parent_property_id && <> <Badge tone="warn">not tied to Rent Manager yet</Badge></>}</> },
+    { key: 'name', label: 'Property', render: (p) => <>{canEdit ? <TextButton onClick={() => setDlg({ row: p })}>{p.name}</TextButton> : p.name}{!p.active && <> <Badge>hidden</Badge></>}{p.source === 'insurance'
+      ? <> <Badge>Insurance only, not in Rent Manager</Badge></>
+      : p.status === 'insurance_only' ? <> <Badge>Insurance only</Badge></>
+      : p.rm_property_id == null && !p.parent_property_id && <> <Badge tone="warn">not tied to Rent Manager yet</Badge></>}</> },
     { key: 'entity', label: 'Owning entity', sortValue: (p) => entityName(p.entity_id), render: (p) => entityName(p.entity_id) ?? <Badge tone="warn">not assigned</Badge> },
     { key: 'unit_count', label: 'Units', kind: 'num', total: totalUnits.toLocaleString('en-US'), render: (p) => p.unit_count ?? <span className="n-muted">Not recorded</span> },
     /* No Rent Manager column (owner, Nov 19 2026): every property is tied now, so it was blank on nearly every
@@ -116,7 +129,10 @@ export default function PropertyManager({ properties, entities, adding, building
       <Card clip>
         {headless ? <div className="n-card-body"><p className="n-sub n-measure n-m0">{totalUnits.toLocaleString('en-US')} units. Every policy allocates to properties and every accrual posts against one; they come from Rent Manager, and a part sits under one. A property’s buildings open from its row.</p></div>
           : <CardHead title={`Properties\u00a0· ${rows.length}`} sub={<>{totalUnits.toLocaleString('en-US')} units. Every policy allocates to properties and every accrual posts against one; they come from Rent Manager, and a part sits under one.</>} />}
-        <Toolbar end={<label className="n-check"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show hidden</label>}>
+        <Toolbar end={<>
+          {canAddInsured && <TextButton onClick={() => setAddingInsured(true)}>Add a property Insurance covers</TextButton>}
+          <label className="n-check"><input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} /> Show hidden</label>
+        </>}>
           <div className="n-search"><Icon name="search" />
             <input className="n-input sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by property or entity" aria-label="Filter by property or entity" />
           </div>
@@ -134,6 +150,12 @@ export default function PropertyManager({ properties, entities, adding, building
       </Card>
       <Footnote>Every property comes from Rent Manager; a part is tied through the property it rolls up to. A property is rarely deleted: accruals and allocations point at it. Hiding one takes it out of the pickers and leaves every policy that uses it intact. Delete works only when nothing points at it.</Footnote>
 
+      {addingInsured && (
+        <Drawer title="Add a property Insurance covers" context="Properties" onClose={() => setAddingInsured(false)}>
+          <AddInsuranceProperty locations={locations} entities={entities} onCancel={() => setAddingInsured(false)}
+            onAdded={() => { setAddingInsured(false); router.refresh(); }} />
+        </Drawer>
+      )}
       {confirmSpec && (
         <SysConfirm title={confirmSpec.title} confirmLabel={confirmSpec.confirmLabel} danger={confirmSpec.danger}
           typeToConfirm={confirmSpec.typeToConfirm} busy={busy} onConfirm={() => confirmSpec.onConfirm()}

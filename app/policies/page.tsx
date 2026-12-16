@@ -1,6 +1,7 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { insurancePart } from '@/lib/insurance-part';
 import { readAll } from '@/lib/supabase/read-all';
+import { insurancePropertyChoices } from '@/lib/insurance-properties';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import PolicyTable from './PolicyTable';
 import { Suspense } from 'react';
@@ -28,15 +29,15 @@ export default async function Policies() {
       sb.from('policy_types').select('id, code, name, category').eq('active', true).order('sort_order').order('code'),
       sb.from('brokerages').select('id, name').eq('active', true).order('name'),
       sb.from('broker_contacts').select('id, name, brokerage_id').eq('active', true).order('name'),
+      sb.from('entities').select('id, name').eq('active', true).order('name'),
     ]),
     loadPropertyFoundation(sb),
     sb.from('v_policy_list').select('*').order('effective_date', { ascending: false }),
   ]);
 
-  const [carriers, ptypes, brokerages, contacts] = refs;
-  // Managed properties for the new-policy picker, parts after their property (the foundation's order).
-  const properties = foundation.properties.filter((p) => p.active)
-    .map((p) => ({ id: p.id, name: p.label, parent_property_id: p.parentId }));
+  const [carriers, ptypes, brokerages, contacts, entities] = refs;
+  // What Insurance may cover, for the new-policy picker: managed, Insurance-only and Nova's own (lib/insurance-properties).
+  const properties = insurancePropertyChoices(foundation);
   const { data, error } = list;
   // The list view has no nested allocations, so bring the properties across in one extra query
   // rather than N. Read whole: PostgREST stops at 1,000 rows whatever .limit asks, and the rows past
@@ -63,7 +64,7 @@ export default async function Policies() {
             <NewPolicyButton
               carriers={carriers.data ?? []} ptypes={ptypes.data ?? []}
               brokerages={brokerages.data ?? []} contacts={contacts.data ?? []}
-              properties={properties} />
+              properties={properties} locations={foundation.locations} entities={entities.data ?? []} />
           </Suspense>
         </CanEdit>} />
     </Page>
