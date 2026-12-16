@@ -16,7 +16,7 @@ const is1099 = (tax: string) => tax.toUpperCase().startsWith('NEC');
  * until Edit, then the boxes and the addresses together, saved with the card's Save (a ticked box used to
  * save at once; nothing on a Setup page saves without Save, owner Dec 15 2026).
  */
-function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
+function Notices({ notices, settings, canSettings, adminEmails = [], preparerJob = null }: any) {
   const get = (k: string) => settings.find((s: any) => s.key === k)?.value ?? null;
   const words = (raw: unknown) => String(raw ?? '').split(/[\s,;]+/).filter(Boolean);
   const startOn = Object.fromEntries(notices.map((n: any) => [n.key, get(n.key) !== 'off'])) as Record<string, boolean>;
@@ -25,7 +25,15 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
   const [on, setOn] = useState(startOn);
   const [to, setTo] = useState(startTo);
   const list = words(was.to);
-  const anAdmin = list.some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
+  // The Run preparer job's holder gets every run notice too (owner, Dec 16 2026), shown with the list.
+  const preparer: string | null = preparerJob?.email ?? null;
+  const preparerExtra = preparer && !list.some((a) => a.toLowerCase() === preparer.toLowerCase()) ? preparer : null;
+  const sentTo = [...list, ...(preparerExtra ? [`${preparerExtra} (Run preparer)`] : [])];
+  const anAdmin = [...list, ...(preparer ? [preparer] : [])]
+    .some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
+  const preparerNote = preparer
+    ? <>Whoever holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a> gets every notice too: now {preparerJob?.name ?? preparer}.</>
+    : <>Nobody holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a>; whoever does will get every notice too.</>;
   const dirty = to !== was.to || JSON.stringify(on) !== JSON.stringify(was.on);
   const offList = notices.filter((n: any) => !was.on[n.key]);
   const save = async () => {
@@ -42,16 +50,17 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
     <SetupCard id="notices" title="Run notices" sub="Who the portal tells what happened on a run. The packet to the approver is never sent from here, and each event is sent once per run."
       canEdit={canSettings} word={list.length ? 'Edit' : 'Add'} dirty={dirty} onSave={save} onCancel={() => { setOn(was.on); setTo(was.to); }}
       view={<div className="n-stack">
-        {list.length > 0 && !anAdmin && (
+        {(list.length > 0 || preparer) && !anAdmin && (
           <Alert tone="warn">No admin’s own address is on the list ({adminEmails.join(', ')}), so no admin gets these notices directly.</Alert>
         )}
         <DL items={[
-          { label: 'Sent to', value: list.length ? list.join(', ') : orNotSet(null, 'Nobody') },
+          { label: 'Sent to', value: sentTo.length ? sentTo.join(', ') : orNotSet(null, 'Nobody') },
           // A count, and only the ones switched off by name: the full list, one per line, is under Edit.
           { label: 'Notices sent', value: offList.length === 0 ? `All ${notices.length}` : offList.length === notices.length ? orNotSet(null, 'None')
             : `${notices.length - offList.length} of ${notices.length}` },
           offList.length > 0 && offList.length < notices.length ? { label: 'Not sent', value: <ul className="n-bullets">{offList.map((n: any) => <li key={n.key}>{n.label}</li>)}</ul> } : null,
         ]} />
+        <p className="n-m0">{preparerNote}</p>
       </div>}>
       <div className="n-stack">
         {/* One notice per line: as a run of inline checkboxes they wrapped mid-sentence. */}
@@ -62,7 +71,7 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
             </label>
           ))}
         </div>
-        <Field label="Addresses, one per line" htmlFor="notify-to">
+        <Field label="Addresses, one per line" htmlFor="notify-to" hint="Whoever holds the Run preparer job gets every notice too, without being listed here.">
           <textarea id="notify-to" className="n-textarea" rows={Math.max(2, to.split('\n').length)} value={to} placeholder="name@example.com"
             onChange={(e) => setTo(e.target.value)} />
         </Field>
@@ -76,7 +85,7 @@ function Notices({ notices, settings, canSettings, adminEmails = [] }: any) {
  * is each employee's defaults. They sit in two sections of the one setup page (owner, Nov 23 2026).
  */
 export default function EmployeesView({ people, positions, settings, reviewEmail, approverEmail = '', approverName = '',
-  reviewerJob = null, approverJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
+  reviewerJob = null, approverJob = null, preparerJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
   // Every setting here, the run's and each employee's, is Change payroll settings.
   const canSettings = useCan('payroll.manage_settings', 'allow');
   const canGas = useCan('payroll.people.payroll_employee_settings.gas_eligible', 'edit');
@@ -183,7 +192,7 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
             </div>
           </div>
         </SetupCard>
-        <Notices notices={notices} settings={allSettings} canSettings={canSettings} adminEmails={adminEmails} />
+        <Notices notices={notices} settings={allSettings} canSettings={canSettings} adminEmails={adminEmails} preparerJob={preparerJob} />
       </>)}
 
       {part === 'people' && <div id="excluded"><SetupCard id="people" clip canEdit={canSettings}

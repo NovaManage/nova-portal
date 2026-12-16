@@ -731,6 +731,22 @@ $_$;
 ALTER FUNCTION private.compliance_doc_ok(path text) OWNER TO postgres;
 
 --
+-- Name: compliance_move_out_place(integer, integer, integer, text, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select case when top.id is null then null
+              else coalesce(private.part_for_rm_unit(loc, coalesce(rm_id, p.rm_property_id), unit_id, unit_name), top.id) end
+    from (select private.property_for_rm(loc, rm_id, null, prop_name) as id) top
+    left join properties p on p.id = top.id;
+$$;
+
+ALTER FUNCTION private.compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text) OWNER TO postgres;
+
+--
 -- Name: cycle_ok(uuid); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -902,6 +918,34 @@ end;
 $$;
 
 ALTER FUNCTION private.fill_property_collections() OWNER TO postgres;
+
+--
+-- Name: fill_property_move_out(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.fill_property_move_out() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare found uuid;
+begin
+  if tg_op = 'INSERT' and new.property_id is not null then return new; end if;
+  if tg_op = 'UPDATE' then
+    if new.property_id is distinct from old.property_id then return new; end if;
+    if new.property_id is not null
+       and (new.location_id, new.rm_property_id, new.property, new.unit, new.rm_unit_id)
+           is not distinct from (old.location_id, old.rm_property_id, old.property, old.unit, old.rm_unit_id)
+       and exists (select 1 from properties p where p.id = new.property_id and p.parent_property_id is not null) then
+      return new;
+    end if;
+  end if;
+  found := private.compliance_move_out_place(new.location_id, new.rm_property_id, new.rm_unit_id, new.unit, new.property);
+  if found is not null or tg_op = 'UPDATE' then new.property_id := found; end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION private.fill_property_move_out() OWNER TO postgres;
 
 --
 -- Name: fill_property_rm(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -3606,7 +3650,7 @@ begin
   update collections_cases        set property_id = private.collections_place(location_id, property_short, property_name, rm_unit_id, unit) where property_id is null;
   update collections_reviews      set property_id = private.collections_place(location_id, property_short, property_name, rm_unit_id, unit) where property_id is null;
   update collections_alloc_groups set property_id = private.property_for_rm(location_id, null, property_short, property_name) where property_id is null;
-  update compliance_move_outs     set property_id = private.property_for_rm(location_id, rm_property_id, null, property) where property_id is null;
+  update compliance_move_outs     set property_id = private.compliance_move_out_place(location_id, rm_property_id, rm_unit_id, unit, property) where property_id is null;
   update compliance_mr_cards      set property_id = private.property_for_appwork(aw_property_id) where property_id is null and aw_property_id is not null;
 end;
 $$;
@@ -15924,7 +15968,7 @@ CREATE TRIGGER compliance_move_outs_log AFTER UPDATE ON public.compliance_move_o
 -- Name: compliance_move_outs compliance_move_outs_property; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
-CREATE TRIGGER compliance_move_outs_property BEFORE INSERT OR UPDATE ON public.compliance_move_outs FOR EACH ROW EXECUTE FUNCTION private.fill_property_rm();
+CREATE TRIGGER compliance_move_outs_property BEFORE INSERT OR UPDATE ON public.compliance_move_outs FOR EACH ROW EXECUTE FUNCTION private.fill_property_move_out();
 
 --
 -- Name: compliance_mr_cards compliance_mr_cards_property; Type: TRIGGER; Schema: public; Owner: postgres
@@ -26063,6 +26107,14 @@ GRANT ALL ON FUNCTION private.compliance_doc_ok(path text) TO authenticated;
 GRANT ALL ON FUNCTION private.compliance_doc_ok(path text) TO service_role;
 
 --
+-- Name: FUNCTION compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text) TO authenticated;
+GRANT ALL ON FUNCTION private.compliance_move_out_place(loc integer, rm_id integer, unit_id integer, unit_name text, prop_name text) TO service_role;
+
+--
 -- Name: FUNCTION cycle_ok(cid uuid); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -26096,6 +26148,14 @@ GRANT ALL ON FUNCTION private.fill_property_appwork() TO service_role;
 REVOKE ALL ON FUNCTION private.fill_property_collections() FROM PUBLIC;
 GRANT ALL ON FUNCTION private.fill_property_collections() TO authenticated;
 GRANT ALL ON FUNCTION private.fill_property_collections() TO service_role;
+
+--
+-- Name: FUNCTION fill_property_move_out(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.fill_property_move_out() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.fill_property_move_out() TO authenticated;
+GRANT ALL ON FUNCTION private.fill_property_move_out() TO service_role;
 
 --
 -- Name: FUNCTION fill_property_rm(); Type: ACL; Schema: private; Owner: postgres

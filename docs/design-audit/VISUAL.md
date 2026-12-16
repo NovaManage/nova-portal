@@ -1135,6 +1135,14 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Renewals `/renewals` | good (g g g g g g g g) | Our standards: each empty list is an `Empty` and each table has one. |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | The quote comparison and the differences are `DataTable`; headers read on one line ("Today, Carrier"). The renewal's history is the shared `Timeline`. |
 
+## Payroll: run notices also go to the Run preparer (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the admin test login, with and without a Run preparer job holder.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | Run notices: "Sent to" shows the Run preparer job's holder beside the list's addresses, with a line saying whoever holds the job gets every notice (or that nobody does yet); checked at 1440, 2752 and a phone at 160% with and without a holder, no sideways scroll. |
+| Payroll setup, people (old link) `/payroll/setup/employees` | good (g g g g g g g g) | Lands on Payroll setup's people section, which shows the Run preparer with the notice list as above. |
 
 ## Insurance setup on the shared Setup page (Dec 15 2026)
 
