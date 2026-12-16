@@ -71,7 +71,7 @@ export default function ActivityView({ rows: all, week, foundation, items, peopl
         </span>} />
       {error && <Alert tone="stop" slim title={error} />}
       <Toolbar>
-        <PropertyFilter foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+        <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
         {select('Person', person, setPerson, 'Every person', people)}
         {select('Item', item, setItem, 'Every item', items)}
         {select('What', kind, setKind, 'Every kind of entry', Object.entries(KIND).map(([id, name]) => ({ id, name })))}

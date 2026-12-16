@@ -2272,6 +2272,25 @@ $$;
 ALTER FUNCTION private.past_policy_link_problem(pred uuid, succ uuid) OWNER TO postgres;
 
 --
+-- Name: payroll_links_follow(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.payroll_links_follow() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if coalesce(new.system, old.system) = 'payroll' then
+    update payroll_properties pp set property_id = private.property_for_payroll(pp.short_name)
+     where pp.short_name in (new.ext_id, old.ext_id)
+       and pp.property_id is distinct from private.property_for_payroll(pp.short_name);
+  end if;
+  return null;
+end $$;
+
+ALTER FUNCTION private.payroll_links_follow() OWNER TO postgres;
+
+--
 -- Name: payroll_ok(text); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -2283,6 +2302,21 @@ CREATE FUNCTION private.payroll_ok(short text) RETURNS boolean
 $$;
 
 ALTER FUNCTION private.payroll_ok(short text) OWNER TO postgres;
+
+--
+-- Name: payroll_property_id(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.payroll_property_id() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  new.property_id := private.property_for_payroll(new.short_name);
+  return new;
+end $$;
+
+ALTER FUNCTION private.payroll_property_id() OWNER TO postgres;
 
 --
 -- Name: payroll_reminders_stamp(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -2702,6 +2736,21 @@ CREATE FUNCTION private.property_for_appwork(aw bigint) RETURNS uuid
 $$;
 
 ALTER FUNCTION private.property_for_appwork(aw bigint) OWNER TO postgres;
+
+--
+-- Name: property_for_payroll(text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.property_for_payroll(short text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select l.property_id from property_links l
+   where short is not null and l.system = 'payroll' and l.status = 'confirmed' and l.ext_id = short
+   limit 1;
+$$;
+
+ALTER FUNCTION private.property_for_payroll(short text) OWNER TO postgres;
 
 --
 -- Name: property_for_rm(integer, integer, text, text); Type: FUNCTION; Schema: private; Owner: postgres
@@ -16542,6 +16591,12 @@ CREATE TRIGGER payroll_periods_log AFTER INSERT OR DELETE OR UPDATE ON public.pa
 CREATE TRIGGER payroll_properties_log AFTER INSERT OR DELETE OR UPDATE ON public.payroll_properties FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
+-- Name: payroll_properties payroll_properties_property_id; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER payroll_properties_property_id BEFORE INSERT OR UPDATE OF short_name, property_id ON public.payroll_properties FOR EACH ROW EXECUTE FUNCTION private.payroll_property_id();
+
+--
 -- Name: payroll_rate_kinds payroll_rate_kinds_log; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
@@ -17200,6 +17255,12 @@ CREATE TRIGGER property_links_log AFTER INSERT OR DELETE OR UPDATE ON public.pro
 --
 
 CREATE TRIGGER property_links_note BEFORE INSERT OR UPDATE ON public.property_links FOR EACH ROW EXECUTE FUNCTION private.note_property_link();
+
+--
+-- Name: property_links property_links_payroll; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER property_links_payroll AFTER INSERT OR DELETE OR UPDATE ON public.property_links FOR EACH ROW EXECUTE FUNCTION private.payroll_links_follow();
 
 --
 -- Name: property_links property_links_stamp; Type: TRIGGER; Schema: public; Owner: postgres
@@ -26653,11 +26714,27 @@ GRANT ALL ON FUNCTION private.past_policy_link_problem(pred uuid, succ uuid) TO 
 GRANT ALL ON FUNCTION private.past_policy_link_problem(pred uuid, succ uuid) TO service_role;
 
 --
+-- Name: FUNCTION payroll_links_follow(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.payroll_links_follow() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.payroll_links_follow() TO authenticated;
+GRANT ALL ON FUNCTION private.payroll_links_follow() TO service_role;
+
+--
 -- Name: FUNCTION payroll_ok(short text); Type: ACL; Schema: private; Owner: postgres
 --
 
 REVOKE ALL ON FUNCTION private.payroll_ok(short text) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.payroll_ok(short text) TO authenticated;
+
+--
+-- Name: FUNCTION payroll_property_id(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.payroll_property_id() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.payroll_property_id() TO authenticated;
+GRANT ALL ON FUNCTION private.payroll_property_id() TO service_role;
 
 --
 -- Name: FUNCTION perm_level(k text); Type: ACL; Schema: private; Owner: postgres
@@ -26748,6 +26825,14 @@ GRANT ALL ON FUNCTION private.policy_ok(pid uuid) TO authenticated;
 REVOKE ALL ON FUNCTION private.property_for_appwork(aw bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.property_for_appwork(aw bigint) TO authenticated;
 GRANT ALL ON FUNCTION private.property_for_appwork(aw bigint) TO service_role;
+
+--
+-- Name: FUNCTION property_for_payroll(short text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.property_for_payroll(short text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.property_for_payroll(short text) TO authenticated;
+GRANT ALL ON FUNCTION private.property_for_payroll(short text) TO service_role;
 
 --
 -- Name: FUNCTION property_for_rm(loc integer, rm_id integer, short text, nm text); Type: ACL; Schema: private; Owner: postgres

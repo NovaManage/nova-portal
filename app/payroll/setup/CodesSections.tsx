@@ -83,18 +83,18 @@ export default function CodesSections(p: any) {
         </div>
       )}
 
-        <PropertiesPanel properties={p.properties} departments={p.departments}
+        <PropertiesPanel properties={p.properties} departments={p.departments} foundation={p.foundation}
           options={p.options} locations={p.locations} listingLocations={p.listingLocations} />
       </PageSection>
       <PageSection id="units" title="Codes & units" sub="Each Fingercheck job code and the unit or property it bills to.">
-        <UnitsPanel units={p.units} properties={p.properties} />
+        <UnitsPanel units={p.units} properties={p.properties} foundation={p.foundation} />
       </PageSection>
       <PageSection id="trades" title="Maintenance & security" sub="The departments, which properties each covers, and who worked on them in the latest pull.">
-        <TradesPanel departments={p.departments} properties={p.properties} groups={p.groups}
+        <TradesPanel departments={p.departments} properties={p.properties} groups={p.groups} foundation={p.foundation}
           onDept={p.onDept} onDeptPeriod={p.onDeptPeriod} />
       </PageSection>
       <PageSection id="managers" title="Managers" sub="Who manages which property, and the units each manager’s pay divides over.">
-        <ManagersPanel assignments={p.assignments} properties={p.properties} />
+        <ManagersPanel assignments={p.assignments} properties={p.properties} foundation={p.foundation} />
       </PageSection>
       {/* Locations and accounts both say where the money lands: one section (owner, Nov 23 2026). The old
           addresses (#locations, #accounts) still land on their part of it. */}

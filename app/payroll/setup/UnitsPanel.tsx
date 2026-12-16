@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Button, DataTable, Empty, Menu, Drawer as Modal, Confirm, type ConfirmSpec } from '@/components/ui';
+import { Button, DataTable, Empty, Menu, PropertyFilter, Drawer as Modal, Confirm, type ConfirmSpec } from '@/components/ui';
+import { usePayrollPick } from '@/components/payroll/usePayrollPick';
 import { NoteInput } from '@/components/Hidden';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { saveUnit, setUnitActive, deleteUnit } from '@/lib/payroll-actions';
 
-export default function UnitsPanel({ units, properties }: any) {
+export default function UnitsPanel({ units, properties, foundation }: any) {
   const { run, busy } = useRun();
   const canEdit = useCan('payroll.setup', 'edit');
   const [q, setQ] = useState('');
@@ -31,12 +32,17 @@ export default function UnitsPanel({ units, properties }: any) {
   const activeCount = units.filter((u: any) => u.active).length;
   const retiredCount = units.length - activeCount;
 
-  const rows = units.filter((u: any) => {
+  /* The shared property filter, by the code's property (its short name): for showing only. A code
+     with no property, or one whose property has no confirmed link, shows only while nothing is picked. */
+  const place = usePayrollPick('payroll.setup.units', foundation, properties);
+  const others = useMemo(() => units.filter((u: any) => {
     if (!showRetired && !u.active) return false;
     if (!q.trim()) return true;
     return `${u.code} ${u.rm_unit ?? ''} ${u.short_name ?? ''} ${u.building ?? ''} ${u.rm_property ?? ''}`
       .toLowerCase().includes(q.trim().toLowerCase());
-  });
+  }), [units, showRetired, q]);
+  const placeRows = useMemo(() => others.map((u: any) => place.idFor(u.short_name)), [others, place]);
+  const rows = useMemo(() => others.filter((u: any) => place.matches(u.short_name)), [others, place]);
 
   return (
     <>
@@ -50,6 +56,7 @@ export default function UnitsPanel({ units, properties }: any) {
           <div className="n-row">
             <input className="n-input auto" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find…"
               aria-label="Find a code" />
+            <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place.pick} onChange={place.setPick} />
             <label className="n-check n-nowrap">
               <input type="checkbox" checked={showRetired}
                 onChange={(e) => setShowRetired(e.target.checked)} />
@@ -72,6 +79,7 @@ export default function UnitsPanel({ units, properties }: any) {
         <DataTable<any> stickyKey="payroll.setup.units" caption="Codes and units" pageSize={500}
           rows={rows} rowKey={(u) => u.id} onRowClick={(u) => setEditing(u)}
           rowClass={(u) => (u.active ? undefined : 'dim')}
+          empty={units.length ? <Empty title="Nothing matches">Clear the search or the property filter, or tick Show retired.</Empty> : undefined}
           columns={[
             { key: 'code', label: 'Fingercheck code', className: 'n-mono', width: '10rem' },
             { key: 'rm_unit', label: 'Rent Manager unit', width: '12rem', sortValue: (u) => (u.is_property ? '' : u.rm_unit), render: (u) => {

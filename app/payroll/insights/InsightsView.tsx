@@ -3,7 +3,9 @@
 import { useMemo } from 'react';
 import { buildViews, type RunSlice, type View, type Col, type InsightHides } from '@/lib/payroll-insights';
 import { Hidden } from '@/components/Hidden';
-import { Badge, Card, CardHead, Count, DataTable, Empty, Field, Figures, Icon, Pills, useSticky, type Column, fmtMoney } from '@/components/ui';
+import { Badge, Card, CardHead, Count, DataTable, Empty, Field, Figures, Icon, Pills, PropertyFilter, useSticky, type Column, fmtMoney } from '@/components/ui';
+import { usePayrollPick } from '@/components/payroll/usePayrollPick';
+import type { Foundation } from '@/lib/property-foundation';
 
 const cell = (v: any, kind: Col['kind']) => {
   /* A figure with no value says so with a dash; a note with nothing to add is left empty rather than
@@ -17,6 +19,17 @@ const cell = (v: any, kind: Col['kind']) => {
 };
 const numeric = (k: Col['kind']) => k === 'money' || k === 'num' || k === 'hours';
 
+/* The views whose rows are one property each (or a unit in one), and the property's short name on a row.
+   Only these take the property filter: the rest are by person, department, bill, kind or run, and a
+   property filter on them would say nothing true. */
+const SHORT_OF: Record<string, (r: Record<string, any>) => string | null> = {
+  property: (r) => r.property,
+  'commission-property': (r) => r.property,
+  'c-property': (r) => r.key,
+  // "Short name · unit" (lib/payroll-insights contractorCut).
+  'c-unit': (r) => String(r.key ?? '').split(' · ')[0],
+};
+
 /**
  * One thing at a time.
  *
@@ -24,8 +37,8 @@ const numeric = (k: Col['kind']) => k === 'money' || k === 'num' || k === 'hours
  * one view and keeps the rest a click away. The choice of which runs to look
  * across sits above it, because it changes every number underneath.
  */
-export default function InsightsView({ runs, properties, hides = null }: {
-  runs: RunSlice[]; properties: any[]; hides?: InsightHides | null;
+export default function InsightsView({ runs, properties, foundation, propertyIds = [], hides = null }: {
+  runs: RunSlice[]; properties: any[]; foundation: Foundation; propertyIds?: { short_name: string; property_id: string }[]; hides?: InsightHides | null;
 }) {
   const regular = runs.filter((r) => r.runType === 'regular');
   const commission = runs.filter((r) => r.runType === 'commission');
@@ -48,7 +61,24 @@ export default function InsightsView({ runs, properties, hides = null }: {
   }, [scope, runs, regular, commission]);
 
   const views = useMemo(() => buildViews(chosen, properties, hides), [chosen, properties, hides]);
-  const view: View | undefined = views.find((v) => v.key === pick) ?? views[0];
+  const whole: View | undefined = views.find((v) => v.key === pick) ?? views[0];
+
+  /* The shared property filter (owner, Dec 16 2026), on the views by property only. Under a pick the
+     view is worked out again from the runs' lines at the properties chosen, by the same buildViews, so
+     its totals are those properties' own; with nothing picked every figure is exactly as before. */
+  const place = usePayrollPick('payroll.insights', foundation, propertyIds);
+  const byProperty = Boolean(whole && SHORT_OF[whole.key]);
+  const narrowed = useMemo(() => {
+    if (!place.picked || !byProperty) return null;
+    const ok = (short: string | null | undefined) => place.matches(short);
+    const slices = chosen.map((r) => ({ ...r, result: { ...r.result,
+      bills: (r.result?.bills ?? []).filter((b: any) => b.kind !== 'D' || ok(b.shortName)),
+      lines: (r.result?.lines ?? []).filter((l: any) => ok(l.shortName)),
+      review: (r.result?.review ?? []).filter((x: any) => ok(x.shortName)) } }));
+    return buildViews(slices, properties, hides);
+  }, [place, byProperty, chosen, properties, hides]);
+  const view: View | undefined = (whole && narrowed?.find((v) => v.key === whole.key)) ?? whole;
+  const placeRows = useMemo(() => (whole && SHORT_OF[whole.key] ? whole.rows.map((r) => place.idFor(SHORT_OF[whole.key](r))) : []), [whole, place]);
 
   const groups = useMemo(() => {
     const m = new Map<string, View[]>();
@@ -127,11 +157,16 @@ export default function InsightsView({ runs, properties, hides = null }: {
 
           <Card clip>
             <CardHead title={<>{view.title} <Count n={rows.length} tone="quiet" /></>} sub={<span className="n-measure n-block">{view.blurb}</span>}
-              actions={view.rows.length > 12 ? (
-                <div className="n-search">
-                  <Icon name="search" />
-                  <input className="n-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in this view"
-                    aria-label={`Find in ${view.title}`} />
+              actions={view.rows.length > 12 || byProperty ? (
+                <div className="n-row">
+                  {view.rows.length > 12 && (
+                    <div className="n-search">
+                      <Icon name="search" />
+                      <input className="n-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in this view"
+                        aria-label={`Find in ${view.title}`} />
+                    </div>
+                  )}
+                  {byProperty && <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place.pick} onChange={place.setPick} />}
                 </div>
               ) : undefined} />
             {/* The view brings its own totals (worked out with what this person may see); they are
@@ -139,7 +174,7 @@ export default function InsightsView({ runs, properties, hides = null }: {
                 starts unsorted. */}
             <DataTable<any> key={view.key} stickyKey={`payroll.insights.${view.key}`} caption={view.title}
               rows={rows.map((r, i) => ({ ...r, __i: i }))} rowKey={(r) => String(r.__i)}
-              empty={<Empty title={q.trim() ? `Nothing matches “${q.trim()}”` : 'Nothing in the runs chosen'}>{q.trim() ? 'Try fewer letters, or clear the search.' : 'Choose more runs above.'}</Empty>}
+              empty={<Empty title={q.trim() ? `Nothing matches “${q.trim()}”` : narrowed ? 'Nothing at the properties chosen' : 'Nothing in the runs chosen'}>{q.trim() ? 'Try fewer letters, or clear the search.' : narrowed ? 'Clear the property filter, or choose more runs above.' : 'Choose more runs above.'}</Empty>}
               totalsLabel={view.totals && !q.trim() && view.columns[0]
                 ? () => <span className="n-strong">{view.totals![view.columns[0].key] === undefined ? 'Total' : cell(view.totals![view.columns[0].key], view.columns[0].kind)}</span>
                 : undefined}

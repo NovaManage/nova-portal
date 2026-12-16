@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   buildFoundation, matchesPick, pickOptions, withParts, topOf, isUnder, propertyForRm, propertyLabel, groupNamesOf,
-  pickerChoices, nodeOf, NO_PICK, statusOf, STATUS_LABEL, PROPERTY_STATUSES, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, levelChoices, LEVEL_KIND, type PropertyPick,
+  pickerChoices, nodeOf, NO_PICK, statusOf, STATUS_LABEL, PROPERTY_STATUSES, UNDER, managed, onlyManaged, locationsOf, excludedFrom, keepFor, exclusionsOf, EXCLUSION_MODULES, OUR_OWN, streetKey, partForStreet, levelChoices, LEVEL_KIND, pickFromNames, pickNames, pickFromAddress, PICK_ADDRESS, type PropertyPick,
 } from '@/lib/property-foundation';
 import { readFileSync } from 'node:fs';
 import { MODULE_EXCLUSION_WRITER } from '@/lib/module-exclusions';
@@ -446,6 +446,23 @@ check('an insurance-only property\'s levels are no group', () => {
   const io = buildFoundation(props.map((p) => (p.id === 'maple' ? { ...p, status: 'insurance_only' } : p)), groups, rm, [], [], { levels: 'groups' });
   assert.ok(!io.groups.some((g) => g.id === 'maple-n'));
   assert.deepEqual(nodeOf(io, 'maple-n-a')!.groupIds, []);
+});
+
+check('a pick kept in the address by name comes back the same, and a name nothing has is left out', () => {
+  const p = pick({ locations: ['900'], portfolios: ['g-east', 'g-west'], groups: ['g-north'], properties: ['maple-n-a'] });
+  const names = Object.fromEntries(PICK_ADDRESS.map(([, d]) => [d, pickNames(f, d, p[d])]));
+  assert.equal(names.portfolios, 'East Portfolio|West Portfolio', 'several names are joined by "|"');
+  assert.equal(names.properties, propertyLabel(f, 'maple-n-a'), 'a part is named by its label, so two parts called the same stay apart');
+  assert.deepEqual(pickFromNames(f, names), p);
+  // By the property's own name too, any case, spaces around; an unknown name and an empty list pick nothing.
+  assert.deepEqual(pickFromNames(f, { properties: ' maple court | Nowhere ' }).properties, ['maple']);
+  assert.deepEqual(pickFromNames(f, { portfolios: 'Nowhere' }), NO_PICK);
+  assert.deepEqual(pickFromNames(f, {}), NO_PICK);
+  assert.equal(pickNames(f, 'groups', []), null, 'nothing picked: nothing in the address');
+  // From a page's search params: ?portfolio=&location=; an array (a repeated key) is ignored.
+  assert.deepEqual(pickFromAddress(f, { portfolio: 'West Portfolio', location: 'East Office', group: ['North Wing Group'] }),
+    pick({ portfolios: ['g-west'], locations: ['900'] }));
+  assert.ok(matchesPick(f, 'maple-n-a', pickFromAddress(f, { property: 'Maple Court' })), 'a part counts under its property picked by name');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

@@ -417,6 +417,40 @@ export function matchesPick(f: Foundation, propertyId: string | null | undefined
 }
 
 /**
+ * The pick in a page's address, by name (a link a person can read, and the same filter on a page whose numbers are
+ * worked out on the server): ?location=&portfolio=&group=&property=, several names joined by "|".
+ */
+export const PICK_ADDRESS: ReadonlyArray<readonly [string, PickDim]> = [['location', 'locations'], ['portfolio', 'portfolios'], ['group', 'groups'], ['property', 'properties']];
+
+/** What each name in the address can be: a location, a portfolio, another group or a property (by its name or its label). */
+function addressChoices(f: Foundation, d: PickDim): Array<{ id: string; names: string[] }> {
+  if (d === 'locations') return f.locations.map((l) => ({ id: String(l.id), names: [l.name] }));
+  if (d === 'portfolios') return f.groups.filter((g) => g.kind === 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
+  if (d === 'groups') return f.groups.filter((g) => g.kind !== 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
+  return f.properties.map((p) => ({ id: p.id, names: [p.label, p.name] }));
+}
+
+/** The address's names ("?portfolio=SBM Portfolio|Nova South") as a pick; a name nothing has is left out. */
+export function pickFromNames(f: Foundation, names: Partial<Record<PickDim, string | null | undefined>>): PropertyPick {
+  const out: PropertyPick = { ...NO_PICK };
+  for (const [, d] of PICK_ADDRESS) {
+    const want = (names[d] ?? '').split('|').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    out[d] = want.length ? addressChoices(f, d).filter((c) => c.names.some((n) => want.includes(n.toLowerCase()))).map((c) => c.id) : [];
+  }
+  return out;
+}
+
+/** The pick's names in one list, for the address, or null when nothing is picked there. */
+export function pickNames(f: Foundation, d: PickDim, ids: string[]): string | null {
+  const names = addressChoices(f, d).filter((c) => ids.includes(c.id)).map((c) => c.names[0]);
+  return names.length ? names.join('|') : null;
+}
+
+/** The pick read from a page's search params (?location=&portfolio=&group=&property=). */
+export const pickFromAddress = (f: Foundation, sp: Record<string, string | string[] | undefined>): PropertyPick =>
+  pickFromNames(f, Object.fromEntries(PICK_ADDRESS.map(([k, d]) => [d, typeof sp[k] === 'string' ? (sp[k] as string).slice(0, 400) : null])));
+
+/**
  * `depth` and `short` (the name alone) let a property list show parts indented under their property, level by level;
  * `parent` is the option above it, so ticking a property takes its parts (MultiSelect shows them as included).
  */

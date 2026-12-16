@@ -10,7 +10,7 @@ import {
 } from '@/lib/compliance-violations-core';
 import { ItemFields } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Footnote, Page, PageHead, Seg, TextButton,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Footnote, Page, PageHead, PropertySelect, Seg, TextButton,
   fmtDate, fmtMoney, plural,
 } from '@/components/ui';
 
@@ -308,10 +308,8 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
             <div className="n-form-grid">
               {text('address', 'Address on the letter', { max: 240 })}
               <Field label="Property" htmlFor="nc-prop">
-                <select id="nc-prop" className="n-select" value={f.property_id} onChange={(e) => set({ property_id: e.target.value, unit_key: '' })}>
-                  <option value="">Choose the property</option>
-                  {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
+                <PropertySelect id="nc-prop" choices={properties} value={f.property_id || null} none="Choose the property"
+                  onChange={(v) => set({ property_id: v ?? '', unit_key: '' })} />
               </Field>
               <Field label="Unit in Rent Manager" htmlFor="nc-unit" optional hint="A work order needs the unit. Leave it empty for a whole building or common area.">
                 <select id="nc-unit" className="n-select" value={f.unit_key} disabled={!f.property_id && !candidates.length}

@@ -9,14 +9,14 @@ import { rank, SETTABLE_KEYS } from '@/lib/permissions/resolve';
 import { applyDraft, saveRoleFromPerson, type ScopeItem } from '@/lib/permission-actions';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Confirm, DL, Dialog, Drawer, Empty, Field, Menu, RegList,
-  SaveBar, SettingRow, TextButton, Timeline, fmtDate, fmtDateTime, fmtTime, type RegItem,
+  SaveBar, SettingRow, Tabs, TextButton, Timeline, fmtDate, fmtDateTime, fmtTime, useSticky, type RegItem,
 } from '@/components/ui';
 import PropertyScope, { describeScope, type ScopeChoices } from './PropertyScope';
 import AccessEditor from './AccessEditor';
 import AccessSwitches from './AccessSwitches';
 import {
   JOB_LABEL, SHOWN, deltaOf, keyLabel, levelWord, levelsFor, opensLine, summarise,
-  type Audit, type Delta, type Grant, type Override, type Person, type ScopeRow, type Template,
+  type Audit, type Delta, type Grant, type Job, type Override, type Person, type ScopeRow, type Template,
 } from './perm-view';
 
 /** A pending change: a level, or null for "back to the role". The property limit is null while
@@ -63,15 +63,18 @@ export function useLeaveGuard(dirty: boolean, ask: (to: string) => void) {
 }
 
 /**
- * One person's access, beside the list of people: their role, the time-card reviewer switch, Pay and
- * rates and their property limit at the head, then every page with its parts and actions. Where they
- * differ from their role it says so, with the way back. Changes are a draft until reviewed and applied.
+ * One person's access, beside the list of people: their role and a summary (what it opens, their
+ * properties, whether they manage permissions, the jobs they hold) at the head, then one section at a
+ * time in tabs: Pages (each module folded to one line, opened to set its pages), Switches (Pay and rates,
+ * tenant identity, the time-card reviewer, the module switches), Properties (their property limit), where
+ * they differ from the role, and History. Where they differ from their role it says so, with the way back.
+ * Changes are a draft across every section until reviewed and applied, from the bar at the foot.
  */
 export default function PermissionEditor({ meId, people, selectedId, templates, grants, overrides, recent,
-  scopes, scopeChoices }: {
+  scopes, scopeChoices, jobs }: {
   meId: string; people: Person[]; selectedId: string | null; templates: Template[];
   grants: Grant[]; overrides: Override[]; recent: Audit[];
-  scopes: ScopeRow[]; scopeChoices: ScopeChoices;
+  scopes: ScopeRow[]; scopeChoices: ScopeChoices; jobs: Job[];
 }) {
   const router = useRouter();
   const { run, busy } = useRun();
@@ -82,6 +85,8 @@ export default function PermissionEditor({ meId, people, selectedId, templates, 
   const [draft, setDraft] = useState<Draft>(CLEAN);
   // "Only some properties" picked with nothing ticked yet: can't be applied.
   const [scopeEmpty, setScopeEmpty] = useState(false);
+  // Which section of their access shows; kept while moving from person to person, so the next one opens on the same.
+  const [section, setSection] = useSticky<'pages' | 'switches' | 'properties' | 'differs' | 'history'>('perm.section', 'pages');
 
   const person = people.find((x) => x.id === selectedId) ?? null;
   // A new person (or a fresh load after applying) starts with a clean draft.
@@ -194,6 +199,7 @@ export default function PermissionEditor({ meId, people, selectedId, templates, 
   const offCount = people.filter((x) => !x.active).length;
   const ch = <Badge tone="warn">Changed</Badge>;
   const manages = after['admin.permissions']?.level === 'edit';
+  const held = person ? jobs.filter((j) => j.profile_id === person.id).map((j) => JOB_LABEL[j.job_key] ?? 'A job') : [];
 
   return (
     <div className="n-beside">
@@ -234,78 +240,101 @@ export default function PermissionEditor({ meId, people, selectedId, templates, 
                       {templates.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
                     </select>
                   } />
-                <SettingRow title="Manages permissions"
-                  hint="Edit on Permissions and roles, under Administration below. It lets them change anyone’s access and the roles."
-                  control={<Badge tone={manages ? 'slate' : 'neutral'}>{manages ? 'Yes' : 'No'}</Badge>} />
               </CardBody>
               <CardBody>
                 <DL items={[
                   { label: 'Opens', value: opensLine(after) },
-                  { label: 'Properties', value: <>{scopeEmpty && !draftScope.length ? 'Only some (none ticked yet)' : describeScope(draftScope, scopeChoices)}
+                  { label: 'Properties', value: <>{scopeEmpty && !draftScope.length ? 'Only some (none chosen yet)' : describeScope(draftScope, scopeChoices)}
                     {scopeChanged && <> {ch}</>}</> },
+                  { label: 'Manages permissions', value: manages
+                    ? 'Yes: Edit on Permissions and roles, so they can change anyone’s access and the roles.' : 'No' },
+                  { label: 'Jobs', value: <>{held.length ? held.join(', ') : 'None'} · <Link href="/users/permissions?tab=jobs">Jobs</Link></> },
                 ]} />
               </CardBody>
             </Card>
 
-            <Card aria-labelledby="perm-switches-h">
-              <CardHead id="perm-switches-h" title="Switches"
-                sub="The settings most often changed. A module switch sets that module’s actions together; each can still be fine-tuned under its page." />
-              <CardBody>
-                <AccessSwitches levels={after} roleLevels={roleOnly} roleLabel={roleName} differs={(k) => ownDraft.has(k)}
-                  pick={(cs) => cs.forEach(([k, l]) => pick(k, l))} back={(ks) => ks.forEach(back)} readOnly={readOnly}
-                  reviewer={{ on: draftReviewer, changed: reviewerChanged,
-                    onChange: (v) => setDraft((d) => ({ ...d, reviewer: v === savedReviewer ? null : v })) }} />
-              </CardBody>
-            </Card>
+            {/* One section at a time instead of one long page (owner, Dec 16 2026: "not have to scroll so
+                much"). Every section stays on the page while hidden, so a module opened or a search typed
+                is still there on coming back, and the draft spans them all. */}
+            <Tabs label={`Access for ${person.full_name}`} idPrefix="perm-sec" value={section} onChange={setSection}
+              items={[
+                { key: 'pages', label: 'Pages' },
+                { key: 'switches', label: <>Switches {reviewerChanged && ch}</> },
+                { key: 'properties', label: <>Properties {scopeChanged && ch}</> },
+                { key: 'differs', label: 'Differences from the role', count: ownDraft.size || null },
+                { key: 'history', label: 'History' },
+              ]} />
 
-            <Card aria-labelledby="perm-diff-h">
-              <CardHead id="perm-diff-h" title={ownDraft.size ? `Where ${person.full_name} differs from ${roleName}` : `Same as ${roleName}`}
-                sub={ownDraft.size ? 'Everything else comes from the role, and changes when the role does.'
-                  : 'Everything comes from the role, and changes when the role does.'}
-                actions={ownDraft.size > 0 && <Button onClick={backAll} disabled={readOnly}>Everything back to the role</Button>} />
-              {ownDraft.size > 0 && (
+            <div role="tabpanel" id="perm-sec-panel-pages" aria-labelledby="perm-sec-pages" hidden={section !== 'pages'}>
+              <AccessEditor idPrefix="perm" resetKey={person.id} title="Pages they can open"
+                sub={<>Open a module to set its pages, or set every page in it at once. Each page is None, View or Edit, and its
+                  parts follow it; fine-tune a page only to set a part lower or allow an action. Roles are set
+                  on <Link href="/users/roles">Roles</Link>.</>}
+                levels={after} roleLevels={roleOnly} roleLabel={roleName} differs={(k) => ownDraft.has(k)}
+                pick={pick} pickMany={(cs) => cs.forEach(([k, l]) => pick(k, l))} back={back} readOnly={readOnly} limited={limited} />
+            </div>
+
+            <div role="tabpanel" id="perm-sec-panel-switches" aria-labelledby="perm-sec-switches" hidden={section !== 'switches'}>
+              <Card aria-labelledby="perm-switches-h">
+                <CardHead id="perm-switches-h" title="Switches"
+                  sub="The settings most often changed. A module switch sets that module’s actions together; each can still be fine-tuned under its page." />
                 <CardBody>
-                  {[...ownDraft.keys()].sort((a, b) => SETTABLE_KEYS.indexOf(a) - SETTABLE_KEYS.indexOf(b)).map((k) => (
-                    <SettingRow key={k} sub title={keyLabel(k)} hint={`${roleName} gives ${levelWord(k, roleOnly[k]?.level)}.`}
-                      control={<>
-                        <TextButton disabled={readOnly} onClick={() => back(k)} aria-label={`${keyLabel(k)}: back to the role`}>Back to the role</TextButton>
-                        <Badge tone="warn">{levelWord(k, after[k]?.level)}</Badge>
-                      </>} />
-                  ))}
+                  <AccessSwitches levels={after} roleLevels={roleOnly} roleLabel={roleName} differs={(k) => ownDraft.has(k)}
+                    pick={(cs) => cs.forEach(([k, l]) => pick(k, l))} back={(ks) => ks.forEach(back)} readOnly={readOnly}
+                    reviewer={{ on: draftReviewer, changed: reviewerChanged,
+                      onChange: (v) => setDraft((d) => ({ ...d, reviewer: v === savedReviewer ? null : v })) }} />
                 </CardBody>
-              )}
-            </Card>
+              </Card>
+            </div>
 
-            <PropertyScope key={person.id} value={draftScope} saved={savedScope} choices={scopeChoices} readOnly={readOnly}
-              onChange={(next, lim) => {
-                setScopeEmpty(lim && next.length === 0);
-                setDraft((d) => ({ ...d, scope: next }));
-              }} />
+            <div role="tabpanel" id="perm-sec-panel-properties" aria-labelledby="perm-sec-properties" hidden={section !== 'properties'}>
+              <PropertyScope key={person.id} value={draftScope} saved={savedScope} choices={scopeChoices} readOnly={readOnly}
+                onChange={(next, lim) => {
+                  setScopeEmpty(lim && next.length === 0);
+                  setDraft((d) => ({ ...d, scope: next }));
+                }} />
+            </div>
 
-            <AccessEditor idPrefix="perm" resetKey={person.id} title="Pages they can open"
-              sub={<>Each page is None, View or Edit, and its parts follow it. Fine-tune a page only to set a part lower or allow an
-                action. Roles are set on <Link href="/users/roles">Roles</Link>.</>}
-              levels={after} roleLevels={roleOnly} roleLabel={roleName} differs={(k) => ownDraft.has(k)}
-              pick={pick} back={back} readOnly={readOnly} limited={limited} />
+            <div role="tabpanel" id="perm-sec-panel-differs" aria-labelledby="perm-sec-differs" hidden={section !== 'differs'}>
+              <Card aria-labelledby="perm-diff-h">
+                <CardHead id="perm-diff-h" title={ownDraft.size ? `Where ${person.full_name} differs from ${roleName}` : `Same as ${roleName}`}
+                  sub={ownDraft.size ? 'Everything else comes from the role, and changes when the role does.'
+                    : 'Everything comes from the role, and changes when the role does.'}
+                  actions={ownDraft.size > 0 && <Button onClick={backAll} disabled={readOnly}>Everything back to the role</Button>} />
+                {ownDraft.size > 0 && (
+                  <CardBody>
+                    {[...ownDraft.keys()].sort((a, b) => SETTABLE_KEYS.indexOf(a) - SETTABLE_KEYS.indexOf(b)).map((k) => (
+                      <SettingRow key={k} sub title={keyLabel(k)} hint={`${roleName} gives ${levelWord(k, roleOnly[k]?.level)}.`}
+                        control={<>
+                          <TextButton disabled={readOnly} onClick={() => back(k)} aria-label={`${keyLabel(k)}: back to the role`}>Back to the role</TextButton>
+                          <Badge tone="warn">{levelWord(k, after[k]?.level)}</Badge>
+                        </>} />
+                    ))}
+                  </CardBody>
+                )}
+              </Card>
+            </div>
 
-            <Card>
-              <CardHead title="Recent changes" sub="The last eight changes to this person’s access, newest first." />
-              <CardBody>
-                {recent.length ? (
-                  <Timeline items={recent.map((r) => ({
-                    when: when(r.at),
-                    what: historyLine(r),
-                    who: `By ${r.actor ? nameOf(r.actor) : 'the move to pages and roles'}`,
-                  }))} />
-                ) : <span className="n-sub">No changes recorded for this person yet.</span>}
-              </CardBody>
-            </Card>
+            <div role="tabpanel" id="perm-sec-panel-history" aria-labelledby="perm-sec-history" hidden={section !== 'history'}>
+              <Card>
+                <CardHead title="Recent changes" sub="The last eight changes to this person’s access, newest first." />
+                <CardBody>
+                  {recent.length ? (
+                    <Timeline items={recent.map((r) => ({
+                      when: when(r.at),
+                      what: historyLine(r),
+                      who: `By ${r.actor ? nameOf(r.actor) : 'the move to pages and roles'}`,
+                    }))} />
+                  ) : <span className="n-sub">No changes recorded for this person yet.</span>}
+                </CardBody>
+              </Card>
+            </div>
 
             {(pending > 0 || scopeEmpty) && (
               <SaveBar
                 title={pending > 0 ? `${pending} change${pending === 1 ? '' : 's'} for ${person.full_name} not applied yet`
                   : `Choose which properties ${person.full_name} sees`}
-                line={scopeEmpty ? 'Tick at least one property, location or portfolio, or choose All properties.'
+                line={scopeEmpty ? 'Under Properties, choose at least one property, portfolio, group or location, or choose All properties.'
                   : [delta.length || (!scopeChanged && !reviewerChanged) ? summarise(delta) : '',
                     reviewerChanged ? `Time-card reviewer ${draftReviewer ? 'on' : 'off'}` : '',
                     scopeChanged ? `Properties: ${describeScope(draftScope, scopeChoices)}` : ''].filter(Boolean).join('. ')}

@@ -1,11 +1,14 @@
 'use client';
 
+import { useTransition } from 'react';
+import { useRouter } from 'next/navigation';
 import type { Insight, Row } from '@/lib/leasing-reports-core';
 import { pct, STAGE_LABEL } from '@/lib/leasing-reports-core';
 import type { Stage } from '@/lib/leasing-core';
 import {
-  Alert, Card, CardBody, CardHead, DataTable, Empty, Figures, Page, PageHead, PillLinks, RankList, plural, type Column,
+  Alert, Card, CardBody, CardHead, DataTable, Empty, Figures, Footnote, Page, PageHead, PillLinks, PropertyFilter, RankList, TextButton, Toolbar, plural, type Column,
 } from '@/components/ui';
+import { NO_PICK, PICK_ADDRESS, pickIsEmpty, pickNames, type Foundation, type PropertyPick } from '@/lib/property-foundation';
 
 const RANGE_LABEL = { '90': 'Last 90 days', '365': 'Last 12 months', all: 'Everything' } as const;
 
@@ -21,6 +24,15 @@ function wait(min: number | null): string {
 function monthLabel(key: string): string {
   const [y, m] = key.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+type Range = keyof typeof RANGE_LABEL;
+
+/** The page's address for a period and a property pick (the pick by name, as every register keeps it). */
+function addressOf(f: Foundation, range: Range, pick: PropertyPick): string {
+  const u = new URLSearchParams({ range });
+  for (const [k, d] of PICK_ADDRESS) { const v = pickNames(f, d, pick[d]); if (v) u.set(k, v); }
+  return `/leasing/reports?${u.toString()}`;
 }
 
 const share = (n: number, d: number) => (d ? `${n} (${pct(n, d)}%)` : '0');
@@ -42,20 +54,34 @@ function columns(first: string, target: number, label?: (r: Row) => string): Col
  * Leasing reports: what stands out first (each insight worked out from the counts, with its numbers),
  * then the funnel from lead to move-in, and the same numbers by month, source, property and agent.
  */
-export default function ReportsView({ range, target, total, funnel, byMonth, bySource, byProperty, byAgent, lost, showings, calls, insights }: {
-  range: keyof typeof RANGE_LABEL; target: number; total: Row; funnel: { stage: Stage; n: number }[];
+export default function ReportsView({ range, target, foundation, pick, placeRows, total, funnel, byMonth, bySource, byProperty, byAgent, lost, showings, calls, insights }: {
+  range: Range; target: number; total: Row; funnel: { stage: Stage; n: number }[];
+  foundation: Foundation; pick: PropertyPick;
+  /** The property of every lead in the period, for the filter's counts. */
+  placeRows: Array<string | null>;
   byMonth: Row[]; bySource: Row[]; byProperty: Row[]; byAgent: Row[]; lost: { reason: string; n: number }[];
   showings: { booked: number; showed: number; noShow: number };
   calls: { all: number; onLeads: number; line: number; lineMissed: number };
   insights: Insight[];
 }) {
-  const head = (
+  const router = useRouter();
+  const [, start] = useTransition();
+  const scoped = !pickIsEmpty(pick);
+  // The numbers are worked out on the server, so a change of places is a new address (a link shows the same report).
+  const go = (p: PropertyPick) => start(() => router.push(addressOf(foundation, range, p), { scroll: false }));
+  const head = <>
     <PageHead title="Leasing reports" lede="How leads become move-ins: how fast they are answered, how far they get, and why they are lost."
-      actions={<PillLinks label="Period" current={`/leasing/reports?range=${range}`}
-        items={(Object.keys(RANGE_LABEL) as (keyof typeof RANGE_LABEL)[]).map((k) => ({ href: `/leasing/reports?range=${k}`, label: RANGE_LABEL[k] }))} />} />
-  );
+      actions={<PillLinks label="Period" current={addressOf(foundation, range, pick)}
+        items={(Object.keys(RANGE_LABEL) as Range[]).map((k) => ({ href: addressOf(foundation, k, pick), label: RANGE_LABEL[k] }))} />} />
+    <Toolbar>
+      <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={pick} onChange={go} />
+      {scoped && <TextButton onClick={() => go(NO_PICK)}>Clear filters</TextButton>}
+    </Toolbar>
+  </>;
   if (!total.leads) {
-    return <Page template="list">{head}<Card><Empty title="No leads in this period">Pick a longer period, or come back once leads have come in.</Empty></Card></Page>;
+    return <Page template="list">{head}<Card>{scoped
+      ? <Empty title="No leads at the places picked">No lead in this period asked about a property in the filter. Pick other places, a longer period, or press Clear filters.</Empty>
+      : <Empty title="No leads in this period">Pick a longer period, or come back once leads have come in.</Empty>}</Card></Page>;
   }
   const first = funnel[0]?.n ?? 0;
   return (
@@ -93,7 +119,7 @@ export default function ReportsView({ range, target, total, funnel, byMonth, byS
             { label: 'Showings booked', value: showings.booked.toLocaleString('en-US') },
             { label: 'Came to the showing', value: showings.showed + showings.noShow ? `${pct(showings.showed, showings.showed + showings.noShow)}%` : '0%',
               sub: `${showings.noShow} didn’t come` },
-            { label: 'Calls on leads', value: calls.onLeads.toLocaleString('en-US'), sub: `of ${plural(calls.all, 'call')} read from the phones` },
+            { label: 'Calls on leads', value: calls.onLeads.toLocaleString('en-US'), sub: `of ${plural(calls.all, 'call')} read from the phones${scoped ? ', with every call on no lead' : ''}` },
             { label: 'Leasing line calls not answered', value: calls.line ? `${pct(calls.lineMissed, calls.line)}%` : '0%', sub: `${calls.lineMissed} of ${calls.line}`,
               tone: calls.line && pct(calls.lineMissed, calls.line) >= 20 ? 'warn' : undefined },
           ]} />
@@ -125,6 +151,10 @@ export default function ReportsView({ range, target, total, funnel, byMonth, byS
             : <p className="n-sub">No lead was marked lost in this period.</p>}
         </CardBody>
       </Card>
+
+      {scoped && <Footnote>The leads, showings, calls on leads and units are those at the places picked (a building counts under its property).
+        A call to the leasing line that belongs to no lead has no property, so the calls read from the phones and the leasing line’s
+        unanswered calls, here and in What stands out, count every such call whatever is picked.</Footnote>}
     </Page>
   );
 }

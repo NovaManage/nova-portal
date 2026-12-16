@@ -13,7 +13,7 @@ import {
 import { readAll } from '@/lib/supabase/read-all';
 import { todayNY } from '@/lib/dates';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
-import { pickerChoices, propertyLabel, withParts } from '@/lib/property-foundation';
+import { formChoices, propertyLabel, withParts } from '@/lib/property-foundation';
 
 type Db = { from: (t: string) => any };
 
@@ -209,11 +209,16 @@ export async function loadUnits(sb: Db): Promise<UnitPick[]> {
   return all(() => sb.from('leasing_units').select('rm_location_id, rm_unit_id, property_id, name, street').is('gone_at', null).order('rm_location_id').order('rm_unit_id'));
 }
 
-/** A property a case can be at, from the one property foundation: parts labelled under their property, with every part under it (`within`). */
-export type PropertyPick = { id: string; name: string; within: string[] };
-export async function loadProperties(sb: Db): Promise<PropertyPick[]> {
+/**
+ * A property a case can be at, from the one property foundation, as every form's property choice offers it
+ * (`formChoices`, for `PropertySelect`): parts labelled and placed under their property, then the property
+ * groups a level makes; with every part under it (`within`). `keep` adds the property a case already has, so
+ * editing it never loses what is saved.
+ */
+export type PropertyPick = { id: string; name: string; within: string[]; depth: number; parent: string | null; short: string; level?: boolean };
+export async function loadProperties(sb: Db, keep: Array<string | null | undefined> = []): Promise<PropertyPick[]> {
   const f = await loadPropertyFoundation(sb);
-  return pickerChoices(f).map((p) => ({ id: p.id, name: p.label, within: [...withParts(f, [p.id])] }));
+  return formChoices(f, { keep: keep.filter((k): k is string => !!k) }).map((p) => ({ ...p, within: [...withParts(f, [p.id])] }));
 }
 
 /** The people who can follow a case: everyone signed in to a module the portal shows names of. */

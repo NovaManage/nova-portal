@@ -14,7 +14,7 @@ import {
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Confirm, DL, Detail, Dialog, Field, Footnote, LinkButton, Money, Page, PageHead,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Confirm, DL, Detail, Dialog, Field, Footnote, LinkButton, Money, Page, PageHead, PropertySelect,
   Seg, TextButton, Timeline, fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
 
@@ -613,9 +613,7 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
         </Field>
         {text('ref_no', 'Their number', { max: 80 })}
         <Field label="Property" htmlFor="cd-prop">
-          <select id="cd-prop" className="n-select" value={f.property_id} onChange={(e) => set({ property_id: e.target.value })}>
-            {properties.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
+          <PropertySelect id="cd-prop" choices={properties} value={f.property_id || null} onChange={(v) => set({ property_id: v ?? '' })} />
         </Field>
         {text('address', 'Address', { max: 240 })}
         {text('unit_name', 'Unit', { max: 40 })}
