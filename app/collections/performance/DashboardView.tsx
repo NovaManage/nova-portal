@@ -45,7 +45,8 @@ const sum = <T,>(a: T[], f: (x: T) => number) => a.reduce((s, x) => s + Number(f
 const band = (p: number) => (p >= 0.8 ? 'ok' : p >= 0.7 ? 'warn' : 'stop') as 'ok' | 'warn' | 'stop';
 const uniq = (a: string[]) => [...new Set(a.filter(Boolean))].sort();
 const portOrder = (a: string[]) => OLD_CODES.filter((p) => a.includes(p)).concat(uniq(a).filter((p) => !OLD_CODES.includes(p)));
-const Pct = ({ p }: { p: number }) => <Badge tone={band(p)}>{pct2(p)}</Badge>;
+/** A figure in a pill: never broken across lines ("63.5 / 0%" on a phone at 160% text, Dec 16 2026); the table scrolls instead. */
+const Pct = ({ p }: { p: number }) => <Badge tone={band(p)} className="n-tabular">{pct2(p)}</Badge>;
 /** 11/29/2026 as 2026-11-29, for a file name. */
 const isoDay = (t: string) => t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/, (_, m, d, y) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
 

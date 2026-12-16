@@ -230,6 +230,9 @@
 /* A badge with a phrase rather than a word ("premium breakdown per property") wraps inside a
    narrow cell or a phone card instead of running out of it. */
 /* .n-badge.wrap: every badge wraps when it must now; kept so older markup still reads. */
+/* A badge holding a figure (.n-tabular: "63.50%") never breaks inside it, as figures never do; its table scrolls
+   instead (Collections performance on a phone at 160% text read "63.5 / 0%", Dec 16 2026). */
+.n-badge.n-tabular { white-space: nowrap; overflow-wrap: normal; }
 
 /* ==================================================================== CARD */
 .n-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl); min-width: 0; }

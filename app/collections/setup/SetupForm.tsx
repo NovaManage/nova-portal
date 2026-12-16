@@ -288,7 +288,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
         <PageSection id="people" title="Who gets what" sub="Who each email goes to, and who is copied on it.">
           <Card>
             <CardHead title="The people" level={3} actions={editActions('people', initial.lead_email || initial.supervisor_email || initial.attorney_email ? 'Edit' : 'Add')}
-              sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list, and the attorney “Email the attorney” from a case." />
+              sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list and the who-still-owes check on the 11th and 14th, and the attorney “Email the attorney” from a case." />
             <CardBody>
               {locked('people') ? <DL items={[
                 { label: 'Collections lead', value: shown(v.lead_email) },
@@ -297,7 +297,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
               ]} /> : <div className="n-stack loose">
                 <p className="n-sub n-m0">Separate several addresses with commas.</p>
                 {text('lead_email', 'Collections lead', 'The review-ready email and the daily to-do.', 'name@novamanage.com')}
-                {text('supervisor_email', 'PM supervisor', 'The pre-quit call list.', 'name@novamanage.com')}
+                {text('supervisor_email', 'PM supervisor', 'The pre-quit call list, and who still owes on the 11th and 14th.', 'name@novamanage.com')}
                 {text('attorney_email', 'Attorney', 'Used by “Email the attorney”.', 'attorney@firm.com')}
               </div>}
             </CardBody>
