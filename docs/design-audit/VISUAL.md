@@ -308,6 +308,7 @@ Looked at on the test project's seed at 1440, 2752 and an iPhone 14 at 160% text
 | Insurance reports `/analytics` | good (g g g g g g g g) | Analytics and History as one page in three tabs: What it costs, By property over time, By building; nothing of either lost |
 | Old History `/history` | good (g g g g g g g g) | Lands on Reports' By property over time |
 | Insurance setup `/manage` | good (g g g g g g g g) | Lists renamed Setup and laid out like the other sections' Setup: every list and setting in sections with the list beside them, each with its own Add. Properties show their buildings in their row (no Buildings tab) and their owner and units from Rent Manager; Our standards and the reminders moved here from Renewals; who new recommendations go to moved here. Empty columns are left out and short cells stay on one line |
+| Renewals `/renewals` | good (g g g g g g g g) | Unchanged: the reminder settings panel lives in this folder (`app/renewals/RemindersPanel.tsx`), but it is drawn only on Insurance setup, above. Nothing on Renewals itself moved. |
 | Renewals `/renewals` | good (g g g g g g g g) | Only renewals: Our standards and Reminders moved to Setup |
 | A renewal `/renewals/[id]` | good (g g g g g g g g) | Actions is one button as wide as the Brokers card, on top of it, moving with it on a narrow window; the Brokers card keeps only what isn't in Actions. The checklist follows the six steps, under each step's name |
 | Recommendations `/recs` | good (g g g g g g g g) | Who new items go to is a link to Setup, where it is set |

@@ -58,6 +58,9 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
   };
   const cancel = () => setV(initial);
   const ticked = templates.filter((t) => v.move_out_templates.includes(t.id));
+  // The properties whose move-outs are not read, and how a card changes them (kept to one place).
+  const leftOut = v.excluded_properties;
+  const setLeftOut = (x: string[]) => set('excluded_properties', x);
 
   const good = (runs.find((r) => r.status === 'done') ?? null) as RunInfo;
   const last = (runs[0] ?? null) as RunInfo;
@@ -93,7 +96,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
             { label: 'Move-out inspection template', value: ticked.length ? ticked.map((t) => t.name).join(', ')
               : named.length ? `Any template named “Move Out” (${named.map((t) => t.name).join(', ')})` : orNotSet(null, 'None ticked and none is named “Move Out”: no move-out will find its inspection') },
             { label: 'Inspect within', value: `${plural(Number(v.inspect_days), 'day')} after the move-out` },
-            { label: 'Properties left out', value: v.excluded_properties.length ? v.excluded_properties.map(placeName).join(', ') : orNotSet(null, 'None left out') },
+            { label: 'Properties left out', value: leftOut.length ? leftOut.map(placeName).join(', ') : orNotSet(null, 'None left out') },
           ]} />}>
           <div className="n-stack loose">
             <Field label="Which AppWork template is the move-out inspection"
@@ -121,17 +124,17 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
             <Field label="Properties left out" htmlFor="cs-leftout" hint="Move-outs here are not read, such as the management company’s own property. Properties no longer managed are left out on their own.">
               <div className="n-stack tight">
                 <div className="n-chips">
-                  {v.excluded_properties.map((k) => (
+                  {leftOut.map((k) => (
                     <Chip key={k} removeLabel={`Read move-outs at ${placeName(k)} again`}
-                      onRemove={() => set('excluded_properties', v.excluded_properties.filter((x) => x !== k))}>{placeName(k)}</Chip>
+                      onRemove={() => setLeftOut(leftOut.filter((x) => x !== k))}>{placeName(k)}</Chip>
                   ))}
-                  {v.excluded_properties.length === 0 && <span className="n-sub">None left out.</span>}
+                  {leftOut.length === 0 && <span className="n-sub">None left out.</span>}
                 </div>
-                <select id="cs-leftout" className="n-select" value="" onChange={(e) => e.target.value && set('excluded_properties', [...v.excluded_properties, e.target.value])}>
+                <select id="cs-leftout" className="n-select" value="" onChange={(e) => e.target.value && setLeftOut([...leftOut, e.target.value])}>
                   <option value="">Leave out a property…</option>
                   {[...new Set(places.map((p) => p.location))].map((loc) => (
                     <optgroup key={loc} label={loc}>
-                      {places.filter((p) => p.location === loc && !v.excluded_properties.includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
+                      {places.filter((p) => p.location === loc && !leftOut.includes(p.key)).map((p) => <option key={p.key} value={p.key}>{p.name}</option>)}
                     </optgroup>))}
                 </select>
               </div>
