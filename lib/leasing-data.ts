@@ -421,16 +421,16 @@ export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]>
   return (data ?? []) as JobRun[];
 }
 
-export type OfferView = { id: string; property_id: string; property_name: string; unit_id: string | null; unit_name: string | null;
+export type OfferView = { id: string; special_id: string; property_id: string; property_name: string; unit_id: string | null; unit_name: string | null;
   kind: 'first_month' | 'no_proration'; first_month_cents: number | null; move_in_from: string | null; starts_on: string | null; ends_on: string; note: string | null };
 /** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
 export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
   const [{ data }, foundation] = await Promise.all([
-    sb.from('leasing_offers').select('id, property_id, unit_id, kind, first_month_cents, move_in_from, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
+    sb.from('leasing_offers').select('id, special_id, property_id, unit_id, kind, first_month_cents, move_in_from, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
       .gte('ends_on', today).order('ends_on'),
     loadPropertyFoundation(sb),
   ]);
-  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
+  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, special_id: o.special_id ?? o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
     unit_name: o.unit?.name ?? null, kind: o.kind ?? 'first_month', first_month_cents: o.first_month_cents, move_in_from: o.move_in_from ?? null, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), foundation);
 }
 

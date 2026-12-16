@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { OfferView, KnowledgeView, PlaceView, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
-import Offers, { OfferDrawer } from './Offers';
+import Offers, { OfferDrawer, type Special } from './Offers';
 import { noProrationTerms, offersOn, offerWords } from '@/lib/leasing-closing-core';
 import UnitTypes from './UnitTypes';
 import Places from './Places';
@@ -86,6 +86,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
   const [offering, setOffering] = useState<string | null>(null);
   // Adding a first-month offer: for anything (from the page), or starting on one unit (from its drawer).
   const [adding, setAdding] = useState<null | { property_id: string; unit_id: string }>(null);
+  const [changing, setChanging] = useState<Special | null>(null);
 
   const words = q.trim().toLowerCase();
   const byStatus = (u: UnitView) => (show === 'all' ? true : show === 'available' ? isAvailable(u.status) : u.status === show);
@@ -201,7 +202,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         next read. A unit in Make Ready or a turn counts as vacant, being made ready. To keep a vacant unit from being offered without
         changing Rent Manager, switch off Offered instead.
       </Alert>}
-      {(offers.length > 0 || can.edit) && <Offers offers={offers} canEdit={can.edit} onAdd={() => setAdding({ property_id: '', unit_id: '' })} />}
+      {(offers.length > 0 || can.edit) && <Offers offers={offers} canEdit={can.edit} onAdd={() => setAdding({ property_id: '', unit_id: '' })} onChange={setChanging} />}
       <Card>
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a unit" placeholder="Unit, street, property or note"
@@ -230,6 +231,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
       {open && <UnitDrawer offers={offersOn(offers, open, today)} unit={open} today={today} canEdit={can.edit} parkingTypes={parkingTypes} onClose={() => setOpen(null)}
         onOffer={() => { setAdding({ property_id: open.property_id, unit_id: open.id }); setOpen(null); }} />}
       {adding && <OfferDrawer units={units} start={adding} onClose={() => setAdding(null)} />}
+      {changing && <OfferDrawer units={units} special={changing} onClose={() => setChanging(null)} />}
     </Page>
   );
 }

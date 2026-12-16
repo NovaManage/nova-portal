@@ -591,7 +591,8 @@ async function seedUnits() {
     ...(other ? [{ id: sid(T.offer, 2), property_id: other.property_id, unit_id: other.id, first_month_cents: 49900, starts_on: null, ends_on: dayOff(-7), note: null }] : []),
     // No prorated rent on every property with an open unit, as a month-end promotion is set (Dec 16 2026): moving in from
     // twelve days on, until two weeks from now.
-    ...[...new Set(open.map((u) => u.property_id))].map((pid, i) => ({ id: sid(T.offer, 10 + i), property_id: pid, unit_id: null, kind: 'no_proration',
+    // One special on all of them (one line on the page), as the portal saves it.
+    ...[...new Set(open.map((u) => u.property_id))].map((pid, i) => ({ id: sid(T.offer, 10 + i), special_id: sid(T.offer, 9), property_id: pid, unit_id: null, kind: 'no_proration',
       first_month_cents: null, move_in_from: dayOff(12), starts_on: null, ends_on: dayOff(15), note: null })),
   ];
   return {

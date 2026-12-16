@@ -4,7 +4,9 @@ import { useState } from 'react';
 import type { OfferView, UnitView } from '@/lib/leasing-data';
 import { removeOffer, saveOffer } from '@/lib/leasing-unit-actions';
 import { useRun } from '@/lib/useRun';
-import { noProrationTerms, offerWords } from '@/lib/leasing-closing-core';
+import { noProrationTerms, offerWords, specialsOf, whereWords, type Special as SpecialOf } from '@/lib/leasing-closing-core';
+export type { Special };
+type Special = SpecialOf<OfferView>;
 import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, Seg, TextButton, fmtDate, type Column } from '@/components/ui';
 
 /*
@@ -15,37 +17,37 @@ import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, Seg, Text
  *   prorated rent, the unit move-in ready, the deposit paid in full with January's rent).
  * Shown beside the unit's rent, on the lead, and told to renters by the automatic replies.
  */
-export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]; canEdit: boolean; onAdd: () => void }) {
-  const [removing, setRemoving] = useState<OfferView | null>(null);
+export default function Offers({ offers, canEdit, onAdd, onChange }: { offers: OfferView[]; canEdit: boolean; onAdd: () => void; onChange: (sp: Special) => void }) {
+  const [removing, setRemoving] = useState<Special | null>(null);
   const { run, busy } = useRun();
   if (!offers.length && !canEdit) return null;
-  const cols: Column<OfferView>[] = [
-    { key: 'where', label: 'On', sortValue: (o) => `${o.property_name} ${o.unit_name ?? ''}`, render: (o) => <>
-      <div className="n-strong">{o.unit_name ? `Unit ${o.unit_name}` : 'Every unit'}</div><div className="n-sub">{o.property_name}</div></> },
-    { key: 'kind', label: 'Offer', sortValue: (o) => offerWords(o, fmtDate), render: (o) => <>{offerWords(o, fmtDate)}
-      {o.kind === 'no_proration' && <div className="n-sub">{noProrationTerms(o, fmtDate)}</div>}</> },
-    { key: 'ends_on', label: 'Until', render: (o) => <>{fmtDate(o.ends_on)}{o.starts_on && <div className="n-sub">From {fmtDate(o.starts_on)}</div>}</> },
-    { key: 'note', label: 'Note', phoneHide: true, noSort: true, render: (o) => o.note ?? <span className="n-sub">None</span> },
-    ...(canEdit ? [{ key: 'end', label: '', noSort: true, render: (o: OfferView) => <Button size="sm" variant="ghost" onClick={() => setRemoving(o)}>Remove</Button> } as Column<OfferView>] : []),
+  const specials = specialsOf(offers);
+  // One line per special, with every property and unit it is on (owner, Dec 16 2026: "one line each special and include
+  // all properties and units in that, instead of having separate lines for each property"); Change adds or takes off
+  // properties and units, or changes its terms.
+  const cols: Column<Special>[] = [
+    { key: 'kind', label: 'Offer', sortValue: (sp) => offerWords(sp.first, fmtDate), render: (sp) => <>
+      <div className="n-strong">{offerWords(sp.first, fmtDate)}</div>
+      {sp.first.kind === 'no_proration' && <div className="n-sub">{noProrationTerms(sp.first, fmtDate)}</div>}</> },
+    { key: 'where', label: 'On', sortValue: (sp) => sp.properties.length, render: (sp) => <>
+      <div>{sp.properties.length === 1 ? 'One property' : `${sp.properties.length} properties`}</div><div className="n-sub">{whereWords(sp)}</div></> },
+    { key: 'ends_on', label: 'Until', sortValue: (sp) => sp.first.ends_on, render: (sp) => <>{fmtDate(sp.first.ends_on)}{sp.first.starts_on && <div className="n-sub">From {fmtDate(sp.first.starts_on)}</div>}</> },
+    { key: 'note', label: 'Note', phoneHide: true, noSort: true, render: (sp) => sp.first.note ?? <span className="n-sub">None</span> },
+    ...(canEdit ? [{ key: 'end', label: '', noSort: true, render: (sp: Special) => <span className="n-chips">
+      <Button size="sm" onClick={() => onChange(sp)}>Change</Button>
+      <Button size="sm" variant="ghost" onClick={() => setRemoving(sp)}>Remove</Button></span> } as Column<Special>] : []),
   ];
-  // One line at the top of the page, folded (owner, Dec 8 2026: "Make sure the offer option and list do not take up
-  // too much of the page on top"); the list opens under it. Adding one is the page's "Add a first-month offer".
-  // Said by kind: one offer on every property is many rows, and "40 on now" would hide what it is.
-  const kinds = [...new Set(offers.map((o) => o.kind))].map((k) => {
-    const of = offers.filter((o) => o.kind === k);
-    const props = new Set(of.map((o) => o.property_name));
-    return `${k === 'no_proration' ? 'No prorated rent' : 'Lower first month'} at ${props.size > 3 ? `${props.size} properties` : [...props].join(', ')}`;
-  });
-  const sum = !offers.length ? 'None on now.' : `${kinds.join('; ')}.`;
+  const sum = !specials.length ? 'None on now.'
+    : `${specials.map((sp) => `${sp.first.kind === 'no_proration' ? 'No prorated rent' : 'Lower first month'} at ${sp.properties.length > 3 ? `${sp.properties.length} properties` : sp.properties.map((p) => p.name).join(', ')}`).join('; ')}.`;
   return (
     <Fold title="Move-in offers" summary={sum}>
-      {offers.length
-        ? <DataTable rows={offers} rowKey={(o) => o.id} columns={cols} defaultSort={{ key: 'ends_on', dir: 'asc' }} stickyKey="leasing.offers" />
+      {specials.length
+        ? <DataTable rows={specials} rowKey={(sp) => sp.id} columns={cols} defaultSort={{ key: 'ends_on', dir: 'asc' }} stickyKey="leasing.offers.specials" />
         : <p className="n-sub">No offer on now. {canEdit ? <>Add one to charge less for the first month, or no prorated rent, at a property or a unit. <Button size="sm" onClick={onAdd}>Add a move-in offer</Button></> : null}</p>}
       <p className="n-footnote">Nothing is posted to Rent Manager: charge the first month there as usual, and with no prorated rent, charge no rent for the days before the next month.</p>
       {removing && <Confirm danger title="Remove this offer?" confirmLabel="Remove" busy={busy} onClose={() => setRemoving(null)}
         onConfirm={() => run(() => removeOffer(removing.id)).then((r) => { if (r.ok) setRemoving(null); })}>
-        <p>{removing.unit_name ? `Unit ${removing.unit_name}` : 'Every unit'} at {removing.property_name} goes back to {removing.kind === 'no_proration' ? 'prorated rent' : 'the full first month'}.
+        <p>{whereWords(removing)} {removing.properties.length === 1 && !removing.properties[0].units.length ? 'goes' : 'go'} back to {removing.first.kind === 'no_proration' ? 'prorated rent' : 'the full first month'}.
           A lead already signed keeps what Rent Manager charged them.</p>
       </Confirm>}
     </Fold>
@@ -57,24 +59,31 @@ export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]
 export const OFFER_LINE = 'A lower first month, or no prorated rent, for properties or units, until a date. It shows on the units and the leads, and the automatic replies tell renters about it. Nothing is posted to Rent Manager: charge the rent there as the offer says.';
 
 /** Add offers on one or more properties and units; from a unit's drawer it starts on that unit. */
-export function OfferDrawer({ units, onClose, start }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string } }) {
+export function OfferDrawer({ units, onClose, start, special }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string };
+  /** The special being changed: its terms, properties and units filled in. */
+  special?: Special | null }) {
   const { run, busy } = useRun();
   const properties = [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const [x, setX] = useState({ property_ids: start?.property_id ? [start.property_id] : [] as string[], unit_ids: start?.unit_id ? [start.unit_id] : [] as string[],
+  const f = special?.first;
+  const [x, setX] = useState(f ? {
+    property_ids: special!.properties.map((p) => p.id), unit_ids: special!.rows.map((o) => o.unit_id).filter((id): id is string => !!id),
+    kind: f.kind, first_month: f.first_month_cents === null ? '99' : String(f.first_month_cents / 100), move_in_from: f.move_in_from ?? '',
+    starts_on: f.starts_on ?? '', ends_on: f.ends_on, note: f.note ?? '' } : {
+    property_ids: start?.property_id ? [start.property_id] : [] as string[], unit_ids: start?.unit_id ? [start.unit_id] : [] as string[],
     kind: 'first_month' as 'first_month' | 'no_proration', first_month: '99', move_in_from: '', starts_on: '', ends_on: '', note: '' });
   const many = x.property_ids.length > 1;
   // The units of the properties chosen, each named with its property when there are several.
   const here = units.filter((u) => x.property_ids.includes(u.property_id))
     .sort((a, b) => a.property_name.localeCompare(b.property_name) || a.name.localeCompare(b.name, 'en', { numeric: true }));
   const save = async () => {
-    const r = await run(() => saveOffer({ ...x, starts_on: x.starts_on || null, move_in_from: x.move_in_from || null }));
+    const r = await run(() => saveOffer({ ...x, special_id: special?.id ?? null, starts_on: x.starts_on || null, move_in_from: x.move_in_from || null }));
     if (r?.ok) onClose();
   };
   return (
-    <Drawer title="Add a move-in offer" context="Units" onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the offer</Button></>}>
+    <Drawer title={special ? 'Change the move-in offer' : 'Add a move-in offer'} context="Units" onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>{special ? 'Save the changes' : 'Save the offer'}</Button></>}>
       <div className="n-stack loose">
-        <p className="n-sub">{OFFER_LINE}</p>
+        <p className="n-sub">{special ? 'Add or take off properties and units, or change the terms. It stays one offer.' : OFFER_LINE}</p>
         <Field label="Offer">
           <Seg label="Offer" value={x.kind} onChange={(k) => setX({ ...x, kind: k })}
             items={[{ key: 'first_month', label: 'Lower first month' }, { key: 'no_proration', label: 'No prorated rent' }]} />

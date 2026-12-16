@@ -372,5 +372,13 @@ check('what is waiting is counted one way: Today, the menu and Home all read lea
     assert.match(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /inventoryNeeds\(/, `${f} counts Inventory with inventoryNeeds`);
 });
 
+check('an agent’s email to a Zillow relay address lands on that Zillow lead, as ours (owner, Dec 16 2026)', () => {
+  // The reader gives a relay-only lead its relay as its address (lib/leasing-contacts.ts allLeads).
+  const relay = ['abc123', 'convo.zillow.com'].join('@');
+  const leads = [{ id: 'z', email: relay, received_at: '2026-12-10T10:00:00Z' }];
+  const r = leadForEmail(leads, { from: 'Agent <agent@nova.example.com>', to: `Renter via Zillow <${relay}>`, at: '2026-12-11T10:00:00Z' }, 'nova.example.com');
+  assert.deepEqual([r?.lead.id, r?.direction], ['z', 'out']);
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nAll leasing contact checks passed.');

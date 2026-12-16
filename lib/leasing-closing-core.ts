@@ -202,3 +202,32 @@ export function noProrationTerms(o: Pick<Offer, 'move_in_from' | 'ends_on'>, day
   return `Move in as early as ${day(from)} with no prorated rent charged for the rest of ${month}, if the unit is ready to move in. `
     + `To qualify, the security deposit is paid in full together with ${next}’s rent. The offer is on until ${day(o.ends_on)}.`;
 }
+
+/** An offer row as a special is built from: its special, property and unit, and its terms. */
+export type SpecialRow = Offer & { special_id: string; property_name: string; unit_name: string | null };
+
+/** A special: the rows saved together (its properties and units), one line on the page (owner, Dec 16 2026). */
+export type Special<O extends SpecialRow = SpecialRow> = { id: string; first: O; rows: O[]; properties: { id: string; name: string; units: string[] }[] };
+
+/** The offers grouped into their specials, the one ending soonest first. */
+export function specialsOf<O extends SpecialRow>(offers: O[]): Special<O>[] {
+  const m = new Map<string, O[]>();
+  for (const o of offers) m.set(o.special_id, [...(m.get(o.special_id) ?? []), o]);
+  return [...m.entries()].map(([id, rows]) => {
+    const props = new Map<string, { id: string; name: string; units: string[] }>();
+    for (const o of rows) {
+      const p = props.get(o.property_id) ?? { id: o.property_id, name: o.property_name, units: [] };
+      if (o.unit_name) p.units.push(o.unit_name);
+      props.set(o.property_id, p);
+    }
+    for (const p of props.values()) p.units.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    return { id, first: rows[0], rows, properties: [...props.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  }).sort((a, b) => a.first.ends_on.localeCompare(b.first.ends_on));
+}
+
+/** Where a special is on, in words: "Every unit at Sample Court; units 1A, 2B at Example Gardens". */
+export const whereWords = (sp: Special<any>, max = 6) => {
+  const parts = sp.properties.map((p) => (p.units.length ? `${p.units.length === 1 ? 'unit' : 'units'} ${p.units.join(', ')} at ${p.name}` : p.name));
+  return parts.length > max ? `${parts.slice(0, max).join('; ')}; and ${parts.length - max} more` : parts.join('; ');
+};
+
