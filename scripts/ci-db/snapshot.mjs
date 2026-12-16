@@ -35,10 +35,18 @@ const url = sessionPoolerUrl(process.env.TEST_DATABASE_URL);
 
 const prefix = (process.env.PG_RUN ?? '').split(' ').filter(Boolean);
 const bin = (name) => (process.env.PG_BIN ? path.join(process.env.PG_BIN, name) : name);
+// The test project can be slow when its CPU is throttled (Dec 16 2026): each command may take up to 8 minutes and
+// is tried twice, then the script fails saying which one, rather than hang. pg_dump turns the statement timeout
+// off for its own session; the psql reads do the same below.
 function run(name, args) {
   const cmd = prefix.length ? prefix[0] : bin(name);
   const full = prefix.length ? [...prefix.slice(1), name, ...args] : args;
-  const r = spawnSync(cmd, full, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+  let r;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    r = spawnSync(cmd, full, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: 8 * 60 * 1000 });
+    if (r.status === 0) break;
+    if (attempt === 1) console.error(`${name} failed (${r.signal ? 'took over 8 minutes' : `exit ${r.status}`}); trying once more.`);
+  }
   if (r.status !== 0) {
     // Never print the arguments: they hold the connection string.
     console.error(`${name} failed (exit ${r.status}): ${(r.stderr || r.error?.message || '').replaceAll(url, '<TEST_DATABASE_URL>').slice(0, 2000)}`);
@@ -46,7 +54,8 @@ function run(name, args) {
   }
   return r.stdout;
 }
-const sql = (q) => run('psql', [url, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-c', q]);
+const NO_TIMEOUT = ['-c', 'set statement_timeout = 0'];
+const sql = (q) => run('psql', [url, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...NO_TIMEOUT, '-c', q]);
 const rows = (q) => sql(q).split('\n').filter(Boolean);
 
 // Read only, start to finish.
@@ -137,7 +146,7 @@ for (const t of tables) {
     and not attisdropped and attgenerated = '' order by attnum`);
   const where = setupRowFilter({ hasUuidId: t.hasUuidId, personCols: personCols.get(t.name) ?? [] });
   const colList = cols.map((c) => `"${c}"`).join(', ');
-  const data = run('psql', [url, '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-c',
+  const data = run('psql', [url, '-X', '-q', '-v', 'ON_ERROR_STOP=1', ...NO_TIMEOUT, '-c',
     `\\copy (select ${colList} from ${t.name} x where ${where} order by x::text) to stdout`]);
   const n = data ? data.split('\n').filter((l) => l !== '').length : 0;
   if (!n) continue;

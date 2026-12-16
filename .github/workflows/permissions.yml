@@ -160,7 +160,8 @@ jobs:
   snapshot:
     name: Database snapshot
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Seconds on a healthy test project; room for a throttled one (each command gets 8 minutes and a retry).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
