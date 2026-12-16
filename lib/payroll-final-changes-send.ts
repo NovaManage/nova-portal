@@ -7,6 +7,7 @@
 
 import { changeGuideState } from '@/lib/payroll-guide-state';
 import { logEvent, portalUrl } from '@/lib/payroll-notify';
+import { approverRecipient } from '@/lib/payroll-jobs';
 
 const usDate = (iso: string | null | undefined) => {
   if (!iso) return null;
@@ -19,19 +20,18 @@ export async function emailApproverChanges(db: any, runId: string, guide: any): 
   const step = (guide?.steps ?? []).find((s: any) => s.key === 'process');
   const d = step?.data;
   if (!d?.finalVsApproved?.changed || d.toviChanges || !d.fingerprint) return null;
-  const [{ data: settings }, { data: g }] = await Promise.all([
-    db.from('payroll_settings').select('key, value').in('key', ['tovi_email', 'tovi_name']),
+  const [approver, { data: g }] = await Promise.all([
+    approverRecipient(db), // the Approver job, else the old setting
     db.from('payroll_run_guide').select('state').eq('run_id', runId).maybeSingle(),
   ]);
-  const setting = (k: string) => ((settings ?? []) as any[]).find((x) => x.key === k)?.value ?? null;
-  const to = String(setting('tovi_email') ?? '').trim();
+  const to = approver.email ?? '';
   const state = (g as any)?.state ?? {};
   if (state.toviChanges?.fingerprint === d.fingerprint) return null;
-  if (!to) return 'no address for the approver on Payroll setup';
+  if (!to) return 'nobody holds the Approver job';
   const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
   if (!mailerConfigured) return 'no mail server';
   const { subject, html } = emails.payrollFinalChanges({
-    name: setting('tovi_name'), period: String(guide.header?.period ?? ''), checkDate: null,
+    name: approver.name, period: String(guide.header?.period ?? ''), checkDate: null,
     approvedOn: usDate(state.tovi?.approved_at),
     rows: (d.finalRows ?? []) as any[], reasons: (d.tieOut?.explain ?? []) as string[],
     url: `${portalUrl()}/payroll/runs/${runId}?step=process`,

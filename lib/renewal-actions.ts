@@ -20,7 +20,9 @@ import { savePlanFromForm, addPropertyMidTerm } from '@/lib/actions';
 import { ontoPlan } from '@/lib/renewal-onto';
 import { fmtMoney, fmtDate } from '@/components/ui/format';
 
-type Result = { ok: true; message?: string; id?: string; ids?: string[] } | { ok: false; error: string };
+import type { Result as Shared } from '@/lib/actions';
+/** The shared Result; a saved row's id (or ids) rides along on success. */
+type Result = Shared | ({ ok: true; message?: string } & { id?: string; ids?: string[] });
 const fail = (e: any): Result => ({ ok: false, error: e?.message ?? String(e) });
 
 function num(v: FormDataEntryValue | null): number | null {

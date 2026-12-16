@@ -1,19 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAct } from '@/components/collections/useAct';
+import { useRun } from '@/lib/useRun';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { linkInspection, setMoveOutReason } from '@/lib/compliance-actions';
 import {
-  EVICTION_LABEL, INSPECTION_LABEL, PORTFOLIO_NAMES, REASONS, REASON_LABEL, TENANCY_BUCKETS, actionDue, addDays, daysBetween, inspectionTone,
+  EVICTION_LABEL, INSPECTION_LABEL, REASONS, REASON_LABEL, TENANCY_BUCKETS, actionDue, addDays, daysBetween, inspectionTone,
   tenancyBucket, tenancyText, type Reason,
 } from '@/lib/compliance-core';
 import type { InspLite, MoveOut } from '@/lib/compliance-data';
 
 import {
-  Alert, Badge, BarList, Button, Card, CardBody, CardHead, Chip, DataTable, DL, Drawer, Empty, Field, Figures, Footnote, Icon, LinkButton, Money,
-  Page, PageHead, Seg, Tabs, Timeline, Toolbar, fmtDate, plural, useSticky, type BarItem, type Column, type Tone,
+  Alert, Badge, BarList, Button, Card, CardBody, CardHead, Chip, DataTable, DatePicker, DL, Drawer, Empty, Field, Figures, Footnote, Icon, LinkButton, Money,
+  Page, PageHead, PropertyFilter, Seg, Tabs, TextButton, Timeline, Toolbar, fmtDate, plural, usePropertyPick, useSticky, type BarItem, type Column, type Tone,
 } from '@/components/ui';
+import { groupNamesOf, matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { dtf } from '@/lib/dates';
 
 /** A note quoted from Rent Manager often carries its own quote marks: ours replace them, never double them. */
@@ -40,11 +41,18 @@ const median = (xs: number[]) => { if (!xs.length) return null; const t = [...xs
 const isEviction = (r: MoveOut) => r.reason === 'eviction';
 const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const appworkUrl = (id: number) => `https://admin.appworkco.com/inspections/${id}`;
+/** The portfolio group a move-out's property is in, if any. */
+const portfolioOf = (r: MoveOut) => r.portfolio;
 const place = (r: MoveOut) => `${r.property}${r.unit ? `\u00a0· ${r.unit}` : ''}`;
-const toneOf = (t: ReturnType<typeof inspectionTone>): Tone => (t === 'mute' ? 'neutral' : t);
+/** Every day from one to the other, for the date range's calendars. */
+const everyDay = (from: string, to: string): string[] => {
+  const out: string[] = [];
+  for (let d = from; d <= to && out.length < 20_000; d = addDays(d, 1)) out.push(d);
+  return out;
+};
 /** One tone for one state, wherever its pill shows: "Assigned, not done" is blue in every list, never red in
     one and blue in the next. How late it is has its own badge ("N days overdue"), in How it was done. */
-const stateTone = (s: MoveOut['status']): Tone => toneOf(inspectionTone({ state: s.state, overdue: 0 }));
+const stateTone = (s: MoveOut['status']): Tone => (inspectionTone({ state: s.state, overdue: 0 }));
 /** Why they left, in words read from the notes, unless it only restates the reason: an eviction read from the
     case in Rent Manager carries a stock line ("Eviction case in Rent Manager"), which the reason Eviction
     beside it already says. Reasons read from the notes (and every other reason) keep the tenant's words. */
@@ -56,7 +64,7 @@ type Range = '60' | 'month' | 'last' | '365' | 'all' | 'dates';
 /* Date range (owner, Dec 10 2026): any two days, beside the set ranges. */
 const RANGES: Array<{ key: Range; label: string }> = [
   { key: '60', label: '60 days' }, { key: 'month', label: 'This month' }, { key: 'last', label: 'Last month' },
-  { key: '365', label: '12 months' }, { key: 'all', label: 'All' }, { key: 'dates', label: 'Date range' },
+  { key: '365', label: '12 months' }, { key: 'all', label: 'Every move-out' }, { key: 'dates', label: 'Date range' },
 ];
 const isDay = (v: string | null | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 type Show = 'all' | 'action' | 'none' | 'unassigned' | 'assigned' | 'done' | 'late';
@@ -81,17 +89,20 @@ const missed = (m: MoveOut) => m.status.onTime === false || (m.status.state !== 
 /** The unit has a new tenant: the inspection question is past, so it is not on the Inspections tab. */
 const isLet = (r: MoveOut, today: string) => !!r.reoccupied_on && r.reoccupied_on <= today;
 
-export default function MoveOutsView({ rows, today, inspectDays, good, last, canRefresh, canMark, initialShow, initialTab, initialOpen }: {
-  rows: MoveOut[]; today: string; inspectDays: number; good: RunInfo; last: RunInfo;
+export default function MoveOutsView({ rows: raw, foundation, today, inspectDays, good, last, canRefresh, canMark, initialShow, initialTab, initialOpen }: {
+  rows: MoveOut[]; foundation: Foundation; today: string; inspectDays: number; good: RunInfo; last: RunInfo;
   canRefresh: boolean; canMark: boolean; initialShow: Show; initialTab: 'inspections' | 'why'; initialOpen?: string | null;
 }) {
+  /* Each move-out's portfolio is the portfolio group its property is in (owner, Dec 15 2026: portfolios
+     come from the property groups, not a list kept in the code). */
+  const rows = useMemo(() => raw.map((r) => ({ ...r, portfolio: groupNamesOf(foundation, r.property_id).portfolios.join(', ') })), [raw, foundation]);
   const [tab, setTab] = useSticky<'inspections' | 'why'>('cm.mo.tab', initialTab);
   // Opened on one move-out (from search or Today): a range wide enough to show it. A move-out
   // older than the last 60 days would otherwise land on a list without it.
   const [range, setRange] = useSticky<Range>('cm.mo.range', '60');
   const [dates, setDates] = useSticky('cm.mo.dates', { from: addDays(today, -30), to: today });
-  const [port, setPort] = useSticky('cm.mo.port', '');
-  const [prop, setProp] = useSticky('cm.mo.prop', '');
+  // The property filter every module shares (location, portfolio, group, property; owner, Dec 15 2026).
+  const [pick, setPick, picked] = usePropertyPick('cm.mo');
   const [q, setQ] = useSticky('cm.mo.q', '');
   const [show, setShow] = useSticky<Show>('cm.mo.show', initialShow);
   const [open, setOpen] = useState<string | null>(initialOpen ?? null);
@@ -120,15 +131,16 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
     window.history.replaceState(null, '', u.toString());
   }, [tab, open]);
 
-  // A row with no portfolio would add a blank choice (and a duplicate key) to the list.
-  const ports = useMemo(() => [...new Set(rows.map((r) => r.portfolio).filter(Boolean))].sort((a, b) => (PORTFOLIO_NAMES[a] ?? a).localeCompare(PORTFOLIO_NAMES[b] ?? b)), [rows]);
-  const propsList = useMemo(() => [...new Set(rows.filter((r) => !port || r.portfolio === port).map((r) => r.property).filter(Boolean))].sort(), [rows, port]);
   const { from, to } = rangeOf(range, today, dates);
-  const scoped = useMemo(() => {
+  // The search, then the property filter, which counts its own choices from what the search leaves.
+  const searched = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return rows.filter((r) => (!port || r.portfolio === port) && (!prop || r.property === prop)
-      && (!t || `${r.tenant} ${r.property} ${r.unit ?? ''} ${r.manager ?? ''} ${r.inspection?.assigned_to ?? ''}`.toLowerCase().includes(t)));
-  }, [rows, port, prop, q]);
+    return rows.filter((r) => !t || `${r.tenant} ${r.property} ${r.unit ?? ''} ${r.manager ?? ''} ${r.inspection?.assigned_to ?? ''}`.toLowerCase().includes(t));
+  }, [rows, q]);
+  const placeRows = useMemo(() => searched.map((r) => r.property_id), [searched]);
+  const scoped = useMemo(() => searched.filter((r) => matchesPick(foundation, r.property_id, pick)), [searched, foundation, pick]);
+  // Every day from the first move-out read to today can be picked for the date range.
+  const pickable = useMemo(() => everyDay(rows[rows.length - 1]?.move_out ?? addDays(today, -365), today), [rows, today]);
   const past = scoped.filter((r) => r.move_out >= from && r.move_out <= to);
   const coming = scoped.filter((r) => r.move_out > today && r.move_out <= addDays(today, 30));
   const firstDay = from === '0000-01-01' ? rows[rows.length - 1]?.move_out : from;
@@ -144,7 +156,7 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
   return (
     <Page template="list">
       <PageHead title="Move-out inspections"
-        lede={rows.length ? takeaway(past.filter((r) => !isLet(r, today)), today, inspectDays, rangeLabel(range, from, to), Boolean(q.trim() || port || prop)) : 'Nothing read yet.'}
+        lede={rows.length ? takeaway(past.filter((r) => !isLet(r, today)), today, inspectDays, rangeLabel(range, from, to), Boolean(q.trim() || picked)) : 'Nothing read yet.'}
         short={rows.length ? `Each inspection is due within ${plural(inspectDays, 'day')} of the move-out.` : undefined}
         actions={<ReadLine good={good} last={last} canRefresh={canRefresh} />} />
       <ReadFailed good={good} last={last} />
@@ -164,19 +176,11 @@ export default function MoveOutsView({ rows, today, inspectDays, good, last, can
             setRange(r);
           }} />
           {range === 'dates' && <>
-            <label className="n-row nowrap">From <input className="n-input auto" type="date" value={dates.from} max={today} aria-label="Moved out from"
-              onChange={(e) => isDay(e.target.value) && setDates({ ...dates, from: e.target.value })} /></label>
-            <label className="n-row nowrap">To <input className="n-input auto" type="date" value={dates.to} max={today} aria-label="Moved out to"
-              onChange={(e) => isDay(e.target.value) && setDates({ ...dates, to: e.target.value })} /></label>
+            <DatePicker label="Moved out from" value={dates.from} available={pickable} onChange={(d) => setDates({ ...dates, from: d })} text={`From ${fmtDate(dates.from)}`} />
+            <DatePicker label="Moved out to" value={dates.to} available={pickable} onChange={(d) => setDates({ ...dates, to: d })} text={`To ${fmtDate(dates.to)}`} />
           </>}
-          <select className="n-select" value={port} onChange={(e) => { setPort(e.target.value); setProp(''); }} aria-label="Portfolio">
-            <option value="">Every portfolio</option>
-            {ports.map((p) => <option key={p} value={p}>{PORTFOLIO_NAMES[p] ?? p}</option>)}
-          </select>
-          <select className="n-select" value={prop} onChange={(e) => setProp(e.target.value)} aria-label="Property">
-            <option value="">Every property</option>
-            {propsList.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={pick} onChange={setPick} />
+          {picked && <TextButton onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
         </Toolbar>
 
         <div role="tabpanel" id={`mo-panel-${tab}`} aria-labelledby={`mo-${tab}`} className="n-stack loose">
@@ -226,7 +230,7 @@ function takeaway(rows: MoveOut[], today: string, inspectDays: number, when: str
 /* ============================================================ inspections */
 
 const SHOW_LABEL: Record<Show, string> = {
-  all: 'All', action: 'Needs action', none: 'No inspection', unassigned: 'Not assigned', assigned: 'Assigned, not done', done: 'Inspected', late: 'Not on time',
+  all: 'Every move-out', action: 'Needs action', none: 'No inspection', unassigned: 'Not assigned', assigned: 'Assigned, not done', done: 'Inspected', late: 'Not on time',
 };
 
 function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey, onOpen }: {
@@ -271,7 +275,7 @@ function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey,
         onRowClick={(r) => onOpen(r.key, sorted.map((x) => x.key))}
         selected={(r) => r.key === openKey} attention={(r) => r.status.urgency === 'late'}
         empty={<Empty ok={show === 'action'} title={show === 'action' ? 'Nothing needs doing' : 'No move-outs here'}>
-          {show === 'action' ? 'Every move-out here followed the process.' : 'Try another range, portfolio or property.'}</Empty>} />
+          {show === 'action' ? 'Every move-out here followed the process.' : 'Try another range, or clear the filters.'}</Empty>} />
     </Card>
 
     {coming.length > 0 && (
@@ -298,7 +302,7 @@ function moveOutColumns(today: string, inspectDays: number, upcoming: boolean): 
       {r.transfer && r.reason !== 'transfer' && <span className="n-sub"><Badge tone="teal">Transfer</Badge></span>}
     </> },
     { key: 'unit', label: 'Unit', sortValue: (r) => `${r.property} ${r.unit ?? ''}`, render: (r) => <>
-      {place(r)}<span className="n-sub">{PORTFOLIO_NAMES[r.portfolio] ?? r.portfolio}{r.unit_type ? `\u00a0· ${r.unit_type}` : ''}</span></> },
+      {place(r)}<span className="n-sub">{[portfolioOf(r), r.unit_type].filter(Boolean).join('\u00a0· ')}</span></> },
     { key: 'moved', label: upcoming ? 'Moving out' : 'Moved out', width: 120, sortValue: (r) => r.move_out, render: (r) => <>
       {fmtDate(r.move_out)}<span className="n-sub">{r.months != null ? `after ${tenancyText(r.months)}` : 'move-in unknown'}</span></> },
     { key: 'how', label: upcoming ? 'When' : 'How it was done', sortValue: (r) => (r.status.state === 'done' ? r.status.toDone : daysBetween(r.move_out, today) + 1000),
@@ -340,7 +344,7 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
   r: MoveOut; canMark: boolean; inspectDays: number; today: string; onClose: () => void;
   prev: (() => void) | null; next: (() => void) | null; position: string | null;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [reason, setReason] = useState<string>(r.reason_set ?? '');
   const [note, setNote] = useState(r.reason_note ?? '');
   const dirty = reason !== (r.reason_set ?? '') || note !== (r.reason_note ?? '');
@@ -366,7 +370,7 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
 
   return (
     <Drawer wide onClose={onClose} title={r.tenant}
-      context={<>{place(r)}&nbsp;· {PORTFOLIO_NAMES[r.portfolio] ?? r.portfolio}{position ? `\u00a0· ${position}` : ''}</>}
+      context={<>{place(r)}{portfolioOf(r) ? <>&nbsp;· {portfolioOf(r)}</> : null}{position ? `\u00a0· ${position}` : ''}</>}
       note={canMark ? (r.set_at ? `Reason last set ${fmtDate(r.set_at)}` : 'You can change the reason again at any time.') : undefined}
       footer={<>
         <Button onClick={prev ?? undefined} disabled={!prev}><Icon name="arrowLeft" size={14} />Previous</Button>

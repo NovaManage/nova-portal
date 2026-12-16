@@ -16,6 +16,8 @@ export type CalendarEvent = {
   organizer?: { email?: string | null } | null; creator?: { email?: string | null } | null;
   attendees?: { email?: string | null; displayName?: string | null; resource?: boolean | null; responseStatus?: string | null }[] | null;
   created?: string | null; description?: string | null;
+  /** When the event last changed in Google. */
+  updated?: string | null;
   /** 'transparent' when the event is marked "Show as available" in Google. */
   transparency?: string | null;
 };

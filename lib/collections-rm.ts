@@ -336,6 +336,8 @@ export type SignedDoc = { file_id: number; note_id: number; uploaded_on: string;
 
 export type CaseFacts = {
   owed: number; rent: number;
+  /** Rent Manager's UnitID of an open charge, when there is one: fills in a case opened before it was kept. */
+  unit_id: number | null;
   letters: Record<"ntq" | "reinstatement", { note_id: number; file_id: number; at: string; name: string } | null>;
   issued_on: string | null; rm_eviction_id: number | null;
   rm_stage: string | null; rm_eviction_closed: boolean;
@@ -465,6 +467,7 @@ export async function refreshLocationCases(rm: RmClient, loc: number, s: Collect
 
     out.set(c.tenant_id, {
       owed, rent: monthlyRent(t.RecurringCharges, m, today),
+      unit_id: Number(open.find((r) => Number(r.UnitID) > 0)?.UnitID) || null,
       issued_on: issued, rm_eviction_id: ev?.EvictionID ?? null,
       rm_stage: ev ? stageName.get(Number(ev.CurrentStageID)) ?? null : null,
       rm_eviction_closed: ev?.IsClosed === true,

@@ -25,7 +25,7 @@ import { ask, AiUnavailable } from '@/lib/ai';
 import { OUTCOME_WORDS, type ReviewOutcome } from '@/lib/renewal-review';
 import { ANSWERS_SYSTEM, ANSWERS_SCHEMA, answersText, answersFromRaw, type AnswerRaw, type SuggestedAnswer } from '@/lib/renewal-ai-prompts';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 const fail = (e: any): Result => ({ ok: false, error: e?.message ?? String(e) });
 const OUTCOMES: ReviewOutcome[] = ['confirmed', 'corrected', 'accepted', 'open'];
 

@@ -1,16 +1,16 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Badge, MultiSelect, Pills, PropertyFilter, RegList, useSticky, fmtDate, fmtMoney, type RegItem } from '@/components/ui';
+import { Badge, MultiSelect, Pills, PropertyFilter, RegList, usePropertyPick, useSticky, fmtDate, fmtMoney, type RegItem } from '@/components/ui';
 import type { NtqRow } from '@/lib/collections-registers';
-import type { Foundation } from '@/lib/property-foundation';
+import { matchesPick, type Foundation } from '@/lib/property-foundation';
 import { useNtqFilters } from '../useNtqFilters';
 import { LEGAL_START, enrichLegal, legalView, isOverdue, isToday, type LegalFilters } from '../../court/legalFilters';
 
 /** The register beside a case: its own kind only, with the rows its list page has. */
 export type Register =
   | { kind: 'ntq'; rows: NtqRow[]; stages: Array<{ key: string; label: string; count: number }>; foundation: Foundation; owedHidden: boolean }
-  | { kind: 'legal'; rows: any[]; owedHidden: boolean };
+  | { kind: 'legal'; rows: any[]; foundation: Foundation; owedHidden: boolean };
 
 /**
  * The list beside a case, with every filter of its own register (owner, Dec 14 2026: "NTQ options on
@@ -21,7 +21,7 @@ export type Register =
 export default function CaseRegList({ register, currentId, today }: { register: Register; currentId: string; today: string }) {
   return register.kind === 'ntq'
     ? <NtqRegList rows={register.rows} stages={register.stages} foundation={register.foundation} owedHidden={register.owedHidden} currentId={currentId} />
-    : <LegalRegList rows={register.rows} owedHidden={register.owedHidden} currentId={currentId} today={today} />;
+    : <LegalRegList rows={register.rows} foundation={register.foundation} owedHidden={register.owedHidden} currentId={currentId} today={today} />;
 }
 
 const owedOf = (hidden: boolean, v: unknown) => (hidden ? 'Hidden' : fmtMoney(Number(v ?? 0)));
@@ -52,13 +52,16 @@ function NtqRegList({ rows, stages, foundation, owedHidden, currentId }: { rows:
   );
 }
 
-function LegalRegList({ rows, owedHidden, currentId, today }: { rows: any[]; owedHidden: boolean; currentId: string; today: string }) {
+function LegalRegList({ rows, foundation, owedHidden, currentId, today }: { rows: any[]; foundation: Foundation; owedHidden: boolean; currentId: string; today: string }) {
   const [f, setF] = useSticky<LegalFilters>('coll.legal.filters', LEGAL_START);
+  // The Legal cases page's property filter, under the same key.
+  const [place, setPlace] = usePropertyPick('coll.legal');
+  const inPlace = (r: any) => matchesPick(foundation, r.property_id, place);
   const enriched = useMemo(() => enrichLegal(rows, today), [rows, today]);
-  const v = legalView(enriched, f);
+  const v = legalView(enriched, f, inPlace);
   /* The tab is RegList's pill; every other filter is matched here. The other tab counts what it would
      show when chosen (choosing a tab starts its status and focus afresh, as on the Legal cases page). */
-  const other = legalView(enriched, { ...f, tab: f.tab === 'cases' ? 'stip' : 'cases', status: [], focus: '' });
+  const other = legalView(enriched, { ...f, tab: f.tab === 'cases' ? 'stip' : 'cases', status: [], focus: '' }, inPlace);
   const shownIds = new Set([...v.shown, ...other.shown].map((r: any) => r.id));
   const match = (it: RegItem) => shownIds.has(it.id);
   // Listed in the register's own order (property, then unit); the tab decides which list.
@@ -77,8 +80,7 @@ function LegalRegList({ rows, owedHidden, currentId, today }: { rows: any[]; owe
         q: f.q, setQ: (q) => setF({ ...f, q }), pill: f.tab, setPill: (k) => setF({ ...f, tab: k as LegalFilters['tab'], status: [], focus: '' }), match,
         extra: <>
           <div className="n-row">
-            {v.locs.length > 1 && <select className="n-select sm" aria-label="Location" value={f.loc} onChange={(e) => setF({ ...f, loc: e.target.value })}>
-              <option value="">Every location</option>{v.locs.map((l) => <option key={l}>{l}</option>)}</select>}
+            <PropertyFilter foundation={foundation} rows={v.placeRows} value={place} onChange={setPlace} />
             {f.tab === 'cases' && <MultiSelect label="Status" all="Every status" noun="statuses" value={v.picked} onChange={(s) => setF({ ...f, status: s })} items={v.statusItems} />}
             {f.tab === 'cases' && <label className="n-check"><input type="checkbox" checked={f.closed} onChange={(e) => setF({ ...f, closed: e.target.checked })} /> Closed too</label>}
           </div>

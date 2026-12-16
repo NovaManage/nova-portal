@@ -1,3 +1,4 @@
+import { fmtMoney } from '@/components/ui/format';
 /**
  * What stops a pay run's step, said one way everywhere (owner, Dec 8 2026: "go through the payroll errors
  * and issues process and redesign the whole thing making sure that every error and alert shows properly,
@@ -36,7 +37,8 @@ export type RunIssue = {
 export const ACTION = '#run-action';
 export const DETAIL = '#detail';
 
-const money = (n: number) => `$${Math.abs(Number(n)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// A size: the words around it say which way, so no brackets.
+const money = (n: number) => fmtMoney(Math.abs(Number(n)));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**

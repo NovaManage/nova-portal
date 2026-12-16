@@ -8,6 +8,7 @@
  */
 
 import type { Sheet } from '@/lib/xlsx-write';
+import { fmtMoney } from '@/components/ui/format';
 
 type Full = {
   run: any; period: { startsOn: string; endsOn: string };
@@ -15,8 +16,7 @@ type Full = {
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const money = (n: number) => `$${n.toLocaleString('en-US',
-  { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => fmtMoney(n);
 
 export type SummaryRow = { label: string; indent?: boolean; estimate: number | null;
   actual: number | null };

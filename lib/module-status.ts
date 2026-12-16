@@ -18,6 +18,7 @@ export async function modulePanels(supabase: any, perms: Record<string, string>,
   const parts = await Promise.all([
     insurancePanel(supabase, perms, granted), payrollPanel(supabase, perms, granted),
     collectionsPanel(supabase, perms, granted), compliancePanel(supabase, perms, granted),
+    leasingPanel(supabase, perms, granted), inventoryPanel(supabase, perms, granted),
   ].map((p) => p.catch(() => null)));
   const panels: Record<string, RailPanel> = {};
   for (const p of parts) if (p) panels[p[0]] = p[1];
@@ -104,8 +105,9 @@ async function collectionsPanel(supabase: any, perms: Record<string, string>, gr
   if (granted.includes('collections')) {
     const month = todayNY().slice(0, 8) + '01';
     // The open cases and this month's runs (the 15th's review and the Section 8 run), read together.
-    const [{ data: open }, { data: cyc }] = await Promise.all([
-      supabase.from('collections_cases_seen').select('*').eq('status', 'open'),
+    const { loadOpenCases } = await import('@/lib/collections');
+    const [open, { data: cyc }] = await Promise.all([
+      loadOpenCases(supabase),
       supabase.from('collections_cycles').select('id').eq('month', month),
     ]);
     // NTQ or with the attorney, by the rule Today and Legal cases use (lib/collections withAttorney).
@@ -160,4 +162,35 @@ async function compliancePanel(supabase: any, perms: Record<string, string>, gra
     }];
   }
   return null;
+}
+
+/* Leasing: what is waiting on the team, by the one count Leasing today and Home use (lib/leasing-data
+   leasingWaiting), so the menu never says a different number (sweep, Dec 15 2026). */
+async function leasingPanel(supabase: any, perms: Record<string, string>, granted: string[]): Panel {
+  if (!granted.includes('leasing') || !holds(perms, 'leasing.today.queue')) return null;
+  const { leasingWaiting } = await import('@/lib/leasing-data');
+  const { waiting, late } = await leasingWaiting(supabase);
+  return ['leasing', {
+    status: waiting
+      ? { title: `${waiting} lead${waiting === 1 ? '' : 's'} waiting on the team`, sub: late ? `${late} late` : 'None late yet', href: '/leasing' }
+      : { title: 'Nothing waiting on the team', sub: 'Every lead is answered and followed up' },
+    badge: waiting,
+    clear: waiting === 0,
+    action: holds(perms, 'leasing.leads.leads', 'edit') ? { href: '/leasing/leads?add=1', label: '+ Add a lead' } : null,
+  }];
+}
+
+/* Inventory: what needs someone, by the one rule Inventory today and Home use (lib/inventory-data inventoryNeeds). */
+async function inventoryPanel(supabase: any, perms: Record<string, string>, granted: string[]): Panel {
+  if (!granted.includes('inventory') || !holds(perms, 'inventory.today.queue')) return null;
+  const { inventoryNeeds } = await import('@/lib/inventory-data');
+  const n = await inventoryNeeds(supabase, (part) => holds(perms, part));
+  return ['inventory', {
+    status: n.total
+      ? { title: `${n.total} thing${n.total === 1 ? ' needs' : 's need'} someone`, sub: `${n.waiting.length} appliance${n.waiting.length === 1 ? '' : 's'} waiting to be installed`, href: '/inventory' }
+      : { title: 'Nothing needs anyone', sub: 'Documents saved, runs posted' },
+    badge: n.total,
+    clear: n.total === 0,
+    action: null,
+  }];
 }

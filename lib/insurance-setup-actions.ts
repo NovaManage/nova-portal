@@ -12,7 +12,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refusal, refusalAll, isLimited } from '@/lib/permissions/server';
 import { syncRmProperties, rmDetailsChanges, applyRmDetails } from '@/lib/rm-properties';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 
 /** Read Rent Manager's properties, owners and units again now. */
 export async function readRentManagerNow(): Promise<Result> {
@@ -59,6 +59,7 @@ export async function markMatchingReviewed(): Promise<Result> {
   const all = await rmDetailsChanges(sb);
   if ('error' in all) return { ok: false, error: all.error };
   const differing = new Set(all.map((c) => c.id));
+  // The Rent Manager tie of each property, to mark it reviewed (Setup › Properties): the editor's own read.
   const { data: props } = await sb.from('properties').select('id')
     .is('parent_property_id', null).not('rm_property_id', 'is', null).is('rm_synced_at', null).eq('active', true);
   const same = (props ?? []).map((p: any) => p.id).filter((id: string) => !differing.has(id));

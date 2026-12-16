@@ -1,0 +1,69 @@
+# The throwaway Supabase that CI starts on each GitHub runner (owner, Dec 16 2026): pull requests are checked
+# against their own local database instead of the shared test project. Only what the checks use runs:
+# Postgres, Auth, the REST API, Storage and the gateway in front of them. Nothing here is used by the live
+# portal or by Vercel. The schema and data come from supabase/ci/ (scripts/ci-db/local.mjs), not from
+# migrations or seed files in this folder, so neither is set up.
+project_id = "nova-portal-ci"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+# As on Supabase's hosted projects: a read stops at 1,000 rows whatever it asks (readAll in the portal).
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+# The test and live projects run Postgres 17.
+major_version = 17
+
+[db.pooler]
+enabled = false
+
+[db.seed]
+enabled = false
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = false
+
+[inbucket]
+enabled = false
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://127.0.0.1:3000"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+# A layout sweep signs in and refreshes from one address many times; the defaults would refuse it.
+[auth.rate_limit]
+email_sent = 1000
+sms_sent = 1000
+anonymous_users = 1000
+token_refresh = 100000
+sign_in_sign_ups = 10000
+token_verifications = 10000
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = false
+enable_confirmations = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

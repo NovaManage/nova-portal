@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { savePlace } from '@/lib/leasing-autoreply-actions';
 import type { PlaceView } from '@/lib/leasing-data';
 import { mapLink } from '@/lib/leasing-places-core';
-import { useAct } from '@/components/leasing/useAct';
-import { Alert, Badge, Button, Card, CardHead, DataTable, Drawer, Field, plural, type Column } from '@/components/ui';
+import { useRun } from '@/lib/useRun';
+import { Badge, Button, Card, CardHead, DataTable, Drawer, Empty, Field, plural, type Column } from '@/components/ui';
 
 
 /*
@@ -36,7 +36,7 @@ export default function Places({ places, canEdit }: { places: PlaceView[]; canEd
           sub={`${plural(places.length, 'address', 'addresses')} from Rent Manager. Automatic replies offer units near the one a renter asked about from these.${missing ? ` ${plural(missing, 'is', 'are')} not on the map yet.` : ''}`} />
         <DataTable columns={cols} rows={places} rowKey={(p) => p.id} onRowClick={canEdit ? (p) => setOpen(p) : undefined}
           defaultSort={{ key: 'units', dir: 'desc' }} stickyKey="leasing.units.places" pageSize={10} attention={(p) => p.lat === null}
-          empty="No addresses yet. They arrive with the next read of Rent Manager." />
+          empty={<Empty title="No addresses yet">They arrive with the next read of Rent Manager.</Empty>} />
       </Card>
       {open && <PlaceDrawer place={open} onClose={() => setOpen(null)} />}
     </>
@@ -44,17 +44,15 @@ export default function Places({ places, canEdit }: { places: PlaceView[]; canEd
 }
 
 function PlaceDrawer({ place: p, onClose }: { place: PlaceView; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [hood, setHood] = useState(p.neighbourhood ?? '');
   const [pos, setPos] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const save = () => run(() => savePlace(p.id, { neighbourhood: hood, position: pos }), { quiet: true })
-    .then((r) => { if (r?.ok) onClose(); else if (r) setError((r as any).error); });
+  const save = () => run(() => savePlace(p.id, { neighbourhood: hood, position: pos }))
+    .then((r) => { if (r?.ok) onClose(); });
   return (
     <Drawer title={p.street} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save</Button></>}>
       <div className="n-stack">
-        {error && <Alert tone="stop" title={error} />}
         <p className="n-sub">{[p.city, p.state, p.zip].filter(Boolean).join(', ')}. The address is Rent Manager’s: change it there.</p>
         <Field label="Neighbourhood" htmlFor="pl-hood" optional hint="The name renters know it by. Said in replies with the street and city.">
           <input id="pl-hood" className="n-input" value={hood} maxLength={80} onChange={(e) => setHood(e.target.value)} />

@@ -15,6 +15,7 @@
  *   - every figure worked out from their rows alone (lib/permissions/scope-part).
  * The renewal's stage is read the same way (its words, never its quotes).
  */
+import { readAll as readWhole } from '@/lib/supabase/read-all';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { myScope, refusal } from '@/lib/permissions/server';
 import { partByProperty, partPolicies, seesAll, type Scope } from '@/lib/permissions/scope-part';
@@ -41,15 +42,8 @@ export type PartAccrual = { policy_id: string; property_id: string | null; perio
 /** `money`: whether they hold Policies › Money and accruals; without it no premium shows (review H2). */
 export type InsurancePart = { scope: Scope; policies: PartPolicy[]; accruals: PartAccrual[]; money: boolean };
 
-/** Every row of a read that can run past the thousand rows one read returns. */
-async function readAll(q: () => any): Promise<any[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data } = await q().range(from, from + 999);
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return out;
-  }
-}
+/** Every row of a read that can run past the thousand rows one read returns (the shared reader; rows only). */
+const readAll = async (q: () => any): Promise<any[]> => (await readWhole(q)).data;
 
 /**
  * Their part, or null for someone with no limit (who reads the pages as before). `area` is
@@ -73,8 +67,8 @@ export async function insurancePart(sb: any, area: 'insurance.policies' | 'insur
   const [words, accrualRows] = await Promise.all([
     readAll(() => admin.from('v_policy_list').select(POLICY_WORDS).in('id', ids).order('id')),
     opts.accruals
-      ? readAll(() => sb.from('accrual_entries').select('policy_id, property_id, period_month, category, amount')
-        .in('policy_id', ids).order('period_month'))
+      ? readAll(() => sb.from('accrual_entries').select('id, policy_id, property_id, period_month, category, amount')
+        .in('policy_id', ids).order('period_month').order('id'))
       : Promise.resolve([]),
   ]);
   return {

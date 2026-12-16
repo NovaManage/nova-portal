@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { buildViews, type RunSlice, type View, type Col, type InsightHides } from '@/lib/payroll-insights';
 import { Hidden } from '@/components/Hidden';
-import { Badge, Card, CardHead, Count, DataTable, Empty, Field, Figures, Icon, Pills, type Column, fmtMoney } from '@/components/ui';
+import { Badge, Card, CardHead, Count, DataTable, Empty, Field, Figures, Icon, Pills, useSticky, type Column, fmtMoney } from '@/components/ui';
 
 const cell = (v: any, kind: Col['kind']) => {
   /* A figure with no value says so with a dash; a note with nothing to add is left empty rather than
@@ -31,10 +31,14 @@ export default function InsightsView({ runs, properties, hides = null }: {
   const commission = runs.filter((r) => r.runType === 'commission');
 
   /* The latest closed run by default: an open one is an estimate on part of a period. */
-  const [scope, setScope] = useState<string>((runs.find((r) => r.status === 'closed') ?? runs[0])?.id ?? 'all');
+  /* The filters are remembered for the visit, like every list's (useSticky). A remembered run that is no
+     longer on file falls back to the default. */
+  const defaultScope = (runs.find((r) => r.status === 'closed') ?? runs[0])?.id ?? 'all';
+  const [keptScope, setScope] = useSticky<string>('payroll.insights.scope', defaultScope);
+  const scope = keptScope.startsWith('all') || runs.some((r) => r.id === keptScope) ? keptScope : defaultScope;
   const estimate = (r: RunSlice) => r.status !== 'closed';
-  const [pick, setPick] = useState<string>('recovery');
-  const [q, setQ] = useState('');
+  const [pick, setPick] = useSticky<string>('payroll.insights.view', 'recovery');
+  const [q, setQ] = useSticky('payroll.insights.q', '');
 
   const chosen = useMemo(() => {
     if (scope === 'all') return runs;

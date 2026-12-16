@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { journey, whatsNext, type Bench } from '@/lib/collections-journey';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { fullLedgerFor, previewCaseEmail, sendCaseEmail } from '@/lib/collections-actions';
 import type { RmLedger } from '@/lib/collections-ledger';
 import { daysBetween } from '@/lib/collections';
@@ -17,7 +17,9 @@ import {
 export function CaseEmailButton({ caseId, mailKey, label, primary }: {
   caseId: string; mailKey: 'marshal' | 'attorney' | 'pm_reinstatement'; label: string; primary?: boolean;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const [m, setM] = useState<any>(null);
   const [pick, setPick] = useState<number[]>([]);
   const [noLease, setNoLease] = useState(false);

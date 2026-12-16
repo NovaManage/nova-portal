@@ -5,7 +5,7 @@ import type { Showing, UnitChoice } from '@/lib/leasing-data';
 import { bookShowing, changeShowing, dayForBooking, daysForBooking, setShowingStatus, type BusyTime } from '@/lib/leasing-showing-actions';
 import { agentsNear, farLine, fmtMinutes, gapLabel, planLine, planShowing, shortLine, GAPS, MAX_UNITS, type Stop } from '@/lib/leasing-route-core';
 import { freeSlots, hoursLabel, weekdayOf, type Hours, type Slot } from '@/lib/leasing-contacts-core';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import { Alert, Badge, Button, Drawer, Field, fmtDate, fmtTime, type Tone } from '@/components/ui';
 
 export const SHOWING_LABEL: Record<Showing['status'], string> = { booked: 'Booked', showed: 'Shown', no_show: 'Didn’t come', cancelled: 'Cancelled' };
@@ -21,7 +21,7 @@ export function showingWhen(s: Pick<Showing, 'starts_at' | 'ends_at'>): string {
 
 /** What a showing needs from the person: a result once its time has come. */
 export function ShowingActions({ s, canEdit }: { s: Showing; canEdit: boolean }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   if (!canEdit || s.status !== 'booked') return null;
   const started = Date.parse(s.starts_at) <= Date.now() + 30 * 60_000;
   return (
@@ -66,7 +66,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
   leadId: string; showing?: Showing | null; agents: Agent[]; units: UnitChoice[]; propertyId: string | null; defaultAgent: string | null;
   minutes: number; onClose: () => void;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const today = nyDay(new Date().toISOString());
   const unitOf = (id: string) => units.find((u) => u.id === id);
   const stopOf = (id: string): Stop | null => {
@@ -96,14 +96,13 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
     perUnit: perUnitOf(), gap: gapOf(), agent_id: showing?.agent_id ?? defaultAgent ?? '',
     unit_ids: firstIds.length ? firstIds : [''], note: showing?.note ?? '',
   });
-  const [error, setError] = useState<string | null>(null);
   const [clash, setClash] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // A unit left out of this showing to be booked next, on its own, with the agent who covers it.
   const [then, setThen] = useState<{ unit_id: string; agent_id: string } | null>(null);
   const [day, setDay] = useState<{ busy: BusyTime[]; calendar: boolean } | null>(null);
   const [ahead, setAhead] = useState<{ busy: BusyTime[] } | null>(null);
-  const edit = (x: Partial<typeof f>) => { setClash(null); setError(null); setF({ ...f, ...x }); };
+  const edit = (x: Partial<typeof f>) => { setClash(null); setF({ ...f, ...x }); };
 
   useEffect(() => {
     let live = true;
@@ -137,16 +136,20 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
     return agents.filter((a) => a.property_ids.some((p) => props.has(p)));
   })();
   const save = async (anyway = false) => {
-    setError(null);
     const x = { lead_id: leadId, date: f.date, time: f.time, minutes: f.perUnit, between: f.gap, note: f.note, agent_id: f.agent_id || null, unit_ids: chosen, anyway };
-    const r = await run(() => (showing ? changeShowing(showing.id, x) : bookShowing(x)), { quiet: true });
+    // A clash with the agent's calendar is said here, with "Book it anyway" (a `field` error, no toast); any other
+    // refusal is the toast's, in plain words (lib/useRun).
+    const r = await run(async () => {
+      const a = await (showing ? changeShowing(showing.id, x) : bookShowing(x));
+      return a.ok === false && a.clash ? { ...a, field: 'clash' } : a;
+    }) as Awaited<ReturnType<typeof bookShowing>>;
     if (r?.ok && then) {
       // The unit left out is booked next, with the agent who covers it, on a fresh form.
       setDone(`${r.message} Now book ${unitOf(then.unit_id)?.name ?? 'the other unit'} on its own.`);
       setF({ ...f, time: '', agent_id: then.agent_id, unit_ids: [then.unit_id], note: f.note });
       setThen(null); setClash(null);
     } else if (r?.ok) onClose();
-    else if (r && r.ok === false) { if (r.clash) setClash(r.error); else setError(r.error); }
+    else if (r.ok === false && r.clash) setClash(r.error);
   };
   const unitLabel = (u: UnitChoice) => `${u.name}${u.shape ? ` (${u.shape})` : ''}${u.status === 'notice' ? ', on notice' : ''}`;
   const setUnit = (i: number, id: string) => edit({ unit_ids: f.unit_ids.map((v, j) => (j === i ? id : v)) });
@@ -160,7 +163,6 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
           : <Button variant="primary" busy={busy} disabled={!ready} onClick={() => save(false)}>{showing ? 'Move the showing' : 'Book the showing'}</Button>}</>}>
       <div className="n-stack loose">
         {done && <Alert tone="ok" title={done} />}
-        {error && <Alert tone="stop" title={error} />}
         {clash && <Alert tone="warn" title={clash} />}
         <div className="n-form-grid">
           <Field label="Day" htmlFor="sh-date">

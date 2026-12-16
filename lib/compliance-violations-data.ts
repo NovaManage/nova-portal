@@ -5,10 +5,15 @@
  * (lib/compliance-violations-core.ts), never stored.
  */
 import {
-  appealOf, callFor, caseDue, categoryLabel, hapLost, lookupUrl, stageOf, timing, KIND_SHORT, SEP, type AppealResult, type AppealState, type CallWhy,
+  addDays, appealOf, callFor, caseDue, categoryLabel, hapLost, lookupUrl, stageOf, timing, KIND_SHORT, SEP, type AppealResult, type AppealState, type CallWhy,
   type Item, type Kind, type LetterDoc, type Order, type Stage,
   needsSetting, type OrderWord,
 } from '@/lib/compliance-violations-core';
+
+import { readAll } from '@/lib/supabase/read-all';
+import { todayNY } from '@/lib/dates';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { pickerChoices, propertyLabel, withParts } from '@/lib/property-foundation';
 
 type Db = { from: (t: string) => any };
 
@@ -74,15 +79,11 @@ async function names(sb: Db, ids: (string | null)[]): Promise<Map<string, string
   return out;
 }
 
-/** In pages of 1,000: a year of cases and their items can pass the API's row limit. */
+/** In pages of 1,000 (readAll): a year of cases and their items can pass the API's row limit. A failed read says so. */
 async function all(q: () => any): Promise<any[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await q().range(from, from + 999);
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return out;
-  }
+  const { data, error } = await readAll<any>(q);
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 /**
@@ -101,19 +102,20 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
   const ids = cases.map((c) => c.id);
   const items: (Item & { case_id: string })[] = [];
   const orders: (Order & { case_id: string })[] = [];
-  for (let i = 0; i < ids.length; i += 300) {
-    const part = ids.slice(i, i + 300);
+  // A hundred case ids at a time: each is a 36-character uuid in the request's address, and 300 of them (about
+  // 11 kB) is more than a gateway may take ("URI too long" on CI's local Supabase, Dec 16 2026).
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
     items.push(...await all(() => sb.from('compliance_vio_items').select('id, case_id, responsible, paperwork, due_on, state, order_word, order_checked_at').in('case_id', part).order('id')));
     orders.push(...await all(() => sb.from('compliance_vio_orders').select('case_id, order_id, ticket, state, status, assigned_to, completed_at').in('case_id', part).order('order_id')));
   }
-  const [{ data: issuers }, { data: props }, who] = await Promise.all([
+  const [{ data: issuers }, f, who] = await Promise.all([
     sb.from('compliance_vio_issuers').select('id, name, phone, lookup_link'),
-    sb.from('properties').select('id, name'),
+    loadPropertyFoundation(sb),
     names(sb, cases.map((c) => c.follow_by)),
   ]);
   const issuer = new Map((issuers ?? []).map((x: any) => [x.id, x.name]));
   const issuerRow = new Map<string, any>((issuers ?? []).map((x: any) => [x.id, x]));
-  const prop = new Map((props ?? []).map((x: any) => [x.id, x.name]));
   const itemsOf = new Map<string, Item[]>(), ordersOf = new Map<string, Order[]>();
   for (const i of items) itemsOf.set(i.case_id, [...(itemsOf.get(i.case_id) ?? []), i]);
   for (const o of orders) ordersOf.set(o.case_id, [...(ordersOf.get(o.case_id) ?? []), o]);
@@ -122,7 +124,7 @@ export async function loadCases(sb: Db, today: string, opts: { open?: boolean; i
     const stage = stageOf(c, its, ords, today);
     const tm = timing(c, its, today, settings.due_soon_days, stage);
     const live = ords.filter((o) => o.state !== 'cancelled');
-    const property = (prop.get(c.property_id) as string) ?? 'A property';
+    const property = propertyLabel(f, c.property_id, 'A property');
     const iss = c.issuer_id ? (issuer.get(c.issuer_id) as string) ?? null : null;
     return {
       ...c, issuer: iss, property, follow_name: c.follow_by ? who.get(c.follow_by) ?? null : null,
@@ -201,15 +203,17 @@ export async function loadDoc(sb: Db, id: string): Promise<InboxDoc | null> {
 /* ------------------------------------------------------------------ pickers */
 
 export type UnitPick = { rm_location_id: number; rm_unit_id: number; property_id: string | null; name: string; street: string | null };
-/** Rent Manager's units (as Leasing keeps them, every two hours), for finding a letter's unit. */
+/** Rent Manager's units (as Leasing keeps them, every two hours), for finding a letter's unit. Reading Leasing's
+ *  table stays until the shared rm_units mirror (docs/portal-consistency-plan.md, section C) replaces it. */
 export async function loadUnits(sb: Db): Promise<UnitPick[]> {
   return all(() => sb.from('leasing_units').select('rm_location_id, rm_unit_id, property_id, name, street').is('gone_at', null).order('rm_location_id').order('rm_unit_id'));
 }
 
-export type PropertyPick = { id: string; name: string; parent_property_id: string | null; rm_location_id: number | null; rm_property_id: number | null };
+/** A property a case can be at, from the one property foundation: parts labelled under their property, with every part under it (`within`). */
+export type PropertyPick = { id: string; name: string; within: string[] };
 export async function loadProperties(sb: Db): Promise<PropertyPick[]> {
-  const { data } = await sb.from('properties').select('id, name, parent_property_id, rm_location_id, rm_property_id').eq('active', true).order('name');
-  return (data ?? []) as PropertyPick[];
+  const f = await loadPropertyFoundation(sb);
+  return pickerChoices(f).map((p) => ({ id: p.id, name: p.label, within: [...withParts(f, [p.id])] }));
 }
 
 /** The people who can follow a case: everyone signed in to a module the portal shows names of. */
@@ -220,9 +224,9 @@ export async function loadPeople(sb: Db): Promise<{ id: string; name: string }[]
 
 /** Open cases for matching a new letter to (by number, unit, authority). */
 export async function loadOpenForMatch(sb: Db) {
-  const { data } = await sb.from('compliance_vio_cases').select('id, kind, issuer_id, ref_no, rm_unit_id, rm_location_id, property_id, address, inspection_date, tenant_name, closed_on, received_on')
-    .or(`closed_on.is.null,received_on.gte.${new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10)}`).limit(5000);
-  return (data ?? []) as any[];
+  // Open cases, and closed ones received in the last 400 days (a re-inspection letter can come a year on).
+  return all(() => sb.from('compliance_vio_cases').select('id, kind, issuer_id, ref_no, rm_unit_id, rm_location_id, property_id, address, inspection_date, tenant_name, closed_on, received_on')
+    .or(`closed_on.is.null,received_on.gte.${addDays(todayNY(), -400)}`).order('id'));
 }
 
 /* ------------------------------------------------------------------ portfolios and groups */

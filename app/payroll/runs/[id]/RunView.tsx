@@ -640,7 +640,7 @@ function ContractorReview({ lines }: any) {
       {table('By property', 'Property', roll((l: any) => l.shortName))}
 
       {lines.length === 0 && (
-        <div className="n-card"><div className="n-empty">Nothing loaded yet.</div></div>
+        <div className="n-card"><Empty title="Nothing loaded yet." /></div>
       )}
     </>
   );

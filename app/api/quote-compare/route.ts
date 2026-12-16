@@ -5,6 +5,7 @@ import { aiReadRefusal } from '@/lib/api-guard';
 import { budget, AiUnavailable } from '@/lib/ai';
 import { compareOffers, READING_VERSION } from '@/lib/ai-quote';
 import { listsFor, downloadStored, readPdf } from '@/lib/quote-read-run';
+import { fmtMoney } from '@/components/ui/format';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 180;
@@ -12,9 +13,7 @@ export const maxDuration = 180;
 /** Bumped when the comparison's prompt or inputs change shape. */
 const COMPARE_VERSION = 1;
 
-const money = (n: number | null | undefined) =>
-  n == null ? 'not recorded' : `$${Number(n).toLocaleString('en-US',
-    { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number | null | undefined) => fmtMoney(n, { missing: 'not recorded' });
 
 /**
  * Holds one quote against the expiring policy and every other quote received.

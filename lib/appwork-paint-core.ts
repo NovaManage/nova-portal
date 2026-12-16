@@ -16,6 +16,7 @@
  *
  * Money is held in whole dollars here as the rates are; the bills round to the cent.
  */
+import { fmtMoney } from '@/components/ui/format';
 
 export type UnitType = 'studio' | '1br' | '2br' | '3br';
 export const UNIT_TYPES: UnitType[] = ['studio', '1br', '2br', '3br'];
@@ -148,7 +149,8 @@ export type PaintFlagInput = {
   rates: PaintRates; beforePeriod: boolean; unitMatched: boolean;
 };
 
-const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+/** Whole dollars read without cents ($45), anything else to the cent ($45.50): the shared formatter either way. */
+const money = (n: number) => fmtMoney(n, { whole: Number.isInteger(n) });
 
 /**
  * The unit type and coats a job is priced at, and what stops it or needs a look. The type is a

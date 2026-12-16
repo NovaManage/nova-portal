@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { bulkCaseAction, sendPrequitNow } from '@/lib/collections-actions';
 import { BULK_STEPS, todayNY, type StageKey } from '@/lib/collections';
@@ -28,7 +28,9 @@ export default function CasesTable({ rows: all, foundation, stage, stages, owedH
   /** May change cases: the bulk step is offered. */
   canEdit?: boolean }) {
   const router = useRouter();
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   /* A step that needs only a date (or a date and one reason for all) can be done for many cases at
      once, on one stage at a time (owner, Nov 2026). Choose the stage, tick the cases, give the date. */
@@ -127,7 +129,7 @@ export default function CasesTable({ rows: all, foundation, stage, stages, owedH
         {picked.length > toCall.length && <p className="n-sub">{picked.length - toCall.length} ticked {picked.length - toCall.length === 1 ? 'case is' : 'cases are'} left off: nothing owed (no call needed) or a test case.</p>}
         <ul>{toCall.slice(0, 40).map((r) => <li key={r.id}>{r.name} · {r.where}{r.pm ? ` · ${r.pm}` : ''}</li>)}</ul>
       </Confirm>}
-      <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/collections/cases/${r.id}`} stickyKey="coll.cases" selected={(r) => sel.has(r.id)}
+      <DataTable columns={cols} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/collections/cases/${r.id}`} stickyKey="coll.cases" selected={(r) => sel.has(r.id)} pageSize={100}
         attention={(r) => r.late} caption="NTQ cases"
         totalsLabel={() => `Total, ${real.length} case${real.length === 1 ? '' : 's'}${real.length < shown.length ? ` (${shown.length - real.length} test left out)` : ''}`}
         empty={<Empty title="No cases here.">{filtered ? 'Nothing matches these filters. Clear them to see every open case.' : 'Every NTQ starts from the monthly review, under the Monthly review tab.'}</Empty>} />

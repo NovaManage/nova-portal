@@ -6,6 +6,7 @@ import { DEFAULTS, milestones, type Settings } from '@/lib/renewal';
 import { rmDetailsChanges } from '@/lib/rm-properties';
 import { todayNY } from '@/lib/dates';
 import SetupView from './SetupView';
+import { readAll } from '@/lib/supabase/read-all';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,8 +35,10 @@ export default async function Setup() {
     sb.from('finance_companies').select('id, name, active').order('name'),
     sb.from('entities').select('id, name, active').order('name'),
     sb.from('gl_accounts').select('id, number, name, parent, postable, active').eq('active', true).order('number'),
+    // Setup edits the properties and the groups themselves (owner, units, ties, members): the editor reads the tables.
     sb.from('properties').select('id, name, entity_id, unit_count, in_rent_manager, parent_property_id, active, rm_property_id, rm_synced_at').order('name'),
-    sb.from('buildings').select('id, name, city, unit_count, property_id, part_of_id, note, active').order('name').limit(5000),
+    // Every building, read whole: one read stops at 1,000 rows whatever .limit asks.
+    readAll(() => sb.from('buildings').select('id, name, city, unit_count, property_id, part_of_id, note, active').order('name').order('id')),
     sb.from('property_groups')
       .select('id, name, kind, note, property_group_members(properties(id, name, unit_count))')
       .eq('active', true).order('name'),

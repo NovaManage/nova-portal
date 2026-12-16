@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useCan } from '@/components/Session';
-import { Badge, Button, Card, DataTable, Empty, Figures, Icon, Money, Toolbar, fmtDate, fmtMoney, useSticky, type Column, PageHead } from '@/components/ui';
+import { Badge, Button, Card, DataTable, Empty, Figures, Icon, Money, PropertyFilter, Toolbar, fmtDate, fmtMoney, usePropertyPick, useSticky, type Column, PageHead } from '@/components/ui';
+import { matchesPick, type Foundation } from '@/lib/property-foundation';
 import ClaimForm, { CLAIM_STATUS, STATUS_CHIP } from './ClaimForm';
 
 /**
@@ -13,27 +14,35 @@ import ClaimForm, { CLAIM_STATUS, STATUS_CHIP } from './ClaimForm';
  * the totals across the top are what a broker asks for at renewal: how many,
  * how much reserved, how much paid.
  */
-export default function ClaimsView({ claims, policies, properties, carriers }: {
-  claims: any[]; policies: any[]; properties: any[]; carriers: any[];
+export default function ClaimsView({ claims, policies, properties, carriers, foundation }: {
+  claims: any[]; policies: any[]; properties: any[]; carriers: any[]; foundation: Foundation;
 }) {
   const canEdit = useCan('insurance.claims', 'edit');
   // Reserve and paid are Claims › Amounts (security review H2).
   const seesAmounts = useCan('insurance.claims.amounts');
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useSticky<string>('ins.claims.status', 'open');
-  const [property, setProperty] = useSticky<string>('ins.claims.property', '');
+  // The property filter every module shares (location, portfolio, group, property; a part counts under its
+  // property). A claim with no property of its own sits at its policy's properties.
+  const [place, setPlace, property] = usePropertyPick('ins.claims');
+  const inPlace = (c: any) => {
+    const ids: string[] = c.property_ids ?? [];
+    return ids.length ? ids.some((id) => matchesPick(foundation, id, place)) : matchesPick(foundation, null, place);
+  };
   const [q, setQ] = useSticky('ins.claims.q', '');
 
-  const shown = claims.filter((c) => {
+  const others = claims.filter((c) => {
     if (status === 'open' && !c.is_open) return false;
     if (status !== 'open' && status !== 'all' && c.status !== status) return false;
-    if (property && c.property !== property) return false;
     if (q) {
       const hay = [c.policy_number, c.claim_number, c.property, c.carrier, c.cause, c.description].filter(Boolean).join(' ').toLowerCase();
       if (!hay.includes(q.toLowerCase())) return false;
     }
     return true;
   });
+  const shown = property ? others.filter(inPlace) : others;
+  // Each claim's properties once, for the filter's counts.
+  const placeRows = others.flatMap((c) => [...new Set<string>(c.property_ids ?? [])]);
 
   const sum = (k: string) => shown.reduce((s, c) => s + Number(c[k] ?? 0), 0);
   const openCount = claims.filter((c) => c.is_open).length;
@@ -89,13 +98,10 @@ export default function ClaimsView({ claims, policies, properties, carriers }: {
             <option value="all">Everything</option>
             {Object.entries(CLAIM_STATUS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
-          <select className="n-select sm" value={property} onChange={(e) => setProperty(e.target.value)} aria-label="Property">
-            <option value="">Every property</option>
-            {propertyNames.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          <PropertyFilter size="sm" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
         </Toolbar>
         <DataTable columns={cols} rows={shown} rowKey={(c) => c.id} rowHref={(c) => `/claims/${c.id}`}
-          stickyKey="ins.claims" caption="Claims" attention={(c) => c.is_open && !c.last_contact}
+          stickyKey="ins.claims" caption="Claims" pageSize={50} attention={(c) => c.is_open && !c.last_contact}
           // The column totals, for what is shown: the same sums as the figures above.
           totalsLabel={(rs) => `Total, ${rs.length} ${rs.length === 1 ? 'claim' : 'claims'}`}
           empty={<Empty title={claims.length === 0 ? 'Nothing on the register yet' : 'No claims match'}>

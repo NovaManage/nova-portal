@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAct } from '@/components/collections/useAct';
+import { useRun, type Res } from '@/lib/useRun';
 import { useReason } from '@/components/collections/useReason';
 import { useRmRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
@@ -11,7 +11,8 @@ import ReviewList from '@/components/collections/ReviewList';
 import { REC } from '@/components/collections/TenantDetail';
 import { pullReviewNow, decide, acceptSuggestions } from '@/lib/collections-actions';
 import { addDays, todayNY, type ReviewKind } from '@/lib/collections';
-import { Alert, Badge, Button, CardFoot, Confirm, Footnote, LinkButton, Tabs, useSticky, fmtDate, fmtMoney } from '@/components/ui';
+import { Alert, Badge, Button, CardFoot, Confirm, Footnote, LinkButton, Pills, useSticky, fmtDate, fmtMoney } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
 
 type D = 'ntq' | 'intake' | 'wait' | 'skip';
 type TabKey = 'todo' | D | 'left' | 'all';
@@ -23,12 +24,14 @@ type TabKey = 'todo' | D | 'left' | 'all';
  * brings up the next tenant, so the review is one click per tenant when the suggestion is
  * right. Wait asks the date and why; Skip asks why (shown if the tenant is back next month).
  */
-export default function ReviewTable({ rows, canEdit, months, month, calls = [], rmUrl, kind, ntqFee }: {
-  rows: any[]; canEdit: boolean; months: string[]; month: string | null; calls?: any[]; rmUrl?: string | null; kind: ReviewKind;
+export default function ReviewTable({ rows, foundation, canEdit, months, month, calls = [], rmUrl, kind, ntqFee }: {
+  rows: any[]; foundation: Foundation; canEdit: boolean; months: string[]; month: string | null; calls?: any[]; rmUrl?: string | null; kind: ReviewKind;
   /** The NTQ fee posted to Rent Manager when an NTQ is issued (Collections setup), said in the confirmation (COL-01). */
   ntqFee: number;
 }) {
-  const { run, busy } = useAct();
+  // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
+  const { run: runIt, busy } = useRun();
+  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const router = useRouter();
   const reader = useRmRead(() => pullReviewNow(kind));
@@ -142,7 +145,7 @@ export default function ReviewTable({ rows, canEdit, months, month, calls = [], 
         {dnqPicked > 0 && <p className="n-sub">{dnqPicked} with a PM’s “Do NOT issue NTQ” note {dnqPicked === 1 ? 'is' : 'are'} never sent to NTQ or intake in bulk.</p>}
       </Confirm>}
       <div className="n-row between">
-        <Tabs label="Show" idPrefix="rv" value={tab} onChange={(k) => { setTab(k); setPicked(new Set()); }}
+        <Pills label="Show" value={tab} onChange={(k) => { setTab(k); setPicked(new Set()); }}
           items={tabs.map(([k, l]) => ({ key: k, label: l, count: rows.filter((r) => inTab(r, k)).length }))} />
         <div className="n-row">
           {months.length > 1 && <select className="n-select sm auto" aria-label="Month" value={month ?? ''}
@@ -154,7 +157,7 @@ export default function ReviewTable({ rows, canEdit, months, month, calls = [], 
         </div>
       </div>
       {reader.alert}
-      <ReviewList rows={shown} stickyKey={`coll.review.${kind}`} decision={tab === 'todo' ? undefined : decisionCell}
+      <ReviewList rows={shown} foundation={foundation} stickyKey={`coll.review.${kind}`} decision={tab === 'todo' ? undefined : decisionCell}
         canPick={canEdit && tab === 'todo'} picked={picked} onPick={setPicked}
         record={(r, next) => ({ rmUrl, decide: decideArea(r, next),
           calls: <Calls calls={calls.filter((c) => c.location_id === r.location_id && c.tenant_id === r.tenant_id)} kind="review" rowId={r.id}

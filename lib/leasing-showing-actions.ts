@@ -19,8 +19,10 @@ import { advance, callTitle, nyToIso, overlaps, spoke } from '@/lib/leasing-sync
 import { busyTimes, calendarConfigured } from '@/lib/leasing-calendar';
 import { calendarOf, stopsOf, writeShowingEvent } from '@/lib/leasing-showing-calendar';
 import { cleanGap, cleanUnitIds, farLine, planShowing, type Plan, type Stop } from '@/lib/leasing-route-core';
+import type { Result as Done } from '@/lib/actions';
 
-type Result = { ok: true; message: string; id?: string } | { ok: false; error: string; clash?: string };
+// The shared answer (lib/actions.ts), with the showing's id, and the calendar clash when it refuses one.
+type Result = Done & { id?: string; clash?: string };
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 const touch = () => revalidatePath('/leasing', 'layout');
 

@@ -6,6 +6,7 @@ import { Page, PageHead, QtyStepper, PhotoField, DoneMark, Button, Alert, Empty,
 import { t, type Lang } from '@/lib/inventory-words';
 import { findAppliance, saveCount } from '@/lib/inventory-actions';
 import { upload } from '../field-client';
+import { plainError } from '@/lib/plain-error';
 
 type Item = { id: string; name: string; unit: string; counted: number | null };
 
@@ -34,7 +35,7 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
       const r = await saveCount({ countId: countId!, itemId: item.id, counted: n });
       if (!r.ok) throw new Error(r.error);
       if (at + 1 < items.length) { setAt(at + 1); setN(items[at + 1].counted ?? 0); } else setStage('appliances');
-    } catch (e) { setProblem(`${t(lang, 'failed')} ${String((e as any)?.message ?? e)}`); } finally { setBusy(false); }
+    } catch (e) { setProblem(`${t(lang, 'failed')} ${plainError(String((e as any)?.message ?? e))}`); } finally { setBusy(false); }
   }
 
   async function sticker(photo: Blob) {
@@ -50,7 +51,7 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
       const s = await saveCount({ countId: countId!, itemId: m.pieces[0].item_id, pieceId: m.pieces[0].id });
       if (!s.ok) throw new Error(s.error);
       setSeen((x) => x + 1);
-    } catch (e) { setProblem(`${t(lang, 'failed')} ${String((e as any)?.message ?? e)}`); }
+    } catch (e) { setProblem(`${t(lang, 'failed')} ${plainError(String((e as any)?.message ?? e))}`); }
     finally { setBusy(false); setPhotoKey((k) => k + 1); }
   }
 
