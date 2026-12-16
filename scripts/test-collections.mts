@@ -971,14 +971,40 @@ t('a broken stipulation leaves the Stipulations tab; non-compliance and executio
   assert.equal(followUp('x', broke, null).date, addWorkdays('2026-12-01', 6));
 });
 
-t('after a judgment the tenant can still appear; the court date is set and the judgment kept in the record', () => {
-  const ct = { filed_on: 'a', return_on: 'b', appeared: 'no', court_on: '2026-10-01', judgment_on: '2026-10-08', stipulation: 'no' };
+t('after a judgment the tenant can still appear; the judgment is kept in the record and the court date is asked next', () => {
+  const ct = { filed_on: 'a', return_on: '2026-09-22', appeared: 'no', court_on: '2026-10-01', judgment_on: '2026-10-08', stipulation: 'no' };
   const step = courtStep({ sent_attorney_on: 'x', court: ct });
   assert.equal(step.key, 'execution');
-  const r = applyCourtStep(ct, step, 'appearance', '2026-12-15').court;
-  assert.equal(r.appeared, 'yes'); assert.equal(r.court_on, '2026-12-15'); assert.equal(r.judgment_on, undefined);
+  // The choice asks no date: what was typed there became the follow-up (owner, Dec 16 2026).
+  assert.equal(step.choices!.find((x) => x.v === 'appearance')!.date, undefined);
+  const r = applyCourtStep(ct, step, 'appearance', null).court;
+  assert.equal(r.appeared, 'yes'); assert.equal(r.court_on, undefined); assert.equal(r.judgment_on, undefined);
   assert.equal(r.rounds.length, 1); assert.equal(r.rounds[0].judgment_on, '2026-10-08');
-  assert.equal(courtStep({ sent_attorney_on: 'x', court: r }).key, 'court_result');
+  assert.equal(courtStep({ sent_attorney_on: 'x', court: r }).key, 'court_date');
+  // Until the court date is in, the follow-up counts from the return date.
+  assert.equal(followUp('x', r, null).date, addWorkdays('2026-09-22', 6));
+});
+
+t('an appearance is always followed up from the return date, never from the day it is recorded (owner, Dec 16 2026)', () => {
+  const base = { filed_on: '2026-11-23', return_on: '2026-12-05' };
+  // Before the appearance is known, then with one, then with none: all counted from the return date.
+  assert.equal(followUp('2026-11-23', base, null).date, addWorkdays('2026-12-05', 3));
+  assert.equal(followUp('2026-11-23', { ...base, appeared: 'yes' }, null).date, addWorkdays('2026-12-05', 6));
+  assert.equal(followUp('2026-11-23', { ...base, appeared: 'no' }, null).date, addWorkdays('2026-12-05', 3));
+  // Recording "yes" through the step gives the same date, whatever day it is recorded.
+  const step = courtStep({ sent_attorney_on: '2026-11-23', court: base });
+  assert.equal(step.key, 'appeared');
+  const yesCt = applyCourtStep(base, step, 'yes', '2026-12-16').court;
+  assert.equal(followUp('2026-11-23', yesCt, null).date, addWorkdays('2026-12-05', 6));
+  // A late appearance after the default was filed: no date asked; the default's filing date goes with the round.
+  const dflt = { ...base, appeared: 'no', court_on: '2026-12-10', affidavit: 'yes' };
+  const ds = courtStep({ sent_attorney_on: '2026-11-23', court: dflt });
+  assert.equal(ds.key, 'default_judgment');
+  assert.equal(ds.choices!.find((x) => x.v === 'late_appearance')!.date, undefined);
+  const late = applyCourtStep(dflt, ds, 'late_appearance', null).court;
+  assert.equal(late.appeared, 'yes'); assert.equal(late.court_on, undefined); assert.equal(late.rounds[0].court_on, '2026-12-10');
+  assert.equal(courtStep({ sent_attorney_on: '2026-11-23', court: late }).key, 'court_date');
+  assert.equal(followUp('2026-11-23', late, null).date, addWorkdays('2026-12-05', 6));
 });
 
 t('an execution runs out after 30 days: the case says so and it can be re-filed', () => {
