@@ -53,6 +53,26 @@ export function autoReplyDue(l: DueLead, s: AutoSettings, now: Date, hasDraft: b
 }
 
 /**
+ * A Zillow follow-up due its reply (owner, Dec 16 2026: "This Zillow replies should be part of the auto replies and have
+ * the draft if the auto reply is off"): a lead whose prospect wrote again in their Zillow chat (`waiting_since`, keyed by
+ * their relay), with no reply drafted since that message, within the reply window. Drafted the same way as the first
+ * reply; sent on its own only with "Send without approval" on.
+ */
+export function zillowFollowUpDue(l: { source: string; stage: string; lead_key: string | null; waiting_since: string | null },
+  reply: { drafted_at: string | null } | null, s: AutoSettings, now: Date): { due: true } | { due: false; why: string } {
+  if (!s.autoreply_draft) return { due: false, why: 'Automatic replies are off in Leasing setup.' };
+  if (!zillowRelay(l.lead_key)) return { due: false, why: 'They didn’t write to us from Zillow.' };
+  if (!s.autoreply_sources.includes(l.source)) return { due: false, why: 'Leads from this source aren’t answered automatically.' };
+  if (l.stage === 'lost' || l.stage === 'moved') return { due: false, why: 'The lead is closed.' };
+  if (!l.waiting_since) return { due: false, why: 'Nothing new from them.' };
+  const at = Date.parse(l.waiting_since);
+  if (s.autoreply_since && at < Date.parse(s.autoreply_since)) return { due: false, why: 'They wrote before automatic replies were turned on.' };
+  if (+now - at > AUTOREPLY_WINDOW_HOURS * 3_600_000) return { due: false, why: `They wrote more than ${AUTOREPLY_WINDOW_HOURS} hours ago.` };
+  if (reply?.drafted_at && Date.parse(reply.drafted_at) >= at) return { due: false, why: 'Their latest message already has its reply.' };
+  return { due: true };
+}
+
+/**
  * How to answer them (owner, Dec 14 2026: "when drafting a reply to a text it gives it to me as an email, should
  * be a reply to text via text"): the way they last reached us when we can answer that way, a text for a lead
  * who texted or called, an email for one who wrote; else whichever we have. Null when we have neither.

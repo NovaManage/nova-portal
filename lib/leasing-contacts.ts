@@ -220,12 +220,15 @@ export async function readEmails(db: SupabaseClient, o: { trigger: 'schedule' | 
     await db.from('leasing_settings').update({ email_read_until: now.toISOString() }).eq('id', 1);
 
     // Then the earlier emails of leads not looked up yet (all their mail, any age), in every mailbox.
-    const { data: due } = await db.from('leasing_leads').select('id, email').is('history_emails_at', null).neq('stage', 'moved').order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
-    for (const d of (due ?? []) as { id: string; email: string | null }[]) {
+    const { data: due } = await db.from('leasing_leads').select('id, email, lead_key').is('history_emails_at', null).neq('stage', 'moved').order('received_at').limit(o.history?.limit ?? HISTORY_PER_RUN);
+    for (const d of (due ?? []) as { id: string; email: string | null; lead_key: string | null }[]) {
       if (Date.now() > (o.history?.until ?? o.until ?? Infinity)) break;
-      if (d.email) {
+      // A Zillow chat lead has only its relay address: the earlier mail to and from it is its Zillow conversation
+      // (owner, Dec 16 2026: "our messages are not in the portal, we should do a one time sweep of the old messages").
+      const addr = d.email ?? zillowRelay(d.lead_key);
+      if (addr) {
         for (const mailbox of usable) {
-          const old = await mailWith(mailbox, [d.email.toLowerCase()], '', 100);
+          const old = await mailWith(mailbox, [addr.toLowerCase()], '', 100);
           counts.history.emails += await saveFound(db, { mailbox, leasing }, old, leads, ownDomain, true);
         }
       }

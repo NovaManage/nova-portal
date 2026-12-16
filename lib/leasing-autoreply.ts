@@ -27,7 +27,7 @@ import { noProrationTerms, offerFor, withCovers } from '@/lib/leasing-closing-co
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, zillowFollowUpDue, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -236,7 +236,7 @@ const leadShape = (r: any): LeadForReply => ({ ...r, listing_name: r.listing?.na
  * lead replaces the first only while it is unsent). By email or by text: `channel`, else the way they last
  * reached us. `by` is the person who asked for it, null for the sync.
  */
-export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: string | null; now?: Date; settings?: LeasingSettings; aiDb?: any; channel?: Channel } = {}):
+export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: string | null; now?: Date; settings?: LeasingSettings; aiDb?: any; channel?: Channel; followUp?: boolean } = {}):
   Promise<{ ok: true; id: string; status: 'draft' | 'held'; flags: string[] } | { ok: false; error: string }> {
   const now = o.now ?? new Date();
   const settings = o.settings ?? await loadLeasingSettings(db);
@@ -246,7 +246,8 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   const { data: had } = await db.from('leasing_autoreplies').select('id, status').eq('lead_id', leadId).maybeSingle();
   if (had && !['draft', 'held', 'failed', 'discarded', 'sent'].includes(had.status)) return { ok: false, error: 'This lead’s reply is being sent.' };
   // The sync answers a lead once; a person may draft the next message in the conversation after that one went.
-  if (had?.status === 'sent' && !o.by) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
+  // A Zillow follow-up (zillowFollowUpDue) is the next message in the conversation, drafted by the sync the same way.
+  if (had?.status === 'sent' && !o.by && !o.followUp) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
 
   const { facts, agent, lastIn } = await factsFor(db, lead, settings, now);
   // A Zillow renter with no email of their own is answered by email to their Zillow relay: it lands in the conversation.
@@ -289,11 +290,11 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
     subject, body, flags, model, drafted_at: iso, updated_at: iso, updated_by: o.by ?? null, error: null, sent_at: null, sent_by: null, sent_auto: false,
     gmail_id: null, message_id: null, sms_id: null, facts: { ...facts, agent_id: agent.id, agent_name: agent.name } };
   const saved = had
-    ? await db.from('leasing_autoreplies').update(record).eq('id', had.id).in('status', ['draft', 'held', 'failed', 'discarded', ...(o.by ? ['sent'] : [])]).select('id')
+    ? await db.from('leasing_autoreplies').update(record).eq('id', had.id).in('status', ['draft', 'held', 'failed', 'discarded', ...(o.by || o.followUp ? ['sent'] : [])]).select('id')
     : await db.from('leasing_autoreplies').upsert(record, { onConflict: 'lead_id', ignoreDuplicates: true }).select('id');
   const id = saved.data?.[0]?.id;
   if (!id) return { ok: false, error: saved.error ? `The draft wasn’t saved: ${saved.error.message}` : 'This lead already has its automatic reply.' };
-  const what = channel === 'text' ? 'Text reply drafted' : 'Reply drafted';
+  const what = o.followUp ? 'Reply to their Zillow message drafted' : channel === 'text' ? 'Text reply drafted' : 'Reply drafted';
   await db.from('leasing_events').insert({ lead_id: leadId, at: iso, kind: 'autoreply', source: o.by ? 'person' : 'portal', by: o.by ?? null, body: null,
     detail: { title: status === 'held' ? `${what}, held for a person` : what, autoreply: id, flags, channel } });
   return { ok: true, id, status, flags };
@@ -319,6 +320,24 @@ export async function draftAutoReplies(db: SupabaseClient, o: { until?: number; 
     const has = Array.isArray(l.replies) ? l.replies.length > 0 : Boolean(l.replies);
     if (!autoReplyDue(l, settings, now, has).due) continue;
     const d = await draftFor(db, l.id, { now, settings });
+    if (d.ok === false) { problems.push(d.error); if (/cap|switched off|API key/i.test(d.error)) break; continue; }
+    drafted++;
+    if (d.status === 'held') { held++; continue; }
+    if (settings.autoreply_send) {
+      const s = await sendDraft(db, d.id, { by: null, auto: true, settings });
+      if (s.ok === false) problems.push(s.error); else sent++;
+    }
+  }
+  // Then the Zillow follow-ups: a prospect who wrote again in their Zillow chat gets the next reply drafted, and sent
+  // only with "Send without approval" on (owner, Dec 16 2026).
+  const { data: again } = await db.from('leasing_leads').select('id, source, stage, lead_key, waiting_since, replies:leasing_autoreplies(drafted_at)')
+    .like('lead_key', 'zrelay:%').not('waiting_since', 'is', null).not('stage', 'in', '(lost,moved)')
+    .gte('waiting_since', since).order('waiting_since').limit(50);
+  for (const l of (again ?? []) as any[]) {
+    if (drafted >= PER_RUN || (o.until && Date.now() > o.until)) break;
+    const reply = Array.isArray(l.replies) ? l.replies[0] ?? null : l.replies ?? null;
+    if (!zillowFollowUpDue(l, reply, settings, now).due) continue;
+    const d = await draftFor(db, l.id, { now, settings, followUp: true });
     if (d.ok === false) { problems.push(d.error); if (/cap|switched off|API key/i.test(d.error)) break; continue; }
     drafted++;
     if (d.status === 'held') { held++; continue; }
