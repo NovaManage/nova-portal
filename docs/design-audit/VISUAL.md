@@ -1186,3 +1186,11 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Insurance reports `/analytics` | good (g g g g g g g g) | By building lists the parts with no parts beneath them, each premium split by the units placed in each, to the penny; a level is never a row, and picking it in the property filter shows its buildings. Units outside a building show as "Rest of the property", only where there are some; the heading says "44 buildings, and units outside a building at 7 properties" and the tab counts buildings only. The footnote says how the split works. On a phone the filters stack full width and the table folds to cards as before. |
 | Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
 | Insurance setup `/manage` | good (g g g g g g g g) | The Buildings column and its expanding list are gone (buildings are parts under their property, edited on Administration › Properties); the card says so in one line. Layout otherwise unchanged at every size. |
+
+## Collections performance: this month's open Section 8 by agency (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, signed in as the test admin, on the standard seed. The page loaded with no sideways scroll at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Performance `/collections/performance` | fair (g g g g g f g g) | On the Subsidy tab, By housing authority has a This month column (open Section 8 charged this month) between Tenants and Before, with a total. On the seed it reads $108,174.00 + $453,449.50 before = $561,623.50 total open, so the columns tie. With a sixth column, the half-width card at 1440 no longer fits "Oldest", which scrolls inside the card rather than the page; at 2752 it all fits. On a phone the table scrolls inside its card as before. |
