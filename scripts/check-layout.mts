@@ -474,8 +474,10 @@ export async function measure(page: any, working: boolean, width: number) {
       const headOf = (t: HTMLTableElement, i: number) => (t.tHead?.rows[0]?.cells[i]?.textContent ?? '').trim() || `column ${i + 1}`;
       const label = (t: HTMLTableElement) => (t.querySelector('caption')?.textContent ?? t.getAttribute('aria-label') ?? '').trim() || nameOf(t);
       for (const t of tables) {
-        // Rows that are rows of the list: not a group band or a totals line spanning the table.
-        const rows = [...(t.tBodies[0]?.rows ?? [])].filter((r) => shown(r) && ![...r.cells].some((c) => c.colSpan > 1));
+        // Rows that are rows of the list: not a group band or a totals line spanning the table, nor a
+        // summary row heading its lines (`tr.total`, a town over its properties on Leasing's At a
+        // glance, Dec 16 2026): its tint is the system's, not an exception being flagged.
+        const rows = [...(t.tBodies[0]?.rows ?? [])].filter((r) => shown(r) && !r.classList.contains('total') && ![...r.cells].some((c) => c.colSpan > 1));
         if (rows.length < 5) continue;
         const cols = Math.max(...rows.map((r) => r.cells.length));
         // 11. The same placeholder on most rows of a column.

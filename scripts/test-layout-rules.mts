@@ -130,6 +130,14 @@ await check('over-tinting: a tint on the one exception passes', async () => {
   const ps = await problemsOf(table(names.map((n) => [n, 'Not started']), ['Unit', 'Status'], (i) => (i === 2 ? ' style="background: var(--stop-wash, #fbeaea)"' : '')));
   assert.ok(!has(ps, 'more than a fifth of the rows are tinted'), ps.join('; '));
 });
+await check('over-tinting: tinted summary rows (tr.total, a town over its properties) are not counted', async () => {
+  const ps = await problemsOf(table(names.map((n) => [n, 'Not started']), ['Unit', 'Status'], (i) => (i % 3 === 0 ? ' class="total" style="background: var(--gold-wash, #f6eedc)"' : '')));
+  assert.ok(!has(ps, 'more than a fifth of the rows are tinted'), ps.join('; '));
+});
+await check('over-tinting: the same tint without the summary class still fails', async () => {
+  const ps = await problemsOf(table(names.map((n) => [n, 'Not started']), ['Unit', 'Status'], (i) => (i % 3 === 0 ? ' style="background: var(--gold-wash, #f6eedc)"' : '')));
+  assert.ok(has(ps, 'more than a fifth of the rows are tinted'), ps.join('; ') || 'no problem found');
+});
 const longText = 'Snake the kitchen drain, new light fixture in the hall, replace broken window blinds, treat for roaches and follow up in two weeks';
 await check('wasted column: a wide column of short words beside a wrapping one fails (the make-ready Items column)', async () => {
   const ps = await problemsOf(`<style>.wide{width:900px}.narrow{width:160px}</style>` + table(names.map((n) => [n, `<span>${longText}</span>`, 'No items']),
