@@ -94,7 +94,7 @@ jobs:
         env:
           RM_ENABLE_POSTING: 'false'
         run: |
-          npx next start -p 3000 &
+          npx next start -p 3000 > .portal.log 2>&1 &
           npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
       - name: Layout, part ${{ matrix.part }} of ${{ inputs.count }}
         env:
@@ -104,6 +104,11 @@ jobs:
         # PORTAL_TEST_EMAIL / PORTAL_TEST_PASSWORD come from filling the local database.
         run: |
           npm run check:layout -- --base http://localhost:3000 --signed-in --no-shots ${WIDTHS_FLAG} ${SELECT_FLAG} --part ${{ matrix.part }}/${{ inputs.count }} --budget-min 17 --out .layout-shots/part-${{ matrix.part }}
+      # What the portal said when a page failed (the local database holds the seed's invented data only).
+      - name: The portal's errors
+        if: failure()
+        run: |
+          if [ -f .portal.log ]; then grep -n -i -E -A12 "error|⨯|unhandled" .portal.log | tail -200 || echo "The portal logged no error."; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

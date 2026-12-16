@@ -238,7 +238,7 @@ jobs:
         env:
           RM_ENABLE_POSTING: 'false'
         run: |
-          npx next start -p 3000 &
+          npx next start -p 3000 > .portal.log 2>&1 &
           npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
 
       # Signed-out pages always. Signed in (the local database's admin test login), this PR's own pages and the
@@ -257,6 +257,11 @@ jobs:
       # Screenshots of what was checked, to review the change (signed-out pages and the seed's
       # invented data only). The folder starts with a dot, so hidden files must be
       # included or nothing is uploaded (VER-04).
+      # What the portal said when a page failed (the local database holds the seed's invented data only).
+      - name: The portal's errors
+        if: failure()
+        run: |
+          if [ -f .portal.log ]; then grep -n -i -E -A12 "error|⨯|unhandled" .portal.log | tail -200 || echo "The portal logged no error."; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
