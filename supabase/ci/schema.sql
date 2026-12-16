@@ -3877,10 +3877,12 @@ begin
     from (select id, private.collections_place(location_id, property_short, property_name, rm_unit_id, unit) as pid from collections_reviews) x
    where r.id = x.id and r.property_id is distinct from x.pid;
   get diagnostics n = row_count; out := out || jsonb_build_object('collections_reviews', n);
+  -- A move-out is one lease in one location: (location_id, lease_id) is its key; there is no id column.
   update compliance_move_outs m set property_id = x.pid
-    from (select id, coalesce(private.part_for_rm_unit(location_id, rm_property_id, rm_unit_id, unit), property_id) as pid
+    from (select location_id, lease_id,
+                 coalesce(private.part_for_rm_unit(location_id, rm_property_id, rm_unit_id, unit), property_id) as pid
             from compliance_move_outs where rm_property_id is not null) x
-   where m.id = x.id and m.property_id is distinct from x.pid;
+   where m.location_id = x.location_id and m.lease_id = x.lease_id and m.property_id is distinct from x.pid;
   get diagnostics n = row_count; out := out || jsonb_build_object('compliance_move_outs', n);
   return out;
 end $$;
