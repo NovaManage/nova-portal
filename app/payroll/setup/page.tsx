@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
-import { refusalAny } from '@/lib/permissions/server';
+import { holds, myPermissions, refusalAny } from '@/lib/permissions/server';
 import { backTo } from '@/components/payroll/backTo';
-import { Badge, Card, CardHead, Empty, Page, PageHead, PageSection, QueueRow, Sections, ServerTable, fmtDateTime, type SectionGroup, type ServerRow } from '@/components/ui';
+import { Badge, Card, CardHead, Empty, PageSection, QueueRow, ServerTable, SetupPage, fmtDateTime, type SectionGroup, type ServerRow } from '@/components/ui';
 import { callResult } from '@/lib/scheduler-health';
 import EmployeesView from './employees/EmployeesView';
 import CtSavingsView from './myctsavings/CtSavingsView';
@@ -32,8 +32,8 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
   // Setup or Employees opens the page; each section checks its own part below.
   if (await refusalAny(sb, [['payroll.setup', 'view'], ['payroll.people', 'view']])) notFound();
 
-  const [ready, emp, cts, rem, codes, rm, diag] = await Promise.all([
-    loadReady(sb), loadEmployees(sb), loadCtSavings(sb), loadReminders(sb), loadCodes(sb), loadRentManager(sb), loadDiagnostics(sb),
+  const [p, ready, emp, cts, rem, codes, rm, diag] = await Promise.all([
+    myPermissions(), loadReady(sb), loadEmployees(sb), loadCtSavings(sb), loadReminders(sb), loadCodes(sb), loadRentManager(sb), loadDiagnostics(sb),
   ]);
   const counts = codes ? codeCounts(codes) : {};
   const groups: SectionGroup[] = [
@@ -54,12 +54,13 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
     ] },
   ];
 
+  // Someone who may change nothing here sees one line saying so (each section's own permission, as its panel checks).
+  const canEditAny = ['payroll.setup', 'payroll.setup.emails', 'payroll.people.settings', 'payroll.people.ctsavings'].some((k) => holds(p, k, 'edit'))
+    || holds(p, 'payroll.map_rm', 'allow');
+
   return (
-    <Page template="form">
-      <PageHead crumbs={[{ label: 'Payroll', href: '/payroll' }, { label: 'Setup' }]} title="Payroll setup"
-        lede="Everything a pay run reads, on one page: who gets what, the reminders, each employee’s defaults, the properties and rates, and the connections. Pick a section on the left to jump to it."
-        back={back ?? undefined} />
-      <Sections groups={groups} label="Payroll setup sections">
+    <SetupPage module="Payroll" href="/payroll" groups={groups} canEditAny={canEditAny} back={back ?? undefined}
+      lede="Everything a pay run reads, on one page: who gets what, the reminders, each employee’s defaults, the properties and rates, and the connections.">
         {ready && (
           <PageSection id="ready" title="Ready for the next payroll?" sub="Check this list before payroll day."
             actions={<Badge tone={ready.every((r) => r.ok) ? 'ok' : 'warn'}>{ready.filter((r) => r.ok).length} of {ready.length} ready</Badge>}>
@@ -119,7 +120,6 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
             </Card>
           </PageSection>
         )}
-      </Sections>
-    </Page>
+    </SetupPage>
   );
 }
