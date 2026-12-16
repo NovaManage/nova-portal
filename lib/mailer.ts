@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { dayWords } from '@/lib/dates';
 import { fmtMoney } from '@/components/ui/format';
 import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
@@ -24,7 +24,7 @@ const FROM_NAME = process.env.SMTP_FROM_NAME ?? 'Nova Management';
 
 export const mailerConfigured = Boolean(HOST && USER && PASS);
 
-let transport: nodemailer.Transporter | null = null;
+let transport: Transporter | null = null;
 function getTransport() {
   if (!mailerConfigured) return null;
   if (!transport) {
