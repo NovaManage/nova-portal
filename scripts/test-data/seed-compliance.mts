@@ -13,11 +13,27 @@
  * fixed ranges (work orders 95,000,001+, inspections 96,000,001+, AppWork properties 95,100+);
  * compliance_runs ids start 5eed0034. Property names are those seed-insurance.mts adds.
  */
-import { portfolioOf, REASONS, type Reason } from '@/lib/compliance-core';
+import { REASONS, type Reason } from '@/lib/compliance-core';
 import {
   LIVED_IN, MANAGERS, PROPERTIES, RM_LOCATION, TECHS, TODAY, addDays, bySid, client, insertAll, nyAt, personName, prose,
   removeChangeLog, removeWhere, removing, report, rng, sid, unitName,
 } from './_seed-lib.mts';
+
+/* The portfolio stored on each invented move-out, as the move-out read used to name it before Compliance took its
+   portfolios from the property foundation (#81, which removed portfolioOf from lib/compliance-core and left this
+   seed unable to load, found by CI's local database, Dec 16 2026). Only the seed's invented properties go
+   through it. */
+const NOVA_PORTFOLIO: [string, string][] = [
+  ['acton', 'CT'], ['lisbon', 'CT'], ['wethersfield', 'CT'], ['whitmore', 'CT'],
+  ['alden', 'AD'], ['silas deane', 'SD'], ['west main', 'NB'],
+];
+function portfolioOf(loc: string, property: string): string {
+  if (loc === 'sbm') return 'SBM';
+  if (loc === 'carriage') return 'CRA';
+  const p = property.toLowerCase();
+  for (const [k, v] of NOVA_PORTFOLIO) if (p.includes(k)) return v;
+  return 'NS';
+}
 
 const db = client();
 const r = rng(777);

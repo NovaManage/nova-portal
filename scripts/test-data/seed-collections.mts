@@ -16,7 +16,7 @@
  */
 import { issuesOf, type Summary } from '@/lib/collections-alloc';
 import {
-  LIVED_IN, RM_LOCATION, RM_LOCATION_NAME, TODAY, addDays, bySid, client, countWhere, insertAll, nyAt, personName, prose,
+  LIVED_IN, MANAGERS, RM_LOCATION, RM_LOCATION_NAME, TODAY, addDays, bySid, client, countWhere, insertAll, nyAt, personName, prose,
   removeChangeLog, removeWhere, removing, report, rng, sid, unitName, weekdayOnOrBefore, type SeedProperty,
 } from './_seed-lib.mts';
 
@@ -40,6 +40,7 @@ async function remove() {
   out.collections_cases = await removeWhere(db, 'collections_cases', bySid(T.case));
   out.collections_reviews = await removeWhere(db, 'collections_reviews', bySid(T.review));
   out.collections_cycles = await removeWhere(db, 'collections_cycles', bySid(T.cycle));
+  out.collections_pm_contacts = await removeWhere(db, 'collections_pm_contacts', (q) => q.in('manager_name', MANAGERS));
   out.change_log = await removeChangeLog(db, ['collections_cases', 'collections_events', 'collections_reviews', 'collections_cycles', 'collections_alloc_groups']);
   return out;
 }
@@ -363,6 +364,11 @@ async function seed() {
       decided_by: null, decided_at: ['written', 'dismissed', 'manual', 'excluded'].includes(status) ? nyAt(addDays(month, 16), 7, 30) : null, found_at: nyAt(addDays(month, 15), 7) });
   }
   counts.collections_alloc_groups = await insertAll(db, 'collections_alloc_groups', groups);
+
+  // Collections setup's property manager contacts, for the seed's invented managers (invented addresses), so the
+  // setup page and the access tests (PM contacts: read) have rows to show.
+  counts.collections_pm_contacts = await insertAll(db, 'collections_pm_contacts', MANAGERS.map((m, i) => ({
+    manager_name: m, email: `${m.split(' ')[0].toLowerCase()}@example.com`, phone: i % 2 ? null : `860-555-01${String(10 + i).padStart(2, '0')}` })));
   return counts;
 }
 

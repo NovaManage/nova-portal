@@ -8,7 +8,11 @@
 #     module list, the middleware, a shared helper) opens every page once at one desk width (Dec 16 2026);
 #   - a pull request that changes a shared design file (the styles, components/ui, the shell, this check)
 #     runs the full sweep instead, split into parts that run four at a time
-#     (layout-sweep.yml), one run on the test database at a time across pull requests (ci-wait-turn.mjs);
+#     (layout-sweep.yml);
+#   - every signed-in check runs against CI's own throwaway Supabase on the runner, built from the schema snapshot
+#     and the standard seed (supabase/ci/, scripts/ci-db/local.mjs), never the shared test project (owner, Dec 16
+#     2026: back-to-back runs used up the test project's CPU and failed pull requests for nothing in their code),
+#     so pull requests check side by side with no queue;
 #   - nothing runs on a schedule: the checks run only when something changes (owner, Nov 22 2026, after the
 #     nightly sweep alone used more than the month's 2,000 free Actions minutes). A full check of every page
 #     at every width is a manual run (Actions > Design > Run workflow), e.g. once after a run of merges.
@@ -25,29 +29,29 @@ on:
 
 permissions:
   contents: read
-  # The test database queue reads the other runs' jobs (scripts/ci-wait-turn.mjs).
-  actions: read
 
 # A newer push to the same pull request replaces the run still going: only the latest commit is merged.
 concurrency:
   group: design-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-# Build and run against the Supabase TEST project (Nova Portal Test, fake data), never the live one:
-# the test login signs in to whatever project the build points at. These two are the test project's
-# public URL and publishable key, public by design like the live ones in next.config.js. The "No live
-# project" step proves the build took them.
+# Build and run against CI's own local Supabase (.github/actions/local-supabase), never the live project or the
+# shared test project: the test login signs in to whatever project the build points at. Every local stack has
+# this address and this anon key (the Supabase CLI's fixed key for local stacks, signed with its well-known
+# local secret: it opens nothing anywhere else), so the build can be made before the stack is up and the sweep's
+# parts reuse it. scripts/ci-db/local.mjs fails if the running stack's differ. The "No live project" step proves
+# the build took them.
 env:
-  NEXT_PUBLIC_SUPABASE_URL: https://xyuivzejlpybxxnwtxic.supabase.co
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_eMUX9_gv9oA760Xjw6anog_vrdmYGZZ
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
 
 jobs:
   design:
     runs-on: ubuntu-latest
     # Every job stops well before GitHub's hour, so a slow run fails fast and says so (CLAUDE.md). The
-    # scoped layout check's own budget (12 minutes) leaves room for install, build and the signed-out pages
-    # inside 20; the rest is for waiting for the test database when this job checks signed-in pages itself.
-    timeout-minutes: 50
+    # scoped layout check's own budget (12 minutes) leaves room for install, build, the signed-out pages and
+    # filling the local database (it starts while the job installs and builds).
+    timeout-minutes: 35
     outputs:
       full: ${{ steps.scope.outputs.full }}
       sweep: ${{ steps.scope.outputs.sweep }}
@@ -64,6 +68,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # CI's own Supabase starts now, in the background, and is filled after the build.
+      - name: Start the local database
+        uses: ./.github/actions/local-supabase
+        with:
+          phase: start
 
       - run: npm ci --no-audit --no-fund
 
@@ -144,15 +154,20 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Fails if the live project's address reached the build, so nothing after this can sign in to it.
+      # Fails if the live project's address reached the build, so nothing after this can sign in to it; and if the
+      # shared test project's did, since CI uses its own local database only.
       - name: No live project in the build
         run: |
           if grep -rlI "yxdyedbtbedeewjqigwb" .next; then
-            echo "::error::The build contains the live Supabase project. CI must build against the test project."
+            echo "::error::The build contains the live Supabase project. CI must build against its own local database."
             exit 1
           fi
-          grep -rlqI "xyuivzejlpybxxnwtxic" .next || { echo "::error::The build does not contain the test project."; exit 1; }
-          echo "The build points at the test project only."
+          if grep -rlI "xyuivzejlpybxxnwtxic" .next; then
+            echo "::error::The build contains the shared test project. CI must build against its own local database."
+            exit 1
+          fi
+          grep -rlqF "http://127.0.0.1:54321" .next || { echo "::error::The build does not point at the local database."; exit 1; }
+          echo "The build points at CI's local database only."
 
       # The sweep's parts start the portal from this build instead of each building it again (about a
       # minute and a half per part). Its cache folder is left out: only the built pages are needed.
@@ -194,46 +209,44 @@ jobs:
       # The layout rules proved on planted pages, and the choice of pages proved on real files.
       - name: Layout rules on planted pages
         run: npm run test:layout-rules
-      - name: The test database queue
-        run: npm run test:ci-turn
+      - name: CI's own database (snapshot, seed and login rules)
+        run: npm run test:ci-db
       - name: Which pages a pull request checks
         run: npm run test:layout-scope
 
-      # The TEST project's service key (a repository secret named for it), so pages that read with
-      # it render instead of showing the error page. Never the live project's key.
+      # The schema snapshot, the setup rows, the test logins (a new password, this run only) and the standard seed.
+      # With a sweep, the filled database's rows are kept for its parts, which load them instead of seeding again.
+      # It hands the job the local URL and keys and the admin login (PORTAL_TEST_EMAIL / PORTAL_TEST_PASSWORD).
+      - name: Fill the local database
+        uses: ./.github/actions/local-supabase
+        with:
+          phase: load
+          load-args: --seed ${{ steps.scope.outputs.sweep == 'true' && '--dump .ci-database.sql.gz' || '' }}
+      - name: Keep the filled database for the sweep
+        if: steps.scope.outputs.sweep == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-database
+          path: .ci-database.sql.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      # The local database's service key (set by the step above), so pages that read with it render instead of
+      # showing the error page. Never the live project's key, nor the test project's.
       - name: Start the portal
         env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
           RM_ENABLE_POSTING: 'false'
         run: |
-          npx next start -p 3000 &
+          npx next start -p 3000 > .portal.log 2>&1 &
           npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
 
-      # One queue for every job that uses the shared test database (scripts/ci-wait-turn.mjs): waits while
-      # another pull request's run is using it, first come, first served; never cancels anyone.
-      - name: Wait for the test database
-        # Only when this job checks signed-in pages itself; with a sweep, the sweep waits instead.
-        if: steps.scope.outputs.sweep != 'true'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          WAIT_LIMIT_MIN: '25'
-        run: node scripts/ci-wait-turn.mjs
-
-      # Signed-out pages always. Signed in (with the TEST project's login in the repository's secrets,
-      # never a live one), this PR's own pages and the smoke set; a full sweep runs in layout-sweep.yml.
+      # Signed-out pages always. Signed in (the local database's admin test login), this PR's own pages and the
+      # smoke set; a full sweep runs in layout-sweep.yml.
       - name: Layout at every width
-        env:
-          PORTAL_TEST_EMAIL: ${{ secrets.PORTAL_TEST_EMAIL }}
-          PORTAL_TEST_PASSWORD: ${{ secrets.PORTAL_TEST_PASSWORD }}
         run: |
           npm run check:layout -- --base http://localhost:3000 --out .layout-shots/signed-out
-          # Sign in only with both secrets; name the one that is missing rather than failing on it.
-          missing=""
-          [ -z "$PORTAL_TEST_EMAIL" ] && missing="PORTAL_TEST_EMAIL"
-          [ -z "$PORTAL_TEST_PASSWORD" ] && missing="${missing:+$missing and }PORTAL_TEST_PASSWORD"
-          if [ -n "$missing" ]; then
-            echo "::warning::$missing not set, so no page behind sign-in was checked."
-          elif [ "${{ steps.scope.outputs.full }}" = "true" ]; then
+          if [ "${{ steps.scope.outputs.full }}" = "true" ]; then
             echo "Every page behind sign-in is checked by the sweep (${{ steps.scope.outputs.count }} parts, four at a time)."
           elif [ "${{ steps.scope.outputs.scoped }}" = "true" ]; then
             echo "This pull request's pages are checked by the sweep (${{ steps.scope.outputs.count }} parts, four at a time)."
@@ -241,9 +254,14 @@ jobs:
             npm run check:layout -- --base http://localhost:3000 --signed-in --pr-widths --no-shots --select-file .layout-scope.json --budget-min 12 --out .layout-shots/signed-in
           fi
 
-      # Screenshots of what was checked, to review the change (signed-out pages and the test
-      # project's invented data only). The folder starts with a dot, so hidden files must be
+      # Screenshots of what was checked, to review the change (signed-out pages and the seed's
+      # invented data only). The folder starts with a dot, so hidden files must be
       # included or nothing is uploaded (VER-04).
+      # What the portal said when a page failed (the local database holds the seed's invented data only).
+      - name: The portal's errors
+        if: failure()
+        run: |
+          if [ -f .portal.log ]; then grep -n -i -E -A12 "error|⨯|unhandled" .portal.log | tail -200 || echo "The portal logged no error."; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -253,34 +271,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The full signed-in sweep, in the reusable workflow layout-sweep.yml: every page load asks the test
-  # project's sign-in service who is signed in, and it stalls when many runners do that at once (Nov 19
-  # 2026). So one run uses the test database at a time across every pull request and manual run (the turn
-  # job below, in one queue with the Permissions database check), and inside a sweep at most four parts
-  # run together.
-  # The sweep's turn on the test database: one cheap job waits (scripts/ci-wait-turn.mjs) so four parts don't
-  # sit on runners while another pull request's sweep or database check runs. It replaced a `concurrency`
-  # group, which keeps one waiting run only and cancelled the one before it (Dec 15 2026).
-  turn:
-    name: Test database turn
-    needs: design
-    if: needs.design.outputs.sweep == 'true'
-    runs-on: ubuntu-latest
-    # Waiting only; a sweep and a database check ahead of it take about 20 minutes each.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: scripts/ci-wait-turn.mjs
-          sparse-checkout-cone-mode: false
-      - name: Wait for our turn
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          WAIT_LIMIT_MIN: '55'
-        run: node scripts/ci-wait-turn.mjs
-
+  # The full signed-in sweep, in the reusable workflow layout-sweep.yml: each part on its own runner with its own
+  # local database, loaded from the design job's filled one. Nothing is shared between runs, so no queue; at most
+  # four parts run together to keep the month's Actions minutes in hand.
   sweep:
-    needs: [design, turn]
+    needs: design
     if: needs.design.outputs.sweep == 'true'
     uses: ./.github/workflows/layout-sweep.yml
     with:
@@ -288,4 +283,3 @@ jobs:
       count: ${{ needs.design.outputs.count }}
       widths: ${{ needs.design.outputs.widths }}
       scoped: ${{ needs.design.outputs.scoped == 'true' }}
-    secrets: inherit
