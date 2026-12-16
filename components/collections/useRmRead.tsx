@@ -15,11 +15,14 @@ type R = { ok: boolean; message?: string; error?: string };
 export function useRmRead(fn: () => Promise<R>, what = 'Rent Manager') {
   const router = useRouter();
   const [s, setS] = useState<{ state: 'idle' | 'reading' | 'done' | 'error'; at?: string; msg?: string }>({ state: 'idle' });
-  const read = async () => {
-    setS({ state: 'reading' });
+  /** quiet: a read nobody asked for (opening a case) says nothing unless it fails; the page just updates. */
+  const read = async (opt?: unknown) => {
+    // Buttons pass their click event here, so only a literal true means quiet.
+    const quiet = opt === true;
+    setS({ state: quiet ? 'idle' : 'reading' });
     try {
       const r = await fn();
-      setS(r.ok ? { state: 'done', at: new Date().toISOString(), msg: r.message } : { state: 'error', msg: r.error ?? 'It did not answer.' });
+      setS(r.ok ? (quiet ? { state: 'idle', at: new Date().toISOString() } : { state: 'done', at: new Date().toISOString(), msg: r.message }) : { state: 'error', msg: r.error ?? 'It did not answer.' });
       if (r.ok) router.refresh();
     } catch (e: any) { setS({ state: 'error', msg: String(e?.message ?? e) }); }
   };

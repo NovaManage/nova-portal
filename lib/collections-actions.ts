@@ -922,7 +922,9 @@ export async function refreshNow(caseId?: string): Promise<Result> {
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected.' };
   try {
     const r = await refreshCases(sb, todayNY(), caseId);
-    return done(`Read ${r.refreshed} case${r.refreshed === 1 ? '' : 's'} from Rent Manager.`);
+    // Every caller reads through useRmRead, which refreshes the page itself afterwards: revalidating
+    // here too rendered the page twice and held the answer back (owner, Dec 16 2026: cases slow to open).
+    return decided(`Read ${r.refreshed} case${r.refreshed === 1 ? '' : 's'} from Rent Manager.`);
   } catch (e) { return fail(e); }
 }
 
