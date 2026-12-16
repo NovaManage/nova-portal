@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRun } from '@/lib/useRun';
 import { useToast } from '@/components/Toast';
 import { PageSection, CardBody, DataTable, Badge, Button, Dialog, Switch, Footnote, Empty, TextButton,
-  Alert, DL, Field, Fold, SetupPage, SetupCard, useSetupCards, type Column, type SectionGroup } from '@/components/ui';
+  Alert, DL, Field, Fold, PropertySelect, SetupPage, SetupCard, useSetupCards, type Column, type SectionGroup } from '@/components/ui';
 import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
 import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, findCustomers,
@@ -281,10 +281,9 @@ export default function SetupView({ can, items, settings, locations, properties,
               {ownList}
               <div className="n-form-grid">
                   <Field label="Property" htmlFor="o-prop">
-                    <select id="o-prop" className="n-select" value={own.property} onChange={(e) => setOwn({ ...own, property: e.target.value })}>
-                      <option value="">Pick a property</option>
-                      {properties.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
+                    {/* The property choice every form has; only Rent Manager properties, since each has its own customer account. */}
+                    <PropertySelect id="o-prop" choices={properties.filter((p) => p.active)} value={own.property || null} none="Pick a property"
+                      onChange={(v) => setOwn({ ...own, property: v ?? '' })} />
                   </Field>
                   <CustomerPick id="o-cust" value={own.id} label={own.name} onChange={(id, name) => setOwn({ ...own, id, name })} />
                 </div>

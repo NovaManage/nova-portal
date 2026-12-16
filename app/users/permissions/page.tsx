@@ -13,11 +13,12 @@ import { Page, PageHead, TabLinks } from '@/components/ui';
 export const dynamic = 'force-dynamic';
 
 /**
- * People and what each can see and do. Three tabs, and Roles beside them: By person (the list of
- * people beside the selected person: their role, the time-card reviewer switch, Pay and rates, the
- * property limit, then every page with its parts and actions; changes are a draft until reviewed and
- * applied), Who can see what (the reverse view: pick a page, part or action, Pay and rates or the
- * reviewer switch, and see everyone's level and why, read only), and Jobs. Roles is its own page
+ * People and what each can see and do. Four tabs, and Roles beside them: By person (the list of
+ * people beside the selected person: their role and a summary, then their access in sections of its
+ * own: pages by module, the switches, the property limit, where they differ from the role, and the
+ * history; changes are a draft until reviewed and applied), Who can see what (the reverse view: pick a
+ * page, part or action, Pay and rates or the reviewer switch, and see everyone's level and why, read
+ * only), Jobs, and The company's own. Roles is its own page
  * (/users/roles), reached from the same tabs.
  *
  * Everything here is read with the signed-in person's own client: the perm_*
@@ -32,6 +33,8 @@ export default async function Permissions({ searchParams }:
   const { data: canManage, error } = await sb.rpc('can_manage_permissions');
   if (error || !canManage) redirect('/account');
 
+  // Property limits first, so the choices keep whatever a saved limit names (a property the picker would leave out).
+  const scopesP = Promise.resolve(sb.from('perm_scope').select('profile_id, kind, ref'));
   const [{ data: { user } }, people, templates, grants, overrides, jobs, scopes, scopeChoices] = await Promise.all([
     sb.auth.getUser(),
     sb.from('profiles').select('id, full_name, email, active, perm_template, last_sign_in_at, time_card_reviewer').order('full_name'),
@@ -39,9 +42,11 @@ export default async function Permissions({ searchParams }:
     sb.from('perm_template_grants').select('template_key, perm_key, level'),
     sb.from('perm_overrides').select('profile_id, perm_key, level, note, set_at'),
     sb.from('job_assignments').select('job_key, profile_id, external_name, external_email'),
-    // Property limits, and what a limit can be made of (permissions part 4).
-    sb.from('perm_scope').select('profile_id, kind, ref'),
-    loadScopeChoices(sb),
+    // Property limits, and what a limit can be made of (permissions part 4), the latter only where a limit is edited.
+    scopesP,
+    tab === 'people'
+      ? scopesP.then((r: any) => loadScopeChoices(sb, (r.data ?? []).filter((x: any) => x.kind === 'property').map((x: any) => x.ref)))
+      : null,
   ]);
 
   // Active people first, then anyone switched off, each alphabetical.
@@ -94,7 +99,8 @@ export default async function Permissions({ searchParams }:
           overrides={(overrides.data ?? []) as any}
           recent={(recent ?? []) as any}
           scopes={(scopes.data ?? []) as any}
-          scopeChoices={scopeChoices}
+          scopeChoices={scopeChoices!}
+          jobs={(jobs.data ?? []) as any}
         />
       )}
     </Page>

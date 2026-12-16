@@ -1,16 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, TextButton, Empty, useSticky, type Column } from '@/components/ui';
+import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, PropertyFilter, TextButton, Toolbar, Empty, usePropertyPick, useSticky, type Column } from '@/components/ui';
+import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { fmtDateTime, plural } from '@/components/ui/format';
 import { reasonWords } from '@/lib/inventory-words';
 import { resolveFlag } from '@/lib/inventory-office';
 import { fileLink } from '@/lib/inventory-actions';
 import { plainError } from '@/lib/plain-error';
 
-type Row = { id: string; kind: string; serial: string; model: string; status: string; unit: string; cost: number; waiting: number | null };
+type Row = { id: string; kind: string; serial: string; model: string; status: string; property_id: string | null; unit: string; cost: number; waiting: number | null };
 type Flag = { id: string; kind: string; serial: string | null; model: string; pieceId: string | null; unit: string; reason: string | null;
   by: string; at: string; photo: string | null };
 
@@ -21,10 +22,16 @@ const FLAG: Record<string, string> = {
   unexpected_box: 'A box arrived that nothing expected', unknown_appliance: 'An appliance not in the portal', other_unit: 'Installed or moved somewhere unplanned',
 };
 
-export default function AppliancesView({ rows, flags, canEdit, staleDays }: { rows: Row[]; flags: Flag[]; canEdit: boolean; staleDays: number }) {
+export default function AppliancesView({ rows: all, flags, canEdit, staleDays, foundation }: { rows: Row[]; flags: Flag[]; canEdit: boolean; staleDays: number; foundation: Foundation }) {
   const router = useRouter();
   // Remembered between visits, like every list's filters.
   const [show, setShow] = useSticky<string>('inventory.appliances.show', 'all');
+  /* The property filter every module shares (location, portfolio, group, property; owner, Dec 16 2026), by the unit
+     an appliance is in or meant for (a building counts under its property). One in the warehouse, with no unit,
+     shows only when no place is picked. */
+  const [place, setPlace, placed] = usePropertyPick('inventory.appliances');
+  const placeRows = useMemo(() => all.map((r) => r.property_id), [all]);
+  const rows = useMemo(() => (placed ? all.filter((r) => matchesPick(foundation, r.property_id, place)) : all), [all, placed, foundation, place]);
   const [doing, setDoing] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const shown = show === 'all' ? rows : show === 'waiting' ? rows.filter((r) => (r.waiting ?? 0) > staleDays) : rows.filter((r) => r.status === show);
@@ -80,12 +87,16 @@ export default function AppliancesView({ rows, flags, canEdit, staleDays }: { ro
           </CardBody>
         </Card>
       )}
-      <Pills label="Show" value={show} onChange={setShow} items={[
-        { key: 'all', label: `Every appliance (${rows.length})` },
-        { key: 'ordered', label: 'Expected' }, { key: 'in_stock', label: 'In the warehouse' }, { key: 'installed', label: 'Installed' },
-        ...(waiting ? [{ key: 'waiting', label: `Waiting over ${staleDays} days (${waiting})` }] : []),
-      ]} />
-      {shown.length === 0 ? <Empty title="No appliances here" />
+      <Toolbar>
+        <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place} onChange={setPlace} />
+        {placed && <TextButton onClick={() => setPlace(NO_PICK)}>Clear filters</TextButton>}
+        <Pills label="Show" value={show} onChange={setShow} items={[
+          { key: 'all', label: `Every appliance (${rows.length})` },
+          { key: 'ordered', label: 'Expected' }, { key: 'in_stock', label: 'In the warehouse' }, { key: 'installed', label: 'Installed' },
+          ...(waiting ? [{ key: 'waiting', label: `Waiting over ${staleDays} days (${waiting})` }] : []),
+        ]} />
+      </Toolbar>
+      {shown.length === 0 ? <Empty title="No appliances here">{placed ? 'None is in or meant for a unit at the places picked. Pick other places, or press Clear filters.' : undefined}</Empty>
         : <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/inventory/appliances/${r.id}`}
             defaultSort={{ key: 'waiting', dir: 'desc' }} stickyKey="inventory-appliances" caption="Appliances" totalsLabel={(rs) => plural(rs.length, 'appliance')} />}
     </Page>

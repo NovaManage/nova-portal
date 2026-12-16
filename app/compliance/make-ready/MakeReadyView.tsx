@@ -13,7 +13,7 @@ import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Dialog, Disclosure, DL, Drawer, Empty, Field, Figures, Footnote, Freshness, Icon, LinkButton, Mark,
   Menu, MultiSelect, Page, PageHead, Pills, PropertyFilter, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, usePropertyPick, useSticky, type Column, type MenuItem,
 } from '@/components/ui';
-import { matchesPick, NO_PICK, pickIsEmpty, type Foundation, type PickDim, type PropertyPick } from '@/lib/property-foundation';
+import { matchesPick, NO_PICK, PICK_ADDRESS, pickFromNames, pickIsEmpty, pickNames, type PropertyPick } from '@/lib/property-foundation';
 
 /*
  * Three tabs over one board.
@@ -113,7 +113,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     const u = new URL(window.location.href);
     const put = (k: string, v: string | null, dflt: string) => { if (v && v !== dflt) u.searchParams.set(k, v); else u.searchParams.delete(k); };
     put('tab', tab, 'units'); put('show', show, 'turning'); put('crew', crews.find((c) => c.id === crewPick)?.name ?? null, ''); put('q', q.trim(), '');
-    for (const [k, d] of ADDRESS) put(k, namesOf(foundation, d, pick[d]), '');
+    for (const [k, d] of PICK_ADDRESS) put(k, pickNames(foundation, d, pick[d]), '');
     put('task', tasks.join(','), '');
     put('open', open != null ? String(open) : null, '');
     window.history.replaceState(null, '', u.toString());
@@ -177,10 +177,16 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 
   /* The property filter narrows the whole board (the counts too), and sits in each tab's own
      toolbar, beside the list it narrows (owner, Dec 3 2026: closer to the register). */
+  /* Full size, like the search and the drop-downs beside it, and the same as every other register's (it was the
+     small size here, so the board's filters looked unlike the rest of the portal). */
+  const placeFilter = <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={pick} onChange={setPick} />;
   const scopeBar = <>
-    <PropertyFilter foundation={foundation} rows={placeRows} value={pick} onChange={setPick} />
-    {scoped && <TextButton size="sm" onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
+    {placeFilter}
+    {scoped && <TextButton onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
   </>;
+  // On the Units tab, Clear filters clears every filter in its bar, as on every other register.
+  const filtering = scoped || !!q.trim() || !!crewPick || taskPick.length > 0;
+  const clearAll = () => { setQ(''); setCrewPick(''); setTasks([]); setPick(NO_PICK); };
 
   const refresh = async () => {
     setResult(null);
@@ -291,16 +297,20 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           items={[{ key: 'units', label: 'Units' }, { key: 'week', label: 'Week plan' }, { key: 'crews', label: 'Crews' }]} />
 
         {tab === 'units' && <Card>
-          {/* The fields together on one row (the search and every drop-down: crew, portfolio, property,
-              group), the pills on their own below, so like shapes sit side by side (owner, Dec 3 2026). */}
+          {/* The fields together on one row (the search, then the property filter in the order every register has it,
+              then the crew and open tasks), the pills on their own below, so like shapes sit side by side (owner, Dec 3 2026). */}
           <Toolbar end={<span className="n-sub">{plural(rows.length, 'unit')}</span>}>
-            <input className="n-input n-search" type="search" placeholder="Unit, property or note" aria-label="Find a unit" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="n-search">
+              <Icon name="search" />
+              <input className="n-input" type="search" placeholder="Unit, property or note" aria-label="Find a unit" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            {placeFilter}
             <select className="n-select" aria-label="Crew" value={crewPick} onChange={(e) => setCrewPick(e.target.value)}>
               <option value="">Every crew</option>
               {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             {taskItems.length > 0 && <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={taskPick} onChange={setTasks} items={taskItems} />}
-            {scopeBar}
+            {filtering && <TextButton onClick={clearAll}>Clear filters</TextButton>}
           </Toolbar>
           <Toolbar>
             <Pills label="Which units" value={show} onChange={setShow} items={[
@@ -318,7 +328,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
             selected={(u) => u.plan.id === open} stickyKey="cm.mr.sort" pageSize={100}
             caption="Units being turned" empty={show === 'turning' && !week.length
               ? <Empty title="No unit planned for this week">{canEdit ? 'Press Plan the week to pick the units the crews turn this week, or show every vacant unit.' : 'Show every vacant unit to see them all.'}</Empty>
-              : <Empty title="No unit matches">Change the search, the crew, the open tasks or which units to show.</Empty>} />
+              : <Empty title="No unit matches">Change the search, the places, the crew, the open tasks or which units to show, or press Clear filters.</Empty>} />
         </Card>}
 
         {tab === 'week' && <WeekPlan units={units} picks={board.picks} crews={crews} crewName={crewName} today={today} monday={weekShown} setMonday={setWeekShown}
@@ -1028,32 +1038,4 @@ function AddItem({ cardId, categories, people }: { cardId: number; categories: A
       </div>
     </Disclosure>
   );
-}
-
-/* ------------------------------------------------------------ the property filter in the address */
-
-const ADDRESS: Array<[string, PickDim]> = [['location', 'locations'], ['portfolio', 'portfolios'], ['group', 'groups'], ['property', 'properties']];
-
-/** What each name in the address can be: a location, a portfolio, another group or a property (by its name or its label). */
-function choicesOf(f: Foundation, d: PickDim): Array<{ id: string; names: string[] }> {
-  if (d === 'locations') return f.locations.map((l) => ({ id: String(l.id), names: [l.name] }));
-  if (d === 'portfolios') return f.groups.filter((g) => g.kind === 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
-  if (d === 'groups') return f.groups.filter((g) => g.kind !== 'portfolio').map((g) => ({ id: g.id, names: [g.name] }));
-  return f.properties.map((p) => ({ id: p.id, names: [p.label, p.name] }));
-}
-
-/** The address's names ("?portfolio=SBM Portfolio|Nova South") as a pick; a name nothing has is left out. */
-function pickFromNames(f: Foundation, names: Record<PickDim, string | null>): PropertyPick {
-  const out: PropertyPick = { ...NO_PICK };
-  for (const [, d] of ADDRESS) {
-    const want = (names[d] ?? '').split('|').map((x) => x.trim().toLowerCase()).filter(Boolean);
-    out[d] = choicesOf(f, d).filter((c) => c.names.some((n) => want.includes(n.toLowerCase()))).map((c) => c.id);
-  }
-  return out;
-}
-
-/** The pick's names for the address, or null when nothing is picked. */
-function namesOf(f: Foundation, d: PickDim, ids: string[]): string | null {
-  const names = choicesOf(f, d).filter((c) => ids.includes(c.id)).map((c) => c.names[0]);
-  return names.length ? names.join('|') : null;
 }

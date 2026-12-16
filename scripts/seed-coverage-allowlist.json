@@ -1,7 +1,6 @@
 {
   "note": "Pages with no test data yet. Only shrinks: add a seed, then remove the page here.",
   "pages": [
-    "admin.people",
-    "admin.permissions"
+    "admin.people"
   ]
 }
