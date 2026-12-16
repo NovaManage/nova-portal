@@ -6,6 +6,7 @@ import type { NtqRow } from '@/lib/collections-registers';
 import { matchesPick, type Foundation } from '@/lib/property-foundation';
 import { useNtqFilters } from '../useNtqFilters';
 import { LEGAL_START, enrichLegal, legalView, isOverdue, isToday, type LegalFilters } from '../../court/legalFilters';
+import { nextInList } from '@/lib/collections-stages';
 
 /** The register beside a case: its own kind only, with the rows its list page has. */
 export type Register =
@@ -22,6 +23,21 @@ export default function CaseRegList({ register, currentId, today }: { register: 
   return register.kind === 'ntq'
     ? <NtqRegList rows={register.rows} stages={register.stages} foundation={register.foundation} owedHidden={register.owedHidden} currentId={currentId} />
     : <LegalRegList rows={register.rows} foundation={register.foundation} owedHidden={register.owedHidden} currentId={currentId} today={today} />;
+}
+
+/**
+ * Where to go once this NTQ case goes to the attorney (owner, Dec 16 2026): the next case in the NTQ
+ * list as it is filtered now (the same filters, kept under the same keys), else the NTQ cases page. Never
+ * Legal cases: the person is working through the NTQ list. A legal case gives null (it stays where it is).
+ */
+export function useNtqNext(register: Register, currentId: string): string | null {
+  const ntq = register.kind === 'ntq';
+  const rows = ntq ? register.rows : [];
+  const [kept] = useSticky('coll.cases.stage', '');
+  const f = useNtqFilters(rows, kept, ntq ? register.stages : [], register.foundation);
+  if (!ntq) return null;
+  const next = nextInList(rows.filter((r) => r.id === currentId || f.match(r)).map((r) => r.id), currentId);
+  return next ? `/collections/cases/${next}` : '/collections/cases';
 }
 
 const owedOf = (hidden: boolean, v: unknown) => (hidden ? 'Hidden' : fmtMoney(Number(v ?? 0)));
