@@ -31,7 +31,7 @@ import { servedFileOn } from '@/lib/collections-batch-parts';
 import { issueCase, issueIntake, issuePending, letterFor } from '@/lib/collections-issue';
 import {
   todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
-  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
+  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, letterRemoval, brokenSinceKept, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
 import type { Result } from '@/lib/actions';
@@ -309,7 +309,7 @@ type CaseAct =
   | { a: 'note'; text: string } | { a: 'undo'; event: string } | { a: 'prequit_done'; on: string }
   | { a: 'to_intake' } | { a: 'intake_sent'; on: string }
   | { a: 'make_intake' } | { a: 'dates'; issued_on?: string | null; served_on?: string | null }
-  | { a: 'attorney_filed'; on: string };
+  | { a: 'attorney_filed'; on: string } | { a: 'letter_keep'; key: string };
 
 /**
  * Every step can be taken back. The portal puts its own record back. Where the step closed the
@@ -817,6 +817,12 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
           if (c.sent_attorney_on) rs.push(...await w.restore());
         }).catch((e) => rs.push({ step: 'rm', ok: false, text: String(e?.message ?? e) }));
         return done(`Closed. ${said(rs)}`);
+      }
+      case 'letter_keep': {
+        // Keeping a NTQ letter the Letters page suggests removing: this suggestion stays quiet; a new payment or promise asks again.
+        const r = why(note, 'Keeping a letter suggested to remove');
+        await set({ checks: { ...(c.checks ?? {}), letter_keep: { key: String(act.key).slice(0, 80), by: id, at: new Date().toISOString(), note: r } } },
+          `NTQ letter kept although suggested to remove — ${r}`, 'override'); break;
       }
       case 'reopen': { const r = why(note, 'Reopening a closed case'); await set({ status: 'open', outcome: null, closed_on: null }, `Reopened — ${r}`, 'override'); break; }
       case 'note':
@@ -1361,6 +1367,78 @@ export async function makeLetters(ids: string[]): Promise<Result> {
       try { await letterFor(sb, c, s, id); n++; } catch (e: any) { bad.push(`${c.name}: ${String(e?.message ?? e).slice(0, 120)}`); }
     }
     return bad.length && !n ? { ok: false, error: bad.join('; ') } : done(`${n} letter${n === 1 ? '' : 's'} made${bad.length ? ` · not made: ${bad.join('; ')}` : ''}.`);
+  } catch (e) { return fail(e); }
+}
+
+/** The NTQ lines a bulk edit may change: every line of the single-letter correction. */
+const BULK_FACTS = ['owner', 'address', 'occupants', 'marshal', 'signer', 'issued_on', 'quit_on'] as const;
+
+/**
+ * One correction to many NTQ letters at once (owner, Dec 16 2026): only the lines ticked change, each
+ * letter is made again with them and the reason is kept on every case, as a single correction is.
+ * Four at a time, so thirty letters take seconds, not a minute.
+ */
+export async function editLetters(ids: string[], facts: Record<string, any>, note: string): Promise<Result> {
+  const { sb, id, error } = await me(CASES);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const reason = why(note, 'Changing what the NTQ letters say');
+    if (!ids.length) return { ok: false, error: 'Tick the letters to change first.' };
+    if (ids.length > 200) return { ok: false, error: 'Change at most 200 letters at a time.' };
+    const picked = Object.fromEntries(BULK_FACTS.filter((k) => k in (facts ?? {})).map((k) => [k, facts[k]]));
+    if (!Object.keys(picked).length) return { ok: false, error: 'Tick at least one line to change.' };
+    const s = await loadSettings(sb);
+    const { data: cs } = await sb.from('collections_cases_seen').select('*').in('id', ids);
+    const txt = (v: any, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+    const clean: Record<string, any> = {
+      owner: txt(picked.owner), address: txt(picked.address, 300), marshal: txt(picked.marshal), signer: txt(picked.signer),
+      occupants: Array.isArray(picked.occupants) ? picked.occupants.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 12) : undefined,
+      issued_on: isDate(picked.issued_on) ? picked.issued_on : undefined, quit_on: isDate(picked.quit_on) ? picked.quit_on : undefined,
+    };
+    for (const k of Object.keys(clean)) if (clean[k] === undefined || (Array.isArray(clean[k]) && !clean[k].length)) delete clean[k];
+    if (!Object.keys(clean).length) return { ok: false, error: 'Fill in the lines you ticked.' };
+    const todo = (cs ?? []).filter((c: any) => c.issued_on && c.letters?.ntq?.source === 'portal');
+    const skipped = (cs ?? []).length - todo.length;
+    let n = 0; const bad: string[] = [];
+    for (let i = 0; i < todo.length; i += 4) {
+      await Promise.all(todo.slice(i, i + 4).map(async (c: any) => {
+        try { await letterFor(sb, c, s, id, clean, reason); n++; } catch (e: any) { bad.push(`${c.name}: ${String(e?.message ?? e).slice(0, 120)}`); }
+      }));
+    }
+    if (!n) return { ok: false, error: bad.length ? bad.join('; ') : 'None of these letters was made by the portal, so none can be changed here.' };
+    return done(`${n} letter${n === 1 ? '' : 's'} changed and made again${skipped ? ` · ${skipped} not made by the portal, left as they are` : ''}${bad.length ? ` · not changed: ${bad.join('; ')}` : ''}.`);
+  } catch (e) { return fail(e); }
+}
+
+/**
+ * Takes NTQ letters out of the pile as the Letters page suggests (letterRemoval), worked out again
+ * here so the click acts on today's figures: paid closes the case as paid; paid most or a promise
+ * holds it until the day the suggestion names, with the suggestion as the reason.
+ */
+export async function removeSuggested(ids: string[]): Promise<Result> {
+  const { sb, id, error } = await me(CASES);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const s = await loadSettings(sb);
+    const today = todayNY();
+    const { data: cs } = await sb.from('collections_cases_seen').select('*').in('id', ids).eq('status', 'open');
+    const reviewIds = (cs ?? []).map((c: any) => c.review_id).filter(Boolean);
+    const { data: rv } = reviewIds.length ? await sb.from('collections_reviews').select('id, promise_checks').in('id', reviewIds) : { data: [] as any[] };
+    const brokenOf = new Map((rv ?? []).map((r: any) => [r.id, brokenSinceKept((r.promise_checks ?? []) as any[])]));
+    let closed = 0; let held = 0; const bad: string[] = [];
+    for (const c of cs ?? []) {
+      const st = stageOf(c, s, today);
+      const r = ['approved', 'issued'].includes(st) ? letterRemoval(c, s, today, brokenOf.get(c.review_id) ?? 0) : null;
+      if (!r) { bad.push(`${c.name}: no longer suggested`); continue; }
+      const res = r.kind === 'paid'
+        ? await caseAction(c.id, { a: 'close', outcome: 'paid' }, `Suggested on the Letters page: ${r.reason}`)
+        : await caseAction(c.id, { a: 'hold', until: r.until! }, `Suggested on the Letters page: ${r.reason}`);
+      if (res.ok === false) bad.push(`${c.name}: ${res.error}`);
+      else if (r.kind === 'paid') closed++; else held++;
+    }
+    const did = [closed ? `${closed} closed as paid` : '', held ? `${held} on hold` : ''].filter(Boolean).join(' · ');
+    if (!did) return { ok: false, error: bad.join('; ') || 'Nothing to remove.' };
+    return done(`${did}${bad.length ? ` · not removed: ${bad.join('; ')}` : ''}.`);
   } catch (e) { return fail(e); }
 }
 

@@ -1714,3 +1714,60 @@ export function casesToday<T extends CaseRow = any>(cases: T[], s: CollectionsSe
     needs: overdue.length + stipDue.length + dueToday.length + expiring.length + evictionLow.length,
     late: overdue.length + stipDue.length };
 }
+
+/* ------------------------------------------- letters to take out of the pile */
+
+export type LetterRemoval = {
+  /** paid: owes nothing, close as paid. paid_most: paid the rent since the NTQ and owes the threshold
+   *  or less, hold a week. promise: a dated promise in the notes since the NTQ, hold until the day after. */
+  kind: 'paid' | 'paid_most' | 'promise';
+  reason: string;
+  /** For a hold: the day the case comes back. */
+  until: string | null;
+  /** Names this suggestion, so "keep the letter" silences only this one; a new payment or promise asks again. */
+  key: string;
+};
+
+/**
+ * Whether an NTQ letter still waiting to go to the marshal should come out of the pile, by the same
+ * rules the review uses before a NTQ (`recommend`): owing nothing is paid; paid the rent and owing
+ * the paid threshold or less is a wait; a dated promise from a tenant who kept their last ones is a
+ * wait until the day after it. Only suggested: a person removes it with one click, or keeps it
+ * (owner, Dec 16 2026). Needs Balances and ledger: without them nothing is suggested. Pure (tested
+ * in scripts/test-collections.mts).
+ */
+export function letterRemoval(c: { owed_now?: number | string | null; rent?: number | string | null; approved_on?: string | null;
+  issued_on?: string | null; auto?: Record<string, any> | null; checks?: Record<string, any> | null; __hidden?: Record<string, boolean> | null },
+  s: Pick<CollectionsSettings, 'paid_threshold'>, today: string, broken = 0): LetterRemoval | null {
+  if (c.owed_now == null || c.__hidden?.balances) return null;
+  const owed = Number(c.owed_now);
+  const paid = Number(c.auto?.paid_since_ntq ?? 0);
+  const last = c.auto?.last_paid_on ? String(c.auto.last_paid_on).slice(0, 10) : null;
+  const paidWords = paid > 0 ? `Paid ${fmtMoney(paid)}${last ? ` (last on ${fmtDay(last)})` : ''} since the NTQ` : '';
+  const kept = (r: LetterRemoval | null) => (r && c.checks?.letter_keep?.key === r.key ? null : r);
+  if (owed <= 0) {
+    return kept({ kind: 'paid', reason: `${paidWords ? `${paidWords}; owes` : 'Owes'} nothing now`, until: null, key: `paid:${last ?? ''}` });
+  }
+  const rent = Number(c.rent ?? 0);
+  const limit = Number(s.paid_threshold ?? 1000);
+  if (rent > 0 && paid >= rent && owed <= limit) {
+    return kept({ kind: 'paid_most', reason: `${paidWords}; owes ${fmtMoney(owed)}, ${fmtMoney(limit, { whole: true })} or less`,
+      until: addDays(today, 7), key: `paid_most:${last ?? ''}` });
+  }
+  // A new promise earns a wait only from someone who kept the last ones (as at the review).
+  if (broken > 0) return null;
+  const since = c.issued_on && c.approved_on ? (c.approved_on < c.issued_on ? c.approved_on : c.issued_on) : c.approved_on ?? c.issued_on ?? '';
+  const notes: Array<{ at: string; text: string }> = Array.isArray(c.auto?.history_notes) ? c.auto!.history_notes : [];
+  const promises = notes.filter((n) => String(n.at).slice(0, 10) >= since)
+    .flatMap((n) => findPromises(String(n.text ?? ''), String(n.at).slice(0, 10)))
+    .filter((p) => p.date && p.date >= today)
+    // Already paid since the note: that promise is done, it is no reason to wait.
+    .filter((p) => !(p.amount != null && p.amount > 0 && paid >= p.amount && last && p.noted_on && last >= p.noted_on))
+    .sort((a, b) => b.date!.localeCompare(a.date!));
+  const p = promises[0];
+  if (!p) return null;
+  // The amount when the note names one; the note's own words otherwise ("the balance in full").
+  const what = p.amount ? `${fmtMoney(p.amount, { whole: true })} ` : p.full ? 'the balance in full ' : 'to pay ';
+  return kept({ kind: 'promise', reason: `Promised ${what}by ${fmtDay(p.date!)} (noted ${fmtDay(p.noted_on!)})`,
+    until: addDays(p.date!, 1), key: `promise:${p.date}` });
+}

@@ -1715,6 +1715,43 @@ t('a case keeps Rent Manager’s UnitID from the review, the morning read and ev
   assert.match(sql, /grant select \(rm_unit_id\) on public\.collections_cases to authenticated;/);
 });
 
+// A letter waiting for the marshal is suggested out of the pile by the review's own rules (owner, Dec 16 2026).
+t('a NTQ letter is suggested to remove when the tenant paid, paid most, or promised', () => {
+  const { letterRemoval } = collectionsLib;
+  const today = '2026-12-16';
+  const base = { approved_on: '2026-12-01', issued_on: '2026-12-02', rent: 1200, checks: {} as any };
+  // Owes nothing: close as paid, with what was paid and when.
+  const paid = letterRemoval({ ...base, owed_now: 0, auto: { paid_since_ntq: 1280, last_paid_on: '2026-12-12' } }, S, today)!;
+  assert.equal(paid.kind, 'paid');
+  assert.match(paid.reason, /Paid \$1,280\.00 \(last on Dec 12\) since the NTQ; owes nothing now/);
+  // Paid the rent since the NTQ and owes the threshold or less: a week's hold.
+  const most = letterRemoval({ ...base, owed_now: 80, auto: { paid_since_ntq: 1200, last_paid_on: '2026-12-12' } }, S, today)!;
+  assert.equal(most.kind, 'paid_most');
+  assert.equal(most.until, '2026-12-23');
+  assert.match(most.reason, /owes \$80\.00, \$1,000 or less/);
+  // Owes more than the threshold, or paid less than the rent: the letter stays.
+  assert.equal(letterRemoval({ ...base, owed_now: 1500, auto: { paid_since_ntq: 1200 } }, S, today), null);
+  assert.equal(letterRemoval({ ...base, owed_now: 80, auto: { paid_since_ntq: 500 } }, S, today), null);
+  // A dated promise in a note since the NTQ: hold until the day after it.
+  const note = (at: string, text: string) => ({ at: `${at}T10:00:00`, category: 'Collections', text });
+  const prom = letterRemoval({ ...base, owed_now: 2400, auto: { history_notes: [note('2026-12-10', 'Tenant will pay $2,400 on 12/20')] } }, S, today)!;
+  assert.equal(prom.kind, 'promise');
+  assert.equal(prom.until, '2026-12-21');
+  assert.equal(prom.reason, 'Promised $2,400 by Dec 20 (noted Dec 10)');
+  // A promise from before the NTQ, a date gone by, or a tenant with promises not kept: no suggestion.
+  assert.equal(letterRemoval({ ...base, owed_now: 2400, auto: { history_notes: [note('2026-11-20', 'Tenant will pay $2,400 on 12/20')] } }, S, today), null);
+  assert.equal(letterRemoval({ ...base, owed_now: 2400, auto: { history_notes: [note('2026-12-10', 'Tenant will pay $2,400 on 12/14')] } }, S, today), null);
+  assert.equal(letterRemoval({ ...base, owed_now: 2400, auto: { history_notes: [note('2026-12-10', 'Tenant will pay $2,400 on 12/20')] } }, S, today, 1), null);
+  // A note the portal wrote is never a promise.
+  assert.equal(letterRemoval({ ...base, owed_now: 2400, auto: { history_notes: [note('2026-12-10', 'Held in the Nova portal: will pay $2,400 on 12/20')] } }, S, today), null);
+  // Kept by a person: that suggestion stays quiet; a new payment asks again.
+  const keep = { ...base, owed_now: 0, auto: { paid_since_ntq: 1280, last_paid_on: '2026-12-12' } };
+  assert.equal(letterRemoval({ ...keep, checks: { letter_keep: { key: paid.key } } }, S, today), null);
+  assert.equal(letterRemoval({ ...keep, auto: { ...keep.auto, last_paid_on: '2026-12-15' }, checks: { letter_keep: { key: paid.key } } }, S, today)?.kind, 'paid');
+  // Without Balances and ledger nothing is suggested.
+  assert.equal(letterRemoval({ ...base, owed_now: null, auto: null }, S, today), null);
+});
+
 // Send once, really once: the log row is claimed before the email goes (owner, Dec 15 2026).
 await (async () => {
   const { once } = await import('@/lib/collections-once');
