@@ -96,7 +96,9 @@ export const weekdayOnOrBefore = (iso: string) => { let d = iso; while (!isWeekd
 /** Insert in batches; stops the run on the first error, naming the table. */
 export async function insertAll(db: SupabaseClient, table: string, rows: any[], size = 500) {
   for (let i = 0; i < rows.length; i += size) {
-    const { error } = await db.from(table).insert(rows.slice(i, i + size));
+    // A field a row leaves out takes the column's default, not null: a bulk insert names every field any row has,
+    // so a column added later with a default (renewal_quotes.structure) failed on the rows that don't set it.
+    const { error } = await db.from(table).insert(rows.slice(i, i + size), { defaultToNull: false });
     if (error) throw new Error(`${table}: ${error.message} (${error.details ?? ''} ${error.hint ?? ''})`);
   }
   return rows.length;
