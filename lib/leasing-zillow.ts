@@ -174,6 +174,25 @@ export function parseZillowEmail(mail: InboxEmail, opts: { ownDomains?: string[]
     out.message = clean(body.join('\n'));
   }
 
+  /* ---- a later message ("New message from a renter"): its words are under RENTER'S MESSAGE, whole (the lines at the
+     top are cut short with "..."), up to Zillow's message id; the renter is under RENTER'S NAME (owner, Dec 16 2026:
+     the chat showed these messages empty). */
+  const label = (l: string) => l.replace(/[’‘]/g, "'").toUpperCase();
+  const said = lines.findIndex((l) => label(l) === "RENTER'S MESSAGE");
+  if (said >= 0 && !out.message) {
+    const body: string[] = [];
+    for (const l of lines.slice(said + 1)) {
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(l) || /^RENTER'S [A-Z]+$/.test(label(l))) break;
+      body.push(l);
+      if (body.join(' ').length > 4000) break;
+    }
+    out.message = clean(body.join('\n'));
+    const who = lines.findIndex((l) => label(l) === "RENTER'S NAME");
+    if (who >= 0 && lines[who + 1] && label(lines[who + 1]) !== "RENTER'S MESSAGE") out.name ??= clean(lines[who + 1]);
+    if (out.relay) out.format ??= 'rental_manager';
+    if (out.format === 'rental_manager' && (out.kind === 'unreadable' || out.kind === 'inquiry')) out.kind = 'reply';
+  }
+
   /* ---- contact details: links first, then labelled lines ---------------------------- */
   out.email = normEmail(linkValue(html, 'mailto', notRenter))
     ?? normEmail(all.match(/^email:?\s*(\S+@\S+)$/im)?.[1]);

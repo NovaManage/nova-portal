@@ -175,6 +175,21 @@ check('renters on one listing with one shared link are separate leads, by their 
   assert.equal(leadKey({ ...a, relay: null }), 'zrm:2412800000000000001');
 });
 
+check("a later Zillow message is read whole from RENTER'S MESSAGE, with the renter's name (owner, Dec 16 2026: the chat showed them empty)", () => {
+  const text = ['Hi, do you take dogs? I have two, about 6 months...', 'New message from a renter', 'Regarding your listing at:', '7 Sample St, Hartford, CT 06105',
+    'Reply on Zillow', 'Some rental inquiries may be scams.', "RENTER'S NAME", 'Alma Reyes', "RENTER’S MESSAGE",
+    'Hi, do you take dogs? I have two, about 6 months old.', 'Are there weight limits?', '5e7e802c-f97e-11f1-a686-aefdfb558550'].join('\n');
+  const relay = at('1aaaaaaaaaaaaaaaaaaaaaaaaaa', 'convo.zillow.com');
+  const l = parseZillowEmail({ from: `Alma Reyes <${relay}>`, subject: 'Re: Lead for Sample Place Apartments', text }, { ownDomains: OWN });
+  assert.equal(l.message, 'Hi, do you take dogs? I have two, about 6 months old. Are there weight limits?');
+  assert.equal(l.name, 'Alma Reyes');
+  assert.equal(l.kind, 'reply');
+  assert.equal(leadKey(l), 'zrelay:1aaaaaaaaaaaaaaaaaaaaaaaaaa');
+  // Zillow's community sender has no relay of the renter's own: no conversation to answer on Zillow.
+  const c = parseZillowEmail({ from: `Zillow Rentals <${at('rentals', 'zillow.com')}>`, subject: 'New Zillow Group Rentals Contact: Sample Place', text: 'Hello, I would like more information.\nEmail: renter@example.com' }, { ownDomains: OWN });
+  assert.equal(c.relay ?? null, null);
+});
+
 check('helpers: phones, emails, entities, lines', () => {
   assert.equal(normPhone('+1 (555) 201-0147'), '5552010147');
   assert.equal(normPhone('201-0147'), null);

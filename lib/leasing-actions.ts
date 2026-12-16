@@ -583,6 +583,12 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   // to Zillow's own email. Only the relay the lead came from, never an address typed here.
   const to = via === 'zillow' ? zillowRelay(l?.lead_key) : normEmail(l?.email);
   if (!to) return { ok: false, error: via === 'zillow' ? 'This lead didn’t write through Zillow Rental Manager, so there is no Zillow conversation to answer in.' : 'The lead has no email address: add one in the details.' };
+  // On Zillow only where the prospect wrote to us themselves from it (owner, Dec 16 2026), never on Zillow's generic notices.
+  if (via === 'zillow') {
+    const { data: theirs } = await me.sb.from('leasing_events').select('id').eq('lead_id', leadId).in('kind', ['zillow', 'zillow_reply'])
+      .not('body', 'is', null).limit(1);
+    if (!theirs?.length) return { ok: false, error: 'They haven’t written to us on Zillow yet, so there is no Zillow conversation to answer in.' };
+  }
   const settings = await loadLeasingSettings(me.sb);
   if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
   // Signed by the person sending (owner, Dec 10 2026: the agent's name from the portal's data, never typed in code).

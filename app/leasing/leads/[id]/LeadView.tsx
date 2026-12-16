@@ -51,11 +51,17 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const [d, setD] = useState({ name: lead.name ?? '', phone: lead.phone ? fmtPhone(lead.phone) : '', email: lead.email ?? '', property_id: lead.property_id ?? '' });
 
   const who = lead.name ?? (lead.phone ? fmtPhone(lead.phone) : lead.email) ?? 'No name given';
+  // Answer on Zillow only where the prospect wrote to us themselves from Zillow (owner, Dec 16 2026: "only when a
+  // prospect messages directly from Zillow ... not for the generic Zillow messages"): a lead with their own relay
+  // address and a message of theirs that came from it. Zillow's generic contact emails (the community listings) carry
+  // the renter's email instead, and are answered by email.
+  const onZillow = !!lead.zillow && zillowChat(events).some((m) => !m.mine);
+  const zlead = onZillow ? lead : { ...lead, zillow: null };
   const now = new Date();
   const waited = lead.first_contact_at ? minutesBetween(lead.received_at, lead.first_contact_at) : minutesBetween(lead.received_at, now);
   const attention = [
-    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: 'Call, text or email them from What’s next, or answer in Zillow.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
-    lead.waiting_since && { title: 'They wrote again in Zillow', line: `Since ${fmtDateTime(lead.waiting_since)}. Answer, then mark it answered.`, tone: 'warn' as const },
+    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: onZillow ? 'Answer them in the Zillow conversation, or call or text them from What’s next.' : 'Call, text or email them from What’s next.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
+    lead.waiting_since && { title: 'They wrote again on Zillow', line: `Since ${fmtDateTime(lead.waiting_since)}. Answer them in the Zillow conversation; it clears once you do.`, tone: 'warn' as const },
     !lead.property_id && { title: 'No property yet', line: lead.listing_name ? 'Tie the listing to its property in Leasing setup, or choose one in the details.' : 'Choose the property in the details.', tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
@@ -74,16 +80,15 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         ]} />
       <Detail
         main={<>
-          <NextStepCard lead={lead} events={events} showings={showings} canEdit={canEdit} rm={rm}
+          <NextStepCard lead={zlead} events={events} showings={showings} canEdit={canEdit} rm={rm}
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
           <AutoReplyCard leadId={lead.id} reply={reply} canEdit={canEdit} signature={signature}
-            channels={[lead.email || lead.zillow ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
-            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} emailOnZillow={!lead.email && !!lead.zillow} />
-          {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
-          {lead.zillow ? <ZillowChatCard lead={lead} events={events} canEdit={canEdit} offer={offer} about={about} /> : <Card aria-label="What they asked">
-            <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
-              actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
+            channels={[lead.email || onZillow ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
+            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} emailOnZillow={!lead.email && onZillow} />
+          {writing && <WriteDialog lead={zlead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
+          {onZillow ? <ZillowChatCard lead={lead} events={events} canEdit={canEdit} offer={offer} about={about} /> : <Card aria-label="What they asked">
+            <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined} />
             <CardBody>
               <div className="n-stack">
                 <p className="n-prewrap">{lead.message_english ?? lead.message ?? 'Nothing written.'}</p>
@@ -136,7 +141,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         </>}
         side={<>
           <Attention items={attention} />
-          {lead.waiting_since && canEdit && <Button block busy={busy} onClick={() => run(() => markAnswered(lead.id))}>Mark answered in Zillow</Button>}
+          {lead.waiting_since && canEdit && <Button block busy={busy} onClick={() => run(() => markAnswered(lead.id))}>Mark it answered</Button>}
 
           <Card aria-label="Showings">
             <CardHead title="Showings" level={3} sub={upcoming.length ? undefined : showings.length ? 'None booked now.' : 'None yet.'}
@@ -343,7 +348,6 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
               {tel && <Button size="sm" onClick={() => onWrite('text')}>Text them</Button>}
               {lead.zillow && <Button size="sm" onClick={() => onWrite('zillow')}>Reply on Zillow</Button>}
               {lead.email && <Button size="sm" onClick={() => onWrite('email')}>Email them</Button>}
-              {lead.conversation_url && !lead.zillow && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
             </div>
             {(!tel || !lead.email) && <p className="n-sub">{!tel && !lead.email ? 'No phone or email yet: add them in the details to call, text or email.'
               : !tel ? 'No phone number yet: add one in the details to call or text.' : 'No email address yet: add one in the details to email.'}</p>}
@@ -429,8 +433,7 @@ function ZillowChatCard({ lead, events, canEdit, offer, about }: { lead: LeadRow
   const send = () => run(() => sendLeadEmail(lead.id, `Re: ${lead.listing_name ?? 'your Zillow inquiry'}`, text, 'zillow')).then((r) => { if (r?.ok) setText(''); });
   return (
     <Card aria-label="Zillow conversation">
-      <CardHead title="Zillow conversation" sub={[lead.listing_name ? `On Zillow: ${lead.listing_name}` : null, plural(chat.length, 'message')].filter(Boolean).join(' · ')}
-        actions={lead.conversation_url ? <a className="n-link arrow" href={lead.conversation_url} target="_blank" rel="noreferrer">Open in Zillow</a> : null} />
+      <CardHead title="Zillow conversation" sub={[lead.listing_name ? `On Zillow: ${lead.listing_name}` : null, plural(chat.length, 'message')].filter(Boolean).join(' · ')} />
       <CardBody>
         <div className="n-stack">
           {chat.length === 0 ? <p className="n-sub">No messages yet.</p>
@@ -445,7 +448,7 @@ function ZillowChatCard({ lead, events, canEdit, offer, about }: { lead: LeadRow
             </Field>
             <div className="n-row"><Button variant="primary" size="sm" busy={busy} disabled={!text.trim()} onClick={send}>Send on Zillow</Button></div>
           </>}
-          <p className="n-sub">Answer here rather than in Zillow’s own inbox: Zillow doesn’t pass on answers typed there, so they wouldn’t show in the portal.</p>
+          <p className="n-sub">Your answer is emailed to their Zillow address and shows in their Zillow chat. Answer here rather than in Zillow’s own inbox: Zillow doesn’t pass on answers typed there, so they wouldn’t show in the portal.</p>
         </div>
       </CardBody>
     </Card>
