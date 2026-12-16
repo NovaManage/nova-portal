@@ -86,7 +86,21 @@ export default async function Overview() {
   const live = all.filter((p) => !p.is_draft);
   /* Premiums, refunds, payments and accruals are Policies › Money and accruals: without it this page
      shows none of them, and the database gives none either (security review H2). */
-  const seesMoney = holds(await myPermissions(sb), 'insurance.policies.money', 'view');
+  const perms = await myPermissions();
+  const seesMoney = holds(perms, 'insurance.policies.money', 'view');
+  /* The page's other reads, started together now rather than each waiting for the one before (owner, Dec 16 2026:
+     "Make sure all pages load quick"); each is taken below where it is used. */
+  const later = Promise.all([
+    // An issued policy on file but not checked against the quote: the renewal waits on it (owner, Dec 2 2026).
+    // Only for people who see the quotes: without them every issued policy would read as unchecked.
+    holds(perms, 'insurance.renewals.quotes', 'view') ? issuedNotChecked(sb).catch(() => []) : Promise.resolve([]),
+    // Read whole (one read stops at 1,000 rows whatever .limit asks); the property filter is the shared one.
+    readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, properties(name)').order('id')),
+    sb.from('policy_types').select('code, category'),
+    loadPropertyFoundation(sb),
+    // Payments not decided after a property came off or a policy was cancelled (owner, Nov 26 2026).
+    seesMoney ? undecidedPayments(sb) : Promise.resolve([]),
+  ]);
   const drafts = all.filter((p) => p.is_draft);
   const inForce = all.filter((p) => p.effective_status === 'in force');
   const activePremium = inForce.reduce((s, p) => s + Number(p.total_premium), 0);
@@ -117,10 +131,7 @@ export default async function Overview() {
   const expired = (gapRows.data ?? []) as any[];
   const renewalRows = ((renewals.data ?? []) as any[]);
   const toStart = renewalRows.filter((r) => !String(r.renewal_status).startsWith('EXPIRED'));
-  // An issued policy on file but not checked against the quote: the renewal waits on it (owner, Dec 2 2026).
-  // Only for people who see the quotes: without them every issued policy would read as unchecked.
-  const unchecked = holds(await myPermissions(sb), 'insurance.renewals.quotes', 'view')
-    ? await issuedNotChecked(sb).catch(() => []) : [];
+  const [unchecked, { data: wlAllocs }, { data: wlTypes }, foundation, undecided] = await later;
 
   const nextMonth = months[1];
   const nextMonthCash = monthRows[1]?.total ?? 0;
@@ -139,12 +150,6 @@ export default async function Overview() {
      The heading's drafts are the menu badge's (every policy with is_draft), the live policies are
      said apart, and the two add up to the table: a complete draft is listed under "Ready to go live". */
   const { rows: listed, drafts: draftsN, liveWithGaps: others } = worklist((gaps.data ?? []) as any[]);
-  // Read whole (one read stops at 1,000 rows whatever .limit asks); the property filter is the shared one.
-  const [{ data: wlAllocs }, { data: wlTypes }, foundation] = await Promise.all([
-    readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, properties(name)').order('id')),
-    sb.from('policy_types').select('code, category'),
-    loadPropertyFoundation(sb),
-  ]);
   const wlProps = new Map<string, string[]>();
   const wlIds = new Map<string, string[]>();
   for (const a of wlAllocs ?? []) {
@@ -168,8 +173,6 @@ export default async function Overview() {
     .filter((p) => Math.abs(p.gap) > 0.005);
 
   const refundRows = (seesMoney ? refunds.data ?? [] : []) as any[];
-  // Payments not decided after a property came off or a policy was cancelled (owner, Nov 26 2026).
-  const undecided = seesMoney ? await undecidedPayments(sb) : [];
   const queueCount = pressing.length + soonNotices.length + blocks.length + (expired.length ? 1 : 0)
     + (toStart.length ? 1 : 0) + (drafts.length ? 1 : 0) + staleJournals.length + (uncovered.length ? 1 : 0)
     + (refundRows.length ? 1 : 0) + undecided.length;

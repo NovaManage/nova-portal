@@ -61,7 +61,13 @@ export default async function PayrollHome() {
   /* A rate's value is a field of its own, and the rates table is readable with one's own
      session only with it: read for anyone else who may see Setup, and stripped below. */
   // The rates in force are the overview's own part (owner's rule 2), not Payroll setup's.
-  const rateReader = await tableReader(sb, 'payroll_rates', 'payroll.overview.rates');
+  /* What doesn't depend on anything else is asked at once (owner, Dec 16 2026: "Make sure all pages load quick"): the
+     open runs, who is looking, the scheduler and the person's permissions were each a wait of their own, one after another. */
+  const [rateReader, { data: openRuns }, audience, look, permsNow] = await Promise.all([
+    tableReader(sb, 'payroll_rates', 'payroll.overview.rates'),
+    sb.from('payroll_runs').select('id, payroll_periods(starts_on, ends_on)').eq('run_type', 'regular').eq('input_source', 'api').neq('status', 'closed'),
+    audienceOf(sb), schedulerLook(sb), myPermissions(),
+  ]);
   /* The periods are dates only, readable by anyone who may see Payroll; their typed notes are in
      payroll_period_notes, which this page doesn't read. */
   const pdb = sb;
@@ -88,9 +94,6 @@ export default async function PayrollHome() {
   /* Each open contractors & payroll run, and the one thing to do on it now. The card reads
      the run's stored state and never works the run out here: a stale copy is refreshed
      after this page has gone out, and the run page itself always reads a fresh one. */
-  const { data: openRuns } = await pdb.from('payroll_runs').select('id, payroll_periods(starts_on, ends_on)')
-    .eq('run_type', 'regular').eq('input_source', 'api').neq('status', 'closed');
-  const audience = await audienceOf(sb);
   /* Management by exception: each open run says one line when it is on course, and grows only
      when it is not — a stalled approval, prep still open after Friday, open exceptions, a skipped
      step and its reason. Everything is read from the run's stored state, never worked out here. */
@@ -132,9 +135,8 @@ export default async function PayrollHome() {
     const doneN = g.steps.filter((x: any) => ['done', 'skipped'].includes(x.status)).length;
     return { id: g.runId, title: g.title, step, processBy: g.header.processBy, issues, doneN, of: g.steps.length, waitingOn: g.header.waitingOn as string | null };
   })));
-  const look = await schedulerLook(sb);
   // The scheduler's fix is for someone who can change the settings; anyone else is told it is in hand.
-  const mayFixScheduler = holds(await myPermissions(sb), 'payroll.setup', 'edit');
+  const mayFixScheduler = holds(permsNow, 'payroll.setup', 'edit');
   const health = look ? schedulerHealth(look) : null;
   const issuesOff = nows.reduce((t, n) => t + n.issues.filter((i) => i.tone !== 'info').length, 0) + (health?.bad ? 1 : 0);
 
