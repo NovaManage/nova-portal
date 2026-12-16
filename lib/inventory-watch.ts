@@ -12,17 +12,21 @@
  */
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { locationName } from '@/lib/inventory-scope';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export async function readUnits(db: any): Promise<{ units: number; gone: number; locations: number }> {
   if (!rmConfigured()) throw new Error('Rent Manager isn’t set up on the server.');
-  const [{ data: props }, { data: out }] = await Promise.all([
-    db.from('properties').select('id, rm_location_id, rm_property_id').not('rm_property_id', 'is', null),
+  const [foundation, { data: out }] = await Promise.all([
+    loadPropertyFoundation(db),
     db.from('inventory_excluded').select('location_id').not('location_id', 'is', null),
   ]);
   // A location left out of Inventory (Setup › Places) isn't read: its units are kept as they were.
   const skip = new Set<number>((out ?? []).map((r: any) => Number(r.location_id)));
   const byLoc = new Map<number, Map<number, string>>();
-  for (const p of props ?? []) {
+  // Each Rent Manager property, from the one property foundation.
+  const props = foundation.properties.filter((n) => n.rmPropertyId != null && n.locationId != null)
+    .map((n) => ({ id: n.id, rm_location_id: n.locationId!, rm_property_id: n.rmPropertyId! }));
+  for (const p of props) {
     if (skip.has(p.rm_location_id)) continue;
     if (!byLoc.has(p.rm_location_id)) byLoc.set(p.rm_location_id, new Map());
     byLoc.get(p.rm_location_id)!.set(p.rm_property_id, p.id);

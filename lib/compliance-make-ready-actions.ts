@@ -9,6 +9,7 @@
  * in compliance_mr_writes, whether it worked or not.
  */
 import { revalidatePath } from 'next/cache';
+import type { Result } from '@/lib/actions';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refusalAll, type Need } from '@/lib/permissions/server';
@@ -18,7 +19,6 @@ import { addItem, assignInspection, boardCard, boardInspection, boardSession, bo
 import { categoryOf, itemState, mondayOf, occupied, parseCard } from '@/lib/compliance-make-ready-core';
 import { checkBoard, importSheet, readBoard } from '@/lib/compliance-make-ready-run';
 
-type Result = { ok: true; message: string } | { ok: false; error: string };
 /* The board has its own permission (owner, Nov 18 2026): View to see it, Edit to change the plan,
    crews and units set aside, and the action "Change tasks in AppWork" for anything written to AppWork. */
 // The board is the page's one part (pages and parts, Nov 2026): it owns the board's tables.
@@ -28,12 +28,12 @@ const TASKS: Array<[string, Need]> = [['compliance.make_ready.board', 'edit'], [
 const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T12:00:00Z`));
 const touch = () => revalidatePath('/compliance', 'layout');
 
-async function who(checks: Array<[string, Need]>): Promise<{ sb: any; id: string } | { error: string }> {
+async function who(checks: Array<[string, Need]>): Promise<{ ok: true; sb: any; id: string } | { ok: false; error: string }> {
   const sb = await supabaseServer();
   const id = await signedIn(sb);
-  if (!id) return { error: 'Not signed in.' };
+  if (!id) return { ok: false, error: 'Not signed in.' };
   const refused = await refusalAll(sb, checks);
-  return refused ? { error: refused } : { sb, id };
+  return refused ? { ok: false, error: refused } : { ok: true, sb, id };
 }
 
 /* ------------------------------------------------------------ reading */
@@ -238,19 +238,19 @@ export async function setCrewActive(input: { id: string; active: boolean }): Pro
 type Ctx = { me: { sb: any; id: string }; db: any; card: any; board: Board; categories: Array<{ id: number; name: string }> };
 
 /** The checks every AppWork change makes: Edit on the board and Change tasks in AppWork, writes switched on, and the unit is one this person can see. */
-async function forCard(cardId: number): Promise<Ctx | { error: string }> {
+async function forCard(cardId: number): Promise<(Ctx & { ok: true }) | { ok: false; error: string }> {
   const me = await who(TASKS);
-  if ('error' in me) return { error: me.error };
-  if (!boardWritesOn()) return { error: 'Changes to AppWork are switched off on this deploy (APPWORK_ENABLE_WRITES).' };
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!boardWritesOn()) return { ok: false, error: 'Changes to AppWork are switched off on this deploy (APPWORK_ENABLE_WRITES).' };
   const { data: card } = await me.sb.from('compliance_mr_cards').select('card_id, aw_property_id, unit_number').eq('card_id', cardId).maybeSingle();
-  if (!card) return { error: 'That unit is not on AppWork’s board, or not one of your properties.' };
+  if (!card) return { ok: false, error: 'That unit is not on AppWork’s board, or not one of your properties.' };
   const db = supabaseAdmin();
-  if (!db) return { error: 'The portal has no service key to save with.' };
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
   try {
     const board = await boardSession(db);
     const { data: st } = await db.from('compliance_mr_state').select('categories').eq('id', true).maybeSingle();
-    return { me, db, card, board, categories: Array.isArray(st?.categories) ? st.categories : [] };
-  } catch (e: any) { return { error: e instanceof BoardError ? e.message : String(e?.message ?? e) }; }
+    return { ok: true, me, db, card, board, categories: Array.isArray(st?.categories) ? st.categories : [] };
+  } catch (e: any) { return { ok: false, error: e instanceof BoardError ? e.message : String(e?.message ?? e) }; }
 }
 
 /** Read one card back from AppWork and keep it, so the page shows what AppWork now holds. */
@@ -277,10 +277,10 @@ async function log(c: Ctx, x: { item_id?: number | null; action: string; detail:
 const failed = (e: any) => (e instanceof BoardError ? e.message : `AppWork did not take it: ${String(e?.message ?? e).slice(0, 200)}`);
 
 /** Whoever a task goes to must be on AppWork's own assign list, as last read; their name, or why not. */
-async function assignee(c: Ctx, to: { kind: PersonKind; id: number }): Promise<{ name: string } | { error: string }> {
+async function assignee(c: Ctx, to: { kind: PersonKind; id: number }): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
   const { data: st } = await c.db.from('compliance_mr_state').select('people').eq('id', true).maybeSingle();
   const hit = (Array.isArray(st?.people) ? st.people : []).find((x: any) => x.kind === to.kind && Number(x.id) === Number(to.id));
-  return hit ? { name: hit.name } : { error: 'That person is not on AppWork’s list to assign to. Read the board again and pick from the list.' };
+  return hit ? { ok: true, name: hit.name } : { ok: false, error: 'That person is not on AppWork’s list to assign to. Read the board again and pick from the list.' };
 }
 
 /**

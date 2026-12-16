@@ -18,21 +18,13 @@ import { holds, myPermissions } from '@/lib/permissions/server';
 import { Hidden } from '@/components/Hidden';
 import WorklistView from '../worklist/WorklistView';
 import { worklist } from '@/lib/insurance-worklist';
+import { readAll } from '@/lib/supabase/read-all';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export const dynamic = 'force-dynamic';
 
 const monthName = (iso: string, year = true) => new Date(`${iso}T12:00:00Z`)
   .toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', year: year ? 'numeric' : undefined });
-
-/** Every row of a table that can run past the thousand rows one read returns. */
-async function readAll(q: () => any) {
-  const out: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data } = await q().range(from, from + 999);
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return out;
-  }
-}
 
 /**
  * Insurance today (owner, Nov 26 2026: the Overview and the Worklist as one page, like the other
@@ -86,8 +78,8 @@ export default async function Overview() {
        policy's Journal tab makes ("These journals are out of date"), so a premium changed
        after go-live is found here and not only by opening that policy. */
     // The schedule only: write-offs lower what is posted on purpose (a property taken off, a refund).
-    readAll(() => sb.from('accrual_entries').select('policy_id, amount').eq('category', 'premium').eq('source', 'schedule')),
-    readAll(() => sb.from('policy_allocations_seen').select('policy_id, premium')),
+    readAll(() => sb.from('accrual_entries').select('id, policy_id, amount').eq('category', 'premium').eq('source', 'schedule').order('id')).then((r) => r.data),
+    readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, premium').order('id')).then((r) => r.data),
   ]);
 
   const all = (policies.data ?? []) as any[];
@@ -147,19 +139,23 @@ export default async function Overview() {
      The heading's drafts are the menu badge's (every policy with is_draft), the live policies are
      said apart, and the two add up to the table: a complete draft is listed under "Ready to go live". */
   const { rows: listed, drafts: draftsN, liveWithGaps: others } = worklist((gaps.data ?? []) as any[]);
-  const [{ data: wlAllocs }, { data: wlTypes }] = await Promise.all([
-    sb.from('policy_allocations_seen').select('policy_id, properties(name)').limit(20000),
+  // Read whole (one read stops at 1,000 rows whatever .limit asks); the property filter is the shared one.
+  const [{ data: wlAllocs }, { data: wlTypes }, foundation] = await Promise.all([
+    readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, properties(name)').order('id')),
     sb.from('policy_types').select('code, category'),
+    loadPropertyFoundation(sb),
   ]);
   const wlProps = new Map<string, string[]>();
+  const wlIds = new Map<string, string[]>();
   for (const a of wlAllocs ?? []) {
     const n = (a as any).properties?.name;
     if (!n) continue;
     if (!wlProps.has(a.policy_id)) wlProps.set(a.policy_id, []);
     wlProps.get(a.policy_id)!.push(n);
+    if (a.property_id) wlIds.set(a.policy_id, [...(wlIds.get(a.policy_id) ?? []), a.property_id]);
   }
   const catOf = new Map((wlTypes ?? []).map((t: any) => [t.code, t.category]));
-  const worklistRows = listed.map((r: any) => ({ ...r, properties: wlProps.get(r.policy_id) ?? [], category: catOf.get(r.policy_type) ?? null }));
+  const worklistRows = listed.map((r: any) => ({ ...r, properties: wlProps.get(r.policy_id) ?? [], propertyIds: wlIds.get(r.policy_id) ?? [], category: catOf.get(r.policy_type) ?? null }));
 
   // Journals out of date: posted premium against the breakdown, for live open policies.
   const postedBy = new Map<string, number>();
@@ -296,7 +292,7 @@ export default async function Overview() {
         </div>
         <p className="n-sub n-measure n-m0">Nothing here was guessed at import: where the old sheet was silent, the field is empty and listed.
           A draft goes live only when its property shares add up to the premium; one with nothing left to fill waits under Ready to go live.</p>
-        <WorklistView rows={worklistRows as any} />
+        <WorklistView rows={worklistRows as any} foundation={foundation} />
       </section>
 
       {/* Cash first and only (owner, Nov 27 2026): what goes out each month is what this section is for.

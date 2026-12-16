@@ -7,13 +7,12 @@ import { READING_VERSION } from '@/lib/ai-quote';
 import { compareSideBySide, SIDE_BY_SIDE_VERSION } from '@/lib/ai-side-by-side';
 import { listsFor, downloadStored, readPdf } from '@/lib/quote-read-run';
 import { sideBySideQuotes, sideBySideSig, quoteTitle } from '@/lib/renewal-flow';
+import { fmtMoney } from '@/components/ui/format';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 180;
 
-const money = (n: number | null | undefined) =>
-  n == null ? 'not recorded' : `$${Number(n).toLocaleString('en-US',
-    { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number | null | undefined) => fmtMoney(n, { missing: 'not recorded' });
 
 /**
  * Every quote received on a renewal, side by side with the expiring policy, in one

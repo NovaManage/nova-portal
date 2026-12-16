@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Button, DataTable, Drawer as Modal, Confirm, Figures, type ConfirmSpec } from '@/components/ui';
+import { Button, DataTable, Drawer as Modal, Confirm, Figures, type ConfirmSpec, Empty } from '@/components/ui';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { saveManagerAssignment, deleteManagerAssignment } from '@/lib/payroll-actions';
@@ -82,7 +82,7 @@ export default function ManagersPanel({ assignments, properties }: any) {
         </div>
         <DataTable<any> stickyKey="payroll.setup.managers" caption="Who manages what"
           rows={assignments} rowKey={(a) => a.id} onRowClick={(a) => setEditing(a)}
-          empty={<div className="n-empty">Nobody is assigned yet.</div>}
+          empty={<Empty title="Nobody is assigned yet." />}
           totalsLabel={(rs) => `Total, ${rs.length} assignment${rs.length === 1 ? '' : 's'}`}
           columns={[
             { key: 'short_name', label: 'Property', render: (a) => <>

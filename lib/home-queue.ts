@@ -6,6 +6,7 @@
  * from where the module's pages take them, so Home never counts differently. Server only.
  */
 import { holds } from '@/lib/permissions/server';
+import { signedIn } from '@/lib/supabase/who';
 import { todayNY } from '@/lib/dates';
 import { daysPast, nextProcessing } from '@/lib/next-processing';
 
@@ -240,8 +241,8 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         href: '/compliance/violations/letters', go: 'Check them' });
       /* A finished work order that did not settle every repair (owner, Dec 14 2026): the person who follows
          the case is asked, and so is everyone when nobody follows it. */
-      const { data: u } = await sb.auth.getUser();
-      const mine = open.filter((c) => c.toSet > 0 && (!c.follow_by || c.follow_by === u?.user?.id));
+      const u = await signedIn(sb);
+      const mine = open.filter((c) => c.toSet > 0 && (!c.follow_by || c.follow_by === u?.id));
       const toSet = mine.reduce((t, c) => t + c.toSet, 0);
       if (toSet) items.push({ module: 'compliance', late: null, count: toSet,
         title: `${plural(toSet, 'repair needs', 'repairs need')} your word after the work order`,
@@ -249,14 +250,14 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
         href: mine.length === 1 ? `/compliance/violations/${mine[0].id}` : '/compliance/violations?show=toset', go: 'Set them' });
       /* A citation for a missed due date while the work isn't finished: appeal within the days set on Setup;
          and a case to call the inspector or agency about (owner, Dec 14 2026). */
-      const appeal = open.filter((c) => c.appeal?.state === 'to_file' && (!c.follow_by || c.follow_by === u?.user?.id));
+      const appeal = open.filter((c) => c.appeal?.state === 'to_file' && (!c.follow_by || c.follow_by === u?.id));
       if (appeal.length) {
         const first = appeal.map((c) => c.appeal!.due!).sort()[0];
         items.push({ module: 'compliance', late: appeal.some((c) => c.appeal!.late) ? 1 : 0, count: appeal.length,
           title: `${plural(appeal.length, 'citation')} to appeal`, line: `The work isn’t finished; the first is due ${new Date(`${first}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`, tone: 'stop', state: 'blocked',
           href: appeal.length === 1 ? `/compliance/violations/${appeal[0].id}` : '/compliance/violations?show=appeal', go: 'See them' });
       }
-      const call = open.filter((c) => c.call && (!c.follow_by || c.follow_by === u?.user?.id));
+      const call = open.filter((c) => c.call && (!c.follow_by || c.follow_by === u?.id));
       if (call.length) items.push({ module: 'compliance', late: null, count: call.length,
         title: `${plural(call.length, 'violation case')} to call for the re-inspection`, line: 'The work is done, or the inspector hasn’t come or set a date', tone: 'warn', state: 'attention',
         href: call.length === 1 ? `/compliance/violations/${call[0].id}` : '/compliance/violations?show=tocall', go: 'See them' });
@@ -264,18 +265,44 @@ export async function homeQueue(sb: any, perms: Record<string, string>, granted:
   }
 
   /* -------------------------------------------------------------- Leasing */
+  /* What is waiting on the team, by the one count Leasing today and the menu use (lib/leasing-data
+     leasingWaiting): Home used to count leads at "new" plus every lead with a message waiting, so it
+     could disagree with Today (sweep, Dec 15 2026). One row per kind of work, each opening Leads filtered to it. */
   if (granted.includes('leasing') && holds(perms, 'leasing.today.queue')) {
     jobs.push((async () => {
-      // A new lead not answered yet: the answer target is Leasing setup's (an hour unless changed).
-      const { count } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true }).eq('stage', 'new');
-      const { count: waiting } = await sb.from('leasing_leads').select('id', { count: 'exact', head: true })
-        .not('waiting_since', 'is', null).not('stage', 'in', '(moved,lost)');
-      if (count) items.push({ module: 'leasing', late: null, count,
-        title: `${plural(count, 'new lead')} to answer`, line: 'Not contacted yet.',
-        tone: 'warn', state: 'attention', href: '/leasing', go: 'Open Today' });
-      if (waiting) items.push({ module: 'leasing', late: null, count: waiting,
-        title: `${plural(waiting, 'renter')} wrote again`, line: 'A Zillow message no one has answered.',
-        tone: 'neutral', state: 'todo', href: '/leasing', go: 'Open Today' });
+      const { leasingWaiting } = await import('@/lib/leasing-data');
+      const { TODO_KINDS } = await import('@/lib/leasing-contacts-core');
+      const { byKind } = await leasingWaiting(sb);
+      for (const k of TODO_KINDS) {
+        const c = byKind.get(k.key);
+        if (!c?.n) continue;
+        items.push({ module: 'leasing', late: c.late ? 0 : null, count: c.n, title: k.title, line: k.line,
+          badge: c.late ? `${c.late} ${k.key === 'result' ? 'overdue' : 'late'}` : undefined,
+          tone: c.late ? 'stop' : 'warn', state: c.late ? 'blocked' : 'attention',
+          href: `/leasing/leads?todo=${k.key}`, go: 'See them' });
+      }
+    })().catch(() => {}));
+  }
+
+  /* ------------------------------------------------------------ Inventory */
+  /* What needs someone, by the one rule Inventory today and the menu use (lib/inventory-data inventoryNeeds). */
+  if (granted.includes('inventory') && holds(perms, 'inventory.today.queue')) {
+    jobs.push((async () => {
+      const { inventoryNeeds } = await import('@/lib/inventory-data');
+      const sees = (part: string) => holds(perms, part);
+      const n = await inventoryNeeds(sb, sees);
+      const stopped = sees('inventory.billing.runs') ? n.toPost.filter((r) => r.status === 'stopped').length : 0;
+      const failed = sees('inventory.billing.runs') ? n.posts.filter((x: any) => x.state !== 'waiting_check').length : 0;
+      if (n.total) items.push({ module: 'inventory', late: stopped || failed ? 0 : null, count: n.total,
+        title: `${plural(n.total, 'thing needs', 'things need')} someone in Inventory`,
+        line: [sees('inventory.billing.runs') && n.toPost.length && plural(n.toPost.length, 'run') + ' to post',
+          sees('inventory.billing.runs') && n.posts.length && plural(n.posts.length, 'Rent Manager posting') + ' to settle',
+          sees('inventory.purchases.purchases') && n.docs.length && plural(n.docs.length, 'document') + ' to check',
+          sees('inventory.appliances.appliances') && n.flags.length + n.stale.length && plural(n.flags.length + n.stale.length, 'appliance') + ' to sort out',
+          sees('inventory.stock.stock') && n.low.length && plural(n.low.length, 'item') + ' running low'].filter(Boolean).join(' · '),
+        badge: stopped || failed ? `${stopped + failed} blocked` : undefined,
+        tone: stopped || failed ? 'stop' : 'warn', state: stopped || failed ? 'blocked' : 'attention',
+        href: '/inventory', go: 'Open Inventory today' });
     })().catch(() => {}));
   }
 

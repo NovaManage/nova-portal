@@ -13,6 +13,7 @@
  */
 
 import { ask, type AskResult } from '@/lib/ai';
+import { fmtMoney } from '@/components/ui/format';
 
 export const FINANCE_READING_VERSION = 1;
 
@@ -169,8 +170,7 @@ export type FinanceCheck = {
   agrees: boolean | null;
 };
 
-const money = (n: number | null | undefined) =>
-  n == null ? '—' : `$${Number(n).toFixed(2)}`;
+const money = (n: number | null | undefined) => fmtMoney(n);
 
 const same = (a: number | null, b: number | null) =>
   a == null || b == null ? null : Math.abs(a - b) < 0.005;

@@ -6,6 +6,7 @@ import { Page, PageHead, BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMar
 import { t, reasonWords, TAKE_REASONS, type Lang } from '@/lib/inventory-words';
 import { findUnits, recordTake, type TakeInput } from '@/lib/inventory-actions';
 import { newId, upload, isOffline, keepForLater } from '../field-client';
+import { plainError } from '@/lib/plain-error';
 
 type Item = { id: string; name: string; unit: string; photo: boolean };
 type Step = 'way' | 'item' | 'unit' | 'property' | 'qty' | 'why' | 'photo' | 'check' | 'done';
@@ -51,10 +52,10 @@ export default function TakeFlow({ lang, items, recent, properties }: {
       if (r.code === 'on_hand') setProblem(t(lang, 'only_on_hand', { n: r.n ?? 0 }));
       else if (r.code === 'took') setProblem(t(lang, 'only_took', { n: r.n ?? 0 }));
       else if (r.code === 'photo') { setProblem(t(lang, 'photo_needed')); setStep('photo'); }
-      else setProblem(`${t(lang, 'failed')} ${r.error}`);
+      else setProblem(`${t(lang, 'failed')} ${plainError(r.error)}`);
     } catch (e) {
       if (isOffline(e)) { await keepForLater(input, photo); setKept(true); setStep('done'); }
-      else setProblem(`${t(lang, 'failed')} ${String((e as any)?.message ?? e)}`);
+      else setProblem(`${t(lang, 'failed')} ${plainError(String((e as any)?.message ?? e))}`);
     } finally { setBusy(false); }
   }
 

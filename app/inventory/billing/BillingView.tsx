@@ -7,6 +7,7 @@ import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Ale
 import { fmtDate, fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { prepareNow, checkPostingNow, confirmFirst } from '@/lib/inventory-billing-actions';
 import { RUN_STATUS, POST_KIND, POST_STATE } from './words';
+import { plainError } from '@/lib/plain-error';
 
 type RunRow = { id: string; weekStart: string; weekEnd: string; status: string; postedAt: string | null; bills: number; total: number; blocked: number; byHand: number };
 type OpenRow = { id: string; kind: string; place: string; state: string; ref: string | null; amount: number | null; error: string | null; at: string; href: string | null };
@@ -22,7 +23,7 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
     setBusy(key); setError(null); setNote(null);
     const r = await f();
     setBusy(null);
-    if (!r.ok) setError(r.error ?? 'It didn’t work.'); else { setNote(done?.(r) ?? null); router.refresh(); }
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setNote(done?.(r) ?? null); router.refresh(); }
   };
 
   const columns: Column<RunRow>[] = [

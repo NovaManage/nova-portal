@@ -102,7 +102,7 @@ export default function PropertyScope({ value, saved, choices, readOnly, onChang
                   <label key={g.id} className="n-check">
                     <input type="checkbox" checked={has({ kind: 'group', ref: g.id })}
                       onChange={() => toggle({ kind: 'group', ref: g.id })} />
-                    <span>{g.name}<span className="n-sub">&nbsp;· {g.kind === 'location' ? 'Location group' : 'Portfolio'}{g.active === false ? ', inactive' : ''}</span></span>
+                    <span>{g.name}<span className="n-sub">&nbsp;· {g.kind === 'portfolio' ? 'Portfolio' : 'Group'}{g.active === false ? ', inactive' : ''}</span></span>
                   </label>
                 ))}
               </fieldset>

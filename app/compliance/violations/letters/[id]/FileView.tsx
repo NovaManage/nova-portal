@@ -192,7 +192,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
     fine_assessed: x?.fine_cents != null, fine: x?.fine_cents != null ? String(x.fine_cents / 100) : '', fine_threat: x?.fine_threat ?? '',
     tenant_name: x?.tenant_name ?? '', tenant_phone: '', tenant_email: '', rm_tenant_id: null as number | null,
     abated_from: x?.abated_from ?? '', contract_ends: x?.contract_ends ?? '',
-    follow_by: me ?? '', summary: x?.summary ?? '', notes: '',
+    follow_by: me ?? '', summary: x?.summary ?? '',
   });
   const set = (p: Partial<typeof f>) => setF((old) => ({ ...old, ...p }));
   const s8 = f.kind === 'section8';
@@ -202,7 +202,8 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
   const dueOf = (r: Row) => (r.due_set ? r.due_on ?? null : itemDue({ comply_days: r.comply_days, comply_hours: r.comply_hours }, base, defDays));
 
   const inProp = useMemo(() => {
-    const kids = new Set([f.property_id, ...properties.filter((p) => p.parent_property_id === f.property_id).map((p) => p.id)]);
+    // The property and every part under it, at any depth (the property foundation's rule).
+    const kids = new Set(properties.find((p) => p.id === f.property_id)?.within ?? [f.property_id]);
     return units.filter((u) => u.property_id && kids.has(u.property_id));
   }, [units, properties, f.property_id]);
   const candidates = unitMatch?.candidates ?? [];
@@ -243,7 +244,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
       unit_name: f.unit_name || null, address: f.address || null, contact_name: f.contact_name || null, contact_phone: f.contact_phone || null,
       contact_email: f.contact_email || null, inspector_name: f.inspector_name || null, letter_date: f.letter_date || null,
       inspection_date: f.inspection_date || null, received_on: f.received_on, reinspect_on: f.reinspect_on || null, reinspect_window: f.reinspect_window || null,
-      follow_by: f.follow_by || null, summary: f.summary || null, notes: f.notes || null,
+      follow_by: f.follow_by || null, summary: f.summary || null,
       ...(s8 ? { tenant_name: f.tenant_name || null, tenant_phone: f.tenant_phone || null, tenant_email: f.tenant_email || null, rm_tenant_id: f.rm_tenant_id,
         abated_from: f.abated_from || null, contract_ends: f.contract_ends || null }
         : { fine_assessed: f.fine_assessed, fine_cents: f.fine_assessed ? cents : null, fine_threat: f.fine_threat || null }),

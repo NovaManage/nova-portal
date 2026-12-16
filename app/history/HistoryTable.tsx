@@ -142,11 +142,12 @@ export default function HistoryTable({ rows }: { rows: Row[] }) {
   const opened = data.find((e) => e.key === open) ?? null;
 
   /* The opened row's drill-down: one line per policy type, or the year-on-year change,
-     percent and per unit. A dash is a year with nothing to compare (see the footnote). */
+     percent and per unit. A year with no cost shows $0 (zero is a value); a dash is a change with
+     no prior year to compare it with (see the footnote). */
   type D = { key: string; label: React.ReactNode; cells: Map<number, string> };
   const drillRows: D[] = !opened ? [] : split === 'type'
     ? [...opened.types.entries()].sort().map(([t, ys]) => ({ key: t, label: <Badge>{t}</Badge>,
-      cells: new Map(years.map((y) => [y, ys.get(y) ? fmtMoney(ys.get(y)!) : '—'] as [number, string])) }))
+      cells: new Map(years.map((y) => [y, fmtMoney(ys.get(y) ?? 0)] as [number, string])) }))
     : [
       { key: 'change', label: 'Change on prior year', cells: new Map(years.map((y, i) => {
         const cur = opened.years.get(y); const prv = i > 0 ? opened.years.get(years[i - 1]) : undefined;
@@ -157,7 +158,7 @@ export default function HistoryTable({ rows }: { rows: Row[] }) {
         return [y, cur != null && prv ? fmtPct(((cur - prv) / prv) * 100) : '—'] as [number, string];
       })) },
       ...(opened.units ? [{ key: 'unit', label: 'Per unit', cells: new Map(years.map((y) =>
-        [y, opened.years.get(y) ? fmtMoney(opened.years.get(y)! / opened.units!) : '—'] as [number, string])) }] : []),
+        [y, fmtMoney((opened.years.get(y) ?? 0) / opened.units!)] as [number, string])) }] : []),
     ];
   const drillCols: Column<D>[] = [
     { key: 'key', label: split === 'type' ? 'Policy type' : 'Year on year', noSort: true, render: (r) => r.label },
@@ -200,11 +201,12 @@ export default function HistoryTable({ rows }: { rows: Row[] }) {
           <div aria-live="polite">
             <Band>{opened.key}: {split === 'type' ? 'by policy type' : 'year on year'}</Band>
             <DataTable columns={drillCols} rows={drillRows} rowKey={(r) => r.key} caption={`${opened.key} by year`}
-              cards={false} compact defaultSort={null} />
+              cards={false} compact defaultSort={null}
+              empty={<Empty title={`Nothing recorded for ${opened.key}`} />} />
           </div>
         )}
       </Card>
-      <Footnote>Expired terms are included, so a property reads across its renewals, and sub-properties roll up to their Rent Manager parent. A dash is a year with no policy; a change needs both years.
+      <Footnote>Expired terms are included, so a property reads across its renewals, and sub-properties roll up to their Rent Manager parent. A year with no policy shows $0; a change needs both years, and a dash marks one that has no prior year.
         {years.length === 1 && ' One policy year is shown, so there is no change to show: widen the years to compare.'}
         {unitsMissing && ' No property here has a unit count recorded, so there is no units or cost per unit column.'}</Footnote>
     </>

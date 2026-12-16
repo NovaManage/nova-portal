@@ -5,6 +5,10 @@ import { useMemo } from 'react';
 import {
   Badge, Button, Card, DataTable, Empty, Figures, Icon, Seg, Toolbar, fmtDate, useSticky, type Column,
 } from '@/components/ui';
+import type { Foundation } from '@/lib/property-foundation';
+import { NO_PICK } from '@/lib/property-foundation';
+import { PolicyPlaceFilter, policyInPick } from '../policies/usePolicyFilters';
+import { usePropertyPick } from '@/components/ui';
 import { categoryTone } from '../policies/tones';
 import { useCan } from '@/components/Session';
 import { GO_LIVE, needsOf } from '@/lib/insurance-worklist';
@@ -13,6 +17,8 @@ type Row = {
   policy_id: string; policy_number: string; carrier: string | null;
   policy_type: string; category: string | null; effective_date: string;
   total_premium: string; missing: string[] | null; properties: string[]; is_draft: boolean;
+  /** The properties (or parts) it covers, for the shared property filter. */
+  propertyIds: string[];
 };
 
 /**
@@ -36,11 +42,12 @@ const STEPS = [
 ];
 const firstNeed = (r: Row) => STEPS.find((s) => needsOf(r).includes(s.key));
 
-export default function WorklistView({ rows }: { rows: Row[] }) {
+export default function WorklistView({ rows, foundation }: { rows: Row[]; foundation: Foundation }) {
   // Premiums are Policies › Money and accruals (security review H2).
   const seesMoney = useCan('insurance.policies.money');
   const [carrier, setCarrier] = useSticky('ins.worklist.carrier', '');
-  const [property, setProperty] = useSticky('ins.worklist.property', '');
+  // The property filter every module shares (location, portfolio, group, property; a part counts under its property).
+  const [place, setPlace, property] = usePropertyPick('ins.worklist');
   const [type, setType] = useSticky('ins.worklist.type', '');
   const [q, setQ] = useSticky('ins.worklist.q', '');
   const [step, setStep] = useSticky<string>('ins.worklist.step', '');
@@ -48,16 +55,21 @@ export default function WorklistView({ rows }: { rows: Row[] }) {
 
   const options = useMemo(() => ({
     carriers: [...new Set(rows.map((r) => r.carrier).filter(Boolean))].sort() as string[],
-    properties: [...new Set(rows.flatMap((r) => r.properties))].sort(),
     types: [...new Set(rows.map((r) => r.policy_type))].sort(),
   }), [rows]);
 
   const filtered = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (!carrier || r.carrier === carrier) && (!type || r.policy_type === type)
-      && (!property || r.properties.includes(property))
+      && (!property || policyInPick(foundation, r.propertyIds, place))
       && (!t || [r.policy_number, r.carrier, r.policy_type, ...r.properties].join(' ').toLowerCase().includes(t)));
-  }, [rows, carrier, property, type, q]);
+  }, [rows, carrier, property, place, foundation, type, q]);
+  // The other filters' rows, for the property filter's counts.
+  const idsPerPolicy = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return rows.filter((r) => (!carrier || r.carrier === carrier) && (!type || r.policy_type === type)
+      && (!t || [r.policy_number, r.carrier, r.policy_type, ...r.properties].join(' ').toLowerCase().includes(t))).map((r) => r.propertyIds);
+  }, [rows, carrier, type, q]);
   const stepIndex = (r: Row) => { const i = STEPS.findIndex((s) => s.key === firstNeed(r)?.key); return i < 0 ? STEPS.length : i; };
   // Grouped, the rows run in the order of the steps so each group is one band.
   const shown = (step ? filtered.filter((r) => firstNeed(r)?.key === step) : filtered)
@@ -96,7 +108,7 @@ export default function WorklistView({ rows }: { rows: Row[] }) {
       <Card clip>
         <Toolbar end={<>
           <span className="n-sub n-tabular">{shown.length} of {rows.length}</span>
-          {anyFilter && <Button size="sm" onClick={() => { setCarrier(''); setProperty(''); setType(''); setQ(''); setStep(''); }}>Clear filters</Button>}
+          {anyFilter && <Button size="sm" onClick={() => { setCarrier(''); setPlace(NO_PICK); setType(''); setQ(''); setStep(''); }}>Clear filters</Button>}
           <Seg label="Show" value={view} onChange={setView} items={[{ key: 'grouped', label: 'By next step' }, { key: 'list', label: 'One list' }]} />
         </>}>
           <div className="n-search"><Icon name="search" />
@@ -106,17 +118,14 @@ export default function WorklistView({ rows }: { rows: Row[] }) {
             <option value="">Every carrier</option>
             {options.carriers.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
-          <select className="n-select sm" aria-label="Property" value={property} onChange={(e) => setProperty(e.target.value)}>
-            <option value="">Every property</option>
-            {options.properties.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          <PolicyPlaceFilter foundation={foundation} idsPerPolicy={idsPerPolicy} value={place} onChange={setPlace} />
           <select className="n-select sm" aria-label="Policy type" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">Every type</option>
             {options.types.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </Toolbar>
         <DataTable columns={cols} rows={shown} rowKey={(r) => r.policy_id} rowHref={(r) => `/policies/${r.policy_id}`}
-          stickyKey="ins.worklist" caption="Incomplete policies"
+          stickyKey="ins.worklist" caption="Incomplete policies" pageSize={50}
           groupBy={view === 'grouped' ? (r) => firstNeed(r)?.label ?? 'Something else' : undefined}
           totalsLabel={(rs) => `Total, ${rs.length} policies`}
           empty={<Empty ok={!anyFilter} title={anyFilter ? 'Nothing outstanding matches those filters' : 'Every policy is complete'}>

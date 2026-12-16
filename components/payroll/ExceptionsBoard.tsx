@@ -25,7 +25,7 @@ import { useSearchParams } from 'next/navigation';
 import { useRun } from '@/lib/useRun';
 import { markExceptions, settleNotError, setOffHoursExclusion } from '@/lib/payroll-review-actions';
 import { reviewException } from '@/lib/fingercheck-run-actions';
-import { RULE_NAMES, noteExplains } from '@/lib/payroll-words';
+import { RULE_NAMES, noteExplains, firstName } from '@/lib/payroll-words';
 import TimeCard from './TimeCard';
 import { DONE, NEEDS_ACTION } from '@/lib/payroll-review-counts';
 import {
@@ -60,7 +60,6 @@ export const dayLabel = (d: string | null | undefined) => d ? new Date(`${d.slic
 /** "Tue 2:14 PM" */
 export const whenShort = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString('en-US',
   { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/,(?= \d{1,2}:)/, '') : '';
-const firstName = (n: string | null | undefined) => (n ?? '').split(/[\s,]+/)[0] || 'someone';
 
 /**
  * What is wrong, without the day and time the When column already shows (display only; the rules'
@@ -409,6 +408,8 @@ export default function ExceptionsBoard({ runId, mode, rules, cards, jobPlaces, 
               <option value="">Every department</option>{departments.map((d) => <option key={d}>{d}</option>)}
             </select>
           )}
+          {/* Payroll billing locations (payroll_locations), not portal properties: rows carry no property_id until
+              Payroll moves onto the foundation (docs/property-foundation-plan.md, phase 3), so no <PropertyFilter> yet. */}
           {locations.length > 1 && (
             <select className="n-select" value={locOn} onChange={(e) => setLocF(e.target.value)} aria-label="Location">
               <option value="">Every location</option>{locations.map((l) => <option key={l}>{l}</option>)}

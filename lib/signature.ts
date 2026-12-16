@@ -10,6 +10,8 @@
  * Tables and inline styles, because mail clients strip stylesheets.
  */
 
+import { OFFICE_MAILBOX } from '@/lib/office-mailbox';
+
 export type Signer = {
   /** The person sending. Falls back to the company when we do not know them. */
   name: string | null;
@@ -23,7 +25,7 @@ const MAPS = 'https://maps.google.com/?q=400+Rella+Blvd+Suite+310+Montebello+NY+
 const PHONE = '860.256.8000';
 const FAX = '860.851.0008';
 const WEBSITE = 'www.NovaManage.com';
-const FALLBACK_EMAIL = 'Office@NovaManage.com';
+const FALLBACK_EMAIL = OFFICE_MAILBOX;
 
 /**
  * The mark travels with the message rather than being fetched.

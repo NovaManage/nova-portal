@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
+import { signedIn } from '@/lib/supabase/who';
 import { holds, myPermissions } from '@/lib/permissions/server';
 import { homeWarning } from '@/lib/security-check';
 import { openModules, reviewerOnly } from '@/lib/access';
@@ -23,7 +24,8 @@ function partOfDay(now: Date) {
  */
 export default async function Home() {
   const sb = await supabaseServer();
-  const { data: { user } } = await sb.auth.getUser();
+  // From the session's signed token (lib/supabase/who): Home opens after every sign-in.
+  const user = await signedIn(sb);
   if (!user) redirect('/login');
   const perms = await myPermissions();
   if (reviewerOnly(perms)) redirect('/review');

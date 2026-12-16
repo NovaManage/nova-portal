@@ -19,10 +19,12 @@ import {
 } from '@/components/ui';
 import { lateRuns } from '@/lib/next-processing';
 import { todayNY } from '@/lib/dates';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 type Issue = { tone: 'stop' | 'warn' | 'info'; text: React.ReactNode; href: string; go: string };
 /** The approval is a stall after this long: payroll is done in one day, in one go (owner, Nov 2026). */
-const APPROVAL_STALL_H = 3;
+// One threshold for the page and the Overseer's stall email (lib/payroll-stalls).
+import { APPROVAL_STALL_H } from '@/lib/payroll-stalls';
 const since = (iso: string) => {
   const h = Math.floor((Date.now() - Date.parse(iso)) / 3600_000);
   return h >= 24 ? `${Math.floor(h / 24)} day${Math.floor(h / 24) === 1 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`;
@@ -65,7 +67,8 @@ export default async function PayrollHome() {
   const pdb = sb;
 
   const [props, ents, gl, blds, kindsR, ratesR, runTypesR, periodsR, runsR] = await Promise.all([
-    sb.from('properties').select('id', { count: 'exact', head: true }).eq('active', true),
+    // The one property foundation (docs/property-foundation-plan.md), never properties read by hand.
+    loadPropertyFoundation(sb),
     sb.from('entities').select('id', { count: 'exact', head: true }).eq('active', true),
     sb.from('gl_accounts').select('id', { count: 'exact', head: true }).eq('active', true),
     sb.from('buildings').select('id', { count: 'exact', head: true }).eq('active', true),
@@ -179,7 +182,7 @@ export default async function PayrollHome() {
   const typeLabel = (k: string) => runTypes.find((t) => t.key === k)?.label ?? k;
 
   const shared = [
-    { v: props.count ?? 0, label: 'Properties', sub: 'Named once, for both modules' },
+    { v: props.properties.filter((x) => x.active).length, label: 'Properties', sub: 'Named once, for both modules' },
     { v: blds.count ?? 0,  label: 'Buildings',  sub: 'Where the units are counted' },
     { v: ents.count ?? 0,  label: 'Entities',   sub: 'The LLCs bills are raised against' },
     { v: gl.count ?? 0,    label: 'GL accounts', sub: 'Where a cost posts in Rent Manager' },

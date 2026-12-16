@@ -10,6 +10,7 @@
  */
 
 import * as E from '@/lib/payroll-engine';
+import { fmtMoney } from '@/components/ui/format';
 
 /** `hidden`: the column's figures were taken out for this person (lib/permissions/redact). */
 export type Col = { key: string; label: string; kind?: 'text' | 'num' | 'money' | 'hours'; hidden?: boolean };
@@ -50,8 +51,7 @@ export type PropertyRef = {
 const r2 = E.r2;
 const sum = (xs: number[]) => r2(xs.reduce((a, b) => a + b, 0));
 /* To the cent: a headline figure is one somebody ties out against the bills. */
-const money = (n: number) => n.toLocaleString('en-US',
-  { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (n: number) => fmtMoney(n);
 
 /** Detail lines across every selected run, with the run they came from. */
 function details(runs: RunSlice[]) {

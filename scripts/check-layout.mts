@@ -601,6 +601,9 @@ export function overBudget(paths: string[], runs: { texts: number[] }[], budgetM
  * night on main. Pass `--widths` with these, or `--pr-widths`.
  */
 export const PR_WIDTHS = [390, 768, 1440, 2752];
+/** In a reach check (scripts/layout-scope.mts: permissions, the module list, a shared helper changed, which
+ *  draw nothing) a page the change doesn't draw is opened once, signed in, at this desk width. */
+export const REACH_WIDTH = 1440;
 /** How many parallel parts a set of pages needs so each stays within `perPartMin` minutes (at least one). */
 /** How CI splits a sweep (owner, Nov 20 2026). At most `cap` parts run at once, because the test project's
  *  sign-in service stalls when many runners ask it at the same time. Under that cap the sweep's wall time is
@@ -694,12 +697,13 @@ export async function menuProblem(page: any): Promise<string | null> {
 /**
  * Sign in once for the whole run (every other page and phone shares the saved session). The test project's
  * sign-in service slows down when many CI jobs sign in at once (Nov 19 2026: about 12 runners timed it out),
- * so a stalled attempt is retried after 20, 60 and 120 seconds, and each attempt says which step stalled.
+ * so a stalled attempt is retried after 20, 60, 120 and 180 seconds, and each attempt says which step stalled
+ * (Dec 15 2026: four attempts weren't always enough while other pull requests' checks were running).
  */
 async function signIn(page: any) {
   const email = process.env.PORTAL_TEST_EMAIL, pw = process.env.PORTAL_TEST_PASSWORD;
   if (!email || !pw) throw new Error('PORTAL_TEST_EMAIL / PORTAL_TEST_PASSWORD are not set');
-  const waits = [20, 60, 120];
+  const waits = [20, 60, 120, 180];
   for (let attempt = 1; ; attempt++) {
     let step = 'opening /login';
     try {
@@ -759,7 +763,7 @@ async function main() {
   const only = arg('--only')?.split(',');
   const signedIn = has('--signed-in') || has('--templates');
   /* A pull request's own pages (scripts/layout-scope.mts): only these, each said with why. */
-  const scope = arg('--select-file') ? JSON.parse(readFileSync(arg('--select-file')!, 'utf8')) as { mode: string; pages: string[]; reasons: Record<string, string[]> } : null;
+  const scope = arg('--select-file') ? JSON.parse(readFileSync(arg('--select-file')!, 'utf8')) as { mode: string; pages: string[]; reasons: Record<string, string[]>; wide?: string[] } : null;
   const chosen = (p: string) => !scope || scope.mode === 'full' || scope.pages.includes(p) || scope.pages.some((x) => p.startsWith(`${x}/`));
   // --plan prints its one line of JSON alone: the workflow reads it.
   if (scope && !has('--plan')) {
@@ -774,17 +778,31 @@ async function main() {
   const part = arg('--part')?.match(/^(\d+)\/(\d+)$/);
   if (part) { const [k, n] = [+part[1], +part[2]]; entries = entries.filter((_, i) => i % n === k - 1); }
   const runs = runList();
-  const est = estimateMinutes(entries.map((e) => e.path), runs);
+  // A reach check: the pages a drawing change reaches (and the smoke set) at every width of this run, the
+  // rest opened once at REACH_WIDTH (or this run's first desk width, if it has no 1440).
+  const wide = scope?.mode === 'reach' ? new Set(scope.wide ?? []) : null;
+  const once = (() => {
+    const desk = runs.filter((r) => !r.device);
+    const r = desk.find((x) => x.width === REACH_WIDTH) ?? desk[0] ?? runs[0];
+    return r ? [{ ...r, texts: [r.texts[0]] }] : [];
+  })();
+  const runsOf = (path: string) => (wide && !wide.has(path) ? once : runs);
+  const est = [...new Set(entries.map((e) => runsOf(e.path)))].reduce((a, rs) => {
+    const e = estimateMinutes(entries.filter((x) => runsOf(x.path) === rs).map((x) => x.path), rs);
+    return { checks: a.checks + e.checks, minutes: a.minutes + e.minutes };
+  }, { checks: 0, minutes: 0 });
   if (has('--plan')) { const minutes = Math.round(est.minutes * 10) / 10; console.log(JSON.stringify({ pages: entries.length, checks: est.checks, minutes, ...sweepPlan(minutes) })); return; }
   console.log(`Planned ${entries.length} page(s)${part ? ` (part ${part[1]} of ${part[2]})` : ''}: ${entries.map((e) => e.path).join(', ')}`);
   const budget = arg('--budget-min') ? Number(arg('--budget-min')) : null;
   console.log(`Estimated ${est.checks} checks, about ${Math.round(est.minutes)} minutes${budget != null ? ` (budget ${budget})` : ''}.`);
   if (budget != null) {
-    const over = overBudget(entries.map((e) => e.path), runs, budget);
+    const over = wide
+      ? (est.minutes > budget ? `this run would take about ${Math.round(est.minutes)} minutes (${est.checks} checks), over its ${budget}-minute budget.` : null)
+      : overBudget(entries.map((e) => e.path), runs, budget);
     if (over) { console.error(`::error::Layout check over budget, refused before loading anything: ${over}`); process.exit(1); }
   }
   const started = Date.now();
-  let pages: { path: string; working: boolean }[] = entries;
+  let pages: { path: string; working: boolean; entry?: string }[] = entries;
   mkdirSync(OUT, { recursive: true });
   // Behind a proxy (a cloud session, some CI), the browser goes through it to reach Supabase;
   // the portal itself on localhost is reached directly (VER-05).
@@ -813,12 +831,12 @@ async function main() {
   if (signedIn) {
     await signIn(page);
     // Record pages are opened from their lists now; signed in, the signed-out pages are checked signed out only.
-    const list: { path: string; working: boolean }[] = [];
+    const list: { path: string; working: boolean; entry?: string }[] = [];
     for (const p of entries) {
       const real = await resolve(page, p.path).catch(() => null);
       if (!real) { console.log(`skip ${p.path}: no record to open`); continue; }
       if (only && !only.includes(p.path) && !only.includes(real)) continue;
-      list.push({ path: real, working: p.working });
+      list.push({ path: real, working: p.working, entry: p.path });
     }
     pages = list;
   }
@@ -827,19 +845,42 @@ async function main() {
 
   const results: Result[] = [];
   for (const p of pages) {
-    for (const run of runs) {
+    const pageRuns = runsOf(p.entry ?? p.path);
+    for (const run of pageRuns) {
       const { width, device } = run;
       const page = await pageFor(device);
       const height = device ? devices[device].viewport.height : width <= 768 ? 900 : 1000;
       await page.setViewportSize({ width, height });
       let status = 0;
-      try {
-        // 'load', then a short wait for the network to settle: some pages keep a request open.
+      // 'load', then a short wait for the network to settle: some pages keep a request open.
+      const load = async () => {
         const res = await page.goto(BASE + p.path, { waitUntil: 'load', timeout: 90000 });
         status = res?.status() ?? 0;
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
         await page.waitForTimeout(250);
-      } catch (e) { results.push({ path: p.path, width, device, text: run.texts[0], ok: false, problems: [`did not load: ${(e as Error).message.slice(0, 80)}`], mainPct: null }); continue; }
+      };
+      // A load the shared test project failed, not the page: the error page, a 5xx, or a send to /account
+      // (the portal's answer when it can't read a person's permissions). Under load the test project does
+      // this to one width of one page now and then (Dec 15 2026: /claims, /leasing/reports and
+      // /compliance/technicians, each fine at every other width), so such a load is tried once more after a
+      // pause. A page that is really broken fails the second time too; a layout problem is never retried.
+      const flaky = async (): Promise<string | null> => {
+        const st = await page.evaluate(() => document.querySelector('[data-page-state]')?.getAttribute('data-page-state') ?? null).catch(() => null);
+        const end = new URL(page.url()).pathname.replace(/(.)\/$/, '$1');
+        const expect = EXPECTED[p.path] ?? {};
+        if (st === 'error') return 'showed the error page';
+        if (status >= 500) return `answered ${status}`;
+        if (end === '/account' && end !== p.path.replace(/\?.*$/, '') && !expect.endsAt?.test(end)) return 'ended at /account';
+        return null;
+      };
+      let first: string | null = null;
+      try { await load(); first = await flaky(); } catch (e) { first = `did not load (${(e as Error).message.slice(0, 60)})`; }
+      if (first) {
+        await page.waitForTimeout(5000);
+        try { await load(); } catch (e) { results.push({ path: p.path, width, device, text: run.texts[0], ok: false, problems: [`did not load: ${(e as Error).message.slice(0, 80)}`], mainPct: null }); continue; }
+        // Said in the log, so a page that keeps needing a second try is seen.
+        console.log(`↻ ${p.path} @${width}${device ? ` ${device}` : ''}: loaded again once (the first load ${first})`);
+      }
       // Each text size on the same load: the type tokens are scaled in place and the page lays out again.
       for (const text of run.texts) {
       const label = `${p.path} @${width}${device ? ` ${device}` : ''}${text !== 100 ? ` text ${text}%` : ''}`;
@@ -867,7 +908,7 @@ async function main() {
       }
       // After the screenshot, once per page on its last desk width: a click must not leave a ring (rule 14).
       // Last, because a tab a page remembers would otherwise open in place of the default at the widths after.
-      if (run === runs[runs.length - 1] && width > 1000 && !device && text === run.texts[0]) {
+      if (run === pageRuns[pageRuns.length - 1] && width > 1000 && !device && text === run.texts[0]) {
         const f = await timed(clickFocusProblem(page), 15000).catch(() => null);
         if (f) problems.push(f);
       }

@@ -1,4 +1,5 @@
 import { dtf } from '@/lib/dates';
+import { groupNamesOf, nodeOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
 /**
  * Compliance: every move-out held to its inspection, and every technician to his work orders.
  * Pure — no database, no Rent Manager, no AppWork — so the tests run it as is.
@@ -52,29 +53,36 @@ export const propKey = (s: unknown) => fold(clean(s)).replace(/\b(apartments?|ap
 
 /* ================================================================= locations */
 
-export type LocKey = 'sbm' | 'carriage' | 'nova';
-export const LOCATIONS: { key: LocKey; id: number; name: string }[] = [
-  { key: 'sbm', id: 17, name: 'SBM Portfolio' },
-  { key: 'carriage', id: 12, name: 'Carriage – Regency' },
-  { key: 'nova', id: 3, name: 'Nova South' },
-];
-/** The management company's own properties are not tenancies. */
-const EXCLUDE_PROPS = ['nova realty management', 'south montgomery', 'sbm general'];
-export const excludedProperty = (prop: string) => EXCLUDE_PROPS.some((x) => prop.toLowerCase().includes(x));
-const NOVA_PORTFOLIO: [string, string][] = [
-  ['acton', 'CT'], ['lisbon', 'CT'], ['wethersfield', 'CT'], ['whitmore', 'CT'],
-  ['alden', 'AD'], ['silas deane', 'SD'], ['west main', 'NB'],
-];
-export const PORTFOLIO_NAMES: Record<string, string> = {
-  SBM: 'SBM', CRA: 'Carriage-Regency', CT: 'BHNV CT', AD: 'Alden-Dean', SD: 'Silas Deane', NB: 'West Main Street', NS: 'Nova South',
-};
-/** The portfolio a property is in, as the collections reports group them. */
-export function portfolioOf(loc: LocKey, property: string): string {
-  if (loc === 'sbm') return 'SBM';
-  if (loc === 'carriage') return 'CRA';
-  const p = property.toLowerCase();
-  for (const [k, v] of NOVA_PORTFOLIO) if (p.includes(k)) return v;
-  return 'NS';
+/** A Rent Manager location, as a move-out names it: its LocationID, as text (transfers compare it). */
+export type LocKey = string;
+
+/**
+ * Where the move-out read looks, from Administration › Properties (owner, Dec 15 2026): no list kept in the
+ * code. A location is read when it has a managed Rent Manager property (tied, not "No longer managed");
+ * a move-out counts only at such a property, and not at one left out on Compliance setup (`leftOut`,
+ * "location:PropertyID": the management company's own property is a managed one, so it is left out there,
+ * as Collections does, until the shared exclusion model replaces both). Its portfolio is the portfolio
+ * group its property is in. Rent Manager locations are separate databases: a property is found by its
+ * location and PropertyID together, never across locations.
+ */
+export function moveOutPlaces(f: Foundation, leftOut: string[] = []): {
+  locations: { id: number; name: string }[];
+  property: (locationId: number, rmPropertyId: number) => { id: string; portfolio: string } | null;
+} {
+  const out = new Set(leftOut);
+  const key = (loc: number, pid: number) => `${loc}:${pid}`;
+  const managed = f.properties.filter((n) => !n.isPart && n.active && n.locationId != null && n.rmPropertyId != null
+    && !out.has(key(n.locationId, n.rmPropertyId)));
+  const locIds = new Set(managed.map((n) => n.locationId as number));
+  return {
+    locations: f.locations.filter((l) => locIds.has(l.id)).map((l) => ({ id: l.id, name: l.name })),
+    property: (locationId, rmPropertyId) => {
+      if (out.has(key(locationId, rmPropertyId))) return null;
+      const n = nodeOf(f, propertyForRm(f, locationId, { rmPropertyId }));
+      if (!n || !n.active || n.isPart) return null;
+      return { id: n.id, portfolio: groupNamesOf(f, n.id).portfolios[0] ?? '' };
+    },
+  };
 }
 
 /* ================================================================== evictions */
@@ -520,9 +528,9 @@ export const INSPECTION_LABEL: Record<InspectionState, string> = {
 };
 /** The chip tone for an inspection's state, the same on every page: missing is brick, unassigned amber,
     assigned but past the days allowed brick (it is late, whoever has it), assigned in time blue, done green. */
-export function inspectionTone(s: Pick<MoveOutStatus, 'state' | 'overdue'>): 'stop' | 'warn' | 'info' | 'ok' | 'mute' {
+export function inspectionTone(s: Pick<MoveOutStatus, 'state' | 'overdue'>): 'stop' | 'warn' | 'info' | 'ok' | 'neutral' {
   if (s.state === 'done') return 'ok';
-  if (s.state === 'scheduled') return 'mute';
+  if (s.state === 'scheduled') return 'neutral';
   if (s.state === 'none') return 'stop';
   if (s.state === 'unassigned') return 'warn';
   return s.overdue > 0 ? 'stop' : 'info';
@@ -703,8 +711,8 @@ export function techTable(orders: WorkOrder[], period: Period, today: string, s:
 
 /** The chip tone for a technician's open count, the same on every page: over the open limit is brick
     (that is the flag), any order open past the stale days is amber, otherwise quiet. */
-export function openTone(r: Pick<TechRow, 'open' | 'openOver'>, openLimit: number): 'stop' | 'warn' | 'mute' {
-  return r.open > openLimit ? 'stop' : r.openOver ? 'warn' : 'mute';
+export function openTone(r: Pick<TechRow, 'open' | 'openOver'>, openLimit: number): 'stop' | 'warn' | 'neutral' {
+  return r.open > openLimit ? 'stop' : r.openOver ? 'warn' : 'neutral';
 }
 
 /** Days a work order has waited: calendar days in New York from its creation to today, as the "oldest open" figure counts them. */

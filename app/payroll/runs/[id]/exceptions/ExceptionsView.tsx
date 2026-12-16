@@ -64,7 +64,7 @@ export default function ExceptionsView({ x, inStep = false }: { x: any; inStep?:
               <Button size="sm" disabled={busy || (!reviewerOpen && !toConfirm)}
                 onClick={() => act(() => sendExceptionsForReview(runId, origin(), true))}>Send a test to me</Button>
               <Button size="sm" variant="primary" disabled={busy || (!reviewerOpen && !toConfirm) || !x.reviewEmail || Boolean(stale)}
-                title={stale ?? (x.reviewEmail ? undefined : 'Set the reviewer’s address on Payroll setup → Employees')}
+                title={stale ?? (x.reviewEmail ? undefined : 'Choose the exception reviewer on Permissions › Jobs')}
                 onClick={() => setAsking(true)}>Send the list now</Button>
             </>}
           </> : undefined} />
@@ -76,8 +76,8 @@ export default function ExceptionsView({ x, inStep = false }: { x: any; inStep?:
               {canSend && !closed && stale && <span className="n-sub">Sending is held: {stale}</span>}
               {/* Said on the page, not only in the button's tooltip, which a touch screen never shows. */}
               {canSend && !closed && !x.reviewEmail && (
-                <span className="n-sub">The list can’t be sent: no reviewer address is set.{' '}
-                  <Link href={`/payroll/setup?back=${backHere}#notices`}>Set it on Payroll setup</Link>.</span>
+                <span className="n-sub">The list can’t be sent: nobody is the exception reviewer.{' '}
+                  <Link href="/users/permissions?tab=jobs">Choose one on Permissions › Jobs</Link>.</span>
               )}
               {(x.pull?.heldForLater ?? 0) > 0 && <span className="n-sub">
                 {x.pull.heldForLater} item{x.pull.heldForLater === 1 ? '' : 's'} from {x.pull.day === todayIso() ? 'today' : 'the day of the pull'} wait

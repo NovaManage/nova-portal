@@ -14,6 +14,7 @@
  */
 
 export type BindStatus = 'same' | 'differs' | 'missing' | 'not_shown';
+import { fmtMoney } from '@/components/ui/format';
 
 export type BindItem = {
   item: string;
@@ -53,8 +54,7 @@ export type BoundReading = {
 };
 
 const cents = (n: number) => Math.round(n * 100);
-const usd = (n: number | null | undefined) => (n == null ? 'not stated'
-  : `$${(cents(n) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const usd = (n: number | null | undefined) => (n == null ? 'not stated' : fmtMoney(cents(n) / 100));
 const norm = (t: string) => t.toLowerCase().replace(/\b(insurance|ins|company|co|corp|inc|llc|the)\b\.?/g, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
 

@@ -22,7 +22,7 @@ import { FINGERCHECK_URL, SIGN_OFF_ASK, SIGN_OFF_FIELDS, SIGN_OFF_LABEL, SIGN_OF
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { Confirm, TextButton, Badge, Button, Card, CardBody, CardHead, DataTable, Drawer, Empty, Field, Seg, fmtDate, fmtDateTime, useSticky, type Column } from '@/components/ui';
 
-const firstName = (n: string | null | undefined) => (n ?? '').split(/[\s,]+/)[0] || 'someone';
+import { firstName } from '@/lib/payroll-words';
 
 export default function ConfirmRows({ runId, rows, mode, closed = false, opensOn = null, under, positionList = [] }: {
   runId: string; rows: any[]; mode: 'admin' | 'reviewer' | 'preview'; closed?: boolean;

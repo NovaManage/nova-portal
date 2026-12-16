@@ -5,14 +5,15 @@ import type { Agent, InboxRun, JobRun, LeasingSettings, Listing } from '@/lib/le
 import { fmtPhone } from '@/lib/leasing-core';
 import { WEEKDAYS, hoursSummary, type Hours, type Range, type Weekday } from '@/lib/leasing-contacts-core';
 import { readEverythingNow, removeAgent, saveAgent, saveLeasingSettings, setAgentActive, tieListing } from '@/lib/leasing-actions';
-import { useAct } from '@/components/leasing/useAct';
+import { useRun } from '@/lib/useRun';
 import SheetImport from '@/components/leasing/SheetImport';
 import AutoReplySetup from '@/components/leasing/AutoReplySetup';
 import ResearchCard, { type ResearchRun } from '@/components/leasing/ResearchCard';
 import {
-  Alert, Badge, Button, Card, CardBody, CardHead, Chip, DataTable, Dialog, DL, Drawer, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
+  Alert, Badge, Button, Card, CardBody, CardHead, Chip, Confirm, DataTable, DL, Drawer, Empty, Field, Footnote, Page, PageHead, PageSection, Sections, SettingRow, Switch,
   fmtDateTime, plural, type Column, type SectionGroup,
 } from '@/components/ui';
+import { plainError } from '@/lib/plain-error';
 
 type Choice = { id: string; name: string };
 
@@ -42,7 +43,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
   can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean; webhook: boolean; ai: boolean;
 }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
     calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '', telebroad_text_link: settings.telebroad_text_link ?? '',
@@ -106,7 +107,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Every five minutes' : 'Read now') },
     { key: 'status', label: 'Result', render: (r) => <>
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
-      {r.error && <div className="n-sub">{r.error}</div>}</> },
+      {r.error && <div className="n-sub">{plainError(r.error)}</div>}</> },
     { key: 'counts', label: 'What it found', sortValue: (r) => r.counts?.read ?? 0, render: (r) => (r.counts
       ? `${plural(r.counts.read ?? 0, 'email')} · ${plural(r.counts.leads ?? 0, 'new lead')} · ${plural(r.counts.messages ?? 0, 'message')}${r.counts.unreadable ? ` · ${r.counts.unreadable} unreadable` : ''}${r.counts.other ? ` · ${r.counts.other} not from Zillow to look at` : ''}`
       : 'Nothing yet') },
@@ -116,7 +117,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
     { key: 'job', label: 'What', render: (r) => JOB_LABEL[r.job] },
     { key: 'status', label: 'Result', render: (r) => <>
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
-      {r.error && <div className="n-sub">{r.error}</div>}</> },
+      {r.error && <div className="n-sub">{plainError(r.error)}</div>}</> },
     { key: 'counts', label: 'What it found', noSort: true, render: (r) => jobFound(r) },
   ];
 
@@ -188,7 +189,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 : <Button size="sm" disabled={edit !== null || !listings.length} onClick={() => setEdit('listings')}>Assign a property</Button>} />
             <DataTable columns={listingCols} rows={listings} rowKey={(l) => l.id} defaultSort={{ key: 'last_seen_at', dir: 'desc' }}
               stickyKey="leasing.setup.listings" attention={(l) => !l.property_id} pageSize={10}
-              empty="No listing yet. Each Zillow listing appears here with its first inquiry." />
+              empty={<Empty title="No listing yet">Each Zillow listing appears here with its first inquiry.</Empty>} />
           </Card>
         </PageSection>
 
@@ -201,7 +202,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
                 <DL items={[
                   { label: 'Calls', value: lastJob('phone') ? `Last read ${fmtDateTime(lastJob('phone')!.started_at)}` : 'Not read yet' },
                   { label: 'Texts', value: webhook ? 'Telebroad sends each text to the portal as it happens.' : 'Waiting for Telebroad’s webhook to be set up (an admin sets TELEBROAD_WEBHOOK_SECRET in Vercel and the address in Telebroad).' },
-                  { label: 'Texts read', value: lastJob('texts') ? (lastJob('texts')!.status === 'failed' ? `Couldn’t be read: ${lastJob('texts')!.error ?? 'Telebroad refused'}` : `Read ${fmtDateTime(lastJob('texts')!.started_at)}`) : 'Not read yet' },
+                  { label: 'Texts read', value: lastJob('texts') ? (lastJob('texts')!.status === 'failed' ? `Couldn’t be read: ${plainError(lastJob('texts')!.error ?? 'Telebroad refused')}` : `Read ${fmtDateTime(lastJob('texts')!.started_at)}`) : 'Not read yet' },
                   { label: 'Texting a lead from the portal', value: sendWords(jobs.find((j) => j.job === 'texts' && j.counts?.send)?.counts.send ?? null) },
                 ]} />
                 {locked('phone') ? <DL items={[
@@ -289,7 +290,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
             <CardHead title="The team" level={3} sub="Edit an agent to set their hours and properties, pause them or remove them."
               actions={can.agents ? <Button size="sm" onClick={() => setAgent({ name: '', email: '', phone: '', active: true, property_ids: [], hours: {} })}>Add an agent</Button> : null} />
             <DataTable columns={agentCols} rows={agents} rowKey={(a) => a.id} stickyKey="leasing.setup.agents"
-              empty="No agent yet. Add the leasing agents so leads can be given to them." />
+              empty={<Empty title="No agent yet">Add the leasing agents so leads can be given to them.</Empty>} />
           </Card>
         </PageSection>
 
@@ -385,7 +386,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
           <Card clip>
             <CardHead title="Emails, calls, texts and Rent Manager" level={3} />
             <DataTable columns={jobCols} rows={jobsOf(['phone', 'email', 'texts', 'outcomes', 'calendar'])} rowKey={(r) => r.id} defaultSort={{ key: 'started_at', dir: 'desc' }}
-              stickyKey="leasing.setup.jobs" pageSize={8} empty="Not read yet." />
+              stickyKey="leasing.setup.jobs" pageSize={8} empty={<Empty title="Not read yet">Each read of the inbox, calls, texts, calendar and Rent Manager is listed here.</Empty>} />
           </Card>
         </PageSection>
 
@@ -402,7 +403,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
 }
 
 function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; properties: Choice[]; onClose: () => void }) {
-  const { run, busy } = useAct();
+  const { run, busy } = useRun();
   const [a, setA] = useState({ name: agent.name ?? '', email: agent.email ?? '', phone: agent.phone ? fmtPhone(agent.phone) : '', active: agent.active !== false,
     title: agent.title ?? '', phone_ext: agent.phone_ext ?? '', property_ids: agent.property_ids ?? [], hours: (agent.hours ?? {}) as Hours });
   // A day holds one or more times (say 10 to 12 and 2 to 5); none is a day off.
@@ -411,24 +412,20 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
     if (v && v.length) hours[k] = v; else delete hours[k];
     setA({ ...a, hours });
   };
-  const [error, setError] = useState<string | null>(null);
   const toggle = (id: string) => setA({ ...a, property_ids: a.property_ids.includes(id) ? a.property_ids.filter((x) => x !== id) : [...a.property_ids, id] });
   const save = async () => {
-    setError(null);
-    const r = await run(() => saveAgent({ id: agent.id ?? null, ...a }), { quiet: true });
-    if (r?.ok) onClose(); else if (r && r.ok === false) setError(r.error);
+    const r = await run(() => saveAgent({ id: agent.id ?? null, ...a }));
+    if (r?.ok) onClose();
   };
   const [removing, setRemoving] = useState(false);
   const act = async (f: () => Promise<any>) => {
-    setError(null);
     const r = await run(f);
-    if (r?.ok) onClose(); else if (r && r.ok === false) setError(r.error);
+    if (r?.ok) onClose();
   };
   return (
     <Drawer title={agent.id ? agent.name : 'Add an agent'} context="Leasing setup" onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>{agent.id ? 'Save the agent' : 'Add the agent'}</Button></>}>
       <div className="n-stack loose">
-        {error && <Alert tone="stop" title={error} />}
         <Field label="Name" htmlFor="a-name"><input id="a-name" className="n-input" value={a.name} onChange={(e) => setA({ ...a, name: e.target.value })} /></Field>
         <div className="n-form-grid">
           <Field label="Phone" htmlFor="a-phone" optional><input id="a-phone" className="n-input" type="tel" value={a.phone} onChange={(e) => setA({ ...a, phone: e.target.value })} /></Field>
@@ -482,12 +479,11 @@ function AgentDrawer({ agent, properties, onClose }: { agent: Partial<Agent>; pr
           </div>
         </fieldset>}
       </div>
-      {removing && <Dialog title={`Remove ${agent.name} from the team?`} onClose={() => setRemoving(false)}
-        footer={<><Button onClick={() => setRemoving(false)}>Keep them</Button>
-          <Button variant="danger" busy={busy} onClick={() => act(() => removeAgent(agent.id!))}>Remove</Button></>}>
+      {removing && <Confirm danger title={`Remove ${agent.name} from the team?`} confirmLabel="Remove" busy={busy}
+        onClose={() => setRemoving(false)} onConfirm={() => act(() => removeAgent(agent.id!))}>
         <p>They come off Leasing setup, the calendar and every list of agents, and their mailbox is no longer read. The leads and showings that
           name them keep their name: give their open leads to another agent on each lead.</p>
-      </Dialog>}
+      </Confirm>}
     </Drawer>
   );
 }

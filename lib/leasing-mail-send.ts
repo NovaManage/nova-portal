@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { gapi, GMAIL_SCOPE } from '@/lib/google-workspace';
 import { mimeMessage } from '@/lib/leasing-mail';
 import { NOVA_MARK_BASE64 } from '@/lib/signature-logo';
+import { flagOn, flagOffMessage } from '@/lib/env-flags';
 
 /** The Content-ID the signature's logo goes under: the HTML signature points at "cid:" this. */
 export const LEASING_LOGO_CID = 'leasingmark';
@@ -17,6 +18,8 @@ export const LEASING_LOGO_CID = 'leasingmark';
  * with the team's signature and its logo inside the message.
  */
 export async function sendFromInbox(mailbox: string, m: { to: string; subject: string; text: string; html?: string }): Promise<{ gmailId: string | null; messageId: string }> {
+  // The owner's switch (lib/env-flags.ts): on unless GMAIL_ENABLE_SEND is "false". Thrown like any failed send.
+  if (!flagOn('GMAIL_ENABLE_SEND')) throw new Error(flagOffMessage('GMAIL_ENABLE_SEND'));
   const domain = mailbox.split('@')[1];
   const messageId = `${randomUUID()}@${domain}`;
   const inline = m.html?.includes(`cid:${LEASING_LOGO_CID}`) ? [{ cid: LEASING_LOGO_CID, type: 'image/png', base64: NOVA_MARK_BASE64, name: 'nova.png' }] : undefined;

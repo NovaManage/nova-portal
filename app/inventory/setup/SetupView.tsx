@@ -12,6 +12,7 @@ import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUn
   type ItemInput, type PlaceChange } from '@/lib/inventory-office';
 import { readRentManagerNow } from '@/lib/inventory-billing-actions';
 import { stillNeeds, suggestFor, suggestVendor, type Choice, type Choices } from '@/lib/inventory-rm-setup';
+import { plainError } from '@/lib/plain-error';
 
 type Location = { id: number; name: string; customerId: number | null; vendorId: number | null; bankId: number | null;
   gl: Record<string, number>; chargeTypes: Record<string, number>; labels: Record<string, string>; confirmedAt: string | null };
@@ -76,7 +77,7 @@ function CustomerPick({ id, value, label, onChange }: { id: string; value: numbe
     setBusy(true); setError(null);
     const r = await findCustomers(words);
     setBusy(false);
-    if (!r.ok) { setError(r.error); return; }
+    if (!r.ok) { setError(plainError(r.error)); return; }
     setFound(r.customers);
   };
   return (
@@ -123,7 +124,7 @@ export default function SetupView({ can, items, settings, locations, properties,
       toast(typeof done === 'function' ? done(r) : done ?? r.message ?? 'Saved.');
       start(() => router.refresh());
       return true;
-    } catch (e: any) { toast(String(e?.message ?? e), false); return false; }
+    } catch (e: any) { toast(plainError(String(e?.message ?? e)), false); return false; }
     finally { setBusy(false); }
   };
 
@@ -471,7 +472,7 @@ function RmCard({ l, home, homeSet, can, edit, setEdit, busy, save }: {
     setEdit(id); setError(null); setLoading(true);
     const r = await rmChoices(l.id);
     setLoading(false);
-    if (!r.ok) { setError(r.error); setLists(undefined); return; }
+    if (!r.ok) { setError(plainError(r.error)); setLists(undefined); return; }
     setLists(r.choices);
     // Start from a suggestion where nothing is picked and exactly one name points at it.
     if (r.choices) {

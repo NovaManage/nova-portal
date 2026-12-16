@@ -17,6 +17,8 @@
 import { RmError, rmConfigured, rmPostingEnabled, withRm, type RmClient } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -221,9 +223,9 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
   ]);
   const unitIds = [...new Set((lines ?? []).map((l: any) => l.unit_id).filter(Boolean))];
   const propIds = [...new Set((lines ?? []).map((l: any) => l.property_id).filter(Boolean))];
-  const [{ data: units }, { data: props }] = await Promise.all([
+  const [{ data: units }, foundation] = await Promise.all([
     unitIds.length ? db.from('inventory_units').select('id, rm_unit_id').in('id', unitIds) : Promise.resolve({ data: [] }),
-    propIds.length ? db.from('properties').select('id, rm_property_id').in('id', propIds) : Promise.resolve({ data: [] }),
+    loadPropertyFoundation(db),
   ]);
   // Who made each entry and when, for the statements.
   const moveIds = [...new Set((lines ?? []).flatMap((l: any) => l.move_ids ?? []))];
@@ -242,7 +244,8 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
     entries: (l.move_ids ?? []).map((id: string) => moveById.get(id)).filter(Boolean).map((m: any) => ({ at: m.at, who: personName.get(m.by) ?? 'Someone',
       what: (WHAT[m.kind] ?? (() => m.kind))(m.qty), note: m.note })) }));
   const rmUnit = new Map((units ?? []).map((u: any) => [u.id, u.rm_unit_id]));
-  const rmProp = new Map((props ?? []).map((p: any) => [p.id, p.rm_property_id]));
+  // Each line's property's Rent Manager PropertyID, from the one property foundation.
+  const rmProp = new Map(propIds.map((id: any) => [id, nodeOf(foundation, id)?.rmPropertyId ?? null]));
   const itemName = new Map((items ?? []).map((i: any) => [i.id, i.name]));
   const today = todayNY();
   const week = `week of ${run.week_start}`;

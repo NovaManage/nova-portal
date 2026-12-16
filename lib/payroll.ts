@@ -1,6 +1,7 @@
 /** Shared shapes and formatting for the payroll module. */
 
 import { todayNY } from '@/lib/dates';
+import { fmtMoney } from '@/components/ui/format';
 
 /**
  * How often the portal re-reads a run's posted bills from Rent Manager to see which are
@@ -155,11 +156,9 @@ export function showRate(value: number | string | null | undefined, unit: string
     case 'percent':
       return `${(v * 100).toLocaleString('en-US', { maximumFractionDigits: 4 })}%`;
     case 'money_per_hour':
-      return `${v.toLocaleString('en-US',
-        { style: 'currency', currency: 'USD' })} / hr`;
+      return `${fmtMoney(v)} / hr`;
     case 'money_per_unit':
-      return `${v.toLocaleString('en-US',
-        { style: 'currency', currency: 'USD' })} / unit`;
+      return `${fmtMoney(v)} / unit`;
     case 'multiplier':
       return `×${v.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
     case 'hours':
