@@ -11,7 +11,8 @@ import { PAGES, PARTS } from '../lib/permissions/pages.ts';
 import { TEMPLATES } from '../lib/permissions/templates.ts';
 import { resolveAll } from '../lib/permissions/resolve.ts';
 import { readFileSync } from 'node:fs';
-import { MODULE_PAGES, reviewsAsOffice, landingFor, moduleLanding, moduleOpen, openModules, pageNeeds, pageOpen, readsPayPeriods, reviewerOnly } from '../lib/access.ts';
+import { MODULE_PAGES, reviewsAsOffice, landingFor, moduleLanding, moduleOpen, openModules, pageNeeds, pageOpen, readsPayPeriods, reviewerOnly, tabModules } from '../lib/access.ts';
+import { NAV } from '../lib/modules.ts';
 import { PAYROLL_SENSITIVE, seesAllPay } from '../lib/permissions/redact.ts';
 
 let failures = 0;
@@ -302,6 +303,31 @@ check('turning the reviewer switch off leaves everything else exactly as it was'
     }
     assert.equal(pageOpen(off, '/review/r1'), pageOpen(off, '/review/r1') && reviewsAsOffice(off), `${role}: the review closes unless they work it as the office`);
   }
+});
+
+check('the reviewer sees a Payroll tab that opens the review, and nothing else of Payroll (owner, Dec 16 2026)', () => {
+  const p = perms('no_access', {}, { reviewer: true });
+  assert.deepEqual(tabModules(p), ['payroll']);
+  assert.deepEqual(openModules(p), [], 'the tab opens no Payroll page and counts no run');
+  assert.equal(moduleOpen(p, 'payroll'), false);
+  assert.equal(moduleLanding(p, 'payroll'), '/review', 'the tab leads to the review');
+  // Her menu: the pages of Payroll she can open, and the review only for the switch.
+  const menu = NAV.payroll.flatMap((g) => g.items)
+    .filter((l) => (!l.reviewer || p.time_card_reviewer === 'allow') && pageOpen(p, l.href)).map((l) => l.href);
+  assert.deepEqual(menu, ['/review']);
+  for (const path of PAY_PAGES) assert.equal(pageOpen(p, path), false, path);
+});
+
+check('the office does not get the reviewer\'s menu entry, and a reviewer with Payroll keeps one Payroll tab', () => {
+  const office = perms('administrator');
+  assert.equal(pageOpen(office, '/review'), true, 'the office may still open it from a run');
+  assert.ok(NAV.payroll.flatMap((g) => g.items).find((l) => l.href === '/review')?.reviewer, 'marked for the switch only');
+  assert.deepEqual(tabModules(office), openModules(office));
+  const both = perms('administrator', {}, { reviewer: true });
+  assert.equal(tabModules(both).filter((m) => m === 'payroll').length, 1);
+  const tech = perms('no_access', { 'compliance.technicians': 'view' }, { reviewer: true });
+  assert.deepEqual(tabModules(tech).sort(), ['compliance', 'payroll']);
+  assert.deepEqual(openModules(tech), ['compliance'], 'Home and the counts still see Compliance alone');
 });
 
 check('Sofia as moved: No access, the switch, Technicians View; Technicians opens, Payroll does not', () => {

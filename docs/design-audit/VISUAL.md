@@ -1241,3 +1241,12 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Units `/leasing/units` | good (g g g g g g g g) | At a glance as the Available sheet: the town is the header with its summary, then its Rent Manager location, then each property with its units; checked at 1440, 2752 and a phone at 160%. |
 | Lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Zillow relay lead shows the whole Zillow conversation, theirs left and ours right, with a box to answer on Zillow; checked at 1440, 2752 and a phone at 160%. |
 | Design system `/design` | good (g g g g g g g g) | Conversation is in the gallery: a two-sided chat, ours tinted gold. |
+
+## The time-card reviewer reaches the review from the portal (Dec 16 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, on the standard seed, signed in as the test reviewer and the test admin. No page scrolled sideways at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/review` | good (g g g g g g g g) | Someone with only the reviewer switch now has the portal's frame: a Payroll tab, and a menu whose one page is Time-card review (no Home tab, which would only send them back). On a phone, Payroll and More in the tab bar. |
+| Home `/home` | good (g g g g g g g g) | Unchanged for the admin: the same tabs; the office's Payroll menu has no Time-card review entry (it reviews from each run). |

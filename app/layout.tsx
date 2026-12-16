@@ -12,7 +12,7 @@ import PressFeedback from '@/components/ui/PressFeedback';
 import { MODULE_COLUMNS, type PortalModule } from '@/lib/modules';
 import { myPermissions } from '@/lib/permissions/server';
 import { modulePanels } from '@/lib/module-status';
-import { openModules } from '@/lib/access';
+import { openModules, tabModules } from '@/lib/access';
 
 export const metadata = {
   title: 'Nova Management Portal',
@@ -55,11 +55,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     perms = mine;
     // A module is open to someone who can see any page in it. If permissions can't be read,
     // nothing opens (the old role and module switch decide nothing any more).
-    granted = openModules(perms);
+    granted = tabModules(perms);
 
     /* Not waited for: the rail's status lines stream in beside the page (components/Rail), so
-       neither a page nor the refresh after a save waits on every module's counts. */
-    panels = modulePanels(supabase, perms, granted).catch(() => ({}));
+       neither a page nor the refresh after a save waits on every module's counts. Counted only for
+       the modules they can open: the reviewer's Payroll tab holds no run to count. */
+    panels = modulePanels(supabase, perms, openModules(perms)).catch(() => ({}));
   }
 
   return (
