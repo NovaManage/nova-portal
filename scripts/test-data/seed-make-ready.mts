@@ -231,10 +231,12 @@ async function seed() {
   const { data: ours, error: oe } = await db.from('compliance_make_readies').select('id, card_id').gte('aw_property_id', AW_FROM).lt('aw_property_id', AW_TO).order('id');
   if (oe) throw new Error(oe.message);
   const ids = (ours ?? []).filter((u: any) => u.card_id).map((u: any) => Number(u.id));
-  const monday = mondayOf(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()));
+  // The real week's Monday (not the seed's day: the board's "this week" is today's), named apart from the seed's
+  // `monday` above, which made this script fail to load at all (found by CI's local database, Dec 16 2026).
+  const thisMonday = mondayOf(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date()));
   const last = ids.slice(0, 30), now = [...ids.slice(4, 30), ...ids.slice(30, 36)];
   counts.compliance_mr_week_units = await insertAll(db, 'compliance_mr_week_units', [
-    ...last.map((id) => ({ week_of: addDays(monday, -7), make_ready_id: id })), ...now.map((id) => ({ week_of: monday, make_ready_id: id })),
+    ...last.map((id) => ({ week_of: addDays(thisMonday, -7), make_ready_id: id })), ...now.map((id) => ({ week_of: thisMonday, make_ready_id: id })),
   ]);
   return counts;
 }

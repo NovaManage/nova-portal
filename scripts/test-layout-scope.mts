@@ -80,7 +80,7 @@ for (const f of ['lib/permissions/pages.ts', 'lib/modules.ts', 'middleware.ts', 
   });
 }
 check('a change to CI alone (a workflow, the scope itself): the smoke set only', () => {
-  const s = scopeFor(['.github/workflows/design.yml', 'scripts/layout-scope.mts', 'scripts/ci-wait-turn.mjs']);
+  const s = scopeFor(['.github/workflows/design.yml', 'scripts/layout-scope.mts', 'scripts/ci-db/local.mjs', 'supabase/config.toml']);
   assert.equal(s.mode, 'pages');
   assert.deepEqual([...s.pages].sort(), [...SMOKE].sort());
 });

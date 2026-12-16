@@ -34,6 +34,10 @@ const SECTIONS: Record<string, { weight: number; edits: Edit[] }> = {
   insurance: { weight: 30, edits: [
     { table: 'policies', fields: () => [['notes', r.chance(0.5) ? null : 'Broker confirmed the endorsement.', 'Renewal quote requested from two markets; loss runs attached.']] },
     { table: 'policies', fields: () => [['expiration_date', day(r.int(-200, -20)), day(r.int(-380, -210))], ['status', 'active', 'active']] },
+    // A premium changed (a mid-term endorsement): money that a part at None hides and an Insurance money page shows
+    // (test-security-review.sql reads one before-and-after).
+    { table: 'policies', fields: () => [['total_premium', money(), money()]] },
+    { table: 'policy_allocations', fields: () => [['premium', money(), money()]] },
     { table: 'renewal_cycles', fields: () => [['stage', r.pick(['quoting', 'comparing']), r.pick(['comparing', 'bound'])]] },
     { table: 'claims', fields: () => [['status', r.pick(STATUSES), r.pick(STATUSES)], ['adjuster_email', null, 'adjuster@carrier.invalid']] },
     { table: 'recommendations', fields: () => [['status', 'open', r.pick(['in_progress', 'resolved'])]] },
