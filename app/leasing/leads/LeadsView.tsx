@@ -8,8 +8,9 @@ import { fmtPhone, isOpen, SOURCE_LABEL, STAGES, STAGE_LABEL, STAGE_TONE, type S
 import AddLead, { type Choice, type AgentChoice } from '@/components/leasing/AddLead';
 import { TODO_KINDS, type Todo, type TodoKey } from '@/lib/leasing-contacts-core';
 import {
-  Badge, Button, Card, DataTable, Figures, Page, PageHead, Pills, Toolbar, fmtDateTime, plural, useSticky, type Column,
+  Badge, Button, Card, DataTable, Figures, Page, PageHead, Pills, PropertyFilter, Toolbar, fmtDateTime, plural, usePropertyPick, useSticky, type Column,
 } from '@/components/ui';
+import { matchesPick, type Foundation } from '@/lib/property-foundation';
 
 type Show = 'due' | 'open' | 'all' | Stage;
 
@@ -20,8 +21,8 @@ type Show = 'due' | 'open' | 'all' | Stage;
  * Today's counts open it on one kind of work (?todo=). A row opens the lead. "Add a lead" opens the drawer
  * to add one from a call, a text, an email, a walk-in or another site.
  */
-export default function LeadsView({ leads, todos, todo, agents, properties, canEdit, startAdding, stage }: {
-  leads: LeadRow[]; todos: Record<string, Todo | null>; todo: TodoKey | null; agents: AgentChoice[]; properties: Choice[];
+export default function LeadsView({ leads, todos, todo, agents, properties, foundation, canEdit, startAdding, stage }: {
+  leads: LeadRow[]; todos: Record<string, Todo | null>; todo: TodoKey | null; agents: AgentChoice[]; properties: Choice[]; foundation: Foundation;
   canEdit: boolean; startAdding: boolean; stage: string | null;
 }) {
   const router = useRouter();
@@ -33,20 +34,23 @@ export default function LeadsView({ leads, todos, todo, agents, properties, canE
     if (todo) { setShow('due'); setKind(todo); } else if (STAGES.some((s) => s.key === stage)) setShow(stage as Show);
   }, [todo, stage, setShow]);
   const [q, setQ] = useSticky('leasing.leads.q', '');
+  // The one property filter, the same as every register (owner, Dec 16 2026).
+  const [place, setPlace] = usePropertyPick('leasing.leads');
+  const placed = useMemo(() => leads.filter((l) => matchesPick(foundation, l.property_id, place)), [leads, foundation, place]);
 
   const isDue = (l: LeadRow) => !!todos[l.id]?.due;
   const counts = useMemo(() => {
-    const c: Record<string, number> = { open: 0, all: leads.length, due: 0 };
-    for (const l of leads) { c[l.stage] = (c[l.stage] ?? 0) + 1; if (isOpen(l.stage)) c.open++; }
-    for (const l of leads) {
+    const c: Record<string, number> = { open: 0, all: placed.length, due: 0 };
+    for (const l of placed) { c[l.stage] = (c[l.stage] ?? 0) + 1; if (isOpen(l.stage)) c.open++; }
+    for (const l of placed) {
       const t = todos[l.id];
       if (t?.due) { c.due++; c[`todo:${t.key}`] = (c[`todo:${t.key}`] ?? 0) + 1; }
     }
     return c;
-  }, [leads, todos]);
+  }, [placed, todos]);
   const words = q.trim().toLowerCase();
   const digits = words.replace(/\D/g, '');
-  const rows = leads.filter((l) => (show === 'all' ? true : show === 'due' ? isDue(l) && (kind === 'any' || todos[l.id]?.key === kind)
+  const rows = placed.filter((l) => (show === 'all' ? true : show === 'due' ? isDue(l) && (kind === 'any' || todos[l.id]?.key === kind)
     : show === 'open' ? isOpen(l.stage) : l.stage === show))
     .filter((l) => !words || [l.name, l.email, l.listing_name, l.property_name, l.agent_name].some((x) => x?.toLowerCase().includes(words))
       || (digits.length >= 3 && (l.phone ?? '').includes(digits)));
@@ -92,6 +96,7 @@ export default function LeadsView({ leads, todos, todo, agents, properties, canE
         <Toolbar>
           <input className="n-input n-search" type="search" aria-label="Find a lead" placeholder="Name, phone, email, listing or property"
             value={q} onChange={(e) => setQ(e.target.value)} />
+          <PropertyFilter foundation={foundation} rows={leads.map((l) => l.property_id)} value={place} onChange={setPlace} />
           <Pills<Show> label="Stage" value={show} onChange={setShow} items={[
             { key: 'due', label: 'To do', count: counts.due },
             { key: 'open', label: 'Open', count: counts.open },

@@ -143,7 +143,7 @@ export default async function Overview() {
   const [{ data: wlAllocs }, { data: wlTypes }, foundation] = await Promise.all([
     readAll(() => sb.from('policy_allocations_seen').select('id, policy_id, property_id, properties(name)').order('id')),
     sb.from('policy_types').select('code, category'),
-    loadPropertyFoundation(sb),
+    loadPropertyFoundation(sb, { tree: true }),
   ]);
   const wlProps = new Map<string, string[]>();
   const wlIds = new Map<string, string[]>();

@@ -62,9 +62,11 @@ function daysAfter(day: string, n: number): string[] {
  * day's busy times are shown from the leasing calendar and the portal's other showings, so a clash is seen before
  * booking; booking over one asks first.
  */
-export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defaultAgent, minutes, onClose }: {
+export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defaultAgent, minutes, onClose, pathOf }: {
   leadId: string; showing?: Showing | null; agents: Agent[]; units: UnitChoice[]; propertyId: string | null; defaultAgent: string | null;
   minutes: number; onClose: () => void;
+  /** Each property's path from its Rent Manager property down (the foundation's), so an agent covering a property or a group covers its buildings. */
+  pathOf?: Record<string, string[]>;
 }) {
   const { run, busy } = useRun();
   const today = nyDay(new Date().toISOString());
@@ -133,7 +135,9 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
   const rest = units.filter((u) => !mine.includes(u));
   const covering = (() => {
     const props = new Set([propertyId, ...stops.map((x) => x.property_id)].filter(Boolean) as string[]);
-    return agents.filter((a) => a.property_ids.some((p) => props.has(p)));
+    // A property covered takes what is under it: the unit's building is under the property (or group) the agent covers.
+    const under = new Set([...props].flatMap((p) => pathOf?.[p] ?? [p]));
+    return agents.filter((a) => a.property_ids.some((p) => under.has(p)));
   })();
   const save = async (anyway = false) => {
     const x = { lead_id: leadId, date: f.date, time: f.time, minutes: f.perUnit, between: f.gap, note: f.note, agent_id: f.agent_id || null, unit_ids: chosen, anyway };

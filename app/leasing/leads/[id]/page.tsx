@@ -22,7 +22,7 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   if (!lead) notFound();
   const today = todayNY();
   const [p, events, agents, properties, settings, showings, rm, units, offers, { data: reply }] = await Promise.all([
-    myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb), loadLeasingSettings(sb),
+    myPermissions(), loadEvents(sb, id), loadAgents(sb, { removed: true }), loadPropertyChoices(sb, lead.property_id ? [lead.property_id] : []), loadLeasingSettings(sb),
     loadLeadShowings(sb, id), loadLeadRm(sb, id), loadUnitChoices(sb), loadOffers(sb, today),
     sb.from('leasing_autoreplies').select('id, status, channel, subject, body, flags, facts, drafted_at, sent_at, sent_auto, error').eq('lead_id', id).maybeSingle(),
   ]);

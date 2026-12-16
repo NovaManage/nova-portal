@@ -12,6 +12,8 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
 import { readLeasingUnits } from '@/lib/leasing-units';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { nodeOf } from '@/lib/property-foundation';
 import { UNIT_KINDS, type UnitKind } from '@/lib/leasing-units-core';
 import type { Result as Done } from '@/lib/actions';
 
@@ -152,9 +154,13 @@ export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]
   if (unitIds.length) {
     const { data } = await me.sb.from('leasing_units').select('id, property_id').in('id', unitIds);
     units = (data ?? []) as any[];
-    if (units.length !== unitIds.length || units.some((u) => !props.includes(u.property_id))) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
   }
-  const withUnit = new Set(units.map((u) => u.property_id));
+  // A unit is at a property chosen when it sits in it or in a building under it (the one property foundation).
+  const f = units.length ? await loadPropertyFoundation(me.sb) : null;
+  const holders = (u: { property_id: string }) => props.filter((p) => (f ? nodeOf(f, u.property_id)?.path ?? [u.property_id] : [u.property_id]).includes(p));
+  if (units.length !== unitIds.length || units.some((u) => !holders(u).length)) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
+  // A property chosen with units of its own chosen has the offer on those units only.
+  const withUnit = new Set(units.flatMap(holders));
   const base = { first_month_cents: cents, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
   const rows = [...units.map((u) => ({ ...base, property_id: u.property_id, unit_id: u.id })),
     ...props.filter((p) => !withUnit.has(p)).map((p) => ({ ...base, property_id: p, unit_id: null }))];

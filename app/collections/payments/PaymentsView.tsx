@@ -212,9 +212,8 @@ const KIND_LABEL: Record<string, string> = { current: 'This month’s rent', old
 function Impact({ rows, foundation }: { rows: any[]; foundation: Foundation }) {
   const months = [...new Set(rows.map((r) => r.month).filter(Boolean))].sort().reverse() as string[];
   const [month, setMonth] = useSticky('coll.pay.impact.month', months[0] ?? '');
-  // The one property filter, its locations only: the table below breaks the month down by location.
+  // The one property filter, the same lists as every register (owner, Dec 16 2026); the table below breaks the month down by location.
   const [place, setPlace] = usePropertyPick('coll.pay.impact');
-  const loc = place.locations.length > 0;
   if (!months.length) return <Card><Empty title="No payments fixed yet.">Once the portal fixes a payment, what it moved shows here.</Empty></Card>;
   const m = months.includes(month) ? month : months[0];
   const inMonth = rows.filter((r) => r.month === m);
@@ -236,7 +235,8 @@ function Impact({ rows, foundation }: { rows: any[]; foundation: Foundation }) {
   type R = { k: string; label: string; before: number; after: number; change: number };
   const rowsT: R[] = [...kinds.map((k) => ({ k, label: KIND_LABEL[k] ?? k, before: t.before[k] ?? 0, after: t.after[k] ?? 0, change: (t.after[k] ?? 0) - (t.before[k] ?? 0) })),
     ...(t.unapplied > 0.004 ? [{ k: 'unapplied', label: 'Left unapplied', before: t.unapplied, after: 0, change: -t.unapplied }] : [])];
-  const byLoc = locs.map((l) => { const x = sum(inMonth.filter((r) => r.location_name === l)); return { l, tenants: x.tenants, payments: x.payments, moved: x.moved }; });
+  const picked = inMonth.filter((r) => matchesPick(foundation, r.property_id, place));
+  const byLoc = locs.map((l) => { const x = sum(picked.filter((r) => r.location_name === l)); return { l, tenants: x.tenants, payments: x.payments, moved: x.moved }; }).filter((x) => x.tenants > 0);
   return (
     <div className="n-stack loose">
       <Card clip>
@@ -244,14 +244,14 @@ function Impact({ rows, foundation }: { rows: any[]; foundation: Foundation }) {
         <Toolbar>
           <select className="n-select sm" value={m} onChange={(e) => { setMonth(e.target.value); setPlace(NO_PICK); }} aria-label="Month">
             {months.map((x) => <option key={x} value={x}>{label(x)}</option>)}</select>
-          <PropertyFilter size="sm" foundation={foundation} rows={inMonth.map((r) => r.property_id)} value={place} onChange={setPlace} dims={['locations']} />
+          <PropertyFilter size="sm" foundation={foundation} rows={inMonth.map((r) => r.property_id)} value={place} onChange={setPlace} />
         </Toolbar>
         <DataTable cards={false} columns={[
           { key: 'label', label: 'Applied to' }, { key: 'before', label: 'Before the fix', kind: 'money', total: 'sum' },
           { key: 'after', label: 'After', kind: 'money', total: 'sum' }, { key: 'change', label: 'Change', kind: 'money', total: 'sum', render: (r: R) => fmtMoney(r.change, { sign: true }) },
         ]} rows={rowsT} rowKey={(r) => r.k} stickyKey="coll.pay.impact" totalsLabel={() => 'Total'} caption="Where the fixed payments sat" />
       </Card>
-      {!loc && byLoc.length > 1 && <Card clip>
+      {byLoc.length > 1 && <Card clip>
         <CardHead title="By location" />
         <DataTable columns={[{ key: 'l', label: 'Location' }, { key: 'tenants', label: 'Tenants', kind: 'num' }, { key: 'payments', label: 'Payments', kind: 'num' },
           { key: 'moved', label: 'More on this month’s rent', kind: 'money', total: 'sum', render: (r: any) => fmtMoney(r.moved, { sign: true }) }]}

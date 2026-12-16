@@ -4,7 +4,8 @@ import { useState } from 'react';
 import type { OfferView, UnitView } from '@/lib/leasing-data';
 import { removeOffer, saveOffer } from '@/lib/leasing-unit-actions';
 import { useRun } from '@/lib/useRun';
-import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import { Button, Confirm, DataTable, Drawer, Field, Fold, MultiSelect, PropertyPicker, fmtDate, fmtMoney, type Column } from '@/components/ui';
+import { formChoices, nodeOf, type Foundation } from '@/lib/property-foundation';
 
 /*
  * First-month offers (owner, Dec 8 2026: "a feature that we can turn on that we offer sometimes that the
@@ -47,14 +48,19 @@ export default function Offers({ offers, canEdit, onAdd }: { offers: OfferView[]
 export const OFFER_LINE = 'A lower first month for properties or units, until a date. It shows on the units and the leads, and the lead’s Payments received step expects it for the first month; the deposit stays the same. Nothing is posted to Rent Manager: charge the first month there as usual.';
 
 /** Add offers on one or more properties and units; from a unit's drawer it starts on that unit. */
-export function OfferDrawer({ units, onClose, start }: { units: UnitView[]; onClose: () => void; start?: { property_id: string; unit_id: string } }) {
+export function OfferDrawer({ units, foundation, onClose, start }: { units: UnitView[]; foundation: Foundation; onClose: () => void; start?: { property_id: string; unit_id: string } }) {
   const { run, busy } = useRun();
-  const properties = [...new Map(units.map((u) => [u.property_id, u.property_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  // The one property list (owner, Dec 16 2026): Rent Manager properties with their buildings folded in, and the
+  // property groups; only those with a unit here. An offer on a property covers its buildings (withCovers).
+  const pathOf = (id: string) => nodeOf(foundation, id)?.path ?? [id];
+  const withUnits = new Set(units.flatMap((u) => pathOf(u.property_id)));
+  const choices = formChoices(foundation, { module: 'leasing', keep: start ? [start.property_id] : [] }).filter((c) => withUnits.has(c.id));
   const [x, setX] = useState({ property_ids: start?.property_id ? [start.property_id] : [] as string[], unit_ids: start?.unit_id ? [start.unit_id] : [] as string[],
     first_month: '99', starts_on: '', ends_on: '', note: '' });
   const many = x.property_ids.length > 1;
   // The units of the properties chosen, each named with its property when there are several.
-  const here = units.filter((u) => x.property_ids.includes(u.property_id))
+  const under = (u: UnitView, ids: string[]) => pathOf(u.property_id).some((p) => ids.includes(p));
+  const here = units.filter((u) => under(u, x.property_ids))
     .sort((a, b) => a.property_name.localeCompare(b.property_name) || a.name.localeCompare(b.name, 'en', { numeric: true }));
   const save = async () => {
     const r = await run(() => saveOffer({ ...x, starts_on: x.starts_on || null }));
@@ -66,9 +72,8 @@ export function OfferDrawer({ units, onClose, start }: { units: UnitView[]; onCl
       <div className="n-stack loose">
         <p className="n-sub">{OFFER_LINE}</p>
         <Field label="Properties" htmlFor="o-prop" hint="Choose one or more.">
-          <MultiSelect id="o-prop" form noAll label="Properties" all="Choose the properties" noun="properties" value={x.property_ids}
-            items={properties.map(([id, name]) => ({ key: id, label: name }))}
-            onChange={(v) => setX({ ...x, property_ids: v, unit_ids: x.unit_ids.filter((id) => v.includes(units.find((u) => u.id === id)?.property_id ?? '')) })} />
+          <PropertyPicker id="o-prop" choices={choices} value={x.property_ids}
+            onChange={(v) => setX({ ...x, property_ids: v, unit_ids: x.unit_ids.filter((id) => { const u = units.find((y) => y.id === id); return !!u && under(u, v); }) })} />
         </Field>
         <Field label="Units" htmlFor="o-unit" optional hint="None chosen: every unit at the properties. A property with units chosen has the offer on those units only; a unit’s own offer comes first.">
           <MultiSelect id="o-unit" form noAll disabled={!x.property_ids.length} label="Units" all="Every unit" noun="units" value={x.unit_ids}

@@ -176,11 +176,15 @@ async function seed() {
     ['Parkside Village at Colt Park', 'Parkside Village - Phase II'], ['Wethersfield Commons', 'Wethersfield Commons - Clubhouse and Leasing Office'],
     ['The Residences at Long View Hill, Buildings A through D', 'Long View Hill - Building D'], ['Meriden Heights', 'Meriden Heights - 40 Hanover Street'],
     ['Homestead Avenue Rowhouses', 'Homestead Avenue Rowhouses - 211 Homestead'], ['Silas Deane Gardens', 'Silas Deane Gardens - North Court'],
+    // A level (owner, Dec 16 2026): a part with buildings under it, a property only for Insurance and a group everywhere else.
+    ['Parkside Village - Phase II', 'Parkside Village - 12 Colt Street'], ['Parkside Village - Phase II', 'Parkside Village - 18 Colt Street'],
   ];
-  const parts = PARTS.map(([parent, name], i) => {
-    const pp = props.find((p) => p.name === parent)!;
-    return { id: sid(T.part, i + 1), entity_id: pp.entity_id, name, street: pp.street, city: pp.city, state: 'CT', zip: pp.zip, active: true,
-      in_rent_manager: true, parent_property_id: pp.id };
+  const parts: any[] = [];
+  PARTS.forEach(([parent, name], i) => {
+    // A part's parent is a property, or a part listed before it.
+    const pp = props.find((p) => p.name === parent) ?? parts.find((p) => p.name === parent);
+    parts.push({ id: sid(T.part, i + 1), entity_id: pp.entity_id, name, street: pp.street, city: pp.city, state: 'CT', zip: pp.zip, active: true,
+      in_rent_manager: true, parent_property_id: pp.id });
   });
   counts['properties (parts)'] = await insertAll(db, 'properties', parts);
 

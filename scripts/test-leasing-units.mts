@@ -99,6 +99,29 @@ check('locations are separate: the same street at another location is never used
   assert.equal(placeUnit(u('7-101', '7 Linden Avenue Unit 101', 3), props, buildings)?.property_id, 'other');
   assert.equal(placeUnit({ location_id: 12, rm_property_id: 99, name: '1', street: null }, props, buildings), null);
 });
+// Owner, Dec 16 2026: a unit sits in its building part (found by the part's street addresses), not in the
+// part above it that the old building row names.
+const parts: Record<string, string[]> = { 'east-140': ['140 orchard st'], 'west-7': ['7 linden ave'] };
+const partFor = (top: string, st: string | null) => {
+  if (top !== 'top') return null;
+  const k = normStreet(st);
+  const hit = Object.entries(parts).flatMap(([id, ss]) => ss.map((x) => ({ id, x }))).filter(({ x }) => k === x || k.startsWith(`${x} `))
+    .sort((a, b) => b.x.length - a.x.length)[0];
+  return hit?.id ?? top;
+};
+check('a unit goes to the building part its address is in, with the building it matched', () => {
+  assert.deepEqual(placeUnit(u('7-101', '7 Linden Avenue Unit 101'), props, buildings, partFor), { property_id: 'west-7', building_id: 'b7', how: 'address' });
+  assert.deepEqual(placeUnit(u('140-6', '140 Orchrad Street Unit 6'), props, buildings, partFor), { property_id: 'east-140', building_id: 'b140', how: 'unit name' },
+    'a typo in the address finds the part by the building found by number');
+  assert.deepEqual(placeUnit(u('14-2', '14 Orchard Street Unit 2'), props, buildings, partFor), { property_id: 'east', building_id: 'b14', how: 'address' },
+    'a building with no part of its own stays where its row says');
+  assert.deepEqual(placeUnit(u('Office', ''), props, buildings, partFor), { property_id: 'top', building_id: null, how: 'property' });
+  assert.equal(placeUnit(u('7-101', '7 Linden Avenue Unit 101', 3), props, buildings, partFor)?.property_id, 'other', 'never another location');
+});
+check('a part with a street and no building row still takes its units', () => {
+  const pf = (top: string, st: string | null) => { const k = normStreet(st); return top === 'top' && k.startsWith('9 elm st') ? 'elm-9' : top; };
+  assert.deepEqual(placeUnit(u('9-1', '9 Elm Street Unit 1'), props, buildings, pf), { property_id: 'elm-9', building_id: null, how: 'address' });
+});
 check('a building named without a street (Building A) is never matched by address', () => {
   assert.equal(placeUnit(u('A1', 'Building A Unit 1'), props, buildings)?.building_id, null);
 });
