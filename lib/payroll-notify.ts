@@ -8,6 +8,7 @@
 
 // The portal's address is shared by every module (lib/portal-url.ts); kept here for Payroll's own imports.
 import { portalUrl } from '@/lib/portal-url';
+import { payrollJobHolders } from '@/lib/payroll-jobs';
 export { portalUrl };
 
 export async function logEvent(db: any, runId: string, userId: string | null, step: string | null,
@@ -45,11 +46,28 @@ export async function notify(db: any, key: string, subject: string, text: string
   return (await notifyWhy(db, key, subject, text, path, once)).sent;
 }
 
-/** Everyone a notice goes to: the notice list (unless this kind is off) and anyone copied, each address once. */
-export function noticeRecipients(list: string | null | undefined, off: boolean, cc: string[] = []): string[] {
+/**
+ * Everyone a notice goes to, each address once: the notice list and the Run preparer job's holder (unless this
+ * kind is off), and anyone copied. The preparer works the run, so they are told what happens on it whoever
+ * holds the job (owner, Dec 16 2026); before, only the addresses typed on Payroll setup were.
+ */
+export function noticeRecipients(list: string | null | undefined, off: boolean, cc: string[] = [],
+  preparer: string | null = null): string[] {
   const seen = new Set<string>();
-  return [...(off ? [] : recipientsOf(list)), ...recipientsOf(cc.join(','))]
+  return [...(off ? [] : [...recipientsOf(list), ...recipientsOf(preparer)]), ...recipientsOf(cc.join(','))]
     .filter((a) => !seen.has(a.toLowerCase()) && seen.add(a.toLowerCase()));
+}
+
+/** The notice list's own addresses with the Run preparer's: who a run notice goes to. Never throws. */
+export async function noticeList(db: any): Promise<string[]> {
+  try {
+    const [{ data }, holders] = await Promise.all([
+      db.from('payroll_settings').select('value').eq('key', 'notify_email').maybeSingle(),
+      payrollJobHolders(db)]);
+    return noticeRecipients((data as any)?.value ?? null, false, [], holders.get('run_preparer')?.email ?? null);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -62,13 +80,15 @@ export async function notifyWhy(db: any, key: string, subject: string, text: str
   once?: { runId: string; event: string }, cc: string[] = []): Promise<{ sent: boolean; why: string | null }> {
   let claimed: { admin: any } | null = null;
   try {
-    const { data } = await db.from('payroll_settings').select('key, value').in('key', ['notify_email', key]);
+    const [{ data }, holders] = await Promise.all([
+      db.from('payroll_settings').select('key, value').in('key', ['notify_email', key]),
+      payrollJobHolders(db)]);
     const get = (k: string) => (data ?? []).find((x: any) => x.key === k)?.value ?? null;
     /* `cc` (the Overseer on a stall) is told even when the office has turned this kind of notice off:
        the job's promise is theirs, not the notice list's. */
     if (get(key) === 'off' && !cc.length) return { sent: false, why: null };
-    const to = noticeRecipients(get('notify_email'), get(key) === 'off', cc);
-    if (!to.length) return { sent: false, why: 'Nobody is on the notice list (Payroll setup › People and emails).' };
+    const to = noticeRecipients(get('notify_email'), get(key) === 'off', cc, holders.get('run_preparer')?.email ?? null);
+    if (!to.length) return { sent: false, why: 'Nobody is on the notice list and nobody holds the Run preparer job (Payroll setup › People and emails).' };
     const { mailerConfigured, sendMail, emails } = await import('@/lib/mailer');
     if (!mailerConfigured) return { sent: false, why: 'The portal has no mail server set up, so no email can go.' };
     if (once) {
