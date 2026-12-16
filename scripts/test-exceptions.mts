@@ -761,6 +761,17 @@ check('A stalled step: prep, the approval, processing and the wire, each once (O
   // The Overseer is copied; an address on the list too goes once; turned off, only the Overseer.
   assert.deepEqual(noticeRecipients('a@example.invalid, Over@example.invalid', false, ['over@example.invalid']), ['a@example.invalid', 'Over@example.invalid']);
   assert.deepEqual(noticeRecipients('a@example.invalid', true, ['over@example.invalid']), ['over@example.invalid']);
+  // The Run preparer job's holder gets every run notice with the list (owner, Dec 16 2026): once if already on
+  // it, alone when the list is empty, and not when that kind of notice is turned off.
+  assert.deepEqual(noticeRecipients('a@example.invalid', false, [], 'prep@example.invalid'), ['a@example.invalid', 'prep@example.invalid']);
+  assert.deepEqual(noticeRecipients('Prep@example.invalid', false, [], 'prep@example.invalid'), ['Prep@example.invalid']);
+  assert.deepEqual(noticeRecipients('', false, [], 'prep@example.invalid'), ['prep@example.invalid']);
+  assert.deepEqual(noticeRecipients('a@example.invalid', true, ['over@example.invalid'], 'prep@example.invalid'), ['over@example.invalid']);
+  assert.deepEqual(noticeRecipients('a@example.invalid', false, [], null), ['a@example.invalid']);
+  // Every run notice and the approver's answer go through the job: notifyWhy and the answer read the holder.
+  const notifySrc = readFileSync('lib/payroll-notify.ts', 'utf8');
+  assert.match(notifySrc, /holders\.get\('run_preparer'\)/);
+  assert.match(readFileSync('lib/payroll-approval-actions.ts', 'utf8'), /noticeList\(/);
   // The watcher sends each stall once (its event is the "sent once" key) and copies the Overseer job's holder.
   const watch = readFileSync('app/api/cron/payroll-watch/route.ts', 'utf8');
   assert.match(watch, /runStalls\(/);

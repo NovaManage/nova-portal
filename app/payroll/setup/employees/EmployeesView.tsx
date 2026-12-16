@@ -12,11 +12,15 @@ import { plainHidden } from '@/lib/permissions/redact';
 const is1099 = (tax: string) => tax.toUpperCase().startsWith('NEC');
 
 /** The email notices: a list of addresses, each kind on or off. */
-function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }: any) {
+function Notices({ notices, settings, canSettings, act, busy, adminEmails = [], preparerJob = null }: any) {
   const get = (k: string) => settings.find((s: any) => s.key === k)?.value ?? null;
   const [to, setTo] = useState(String(get('notify_email') ?? '').split(/[\s,;]+/).filter(Boolean).join('\n'));
   const list = String(get('notify_email') ?? '').split(/[\s,;]+/).filter(Boolean);
-  const anAdmin = list.some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
+  // The Run preparer job's holder gets every run notice too (owner, Dec 16 2026), shown with the list.
+  const preparer: string | null = preparerJob?.email ?? null;
+  const preparerExtra = preparer && !list.some((a) => a.toLowerCase() === preparer.toLowerCase()) ? preparer : null;
+  const anAdmin = [...list, ...(preparer ? [preparer] : [])]
+    .some((a) => adminEmails.map((x: string) => x.toLowerCase()).includes(a.toLowerCase()));
   /* Which notices go is saved as each box is ticked; the addresses are saved with the card's button,
      so the boxes come first and the addresses sit right above the button that saves them. */
   return (
@@ -25,9 +29,16 @@ function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }
         <div className="n-stack">
           <div className="n-row">
             <strong className="n-strong">Sent to:</strong>
-            {list.length ? list.map((a) => <Badge key={a} tone="info">{a}</Badge>) : <Badge tone="stop">Nobody</Badge>}
+            {list.map((a) => <Badge key={a} tone="info">{a}</Badge>)}
+            {preparerExtra && <Badge tone="info">{preparerExtra} (Run preparer)</Badge>}
+            {!list.length && !preparer && <Badge tone="stop">Nobody</Badge>}
           </div>
-          {list.length > 0 && !anAdmin && (
+          <p className="n-m0">
+            {preparer
+              ? <>Whoever holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a> gets every notice too: now {preparerJob?.name ?? preparer}.</>
+              : <>Nobody holds the Run preparer job on <a className="n-link" href="/users/permissions?tab=jobs">Permissions › Jobs</a>; whoever does will get every notice too.</>}
+          </p>
+          {(list.length > 0 || preparer) && !anAdmin && (
             <Alert tone="warn">No admin’s own address is on the list ({adminEmails.join(', ')}), so no admin gets these notices directly.</Alert>
           )}
           <p className="n-m0">Who the portal tells what happened on a run. The packet to the approver is never sent from here,
@@ -56,7 +67,7 @@ function Notices({ notices, settings, canSettings, act, busy, adminEmails = [] }
  * is each employee's defaults. They sit in two sections of the one setup page (owner, Nov 23 2026).
  */
 export default function EmployeesView({ people, positions, settings, reviewEmail, approverEmail = '', approverName = '',
-  reviewerJob = null, approverJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
+  reviewerJob = null, approverJob = null, preparerJob = null, notices = [], allSettings = [], states = [], adminEmails = [], part }: any) {
   // Every setting here, the run's and each employee's, is Change payroll settings.
   const canSettings = useCan('payroll.manage_settings', 'allow');
   const canGas = useCan('payroll.people.payroll_employee_settings.gas_eligible', 'edit');
@@ -139,7 +150,7 @@ export default function EmployeesView({ people, positions, settings, reviewEmail
                   </span>
                 </Field>
               </div>
-              <Notices notices={notices} settings={allSettings} canSettings={canSettings} act={act} busy={busy} adminEmails={adminEmails} />
+              <Notices notices={notices} settings={allSettings} canSettings={canSettings} act={act} busy={busy} adminEmails={adminEmails} preparerJob={preparerJob} />
             </div>
           </CardBody>
         </Card>
