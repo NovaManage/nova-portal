@@ -291,8 +291,25 @@ await check('every reader of a part area cuts down to the scope (no part: true w
     assert.match(src, /\bredirect\(/, `${f} still only redirects`);
     assert.doesNotMatch(src, /\.from\(|\.rpc\(|myScope\(|fetch\(/, `${f} reads data now: cut it down and list it with the readers`);
   }
+  /* Readers the database cuts down (Inventory's field pages, Dec 16 2026): they read only with the person's own
+     session, the one they passed to refusal, so row level security and the property limit narrow every row; no
+     service-role client anywhere in the page or the loaders it reads through. */
+  const dbCut = ['app/inventory/field/page.tsx', 'app/inventory/field/count/page.tsx', 'app/inventory/field/find/page.tsx',
+    'app/inventory/field/mine/page.tsx', 'app/inventory/field/take/page.tsx'];
+  const ADMIN = /supabaseAdmin|\badmin\(\)|supabase\/admin/;
+  for (const f of dbCut) {
+    const src = fs.readFileSync(f, 'utf8');
+    assert.doesNotMatch(src, ADMIN, `${f} uses the service-role client: cut it down to the scope and list it with the readers`);
+    assert.match(src, /const sb = await supabaseServer\(\);/, `${f} reads with the person's own session`);
+    assert.match(src, /refusal\(sb, 'inventory\.field', '(view|edit)', \{ part: true \}\)/, `${f} checks with that same session`);
+    // Every module the page reads data through, followed one step: none of them uses the service-role client either.
+    for (const [, spec] of src.matchAll(/^import [^;]+ from '([^']+)';$/gm)) {
+      const path = spec.startsWith('@/lib/') ? `${spec.slice(2)}.ts` : spec.startsWith('.') && /lang$/.test(spec) ? `app/inventory/field/lang.ts` : null;
+      if (path) assert.doesNotMatch(fs.readFileSync(path, 'utf8'), ADMIN, `${f} reads through ${path}, which uses the service-role client`);
+    }
+  }
   const users = [...all('app'), ...all('lib')].filter((f) => /part:\s*true/.test(fs.readFileSync(f, 'utf8')));
-  assert.deepEqual(users.sort(), [...files, ...redirects].sort(), 'a new reader that shows a limited person their part is added here, with its tests');
+  assert.deepEqual(users.sort(), [...files, ...redirects, ...dbCut].sort(), 'a new reader that shows a limited person their part is added here, with its tests');
   for (const k of PART_AREAS) assert.equal(LIMITED_CAP[k], 'part');
 });
 

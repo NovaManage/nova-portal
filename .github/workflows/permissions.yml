@@ -63,6 +63,11 @@ jobs:
       - name: Each permission rule fails on a planted violation
         run: npm run test:check-permissions
 
+      # A limited person's part of shared records: every reader that says part: true cuts down to their scope,
+      # or reads only through their own session (no database; it went red on main unseen until Dec 16 2026).
+      - name: Readers of a part area cut down to the scope
+        run: npm run test:scope
+
       # Static node tests, no database: the shared services (notices sent once, job recipients, email checks,
       # switches, states, settings, Rent Manager paging) and the property structure's rules and sheet loader.
       - name: Shared services and the property structure
