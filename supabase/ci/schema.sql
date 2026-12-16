@@ -550,7 +550,7 @@ CREATE FUNCTION private.change_log_section(t text) RETURNS text
     SET search_path TO 'public'
     AS $$
   select case
-    when t in ('buildings', 'job_assignments', 'module_access', 'modules', 'perm_audit', 'perm_overrides', 'perm_scope', 'perm_template_grants', 'perm_templates', 'profiles', 'properties', 'property_group_members', 'property_groups', 'property_links', 'rm_properties', 'signup_invites') then 'admin'
+    when t in ('buildings', 'job_assignments', 'module_access', 'module_exclusions', 'modules', 'perm_audit', 'perm_overrides', 'perm_scope', 'perm_template_grants', 'perm_templates', 'profiles', 'properties', 'property_group_members', 'property_groups', 'property_links', 'property_streets', 'rm_properties', 'signup_invites') then 'admin'
     when t in ('appwork_paint_jobs', 'appwork_rm_units', 'appwork_translations', 'appwork_tub_jobs', 'appwork_tub_orders', 'payroll_approvals', 'payroll_bill_groups', 'payroll_commission_types', 'payroll_ctsavings_matches', 'payroll_ctsavings_roster', 'payroll_ctsavings_uploads', 'payroll_data_stamp', 'payroll_departments', 'payroll_employee_settings', 'payroll_employee_work_state', 'payroll_employees', 'payroll_exception_reviews', 'payroll_exception_sends', 'payroll_fc_pull_log', 'payroll_fc_snapshots', 'payroll_gl', 'payroll_gl_accounts', 'payroll_invoice_targets', 'payroll_listing_locations', 'payroll_locations', 'payroll_manager_assignments', 'payroll_notifications_sent', 'payroll_options', 'payroll_period_notes', 'payroll_periods', 'payroll_properties', 'payroll_punch_edits', 'payroll_rate_kinds', 'payroll_rates', 'payroll_reminders', 'payroll_review_confirmations', 'payroll_review_rows', 'payroll_rm_discovery', 'payroll_rm_gl_overrides', 'payroll_rm_jobs', 'payroll_rm_location_checks', 'payroll_rm_mappings', 'payroll_rm_postings', 'payroll_run_adjustments', 'payroll_run_cache', 'payroll_run_demos', 'payroll_run_events', 'payroll_run_guide', 'payroll_run_inputs', 'payroll_run_types', 'payroll_runs', 'payroll_settings', 'payroll_units', 'payroll_wc_types') then 'payroll'
     when t in ('collections_alloc_groups', 'collections_calls', 'collections_cases', 'collections_court_docs', 'collections_cycles', 'collections_dashboard_runs', 'collections_events', 'collections_mail_log', 'collections_pm_contacts', 'collections_previews', 'collections_reviews', 'collections_rm_writes', 'collections_settings', 'collections_sheet_import') then 'collections'
     when t in ('compliance_accepted_time', 'compliance_inspections', 'compliance_make_readies', 'compliance_move_outs', 'compliance_mr_cards', 'compliance_mr_crews', 'compliance_mr_items', 'compliance_mr_state', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_runs', 'compliance_settings', 'compliance_tech_inspections', 'compliance_vio_cases', 'compliance_vio_docs', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_items', 'compliance_vio_orders', 'compliance_vio_settings', 'compliance_vio_writes', 'compliance_work_orders') then 'compliance'
@@ -938,6 +938,27 @@ $$;
 ALTER FUNCTION private.fill_property_rm() OWNER TO postgres;
 
 --
+-- Name: fill_property_street(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.fill_property_street() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not exists (select 1 from properties where id = new.property_id and parent_property_id is not null) then
+    raise exception 'Street addresses belong to a part (a building) under a property, not to the Rent Manager property itself.';
+  end if;
+  new.street := btrim(regexp_replace(new.street, '\s+', ' ', 'g'));
+  new.street_key := private.street_key(new.street);
+  if new.street_key = '' then raise exception 'That is not a street address.'; end if;
+  new.top_property_id := private.top_property(new.property_id);
+  return new;
+end $$;
+
+ALTER FUNCTION private.fill_property_street() OWNER TO postgres;
+
+--
 -- Name: guard_case_balances(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -963,6 +984,56 @@ end;
 $$;
 
 ALTER FUNCTION private.guard_case_balances() OWNER TO postgres;
+
+--
+-- Name: guard_counts_under(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.guard_counts_under() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t properties%rowtype;
+begin
+  if new.counts_under_id is null then return new; end if;
+  if auth.uid() is not null and not private.is_perm_admin() then
+    raise exception 'Only someone who manages permissions says a property counts under another.';
+  end if;
+  select * into t from properties where id = new.counts_under_id;
+  if new.parent_property_id is not null or new.rm_property_id is null then
+    raise exception 'Only a Rent Manager property can count under another; a part already sits under its property.';
+  end if;
+  if t.id is null or t.parent_property_id is not null or t.rm_property_id is null then
+    raise exception '% can count only under a Rent Manager property.', new.name;
+  end if;
+  if t.id = new.id then raise exception '% can''t count under itself.', new.name; end if;
+  if t.rm_location_id is distinct from new.rm_location_id then
+    raise exception '% is in another Rent Manager location from %: a property counts only under one in its own location.', new.name, t.name;
+  end if;
+  if t.counts_under_id is not null then
+    raise exception '% itself counts under another property: pick that one.', t.name;
+  end if;
+  return new;
+end $$;
+
+ALTER FUNCTION private.guard_counts_under() OWNER TO postgres;
+
+--
+-- Name: guard_group_member(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.guard_group_member() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if private.insurance_only_here(new.property_id) then
+    raise exception '% is insurance only, so it isn''t in any portfolio or group.', (select name from properties where id = new.property_id);
+  end if;
+  return new;
+end $$;
+
+ALTER FUNCTION private.guard_group_member() OWNER TO postgres;
 
 --
 -- Name: guard_hidden_columns(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -1162,18 +1233,30 @@ CREATE FUNCTION private.guard_property_source() RETURNS trigger
 declare
   person uuid := auth.uid();
   rm_name text;
+  asked text := new.source;
 begin
-  if new.parent_property_id is null and new.rm_property_id is null
-     and (tg_op = 'INSERT' or old.rm_property_id is not null or old.parent_property_id is not null) then
-    raise exception 'A property in the portal must be a Rent Manager property, or a part under one.';
+  new.source := case when new.parent_property_id is not null then 'part'
+                     when new.rm_property_id is not null then 'rent_manager' else 'insurance' end;
+  if new.parent_property_id is null and new.rm_property_id is null then
+    if tg_op = 'INSERT' and asked is distinct from 'insurance' then
+      raise exception 'A property in the portal must be a Rent Manager property, or a part under one.';
+    end if;
+    if tg_op = 'UPDATE' and (old.rm_property_id is not null or old.parent_property_id is not null) then
+      raise exception 'A property in the portal must be a Rent Manager property, or a part under one.';
+    end if;
   end if;
   if tg_op = 'UPDATE' and old.rm_property_id is not null
      and (new.rm_property_id is null or new.rm_location_id is distinct from old.rm_location_id
           or new.rm_property_id is distinct from old.rm_property_id) then
     raise exception 'This property is already tied to Rent Manager, and stays tied.';
   end if;
+  if tg_op = 'UPDATE' and old.rm_property_id is null and new.rm_property_id is not null
+     and old.rm_location_id is not null and new.rm_location_id is distinct from old.rm_location_id then
+    raise exception '% is in another Rent Manager location: tie it to a property there.', old.name;
+  end if;
   if person is null then return new; end if;
-  if tg_op = 'INSERT' and new.parent_property_id is null and not private.is_perm_admin() then
+  if tg_op = 'INSERT' and new.parent_property_id is null and not private.is_perm_admin()
+     and not (new.source = 'insurance' and private.can('insurance.lists.properties', 'edit')) then
     raise exception 'Properties come from Rent Manager. Add the property there, or add a part under a property here.';
   end if;
   if tg_op = 'UPDATE' and new.parent_property_id is distinct from old.parent_property_id then
@@ -1196,8 +1279,7 @@ begin
     raise exception 'This name comes from Rent Manager. Rename the property there.';
   end if;
   return new;
-end;
-$$;
+end $$;
 
 ALTER FUNCTION private.guard_property_source() OWNER TO postgres;
 
@@ -1468,6 +1550,28 @@ CREATE FUNCTION private.hidden_renewal_cycles(rid uuid) RETURNS private.hidden_r
 ALTER FUNCTION private.hidden_renewal_cycles(rid uuid) OWNER TO postgres;
 
 --
+-- Name: insurance_only_here(uuid); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.insurance_only_here(p uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare cur uuid := p; r record; hops int := 0;
+begin
+  loop
+    select id, parent_property_id, status, source into r from properties where id = cur;
+    if r.id is null then return false; end if;
+    if r.status = 'insurance_only' or (r.parent_property_id is null and r.source = 'insurance') then return true; end if;
+    exit when r.parent_property_id is null or hops > 12;
+    cur := r.parent_property_id; hops := hops + 1;
+  end loop;
+  return false;
+end $$;
+
+ALTER FUNCTION private.insurance_only_here(p uuid) OWNER TO postgres;
+
+--
 -- Name: is_perm_admin(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -1479,6 +1583,24 @@ CREATE FUNCTION private.is_perm_admin() RETURNS boolean
 $$;
 
 ALTER FUNCTION private.is_perm_admin() OWNER TO postgres;
+
+--
+-- Name: leave_groups_when_insurance_only(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.leave_groups_when_insurance_only() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.status = 'insurance_only' and old.status is distinct from 'insurance_only' then
+    with recursive under(id) as (select new.id union all select p.id from properties p join under on p.parent_property_id = under.id)
+    delete from property_group_members where property_id in (select id from under);
+  end if;
+  return null;
+end $$;
+
+ALTER FUNCTION private.leave_groups_when_insurance_only() OWNER TO postgres;
 
 --
 -- Name: letter_ok(uuid); Type: FUNCTION; Schema: private; Owner: postgres
@@ -1845,6 +1967,27 @@ end $$;
 ALTER FUNCTION private.memo_put(name text, val text) OWNER TO postgres;
 
 --
+-- Name: module_exclusion_writer(text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.module_exclusion_writer(m text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select case m
+    when 'insurance' then 'insurance.lists.properties'
+    when 'payroll' then 'payroll.setup.properties'
+    when 'collections' then 'collections.settings.timeline'
+    when 'compliance' then 'compliance.settings.move_outs'
+    when 'leasing' then 'leasing.settings.general'
+    when 'inventory' then 'inventory.setup.rm'
+    when 'all' then 'admin.permissions.ties'
+  end;
+$$;
+
+ALTER FUNCTION private.module_exclusion_writer(m text) OWNER TO postgres;
+
+--
 -- Name: name_key(text); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -2009,6 +2152,25 @@ CREATE FUNCTION private.part_for_rm_unit(loc integer, rm_id integer, unit_id int
 $$;
 
 ALTER FUNCTION private.part_for_rm_unit(loc integer, rm_id integer, unit_id integer, unit_name text) OWNER TO postgres;
+
+--
+-- Name: part_for_street(uuid, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.part_for_street(prop uuid, unit_street text) RETURNS uuid
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  with top as (select coalesce(p.counts_under_id, p.id) as id from properties p where p.id = private.top_property(prop)),
+  unit as (select private.street_key(part_for_street.unit_street) as k),
+  hit as (
+    select s.property_id, length(s.street_key) as len from property_streets s, top, unit
+     where s.top_property_id = top.id and s.street_key <> ''
+       and (unit.k = s.street_key or unit.k like s.street_key || ' %'))
+  select coalesce((select property_id from hit order by len desc, property_id limit 1), (select id from top));
+$$;
+
+ALTER FUNCTION private.part_for_street(prop uuid, unit_street text) OWNER TO postgres;
 
 --
 -- Name: past_policy_link_problem(uuid, uuid); Type: FUNCTION; Schema: private; Owner: postgres
@@ -2478,19 +2640,21 @@ CREATE FUNCTION private.property_for_rm(loc integer, rm_id integer, short text, 
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-  select coalesce(
-    (select p.id from properties p where loc is not null and rm_id is not null
-        and p.rm_location_id = loc and p.rm_property_id = rm_id),
-    (select min(p.id::text)::uuid from rm_properties r
-        join properties p on p.rm_location_id = r.location_id and p.rm_property_id = r.property_id
-       where loc is not null and nullif(trim(short), '') is not null
-         and r.location_id = loc and upper(trim(r.short_name)) = upper(trim(short))
-      having count(*) = 1),
-    (select min(p.id::text)::uuid from rm_properties r
-        join properties p on p.rm_location_id = r.location_id and p.rm_property_id = r.property_id
-       where loc is not null and private.name_key(nm) <> ''
-         and r.location_id = loc and private.name_key(r.name) = private.name_key(nm)
-      having count(*) = 1));
+  select coalesce(p.counts_under_id, x.id)
+    from (select coalesce(
+      (select p.id from properties p where loc is not null and rm_id is not null
+          and p.rm_location_id = loc and p.rm_property_id = rm_id),
+      (select min(p.id::text)::uuid from rm_properties r
+          join properties p on p.rm_location_id = r.location_id and p.rm_property_id = r.property_id
+         where loc is not null and nullif(trim(short), '') is not null
+           and r.location_id = loc and upper(trim(r.short_name)) = upper(trim(short))
+        having count(*) = 1),
+      (select min(p.id::text)::uuid from rm_properties r
+          join properties p on p.rm_location_id = r.location_id and p.rm_property_id = r.property_id
+         where loc is not null and private.name_key(nm) <> ''
+           and r.location_id = loc and private.name_key(r.name) = private.name_key(nm)
+        having count(*) = 1)) as id) x
+    left join properties p on p.id = x.id;
 $$;
 
 ALTER FUNCTION private.property_for_rm(loc integer, rm_id integer, short text, nm text) OWNER TO postgres;
@@ -2673,6 +2837,24 @@ end;
 $$;
 
 ALTER FUNCTION private.replace_scope(p_profile uuid, p_scope jsonb) OWNER TO postgres;
+
+--
+-- Name: restamp_streets_after_move(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.restamp_streets_after_move() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if new.parent_property_id is distinct from old.parent_property_id then
+    update property_streets s set top_property_id = private.top_property(s.property_id)
+     where s.property_id in (select p.id from properties p where private.top_property(p.id) = private.top_property(new.id));
+  end if;
+  return null;
+end $$;
+
+ALTER FUNCTION private.restamp_streets_after_move() OWNER TO postgres;
 
 --
 -- Name: review_ok(uuid); Type: FUNCTION; Schema: private; Owner: postgres
@@ -3105,14 +3287,12 @@ CREATE FUNCTION private.security_check() RETURNS TABLE(rule integer, title text,
     AS $$
 declare bad text; more text;
 begin
-  -- 1. Every table in public has row level security on.
   select string_agg(c.relname, ', ' order by c.relname) into bad
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relrowsecurity;
   rule := 1; title := 'Every table has row level security on'; ok := bad is null;
   detail := case when bad is null then null else 'Tables without row level security: ' || bad end; return next;
 
-  -- 2. Every view has security_invoker = on.
   select string_agg(c.relname, ', ' order by c.relname) into bad
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'v'
@@ -3120,14 +3300,12 @@ begin
   rule := 2; title := 'Every view runs as the person reading it (security_invoker)'; ok := bad is null;
   detail := case when bad is null then null else 'Views without security_invoker: ' || bad end; return next;
 
-  -- 3. anon holds nothing outside the syd_* board.
   select string_agg(distinct table_name, ', ') into bad
     from information_schema.role_table_grants
    where table_schema = 'public' and grantee = 'anon' and table_name not like 'syd\_%';
   rule := 3; title := 'Signed-out visitors hold nothing outside the board'; ok := bad is null;
   detail := case when bad is null then null else 'anon holds privileges on: ' || bad end; return next;
 
-  -- 4. A policy for signed-in people has the grant it needs.
   select string_agg(distinct p.tablename || ' (' || x.priv || ')', ', ') into bad
     from pg_policies p
     cross join lateral (select unnest(case p.cmd when 'ALL' then array['SELECT', 'INSERT', 'UPDATE', 'DELETE']
@@ -3142,14 +3320,12 @@ begin
   rule := 4; title := 'Every rule has the grant it needs'; ok := bad is null;
   detail := case when bad is null then null else 'Policies whose grant is missing: ' || bad end; return next;
 
-  -- 5. Nobody signed in can TRUNCATE.
   select string_agg(distinct table_name, ', ') into bad
     from information_schema.role_table_grants
    where table_schema = 'public' and grantee in ('anon', 'authenticated') and privilege_type = 'TRUNCATE';
   rule := 5; title := 'Nobody signed in can empty a table'; ok := bad is null;
   detail := case when bad is null then null else 'TRUNCATE is granted on: ' || bad end; return next;
 
-  -- 6. Only the functions a signed-out visitor needs are callable signed out.
   select string_agg(p.proname, ', ' order by p.proname) into bad
     from pg_proc p
    where p.pronamespace = 'public'::regnamespace and p.prosecdef
@@ -3158,7 +3334,6 @@ begin
   rule := 6; title := 'Signed-out visitors can call only what they need'; ok := bad is null;
   detail := case when bad is null then null else 'Callable signed out with the owner''s rights: ' || bad end; return next;
 
-  -- 7. No payroll rule names the reviewer role or switch.
   select string_agg(distinct tablename, ', ') into bad
     from pg_policies
    where schemaname = 'public' and tablename like 'payroll\_%'
@@ -3166,7 +3341,6 @@ begin
   rule := 7; title := 'The time-card reviewer reads no payroll table'; ok := bad is null;
   detail := case when bad is null then null else 'The reviewer role or switch is named in a policy on: ' || bad end; return next;
 
-  -- 8. Property limits: every table with a property-shaped column, the storage buckets.
   select string_agg(distinct c.table_name, ', ') into bad
     from information_schema.columns c
     join pg_class k on k.relname = c.table_name and k.relnamespace = 'public'::regnamespace and k.relkind in ('r', 'p')
@@ -3202,7 +3376,6 @@ begin
   end if;
   rule := 8; title := 'Every table and file follows a person''s property limit'; ok := detail is null; return next;
 
-  -- 9. Rent Manager is the source of every property.
   select string_agg(c.table_name, ', ') into bad
     from information_schema.columns c
     join pg_class k on k.relname = c.table_name and k.relnamespace = 'public'::regnamespace and k.relkind in ('r', 'p')
@@ -3232,11 +3405,10 @@ begin
     detail := concat_ws('. ', detail, 'The property list no longer keeps Rent Manager as its source (trigger properties_source is missing)');
   end if;
   select string_agg(name, ', ' order by name) into more from public.properties
-   where parent_property_id is null and rm_property_id is null and active;
+   where parent_property_id is null and rm_property_id is null and active and source is distinct from 'insurance';
   if more is not null then detail := concat_ws('. ', detail, 'Properties not tied to Rent Manager yet (Administration › Properties): ' || more); end if;
   rule := 9; title := 'Every property comes from Rent Manager'; ok := detail is null; return next;
 
-  -- 10. Pages and parts decide every rule, not the older areas or the old role.
   select string_agg(distinct p.schemaname || '.' || p.tablename || ': ' || m[1], ', ') into bad
     from pg_policies p
     cross join lateral regexp_matches(coalesce(p.qual, '') || ' ' || coalesce(p.with_check, ''),
@@ -3256,7 +3428,6 @@ begin
   if more is not null then detail := concat_ws('. ', detail, 'Functions deciding by the old role: ' || more); end if;
   rule := 10; title := 'Pages and parts decide every rule'; ok := detail is null; return next;
 
-  -- 11. A write needs Edit, an action or managing permissions; View never meets one.
   select string_agg(schemaname || '.' || tablename || '.' || policyname, ', ') into bad
     from pg_policies
    where schemaname in ('public', 'storage') and permissive = 'PERMISSIVE' and cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL')
@@ -3270,7 +3441,6 @@ begin
   if more is not null then detail := concat_ws('. ', detail, 'Write rules that check no permission: ' || more); end if;
   rule := 11; title := 'Every write needs Edit on the part that owns it'; ok := detail is null; return next;
 
-  -- 12. A column signed-in people can't read is hidden on purpose.
   select string_agg(c.relname || '.' || a.attname, ', ' order by c.relname, a.attname) into bad
     from pg_class c join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
     join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
@@ -3290,6 +3460,18 @@ begin
   detail := case when bad is null then null
     else 'Columns signed-in people can''t read, and nothing says they are hidden on purpose (grant select on the column, or list it here with why): ' || bad end;
   rule := 12; title := 'Every column signed-in people can''t read is hidden on purpose'; ok := detail is null; return next;
+
+  select string_agg(c.relname, ', ' order by c.relname) into bad
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p') and c.relname not like 'syd\_%'
+     and (has_table_privilege('authenticated', c.oid, 'INSERT') or has_any_column_privilege('authenticated', c.oid, 'UPDATE'))
+     and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                      where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled <> 'D'
+                        and p.prosrc ~* 'insert\s+into\s+(public\.)?change_log\M')
+     and not exists (select 1 from private.change_log_exempt e where e.tbl = c.relname);
+  detail := case when bad is null then null
+    else 'Tables people can change with no change-log trigger (add one, or list the table on private.change_log_exempt with why): ' || bad end;
+  rule := 13; title := 'Every table people change keeps a change log'; ok := detail is null; return next;
 end $$;
 
 ALTER FUNCTION private.security_check() OWNER TO postgres;
@@ -3448,6 +3630,357 @@ $$;
 ALTER FUNCTION private.stamp_properties_after() OWNER TO postgres;
 
 --
+-- Name: street_key(text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.street_key(s text) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public'
+    AS $$
+  select array_to_string(array(
+    select w from unnest(regexp_split_to_array(
+      regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+        regexp_replace(lower(coalesce(s, '')), '[^a-z0-9 ]+', ' ', 'g'),
+        '\mstreet\M', 'st', 'g'), '\mavenue\M', 'ave', 'g'), '\mroad\M', 'rd', 'g'), '\mboulevard\M', 'blvd', 'g'),
+        '\mplace\M', 'pl', 'g'), '\mcourt\M', 'ct', 'g'), '\mdrive\M', 'dr', 'g'), '\mlane\M', 'ln', 'g'),
+      '\s+')) with ordinality as t(w, i)
+    where w <> '' order by i), ' ');
+$$;
+
+ALTER FUNCTION private.street_key(s text) OWNER TO postgres;
+
+--
+-- Name: structure_bring_in(integer, integer, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_bring_in(loc integer, rm_property integer, st text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid; r rm_properties%rowtype;
+begin
+  select id into t from properties where rm_location_id = loc and rm_property_id = rm_property and parent_property_id is null;
+  if t is not null then return t; end if;
+  select * into r from rm_properties where location_id = loc and property_id = rm_property and gone_at is null;
+  if r.location_id is null then
+    raise exception 'Rent Manager property % in location % is neither in the portal nor on Rent Manager''s list.', rm_property, loc;
+  end if;
+  update rm_properties set is_property = true where location_id = loc and property_id = rm_property;
+  insert into properties (name, rm_location_id, rm_property_id, status)
+  values (coalesce(nullif(btrim(r.name), ''), nullif(btrim(r.short_name), ''), format('Property %s', rm_property)), loc, rm_property, st)
+  returning id into t;
+  return t;
+end $$;
+
+ALTER FUNCTION private.structure_bring_in(loc integer, rm_property integer, st text) OWNER TO postgres;
+
+--
+-- Name: structure_counts_under(integer, integer, integer); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_counts_under(loc integer, rm_property integer, target_rm integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid; target uuid;
+begin
+  target := private.structure_top(loc, target_rm);
+  t := private.structure_bring_in(loc, rm_property, 'managed');
+  update properties set counts_under_id = target where id = t;
+end $$;
+
+ALTER FUNCTION private.structure_counts_under(loc integer, rm_property integer, target_rm integer) OWNER TO postgres;
+
+--
+-- Name: structure_group(text, text, jsonb); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_group(group_name text, group_kind text, members jsonb) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare g uuid; m jsonb; pid uuid; ids uuid[] := '{}';
+begin
+  if group_kind not in ('portfolio', 'group') then raise exception 'A group is a portfolio or a group, not %.', group_kind; end if;
+  select id into g from property_groups where lower(name) = lower(btrim(group_name));
+  if g is null then
+    insert into property_groups (name, kind) values (btrim(group_name), group_kind) returning id into g;
+  else
+    update property_groups set kind = group_kind, active = true where id = g;
+  end if;
+  for m in select * from jsonb_array_elements(coalesce(members, '[]'::jsonb)) loop
+    if m ? 'path' and jsonb_array_length(m->'path') > 0 then
+      pid := private.structure_part((m->>'loc')::int, (m->>'rm')::int, array(select jsonb_array_elements_text(m->'path')));
+    else
+      select id into pid from properties where rm_location_id = (m->>'loc')::int and rm_property_id = (m->>'rm')::int and parent_property_id is null;
+      if pid is null then raise exception 'Rent Manager property % in location % is not in the portal.', m->>'rm', m->>'loc'; end if;
+    end if;
+    ids := ids || pid;
+  end loop;
+  delete from property_group_members where group_id = g and property_id <> all (ids);
+  insert into property_group_members (group_id, property_id)
+  select g, x from unnest(ids) x on conflict do nothing;
+  return g;
+end $$;
+
+ALTER FUNCTION private.structure_group(group_name text, group_kind text, members jsonb) OWNER TO postgres;
+
+--
+-- Name: structure_not_a_property(integer, integer); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_not_a_property(loc integer, rm_property integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  update rm_properties set is_property = false where location_id = loc and property_id = rm_property;
+  if not found then raise exception 'Rent Manager property % in location % is not on Rent Manager''s list.', rm_property, loc; end if;
+  update properties set status = 'not_managed' where rm_location_id = loc and rm_property_id = rm_property;
+end $$;
+
+ALTER FUNCTION private.structure_not_a_property(loc integer, rm_property integer) OWNER TO postgres;
+
+--
+-- Name: structure_only_parts(integer, integer, text[]); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_only_parts(loc integer, rm_property integer, keep text[]) RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid := private.structure_top(loc, rm_property); going uuid[]; r record; blocked text := ''; x uuid;
+begin
+  with recursive tree(id, depth) as (
+    select id, 1 from properties where parent_property_id = t
+    union all select p.id, tree.depth + 1 from properties p join tree on p.parent_property_id = tree.id)
+  select coalesce(array_agg(p.id order by tree.depth desc), '{}') into going from tree join properties p on p.id = tree.id
+   where lower(p.name) <> all (select lower(btrim(k)) from unnest(coalesce(keep, '{}')) k);
+  for r in select p.name,
+      (select count(*) from policy_allocations x where x.property_id = p.id) a, (select count(*) from accrual_entries x where x.property_id = p.id) e,
+      (select count(*) from claims x where x.property_id = p.id) c, (select count(*) from recommendations x where x.property_id = p.id) rc,
+      (select count(*) from policy_notices x where x.property_id = p.id) n
+    from properties p where p.id = any (going) loop
+    if r.a + r.e + r.c + r.rc + r.n > 0 then
+      blocked := blocked || format('%s (%s allocations, %s accruals, %s claims, %s recommendations, %s notices); ', r.name, r.a, r.e, r.c, r.rc, r.n);
+    end if;
+  end loop;
+  if blocked <> '' then
+    raise exception 'These parts of Rent Manager property % in location % have Insurance records and need the owner''s decision before they go: %',
+      rm_property, loc, blocked;
+  end if;
+  foreach x in array going loop
+    perform public.delete_property_part(x);
+  end loop;
+  return null;
+end $$;
+
+ALTER FUNCTION private.structure_only_parts(loc integer, rm_property integer, keep text[]) OWNER TO postgres;
+
+--
+-- Name: structure_own(integer, integer); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_own(loc integer, rm_property integer) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  insert into module_exclusions (module, property_id, why) values ('all', private.structure_top(loc, rm_property), 'The company''s own (owner''s sheet).')
+  on conflict (module, property_id) where rm_unit_id is null do nothing;
+end $$;
+
+ALTER FUNCTION private.structure_own(loc integer, rm_property integer) OWNER TO postgres;
+
+--
+-- Name: structure_part(integer, integer, text[], text[]); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_part(loc integer, rm_property integer, path text[], streets text[] DEFAULT NULL::text[]) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare cur uuid; nxt uuid; nm text;
+begin
+  select id into cur from properties where rm_location_id = loc and rm_property_id = rm_property and parent_property_id is null;
+  if cur is null then raise exception 'Rent Manager property % in location % is not in the portal.', rm_property, loc; end if;
+  if coalesce(array_length(path, 1), 0) = 0 then raise exception 'A part needs a name.'; end if;
+  foreach nm in array path loop
+    nm := btrim(nm);
+    select id into nxt from properties where parent_property_id = cur and lower(name) = lower(nm);
+    if nxt is null then
+      select p.id into nxt from properties p
+       where lower(p.name) = lower(nm) and p.parent_property_id is not null and private.top_property(p.id) = private.top_property(cur)
+       limit 1;
+      if nxt is not null then update properties set parent_property_id = cur where id = nxt; end if;
+    end if;
+    if nxt is null then
+      if exists (select 1 from properties where lower(name) = lower(nm)) then
+        raise exception 'A part can''t be called "%": another property or part already has that name. Name it with its property, such as "% - %".',
+          nm, (select name from properties where id = cur), nm;
+      end if;
+      insert into properties (name, parent_property_id) values (nm, cur) returning id into nxt;
+    end if;
+    cur := nxt;
+  end loop;
+  if streets is not null then
+    delete from property_streets where property_id = cur and street_key <> all (select private.street_key(x) from unnest(streets) x);
+    insert into property_streets (property_id, top_property_id, street, street_key)
+    select cur, cur, x, '' from unnest(streets) x
+     where btrim(x) <> '' and private.street_key(x) not in (select street_key from property_streets where property_id = cur);
+  end if;
+  return cur;
+end $$;
+
+ALTER FUNCTION private.structure_part(loc integer, rm_property integer, path text[], streets text[]) OWNER TO postgres;
+
+--
+-- Name: structure_part_status(integer, integer, text, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_part_status(loc integer, rm_property integer, part_name text, st text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid := private.structure_top(loc, rm_property); x uuid;
+begin
+  if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
+  select p.id into x from properties p where p.parent_property_id is not null and lower(p.name) = lower(btrim(part_name)) and private.top_property(p.id) = t;
+  if x is null then raise exception 'No part "%" under Rent Manager property % in location %.', part_name, rm_property, loc; end if;
+  update properties set status = st where id = x;
+end $$;
+
+ALTER FUNCTION private.structure_part_status(loc integer, rm_property integer, part_name text, st text) OWNER TO postgres;
+
+--
+-- Name: structure_place_again(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_place_again() RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare n int; out jsonb := '{}'::jsonb;
+begin
+  update leasing_units u set property_id = x.pid
+    from (select id, private.part_for_street(property_id, street) as pid from leasing_units where property_id is not null) x
+   where u.id = x.id and u.property_id is distinct from x.pid;
+  get diagnostics n = row_count; out := out || jsonb_build_object('leasing_units', n);
+  if to_regprocedure('private.collections_place(integer, text, text, integer, text)') is null then
+    raise exception 'private.collections_place is not here yet: apply 2027-01-26-collections-unit-parts.sql first.';
+  end if;
+  update collections_cases c set property_id = x.pid
+    from (select id, private.collections_place(location_id, property_short, property_name, rm_unit_id, unit) as pid from collections_cases) x
+   where c.id = x.id and c.property_id is distinct from x.pid;
+  get diagnostics n = row_count; out := out || jsonb_build_object('collections_cases', n);
+  update collections_reviews r set property_id = x.pid
+    from (select id, private.collections_place(location_id, property_short, property_name, rm_unit_id, unit) as pid from collections_reviews) x
+   where r.id = x.id and r.property_id is distinct from x.pid;
+  get diagnostics n = row_count; out := out || jsonb_build_object('collections_reviews', n);
+  -- A move-out is one lease in one location: (location_id, lease_id) is its key; there is no id column.
+  update compliance_move_outs m set property_id = x.pid
+    from (select location_id, lease_id,
+                 coalesce(private.part_for_rm_unit(location_id, rm_property_id, rm_unit_id, unit), property_id) as pid
+            from compliance_move_outs where rm_property_id is not null) x
+   where m.location_id = x.location_id and m.lease_id = x.lease_id and m.property_id is distinct from x.pid;
+  get diagnostics n = row_count; out := out || jsonb_build_object('compliance_move_outs', n);
+  return out;
+end $$;
+
+ALTER FUNCTION private.structure_place_again() OWNER TO postgres;
+
+--
+-- Name: structure_remove_group(text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_remove_group(group_name text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare g uuid;
+begin
+  select id into g from property_groups where lower(name) = lower(btrim(group_name));
+  if g is null then return; end if;
+  if exists (select 1 from perm_scope where kind = 'group' and ref = g::text) then
+    raise exception '% sets someone''s property limit: change that limit on Permissions first.', group_name;
+  end if;
+  delete from property_groups where id = g;
+end $$;
+
+ALTER FUNCTION private.structure_remove_group(group_name text) OWNER TO postgres;
+
+--
+-- Name: structure_rename_group(text, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_rename_group(was text, now text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if exists (select 1 from property_groups where lower(name) = lower(btrim(now))) then return; end if;
+  update property_groups set name = btrim(now) where lower(name) = lower(btrim(was));
+end $$;
+
+ALTER FUNCTION private.structure_rename_group(was text, now text) OWNER TO postgres;
+
+--
+-- Name: structure_rename_part(integer, integer, text, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_rename_part(loc integer, rm_property integer, was text, now text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid := private.structure_top(loc, rm_property); x uuid;
+begin
+  select p.id into x from properties p
+   where p.parent_property_id is not null and lower(p.name) = lower(btrim(was)) and private.top_property(p.id) = t limit 1;
+  if x is null then return null; end if;
+  if exists (select 1 from properties where lower(name) = lower(btrim(now)) and id <> x) then
+    raise exception 'Can''t rename "%" to "%": another property or part already has that name.', was, now;
+  end if;
+  update properties set name = btrim(now) where id = x;
+  return x;
+end $$;
+
+ALTER FUNCTION private.structure_rename_part(loc integer, rm_property integer, was text, now text) OWNER TO postgres;
+
+--
+-- Name: structure_status(integer, integer, text); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_status(loc integer, rm_property integer, st text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid;
+begin
+  if st not in ('managed', 'insurance_only', 'not_managed') then raise exception 'A status is managed, insurance_only or not_managed, not %.', st; end if;
+  t := private.structure_bring_in(loc, rm_property, st);
+  update properties set status = st where id = t;
+end $$;
+
+ALTER FUNCTION private.structure_status(loc integer, rm_property integer, st text) OWNER TO postgres;
+
+--
+-- Name: structure_top(integer, integer); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.structure_top(loc integer, rm_property integer) RETURNS uuid
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare t uuid;
+begin
+  select id into t from properties where rm_location_id = loc and rm_property_id = rm_property and parent_property_id is null;
+  if t is null then raise exception 'Rent Manager property % in location % is not in the portal.', rm_property, loc; end if;
+  return t;
+end $$;
+
+ALTER FUNCTION private.structure_top(loc integer, rm_property integer) OWNER TO postgres;
+
+--
 -- Name: sync_auth_facts(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -3468,6 +4001,29 @@ $$;
 ALTER FUNCTION private.sync_auth_facts() OWNER TO postgres;
 
 --
+-- Name: sync_property_status(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.sync_property_status() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if tg_op = 'INSERT' then
+    if new.source = 'insurance' and new.status = 'managed' then new.status := 'insurance_only'; end if;
+    if new.active is false and new.status = 'managed' then new.status := 'not_managed'; end if;
+  elsif new.status is distinct from old.status then
+    null;
+  elsif new.active is distinct from old.active then
+    new.status := case when new.active then 'managed' else 'not_managed' end;
+  end if;
+  new.active := new.status = 'managed';
+  return new;
+end $$;
+
+ALTER FUNCTION private.sync_property_status() OWNER TO postgres;
+
+--
 -- Name: tenant_ok(integer, integer); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -3481,6 +4037,26 @@ CREATE FUNCTION private.tenant_ok(loc integer, tid integer) RETURNS boolean
 $$;
 
 ALTER FUNCTION private.tenant_ok(loc integer, tid integer) OWNER TO postgres;
+
+--
+-- Name: top_property(uuid); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.top_property(p uuid) RETURNS uuid
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare cur uuid := p; up uuid; hops int := 0;
+begin
+  loop
+    select parent_property_id into up from properties where id = cur;
+    exit when up is null or hops > 12;
+    cur := up; hops := hops + 1;
+  end loop;
+  return cur;
+end $$;
+
+ALTER FUNCTION private.top_property(p uuid) OWNER TO postgres;
 
 --
 -- Name: tub_order_ok(bigint); Type: FUNCTION; Schema: private; Owner: postgres
@@ -4014,6 +4590,72 @@ CREATE FUNCTION public.decide_learning_suggestion(p_learning uuid, p_suggestion 
 $$;
 
 ALTER FUNCTION public.decide_learning_suggestion(p_learning uuid, p_suggestion text, p_from text, p_patch jsonb) OWNER TO postgres;
+
+--
+-- Name: delete_property_part(uuid); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.delete_property_part(part uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $_$
+declare
+  p properties%rowtype;
+  r record;
+  n int;
+  moved jsonb := '{}'::jsonb;
+  blockers text;
+begin
+  if auth.uid() is not null and not private.is_perm_admin() then
+    raise exception 'Only someone who manages permissions deletes a part.';
+  end if;
+  select * into p from properties where id = part;
+  if p.id is null then raise exception 'That part is not on the list.'; end if;
+  if p.parent_property_id is null then
+    raise exception 'A Rent Manager property is never deleted here: switch it to No longer managed instead.';
+  end if;
+  if p.rm_property_id is not null then
+    raise exception '% is tied to its own Rent Manager property, so it stays.', p.name;
+  end if;
+
+  select string_agg(x.what || ' (' || x.n || ')', ', ') into blockers from (
+    select 'policy allocations' as what, count(*) as n from policy_allocations where property_id = part
+    union all select 'accrual entries', count(*) from accrual_entries where property_id = part
+    union all select 'claims', count(*) from claims where property_id = part
+    union all select 'recommendations', count(*) from recommendations where property_id = part
+    union all select 'policy notices', count(*) from policy_notices where property_id = part) x where x.n > 0;
+  if blockers is not null then
+    raise exception '% has Insurance records: %. Those stay on it, so it can''t be deleted; hide it instead.', p.name, blockers;
+  end if;
+
+  update properties set parent_property_id = p.parent_property_id where parent_property_id = part;
+  get diagnostics n = row_count;
+  if n > 0 then moved := moved || jsonb_build_object('properties', n); end if;
+
+  for r in
+    select c.conrelid::regclass as tbl, a.attname as col
+      from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+     where c.contype = 'f' and c.confrelid = 'public.properties'::regclass
+       and not (c.conrelid = 'public.properties'::regclass)
+       and c.conrelid not in ('public.property_group_members'::regclass, 'public.module_exclusions'::regclass, 'public.property_streets'::regclass)
+  loop
+    begin
+      execute format('update %s set %I = $1 where %I = $2', r.tbl, r.col, r.col) using p.parent_property_id, part;
+    exception when unique_violation then
+      raise exception '% can''t be deleted: % already has the same record at the property above it. Move or remove that record first.', p.name, r.tbl;
+    end;
+    get diagnostics n = row_count;
+    if n > 0 then moved := moved || jsonb_build_object(r.tbl::text, n); end if;
+  end loop;
+
+  delete from property_group_members where property_id = part;
+  get diagnostics n = row_count;
+  if n > 0 then moved := moved || jsonb_build_object('groups_left', n); end if;
+  delete from properties where id = part;
+  return jsonb_build_object('name', p.name, 'parent', p.parent_property_id, 'moved', moved);
+end $_$;
+
+ALTER FUNCTION public.delete_property_part(part uuid) OWNER TO postgres;
 
 --
 -- Name: delete_role(text, text); Type: FUNCTION; Schema: public; Owner: postgres
@@ -8171,6 +8813,33 @@ CREATE TABLE public.leasing_units (
 ALTER TABLE public.leasing_units OWNER TO postgres;
 
 --
+-- Name: module_exclusions; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.module_exclusions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    module text NOT NULL,
+    property_id uuid NOT NULL,
+    rm_unit_id integer,
+    unit_name text,
+    why text,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    by uuid DEFAULT auth.uid(),
+    CONSTRAINT module_exclusions_check CHECK (((rm_unit_id IS NOT NULL) OR (unit_name IS NULL))),
+    CONSTRAINT module_exclusions_module_check CHECK ((module = ANY (ARRAY['insurance'::text, 'payroll'::text, 'collections'::text, 'compliance'::text, 'leasing'::text, 'inventory'::text, 'all'::text]))),
+    CONSTRAINT module_exclusions_rm_unit_id_check CHECK (((rm_unit_id IS NULL) OR (rm_unit_id > 0))),
+    CONSTRAINT module_exclusions_why_check CHECK (((why IS NULL) OR (length(why) <= 500)))
+);
+
+ALTER TABLE public.module_exclusions OWNER TO postgres;
+
+--
+-- Name: TABLE module_exclusions; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.module_exclusions IS 'A property (and its parts) or one Rent Manager unit left out of one module. lib/property-foundation.ts excludedFrom.';
+
+--
 -- Name: modules; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -9903,7 +10572,12 @@ CREATE TABLE public.properties (
     rm_location_id integer,
     rm_property_id integer,
     rm_synced_at timestamp with time zone,
-    CONSTRAINT properties_rm_pair CHECK (((rm_location_id IS NULL) = (rm_property_id IS NULL)))
+    source text NOT NULL,
+    status text DEFAULT 'managed'::text NOT NULL,
+    counts_under_id uuid,
+    CONSTRAINT properties_rm_pair CHECK ((((rm_property_id IS NULL) OR (rm_location_id IS NOT NULL)) AND ((rm_location_id IS NULL) OR (rm_property_id IS NOT NULL) OR (source = 'insurance'::text)))),
+    CONSTRAINT properties_source_kind CHECK ((source = ANY (ARRAY['rent_manager'::text, 'part'::text, 'insurance'::text]))),
+    CONSTRAINT properties_status_kind CHECK ((status = ANY (ARRAY['managed'::text, 'insurance_only'::text, 'not_managed'::text])))
 );
 
 ALTER TABLE public.properties OWNER TO postgres;
@@ -9939,6 +10613,24 @@ COMMENT ON COLUMN public.properties.payroll_short_name IS 'What the Fingercheck 
 COMMENT ON COLUMN public.properties.rm_synced_at IS 'When the owning entity and unit count were first taken from Rent Manager; from then on the morning read keeps them in step. Null: still to review on Insurance › Setup.';
 
 --
+-- Name: COLUMN properties.source; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.properties.source IS 'rent_manager: a Rent Manager property; part: a part under one; insurance: made by Insurance, not in Rent Manager yet (tie it when it is). Set by the properties_source trigger.';
+
+--
+-- Name: COLUMN properties.status; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.properties.status IS 'managed | insurance_only (insured, not managed: only Insurance) | not_managed (No longer managed). Kept in step with active by trigger.';
+
+--
+-- Name: COLUMN properties.counts_under_id; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.properties.counts_under_id IS 'A Rent Manager property that counts as another in the same location: its records are placed at that one (private.property_for_rm).';
+
+--
 -- Name: property_group_members; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -9956,10 +10648,11 @@ ALTER TABLE public.property_group_members OWNER TO postgres;
 CREATE TABLE public.property_groups (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
-    kind text DEFAULT 'portfolio'::text NOT NULL,
+    kind text DEFAULT 'group'::text NOT NULL,
     note text,
     active boolean DEFAULT true NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT property_groups_kind_check CHECK ((kind = ANY (ARRAY['portfolio'::text, 'group'::text])))
 );
 
 ALTER TABLE public.property_groups OWNER TO postgres;
@@ -9991,6 +10684,29 @@ CREATE TABLE public.property_links (
 );
 
 ALTER TABLE public.property_links OWNER TO postgres;
+
+--
+-- Name: property_streets; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.property_streets (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    property_id uuid NOT NULL,
+    top_property_id uuid NOT NULL,
+    street text NOT NULL,
+    street_key text NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    by uuid DEFAULT auth.uid(),
+    CONSTRAINT property_streets_street_check CHECK (((length(btrim(street)) >= 1) AND (length(btrim(street)) <= 200)))
+);
+
+ALTER TABLE public.property_streets OWNER TO postgres;
+
+--
+-- Name: TABLE property_streets; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.property_streets IS 'A part''s street addresses: a unit at one of them is placed in the part (lib/property-foundation.ts partForStreet).';
 
 --
 -- Name: quote_comparisons; Type: TABLE; Schema: public; Owner: postgres
@@ -12881,6 +13597,13 @@ ALTER TABLE ONLY public.leasing_units
     ADD CONSTRAINT leasing_units_rm_location_id_rm_unit_id_key UNIQUE (rm_location_id, rm_unit_id);
 
 --
+-- Name: module_exclusions module_exclusions_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.module_exclusions
+    ADD CONSTRAINT module_exclusions_pkey PRIMARY KEY (id);
+
+--
 -- Name: modules modules_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -13530,6 +14253,13 @@ ALTER TABLE ONLY public.property_links
 
 ALTER TABLE ONLY public.property_links
     ADD CONSTRAINT property_links_pkey PRIMARY KEY (id);
+
+--
+-- Name: property_streets property_streets_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.property_streets
+    ADD CONSTRAINT property_streets_pkey PRIMARY KEY (id);
 
 --
 -- Name: quote_comparisons quote_comparisons_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
@@ -14546,6 +15276,24 @@ CREATE INDEX leasing_units_property ON public.leasing_units USING btree (propert
 CREATE INDEX leasing_units_status ON public.leasing_units USING btree (status) WHERE (gone_at IS NULL);
 
 --
+-- Name: module_exclusions_by_property; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX module_exclusions_by_property ON public.module_exclusions USING btree (property_id);
+
+--
+-- Name: module_exclusions_property; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE UNIQUE INDEX module_exclusions_property ON public.module_exclusions USING btree (module, property_id) WHERE (rm_unit_id IS NULL);
+
+--
+-- Name: module_exclusions_unit; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE UNIQUE INDEX module_exclusions_unit ON public.module_exclusions USING btree (module, property_id, rm_unit_id) WHERE (rm_unit_id IS NOT NULL);
+
+--
 -- Name: notice_conditions_rec; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -14814,6 +15562,18 @@ CREATE INDEX property_links_property ON public.property_links USING btree (prope
 --
 
 CREATE INDEX property_links_rm_code ON public.property_links USING btree (location_id, upper(ext_code)) WHERE (system = 'rent_manager'::text);
+
+--
+-- Name: property_streets_by_property; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX property_streets_by_property ON public.property_streets USING btree (property_id);
+
+--
+-- Name: property_streets_one_part; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE UNIQUE INDEX property_streets_one_part ON public.property_streets USING btree (top_property_id, street_key);
 
 --
 -- Name: rec_docs_rec; Type: INDEX; Schema: public; Owner: postgres
@@ -15453,6 +16213,12 @@ CREATE TRIGGER leasing_unit_types_log AFTER INSERT OR DELETE OR UPDATE ON public
 --
 
 CREATE TRIGGER make_ready_guard BEFORE INSERT OR UPDATE ON public.compliance_make_readies FOR EACH ROW EXECUTE FUNCTION private.make_ready_guard();
+
+--
+-- Name: module_exclusions module_exclusions_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER module_exclusions_log AFTER INSERT OR DELETE OR UPDATE ON public.module_exclusions FOR EACH ROW EXECUTE FUNCTION private.log_keyed_changes('except', 'anyone', 'id', 'at', 'by');
 
 --
 -- Name: modules modules_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -16127,6 +16893,18 @@ CREATE TRIGGER profiles_perm_before BEFORE INSERT OR DELETE OR UPDATE ON public.
 CREATE TRIGGER profiles_start_template AFTER INSERT ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.profile_start_template();
 
 --
+-- Name: properties properties_counts_under; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER properties_counts_under BEFORE INSERT OR UPDATE OF counts_under_id ON public.properties FOR EACH ROW EXECUTE FUNCTION private.guard_counts_under();
+
+--
+-- Name: properties properties_insurance_only_groups; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER properties_insurance_only_groups AFTER UPDATE OF status ON public.properties FOR EACH ROW EXECUTE FUNCTION private.leave_groups_when_insurance_only();
+
+--
 -- Name: properties properties_log_audit; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
@@ -16137,6 +16915,12 @@ CREATE TRIGGER properties_log_audit AFTER INSERT OR DELETE OR UPDATE ON public.p
 --
 
 CREATE TRIGGER properties_no_cycles BEFORE INSERT OR UPDATE ON public.properties FOR EACH ROW EXECUTE FUNCTION private.no_property_cycles();
+
+--
+-- Name: properties properties_restamp_streets; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER properties_restamp_streets AFTER UPDATE OF parent_property_id ON public.properties FOR EACH ROW EXECUTE FUNCTION private.restamp_streets_after_move();
 
 --
 -- Name: properties properties_source; Type: TRIGGER; Schema: public; Owner: postgres
@@ -16151,10 +16935,22 @@ CREATE TRIGGER properties_source BEFORE INSERT OR UPDATE ON public.properties FO
 CREATE TRIGGER properties_stamp AFTER INSERT OR UPDATE OF rm_location_id, rm_property_id, name ON public.properties FOR EACH STATEMENT EXECUTE FUNCTION private.stamp_properties_after();
 
 --
+-- Name: properties properties_status; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER properties_status BEFORE INSERT OR UPDATE OF status, active ON public.properties FOR EACH ROW EXECUTE FUNCTION private.sync_property_status();
+
+--
 -- Name: property_group_members property_group_members_guard_limit; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
 CREATE TRIGGER property_group_members_guard_limit BEFORE INSERT OR UPDATE ON public.property_group_members FOR EACH ROW EXECUTE FUNCTION private.guard_limit_widening();
+
+--
+-- Name: property_group_members property_group_members_insurance_only; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER property_group_members_insurance_only BEFORE INSERT OR UPDATE OF property_id ON public.property_group_members FOR EACH ROW EXECUTE FUNCTION private.guard_group_member();
 
 --
 -- Name: property_group_members property_group_members_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -16185,6 +16981,18 @@ CREATE TRIGGER property_links_note BEFORE INSERT OR UPDATE ON public.property_li
 --
 
 CREATE TRIGGER property_links_stamp AFTER INSERT OR UPDATE OF status, property_id ON public.property_links FOR EACH STATEMENT EXECUTE FUNCTION private.stamp_properties_after();
+
+--
+-- Name: property_streets property_streets_fill; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER property_streets_fill BEFORE INSERT OR UPDATE ON public.property_streets FOR EACH ROW EXECUTE FUNCTION private.fill_property_street();
+
+--
+-- Name: property_streets property_streets_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER property_streets_log AFTER INSERT OR DELETE OR UPDATE ON public.property_streets FOR EACH ROW EXECUTE FUNCTION private.log_keyed_changes('except', 'anyone', 'id', 'at', 'by', 'street_key', 'top_property_id');
 
 --
 -- Name: rec_letters rec_letters_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -17413,6 +18221,20 @@ ALTER TABLE ONLY public.leasing_units
     ADD CONSTRAINT leasing_units_property_id_fkey FOREIGN KEY (property_id) REFERENCES public.properties(id) ON DELETE CASCADE;
 
 --
+-- Name: module_exclusions module_exclusions_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.module_exclusions
+    ADD CONSTRAINT module_exclusions_by_fkey FOREIGN KEY (by) REFERENCES public.profiles(id);
+
+--
+-- Name: module_exclusions module_exclusions_property_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.module_exclusions
+    ADD CONSTRAINT module_exclusions_property_id_fkey FOREIGN KEY (property_id) REFERENCES public.properties(id) ON DELETE CASCADE;
+
+--
 -- Name: notice_conditions notice_conditions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -18106,6 +18928,13 @@ ALTER TABLE ONLY public.profiles
     ADD CONSTRAINT profiles_perm_template_fkey FOREIGN KEY (perm_template) REFERENCES public.perm_templates(key);
 
 --
+-- Name: properties properties_counts_under_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.properties
+    ADD CONSTRAINT properties_counts_under_id_fkey FOREIGN KEY (counts_under_id) REFERENCES public.properties(id);
+
+--
 -- Name: properties properties_entity_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -18153,6 +18982,27 @@ ALTER TABLE ONLY public.property_links
 
 ALTER TABLE ONLY public.property_links
     ADD CONSTRAINT property_links_property_id_fkey FOREIGN KEY (property_id) REFERENCES public.properties(id) ON DELETE CASCADE;
+
+--
+-- Name: property_streets property_streets_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.property_streets
+    ADD CONSTRAINT property_streets_by_fkey FOREIGN KEY (by) REFERENCES public.profiles(id);
+
+--
+-- Name: property_streets property_streets_property_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.property_streets
+    ADD CONSTRAINT property_streets_property_id_fkey FOREIGN KEY (property_id) REFERENCES public.properties(id) ON DELETE CASCADE;
+
+--
+-- Name: property_streets property_streets_top_property_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.property_streets
+    ADD CONSTRAINT property_streets_top_property_id_fkey FOREIGN KEY (top_property_id) REFERENCES public.properties(id) ON DELETE CASCADE;
 
 --
 -- Name: quote_comparisons quote_comparisons_compared_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
@@ -21624,6 +22474,42 @@ CREATE POLICY leasing_units_read ON public.leasing_units FOR SELECT TO authentic
 CREATE POLICY leasing_units_scope ON public.leasing_units AS RESTRICTIVE TO authenticated USING ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids)))) WITH CHECK ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids))));
 
 --
+-- Name: module_exclusions; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.module_exclusions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: module_exclusions module_exclusions_delete; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY module_exclusions_delete ON public.module_exclusions FOR DELETE TO authenticated USING ((((module <> 'all'::text) AND ( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can)) OR private.can(private.module_exclusion_writer(module), 'edit'::text)));
+
+--
+-- Name: module_exclusions module_exclusions_insert; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY module_exclusions_insert ON public.module_exclusions FOR INSERT TO authenticated WITH CHECK ((((module <> 'all'::text) AND ( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can)) OR private.can(private.module_exclusion_writer(module), 'edit'::text)));
+
+--
+-- Name: module_exclusions module_exclusions_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY module_exclusions_read ON public.module_exclusions FOR SELECT TO authenticated USING ((( SELECT private.can('insurance.lists.properties'::text, 'view'::text) AS can) OR private.sees_module(module) OR ((module = 'all'::text) AND ( SELECT private.works_in_a_module() AS works_in_a_module))));
+
+--
+-- Name: module_exclusions module_exclusions_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY module_exclusions_scope ON public.module_exclusions AS RESTRICTIVE TO authenticated USING ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids)))) WITH CHECK ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids))));
+
+--
+-- Name: module_exclusions module_exclusions_update; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY module_exclusions_update ON public.module_exclusions FOR UPDATE TO authenticated USING ((((module <> 'all'::text) AND ( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can)) OR private.can(private.module_exclusion_writer(module), 'edit'::text))) WITH CHECK ((((module <> 'all'::text) AND ( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can)) OR private.can(private.module_exclusion_writer(module), 'edit'::text)));
+
+--
 -- Name: modules; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -23972,6 +24858,30 @@ CREATE POLICY property_links_read ON public.property_links FOR SELECT TO authent
 CREATE POLICY property_links_write ON public.property_links TO authenticated USING (( SELECT private.is_perm_admin() AS is_perm_admin)) WITH CHECK (( SELECT private.is_perm_admin() AS is_perm_admin));
 
 --
+-- Name: property_streets; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.property_streets ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: property_streets property_streets_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY property_streets_read ON public.property_streets FOR SELECT TO authenticated USING (( SELECT (private.can_any(ARRAY['insurance.lists.properties'::text], 'view'::text) OR private.works_in_a_module())));
+
+--
+-- Name: property_streets property_streets_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY property_streets_scope ON public.property_streets AS RESTRICTIVE TO authenticated USING ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids)))) WITH CHECK ((( SELECT private.scope_all() AS scope_all) OR (property_id IN ( SELECT private.scoped_property_ids() AS scoped_property_ids))));
+
+--
+-- Name: property_streets property_streets_write; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY property_streets_write ON public.property_streets TO authenticated USING (( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('insurance.lists.properties'::text, 'edit'::text) AS can));
+
+--
 -- Name: quote_comparisons; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -25196,10 +26106,31 @@ GRANT ALL ON FUNCTION private.fill_property_rm() TO authenticated;
 GRANT ALL ON FUNCTION private.fill_property_rm() TO service_role;
 
 --
+-- Name: FUNCTION fill_property_street(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.fill_property_street() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.fill_property_street() TO service_role;
+
+--
 -- Name: FUNCTION guard_case_balances(); Type: ACL; Schema: private; Owner: postgres
 --
 
 REVOKE ALL ON FUNCTION private.guard_case_balances() FROM PUBLIC;
+
+--
+-- Name: FUNCTION guard_counts_under(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.guard_counts_under() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.guard_counts_under() TO service_role;
+
+--
+-- Name: FUNCTION guard_group_member(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.guard_group_member() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.guard_group_member() TO service_role;
 
 --
 -- Name: FUNCTION guard_invite_access(); Type: ACL; Schema: private; Owner: postgres
@@ -25296,10 +26227,25 @@ GRANT ALL ON FUNCTION private.hidden_renewal_cycles(rid uuid) TO authenticated;
 GRANT ALL ON FUNCTION private.hidden_renewal_cycles(rid uuid) TO service_role;
 
 --
+-- Name: FUNCTION insurance_only_here(p uuid); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.insurance_only_here(p uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO authenticated;
+GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO service_role;
+
+--
 -- Name: FUNCTION is_perm_admin(); Type: ACL; Schema: private; Owner: postgres
 --
 
 GRANT ALL ON FUNCTION private.is_perm_admin() TO authenticated;
+
+--
+-- Name: FUNCTION leave_groups_when_insurance_only(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.leave_groups_when_insurance_only() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.leave_groups_when_insurance_only() TO service_role;
 
 --
 -- Name: FUNCTION letter_ok(lid uuid); Type: ACL; Schema: private; Owner: postgres
@@ -25386,6 +26332,14 @@ REVOKE ALL ON FUNCTION private.memo_key() FROM PUBLIC;
 REVOKE ALL ON FUNCTION private.memo_put(name text, val text) FROM PUBLIC;
 
 --
+-- Name: FUNCTION module_exclusion_writer(m text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.module_exclusion_writer(m text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.module_exclusion_writer(m text) TO authenticated;
+GRANT ALL ON FUNCTION private.module_exclusion_writer(m text) TO service_role;
+
+--
 -- Name: FUNCTION name_key(s text); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -25432,6 +26386,14 @@ GRANT ALL ON FUNCTION private.part_above_page(levels jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION private.part_for_rm_unit(loc integer, rm_id integer, unit_id integer, unit_name text) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.part_for_rm_unit(loc integer, rm_id integer, unit_id integer, unit_name text) TO authenticated;
 GRANT ALL ON FUNCTION private.part_for_rm_unit(loc integer, rm_id integer, unit_id integer, unit_name text) TO service_role;
+
+--
+-- Name: FUNCTION part_for_street(prop uuid, unit_street text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.part_for_street(prop uuid, unit_street text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.part_for_street(prop uuid, unit_street text) TO authenticated;
+GRANT ALL ON FUNCTION private.part_for_street(prop uuid, unit_street text) TO service_role;
 
 --
 -- Name: FUNCTION past_policy_link_problem(pred uuid, succ uuid); Type: ACL; Schema: private; Owner: postgres
@@ -25585,6 +26547,13 @@ GRANT ALL ON FUNCTION private.rec_ok(rid uuid) TO authenticated;
 
 REVOKE ALL ON FUNCTION private.replace_scope(p_profile uuid, p_scope jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.replace_scope(p_profile uuid, p_scope jsonb) TO authenticated;
+
+--
+-- Name: FUNCTION restamp_streets_after_move(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.restamp_streets_after_move() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.restamp_streets_after_move() TO service_role;
 
 --
 -- Name: FUNCTION review_ok(rid uuid); Type: ACL; Schema: private; Owner: postgres
@@ -25828,10 +26797,123 @@ GRANT ALL ON FUNCTION private.stamp_properties_after() TO authenticated;
 GRANT ALL ON FUNCTION private.stamp_properties_after() TO service_role;
 
 --
+-- Name: FUNCTION street_key(s text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.street_key(s text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.street_key(s text) TO authenticated;
+GRANT ALL ON FUNCTION private.street_key(s text) TO service_role;
+
+--
+-- Name: FUNCTION structure_bring_in(loc integer, rm_property integer, st text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_bring_in(loc integer, rm_property integer, st text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_bring_in(loc integer, rm_property integer, st text) TO service_role;
+
+--
+-- Name: FUNCTION structure_counts_under(loc integer, rm_property integer, target_rm integer); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_counts_under(loc integer, rm_property integer, target_rm integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_counts_under(loc integer, rm_property integer, target_rm integer) TO service_role;
+
+--
+-- Name: FUNCTION structure_group(group_name text, group_kind text, members jsonb); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_group(group_name text, group_kind text, members jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_group(group_name text, group_kind text, members jsonb) TO service_role;
+
+--
+-- Name: FUNCTION structure_not_a_property(loc integer, rm_property integer); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_not_a_property(loc integer, rm_property integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_not_a_property(loc integer, rm_property integer) TO service_role;
+
+--
+-- Name: FUNCTION structure_only_parts(loc integer, rm_property integer, keep text[]); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_only_parts(loc integer, rm_property integer, keep text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_only_parts(loc integer, rm_property integer, keep text[]) TO service_role;
+
+--
+-- Name: FUNCTION structure_own(loc integer, rm_property integer); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_own(loc integer, rm_property integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_own(loc integer, rm_property integer) TO service_role;
+
+--
+-- Name: FUNCTION structure_part(loc integer, rm_property integer, path text[], streets text[]); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_part(loc integer, rm_property integer, path text[], streets text[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_part(loc integer, rm_property integer, path text[], streets text[]) TO service_role;
+
+--
+-- Name: FUNCTION structure_part_status(loc integer, rm_property integer, part_name text, st text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_part_status(loc integer, rm_property integer, part_name text, st text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_part_status(loc integer, rm_property integer, part_name text, st text) TO service_role;
+
+--
+-- Name: FUNCTION structure_place_again(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_place_again() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_place_again() TO service_role;
+
+--
+-- Name: FUNCTION structure_remove_group(group_name text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_remove_group(group_name text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_remove_group(group_name text) TO service_role;
+
+--
+-- Name: FUNCTION structure_rename_group(was text, now text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_rename_group(was text, now text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_rename_group(was text, now text) TO service_role;
+
+--
+-- Name: FUNCTION structure_rename_part(loc integer, rm_property integer, was text, now text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_rename_part(loc integer, rm_property integer, was text, now text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_rename_part(loc integer, rm_property integer, was text, now text) TO service_role;
+
+--
+-- Name: FUNCTION structure_status(loc integer, rm_property integer, st text); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_status(loc integer, rm_property integer, st text) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_status(loc integer, rm_property integer, st text) TO service_role;
+
+--
+-- Name: FUNCTION structure_top(loc integer, rm_property integer); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.structure_top(loc integer, rm_property integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.structure_top(loc integer, rm_property integer) TO service_role;
+
+--
 -- Name: FUNCTION sync_auth_facts(); Type: ACL; Schema: private; Owner: postgres
 --
 
 REVOKE ALL ON FUNCTION private.sync_auth_facts() FROM PUBLIC;
+
+--
+-- Name: FUNCTION sync_property_status(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.sync_property_status() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.sync_property_status() TO service_role;
 
 --
 -- Name: FUNCTION tenant_ok(loc integer, tid integer); Type: ACL; Schema: private; Owner: postgres
@@ -25839,6 +26921,14 @@ REVOKE ALL ON FUNCTION private.sync_auth_facts() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION private.tenant_ok(loc integer, tid integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.tenant_ok(loc integer, tid integer) TO authenticated;
+
+--
+-- Name: FUNCTION top_property(p uuid); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.top_property(p uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.top_property(p uuid) TO authenticated;
+GRANT ALL ON FUNCTION private.top_property(p uuid) TO service_role;
 
 --
 -- Name: FUNCTION tub_order_ok(oid bigint); Type: ACL; Schema: private; Owner: postgres
@@ -25977,6 +27067,14 @@ GRANT ALL ON FUNCTION public.cron_call(path text, timeout_ms integer) TO service
 REVOKE ALL ON FUNCTION public.decide_learning_suggestion(p_learning uuid, p_suggestion text, p_from text, p_patch jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.decide_learning_suggestion(p_learning uuid, p_suggestion text, p_from text, p_patch jsonb) TO authenticated;
 GRANT ALL ON FUNCTION public.decide_learning_suggestion(p_learning uuid, p_suggestion text, p_from text, p_patch jsonb) TO service_role;
+
+--
+-- Name: FUNCTION delete_property_part(part uuid); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.delete_property_part(part uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.delete_property_part(part uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.delete_property_part(part uuid) TO service_role;
 
 --
 -- Name: FUNCTION delete_role(p_key text, p_move_to text); Type: ACL; Schema: public; Owner: postgres
@@ -28217,6 +29315,13 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.leasing_units TO auth
 GRANT ALL ON TABLE public.leasing_units TO service_role;
 
 --
+-- Name: TABLE module_exclusions; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.module_exclusions TO authenticated;
+GRANT ALL ON TABLE public.module_exclusions TO service_role;
+
+--
 -- Name: TABLE modules; Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -29104,6 +30209,13 @@ GRANT ALL ON TABLE public.property_groups TO service_role;
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.property_links TO authenticated;
 GRANT ALL ON TABLE public.property_links TO service_role;
+
+--
+-- Name: TABLE property_streets; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.property_streets TO authenticated;
+GRANT ALL ON TABLE public.property_streets TO service_role;
 
 --
 -- Name: TABLE quote_comparisons; Type: ACL; Schema: public; Owner: postgres

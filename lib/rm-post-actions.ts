@@ -12,7 +12,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { after } from 'next/server';
 import { logEvent, notify } from '@/lib/payroll-notify';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 
 /**
  * Who may, checked first. The posting job writes with the service-role client, which

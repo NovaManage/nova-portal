@@ -49,6 +49,10 @@ export function cleanDump(sql) {
     .split('\n')
     .filter((l) => !/^\\(un)?restrict\b/.test(l))
     .filter((l) => !/^-- Dumped (from|by) /.test(l))
+    // The hosted test project stamps a platform-only option on columns added since its last upgrade
+    // (ALTER COLUMN … SET (pg_attver=…), Dec 16 2026). Plain Postgres, as on the runner, refuses it, so the whole
+    // load failed; it changes nothing about the column, so it is left out.
+    .filter((l) => !/^ALTER TABLE (ONLY )?\S+ ALTER COLUMN \S+ SET \(pg_attver=\d+\);$/.test(l))
     .map((l) => (l === 'CREATE SCHEMA public;' ? 'CREATE SCHEMA IF NOT EXISTS public;' : l))
     .join('\n')
     .replace(/\n{3,}/g, '\n\n');

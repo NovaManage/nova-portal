@@ -1,5 +1,28 @@
 {
   "rules": {
+    "own-exclusion": {
+      "app/collections/setup/SetupForm.tsx": 10,
+      "app/compliance/setup/SetupView.tsx": 12,
+      "app/inventory/setup/page.tsx": 1,
+      "app/payroll/setup/load.ts": 2,
+      "lib/collections-actions.ts": 4,
+      "lib/collections-dashboard-run.ts": 2,
+      "lib/collections-rm.ts": 1,
+      "lib/collections-run.ts": 2,
+      "lib/collections-settings-sections.ts": 2,
+      "lib/collections.ts": 4,
+      "lib/compliance-actions.ts": 3,
+      "lib/compliance-run.ts": 5,
+      "lib/compliance-settings-sections.ts": 1,
+      "lib/inventory-office.ts": 4,
+      "lib/inventory-scope.ts": 1,
+      "lib/inventory-watch.ts": 1,
+      "lib/payroll-exceptions-load.ts": 2,
+      "lib/payroll-exceptions.ts": 1,
+      "lib/payroll-load.ts": 2,
+      "lib/payroll-setup-checks.ts": 2,
+      "lib/rm-post.ts": 2
+    },
     "own-filter": {
       "app/leasing/units/RentersTold.tsx": 1,
       "components/payroll/ExceptionsBoard.tsx": 1

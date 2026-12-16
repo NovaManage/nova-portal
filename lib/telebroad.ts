@@ -15,6 +15,8 @@
 
 const URL_ = 'https://api.account.telebroad.com/mcp';
 
+import { flagOn, flagOffMessage } from '@/lib/env-flags';
+
 export class TelebroadError extends Error {
   /** 'key' — refused or expired key; 'access' — the key lacks a permission; 'other'. */
   kind: 'key' | 'access' | 'other';
@@ -174,6 +176,8 @@ export async function smsConversation(line: string, number: string): Promise<any
  * id for the message, the same id the text reader keeps (`tbsms:<id>`), so the text is on the timeline once.
  */
 export async function sendSms(from: string, to: string, message: string): Promise<{ id: string | null; status: string | null }> {
+  // The owner's switch (lib/env-flags.ts): on unless TELEBROAD_ENABLE_SMS is "false".
+  if (!flagOn('TELEBROAD_ENABLE_SMS')) throw new TelebroadError(flagOffMessage('TELEBROAD_ENABLE_SMS'), 'access');
   const key = process.env.TELEBROAD_API_KEY;
   if (!key) throw new TelebroadError('Telebroad is not connected: TELEBROAD_API_KEY is not set in Vercel.', 'key');
   const ctl = new AbortController();

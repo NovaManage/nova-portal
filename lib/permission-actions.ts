@@ -7,6 +7,7 @@
  * hold Permissions › Edit). These actions also check first, so a refusal says why
  * instead of "succeeding" over nothing, and every change is written to perm_audit.
  */
+import { isEmail } from '@/lib/notify/address';
 import { JOB_KEYS } from '@/lib/permissions/jobs';
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
@@ -162,7 +163,7 @@ export async function setJob(jobKey: string, who: { profileId?: string; name?: s
   if (!JOB_KEYS.includes(jobKey)) return { ok: false, error: 'No such job.' };
   const email = who.email?.trim().toLowerCase() || null;
   if (!who.profileId && !email) return { ok: false, error: 'Pick a person or enter an email address.' };
-  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, error: 'That email address does not look right.' };
+  if (email && !isEmail(email)) return { ok: false, error: 'That email address does not look right.' };
 
   const { data: prev } = await sb.from('job_assignments').select('profile_id, external_email').eq('job_key', jobKey).maybeSingle();
   const { error } = await sb.from('job_assignments').upsert({

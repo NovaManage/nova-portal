@@ -63,6 +63,13 @@ jobs:
       - name: Each permission rule fails on a planted violation
         run: npm run test:check-permissions
 
+      # Static node tests, no database: the shared services (notices sent once, job recipients, email checks,
+      # switches, states, settings, Rent Manager paging) and the property structure's rules and sheet loader.
+      - name: Shared services and the property structure
+        run: |
+          npm run test:shared
+          npm run test:property-structure
+
       - name: Permission model tests
         run: |
           npm run test:permissions

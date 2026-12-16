@@ -148,8 +148,8 @@ COPY public.buildings (id, property_id, name, city, unit_count, note, active, cr
 5eed0004-5eed-4000-8000-000000000009	5eed0002-5eed-4000-8000-000000000003	Building B	West Hartford	8	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000010	5eed0002-5eed-4000-8000-000000000003	112 Chestnut Street	West Hartford	8	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000011	5eed0002-5eed-4000-8000-000000000004	Building A	Wethersfield	12	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000012	5eed0002-5eed-4000-8000-000000000004	106 Invented person 10	Wethersfield	12	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000013	5eed0002-5eed-4000-8000-000000000004	112 Invented person 10	Wethersfield	12	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000012	5eed0002-5eed-4000-8000-000000000004	106 Washington Boulevard	Wethersfield	12	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000013	5eed0002-5eed-4000-8000-000000000004	112 Washington Boulevard	Wethersfield	12	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000014	5eed0002-5eed-4000-8000-000000000004	Building D	Wethersfield	12	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000015	5eed0002-5eed-4000-8000-000000000005	Building A	East Hartford	16	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000016	5eed0002-5eed-4000-8000-000000000005	106 Farmington Street	East Hartford	16	\N	t	2026-11-18 16:37:54.381253+00	\N
@@ -157,7 +157,7 @@ COPY public.buildings (id, property_id, name, city, unit_count, note, active, cr
 5eed0004-5eed-4000-8000-000000000018	5eed0002-5eed-4000-8000-000000000006	Building B	Bristol	20	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000019	5eed0002-5eed-4000-8000-000000000006	112 Albany Avenue	Bristol	20	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000020	5eed0002-5eed-4000-8000-000000000007	15 Acton Place	Meriden	12	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000021	5eed0002-5eed-4000-8000-000000000008	359 Invented person 11	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000021	5eed0002-5eed-4000-8000-000000000008	359 Franklin Boulevard	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000022	5eed0002-5eed-4000-8000-000000000009	Building A	Manchester	8	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000023	5eed0002-5eed-4000-8000-000000000009	106 Main Street	Manchester	8	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000024	5eed0002-5eed-4000-8000-000000000009	Building C	Manchester	8	\N	t	2026-11-18 16:37:54.381253+00	\N
@@ -172,7 +172,7 @@ COPY public.buildings (id, property_id, name, city, unit_count, note, active, cr
 5eed0004-5eed-4000-8000-000000000033	5eed0002-5eed-4000-8000-000000000010	112 Park Avenue	Bloomfield	10	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000034	5eed0002-5eed-4000-8000-000000000010	Building D	Bloomfield	10	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000035	5eed0002-5eed-4000-8000-000000000011	7 Maple Avenue	Hartford	3	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000036	5eed0002-5eed-4000-8000-000000000012	507 Invented person 10	New Britain	28	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000036	5eed0002-5eed-4000-8000-000000000012	507 Washington Boulevard	New Britain	28	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000037	5eed0002-5eed-4000-8000-000000000013	Building A	West Hartford	12	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000038	5eed0002-5eed-4000-8000-000000000013	Building B	West Hartford	12	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000039	5eed0002-5eed-4000-8000-000000000013	Building C	West Hartford	12	\N	t	2026-11-18 16:37:54.381253+00	\N
@@ -182,7 +182,7 @@ COPY public.buildings (id, property_id, name, city, unit_count, note, active, cr
 5eed0004-5eed-4000-8000-000000000043	5eed0002-5eed-4000-8000-000000000013	136 Farmington Street	West Hartford	12	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000044	5eed0002-5eed-4000-8000-000000000014	581 Albany Avenue	Wethersfield	20	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000045	5eed0002-5eed-4000-8000-000000000015	231 Zion Street	East Hartford	9	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000046	5eed0002-5eed-4000-8000-000000000016	655 Invented person 11	Bristol	16	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000046	5eed0002-5eed-4000-8000-000000000016	655 Franklin Boulevard	Bristol	16	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000047	5eed0002-5eed-4000-8000-000000000017	Building A	Meriden	18	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000048	5eed0002-5eed-4000-8000-000000000017	106 Main Street	Meriden	18	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000049	5eed0002-5eed-4000-8000-000000000018	100 Park Avenue	Middletown	7	\N	t	2026-11-18 16:37:54.381253+00	\N
@@ -209,21 +209,21 @@ COPY public.buildings (id, property_id, name, city, unit_count, note, active, cr
 5eed0004-5eed-4000-8000-000000000070	5eed0002-5eed-4000-8000-000000000027	100 Broad Road	Meriden	15	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000071	5eed0002-5eed-4000-8000-000000000027	Building B	Meriden	15	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000072	5eed0002-5eed-4000-8000-000000000027	112 Broad Road	Meriden	16	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000073	5eed0002-5eed-4000-8000-000000000028	100 Invented person 10	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000074	5eed0002-5eed-4000-8000-000000000028	106 Invented person 10	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000075	5eed0002-5eed-4000-8000-000000000028	112 Invented person 10	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000073	5eed0002-5eed-4000-8000-000000000028	100 Washington Boulevard	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000074	5eed0002-5eed-4000-8000-000000000028	106 Washington Boulevard	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000075	5eed0002-5eed-4000-8000-000000000028	112 Washington Boulevard	Middletown	18	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000076	5eed0002-5eed-4000-8000-000000000029	1136 Farmington Street	Manchester	18	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000077	5eed0002-5eed-4000-8000-000000000030	501-509 Prospect Avenue	Bloomfield	15	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000078	5eed0002-5eed-4000-8000-000000000031	1210 Wethersfield Road	Hartford	12	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000079	5eed0002-5eed-4000-8000-000000000032	100 Invented person 11	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000080	5eed0002-5eed-4000-8000-000000000032	106 Invented person 11	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000081	5eed0002-5eed-4000-8000-000000000032	112 Invented person 11	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000079	5eed0002-5eed-4000-8000-000000000032	100 Franklin Boulevard	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000080	5eed0002-5eed-4000-8000-000000000032	106 Franklin Boulevard	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000081	5eed0002-5eed-4000-8000-000000000032	112 Franklin Boulevard	New Britain	30	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000082	5eed0002-5eed-4000-8000-000000000032	Building D	New Britain	30	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000083	5eed0002-5eed-4000-8000-000000000033	100 Main Street	West Hartford	32	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000084	5eed0002-5eed-4000-8000-000000000033	Building B	West Hartford	32	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000085	5eed0002-5eed-4000-8000-000000000034	1321 Park Avenue	Wethersfield	4	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000086	5eed0002-5eed-4000-8000-000000000035	1358 Broad Road	East Hartford	10	Boiler replaced 2024; flat roof due for replacement in the next two years per the last inspection.	t	2026-11-18 16:37:54.381253+00	\N
-5eed0004-5eed-4000-8000-000000000087	5eed0002-5eed-4000-8000-000000000036	1395 Invented person 10	Bristol	21	\N	t	2026-11-18 16:37:54.381253+00	\N
+5eed0004-5eed-4000-8000-000000000087	5eed0002-5eed-4000-8000-000000000036	1395 Washington Boulevard	Bristol	21	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000088	5eed0002-5eed-4000-8000-000000000037	1432 Farmington Street	Meriden	33	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000089	5eed0002-5eed-4000-8000-000000000038	1469 Albany Avenue	Middletown	11	\N	t	2026-11-18 16:37:54.381253+00	\N
 5eed0004-5eed-4000-8000-000000000090	5eed0002-5eed-4000-8000-000000000039	Building A	Manchester	2	\N	t	2026-11-18 16:37:54.381253+00	\N
@@ -251,38 +251,38 @@ COPY public.carriers (id, name, active, aliases) FROM stdin;
 33333333-0000-4000-8000-000000000003	Placeholder Casualty Co	t	{}
 5eed0005-5eed-4000-8000-000000000001	Hartford Steam Boiler Inspection & Insurance Co	t	{"Hartford Steam Boiler Inspection &",HARTFORD}
 5eed0005-5eed-4000-8000-000000000002	Travelers Property Casualty Co of America	t	{}
-5eed0005-5eed-4000-8000-000000000003	Invented person 12 Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000003	Invented person 10 Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000004	Nutmeg State Casualty	t	{}
-5eed0005-5eed-4000-8000-000000000005	Invented person 13 Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000005	Invented person 11 Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000006	Charter Oak Fire Insurance Co	t	{"Charter Oak Fire",CHARTER}
-5eed0005-5eed-4000-8000-000000000007	Invented person 14 Insurance Co	t	{}
-5eed0005-5eed-4000-8000-000000000008	Invented person 15	t	{}
+5eed0005-5eed-4000-8000-000000000007	Liberty Harbor Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000008	Invented person 12	t	{}
 5eed0005-5eed-4000-8000-000000000009	Scottsdale Excess & Surplus Lines Insurance Company	t	{}
-5eed0005-5eed-4000-8000-000000000010	Invented person 16 Mutual	t	{}
+5eed0005-5eed-4000-8000-000000000010	Invented person 13 Mutual	t	{}
 5eed0005-5eed-4000-8000-000000000011	Penn-America Insurance Co	t	{Penn-America,PENN-AMERICA}
-5eed0005-5eed-4000-8000-000000000012	Invented person 18	t	{}
+5eed0005-5eed-4000-8000-000000000012	Invented person 15	t	{}
 5eed0005-5eed-4000-8000-000000000013	Lexington Insurance Co	t	{}
-5eed0005-5eed-4000-8000-000000000014	Crum & Invented person 19 Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000014	Crum & Invented person 16 Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000015	National Flood Insurance Program (FEMA)	t	{}
 5eed0005-5eed-4000-8000-000000000016	Wright National Flood Insurance Co	t	{"Wright National Flood",WRIGHT}
-5eed0005-5eed-4000-8000-000000000017	Invented person 20 Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000017	Invented person 17 Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000018	Mt. Hawley Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000019	Colony Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000020	Evanston Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000021	AmTrust North America	t	{"AmTrust North America",AMTRUST}
 5eed0005-5eed-4000-8000-000000000022	Guard Insurance Group	t	{}
-5eed0005-5eed-4000-8000-000000000023	Invented person 21 Co	t	{}
+5eed0005-5eed-4000-8000-000000000023	Invented person 18 Co	t	{}
 5eed0005-5eed-4000-8000-000000000024	CNA Surety	t	{}
-5eed0005-5eed-4000-8000-000000000025	Invented person 22 Insurance Co	t	{}
+5eed0005-5eed-4000-8000-000000000025	Invented person 19 Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000026	Markel American Insurance Co	t	{"Markel American",MARKEL}
 5eed0005-5eed-4000-8000-000000000027	Great American E&S	t	{}
-5eed0005-5eed-4000-8000-000000000028	Invented person 23	t	{}
-5eed0005-5eed-4000-8000-000000000029	Invented person 24 Homestate	t	{}
+5eed0005-5eed-4000-8000-000000000028	Invented person 20	t	{}
+5eed0005-5eed-4000-8000-000000000029	Invented person 21 Homestate	t	{}
 5eed0005-5eed-4000-8000-000000000030	Selective Way Insurance Co	t	{}
 5eed0005-5eed-4000-8000-000000000031	Utica National Insurance Group	t	{"Utica National Insurance Group",UTICA}
 5eed0005-5eed-4000-8000-000000000032	Main Street America	t	{}
 5eed0005-5eed-4000-8000-000000000033	Andover Companies	t	{}
-5eed0005-5eed-4000-8000-000000000034	Invented person 26 Assurance	f	{}
+5eed0005-5eed-4000-8000-000000000034	Invented person 23 Assurance	f	{}
 5eed0005-5eed-4000-8000-000000000035	QBE Specialty	f	{}
 5eed0005-5eed-4000-8000-000000000036	Hanover Insurance Co	f	{Hanover,HANOVER}
 \.
@@ -307,7 +307,7 @@ ec4dc0fd-f74a-4844-a4b1-14ece666f1b3	Jon	t	5
 \.
 
 COPY public.compliance_mr_state (id, read_at, read_ok, error, cards, items, categories, started_on, sheet_imported_at, sheet_result, people, checked_at, item_shape, rm_read_at, rm_error) FROM stdin;
-t	2026-11-30 18:46:51.013+00	t	\N	1062	3158	[{"id": 9701, "name": "Paint"}, {"id": 9702, "name": "Cleaning"}, {"id": 9703, "name": "Flooring"}, {"id": 9704, "name": "Appliances"}, {"id": 9705, "name": "Plumbing"}, {"id": 9706, "name": "Electrical"}, {"id": 9707, "name": "Carpentry"}, {"id": 9708, "name": "Locks and keys"}, {"id": 9709, "name": "Pest control"}, {"id": 9710, "name": "Final walk"}]	2026-09-19	2026-10-29 19:00:00+00	{"seed": "make-ready", "imported": 117}	[{"id": 9500, "kind": "tech", "name": "Ramon Someone9", "role": "Technician"}, {"id": 9501, "kind": "tech", "name": "Invented person 29 Quinones", "role": "Technician"}, {"id": 9502, "kind": "tech", "name": "Invented person 31", "role": "Technician"}, {"id": 9503, "kind": "tech", "name": "Invented person 32", "role": "Technician"}, {"id": 9504, "kind": "tech", "name": "Invented person 33", "role": "Technician"}, {"id": 9505, "kind": "tech", "name": "Invented person 34", "role": "Technician"}, {"id": 9506, "kind": "tech", "name": "Invented person 35", "role": "Technician"}, {"id": 9507, "kind": "tech", "name": "Anthony DiMaggio", "role": "Technician"}, {"id": 9508, "kind": "tech", "name": "Invented person 36", "role": "Technician"}, {"id": 9509, "kind": "tech", "name": "Invented person 37", "role": "Technician"}, {"id": 9510, "kind": "tech", "name": "Invented person 38", "role": "Technician"}, {"id": 9511, "kind": "tech", "name": "Invented person 39", "role": "Technician"}, {"id": 9512, "kind": "tech", "name": "Invented person 40", "role": "Technician"}, {"id": 9513, "kind": "tech", "name": "Mohammed Al-Rashid", "role": "Technician"}, {"id": 9514, "kind": "tech", "name": "Invented person 41", "role": "Technician"}, {"id": 9515, "kind": "tech", "name": "Invented person 42", "role": "Technician"}, {"id": 9516, "kind": "tech", "name": "Invented person 43 Montenegro", "role": "Technician"}, {"id": 9517, "kind": "tech", "name": "Invented person 45", "role": "Technician"}, {"id": 9518, "kind": "tech", "name": "Invented person 46", "role": "Technician"}, {"id": 9519, "kind": "tech", "name": "Invented person 47", "role": "Technician"}, {"id": 9520, "kind": "tech", "name": "Invented person 48", "role": "Technician"}, {"id": 9521, "kind": "tech", "name": "Invented person 49", "role": "Technician"}, {"id": 9522, "kind": "tech", "name": "Invented person 50", "role": "Technician"}, {"id": 9590, "kind": "vendor", "name": "Invented person 51", "role": "Painting contractor"}, {"id": 9591, "kind": "vendor", "name": "Invented person 52", "role": "Painting contractor"}]	\N	\N	\N	\N
+t	2026-11-30 18:46:51.013+00	t	\N	1062	3158	[{"id": 9701, "name": "Paint"}, {"id": 9702, "name": "Cleaning"}, {"id": 9703, "name": "Flooring"}, {"id": 9704, "name": "Appliances"}, {"id": 9705, "name": "Plumbing"}, {"id": 9706, "name": "Electrical"}, {"id": 9707, "name": "Carpentry"}, {"id": 9708, "name": "Locks and keys"}, {"id": 9709, "name": "Pest control"}, {"id": 9710, "name": "Final walk"}]	2026-09-19	2026-10-29 19:00:00+00	{"seed": "make-ready", "imported": 117}	[{"id": 9500, "kind": "tech", "name": "Ramon Someone9", "role": "Technician"}, {"id": 9501, "kind": "tech", "name": "Invented person 26 Quinones", "role": "Technician"}, {"id": 9502, "kind": "tech", "name": "Invented person 28", "role": "Technician"}, {"id": 9503, "kind": "tech", "name": "Invented person 29", "role": "Technician"}, {"id": 9504, "kind": "tech", "name": "Invented person 30", "role": "Technician"}, {"id": 9505, "kind": "tech", "name": "Invented person 31", "role": "Technician"}, {"id": 9506, "kind": "tech", "name": "Invented person 32", "role": "Technician"}, {"id": 9507, "kind": "tech", "name": "Anthony DiMaggio", "role": "Technician"}, {"id": 9508, "kind": "tech", "name": "Invented person 33", "role": "Technician"}, {"id": 9509, "kind": "tech", "name": "Invented person 34", "role": "Technician"}, {"id": 9510, "kind": "tech", "name": "Invented person 35", "role": "Technician"}, {"id": 9511, "kind": "tech", "name": "Invented person 36", "role": "Technician"}, {"id": 9512, "kind": "tech", "name": "Invented person 37", "role": "Technician"}, {"id": 9513, "kind": "tech", "name": "Mohammed Al-Rashid", "role": "Technician"}, {"id": 9514, "kind": "tech", "name": "Invented person 38", "role": "Technician"}, {"id": 9515, "kind": "tech", "name": "Invented person 39", "role": "Technician"}, {"id": 9516, "kind": "tech", "name": "Invented person 40 Montenegro", "role": "Technician"}, {"id": 9517, "kind": "tech", "name": "Invented person 42", "role": "Technician"}, {"id": 9518, "kind": "tech", "name": "Invented person 43", "role": "Technician"}, {"id": 9519, "kind": "tech", "name": "Invented person 44", "role": "Technician"}, {"id": 9520, "kind": "tech", "name": "Invented person 45", "role": "Technician"}, {"id": 9521, "kind": "tech", "name": "Invented person 46", "role": "Technician"}, {"id": 9522, "kind": "tech", "name": "Invented person 47", "role": "Technician"}, {"id": 9590, "kind": "vendor", "name": "Invented person 48", "role": "Painting contractor"}, {"id": 9591, "kind": "vendor", "name": "Invented person 49", "role": "Painting contractor"}]	\N	\N	\N	\N
 \.
 
 COPY public.compliance_settings (id, open_limit, stale_days, min_to_rank, exclude_techs, since, updated_by, updated_at, inspect_days, move_out_templates, aw_templates, excluded_properties) FROM stdin;
@@ -322,32 +322,32 @@ COPY public.entities (id, name, active, created_at) FROM stdin;
 11111111-0000-4000-8000-000000000001	Maple Test Holdings LLC	t	2026-11-15 16:20:57.723065+00
 11111111-0000-4000-8000-000000000002	Birch Test Realty LLC	t	2026-11-15 16:20:57.723065+00
 11111111-0000-4000-8000-000000000003	Cedar Test Partners LLC	t	2026-11-15 16:20:57.723065+00
-5eed0001-5eed-4000-8000-000000000001	Oak Invented person 53 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000001	Oak Invented person 50 LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000002	Chestnut Street Partners LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000003	West Main Realty Associates LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000004	Alden Court Properties LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000005	Silas Invented person 54 Limited Partnership	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000005	Silas Invented person 51 Limited Partnership	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000006	Acton Place LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000007	Invented person 55 Associates	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000008	Invented person 57 Owner LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000009	Invented person 58 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000007	Invented person 52 Associates	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000008	Invented person 54 Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000009	Invented person 55 LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000010	Maple Seven LLC	f	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000011	Invented person 59 Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000011	Invented person 56 Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000012	Colt Park Village Housing Limited Partnership II	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000013	Broad Street Apartments LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000014	Zion Street Holdings LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000015	Capitol Flats LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000016	Invented person 60 Residential Partners LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000017	Invented person 61 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000016	Invented person 57 Residential Partners LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000017	Woodland Townhomes LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000018	Sigourney Square LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000019	Albany Avenue 1450 LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000020	Invented person 62 Associates LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000021	Invented person 64 Lofts Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000020	Invented person 58 Associates LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000021	Invented person 60 Lofts Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000022	Meriden Heights Preservation LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000023	Invented person 66 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000023	Invented person 62 LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000024	Manchester Green Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000025	Nova Realty Management LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000026	Long View Invented person 67 Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000026	Long View Invented person 63 Owner LLC	t	2026-11-18 16:37:50.861479+00
 \.
 
 COPY public.finance_companies (id, name, active) FROM stdin;
@@ -557,7 +557,7 @@ regular	Contractors & payroll	Every other Monday, for the two weeks ending the S
 \.
 
 COPY public.payroll_settings (key, value, updated_by, updated_at) FROM stdin;
-appwork_paint_painters	[{"kind":"vendor","id":9590,"name":"Invented person 51","fcNumber":"0471"},{"kind":"vendor","id":9591,"name":"Invented person 52","fcNumber":"0472"}]	\N	2026-12-08 17:38:58.69+00
+appwork_paint_painters	[{"kind":"vendor","id":9590,"name":"Invented person 48","fcNumber":"0471"},{"kind":"vendor","id":9591,"name":"Invented person 49","fcNumber":"0472"}]	\N	2026-12-08 17:38:58.69+00
 appwork_paint_since	2026-11-01	\N	2026-12-08 17:38:58.786+00
 notify_email	payroll-notify@test.novaportal.invalid	\N	2026-11-15 16:20:57.723065+00
 review_email	reviewer@test.novaportal.invalid	\N	2026-11-15 16:20:57.723065+00
@@ -1863,63 +1863,63 @@ bc9a51d6-568e-42ff-838d-010c891c105b	Test Editor	editor@test.novaportal.invalid	
 f381cad6-ca06-44fd-9c07-62f9df43d808	Test Technicians Only	tech@test.novaportal.invalid	f	2026-11-18 04:03:13.403299+00	2026-11-18 04:09:08.190841+00	2026-11-18 04:03:13.403299+00	06b66987-a0f0-4531-ae8b-5c8d7658ff67	read_only	f	en
 \.
 
-COPY public.properties (id, entity_id, name, street, city, state, zip, active, created_at, unit_count, in_rent_manager, parent_property_id, payroll_short_name, rm_location_id, rm_property_id, rm_synced_at) FROM stdin;
-22222222-0000-4000-8000-000000000001	11111111-0000-4000-8000-000000000001	10 Example Street	10 Example Street	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	12	t	\N	TestProp10	900	1	\N
-22222222-0000-4000-8000-000000000002	11111111-0000-4000-8000-000000000002	22 Sample Avenue	22 Sample Avenue	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	24	t	\N	TestProp22	900	2	\N
-22222222-0000-4000-8000-000000000003	11111111-0000-4000-8000-000000000003	5 Placeholder Court	5 Placeholder Court	New Britain	CT	06050	t	2026-11-15 16:20:57.723065+00	8	t	\N	\N	900	3	\N
-22222222-0000-4000-8000-000000000004	11111111-0000-4000-8000-000000000001	Test Office	1 Office Way	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	\N	t	\N	\N	900	4	\N
-5eed0002-5eed-4000-8000-000000000001	5eed0001-5eed-4000-8000-000000000001	42 Elm Street	42 Elm Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	6	t	\N	ELM42	900	101	\N
-5eed0002-5eed-4000-8000-000000000002	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	102	t	\N	OAKRDG	900	102	\N
-5eed0002-5eed-4000-8000-000000000003	5eed0001-5eed-4000-8000-000000000003	118-124 Chestnut Street	118-124 Chestnut Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	24	t	\N	CHSTNT	900	103	\N
-5eed0002-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000004	West Main Street Residences	211 Invented person 10	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	48	t	\N	WMAIN	900	104	\N
-5eed0002-5eed-4000-8000-000000000005	5eed0001-5eed-4000-8000-000000000005	Alden Court	248 Farmington Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	32	t	\N	ALDEN	900	105	\N
-5eed0002-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000006	Silas Invented person 54	285 Albany Avenue	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	60	t	\N	SDEANE	900	106	\N
-5eed0002-5eed-4000-8000-000000000007	5eed0001-5eed-4000-8000-000000000007	15 Acton Place	15 Acton Place	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	12	t	\N	ACTON	900	107	\N
-5eed0002-5eed-4000-8000-000000000008	5eed0001-5eed-4000-8000-000000000008	Invented person 55	359 Invented person 11	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	18	t	\N	LISBON	900	108	\N
-5eed0002-5eed-4000-8000-000000000009	5eed0001-5eed-4000-8000-000000000009	Invented person 57	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	72	t	\N	WTHRS	900	109	\N
-5eed0002-5eed-4000-8000-000000000010	5eed0001-5eed-4000-8000-000000000010	Invented person 58	433 Park Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	40	t	\N	WHTMR	900	110	\N
-5eed0002-5eed-4000-8000-000000000011	5eed0001-5eed-4000-8000-000000000011	7 Maple Avenue	7 Maple Avenue	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	3	t	\N	MAPLE7	900	111	\N
-5eed0002-5eed-4000-8000-000000000012	5eed0001-5eed-4000-8000-000000000012	Farmington Avenue Lofts	507 Invented person 10	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	28	t	\N	FRMGTN	900	112	\N
-5eed0002-5eed-4000-8000-000000000013	5eed0001-5eed-4000-8000-000000000013	Invented person 68 at Colt Park	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	92	t	\N	PARKSD	900	113	\N
-5eed0002-5eed-4000-8000-000000000014	5eed0001-5eed-4000-8000-000000000014	Broad Street Apartments	581 Albany Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	20	t	\N	BRDST	900	114	\N
-5eed0002-5eed-4000-8000-000000000015	5eed0001-5eed-4000-8000-000000000015	231 Zion Street	231 Zion Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	9	t	\N	ZION	900	115	\N
-5eed0002-5eed-4000-8000-000000000016	5eed0001-5eed-4000-8000-000000000016	Capitol Avenue Flats	655 Invented person 11	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	16	t	\N	CPTL	900	116	\N
-5eed0002-5eed-4000-8000-000000000017	5eed0001-5eed-4000-8000-000000000017	Invented person 60 Residences	692 Main Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	36	t	\N	ASYLM	900	117	\N
-5eed0002-5eed-4000-8000-000000000018	5eed0001-5eed-4000-8000-000000000018	Woodland Street Townhomes	729 Park Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	22	t	\N	WOODLD	900	118	\N
-5eed0002-5eed-4000-8000-000000000019	5eed0001-5eed-4000-8000-000000000019	Sigourney Square	766 Broad Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	30	t	\N	SIGRNY	900	119	\N
-5eed0002-5eed-4000-8000-000000000020	5eed0001-5eed-4000-8000-000000000020	1450 Albany Avenue	1450 Albany Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	14	t	\N	ALBNY	900	120	\N
-5eed0002-5eed-4000-8000-000000000021	5eed0001-5eed-4000-8000-000000000021	Invented person 62	840 Farmington Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	44	t	\N	BLMFLD	900	121	\N
-5eed0002-5eed-4000-8000-000000000022	5eed0001-5eed-4000-8000-000000000022	Invented person 64 Lofts	877 Albany Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	52	t	\N	BRSTL	900	122	\N
-5eed0002-5eed-4000-8000-000000000023	5eed0001-5eed-4000-8000-000000000023	Meriden Heights	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	66	t	\N	MRDN	900	123	\N
-5eed0002-5eed-4000-8000-000000000024	5eed0001-5eed-4000-8000-000000000024	Invented person 69	951 Invented person 11	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	38	t	\N	MDLTN	900	124	\N
-5eed0002-5eed-4000-8000-000000000025	5eed0001-5eed-4000-8000-000000000025	Manchester Green	988 Main Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	26	t	\N	MNCHR	900	125	\N
-5eed0002-5eed-4000-8000-000000000026	5eed0001-5eed-4000-8000-000000000026	88 Arch Street	88 Arch Street	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	8	t	\N	NBRIT	900	126	\N
-5eed0002-5eed-4000-8000-000000000027	5eed0001-5eed-4000-8000-000000000001	Stanley Quarter Apartments	1062 Broad Road	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	46	t	\N	STANLY	900	127	\N
-5eed0002-5eed-4000-8000-000000000028	5eed0001-5eed-4000-8000-000000000002	East Hartford Gardens	1099 Invented person 10	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	54	t	\N	EHART	900	128	\N
-5eed0002-5eed-4000-8000-000000000029	5eed0001-5eed-4000-8000-000000000003	Burnside Avenue Apartments	1136 Farmington Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	18	t	\N	BURNSD	900	129	\N
-5eed0002-5eed-4000-8000-000000000030	5eed0001-5eed-4000-8000-000000000004	501-509 Prospect Avenue	501-509 Prospect Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	15	t	\N	PROSPT	900	130	\N
-5eed0002-5eed-4000-8000-000000000031	5eed0001-5eed-4000-8000-000000000005	Invented person 70	1210 Wethersfield Road	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	12	t	\N	FAIRVW	900	131	\N
-5eed0002-5eed-4000-8000-000000000032	5eed0001-5eed-4000-8000-000000000006	The Residences at Long View Hill, Buildings A through D	1247 Invented person 11	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	130	t	\N	LONGV	900	132	\N
-5eed0002-5eed-4000-8000-000000000033	5eed0001-5eed-4000-8000-000000000007	Commercial Street Garden Apartments and Townhouses	1284 Main Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	64	t	\N	CMMRCL	900	133	\N
-5eed0002-5eed-4000-8000-000000000034	5eed0001-5eed-4000-8000-000000000008	Washington Street Victorian	1321 Park Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	4	t	\N	WSHTN	900	134	\N
-5eed0002-5eed-4000-8000-000000000035	5eed0001-5eed-4000-8000-000000000009	Greenwood Court	1358 Broad Road	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	10	t	\N	GRNWD	900	135	\N
-5eed0002-5eed-4000-8000-000000000036	5eed0001-5eed-4000-8000-000000000010	Hillside Avenue Apartments	1395 Invented person 10	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	21	t	\N	HLLSD	900	136	\N
-5eed0002-5eed-4000-8000-000000000037	5eed0001-5eed-4000-8000-000000000011	Blue Invented person 71	1432 Farmington Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	33	t	\N	BLUHLS	900	137	\N
-5eed0002-5eed-4000-8000-000000000038	5eed0001-5eed-4000-8000-000000000012	Montgomery Invented person 72 Units	1469 Albany Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	11	t	\N	MNTGM	900	138	\N
-5eed0002-5eed-4000-8000-000000000039	5eed0001-5eed-4000-8000-000000000013	Riverside Drive Duplexes	1506 Wethersfield Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	8	t	\N	RVRSD	900	139	\N
-5eed0002-5eed-4000-8000-000000000040	5eed0001-5eed-4000-8000-000000000014	17 Pine Street	17 Pine Street	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	3	t	\N	PINE	900	140	\N
-5eed0002-5eed-4000-8000-000000000041	5eed0001-5eed-4000-8000-000000000015	Cedar Hill Apartments	1580 Main Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	27	t	\N	CDRHL	900	141	\N
-5eed0002-5eed-4000-8000-000000000042	\N	Homestead Avenue Rowhouses	1617 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	26	t	\N	HMSTD	900	142	\N
-5eed0002-5eed-4000-8000-000000000043	5eed0001-5eed-4000-8000-000000000025	Nova Realty Management Office	1654 Broad Road	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	\N	t	\N	\N	900	143	\N
-5eed0002-5eed-4000-8000-000000000044	5eed0001-5eed-4000-8000-000000000018	Vacant Lot - 300 Park Street	1691 Invented person 10	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	\N	t	\N	\N	900	144	\N
-5eed0003-5eed-4000-8000-000000000001	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Building C (senior wing)	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	6	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000002	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Garage Block	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000003	5eed0001-5eed-4000-8000-000000000013	Invented person 68 - Phase II	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	8	t	5eed0002-5eed-4000-8000-000000000013	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000009	Invented person 57 - Clubhouse and Leasing Office	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000009	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000005	5eed0001-5eed-4000-8000-000000000006	Long View Hill - Building D	1247 Invented person 11	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	10	t	5eed0002-5eed-4000-8000-000000000032	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000023	Meriden Heights - 40 Hanover Street	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000023	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000007	\N	Homestead Avenue Rowhouses - 211 Homestead	1617 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	12	t	5eed0002-5eed-4000-8000-000000000042	\N	\N	\N	\N
-5eed0003-5eed-4000-8000-000000000008	5eed0001-5eed-4000-8000-000000000006	Silas Invented person 54 - North Court	285 Albany Avenue	Bristol	CT	06010	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000006	\N	\N	\N	\N
+COPY public.properties (id, entity_id, name, street, city, state, zip, active, created_at, unit_count, in_rent_manager, parent_property_id, payroll_short_name, rm_location_id, rm_property_id, rm_synced_at, source, status, counts_under_id) FROM stdin;
+22222222-0000-4000-8000-000000000001	11111111-0000-4000-8000-000000000001	10 Example Street	10 Example Street	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	12	t	\N	TestProp10	900	1	\N	rent_manager	managed	\N
+22222222-0000-4000-8000-000000000002	11111111-0000-4000-8000-000000000002	22 Sample Avenue	22 Sample Avenue	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	24	t	\N	TestProp22	900	2	\N	rent_manager	managed	\N
+22222222-0000-4000-8000-000000000003	11111111-0000-4000-8000-000000000003	5 Placeholder Court	5 Placeholder Court	New Britain	CT	06050	t	2026-11-15 16:20:57.723065+00	8	t	\N	\N	900	3	\N	rent_manager	managed	\N
+22222222-0000-4000-8000-000000000004	11111111-0000-4000-8000-000000000001	Test Office	1 Office Way	Hartford	CT	06100	t	2026-11-15 16:20:57.723065+00	\N	t	\N	\N	900	4	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000001	5eed0001-5eed-4000-8000-000000000001	42 Elm Street	42 Elm Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	6	t	\N	ELM42	900	101	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000002	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	102	t	\N	OAKRDG	900	102	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000003	5eed0001-5eed-4000-8000-000000000003	118-124 Chestnut Street	118-124 Chestnut Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	24	t	\N	CHSTNT	900	103	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000004	West Main Street Residences	211 Washington Boulevard	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	48	t	\N	WMAIN	900	104	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000005	5eed0001-5eed-4000-8000-000000000005	Alden Court	248 Farmington Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	32	t	\N	ALDEN	900	105	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000006	Silas Invented person 51	285 Albany Avenue	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	60	t	\N	SDEANE	900	106	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000007	5eed0001-5eed-4000-8000-000000000007	15 Acton Place	15 Acton Place	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	12	t	\N	ACTON	900	107	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000008	5eed0001-5eed-4000-8000-000000000008	Invented person 52	359 Franklin Boulevard	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	18	t	\N	LISBON	900	108	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000009	5eed0001-5eed-4000-8000-000000000009	Invented person 54	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	72	t	\N	WTHRS	900	109	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000010	5eed0001-5eed-4000-8000-000000000010	Invented person 55	433 Park Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	40	t	\N	WHTMR	900	110	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000011	5eed0001-5eed-4000-8000-000000000011	7 Maple Avenue	7 Maple Avenue	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	3	t	\N	MAPLE7	900	111	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000012	5eed0001-5eed-4000-8000-000000000012	Farmington Avenue Lofts	507 Washington Boulevard	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	28	t	\N	FRMGTN	900	112	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000013	5eed0001-5eed-4000-8000-000000000013	Invented person 64 at Colt Park	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	92	t	\N	PARKSD	900	113	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000014	5eed0001-5eed-4000-8000-000000000014	Broad Street Apartments	581 Albany Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	20	t	\N	BRDST	900	114	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000015	5eed0001-5eed-4000-8000-000000000015	231 Zion Street	231 Zion Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	9	t	\N	ZION	900	115	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000016	5eed0001-5eed-4000-8000-000000000016	Capitol Avenue Flats	655 Franklin Boulevard	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	16	t	\N	CPTL	900	116	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000017	5eed0001-5eed-4000-8000-000000000017	Invented person 57 Residences	692 Main Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	36	t	\N	ASYLM	900	117	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000018	5eed0001-5eed-4000-8000-000000000018	Woodland Street Townhomes	729 Park Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	22	t	\N	WOODLD	900	118	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000019	5eed0001-5eed-4000-8000-000000000019	Sigourney Square	766 Broad Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	30	t	\N	SIGRNY	900	119	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000020	5eed0001-5eed-4000-8000-000000000020	1450 Albany Avenue	1450 Albany Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	14	t	\N	ALBNY	900	120	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000021	5eed0001-5eed-4000-8000-000000000021	Invented person 58	840 Farmington Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	44	t	\N	BLMFLD	900	121	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000022	5eed0001-5eed-4000-8000-000000000022	Invented person 60 Lofts	877 Albany Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	52	t	\N	BRSTL	900	122	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000023	5eed0001-5eed-4000-8000-000000000023	Meriden Heights	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	66	t	\N	MRDN	900	123	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000024	5eed0001-5eed-4000-8000-000000000024	Invented person 65	951 Franklin Boulevard	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	38	t	\N	MDLTN	900	124	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000025	5eed0001-5eed-4000-8000-000000000025	Manchester Green	988 Main Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	26	t	\N	MNCHR	900	125	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000026	5eed0001-5eed-4000-8000-000000000026	88 Arch Street	88 Arch Street	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	8	t	\N	NBRIT	900	126	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000027	5eed0001-5eed-4000-8000-000000000001	Stanley Quarter Apartments	1062 Broad Road	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	46	t	\N	STANLY	900	127	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000028	5eed0001-5eed-4000-8000-000000000002	East Hartford Gardens	1099 Washington Boulevard	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	54	t	\N	EHART	900	128	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000029	5eed0001-5eed-4000-8000-000000000003	Burnside Avenue Apartments	1136 Farmington Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	18	t	\N	BURNSD	900	129	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000030	5eed0001-5eed-4000-8000-000000000004	501-509 Prospect Avenue	501-509 Prospect Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	15	t	\N	PROSPT	900	130	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000031	5eed0001-5eed-4000-8000-000000000005	Invented person 66	1210 Wethersfield Road	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	12	t	\N	FAIRVW	900	131	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000032	5eed0001-5eed-4000-8000-000000000006	The Residences at Long View Hill, Buildings A through D	1247 Franklin Boulevard	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	130	t	\N	LONGV	900	132	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000033	5eed0001-5eed-4000-8000-000000000007	Commercial Street Garden Apartments and Townhouses	1284 Main Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	64	t	\N	CMMRCL	900	133	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000034	5eed0001-5eed-4000-8000-000000000008	Washington Street Victorian	1321 Park Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	4	t	\N	WSHTN	900	134	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000035	5eed0001-5eed-4000-8000-000000000009	Greenwood Court	1358 Broad Road	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	10	t	\N	GRNWD	900	135	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000036	5eed0001-5eed-4000-8000-000000000010	Hillside Avenue Apartments	1395 Washington Boulevard	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	21	t	\N	HLLSD	900	136	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000037	5eed0001-5eed-4000-8000-000000000011	Blue Invented person 67	1432 Farmington Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	33	t	\N	BLUHLS	900	137	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000038	5eed0001-5eed-4000-8000-000000000012	Montgomery Invented person 68 Units	1469 Albany Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	11	t	\N	MNTGM	900	138	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000039	5eed0001-5eed-4000-8000-000000000013	Riverside Drive Duplexes	1506 Wethersfield Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	8	t	\N	RVRSD	900	139	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000040	5eed0001-5eed-4000-8000-000000000014	17 Pine Street	17 Pine Street	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	3	t	\N	PINE	900	140	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000041	5eed0001-5eed-4000-8000-000000000015	Cedar Hill Apartments	1580 Main Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	27	t	\N	CDRHL	900	141	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000042	\N	Homestead Avenue Rowhouses	1617 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	26	t	\N	HMSTD	900	142	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000043	5eed0001-5eed-4000-8000-000000000025	Nova Realty Management Office	1654 Broad Road	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	\N	t	\N	\N	900	143	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000044	5eed0001-5eed-4000-8000-000000000018	Vacant Lot - 300 Park Street	1691 Washington Boulevard	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	\N	t	\N	\N	900	144	\N	rent_manager	managed	\N
+5eed0003-5eed-4000-8000-000000000001	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Building C (senior wing)	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	6	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000002	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Garage Block	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000003	5eed0001-5eed-4000-8000-000000000013	Invented person 64 - Phase II	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	8	t	5eed0002-5eed-4000-8000-000000000013	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000009	Invented person 54 - Clubhouse and Leasing Office	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000009	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000005	5eed0001-5eed-4000-8000-000000000006	Long View Hill - Building D	1247 Franklin Boulevard	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	10	t	5eed0002-5eed-4000-8000-000000000032	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000023	Meriden Heights - 40 Hanover Street	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000023	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000007	\N	Homestead Avenue Rowhouses - 211 Homestead	1617 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	12	t	5eed0002-5eed-4000-8000-000000000042	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000008	5eed0001-5eed-4000-8000-000000000006	Silas Invented person 51 - North Court	285 Albany Avenue	Bristol	CT	06010	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000006	\N	\N	\N	\N	part	managed	\N
 \.
 
 COPY public.property_group_members (group_id, property_id) FROM stdin;
@@ -1994,7 +1994,7 @@ da3c71e8-4c18-4b99-9727-e8d0173dc341	5eed0002-5eed-4000-8000-000000000043
 COPY public.property_groups (id, name, kind, note, active, created_at) FROM stdin;
 0bf2544e-2a56-413e-b73a-e262e48fab83	Elm Hill Holdings	portfolio	Test data: make-ready seed	t	2026-11-30 18:58:48.168678+00
 112e6be8-b2a4-488c-8b10-5e2cd562ec12	Riverbend Portfolio	portfolio	Test data: make-ready seed	t	2026-11-30 18:58:47.975553+00
-1e6522c7-1992-4753-8462-2e6cea50c6ea	Central Valley	location	Test data: make-ready seed	t	2026-11-30 18:58:49.16752+00
+1e6522c7-1992-4753-8462-2e6cea50c6ea	Central Valley	group	Test data: make-ready seed	t	2026-11-30 18:58:49.16752+00
 4aab185f-b818-4aa6-ba27-2bf20b0f6cd8	Calloway Square	portfolio	Test data: make-ready seed	t	2026-11-30 18:58:48.967526+00
 da3c71e8-4c18-4b99-9727-e8d0173dc341	Northgate Portfolio	portfolio	Test data: make-ready seed	t	2026-11-30 18:58:48.772602+00
 \.
@@ -2014,39 +2014,39 @@ COPY public.rm_properties (location_id, property_id, location_name, short_name, 
 900	103	Test location	CHSTNT	118-124 Chestnut Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	104	Test location	WMAIN	West Main Street Residences	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	105	Test location	ALDEN	Alden Court	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	106	Test location	SDEANE	Silas Invented person 54	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	106	Test location	SDEANE	Silas Invented person 51	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	107	Test location	ACTON	15 Acton Place	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	108	Test location	LISBON	Invented person 55	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	109	Test location	WTHRS	Invented person 57	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	110	Test location	WHTMR	Invented person 58	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	108	Test location	LISBON	Invented person 52	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	109	Test location	WTHRS	Invented person 54	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	110	Test location	WHTMR	Invented person 55	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	111	Test location	MAPLE7	7 Maple Avenue	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	112	Test location	FRMGTN	Farmington Avenue Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	113	Test location	PARKSD	Invented person 68 at Colt Park	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	113	Test location	PARKSD	Invented person 64 at Colt Park	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	114	Test location	BRDST	Broad Street Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	115	Test location	ZION	231 Zion Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	116	Test location	CPTL	Capitol Avenue Flats	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	117	Test location	ASYLM	Invented person 60 Residences	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	117	Test location	ASYLM	Invented person 57 Residences	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	118	Test location	WOODLD	Woodland Street Townhomes	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	119	Test location	SIGRNY	Sigourney Square	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	120	Test location	ALBNY	1450 Albany Avenue	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	121	Test location	BLMFLD	Invented person 62	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	122	Test location	BRSTL	Invented person 64 Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	121	Test location	BLMFLD	Invented person 58	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	122	Test location	BRSTL	Invented person 60 Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	123	Test location	MRDN	Meriden Heights	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	124	Test location	MDLTN	Invented person 69	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	124	Test location	MDLTN	Invented person 65	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	125	Test location	MNCHR	Manchester Green	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	126	Test location	NBRIT	88 Arch Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	127	Test location	STANLY	Stanley Quarter Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	128	Test location	EHART	East Hartford Gardens	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	129	Test location	BURNSD	Burnside Avenue Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	130	Test location	PROSPT	501-509 Prospect Avenue	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	131	Test location	FAIRVW	Invented person 70	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	131	Test location	FAIRVW	Invented person 66	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	132	Test location	LONGV	The Residences at Long View Hill, Buildings A through D	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	133	Test location	CMMRCL	Commercial Street Garden Apartments and Townhouses	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	134	Test location	WSHTN	Washington Street Victorian	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	135	Test location	GRNWD	Greenwood Court	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	136	Test location	HLLSD	Hillside Avenue Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	137	Test location	BLUHLS	Blue Invented person 71	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	138	Test location	MNTGM	Montgomery Invented person 72 Units	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	137	Test location	BLUHLS	Blue Invented person 67	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	138	Test location	MNTGM	Montgomery Invented person 68 Units	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	139	Test location	RVRSD	Riverside Drive Duplexes	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	140	Test location	PINE	17 Pine Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	141	Test location	CDRHL	Cedar Hill Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N

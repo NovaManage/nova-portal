@@ -170,11 +170,20 @@
     "2027-01-26-insurance-report-property-ids.sql",
     "2027-01-26-leasing-inbox-one-run.sql",
     "2027-01-26-payroll-job-holders.sql",
+    "2027-01-26-shared-change-log-security-check.sql",
+    "2027-01-26-shared-change-log.sql",
+    "2027-01-26-shared-notify.sql",
     "2027-01-27-collections-performance-company-left-out.sql",
     "2027-01-27-compliance-violation-notes.sql",
     "2027-01-27-leasing-inbox-alert.sql",
+    "2027-01-27-shared-module-exclusions.sql",
     "2027-01-28-compliance-move-out-places.sql",
-    "2027-01-29-compliance-move-outs-left-out.sql"
+    "2027-01-28-shared-property-structure.sql",
+    "2027-01-29-compliance-move-outs-left-out.sql",
+    "2027-01-29-shared-insurance-properties.sql",
+    "2027-01-30-shared-property-status.sql",
+    "2027-01-30-shared-structure-place-again.sql",
+    "2027-01-31-shared-property-structure-owner.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

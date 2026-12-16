@@ -38,6 +38,9 @@
        which applies every migration) gives new functions to nobody through PUBLIC, and not to anon
        in public (2026-12-17-functions-closed-to-signed-out-by-default.sql; seed_renewal_tasks was
        open signed out on live, Nov 30 2026).
+   15. every table signed-in people can write keeps a change log: a trigger that writes change_log, or
+       a line on private.change_log_exempt saying why not (2027-01-26-shared-change-log.sql; Dec 15 2026,
+       Rent Manager's property marks, tub and paint pay and documents had none).
 */
 do $$
 declare bad text;
@@ -185,7 +188,7 @@ begin
     raise exception '9. The property list no longer keeps Rent Manager as its source (trigger properties_source is missing).';
   end if;
   select string_agg(name, ', ') into bad from public.properties
-   where parent_property_id is null and rm_property_id is null and active;
+   where parent_property_id is null and rm_property_id is null and active and source is distinct from 'insurance';   -- Insurance's own, not in Rent Manager yet
   if bad is not null then
     raise exception '9. Properties not tied to Rent Manager yet (Administration > Properties): %', bad;
   end if;
@@ -277,5 +280,17 @@ begin
                       and a.grantee = 'anon'::regrole)) s;
   if bad is not null then raise exception '14. New functions start open signed out: %', bad; end if;
 
-  raise notice 'All fourteen checks pass.';
+  -- 15. Every table people can write keeps a change log (keep as private.security_check() rule 13 has it:
+  --     2027-01-26-shared-change-log-security-check.sql).
+  select string_agg(c.relname, ', ' order by c.relname) into bad
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p') and c.relname not like 'syd\_%'
+     and (has_table_privilege('authenticated', c.oid, 'INSERT') or has_any_column_privilege('authenticated', c.oid, 'UPDATE'))
+     and not exists (select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                      where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled <> 'D'
+                        and p.prosrc ~* 'insert\s+into\s+(public\.)?change_log\M')
+     and not exists (select 1 from private.change_log_exempt e where e.tbl = c.relname);
+  if bad is not null then raise exception '15. Tables people can change with no change-log trigger (add one, or list it on private.change_log_exempt with why): %', bad; end if;
+
+  raise notice 'All fifteen checks pass.';
 end $$;

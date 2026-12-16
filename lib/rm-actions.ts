@@ -8,7 +8,7 @@ import { discoverRentManager } from '@/lib/rm-discover';
 import { payReader } from '@/lib/permissions/pay-reader';
 import { computeRunFull } from '@/lib/payroll-run-compute';
 
-type Result = { ok: true; message?: string } | { ok: false; error: string };
+import type { Result } from '@/lib/actions';
 
 /**
  * Who may, checked first. Reading Rent Manager uses Nova's own login, so the check is

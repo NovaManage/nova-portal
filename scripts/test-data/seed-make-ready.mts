@@ -33,7 +33,8 @@ const GROUP_NOTE = 'Test data: make-ready seed';
 const GROUPS: Array<{ name: string; kind: string; every: number; offset: number }> = [
   { name: 'Riverbend Portfolio', kind: 'portfolio', every: 4, offset: 0 }, { name: 'Elm Hill Holdings', kind: 'portfolio', every: 4, offset: 1 },
   { name: 'Northgate Portfolio', kind: 'portfolio', every: 4, offset: 2 }, { name: 'Calloway Square', kind: 'portfolio', every: 4, offset: 3 },
-  { name: 'Central Valley', kind: 'location', every: 2, offset: 0 },
+  // A group is a portfolio or a group (2027-01-28-shared-property-structure.sql); 'location' became 'group'.
+  { name: 'Central Valley', kind: 'group', every: 2, offset: 0 },
 ];
 
 const CATEGORIES = [
