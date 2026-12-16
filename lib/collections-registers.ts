@@ -62,5 +62,13 @@ export function ntqRowOf(c: any, s: CollectionsSettings, today: string, groupsOf
 }
 export type NtqRow = ReturnType<typeof ntqRowOf>;
 
-/** The columns the Legal cases register reads (app/collections/court/page.tsx), and the list beside a legal case. */
-export const LEGAL_COLUMNS = 'id, status, name, location_id, tenant_id, tenant_display_id, location_name, property_short, property_name, property_id, unit, sent_attorney_on, docket_no, court, stip, closed_on, owed_now, auto, is_test, hold_until';
+/**
+ * The columns the Legal cases register reads (app/collections/court/page.tsx), and the list beside a legal case.
+ * Of `auto` only the two flags the list shows (SSN, date of birth on file): the whole of it, with the history
+ * notes read from Rent Manager, was the largest part of every Legal page (owner, Dec 16 2026: the list and each
+ * case were slow to open). legalRows puts them back as `auto`.
+ */
+export const LEGAL_COLUMNS = 'id, status, name, location_id, tenant_id, tenant_display_id, location_name, property_short, property_name, property_id, unit, sent_attorney_on, docket_no, court, stip, closed_on, owed_now, auto_ssn:auto->ssn, auto_dob:auto->dob, is_test, hold_until';
+export function legalRows<T extends Record<string, any>>(rows: T[]) {
+  return rows.map(({ auto_ssn, auto_dob, ...r }) => ({ ...r, auto: { ssn: auto_ssn ?? undefined, dob: auto_dob ?? undefined } }));
+}

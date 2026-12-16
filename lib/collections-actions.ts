@@ -8,6 +8,7 @@
 
 import { portalUrl } from '@/lib/portal-url';
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAny, refusalAll, isLimited, myScope, type Need } from '@/lib/permissions/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -30,7 +31,7 @@ import { servedFileOn } from '@/lib/collections-batch-parts';
 import { issueCase, issueIntake, issuePending, letterFor } from '@/lib/collections-issue';
 import {
   todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
-  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
+  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, letterRemoval, brokenSinceKept, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
 import type { Result } from '@/lib/actions';
@@ -93,6 +94,11 @@ const done = (msg?: string): Result => {
   revalidatePath('/collections', 'layout');
   return { ok: true, message: msg };
 };
+/* The review's decisions answer without re-rendering: revalidatePath in a server action renders the page
+   before it answers, so each decision waited for the whole month's list to load again (owner, Dec 16 2026:
+   "the process should be easy and quick"). The review page refreshes behind it (useRun), and every
+   Collections page is dynamic, so the others read fresh when opened. */
+const decided = (msg?: string): Result => ({ ok: true, message: msg });
 const fail = async (e: any): Promise<Result> => ({ ok: false, error: plainRmError(String(e?.message ?? e)) });
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -169,7 +175,7 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
       await sb.from('collections_reviews').update({ decision: null, wait_until: null, case_id: null,
         decided_by: null, decided_at: null, decision_note: null }).eq('id', reviewId);
       await event(sb, { review_id: reviewId, by: id, kind: 'undo', text: `Decision undone — ${reason}` });
-      return done('Back to decide.');
+      return decided('Back to decide.');
     }
     if (decision === 'rewait') {
       if (r.decision !== 'wait') return { ok: false, error: 'Only a wait has a date to change.' };
@@ -180,7 +186,7 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
         decided_by: id, decided_at: new Date().toISOString() }).eq('id', reviewId);
       await event(sb, { review_id: reviewId, by: id, kind: 'decision',
         text: `Wait moved from ${r.wait_until ? fmtDay(r.wait_until) : 'no date'} to ${fmtDay(waitUntil!)} — ${reason}` });
-      return done(`Will come back on ${fmtDay(waitUntil!)}.`);
+      return decided(`Will come back on ${fmtDay(waitUntil!)}.`);
     }
     if (decision === 'wait' && !isDate(waitUntil)) return { ok: false, error: 'Pick the date to recheck.' };
     if (decision === 'wait' && waitUntil! < todayNY()) return { ok: false, error: 'The wait date cannot be in the past.' };
@@ -206,19 +212,25 @@ export async function decide(reviewId: string, decision: 'ntq' | 'wait' | 'skip'
       text: `${LABEL[decision]}${decision === 'wait' ? ` until ${fmtDay(waitUntil!)}` : ''}`
         + `${override ? ` (suggested ${LABEL[r.recommendation] ?? r.recommendation})` : ''}${reason ? ` — ${reason}` : ''}` });
     if (caseId) {
-      const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', caseId).single();
-      if (decision === 'intake') {
-        // Signed off: the eviction starts in Rent Manager; the attorney does the NTQ from the intake.
-        const res = await issueIntake(w, c, id, await nameOf(sb, id));
-        return res.ok ? done('Signed off to the attorney · eviction started in Rent Manager. Fill out the intake from the case.')
-          : done(`Signed off to the attorney, but the eviction is not started in Rent Manager yet: ${res.text}`);
-      }
-      // Approved means issued: the eviction starts in Rent Manager and the letter is made, now.
-      const res = await issueCase(w, c, await loadSettings(sb), id, await nameOf(sb, id));
-      return res.ok ? done(`NTQ issued in Rent Manager · letter ready.`)
-        : done(`NTQ approved, but not issued yet: ${res.text}`);
+      /* The review never waits on Rent Manager or the letter (owner, Dec 16 2026: "the whole idea of the
+         review" is to be quick). The decision and the case are saved now; the eviction, the fee, the note and
+         the letter are done just after the answer, with the service writer (it does not need this request).
+         What happens is in the case's activity; a NTQ that could not be issued says why on the case, and the
+         morning run (issuePending) tries again. */
+      const who = await nameOf(sb, id);
+      const s = decision === 'intake' ? null : await loadSettings(sb);
+      after(async () => {
+        try {
+          const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', caseId).single();
+          if (!c) return;
+          if (decision === 'intake') await issueIntake(w, c, id, who);
+          else await issueCase(w, c, s!, id, who);
+        } catch (e) { console.error('collections: issuing after the review decision', e); }
+      });
+      return decided(decision === 'intake' ? 'Signed off to the attorney. The eviction is being started in Rent Manager; fill out the intake from the case.'
+        : 'NTQ approved. It is being issued in Rent Manager and the letter made; the case shows when it is done.');
     }
-    return done(decision === 'wait' ? `Will come back on ${fmtDay(waitUntil!)}.` : 'Skipped.');
+    return decided(decision === 'wait' ? `Will come back on ${fmtDay(waitUntil!)}.` : 'Skipped.');
   } catch (e) { return fail(e); }
 }
 
@@ -260,19 +272,24 @@ export async function acceptSuggestions(ids: string[]): Promise<Result> {
       if (caseId) (r.recommendation === 'intake' ? intakes : made).push(caseId);
       n++;
     }
-    // Every NTQ is issued in Rent Manager right away; any left over is issued by the morning run.
+    /* Every NTQ is issued in Rent Manager just after the answer, not while the review waits (owner, Dec 16
+       2026); one that fails says why on its case, and the morning run tries again. */
     const who = await nameOf(sb, id);
-    const iss = made.length ? await issuePending(sb, await loadSettings(sb), id, who, made) : { issued: 0, failed: [] as string[] };
-    let started = 0; const notStarted: string[] = [];
-    for (const cid of intakes) {
-      const { data: c } = await sb.from('collections_cases_seen').select('*').eq('id', cid).single();
-      const r = await issueIntake(sb, c, id, who);
-      if (r.ok) started++; else notStarted.push(`${c?.name}: ${r.text}`);
+    if (made.length || intakes.length) {
+      const s = made.length ? await loadSettings(sb) : null;
+      const w = reviewWriter(sb);
+      after(async () => {
+        try {
+          if (made.length) await issuePending(w, s!, id, who, made);
+          for (const cid of intakes) {
+            const { data: c } = await w.from('collections_cases_seen').select('*').eq('id', cid).single();
+            if (c) await issueIntake(w, c, id, who);
+          }
+        } catch (e) { console.error('collections: issuing after accepting suggestions', e); }
+      });
     }
-    return done(`${n} decided as suggested${made.length ? ` · ${iss.issued} NTQ${iss.issued === 1 ? '' : 's'} issued in Rent Manager` : ''}`
-      + `${intakes.length ? ` · ${started} signed off to the attorney` : ''}`
-      + `${iss.failed.length ? ` · not issued: ${iss.failed.join('; ')}` : ''}`
-      + `${notStarted.length ? ` · eviction not started: ${notStarted.join('; ')}` : ''}`
+    return decided(`${n} decided as suggested${made.length ? ` · ${made.length} NTQ${made.length === 1 ? '' : 's'} being issued in Rent Manager` : ''}`
+      + `${intakes.length ? ` · ${intakes.length} being signed off to the attorney` : ''}`
       + `${leftIntake ? ` · ${leftIntake} intake${leftIntake === 1 ? '' : 's'} left to decide (you may not hand cases to the attorney)` : ''}.`);
   } catch (e) { return fail(e); }
 }
@@ -292,7 +309,7 @@ type CaseAct =
   | { a: 'note'; text: string } | { a: 'undo'; event: string } | { a: 'prequit_done'; on: string }
   | { a: 'to_intake' } | { a: 'intake_sent'; on: string }
   | { a: 'make_intake' } | { a: 'dates'; issued_on?: string | null; served_on?: string | null }
-  | { a: 'attorney_filed'; on: string };
+  | { a: 'attorney_filed'; on: string } | { a: 'letter_keep'; key: string };
 
 /**
  * Every step can be taken back. The portal puts its own record back. Where the step closed the
@@ -801,6 +818,12 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
         }).catch((e) => rs.push({ step: 'rm', ok: false, text: String(e?.message ?? e) }));
         return done(`Closed. ${said(rs)}`);
       }
+      case 'letter_keep': {
+        // Keeping a NTQ letter the Letters page suggests removing: this suggestion stays quiet; a new payment or promise asks again.
+        const r = why(note, 'Keeping a letter suggested to remove');
+        await set({ checks: { ...(c.checks ?? {}), letter_keep: { key: String(act.key).slice(0, 80), by: id, at: new Date().toISOString(), note: r } } },
+          `NTQ letter kept although suggested to remove — ${r}`, 'override'); break;
+      }
       case 'reopen': { const r = why(note, 'Reopening a closed case'); await set({ status: 'open', outcome: null, closed_on: null }, `Reopened — ${r}`, 'override'); break; }
       case 'note':
         if (!act.text.trim()) return { ok: false, error: 'Write the note first.' };
@@ -905,7 +928,9 @@ export async function refreshNow(caseId?: string): Promise<Result> {
   if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected.' };
   try {
     const r = await refreshCases(sb, todayNY(), caseId);
-    return done(`Read ${r.refreshed} case${r.refreshed === 1 ? '' : 's'} from Rent Manager.`);
+    // Every caller reads through useRmRead, which refreshes the page itself afterwards: revalidating
+    // here too rendered the page twice and held the answer back (owner, Dec 16 2026: cases slow to open).
+    return decided(`Read ${r.refreshed} case${r.refreshed === 1 ? '' : 's'} from Rent Manager.`);
   } catch (e) { return fail(e); }
 }
 
@@ -1342,6 +1367,78 @@ export async function makeLetters(ids: string[]): Promise<Result> {
       try { await letterFor(sb, c, s, id); n++; } catch (e: any) { bad.push(`${c.name}: ${String(e?.message ?? e).slice(0, 120)}`); }
     }
     return bad.length && !n ? { ok: false, error: bad.join('; ') } : done(`${n} letter${n === 1 ? '' : 's'} made${bad.length ? ` · not made: ${bad.join('; ')}` : ''}.`);
+  } catch (e) { return fail(e); }
+}
+
+/** The NTQ lines a bulk edit may change: every line of the single-letter correction. */
+const BULK_FACTS = ['owner', 'address', 'occupants', 'marshal', 'signer', 'issued_on', 'quit_on'] as const;
+
+/**
+ * One correction to many NTQ letters at once (owner, Dec 16 2026): only the lines ticked change, each
+ * letter is made again with them and the reason is kept on every case, as a single correction is.
+ * Four at a time, so thirty letters take seconds, not a minute.
+ */
+export async function editLetters(ids: string[], facts: Record<string, any>, note: string): Promise<Result> {
+  const { sb, id, error } = await me(CASES);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const reason = why(note, 'Changing what the NTQ letters say');
+    if (!ids.length) return { ok: false, error: 'Tick the letters to change first.' };
+    if (ids.length > 200) return { ok: false, error: 'Change at most 200 letters at a time.' };
+    const picked = Object.fromEntries(BULK_FACTS.filter((k) => k in (facts ?? {})).map((k) => [k, facts[k]]));
+    if (!Object.keys(picked).length) return { ok: false, error: 'Tick at least one line to change.' };
+    const s = await loadSettings(sb);
+    const { data: cs } = await sb.from('collections_cases_seen').select('*').in('id', ids);
+    const txt = (v: any, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+    const clean: Record<string, any> = {
+      owner: txt(picked.owner), address: txt(picked.address, 300), marshal: txt(picked.marshal), signer: txt(picked.signer),
+      occupants: Array.isArray(picked.occupants) ? picked.occupants.map((x: any) => String(x).trim()).filter(Boolean).slice(0, 12) : undefined,
+      issued_on: isDate(picked.issued_on) ? picked.issued_on : undefined, quit_on: isDate(picked.quit_on) ? picked.quit_on : undefined,
+    };
+    for (const k of Object.keys(clean)) if (clean[k] === undefined || (Array.isArray(clean[k]) && !clean[k].length)) delete clean[k];
+    if (!Object.keys(clean).length) return { ok: false, error: 'Fill in the lines you ticked.' };
+    const todo = (cs ?? []).filter((c: any) => c.issued_on && c.letters?.ntq?.source === 'portal');
+    const skipped = (cs ?? []).length - todo.length;
+    let n = 0; const bad: string[] = [];
+    for (let i = 0; i < todo.length; i += 4) {
+      await Promise.all(todo.slice(i, i + 4).map(async (c: any) => {
+        try { await letterFor(sb, c, s, id, clean, reason); n++; } catch (e: any) { bad.push(`${c.name}: ${String(e?.message ?? e).slice(0, 120)}`); }
+      }));
+    }
+    if (!n) return { ok: false, error: bad.length ? bad.join('; ') : 'None of these letters was made by the portal, so none can be changed here.' };
+    return done(`${n} letter${n === 1 ? '' : 's'} changed and made again${skipped ? ` · ${skipped} not made by the portal, left as they are` : ''}${bad.length ? ` · not changed: ${bad.join('; ')}` : ''}.`);
+  } catch (e) { return fail(e); }
+}
+
+/**
+ * Takes NTQ letters out of the pile as the Letters page suggests (letterRemoval), worked out again
+ * here so the click acts on today's figures: paid closes the case as paid; paid most or a promise
+ * holds it until the day the suggestion names, with the suggestion as the reason.
+ */
+export async function removeSuggested(ids: string[]): Promise<Result> {
+  const { sb, id, error } = await me(CASES);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const s = await loadSettings(sb);
+    const today = todayNY();
+    const { data: cs } = await sb.from('collections_cases_seen').select('*').in('id', ids).eq('status', 'open');
+    const reviewIds = (cs ?? []).map((c: any) => c.review_id).filter(Boolean);
+    const { data: rv } = reviewIds.length ? await sb.from('collections_reviews').select('id, promise_checks').in('id', reviewIds) : { data: [] as any[] };
+    const brokenOf = new Map((rv ?? []).map((r: any) => [r.id, brokenSinceKept((r.promise_checks ?? []) as any[])]));
+    let closed = 0; let held = 0; const bad: string[] = [];
+    for (const c of cs ?? []) {
+      const st = stageOf(c, s, today);
+      const r = ['approved', 'issued'].includes(st) ? letterRemoval(c, s, today, brokenOf.get(c.review_id) ?? 0) : null;
+      if (!r) { bad.push(`${c.name}: no longer suggested`); continue; }
+      const res = r.kind === 'paid'
+        ? await caseAction(c.id, { a: 'close', outcome: 'paid' }, `Suggested on the Letters page: ${r.reason}`)
+        : await caseAction(c.id, { a: 'hold', until: r.until! }, `Suggested on the Letters page: ${r.reason}`);
+      if (res.ok === false) bad.push(`${c.name}: ${res.error}`);
+      else if (r.kind === 'paid') closed++; else held++;
+    }
+    const did = [closed ? `${closed} closed as paid` : '', held ? `${held} on hold` : ''].filter(Boolean).join(' · ');
+    if (!did) return { ok: false, error: bad.join('; ') || 'Nothing to remove.' };
+    return done(`${did}${bad.length ? ` · not removed: ${bad.join('; ')}` : ''}.`);
   } catch (e) { return fail(e); }
 }
 
