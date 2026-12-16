@@ -198,6 +198,16 @@ export function parseZillowEmail(mail: InboxEmail, opts: { ownDomains?: string[]
     ?? normEmail(all.match(/^email:?\s*(\S+@\S+)$/im)?.[1]);
   if (out.email && notRenter.test(out.email)) out.email = null;
   out.phone = normPhone(linkValue(html, 'tel', null)) ?? normPhone(all.match(/^phone:?\s*([+\d().\-\s]{10,})$/im)?.[1]);
+  // Someone on our own domain who wrote through Zillow (owner, Dec 16 2026: a test from a staff Zillow account was set
+  // aside as unreadable): with a "<name> says:" message and no other way to reach them, their address is the contact.
+  // Zillow's own addresses never are.
+  if (!out.email && !out.phone && at >= 0) {
+    const zillowOwn = new RegExp(`@(?:[\\w-]+\\.)*(?:${own.slice(0, 5).map((d) => d.replace(/\./g, '\\.')).join('|')})$`, 'i');
+    const mine = [...html.matchAll(/href=["']mailto:([^"'?]+)/gi)].map((m) => normEmail(decodeEntities(decodeURIComponent(m[1])).trim()))
+      .concat([...all.matchAll(/^(\S+@\S+\.\S+)$/gm)].map((m) => normEmail(m[1])))
+      .find((e) => e && !zillowOwn.test(e));
+    if (mine) out.email = mine;
+  }
 
   /* ---- the About section: a label line, then its value line ------------------------- */
   for (let i = 0; i < lines.length - 1; i++) {

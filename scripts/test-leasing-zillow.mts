@@ -190,6 +190,23 @@ check("a later Zillow message is read whole from RENTER'S MESSAGE, with the rent
   assert.equal(c.relay ?? null, null);
 });
 
+check('someone on our own domain who wrote through Zillow is a lead by their address, when it is the only contact (owner, Dec 16 2026)', () => {
+  const staff = at('leasing.test', 'novamanage.com');
+  const text = ['Zillow Rentals inquiry', 'New contact', 'Test Renter says:', '“Is the studio still available?”', staff, 'Your listing', 'FOR RENT'].join('\n');
+  const l = parseZillowEmail({ from: zillow('rentalclientservices'), subject: 'New Zillow Group Rentals Contact: Sample Place Apartments', text }, { ownDomains: OWN });
+  assert.equal(l.email, staff);
+  assert.equal(l.name, 'Test Renter');
+  assert.ok(leadKey(l)?.startsWith('email:'));
+  // With a renter's own address or phone, ours is never taken for theirs.
+  const html = `<div>Test Renter says:</div><div>Is the studio still available?</div><a href="mailto:${staff}">${staff}</a>`;
+  const both = parseZillowEmail({ from: zillow('rentalclientservices'), subject: 'New Zillow Group Rentals Contact: Sample Place Apartments',
+    html: `${html}<a href="tel:555-201-0147">(555) 201-0147</a>` }, { ownDomains: OWN });
+  assert.equal(both.email, null);
+  assert.equal(both.phone, '5552010147');
+  const htmlOnly = parseZillowEmail({ from: zillow('rentalclientservices'), subject: 'New Zillow Group Rentals Contact: Sample Place Apartments', html }, { ownDomains: OWN });
+  assert.equal(htmlOnly.email, staff);
+});
+
 check('helpers: phones, emails, entities, lines', () => {
   assert.equal(normPhone('+1 (555) 201-0147'), '5552010147');
   assert.equal(normPhone('201-0147'), null);
