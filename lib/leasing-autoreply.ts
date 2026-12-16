@@ -250,7 +250,9 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
 
   const { facts, agent, lastIn } = await factsFor(db, lead, settings, now);
   // A Zillow renter with no email of their own is answered by email to their Zillow relay: it lands in the conversation.
-  const mailTo = emailTo({ email: lead.email, zillow: zillowRelay((row as any).lead_key) }, lastIn);
+  // Only where the renter wrote to us themselves from Zillow (owner, Dec 16 2026): a message of theirs in the conversation.
+  const wroteOnZillow = facts.conversation.some((c) => c.who === 'them' && c.how === 'zillow' && c.words.trim());
+  const mailTo = emailTo({ email: lead.email, zillow: wroteOnZillow ? zillowRelay((row as any).lead_key) : null }, lastIn);
   const channel = o.channel && (o.channel === 'email' ? mailTo : lead.phone) ? o.channel : replyChannel({ ...lead, email: mailTo }, lastIn);
   if (!channel) return { ok: false, error: 'The lead has no email address, phone number or Zillow conversation.' };
   const ai = await aiSettings(o.aiDb ?? db);

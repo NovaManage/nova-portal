@@ -174,11 +174,40 @@ export function parseZillowEmail(mail: InboxEmail, opts: { ownDomains?: string[]
     out.message = clean(body.join('\n'));
   }
 
+  /* ---- a later message ("New message from a renter"): its words are under RENTER'S MESSAGE, whole (the lines at the
+     top are cut short with "..."), up to Zillow's message id; the renter is under RENTER'S NAME (owner, Dec 16 2026:
+     the chat showed these messages empty). */
+  const label = (l: string) => l.replace(/[’‘]/g, "'").toUpperCase();
+  const said = lines.findIndex((l) => label(l) === "RENTER'S MESSAGE");
+  if (said >= 0 && !out.message) {
+    const body: string[] = [];
+    for (const l of lines.slice(said + 1)) {
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(l) || /^RENTER'S [A-Z]+$/.test(label(l))) break;
+      body.push(l);
+      if (body.join(' ').length > 4000) break;
+    }
+    out.message = clean(body.join('\n'));
+    const who = lines.findIndex((l) => label(l) === "RENTER'S NAME");
+    if (who >= 0 && lines[who + 1] && label(lines[who + 1]) !== "RENTER'S MESSAGE") out.name ??= clean(lines[who + 1]);
+    if (out.relay) out.format ??= 'rental_manager';
+    if (out.format === 'rental_manager' && (out.kind === 'unreadable' || out.kind === 'inquiry')) out.kind = 'reply';
+  }
+
   /* ---- contact details: links first, then labelled lines ---------------------------- */
   out.email = normEmail(linkValue(html, 'mailto', notRenter))
     ?? normEmail(all.match(/^email:?\s*(\S+@\S+)$/im)?.[1]);
   if (out.email && notRenter.test(out.email)) out.email = null;
   out.phone = normPhone(linkValue(html, 'tel', null)) ?? normPhone(all.match(/^phone:?\s*([+\d().\-\s]{10,})$/im)?.[1]);
+  // Someone on our own domain who wrote through Zillow (owner, Dec 16 2026: a test from a staff Zillow account was set
+  // aside as unreadable): with a "<name> says:" message and no other way to reach them, their address is the contact.
+  // Zillow's own addresses never are.
+  if (!out.email && !out.phone && at >= 0) {
+    const zillowOwn = new RegExp(`@(?:[\\w-]+\\.)*(?:${own.slice(0, 5).map((d) => d.replace(/\./g, '\\.')).join('|')})$`, 'i');
+    const mine = [...html.matchAll(/href=["']mailto:([^"'?]+)/gi)].map((m) => normEmail(decodeEntities(decodeURIComponent(m[1])).trim()))
+      .concat([...all.matchAll(/^(\S+@\S+\.\S+)$/gm)].map((m) => normEmail(m[1])))
+      .find((e) => e && !zillowOwn.test(e));
+    if (mine) out.email = mine;
+  }
 
   /* ---- the About section: a label line, then its value line ------------------------- */
   for (let i = 0; i < lines.length - 1; i++) {
