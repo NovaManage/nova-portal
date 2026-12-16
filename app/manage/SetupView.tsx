@@ -32,7 +32,7 @@ const LISTS = [
 ] as const;
 
 export default function SetupView(p: any) {
-  const { properties, buildings, groups, entities, listsData, glAccounts, settings, rawSettings, runs, upcoming,
+  const { properties, groups, entities, listsData, glAccounts, settings, rawSettings, runs, upcoming,
     policyTypes, standards, exclusions, sublimits, recSettings, rmChanges, rmError, learning = null, locations = [] } = p;
   const seesLists = useCan('insurance.lists');
   const seesStandards = useCan('insurance.renewals.standards');
@@ -72,7 +72,7 @@ export default function SetupView(p: any) {
       <Sections groups={groupsNav} label="Insurance setup sections">
         {seesLists && (
           <PageSection id="properties" title="Properties" actions={addButton('properties', 'Add a part', canShared)}>
-            <PropertyManager key={properties.length} properties={properties} entities={entities} buildings={buildings} locations={locations}
+            <PropertyManager key={properties.length} properties={properties} entities={entities} locations={locations}
               adding={adding.properties} headless />
           </PageSection>
         )}
