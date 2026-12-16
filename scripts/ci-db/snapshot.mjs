@@ -1,0 +1,185 @@
+// Takes CI's database snapshot from the shared TEST project, read only (owner, Dec 16 2026), into supabase/ci/:
+//   schema.sql     the portal's schemas (public, private) with every function, view, policy, grant and trigger,
+//                  plus what lives outside them: the extensions they use, the default privileges of postgres
+//                  (check-security rule 14), the triggers on auth.users, the storage buckets and their policies;
+//   setup-data.sql the setup rows the portal and the seed expect (catalog, templates, settings, lists, the
+//                  original properties, the test logins' profiles and access), never a log, a token, an
+//                  invitation, another account or a row the seed makes itself (scripts/ci-db/lib.mjs);
+//   snapshot.json  when it was taken, the dated scripts/sql/ changes it covers, the test logins (id and email
+//                  only: CI gives them a new password every run) and how many rows each table brought.
+//
+// Why a snapshot and not the dated files replayed: those were applied by hand over months, some edited data the
+// test project no longer has, and they aren't promised to run from an empty database. The snapshot is what the
+// database is. When a pull request adds a dated file, apply it to the test project as usual, then take the
+// snapshot again (CI's "Database snapshot" job does it and hands the files over; or run this with the URL):
+//
+//   TEST_DATABASE_URL=postgresql://... node scripts/ci-db/snapshot.mjs
+//
+// It needs pg_dump and psql 17 (PG_BIN=/usr/lib/postgresql/17/bin), or PG_RUN="docker run --rm -i postgres:17.6"
+// to run them in a container. It refuses any database but the test project and changes nothing there.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  LOGIN_DOMAIN, NOT_COPIED, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
+  snapshotUrlRefusal,
+} from './lib.mjs';
+
+const OUT = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : 'supabase/ci';
+// The setup rows stay small: anything bigger is the seed's work, or a table that should be left out.
+const SETUP_LIMIT_BYTES = 3 * 1024 * 1024;
+
+const refusal = snapshotUrlRefusal(process.env.TEST_DATABASE_URL);
+if (refusal) { console.error(refusal); process.exit(2); }
+const url = sessionPoolerUrl(process.env.TEST_DATABASE_URL);
+
+const prefix = (process.env.PG_RUN ?? '').split(' ').filter(Boolean);
+const bin = (name) => (process.env.PG_BIN ? path.join(process.env.PG_BIN, name) : name);
+function run(name, args) {
+  const cmd = prefix.length ? prefix[0] : bin(name);
+  const full = prefix.length ? [...prefix.slice(1), name, ...args] : args;
+  const r = spawnSync(cmd, full, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+  if (r.status !== 0) {
+    // Never print the arguments: they hold the connection string.
+    console.error(`${name} failed (exit ${r.status}): ${(r.stderr || r.error?.message || '').replaceAll(url, '<TEST_DATABASE_URL>').slice(0, 2000)}`);
+    process.exit(1);
+  }
+  return r.stdout;
+}
+const sql = (q) => run('psql', [url, '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1', '-c', q]);
+const rows = (q) => sql(q).split('\n').filter(Boolean);
+
+// Read only, start to finish.
+const RO = 'set default_transaction_read_only = on; ';
+
+/* ------------------------------------------------------------------ schema */
+
+const dump = cleanDump(run('pg_dump', [
+  url, '--schema-only', '--schema=public', '--schema=private', '--no-subscriptions', '--no-publications',
+]));
+
+// Extensions the portal's schemas use (created in their own schemas, so not in the dump above).
+const extensions = rows(`${RO}select format('create extension if not exists %I with schema %I;', e.extname, n.nspname)
+  from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname <> 'plpgsql' order by e.extname`);
+
+// Default privileges of postgres across every schema (rule 14 of check-security.sql reads them), set to exactly
+// the test project's: what postgres creates later goes to nobody unless granted.
+const acl = rows(`${RO}select d.defaclobjtype || '|' || coalesce(nullif(g.grantee::regrole::text, '-'), 'PUBLIC') || '|' || g.privilege_type
+  from pg_default_acl d cross join lateral aclexplode(d.defaclacl) g
+ where d.defaclnamespace = 0 and d.defaclrole = 'postgres'::regrole and g.grantee <> d.defaclrole
+ order by 1`);
+const KIND = { r: 'TABLES', S: 'SEQUENCES', f: 'FUNCTIONS', T: 'TYPES', n: 'SCHEMAS' };
+const kinds = rows(`${RO}select distinct defaclobjtype from pg_default_acl where defaclnamespace = 0 and defaclrole = 'postgres'::regrole order by 1`);
+const defaults = [];
+for (const k of kinds) {
+  defaults.push(`ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE ALL ON ${KIND[k]} FROM PUBLIC, anon, authenticated, service_role;`);
+  for (const line of acl.filter((l) => l.startsWith(`${k}|`))) {
+    const [, grantee, priv] = line.split('|');
+    defaults.push(`ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT ${priv} ON ${KIND[k]} TO ${grantee === 'PUBLIC' ? 'PUBLIC' : `"${grantee}"`};`);
+  }
+}
+
+// The portal's triggers on Supabase's own tables (a new sign-in makes its profile; sign-in facts are kept).
+const authTriggers = rows(`${RO}select format('DROP TRIGGER IF EXISTS %I ON %s;', t.tgname, t.tgrelid::regclass) || ' ' || pg_get_triggerdef(t.oid) || ';'
+  from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+ where not t.tgisinternal and n.nspname = 'auth' order by 1`);
+
+// Storage: the buckets and the policies on files (the policy-documents bucket follows a person's limit).
+const buckets = rows(`${RO}select format('insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values (%L, %L, %L, %s, %L) on conflict (id) do nothing;',
+  id, name, public, coalesce(file_size_limit::text, 'null'), allowed_mime_types) from storage.buckets order by id`);
+const storagePolicies = rows(`${RO}select format('DROP POLICY IF EXISTS %I ON %I.%I; CREATE POLICY %I ON %I.%I AS %s FOR %s TO %s%s%s;',
+    policyname, schemaname, tablename, policyname, schemaname, tablename, permissive, cmd,
+    (select string_agg(case when r = 'public' then 'public' else quote_ident(r) end, ', ') from unnest(roles) r),
+    case when qual is not null then ' USING (' || qual || ')' else '' end,
+    case when with_check is not null then ' WITH CHECK (' || with_check || ')' else '' end)
+  from pg_policies where schemaname = 'storage' order by tablename, policyname`);
+
+const schema = [
+  '-- CI\'s database schema: the test project\'s, taken read only by scripts/ci-db/snapshot.mjs. Do not edit by hand;',
+  '-- take it again after a dated change in scripts/sql/ is applied to the test project (see that script).',
+  '',
+  ...extensions,
+  '',
+  dump.trim(),
+  '',
+  '-- Default privileges of postgres in every schema (check-security.sql rule 14).',
+  ...defaults,
+  '',
+  '-- The portal\'s triggers on auth tables.',
+  ...authTriggers,
+  '',
+  '-- Storage buckets and the policies on their files.',
+  ...buckets,
+  ...storagePolicies,
+  '',
+].join('\n');
+
+/* -------------------------------------------------------------- setup rows */
+
+const tables = rows(`${RO}select c.oid::regclass::text || '|' || exists (
+    select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'id' and a.atttypid = 'uuid'::regtype and not a.attisdropped)
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname in ('public', 'private') and c.relkind in ('r', 'p') and not c.relispartition
+ order by 1`).map((l) => { const [name, uuid] = l.split('|'); return { name, hasUuidId: uuid === 't' }; });
+
+const personFks = rows(`${RO}select f.conrelid::regclass::text || '|' || a.attname
+  from pg_constraint f join pg_attribute a on a.attrelid = f.conrelid and a.attnum = any (f.conkey)
+ where f.contype = 'f' and f.confrelid in ('auth.users'::regclass, 'public.profiles'::regclass) and array_length(f.conkey, 1) = 1
+ order by 1`);
+const personCols = new Map();
+for (const l of personFks) { const [t, c] = l.split('|'); personCols.set(t, [...(personCols.get(t) ?? []), c]); }
+
+const blocks = [];
+const counts = {};
+for (const t of tables) {
+  if (NOT_COPIED.has(t.name)) continue;
+  const cols = rows(`${RO}select attname from pg_attribute where attrelid = '${t.name}'::regclass and attnum > 0
+    and not attisdropped and attgenerated = '' order by attnum`);
+  const where = setupRowFilter({ hasUuidId: t.hasUuidId, personCols: personCols.get(t.name) ?? [] });
+  const colList = cols.map((c) => `"${c}"`).join(', ');
+  const data = run('psql', [url, '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-c',
+    `\\copy (select ${colList} from ${t.name} x where ${where} order by x::text) to stdout`]);
+  const n = data ? data.split('\n').filter((l) => l !== '').length : 0;
+  if (!n) continue;
+  counts[t.name] = n;
+  blocks.push(copyBlock(t.name, cols, data));
+}
+
+const setup = [
+  '-- CI\'s setup rows: the test project\'s, taken read only by scripts/ci-db/snapshot.mjs. Do not edit by hand.',
+  '-- Loaded as the superuser with triggers and foreign keys off (rows arrive in any order), before the seed.',
+  'SET session_replication_role = replica;',
+  '',
+  ...blocks,
+  'SET session_replication_role = DEFAULT;',
+  '',
+].join('\n');
+
+if (Buffer.byteLength(setup) > SETUP_LIMIT_BYTES) {
+  const big = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([t, n]) => `${t} ${n}`).join(', ');
+  console.error(`The setup rows come to ${(Buffer.byteLength(setup) / 1e6).toFixed(1)} MB, over ${SETUP_LIMIT_BYTES / 1e6} MB. `
+    + `The biggest: ${big}. Leave the seed's tables out (NOT_COPIED in scripts/ci-db/lib.mjs) rather than raise the limit.`);
+  process.exit(1);
+}
+
+const logins = rows(`${RO}select id || '|' || email from auth.users where email like '%@${LOGIN_DOMAIN}' order by email`)
+  .map((l) => { const [id, email] = l.split('|'); return { id, email }; });
+
+const changes = datedChanges(fs.readdirSync('scripts/sql'));
+const meta = {
+  note: 'Taken by scripts/ci-db/snapshot.mjs from the test project. CI fails when scripts/sql/ has a dated change not listed here.',
+  project: TEST_REF,
+  taken: new Date().toISOString().slice(0, 10),
+  changes,
+  logins,
+  setupRows: counts,
+};
+
+fs.mkdirSync(OUT, { recursive: true });
+fs.writeFileSync(path.join(OUT, 'schema.sql'), schema);
+fs.writeFileSync(path.join(OUT, 'setup-data.sql'), setup);
+fs.writeFileSync(path.join(OUT, 'snapshot.json'), JSON.stringify(meta, null, 2) + '\n');
+console.log(`Snapshot written to ${OUT}: schema ${(Buffer.byteLength(schema) / 1e3).toFixed(0)} kB, `
+  + `setup rows ${(Buffer.byteLength(setup) / 1e3).toFixed(0)} kB over ${Object.keys(counts).length} tables, `
+  + `${logins.length} test logins, ${changes.length} dated changes covered.`);
+for (const [t, n] of Object.entries(counts)) console.log(`  ${t}: ${n}`);

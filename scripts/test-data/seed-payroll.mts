@@ -18,10 +18,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { hashOf } from '@/lib/translate';
+import { seedTargetAllowed } from '../ci-db/lib.mjs';
 
-const TEST_REF = 'xyuivzejlpybxxnwtxic';
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-if (!url.includes(TEST_REF)) { console.error('Refusing: NEXT_PUBLIC_SUPABASE_URL is not the test project.'); process.exit(1); }
+// The test project or CI's own local Supabase (scripts/ci-db/local.mjs), never the live project.
+if (!seedTargetAllowed(url)) { console.error('Refusing: NEXT_PUBLIC_SUPABASE_URL is neither the test project nor a local Supabase.'); process.exit(1); }
 const db = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
 
 /* Fixed ids, so the seed can always find and remove its own rows. */

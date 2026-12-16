@@ -11,6 +11,7 @@
  *  - Rent Manager location 900 (the test project's made-up location) holds every property.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { seedTargetAllowed } from '../ci-db/lib.mjs';
 
 export const TEST_REF = 'xyuivzejlpybxxnwtxic';
 export const TODAY = '2026-11-18';
@@ -20,9 +21,10 @@ export const RM_LOCATION_NAME = 'Test location';
 export function client(): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-  // Never anything but the test project: the live portal holds real tenants and money.
-  if (!url.includes(TEST_REF)) {
-    console.error(`Refusing to run: NEXT_PUBLIC_SUPABASE_URL is not the test project (${TEST_REF}).`);
+  // Never anything but the test project, or CI's own local Supabase on its runner (scripts/ci-db/local.mjs):
+  // the live portal holds real tenants and money.
+  if (!seedTargetAllowed(url)) {
+    console.error(`Refusing to run: NEXT_PUBLIC_SUPABASE_URL is neither the test project (${TEST_REF}) nor a local Supabase.`);
     process.exit(2);
   }
   if (!key) { console.error('Refusing to run: SUPABASE_SERVICE_ROLE_KEY is not set.'); process.exit(2); }
