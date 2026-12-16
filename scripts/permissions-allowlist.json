@@ -36,7 +36,6 @@
     },
     "route-unguarded": {
       "app/collections/cases/page.tsx": 1,
-      "app/collections/letters/page.tsx": 1,
       "app/collections/page.tsx": 1,
       "app/collections/payments/page.tsx": 1,
       "app/collections/review/page.tsx": 1,

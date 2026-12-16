@@ -112,7 +112,9 @@ export function courtStep(c: { sent_attorney_on?: string | null; court?: Record<
           { v: 'judgment', label: 'Judgment entered', help: 'Straight to judgment — no stipulation.', date: 'Date of judgment' },
           { v: 'denied', label: 'Default denied — the attorney re-files', help: 'The court did not accept it. The case goes back to filing, with a new filing date.', date: 'Date denied',
             why: { label: 'Why was it denied?', options: DENIAL_REASONS } },
-          { v: 'late_appearance', label: 'The tenant filed an appearance after all', help: 'The case goes to court instead.', date: 'Court date' },
+          /* No date here: the follow-up counts from the return date, as the attorney's does, never from the
+             day the appearance is recorded (owner, Dec 16 2026). The court date is the next step. */
+          { v: 'late_appearance', label: 'The tenant filed an appearance after all', help: 'The case goes to court instead. Enter the court date once the court sets it.' },
         ] };
     }
     if (!ct.court_on) return { key: 'court_date', title: 'Enter the court date',
@@ -163,8 +165,9 @@ export function courtStep(c: { sent_attorney_on?: string | null; court?: Record<
           help: 'The case waits for the court date. There a new stipulation can be agreed, or the court rules on the objection.', date: 'Court date' },
         PAID_WAIT,
         /* A tenant who defaulted can still appear after the judgment; the court then sets a date (owner, Nov 2026).
-           An appearance comes once, after the summons: a tenant who already appeared is never asked again (owner, Dec 7 2026). */
-        ...(everAppeared(ct) ? [] : [{ v: 'appearance', label: 'The tenant filed an appearance — court date set', help: 'The case goes back to court on that date. What was recorded so far is kept on the case.', date: 'Court date' }]),
+           An appearance comes once, after the summons: a tenant who already appeared is never asked again (owner, Dec 7 2026).
+           It asks no date: the court date is the next step (owner, Dec 16 2026). */
+        ...(everAppeared(ct) ? [] : [{ v: 'appearance', label: 'The tenant filed an appearance', help: 'The case goes back to court. What was recorded so far is kept on the case; enter the court date once the court sets it.' }]),
         paidInFull(ct),
       ] };
   }
@@ -260,7 +263,12 @@ export function applyCourtStep(ct0: Record<string, any>, step: CourtStep, choice
         ct.default_denied_on = date; delete ct.court_on; delete ct.affidavit;
         return { court: ct, say: `Default judgment denied ${d}${why ? ` — ${why}` : ''}; the attorney re-files` };
       }
-      if (choice === 'late_appearance') { round('Late appearance'); ct.appeared = 'yes'; ct.court_on = date; return { court: ct, say: `The tenant filed an appearance after all — court ${d}` }; }
+      /* The default's filing date (court_on) goes with the round; the court date is entered next, so the
+         follow-up counts from the return date until then, never from the day this is recorded. */
+      if (choice === 'late_appearance') {
+        round('Late appearance'); ct.appeared = 'yes'; delete ct.court_on; delete ct.affidavit;
+        return { court: ct, say: 'The tenant filed an appearance after all — the court date is next' };
+      }
       ct.judgment_on = date; ct.stipulation = 'no'; return { court: ct, say: `Default judgment entered ${d}` };
     case 'court_date': ct.court_on = date; return { court: ct, say: `Court date ${d}` };
     case 'court_result':
@@ -277,8 +285,9 @@ export function applyCourtStep(ct0: Record<string, any>, step: CourtStep, choice
         // The judgment so far is kept in the record; the case is back in court on the new date.
         round(`The tenant filed an appearance after the ${yes(ct0.stipulation) ? 'stipulation' : 'judgment'} of ${fmtDay(ct0.judgment_on)}`);
         for (const k of AFTER_COURT) delete ct[k];
-        ct.appeared = 'yes'; ct.court_on = date;
-        return { court: ct, say: `The tenant filed an appearance — court date ${d}` };
+        // The old court date goes with the round: the new one is asked next.
+        ct.appeared = 'yes'; delete ct.court_on; delete ct.affidavit;
+        return { court: ct, say: 'The tenant filed an appearance — the court date is next' };
       }
       if (choice === 'objection') {
         // The objection waits for its court date like any motion; a new stipulation is agreed there, if at all.

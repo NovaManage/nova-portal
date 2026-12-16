@@ -191,6 +191,11 @@ async function seed() {
     if (stage === 'on_hold') { c.hold_until = addDays(TODAY, r.int(3, 20)); ev(c.id, null, nyAt(addDays(TODAY, -2), 16), 'decision', EVENT_TEXT.decision[1]); }
     if (k % 7 === 3 && !['approved', 'intake'].includes(stage)) c.auto = { ...c.auto, paid: true, paid_since_ntq: c.balance_at_ntq - 90 };
     c.owed_now = c.auto?.paid ? r.int(0, 99) : Number((c.balance_at_ntq + t.rent * r.int(0, 2)).toFixed(2));
+    /* Letters suggested to remove (owner, Dec 16 2026): one waiting letter paid in full since the NTQ,
+       one with a dated promise in a note since it. */
+    if (stage === 'issued' && k === 1) { c.owed_now = 0; c.auto = { ...c.auto, paid: true, paid_since_ntq: c.balance_at_ntq, last_paid_on: addDays(TODAY, -1) }; }
+    if (stage === 'issued' && k === 5) c.auto = { ...c.auto, history_notes: [{ at: nyAt(addDays(TODAY, -1), 14), category: 'Collections',
+      text: `Spoke with the tenant: will pay $${Math.round(c.owed_now)} on ${addDays(TODAY, 6).slice(5).replace('-', '/')}` }] };
     for (let e = 0; e < r.int(2, 10); e++) ev(c.id, null, nyAt(addDays(TODAY, -r.int(0, 40)), 9 + e), r.pick(['note', 'recheck', 'override', 'doc', 'auto'] as const),
       r.chance(0.08) ? EVENT_TEXT.note[1] : r.pick(EVENT_TEXT[r.pick(['note', 'recheck', 'override', 'doc', 'auto'] as const)]));
     c.updated_at = nyAt(addDays(TODAY, -r.int(0, 4)), 15);

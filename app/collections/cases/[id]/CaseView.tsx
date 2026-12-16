@@ -83,7 +83,7 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
      showed paid from the morning's read after a legal bill was posted in the afternoon). */
   useEffect(() => {
     const age = c.refreshed_at ? Date.now() - Date.parse(c.refreshed_at) : Infinity;
-    if (canEdit && c.status === 'open' && age > 15 * 60_000) reader.read();
+    if (canEdit && c.status === 'open' && age > 15 * 60_000) reader.read(true);
     // Once per case opened, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.id]);

@@ -32,6 +32,10 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
   // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
   const { run: runIt, busy } = useRun();
   const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
+  /* A decision is sent and the next tenant comes up at once, without waiting for the answer (owner, Dec 16
+     2026: the review must be quick). The answer comes as a toast, and a refused one leaves the tenant in
+     "To decide" with the reason; Rent Manager and the letter are done on the server after it answers. */
+  const send = (fn: () => Promise<Res>) => { void run(fn); return true; };
   const { ask, dialog } = useReason();
   const router = useRouter();
   const reader = useRmRead(() => pullReviewNow(kind));
@@ -62,21 +66,21 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
     if (d === 'wait') {
       const res = await ask(`Wait on ${r.name}`, `They come back to “To decide” on the date, with fresh figures from Rent Manager.${sugg}`,
         { cta: 'Wait', date: r.rec_wait_until ?? addDays(today, 7), dateLabel: 'Recheck on', initial });
-      return res ? run(() => decide(r.id, 'wait', res.date ?? undefined, res.note)) : false;
+      return res ? send(() => decide(r.id, 'wait', res.date ?? undefined, res.note)) : false;
     }
     if (d === 'skip') {
       const res = await ask(`Skip ${r.name} this month`, `If they still owe next month they are listed again, and this reason is shown beside them.${sugg}`, { cta: 'Skip', initial });
-      return res ? run(() => decide(r.id, 'skip', undefined, res.note)) : false;
+      return res ? send(() => decide(r.id, 'skip', undefined, res.note)) : false;
     }
     const dnq = r.do_not_ntq;
-    if (!dnq && !against) return (await confirmWrite(r, d)) ? run(() => decide(r.id, d)) : false;
+    if (!dnq && !against) return (await confirmWrite(r, d)) ? send(() => decide(r.id, d)) : false;
     const res = await ask(dnq ? `${label(d)} over a “Do NOT issue NTQ” note` : `${label(d)} instead of ${label(r.recommendation)}`,
       dnq ? `The PM wrote not to issue a NTQ for ${r.name}. Say why it goes ahead.` : `The suggestion for ${r.name} is ${label(r.recommendation)}: ${r.rec_reason}.`,
       { cta: 'Continue' });
     /* Against the suggestion too, nothing is written until the confirmation that says what happens
        in Rent Manager and the fee it posts (COL-01; until Nov 2026 this path skipped it). */
     if (!res || !(await confirmWrite(r, d))) return false;
-    return run(() => decide(r.id, d, undefined, res.note));
+    return send(() => decide(r.id, d, undefined, res.note));
   };
   const undo = async (r: any) => {
     const res = await ask('Undo the decision', `${r.name} goes back to “To decide”.`, { cta: 'Undo' });
@@ -123,12 +127,13 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
     return (
       <div className="n-stack tight" role="group" aria-label={`Decide for ${r.name}`}>
         <div className="n-row">
-          {!r.s8_tenant && <Button variant={v('ntq')} disabled={busy} onClick={() => go('ntq')}>NTQ</Button>}
-          <Button variant={v('intake')} disabled={busy} onClick={() => go('intake')}>Attorney intake</Button>
-          <Button variant={v('wait')} disabled={busy} onClick={() => go('wait')}>Wait…</Button>
-          <Button variant={v('skip')} disabled={busy} onClick={() => go('skip')}>Skip…</Button>
+          {/* Not held by the tenant before still answering: each decision is its own request. */}
+          {!r.s8_tenant && <Button variant={v('ntq')} onClick={() => go('ntq')}>NTQ</Button>}
+          <Button variant={v('intake')} onClick={() => go('intake')}>Attorney intake</Button>
+          <Button variant={v('wait')} onClick={() => go('wait')}>Wait…</Button>
+          <Button variant={v('skip')} onClick={() => go('skip')}>Skip…</Button>
         </div>
-        <span className="n-sub">The suggested choice is gold. Choosing another asks why. {r.s8_tenant ? '' : 'NTQ asks you to confirm, then issues it in Rent Manager and makes the letter. '}
+        <span className="n-sub">The suggested choice is gold. Choosing another asks why. {r.s8_tenant ? '' : 'NTQ asks you to confirm; the next tenant comes up while it is issued in Rent Manager and its letter made. '}
           Attorney intake starts the eviction in Rent Manager and leaves the NTQ and the case to the attorney; you fill out the intake from the case.</span>
       </div>
     );
@@ -139,7 +144,7 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
       {bulk && <Confirm title={`Accept the suggestion for ${pickedRows.length} tenant${pickedRows.length === 1 ? '' : 's'}`}
         confirmLabel={`Accept ${pickedRows.length} suggestion${pickedRows.length === 1 ? '' : 's'}`} busy={busy} onClose={() => setBulk(false)}
         onConfirm={() => run(() => acceptSuggestions(pickedRows.map((r) => r.id))).then(() => { setBulk(false); setPicked(new Set()); })}>
-        <p>Each tenant gets their own suggestion. Every NTQ among them is issued in Rent Manager at once and its letter made.
+        <p>Each tenant gets their own suggestion. Every NTQ among them is issued in Rent Manager and its letter made just after, while you go on.
           {intakePicked > 0 && ` ${intakePicked} attorney intake${intakePicked === 1 ? ' starts its' : 's start their'} eviction in Rent Manager.`}
           {' '}A suggested wait or skip keeps the suggestion’s reason.</p>
         {dnqPicked > 0 && <p className="n-sub">{dnqPicked} with a PM’s “Do NOT issue NTQ” note {dnqPicked === 1 ? 'is' : 'are'} never sent to NTQ or intake in bulk.</p>}
