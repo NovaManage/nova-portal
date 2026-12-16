@@ -369,6 +369,9 @@ th.num .n-sort { flex-direction: row-reverse; }
     content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--font-body);
     font-size: var(--text-2xs); font-weight: 600; color: var(--ink-500); }
   .n-table.cards td[data-label=""]:not(:first-child), .n-table.cards td[colspan] { grid-column: 1 / -1; }
+  /* A column marked phoneWide (a select of long names) takes the card's width, so its words aren't cut
+     at half width with larger text ("Counts under" on Properties, Dec 16 2026). */
+  .n-table.cards td.n-phone-wide { grid-column: 1 / -1; }
   .n-table.cards td:empty { display: none; }
   /* A row drawn as a card has no column to line figures up in, so its figures are the body font with
      tabular digits like every other figure outside a table's columns. */

@@ -195,7 +195,7 @@ The one table for registers and money. A table of six columns or fewer keeps a r
 - **Totals:** `total: 'sum'` on a column and `totalsLabel` show a totals row under a 2px ink rule, summed in cents so it ties to the rows shown.
 - `rowHref` makes a row open its record (a click on a link, button or field inside the row does its own thing). `attention` tints a row; `selected` marks it; `groupBy` adds bands.
 - `groupBy` with `groupBand(key, rows)` draws each group's band with its own content (a name, counts, badges, actions; Recommendations by property or by letter). `expanded(r)` opens a row in place: what it returns shows under the row, across the table, until it returns null.
-- **On a phone each row becomes a card**, every cell labelled by its column (labels written in the markup, never added after load). A card has no columns, so its figures are the body font with tabular digits, not mono. Set `cards={false}` for a comparison of figures, which scrolls inside its panel instead.
+- **On a phone each row becomes a card**, every cell labelled by its column (labels written in the markup, never added after load). A card has no columns, so its figures are the body font with tabular digits, not mono. Set `cards={false}` for a comparison of figures, which scrolls inside its panel instead. A column marked `phoneWide` (a select of long names, such as a property's "Counts under") takes the card's whole width there instead of half.
 - No vertical gridlines; rows divide with a soft hairline.
 
 ### Toolbar, chips

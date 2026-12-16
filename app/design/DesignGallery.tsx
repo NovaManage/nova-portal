@@ -246,7 +246,7 @@ export default function DesignGallery() {
           <DataTable columns={COLS} rows={BILLS} rowKey={(r) => r.id} stickyKey="design.bills" attention={(r) => !!r.tie}
             totalsLabel={(rs) => `Total, ${rs.length} bills`} />
         </Card>
-        <Footnote>Every column sorts; the order is remembered for the session. Negatives are in brackets. On a phone each row is a card.</Footnote>
+        <Footnote>Every column sorts; the order is remembered for the session. Negatives are in brackets. On a phone each row is a card; a column marked <code>phoneWide</code> (a select of long names) takes the card’s whole width.</Footnote>
       </Section>
 
       <Section title="Messages, empty and loading" id="s-alerts">
