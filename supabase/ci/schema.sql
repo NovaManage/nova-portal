@@ -8533,14 +8533,18 @@ CREATE TABLE public.leasing_offers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     property_id uuid NOT NULL,
     unit_id uuid,
-    first_month_cents integer DEFAULT 9900 NOT NULL,
+    first_month_cents integer,
     starts_on date,
     ends_on date NOT NULL,
     note text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by uuid,
+    kind text DEFAULT 'first_month'::text NOT NULL,
+    move_in_from date,
     CONSTRAINT leasing_offers_check CHECK (((starts_on IS NULL) OR (starts_on <= ends_on))),
     CONSTRAINT leasing_offers_first_month_cents_check CHECK (((first_month_cents >= 0) AND (first_month_cents <= 1000000))),
+    CONSTRAINT leasing_offers_kind_amount_check CHECK ((((kind = 'first_month'::text) = (first_month_cents IS NOT NULL)) AND ((kind = 'no_proration'::text) = (move_in_from IS NOT NULL)))),
+    CONSTRAINT leasing_offers_kind_check CHECK ((kind = ANY (ARRAY['first_month'::text, 'no_proration'::text]))),
     CONSTRAINT leasing_offers_note_check CHECK (((note IS NULL) OR (length(note) <= 300)))
 );
 
@@ -8550,7 +8554,19 @@ ALTER TABLE public.leasing_offers OWNER TO postgres;
 -- Name: TABLE leasing_offers; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON TABLE public.leasing_offers IS 'A first-month offer ($99 first month) on a property or one of its units, until its end date. Shown on Units and used by the Payments received step.';
+COMMENT ON TABLE public.leasing_offers IS 'A move-in offer on a property or one of its units, until its end date: a lower first month, or no prorated rent. Shown on Units and Leads; the first-month kind is used by the Payments received step.';
+
+--
+-- Name: COLUMN leasing_offers.kind; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_offers.kind IS 'first_month: a lower first month (first_month_cents). no_proration: move in from move_in_from with no rent for the rest of that month.';
+
+--
+-- Name: COLUMN leasing_offers.move_in_from; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_offers.move_in_from IS 'For no_proration: the first move-in day the offer covers.';
 
 --
 -- Name: leasing_places; Type: TABLE; Schema: public; Owner: postgres
@@ -8875,6 +8891,8 @@ CREATE TABLE public.leasing_units (
     state text,
     zip text,
     place_id uuid,
+    rm_prospect_id integer,
+    held_for text,
     CONSTRAINT leasing_units_kind_check CHECK ((kind = ANY (ARRAY['residential'::text, 'commercial'::text, 'parking'::text, 'storage'::text]))),
     CONSTRAINT leasing_units_placed_by_check CHECK ((placed_by = ANY (ARRAY['address'::text, 'unit name'::text, 'property'::text]))),
     CONSTRAINT leasing_units_rent_cents_check CHECK (((rent_cents IS NULL) OR (rent_cents >= 0))),
@@ -8882,6 +8900,18 @@ CREATE TABLE public.leasing_units (
 );
 
 ALTER TABLE public.leasing_units OWNER TO postgres;
+
+--
+-- Name: COLUMN leasing_units.rm_prospect_id; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_units.rm_prospect_id IS 'The Rent Manager prospect the unit is reserved for (same location as the unit), while it is held.';
+
+--
+-- Name: COLUMN leasing_units.held_for; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_units.held_for IS 'That prospect''s name in Rent Manager, while the unit is held.';
 
 --
 -- Name: module_exclusions; Type: TABLE; Schema: public; Owner: postgres
