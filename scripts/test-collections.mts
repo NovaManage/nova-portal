@@ -1771,6 +1771,21 @@ t('a NTQ letter is suggested to remove when the tenant paid, paid most, or promi
   assert.equal(letterRemoval({ ...base, owed_now: null, auto: null }, S, today), null);
 });
 
+// A lease signed electronically in Rent Manager is on its packet, not a note: it was never sent (owner, Dec 16 2026).
+t('the documents of a completed e-signing packet are files to send, marked by the packet', async () => {
+  const { filesOfPackets } = await import('@/lib/rm-history-files-core');
+  const doc = (id: number, name: string) => ({ Name: name, CurrentFileID: id, CurrentFile: { FileID: id, Extension: '.pdf' } });
+  const got = filesOfPackets([
+    { SignableDocumentPacketID: 598, Name: 'Prospect Lease - Signable', Status: 'Completed', CompletedDate: '2026-09-04T14:13:23',
+      SignableDocuments: [doc(84986, 'Prospect Lease - Signable'), doc(84988, 'Lead Disclosure - Signable')] },
+    { SignableDocumentPacketID: 600, Name: 'Renewal', Status: 'Published', SignableDocuments: [doc(9, 'Renewal')] }, // not signed yet
+  ], /lease|renew/i);
+  assert.equal(got.length, 2);
+  assert.deepEqual(got.map((f) => [f.id, f.noteId, f.date]), [[84986, -598, '2026-09-04'], [84988, -598, '2026-09-04']]);
+  assert.ok(got.every((f) => f.match));          // the packet's name says lease: every document of it is likely
+  assert.ok(/Signed electronically/.test(got[0].note));
+});
+
 // Rent Manager refuses a close with no outcome: "Other" left three NTQs open there (owner, Dec 16 2026).
 t('an eviction is always closed with an outcome, Withdrawal when none asked for is in the location', async () => {
   const { closeOutcome } = await import('@/lib/collections-stages');
