@@ -4,6 +4,7 @@ import { holds, myPermissions, refusalAny } from '@/lib/permissions/server';
 import { backTo } from '@/components/payroll/backTo';
 import { Badge, Card, CardHead, Empty, PageSection, QueueRow, ServerTable, SetupPage, fmtDateTime, type SectionGroup, type ServerRow } from '@/components/ui';
 import { callResult } from '@/lib/scheduler-health';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import EmployeesView from './employees/EmployeesView';
 import CtSavingsView from './myctsavings/CtSavingsView';
 import MatchPanel from './myctsavings/MatchPanel';
@@ -36,6 +37,9 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
     myPermissions(), loadReady(sb), loadEmployees(sb), loadCtSavings(sb), loadReminders(sb), loadCodes(sb), loadRentManager(sb), loadDiagnostics(sb),
   ]);
   const counts = codes ? codeCounts(codes) : {};
+  /* The property filter every module shares, on the property lists below (owner, Dec 16 2026). Only for
+     showing: Payroll's own setup, its SBM trades and departments included, stays keyed by short name. */
+  const foundation = codes ? await loadPropertyFoundation(sb) : null;
   const groups: SectionGroup[] = [
     { title: 'Before each payroll', items: [
       ...(ready ? [{ id: 'ready', label: 'Ready for the next payroll?', count: `${ready.filter((r) => r.ok).length}/${ready.length}` }] : []),
@@ -96,7 +100,7 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
             <CtSavingsView people={cts.people} code={cts.code} roster={cts.roster} />
           </PageSection>
         )}
-        {codes && <CodesSections {...codes} />}
+        {codes && <CodesSections {...codes} foundation={foundation} />}
         {rm && (
           <PageSection id="rent-manager" title="Posting to Rent Manager"
             sub="A read-only pass over each Rent Manager location, and the IDs a run posts with there. Every location is its own database: nothing is carried from one to another.">

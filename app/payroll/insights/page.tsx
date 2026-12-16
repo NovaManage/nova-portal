@@ -8,6 +8,7 @@ import InsightsView from './InsightsView';
 import { notFound } from 'next/navigation';
 import { payReader } from '@/lib/permissions/pay-reader';
 import { redactInsightSlices, insightHides } from '@/lib/permissions/redact';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 import { Footnote, Page, PageHead } from '@/components/ui';
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,8 @@ export default async function Insights() {
   /* Every run is read for whoever may see Insights (lib/permissions/pay-reader) and worked
      out here on the server. What goes to the browser is stripped first: without Cost by
      person no line names a person, and a pay figure they may not see is not sent at all. */
-  const reader = await payReader(await supabaseServer(), 'payroll.insights');
+  const user = await supabaseServer();
+  const reader = await payReader(user, 'payroll.insights');
   if (reader.refused) notFound();
   const sb = reader.db;
 
@@ -100,6 +102,11 @@ export default async function Insights() {
   const properties = (await readAll(() => sb.from('v_payroll_properties')
     .select('short_name, units, portfolio, payroll_location, commission_location, rm_property')
     .eq('active', true).order('short_name'))).data ?? [];
+  /* The property filter every module shares, on the views by property (owner, Dec 16 2026). Each short
+     name's portal property, hidden ones too (an older run can bill a property since hidden); read apart
+     from the list above so the views' own figures are worked out exactly as before. */
+  const [foundation, linked] = await Promise.all([loadPropertyFoundation(user),
+    readAll(() => sb.from('v_payroll_properties').select('short_name, property_id').not('property_id', 'is', null).order('short_name'))]);
 
   return (
     <Page template="list">
@@ -109,6 +116,8 @@ export default async function Insights() {
       <InsightsView
         runs={JSON.parse(JSON.stringify(redactInsightSlices(slices, reader.perms)))}
         properties={properties}
+        foundation={foundation}
+        propertyIds={(linked.data ?? []) as { short_name: string; property_id: string }[]}
         hides={insightHides(reader.perms)}
       />
       {noPeriod > 0 && <Footnote>{noPeriod} run{noPeriod === 1 ? ' is' : 's are'} left out: {noPeriod === 1 ? 'its' : 'their'} pay period can’t be read.</Footnote>}

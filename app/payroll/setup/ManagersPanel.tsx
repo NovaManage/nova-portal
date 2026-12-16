@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Button, DataTable, Drawer as Modal, Confirm, Figures, type ConfirmSpec, Empty } from '@/components/ui';
+import { Button, DataTable, Drawer as Modal, Confirm, Figures, PropertyFilter, type ConfirmSpec, Empty } from '@/components/ui';
+import { usePayrollPick } from '@/components/payroll/usePayrollPick';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { saveManagerAssignment, deleteManagerAssignment } from '@/lib/payroll-actions';
 import { WithHidden, NoteInput } from '@/components/Hidden';
 
-export default function ManagersPanel({ assignments, properties }: any) {
+export default function ManagersPanel({ assignments, properties, foundation }: any) {
   const { run, busy } = useRun();
   const canEdit = useCan('payroll.setup', 'edit');
   const [editing, setEditing] = useState<any | 'new' | null>(null);
@@ -34,6 +35,12 @@ export default function ManagersPanel({ assignments, properties }: any) {
       p.active && (p.units ?? 0) > 0 && !byProp.has(p.short_name));
     return { off, unassigned };
   }, [assignments, properties]);
+
+  /* The shared property filter narrows the table only. The checks above and the units each manager's pay
+     divides over stay whole: a manager's pay is split over all their properties, whatever is shown. */
+  const place = usePayrollPick('payroll.setup.managers', foundation, properties);
+  const placeRows = useMemo(() => assignments.map((a: any) => place.idFor(a.short_name)), [assignments, place]);
+  const rows = useMemo(() => assignments.filter((a: any) => place.matches(a.short_name)), [assignments, place]);
 
   const byManager = useMemo(() => {
     const m = new Map<string, number>();
@@ -68,10 +75,13 @@ export default function ManagersPanel({ assignments, properties }: any) {
       <div className="n-card">
         <header className="n-card-head">
           <h2>Who manages what <span className="n-tabular n-sub">
-            {assignments.length}</span></h2>
-          {canEdit && (
-            <Button variant="primary" onClick={() => setEditing('new')}>+ Add an assignment</Button>
-          )}
+            {rows.length === assignments.length ? assignments.length : `${rows.length} of ${assignments.length}`}</span></h2>
+          <div className="n-row">
+            <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={place.pick} onChange={place.setPick} />
+            {canEdit && (
+              <Button variant="primary" onClick={() => setEditing('new')}>+ Add an assignment</Button>
+            )}
+          </div>
         </header>
         <div className="n-card-body">
           <p className="n-sub n-measure n-m0">
@@ -81,8 +91,9 @@ export default function ManagersPanel({ assignments, properties }: any) {
           </p>
         </div>
         <DataTable<any> stickyKey="payroll.setup.managers" caption="Who manages what"
-          rows={assignments} rowKey={(a) => a.id} onRowClick={(a) => setEditing(a)}
-          empty={<Empty title="Nobody is assigned yet." />}
+          rows={rows} rowKey={(a) => a.id} onRowClick={(a) => setEditing(a)}
+          empty={assignments.length ? <Empty title="Nothing at the properties chosen">Clear the property filter to see every assignment.</Empty>
+            : <Empty title="Nobody is assigned yet." />}
           totalsLabel={(rs) => `Total, ${rs.length} assignment${rs.length === 1 ? '' : 's'}`}
           columns={[
             { key: 'short_name', label: 'Property', render: (a) => <>

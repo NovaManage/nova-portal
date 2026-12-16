@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { isHiddenText, noteSeed } from '@/lib/permissions/redact';
-import { Button, DataTable, Drawer as Modal, Confirm, type Column, type ConfirmSpec, Menu, Empty } from '@/components/ui';
+import { Button, DataTable, Drawer as Modal, Confirm, PropertyFilter, type Column, type ConfirmSpec, Menu, Empty } from '@/components/ui';
+import { usePayrollPick } from '@/components/payroll/usePayrollPick';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import {
@@ -33,7 +34,7 @@ export const nameMatches = (label: string, person: string) => {
   return want.length > 0 && want.every((w) => have.has(w));
 };
 
-export default function TradesPanel({ departments, properties, groups, onDept = {}, onDeptPeriod = null }: any) {
+export default function TradesPanel({ departments, properties, groups, foundation, onDept = {}, onDeptPeriod = null }: any) {
   const { run, busy } = useRun();
   const canEdit = useCan('payroll.setup', 'edit');
   const [editing, setEditing] = useState<any | 'new' | null>(null);
@@ -42,6 +43,11 @@ export default function TradesPanel({ departments, properties, groups, onDept = 
   const [showHidden, setShowHidden] = useState(false);
 
   const live = properties.filter((p: any) => p.active);
+  /* The shared property filter narrows "Who covers what" only, for showing. Each department's coverage
+     and units (what its cost is split by, the SBM trades included) are worked out over every property. */
+  const place = usePayrollPick('payroll.setup.coverage', foundation, properties);
+  const covered = live.filter((p: any) => SLOTS.some(([k]) => p[k]));
+  const coveredShown = covered.filter((p: any) => place.matches(p.short_name));
 
   /** Which properties name each department, and how many units they carry. */
   const coverage = useMemo(() => {
@@ -181,7 +187,12 @@ export default function TradesPanel({ departments, properties, groups, onDept = 
       </div>
 
       <div className="n-card">
-        <header className="n-card-head"><h2>Who covers what</h2></header>
+        <header className="n-card-head"><h2>Who covers what</h2>
+          <div className="n-row">
+            <PropertyFilter size="md" foundation={foundation} rows={covered.map((p: any) => place.idFor(p.short_name))}
+              value={place.pick} onChange={place.setPick} />
+          </div>
+        </header>
         <div className="n-card-body">
           <p className="n-sub n-measure n-m0">
             The other side of the same thing, property by property. Additional maintenance is
@@ -190,7 +201,8 @@ export default function TradesPanel({ departments, properties, groups, onDept = 
           </p>
         </div>
         <DataTable<any> stickyKey="payroll.setup.coverage" caption="Who covers what"
-          rows={live.filter((p: any) => SLOTS.some(([k]) => p[k]))} rowKey={(p) => p.short_name}
+          rows={coveredShown} rowKey={(p) => p.short_name}
+          empty={covered.length ? <Empty title="Nothing at the properties chosen">Clear the property filter to see every property.</Empty> : undefined}
           columns={[
             { key: 'short_name', label: 'Property', render: (p) => <span className="n-strong">{p.short_name}</span> },
             { key: 'units', label: 'Units', kind: 'num', render: (p) => p.units ?? '—' },

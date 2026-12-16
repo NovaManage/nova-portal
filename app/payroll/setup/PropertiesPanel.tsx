@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, DataTable, Empty, Field, Menu, Drawer as Modal, Confirm, type ConfirmSpec } from '@/components/ui';
+import { Button, DataTable, Empty, Field, Menu, PropertyFilter, Drawer as Modal, Confirm, type ConfirmSpec } from '@/components/ui';
+import { usePayrollPick } from '@/components/payroll/usePayrollPick';
 import { NoteInput } from '@/components/Hidden';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
@@ -16,7 +17,7 @@ const TRADES: [string, string, string][] = [
   ['add_maintenance_dept', 'Additional maintenance', 'SP M'],
 ];
 
-export default function PropertiesPanel({ properties, departments, options, listingLocations, locations }: any) {
+export default function PropertiesPanel({ properties, departments, options, listingLocations, locations, foundation }: any) {
   const { run, busy } = useRun();
   const canEdit = useCan('payroll.setup', 'edit');
   // Only a property the listing brought in is edited here; none is added by hand (PAY-02).
@@ -30,13 +31,17 @@ export default function PropertiesPanel({ properties, departments, options, list
   const tradesFor = (prefix: string) =>
     departments.filter((d: any) => d.is_sbm_trade && String(d.code).startsWith(prefix));
 
-  const rows = properties.filter((p: any) => {
+  // The shared property filter, for showing only: what each property bills to and who covers it is unchanged.
+  const place = usePayrollPick('payroll.setup.properties', foundation, properties);
+  // Every filter but the property filter, which counts its own choices from what these leave.
+  const others = properties.filter((p: any) => {
     if (!showHidden && !p.active) return false;
     if (!q.trim()) return true;
     return `${p.short_name} ${p.rm_property ?? ''} ${p.listing_location ?? ''}`
       .toLowerCase().includes(q.trim().toLowerCase());
   });
-  const totalUnits = properties.filter((p: any) => p.active)
+  const rows = others.filter((p: any) => place.matches(p.short_name));
+  const totalUnits = properties.filter((p: any) => p.active && place.matches(p.short_name))
     .reduce((s: number, p: any) => s + (p.units ?? 0), 0);
 
   /* A trade slot holding something that is not a department is a note saying
@@ -65,6 +70,8 @@ export default function PropertiesPanel({ properties, departments, options, list
           <div className="n-row">
             <input className="n-input auto" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find…"
               aria-label="Find a property" />
+            <PropertyFilter size="md" foundation={foundation} rows={others.map((p: any) => place.idFor(p.short_name))}
+              value={place.pick} onChange={place.setPick} />
             <label className="n-check n-nowrap">
               <input type="checkbox" checked={showHidden}
                 onChange={(e) => setShowHidden(e.target.checked)} />
@@ -85,7 +92,7 @@ export default function PropertiesPanel({ properties, departments, options, list
         <DataTable<any> stickyKey="payroll.setup.properties" caption="Properties"
           rows={rows} rowKey={(p) => p.short_name} onRowClick={(p) => setEditing(p)}
           rowClass={(p) => (p.active ? undefined : 'dim')}
-          empty={<Empty title="Nothing matches">Clear the search, or tick Show hidden.</Empty>}
+          empty={<Empty title="Nothing matches">Clear the search or the property filter, or tick Show hidden.</Empty>}
           totalsLabel={(rs) => `Total, ${rs.length} propert${rs.length === 1 ? 'y' : 'ies'}`}
           columns={[
             { key: 'short_name', label: 'Property', render: (p) => <>
