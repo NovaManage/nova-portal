@@ -6,7 +6,7 @@
 #     follows each changed file through the imports to the pages that use it) plus a smoke set;
 #   - a pull request that changes a shared design file (the styles, components/ui, the shell, permissions,
 #     modules, this check) runs the full sweep instead, split into parts that run four at a time
-#     (layout-sweep.yml), one sweep at a time across pull requests and the nightly run;
+#     (layout-sweep.yml), one run on the test database at a time across pull requests (ci-wait-turn.mjs);
 #   - nothing runs on a schedule: the checks run only when something changes (owner, Nov 22 2026, after the
 #     nightly sweep alone used more than the month's 2,000 free Actions minutes). A full check of every page
 #     at every width is a manual run (Actions > Design > Run workflow), e.g. once after a run of merges.
@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: read
+  # The test database queue reads the other runs' jobs (scripts/ci-wait-turn.mjs).
+  actions: read
 
 # A newer push to the same pull request replaces the run still going: only the latest commit is merged.
 concurrency:
@@ -41,8 +43,9 @@ jobs:
   design:
     runs-on: ubuntu-latest
     # Every job stops well before GitHub's hour, so a slow run fails fast and says so (CLAUDE.md). The
-    # scoped layout check's own budget (12 minutes) leaves room for install, build and the signed-out pages.
-    timeout-minutes: 20
+    # scoped layout check's own budget (12 minutes) leaves room for install, build and the signed-out pages
+    # inside 20; the rest is for waiting for the test database when this job checks signed-in pages itself.
+    timeout-minutes: 50
     outputs:
       full: ${{ steps.scope.outputs.full }}
       sweep: ${{ steps.scope.outputs.sweep }}
@@ -189,6 +192,8 @@ jobs:
       # The layout rules proved on planted pages, and the choice of pages proved on real files.
       - name: Layout rules on planted pages
         run: npm run test:layout-rules
+      - name: The test database queue
+        run: npm run test:ci-turn
       - name: Which pages a pull request checks
         run: npm run test:layout-scope
 
@@ -201,6 +206,16 @@ jobs:
         run: |
           npx next start -p 3000 &
           npx --yes wait-on@8.0.1 http://localhost:3000/login --timeout 60000
+
+      # One queue for every job that uses the shared test database (scripts/ci-wait-turn.mjs): waits while
+      # another pull request's run is using it, first come, first served; never cancels anyone.
+      - name: Wait for the test database
+        # Only when this job checks signed-in pages itself; with a sweep, the sweep waits instead.
+        if: steps.scope.outputs.sweep != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WAIT_LIMIT_MIN: '25'
+        run: node scripts/ci-wait-turn.mjs
 
       # Signed-out pages always. Signed in (with the TEST project's login in the repository's secrets,
       # never a live one), this PR's own pages and the smoke set; a full sweep runs in layout-sweep.yml.
@@ -236,17 +251,35 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The full signed-in sweep, in the reusable workflow layout-sweep.yml so the whole sweep can hold one lock:
-  # every page load asks the test project's sign-in service who is signed in, and it stalls when many
-  # runners do that at once (Nov 19 2026). So one sweep runs at a time across every pull request and
-  # manual run (a later one waits; GitHub keeps one waiting sweep, so a newer one replaces it and the
-  # replaced run says so), and inside it at most four parts run together.
-  sweep:
+  # The full signed-in sweep, in the reusable workflow layout-sweep.yml: every page load asks the test
+  # project's sign-in service who is signed in, and it stalls when many runners do that at once (Nov 19
+  # 2026). So one run uses the test database at a time across every pull request and manual run (the turn
+  # job below, in one queue with the Permissions database check), and inside a sweep at most four parts
+  # run together.
+  # The sweep's turn on the test database: one cheap job waits (scripts/ci-wait-turn.mjs) so four parts don't
+  # sit on runners while another pull request's sweep or database check runs. It replaced a `concurrency`
+  # group, which keeps one waiting run only and cancelled the one before it (Dec 15 2026).
+  turn:
+    name: Test database turn
     needs: design
     if: needs.design.outputs.sweep == 'true'
-    concurrency:
-      group: layout-sweep
-      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # Waiting only; a sweep and a database check ahead of it take about 20 minutes each.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci-wait-turn.mjs
+          sparse-checkout-cone-mode: false
+      - name: Wait for our turn
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WAIT_LIMIT_MIN: '55'
+        run: node scripts/ci-wait-turn.mjs
+
+  sweep:
+    needs: [design, turn]
+    if: needs.design.outputs.sweep == 'true'
     uses: ./.github/workflows/layout-sweep.yml
     with:
       parts: ${{ needs.design.outputs.parts }}

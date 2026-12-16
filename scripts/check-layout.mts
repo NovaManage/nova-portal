@@ -694,12 +694,13 @@ export async function menuProblem(page: any): Promise<string | null> {
 /**
  * Sign in once for the whole run (every other page and phone shares the saved session). The test project's
  * sign-in service slows down when many CI jobs sign in at once (Nov 19 2026: about 12 runners timed it out),
- * so a stalled attempt is retried after 20, 60 and 120 seconds, and each attempt says which step stalled.
+ * so a stalled attempt is retried after 20, 60, 120 and 180 seconds, and each attempt says which step stalled
+ * (Dec 15 2026: four attempts weren't always enough while other pull requests' checks were running).
  */
 async function signIn(page: any) {
   const email = process.env.PORTAL_TEST_EMAIL, pw = process.env.PORTAL_TEST_PASSWORD;
   if (!email || !pw) throw new Error('PORTAL_TEST_EMAIL / PORTAL_TEST_PASSWORD are not set');
-  const waits = [20, 60, 120];
+  const waits = [20, 60, 120, 180];
   for (let attempt = 1; ; attempt++) {
     let step = 'opening /login';
     try {
@@ -833,13 +834,35 @@ async function main() {
       const height = device ? devices[device].viewport.height : width <= 768 ? 900 : 1000;
       await page.setViewportSize({ width, height });
       let status = 0;
-      try {
-        // 'load', then a short wait for the network to settle: some pages keep a request open.
+      // 'load', then a short wait for the network to settle: some pages keep a request open.
+      const load = async () => {
         const res = await page.goto(BASE + p.path, { waitUntil: 'load', timeout: 90000 });
         status = res?.status() ?? 0;
         await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
         await page.waitForTimeout(250);
-      } catch (e) { results.push({ path: p.path, width, device, text: run.texts[0], ok: false, problems: [`did not load: ${(e as Error).message.slice(0, 80)}`], mainPct: null }); continue; }
+      };
+      // A load the shared test project failed, not the page: the error page, a 5xx, or a send to /account
+      // (the portal's answer when it can't read a person's permissions). Under load the test project does
+      // this to one width of one page now and then (Dec 15 2026: /claims, /leasing/reports and
+      // /compliance/technicians, each fine at every other width), so such a load is tried once more after a
+      // pause. A page that is really broken fails the second time too; a layout problem is never retried.
+      const flaky = async (): Promise<string | null> => {
+        const st = await page.evaluate(() => document.querySelector('[data-page-state]')?.getAttribute('data-page-state') ?? null).catch(() => null);
+        const end = new URL(page.url()).pathname.replace(/(.)\/$/, '$1');
+        const expect = EXPECTED[p.path] ?? {};
+        if (st === 'error') return 'showed the error page';
+        if (status >= 500) return `answered ${status}`;
+        if (end === '/account' && end !== p.path.replace(/\?.*$/, '') && !expect.endsAt?.test(end)) return 'ended at /account';
+        return null;
+      };
+      let first: string | null = null;
+      try { await load(); first = await flaky(); } catch (e) { first = `did not load (${(e as Error).message.slice(0, 60)})`; }
+      if (first) {
+        await page.waitForTimeout(5000);
+        try { await load(); } catch (e) { results.push({ path: p.path, width, device, text: run.texts[0], ok: false, problems: [`did not load: ${(e as Error).message.slice(0, 80)}`], mainPct: null }); continue; }
+        // Said in the log, so a page that keeps needing a second try is seen.
+        console.log(`↻ ${p.path} @${width}${device ? ` ${device}` : ''}: loaded again once (the first load ${first})`);
+      }
       // Each text size on the same load: the type tokens are scaled in place and the page lays out again.
       for (const text of run.texts) {
       const label = `${p.path} @${width}${device ? ` ${device}` : ''}${text !== 100 ? ` text ${text}%` : ''}`;
