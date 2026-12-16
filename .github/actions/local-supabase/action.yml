@@ -24,8 +24,23 @@ runs:
     - if: inputs.phase == 'start'
       shell: bash
       run: |
-        rm -f .supabase-start.exit
-        ( supabase start > .supabase-start.log 2>&1; echo $? > .supabase-start.exit ) &
+        rm -f .supabase-start.exit .supabase-start.log
+        # The stack's ports (54320-54329, supabase/config.toml) sit inside Linux's range for temporary outgoing ports
+        # (32768-60999), so a download running beside the start (npm, artifacts) can hold one by chance: "failed to bind
+        # host port 0.0.0.0:54322: address already in use" (Dec 16 2026, a sweep part that passed when re-run). Reserved,
+        # they are never handed out that way.
+        sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=54320-54329
+        # One more try if the start still fails (a connection that already held a port before the reservation): stop
+        # what came up, wait a moment, start again.
+        (
+          for attempt in 1 2; do
+            if supabase start >> .supabase-start.log 2>&1; then echo 0 > .supabase-start.exit; exit 0; fi
+            echo "supabase start failed (attempt $attempt of 2)." >> .supabase-start.log
+            supabase stop --no-backup >> .supabase-start.log 2>&1 || true
+            sleep 10
+          done
+          echo 1 > .supabase-start.exit
+        ) &
         echo "The local Supabase is starting in the background (CLI $(supabase --version))."
     - if: inputs.phase == 'load'
       shell: bash
