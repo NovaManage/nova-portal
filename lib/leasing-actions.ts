@@ -31,7 +31,7 @@ import { sendSms, TelebroadError } from '@/lib/telebroad';
 import { googleConfigured } from '@/lib/google-workspace';
 import { checkEmail, checkText } from '@/lib/leasing-mail';
 import { LEASING_LOGO_CID, sendFromInbox } from '@/lib/leasing-mail-send';
-import { emailHtml, signatureText, signed } from '@/lib/leasing-autoreply-core';
+import { emailHtml, signatureText, signed, zillowRelay } from '@/lib/leasing-autoreply-core';
 import { signerFor } from '@/lib/leasing-autoreply';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
@@ -570,7 +570,7 @@ export async function sendLeadText(leadId: string, body: string): Promise<Result
  * An email to the lead from the leasing inbox (owner, Dec 8 2026). Their answer comes back to that inbox
  * and onto the timeline. Kept on the timeline under its Gmail id and Message-ID, so the email reader keeps it once.
  */
-export async function sendLeadEmail(leadId: string, subject: string, body: string): Promise<Result> {
+export async function sendLeadEmail(leadId: string, subject: string, body: string, via: 'email' | 'zillow' = 'email'): Promise<Result> {
   const me = await who(LEADS);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
@@ -578,9 +578,11 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   if (c.ok === false) return { ok: false, error: c.error };
   const lead = await leadOf(me.sb, leadId);
   if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
-  const { data: l } = await me.sb.from('leasing_leads').select('email').eq('id', leadId).maybeSingle();
-  const to = normEmail(l?.email);
-  if (!to) return { ok: false, error: 'The lead has no email address: add one in the details.' };
+  const { data: l } = await me.sb.from('leasing_leads').select('email, lead_key').eq('id', leadId).maybeSingle();
+  // On Zillow (owner, Dec 16 2026): to their relay address, which Zillow posts into the conversation, as with a reply
+  // to Zillow's own email. Only the relay the lead came from, never an address typed here.
+  const to = via === 'zillow' ? zillowRelay(l?.lead_key) : normEmail(l?.email);
+  if (!to) return { ok: false, error: via === 'zillow' ? 'This lead didn’t write through Zillow Rental Manager, so there is no Zillow conversation to answer in.' : 'The lead has no email address: add one in the details.' };
   const settings = await loadLeasingSettings(me.sb);
   if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
   // Signed by the person sending (owner, Dec 10 2026: the agent's name from the portal's data, never typed in code).
@@ -596,11 +598,11 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   await me.sb.from('leasing_events').insert({
     lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: text,
     email: { from: settings.mailbox, to, subject: c.subject, text },
-    detail: { title: 'Emailed them', direction: 'out', subject: c.subject, portal: true },
+    detail: { title: via === 'zillow' ? 'Replied on Zillow' : 'Emailed them', direction: 'out', subject: c.subject, portal: true, ...(via === 'zillow' ? { via: 'zillow' } : {}) },
   });
   await afterContact(me.sb, me.id, lead, iso);
   touch();
-  return { ok: true, message: 'Email sent.' };
+  return { ok: true, message: via === 'zillow' ? 'Sent to their Zillow conversation.' : 'Email sent.' };
 }
 
 /* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */

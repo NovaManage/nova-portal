@@ -180,10 +180,13 @@ async function seed() {
       // A renter who wrote again and was not answered: a few of the open, recent ones.
       const waiting = ['contacted', 'booked', 'showed'].includes(stage) && ageDays < 9 && r.chance(0.08) ? Math.min(now - 30 * 60_000, lastAct + 3 * 3600_000) : null;
 
+      // One Zillow lead in ten came through Zillow Rental Manager: a relay address and no email of their own, so it is
+      // answered in the Zillow conversation (Dec 16 2026). The relay is invented, on Zillow's relay domain.
+      const relay = source === 'zillow' && r.chance(0.1) ? Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.int(0, 35)]).join('') : null;
       leads.push({
-        id, lead_key: source === 'zillow' ? `seed:${n}` : null, source, source_detail: source === 'zillow' ? 'Zillow community listing'
+        id, lead_key: relay ? `zrelay:${relay}` : source === 'zillow' ? `seed:${n}` : null, source, source_detail: relay ? 'Zillow Rental Manager' : source === 'zillow' ? 'Zillow community listing'
           : source === 'other_site' ? 'Facebook Marketplace' : source === 'referral' ? 'A current tenant' : null,
-        listing_id: listing?.id ?? null, property_id: propertyId, name, email, phone, message, about: source === 'zillow' ? r.pick(ABOUT) : null,
+        listing_id: listing?.id ?? null, property_id: propertyId, name, email: relay ? null : email, phone, message, about: source === 'zillow' ? r.pick(ABOUT) : null,
         conversation_url: null, stage, lost_reason: lost, agent_id: agent, received_at: new Date(t).toISOString(),
         first_contact_at: first ? new Date(first).toISOString() : null, last_activity_at: new Date(Math.max(lastAct, waiting ?? 0, t)).toISOString(),
         waiting_since: waiting ? new Date(waiting).toISOString() : null, created_at: new Date(t).toISOString(),
@@ -509,6 +512,8 @@ async function seedUnits() {
         rm_status_until: rmStatus === 'Make Ready' ? dayOff(r.int(2, 14)) : null,
         // One in forty has no asking rent set in Rent Manager.
         rent_cents: r.chance(0.025) ? null : Math.round(r.int(ty.rent[0], ty.rent[1]) / 5) * 500,
+        // A held unit carries the Rent Manager prospect's name it is reserved for (an invented one here).
+        rm_prospect_id: status === 'reserved' ? 70000 + n : null, held_for: status === 'reserved' ? personName(r) : null,
         status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900)) : status === 'notice' ? dayOff(-r.int(5, 40))
           : status === 'occupied' ? dayOff(-r.int(30, 3000)) : null,
         notice_date: status === 'notice' ? dayOff(-r.int(5, 40)) : null,
@@ -584,6 +589,11 @@ async function seedUnits() {
   const offers = [
     ...(firstProp ? [{ id: sid(T.offer, 1), property_id: firstProp, unit_id: null, first_month_cents: 9900, starts_on: dayOff(-10), ends_on: dayOff(50), note: 'Winter special' }] : []),
     ...(other ? [{ id: sid(T.offer, 2), property_id: other.property_id, unit_id: other.id, first_month_cents: 49900, starts_on: null, ends_on: dayOff(-7), note: null }] : []),
+    // No prorated rent on every property with an open unit, as a month-end promotion is set (Dec 16 2026): moving in from
+    // twelve days on, until two weeks from now.
+    // One special on all of them (one line on the page), as the portal saves it.
+    ...[...new Set(open.map((u) => u.property_id))].map((pid, i) => ({ id: sid(T.offer, 10 + i), special_id: sid(T.offer, 9), property_id: pid, unit_id: null, kind: 'no_proration',
+      first_month_cents: null, move_in_from: dayOff(12), starts_on: null, ends_on: dayOff(15), note: null })),
   ];
   return {
     leasing_unit_types: await insertAll(db, 'leasing_unit_types', types),

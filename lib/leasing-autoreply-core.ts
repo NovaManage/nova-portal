@@ -66,6 +66,28 @@ export function replyChannel(l: { source: string; email: string | null; phone?: 
 }
 export type Channel = 'email' | 'text';
 
+/**
+ * A Zillow renter's relay address (owner, Dec 16 2026: "I want the same seamless experience with Zillow as we have with
+ * Gmail and Telebroad"). Rental Manager writes from a random address at convo.zillow.com, one per renter; an email to it
+ * from the leasing inbox is posted into their Zillow conversation, as replying to Zillow's email does. From the lead's
+ * key (`zrelay:<name>`, lib/leasing-zillow.ts). Only Zillow's own relay domain, never another address.
+ */
+export function zillowRelay(leadKey: string | null | undefined): string | null {
+  const m = String(leadKey ?? '').match(/^zrelay:([a-z0-9]{16,})$/);
+  return m ? `${m[1]}@convo.zillow.com` : null;
+}
+/** Whether an address is a Zillow relay: what was sent to it shows in Zillow, not in an inbox. */
+export const isZillowRelay = (to: string | null | undefined) => /^[a-z0-9]{16,}@convo\.zillow\.com$/i.test(String(to ?? '').trim());
+
+/**
+ * Where an email reply goes: back into Zillow when they wrote to us there last (or that is the only way to reach them),
+ * else their own email.
+ */
+export function emailTo(l: { email: string | null; zillow: string | null }, lastIn: Said['how'] | null): string | null {
+  if (l.zillow && (lastIn === 'zillow' || !l.email)) return l.zillow;
+  return l.email;
+}
+
 /* ------------------------------------------------------------------ the conversation so far */
 
 export type TimelineEvent = { at: string; kind: string; body: string | null; detail: any; email?: any };
@@ -183,6 +205,8 @@ export type Unit = {
   id: string; name: string; property_id: string; place_id: string | null; kind: string; bedrooms: number | null; bathrooms: number | null;
   den: boolean | null; rent_cents: number | null; status: string; move_out_date: string | null; offer: boolean; first_month_cents?: number | null;
   heat_included?: boolean | null; parking?: string | null;
+  /** A no-prorated-rent offer on it now, in a renter's words with its terms (Dec 16 2026). */
+  special?: string | null;
 };
 /**
  * A unit as the reply may name it: only what a renter may be told. `count` is how many like it are offered there, the
@@ -191,7 +215,9 @@ export type Unit = {
 export type UnitFact = {
   id: string; name: string; bedrooms: number | null; bathrooms: number | null; rent_cents: number | null; first_month_cents: number | null;
   street: string | null; city: string | null; neighbourhood: string | null; available: string; miles: number | null; where: Tier | 'asked';
-  heat_included?: boolean | null; parking?: string | null; count?: number;
+  heat_included?: boolean | null; parking?: string | null; count?: number; special?: string | null;
+  /** Above the budget the renter gave: offered as the closest there is, said plainly. */
+  over_budget?: boolean;
 };
 export type Tier = 'same building' | 'nearby' | 'same city' | 'another city';
 
@@ -241,20 +267,37 @@ export const PRICE_ROOM = 0.15;
  * same; no more than 15% above the asked rent when there is one; the nearest ring that has any (same
  * building, within two miles, the same city, then another city), nearest and closest in price first. At most `max`.
  */
-export function alternatives(o: { asked: { unit: Unit | null; place: Place | null; property_id: string | null; bedrooms: number | null };
+export function alternatives(o: { asked: { unit: Unit | null; place: Place | null; property_id: string | null; bedrooms: number | null;
+  /** A town they named, when no building was matched: the search starts there. */
+  city?: string | null;
+  /** The most they said they can pay, in cents. */
+  budget_cents?: number | null };
   units: Unit[]; places: Place[]; today: string; max?: number; range?: ReturnType<typeof listingRange> }): UnitFact[] {
   const max = o.max ?? 3;
   const byId = new Map(o.places.map((p) => [p.id, p]));
+  const openAt = (p: Place) => o.units.filter((u) => u.place_id === p.id && isOpen(u)).length;
+  const inTown = o.asked.city ? o.places.filter((p) => p.city && p.city.toLowerCase().trim() === o.asked.city!.toLowerCase().trim()) : [];
   const origin = o.asked.place ?? (o.asked.unit?.place_id ? byId.get(o.asked.unit.place_id) ?? null : null)
-    ?? (o.asked.property_id ? o.units.filter((u) => u.property_id === o.asked.property_id).map((u) => (u.place_id ? byId.get(u.place_id) : null)).find(Boolean) ?? null : null);
+    ?? (o.asked.property_id ? o.units.filter((u) => u.property_id === o.asked.property_id).map((u) => (u.place_id ? byId.get(u.place_id) : null)).find(Boolean) ?? null : null)
+    // Only a town (Dec 16 2026: "try to get out of the prospect what they are looking for and ... match their needs as close
+    // as possible"): its building with the most open units stands for it, so the town comes first and the nearest towns next.
+    ?? ([...inTown].sort((a, b) => openAt(b) - openAt(a))[0] ?? null);
   const beds = o.asked.bedrooms ?? o.asked.unit?.bedrooms ?? null;
-  const cap = o.asked.unit?.rent_cents ? Math.round(o.asked.unit.rent_cents * (1 + PRICE_ROOM)) : null;
+  const budget = o.asked.budget_cents ?? null;
+  const cap = budget !== null ? Math.round(budget * (1 + PRICE_ROOM)) : o.asked.unit?.rent_cents ? Math.round(o.asked.unit.rent_cents * (1 + PRICE_ROOM)) : null;
   // A community listing ("Studio to 2 bedrooms") offers its own range of sizes when they didn't name one.
   const r = o.range?.community && o.range.beds_min !== null ? o.range : null;
-  const open = o.units.filter((u) => isOpen(u) && u.id !== o.asked.unit?.id && (cap === null || u.rent_cents === null || u.rent_cents <= cap));
-  const withBeds = (d: number) => open.filter((u) => beds === null || (u.bedrooms !== null && Math.abs(u.bedrooms - beds) === d));
-  const inRange = r ? open.filter((u) => u.bedrooms !== null && u.bedrooms >= r.beds_min! && u.bedrooms <= (r.beds_max ?? r.beds_min!)) : [];
-  const pool = beds === null ? (inRange.length ? inRange : open) : withBeds(0).length ? withBeds(0) : withBeds(1);
+  const pick = (capped: boolean) => {
+    const open = o.units.filter((u) => isOpen(u) && u.id !== o.asked.unit?.id && (!capped || cap === null || u.rent_cents === null || u.rent_cents <= cap));
+    const withBeds = (d: number) => open.filter((u) => beds === null || (u.bedrooms !== null && Math.abs(u.bedrooms - beds) === d));
+    const inRange = r ? open.filter((u) => u.bedrooms !== null && u.bedrooms >= r.beds_min! && u.bedrooms <= (r.beds_max ?? r.beds_min!)) : [];
+    return beds === null ? (inRange.length ? inRange : open) : withBeds(0).length ? withBeds(0) : withBeds(1);
+  };
+  // Never nothing to offer (owner, Dec 16 2026: "try to please and get the prospect to rent with us even if we do not meet
+  // their needs completely"): when nothing is within their budget, the closest in price, marked as over it.
+  let pool = pick(true);
+  const stretched = !pool.length && cap !== null;
+  if (stretched) pool = pick(false);
 
   const scored = pool.map((u) => {
     const p = u.place_id ? byId.get(u.place_id) ?? null : null;
@@ -265,8 +308,8 @@ export function alternatives(o: { asked: { unit: Unit | null; place: Place | nul
     return { u, p, miles, tier };
   });
   const order: Tier[] = ['same building', 'nearby', 'same city', 'another city'];
-  const ref = o.asked.unit?.rent_cents ?? null;
-  scored.sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier)
+  const ref = stretched ? 0 : o.asked.unit?.rent_cents ?? budget;
+  scored.sort((a, b) => (stretched ? (a.u.rent_cents ?? 1e12) - (b.u.rent_cents ?? 1e12) : 0) || order.indexOf(a.tier) - order.indexOf(b.tier)
     || (a.miles ?? 1e9) - (b.miles ?? 1e9)
     || (ref === null ? 0 : Math.abs((a.u.rent_cents ?? ref) - ref) - Math.abs((b.u.rent_cents ?? ref) - ref))
     || (a.u.rent_cents ?? 0) - (b.u.rent_cents ?? 0) || a.u.name.localeCompare(b.u.name));
@@ -275,6 +318,7 @@ export function alternatives(o: { asked: { unit: Unit | null; place: Place | nul
   const lines: { key: string; f: UnitFact; tier: Tier; beds: number | null; rent: number }[] = [];
   for (const x of scored) {
     const f = unitFact(x.u, x.p, o.today, x.tier, x.miles);
+    if (budget !== null && f.rent_cents !== null && f.rent_cents > budget) f.over_budget = true;
     const key = [x.p?.id ?? x.u.id, f.bedrooms, f.bathrooms, f.rent_cents, f.first_month_cents, f.available].join('|');
     const had = lines.find((l) => l.key === key);
     if (had) { had.f.count = (had.f.count ?? 1) + 1; continue; }
@@ -300,6 +344,48 @@ export function alternatives(o: { asked: { unit: Unit | null; place: Place | nul
 }
 
 /**
+ * A town of ours a renter names ("anything in New Britain?"), when exactly one is named: where to look first.
+ * Towns come from the buildings' addresses, so a town with no building of ours is not found (and the reply offers the nearest).
+ */
+export function townInWords(words: string | null | undefined, places: Place[]): string | null {
+  const text = ` ${String(words ?? '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ')} `;
+  const towns = [...new Set(places.map((p) => p.city?.trim()).filter(Boolean) as string[])];
+  const hits = towns.filter((t) => text.includes(` ${t.toLowerCase()} `));
+  // "East Hartford" also contains "Hartford": the longer name wins.
+  const kept = hits.filter((t) => !hits.some((o) => o !== t && o.toLowerCase().includes(t.toLowerCase())));
+  return kept.length === 1 ? kept[0] : null;
+}
+
+/** The most a renter says they can pay a month ("my budget is $1,200", "under 1300", "up to $1,450"), in cents. */
+export function budgetInWords(words: string | null | undefined): number | null {
+  const t = String(words ?? '').toLowerCase().replace(/,(?=\d{3})/g, '');
+  const m = t.match(/\b(?:budget(?: is| of)?|under|up to|no more than|not more than|less than|max(?:imum)?|at most|afford(?: up to)?|around|about|presupuesto(?: es| de)?|hasta|menos de)\s*(?:is\s*)?\$?\s*(\d{3,5})(?:\.\d{2})?\b/)
+    ?? t.match(/\$\s*(\d{3,5})(?:\.\d{2})?\s*(?:a month|per month|\/mo|monthly|max|or less|budget)/);
+  if (!m) return null;
+  const d = Number(m[1]);
+  return d >= 400 && d <= 10000 ? d * 100 : null;
+}
+
+const STREET_WORD = 'street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|place|pl|court|ct|terrace|ter|way|parkway|pkwy|circle|cir|highway|hwy';
+/**
+ * A street a renter names in their own words ("anything on Sumner Street?"), as they wrote it, when it isn't one of our
+ * buildings' streets: the reply says we have nothing there right now and offers what is closest (Dec 16 2026).
+ */
+export function otherStreetInWords(words: string | null | undefined, places: Place[]): string | null {
+  // Case matters for the name (capitalised words), not for the street word ("Street", "street", "St").
+  const word = STREET_WORD.split('|').map((w) => `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`).join('|');
+  const re = new RegExp(`\\b((?:\\d+[a-z]?\\s+)?(?:[A-Z][a-z]+\\s+){1,3}(?:${word}))\\b\\.?`, 'g');
+  const ours = new Set(places.map((p) => normStreet(p.street).replace(/^\d+[a-z]?\s+/, '')).filter(Boolean));
+  for (const m of String(words ?? '').matchAll(re)) {
+    const raw = m[1].trim();
+    const name = normStreet(raw).replace(/^\d+[a-z]?\s+/, '');
+    if (!name || ours.has(name)) continue;
+    return raw.replace(/^(?:On|At|In|Near|Around|By)\s+/, '');
+  }
+  return null;
+}
+
+/**
  * The building a renter names by its street alone ("one bedrooms on Sumner Street"), when no listing names one
  * (Dec 16 2026: such a lead was told nothing was known about Sumner Street, where four one-bedrooms were open).
  * Their house number decides when they gave one; else, of the buildings on that street, the one with the most
@@ -319,7 +405,7 @@ export function placeInWords(words: string | null | undefined, places: Place[], 
 export function unitFact(u: Unit, p: Place | null, todayIso: string, where: UnitFact['where'], miles: number | null = null): UnitFact {
   return { id: u.id, name: u.name, bedrooms: u.bedrooms, bathrooms: u.bathrooms, rent_cents: u.rent_cents, first_month_cents: u.first_month_cents ?? null,
     street: p?.street ?? null, city: p?.city ?? null, neighbourhood: p?.neighbourhood ?? null, available: availableWords(u, todayIso),
-    miles: miles === null ? null : Math.round(miles * 10) / 10, where, heat_included: u.heat_included ?? null, parking: u.parking ?? null };
+    miles: miles === null ? null : Math.round(miles * 10) / 10, where, heat_included: u.heat_included ?? null, parking: u.parking ?? null, special: u.special ?? null };
 }
 
 /** What the reply may say about the unit asked for: open (and when), or not available. Never why (a tenant, an applicant). */
@@ -417,6 +503,8 @@ export function amountsIn(text: string): number[] {
 
 export type ReplyFacts = {
   asked: { unit: UnitFact | null; status: string; street: string | null; city: string | null; bedrooms: number | null;
+    /** The most they said they can pay, in cents; a street they named that isn't one of ours (Dec 16 2026). */
+    budget_cents?: number | null; street_not_ours?: string | null;
     listing?: { community: boolean; rent_from_cents: number | null; beds_min: number | null; beds_max: number | null; name: string | null } | null };
   alternatives: UnitFact[];
   slots: { start: string; words: string }[];
@@ -528,7 +616,7 @@ export function saysHowMany(text: string): boolean {
 export const TEXT_MAX = 640;
 
 /** Amounts in the facts, in cents: each unit's rent and first-month offer, and any amount in a confirmed answer (a fee). */
-export function factAmounts(units: (UnitFact | null)[], known?: KnownFacts | null, range?: { rent_from_cents: number | null } | null): number[] {
+export function factAmounts(units: (UnitFact | null)[], known?: KnownFacts | null, range?: { rent_from_cents: number | null } | null, budget?: number | null): number[] {
   const out = new Set<number>();
   if (known) for (const t of [...Object.values(known.every_building), ...known.buildings.flatMap((b) => Object.values(b.facts))]) for (const a of amountsIn(t)) out.add(a);
   if (range?.rent_from_cents) out.add(range.rent_from_cents);
@@ -537,6 +625,7 @@ export function factAmounts(units: (UnitFact | null)[], known?: KnownFacts | nul
     if (u.rent_cents) out.add(u.rent_cents);
     if (u.first_month_cents !== null && u.first_month_cents !== undefined) out.add(u.first_month_cents);
   }
+  if (budget) out.add(budget);
   return [...out];
 }
 

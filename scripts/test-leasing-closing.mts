@@ -3,7 +3,7 @@
  * Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { chargeOf, closingStage, leaseFromPackets, letterVerdict, offerFor, offerWords, withCovers, packetOf, paymentsFrom, recentFile, type FileReading } from '../lib/leasing-closing-core.ts';
+import { chargeOf, closingStage, leaseFromPackets, letterVerdict, noProrationTerms, offerFor, offersOn, offerWords, specialsOf, whereWords, withCovers, packetOf, paymentsFrom, recentFile, type FileReading } from '../lib/leasing-closing-core.ts';
 import { buildFoundation } from '../lib/property-foundation.ts';
 
 let failures = 0;
@@ -96,7 +96,35 @@ check('a unit’s own offer first, else its property’s, through its end date',
   // An offer on one building isn't on the property's other buildings.
   const one = withCovers([{ ...offers[0], id: 'z', property_id: 'b1' }], buildFoundation([prop('p1', null), prop('b1', 'p1'), prop('b2', 'p1')], [], []));
   assert.equal(offerFor(one, { id: null, property_id: 'b2' }, '2027-01-05'), null);
-  assert.equal(offerWords(offers[0], 'Jan 31'), 'First month $99 until Jan 31');
+  assert.equal(offerWords(offers[0], () => 'Jan 31'), 'First month $99 until Jan 31');
+});
+check('no prorated rent is its own kind: never the first month the payments step expects (Dec 16 2026)', () => {
+  const all = [...offers, { id: 'n', property_id: 'p1', unit_id: null, kind: 'no_proration' as const, first_month_cents: null, move_in_from: '2026-12-28',
+    starts_on: null, ends_on: '2026-12-31' }];
+  // The money: the first-month offer only, as before.
+  assert.equal(offerFor(all, { id: 'u1', property_id: 'p1' }, '2026-12-20')?.id, 'a');
+  assert.equal(offerFor(all, { id: 'u1', property_id: 'p1' }, '2026-12-20', 'no_proration')?.id, 'n');
+  assert.deepEqual(offersOn(all, { id: 'u2', property_id: 'p1' }, '2026-12-20').map((o) => o.id), ['b', 'n']);
+  assert.deepEqual(offersOn(all, { id: 'u1', property_id: 'p1' }, '2027-01-02').map((o) => o.id), ['a'], 'December only');
+  const day = (d: string) => ({ '2026-12-28': 'December 28', '2026-12-31': 'December 31' } as any)[d];
+  assert.equal(offerWords(all[2], day), 'No prorated rent moving in from December 28, until December 31');
+  const t = noProrationTerms(all[2], day);
+  assert.match(t, /as early as December 28/);
+  assert.match(t, /rest of December/);
+  assert.match(t, /security deposit is paid in full together with January’s rent/);
+  assert.match(t, /ready to move in/);
+});
+
+check('a special is one line with every property and unit it is on (owner, Dec 16 2026)', () => {
+  const row = (id: string, special_id: string, property_id: string, property_name: string, unit_name: string | null, ends_on = '2026-12-31') =>
+    ({ id, special_id, property_id, property_name, unit_id: unit_name ? `u-${unit_name}` : null, unit_name, kind: 'no_proration' as const,
+      first_month_cents: null, move_in_from: '2026-12-28', starts_on: null, ends_on });
+  const sp = specialsOf([row('1', 'A', 'p2', 'Sample Court', null), row('2', 'A', 'p1', 'Example Gardens', '2B'), row('3', 'A', 'p1', 'Example Gardens', '10A'),
+    row('4', 'B', 'p3', 'Demo Towers', null, '2026-12-20')]);
+  assert.deepEqual(sp.map((s) => [s.id, s.rows.length]), [['B', 1], ['A', 3]]);
+  assert.deepEqual(sp[1].properties.map((p) => [p.name, p.units]), [['Example Gardens', ['2B', '10A']], ['Sample Court', []]]);
+  assert.equal(whereWords(sp[1]), 'units 2B, 10A at Example Gardens; Sample Court');
+  assert.equal(whereWords(sp[1], 1), 'units 2B, 10A at Example Gardens; and 1 more');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

@@ -49,11 +49,15 @@ export const NOTICE_WITHOUT_DATE_DAYS = 90;
  *     move-out date, for NOTICE_WITHOUT_DATE_DAYS after the notice. Older notices are left on tenants
  *     who stayed (seen on live data: notices from 2023 on current tenants), so they are not believed.
  */
-export function unitStatus(occ: any, today: string): { status: UnitStatus; since: string | null; moveOut: string | null; notice: string | null } {
+export function unitStatus(occ: any, today: string): { status: UnitStatus; since: string | null; moveOut: string | null; notice: string | null; prospect?: number | null } {
   const type = occ && typeof occ === 'object' ? String(occ.OccupancyType ?? '') : '';
   const start = day(occ?.StartDate);
   if (!type) return { status: 'vacant', since: null, moveOut: null, notice: null };
-  if (type === 'CurrentProspectReservation') return { status: 'reserved', since: start, moveOut: null, notice: null };
+  if (type === 'CurrentProspectReservation') {
+    // The prospect it is held for, in this unit's location (Rent Manager writes -1 for none).
+    const p = Number(occ.ProspectID);
+    return { status: 'reserved', since: start, moveOut: null, notice: null, prospect: Number.isInteger(p) && p > 0 ? p : null };
+  }
   if (type === 'CurrentUnitStatus') return { status: 'off', since: start, moveOut: null, notice: null };
   const notice = day(occ.NoticeDate);
   const moveOut = day(occ.ExpectedMoveOutDate);
@@ -347,5 +351,7 @@ export function unitRow(u: any, location_id: number, today: string, types: Map<n
     rm_status: us?.reason ?? null,
     rm_status_note: us?.note ?? null,
     rm_status_until: us?.until ?? null,
+    // Who it is held for: the prospect's ID here, their name filled in by the read (lib/leasing-units.ts).
+    rm_prospect_id: st.status === 'reserved' ? st.prospect ?? null : null,
   };
 }

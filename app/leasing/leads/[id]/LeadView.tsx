@@ -30,7 +30,7 @@ import { plainError } from '@/lib/plain-error';
 export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' } }: {
   /** The lead's reply draft, and the signature an email (HTML) or a text (a line) from the portal ends with (Leasing setup). */
   reply?: AutoReply | null; signature?: { html: string; text: string };
-  /** A first-month offer on their unit or property, in words ("First month $99 until Jan 31"). */
+  /** The move-in offers on their unit or property, in words ("First month $99 until Jan 31", "No prorated rent moving in from Dec 28 ..."). */
   offer?: string | null;
   telebroadLink: string | null;
   /** Where a text conversation opens in Telebroad (Leasing setup), with {phone} and {line}. */
@@ -43,7 +43,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const { run, busy } = useRun();
   // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
   const [kind, setKind] = useState<EventKind>('note');
-  const [writing, setWriting] = useState<'text' | 'email' | null>(null);
+  const [writing, setWriting] = useState<'text' | 'email' | 'zillow' | null>(null);
   const [body, setBody] = useState('');
   const [losing, setLosing] = useState(false);
   const [reason, setReason] = useState('');
@@ -78,8 +78,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
           <AutoReplyCard leadId={lead.id} reply={reply} canEdit={canEdit} signature={signature}
-            channels={[lead.email ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
-            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} />
+            channels={[lead.email || lead.zillow ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
+            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} emailOnZillow={!lead.email && !!lead.zillow} />
           {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
           <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined}
@@ -294,7 +294,7 @@ function EmailToggle({ id }: { id: string }) {
  */
 function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onWrite, onLose }: {
   lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean; rm: LeadRm | null;
-  onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email') => void; onLose: () => void;
+  onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email' | 'zillow') => void; onLose: () => void;
 }) {
   const { run, busy } = useRun();
   const now = new Date();
@@ -341,6 +341,7 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
             <div className="n-row">
               {tel && <LinkButton href={`tel:${tel}`} variant={answering ? 'primary' : undefined} size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}
               {tel && <Button size="sm" onClick={() => onWrite('text')}>Text them</Button>}
+              {lead.zillow && <Button size="sm" onClick={() => onWrite('zillow')}>Reply on Zillow</Button>}
               {lead.email && <Button size="sm" onClick={() => onWrite('email')}>Email them</Button>}
               {lead.conversation_url && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Answer in Zillow</LinkButton>}
             </div>
@@ -379,25 +380,30 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
   );
 }
 
-/** A text through Telebroad or an email from the leasing inbox, written here and sent at once. */
-function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email'; offer: string | null; onClose: () => void }) {
+/**
+ * A text through Telebroad, an email from the leasing inbox, or a Zillow message (an email from the leasing inbox to their
+ * Zillow relay, which Zillow posts into the conversation), written here and sent at once.
+ */
+function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email' | 'zillow'; offer: string | null; onClose: () => void }) {
   const { run, busy } = useRun();
   const [subject, setSubject] = useState(lead.listing_name || lead.property_name ? `About ${lead.listing_name ?? lead.property_name}` : '');
   const [body, setBody] = useState('');
   const send = async () => {
-    const r = await run(() => (how === 'text' ? sendLeadText(lead.id, body) : sendLeadEmail(lead.id, subject, body)));
+    const r = await run(() => (how === 'text' ? sendLeadText(lead.id, body)
+      : sendLeadEmail(lead.id, how === 'zillow' ? `Re: ${lead.listing_name ?? 'your Zillow inquiry'}` : subject, body, how === 'zillow' ? 'zillow' : 'email')));
     if (r?.ok) onClose();
   };
   const to = how === 'text' ? fmtPhone(lead.phone) : lead.email;
   return (
-    <Dialog title={how === 'text' ? `Text ${to}` : `Email ${to}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : 'Send the email'}</Button></>}>
+    <Dialog title={how === 'text' ? `Text ${to}` : how === 'zillow' ? `Reply to ${lead.name ?? 'them'} on Zillow` : `Email ${to}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : how === 'zillow' ? 'Send on Zillow' : 'Send the email'}</Button></>}>
       <div className="n-stack">
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
+          : how === 'zillow' ? 'Sent from the leasing inbox to their Zillow conversation, ending with your name; they read it in Zillow. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
-        {offer && <Alert tone="info" title={`${offer} on this unit. Mention it if it helps.`} />}
+        {offer && <Alert tone="info" title={`On this unit now: ${offer}. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
-        <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
+        <Field label={how === 'text' ? 'The text' : how === 'zillow' ? 'The message' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
           <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />
         </Field>
       </div>

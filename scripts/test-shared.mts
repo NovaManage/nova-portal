@@ -15,6 +15,7 @@ import { flagOn, flagOffMessage, FLAGS } from '@/lib/env-flags';
 import { MEANINGS, MEANING, stateOf, oneSpelling, type StateMap } from '@/lib/states';
 import { withDefaults, saveSettings, readSettings, SETTINGS_TABLES } from '@/lib/settings';
 import { rmReadAllById, rmGetWithRetry } from '@/lib/rm-client';
+import { readAll } from '@/lib/supabase/read-all';
 import { unitPmField, pmOf, rmManagers } from '@/lib/rm-managers';
 import { NAV } from '@/lib/modules';
 
@@ -227,6 +228,24 @@ check('who manages a unit: the unit\'s field, else the property\'s manager; a "n
   assert.equal(who(11, 1), 'Casey');
   assert.equal(who(11, 2), null);
   assert.ok(seen.every((l) => l === 900), 'one location only');
+});
+
+check('a whole table is read past 1,000 rows, in order, the pages after the first asked side by side (Dec 16 2026)', async () => {
+  for (const total of [0, 999, 1000, 1001, 4000, 5000, 9999, 12345]) {
+    const rows = Array.from({ length: total }, (_, i) => i);
+    const asked: number[] = [];
+    const build = () => ({ range: async (from: number, to: number) => { asked.push(from); await new Promise((r) => setTimeout(r, (from / 1000) % 3)); return { data: rows.slice(from, to + 1), error: null }; } });
+    const { data, error } = await readAll<number>(build);
+    assert.equal(error, null);
+    assert.equal(data.length, total, String(total));
+    assert.ok(data.every((v, i) => v === i), `in order at ${total}`);
+    assert.ok(asked.length <= Math.ceil((total + 1) / 1000) + 4, `few extra asks at ${total}: ${asked.length}`);
+  }
+  // An error part way through: what was read, and the error.
+  let n = 0;
+  const failing = () => ({ range: async (from: number, to: number) => (++n > 2 ? { data: null, error: { message: 'timeout' } } : { data: Array.from({ length: to - from + 1 }, (_, i) => from + i), error: null }) });
+  const r = await readAll(failing);
+  assert.equal(r.error?.message, 'timeout');
 });
 
 await Promise.all(pending);

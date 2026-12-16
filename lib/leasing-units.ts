@@ -97,6 +97,20 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
           counts.problems.push(`Location ${loc}: move-out dates could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
         }
 
+        // Who each held unit is held for (owner, Dec 16 2026): the prospect's name, from this location's own prospects.
+        const heldFor = new Map<number, string>();
+        const prospectIds = [...new Set(rows.map((r) => r.rm_prospect_id).filter((p): p is number => !!p))];
+        try {
+          for (const ids of chunks(prospectIds, 150)) {
+            for (const p of await rm.getAll('Prospects', loc, { fields: 'ProspectID,Name,FirstName,LastName', filters: `ProspectID,in,(${ids.join(',')})` })) {
+              const name = String(p.Name ?? [p.FirstName, p.LastName].filter(Boolean).join(' ')).replace(/\s+/g, ' ').trim();
+              if (name) heldFor.set(Number(p.ProspectID), name);
+            }
+          }
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc}: the names of prospects holding units could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
+        }
+
         const out: any[] = [];
         for (const r of rows) {
           const place = placeUnit({ location_id: loc, rm_property_id: r.rm_property_id, name: r.name, street: r.street }, portal, buildings,
@@ -104,7 +118,8 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
           if (!place) { counts.unplaced++; continue; }
           if (place.how === 'unit name') counts.byName++;
           out.push({ ...r, property_id: place.property_id, building_id: place.building_id, placed_by: place.how,
-            last_move_out: r.status === 'vacant' ? lastOut.get(r.rm_unit_id) ?? null : null, seen_at: seenAt, gone_at: null });
+            last_move_out: r.status === 'vacant' ? lastOut.get(r.rm_unit_id) ?? null : null, seen_at: seenAt, gone_at: null,
+            held_for: r.rm_prospect_id ? heldFor.get(r.rm_prospect_id) ?? null : null });
           if (r.status === 'vacant') counts.vacant++;
           if (r.status === 'notice') counts.notice++;
           if (r.status === 'reserved') counts.reserved++;

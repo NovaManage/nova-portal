@@ -13,6 +13,9 @@ import {
 import { matchesPick, type Foundation } from '@/lib/property-foundation';
 
 type Show = 'due' | 'open' | 'all' | Stage;
+/** A lead as the list shows and searches it; the rest is on the lead's own page. */
+export type ListLead = Pick<LeadRow, 'id' | 'name' | 'phone' | 'email' | 'property_id' | 'property_name' | 'listing_name' | 'stage' | 'lost_reason'
+  | 'waiting_since' | 'source' | 'agent_name' | 'received_at'>;
 
 /**
  * Leads: every lead, newest first, each with what is outstanding on it
@@ -22,7 +25,7 @@ type Show = 'due' | 'open' | 'all' | Stage;
  * to add one from a call, a text, an email, a walk-in or another site.
  */
 export default function LeadsView({ leads, todos, todo, agents, properties, foundation, canEdit, startAdding, stage }: {
-  leads: LeadRow[]; todos: Record<string, Todo | null>; todo: TodoKey | null; agents: AgentChoice[]; properties: Choice[]; foundation: Foundation;
+  leads: ListLead[]; todos: Record<string, Todo | null>; todo: TodoKey | null; agents: AgentChoice[]; properties: Choice[]; foundation: Foundation;
   canEdit: boolean; startAdding: boolean; stage: string | null;
 }) {
   const router = useRouter();
@@ -38,7 +41,7 @@ export default function LeadsView({ leads, todos, todo, agents, properties, foun
   const [place, setPlace] = usePropertyPick('leasing.leads');
   const placed = useMemo(() => leads.filter((l) => matchesPick(foundation, l.property_id, place)), [leads, foundation, place]);
 
-  const isDue = (l: LeadRow) => !!todos[l.id]?.due;
+  const isDue = (l: ListLead) => !!todos[l.id]?.due;
   const counts = useMemo(() => {
     const c: Record<string, number> = { open: 0, all: placed.length, due: 0 };
     for (const l of placed) { c[l.stage] = (c[l.stage] ?? 0) + 1; if (isOpen(l.stage)) c.open++; }
@@ -55,8 +58,8 @@ export default function LeadsView({ leads, todos, todo, agents, properties, foun
     .filter((l) => !words || [l.name, l.email, l.listing_name, l.property_name, l.agent_name].some((x) => x?.toLowerCase().includes(words))
       || (digits.length >= 3 && (l.phone ?? '').includes(digits)));
 
-  const who = (l: LeadRow) => l.name ?? (l.phone ? fmtPhone(l.phone) : l.email) ?? 'No name given';
-  const cols: Column<LeadRow>[] = [
+  const who = (l: ListLead) => l.name ?? (l.phone ? fmtPhone(l.phone) : l.email) ?? 'No name given';
+  const cols: Column<ListLead>[] = [
     { key: 'name', label: 'Lead', sortValue: (l) => who(l).toLowerCase(), render: (l) => <>
       <div className="n-strong"><Link href={`/leasing/leads/${l.id}`}>{who(l)}</Link></div>
       <div className="n-sub">{[l.phone && fmtPhone(l.phone), l.email].filter(Boolean).join(' · ') || 'No phone or email'}</div></> },

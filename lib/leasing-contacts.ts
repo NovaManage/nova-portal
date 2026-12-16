@@ -18,6 +18,7 @@
  *
  * Nothing here writes to Gmail or Telebroad.
  */
+import { zillowRelay } from '@/lib/leasing-autoreply-core';
 import { readAll } from '@/lib/supabase/read-all';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { summarizeEmails } from '@/lib/leasing-summaries';
@@ -60,10 +61,13 @@ async function running(db: SupabaseClient, job: 'email' | 'texts', trigger: 'sch
 async function allLeads(db: SupabaseClient): Promise<Lead[]> {
   const out: Lead[] = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from('leasing_leads').select('id, email, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
+    const { data, error } = await db.from('leasing_leads').select('id, email, lead_key, phone, stage, received_at, first_contact_at, waiting_since, last_activity_at')
       .neq('stage', 'moved').order('received_at').range(from, from + 999);
     if (error) throw new Error(`The leads could not be read: ${error.message}`);
-    out.push(...((data ?? []) as Lead[]));
+    // A Zillow Rental Manager lead has only Zillow's relay address: mail sent to it from any mailbox read (an agent
+    // answering from Gmail) goes into the Zillow conversation, so it is that lead's mail too (owner, Dec 16 2026:
+    // "if we respond to someone through Zillow messaging it does not reflect on the portal").
+    out.push(...((data ?? []) as any[]).map(({ lead_key, ...l }) => ({ ...l, email: l.email ?? zillowRelay(lead_key) }) as Lead));
     if (!data || data.length < 1000) break;
   }
   return out;

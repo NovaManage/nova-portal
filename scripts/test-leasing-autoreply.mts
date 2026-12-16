@@ -8,7 +8,7 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedHowMany, placeInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  alternatives, amountsIn, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
   forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, saysHowMany, signatureHtml, signatureText, signed, slotWords,
   textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
@@ -182,6 +182,64 @@ check('alternatives: same bedrooms, offered and open, not much dearer, the same 
   assert.equal(alts[2].available, 'available from January 1');
   assert.ok(alts[1].miles !== null && alts[1].miles < 1);
 });
+/* ---- winning them over (owner, Dec 16 2026: "try to please and get the prospect to rent with us even if we do not meet
+   their needs completely ... try to get out of the prospect what they are looking for and try to match their needs") */
+check('a town they name is where the search starts; the nearest towns come next', () => {
+  assert.equal(townInWords('Do you have anything in new britain for January?', places), 'New Britain');
+  assert.equal(townInWords('Looking around Hartford or New Britain', places), null, 'two towns: no one place to start');
+  assert.equal(townInWords('Anything in Springfield?', places), null);
+  assert.equal(townInWords('East Hartford please', [...places, P('pE', '1 Example Way', 'East Hartford', 41.76, -72.64)]), 'East Hartford');
+  const alts = alternatives({ asked: { unit: null, place: null, property_id: null, bedrooms: 2, city: 'New Britain' }, units, places, today: TODAY, max: 2 });
+  assert.equal(alts[0].id, 'D-1');
+  assert.equal(alts[0].where, 'same building');
+  assert.equal(alts[1].where, 'another city');
+});
+check('the most they can pay: from their words; a unit over it is offered only when nothing is under it, and marked', () => {
+  assert.equal(budgetInWords('My budget is $1,200 a month'), 120000);
+  assert.equal(budgetInWords('looking for something under 1300'), 130000);
+  assert.equal(budgetInWords('can do up to $1450'), 145000);
+  assert.equal(budgetInWords('$1100 a month max'), 110000);
+  assert.equal(budgetInWords('mi presupuesto es 1000'), 100000);
+  assert.equal(budgetInWords('2 bedrooms, 1 bath'), null);
+  assert.equal(budgetInWords('under 30 minutes from work'), null);
+  // Within budget (and a little room): the ones that fit.
+  const fit = alternatives({ asked: { unit: null, place: places[0], property_id: 'propA', bedrooms: 2, budget_cents: 120000 }, units, places, today: TODAY });
+  assert.ok(fit.every((a) => (a.rent_cents ?? 0) <= 138000), JSON.stringify(fit.map((a) => a.rent_cents)));
+  assert.ok(fit.some((a) => a.over_budget) && fit.some((a) => !a.over_budget));
+  // Nothing near it: never nothing; the cheapest of their size, marked over their budget.
+  const over = alternatives({ asked: { unit: null, place: places[0], property_id: 'propA', bedrooms: 2, budget_cents: 60000 }, units, places, today: TODAY });
+  assert.ok(over.length > 0);
+  assert.equal(over[0].id, 'D-1');
+  assert.ok(over.every((a) => a.over_budget));
+});
+check('a street of theirs that isn’t ours is noticed, as they wrote it; ours and loose words are not', () => {
+  assert.equal(otherStreetInWords('Do you have anything on Sumner Street?', places), 'Sumner Street');
+  assert.equal(otherStreetInWords('anything near 40 Oak Hill Ave', places), '40 Oak Hill Ave');
+  assert.equal(otherStreetInWords('Is 36 Example Street still open?', places), null);
+  assert.equal(otherStreetInWords('close to the main road please', places), null);
+  assert.equal(otherStreetInWords('two bedrooms please', places), null);
+});
+check('a move-in special goes with its unit, and the budget they named may be written back', () => {
+  const f = unitFact(U('X-1', 'pA', 1, 110000, { special: 'Move in as early as December 28 with no prorated rent.' }), places[0], TODAY, 'nearby');
+  assert.equal(f.special, 'Move in as early as December 28 with no prorated rent.');
+  assert.ok(factAmounts([f], null, null, 120000).includes(120000));
+});
+
+check('a Zillow renter is answered in their Zillow conversation: their relay, when they wrote there last or have no email', () => {
+  const relay = zillowRelay('zrelay:3k9x2b7q5m1n8v4c6z0a');
+  assert.equal(relay, ['3k9x2b7q5m1n8v4c6z0a', 'convo.zillow.com'].join('@')); // an invented relay, built so no address sits in the file
+  assert.equal(zillowRelay('email:renter@example.com'), null);
+  assert.equal(zillowRelay('zrelay:short'), null);
+  assert.equal(zillowRelay(null), null);
+  assert.ok(isZillowRelay(relay));
+  assert.ok(!isZillowRelay('renter@example.com'));
+  assert.ok(!isZillowRelay(['rentals', 'convo.zillow.com'].join('@')), 'Zillow’s shared sender is not a renter');
+  assert.equal(emailTo({ email: null, zillow: relay }, null), relay);
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'zillow'), relay);
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'email'), 'renter@example.com');
+  assert.equal(emailTo({ email: 'renter@example.com', zillow: null }, 'zillow'), 'renter@example.com');
+});
+
 check('another city only when the city has too few', () => {
   const asked = { unit: units[0], place: places[0], property_id: 'propA', bedrooms: null };
   const alts = alternatives({ asked, units, places, today: TODAY, max: 4 });

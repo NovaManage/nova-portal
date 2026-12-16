@@ -57,7 +57,8 @@ await check('the side list on a policy record says Hidden for the premium', () =
 });
 await check('Insurance overview: premium, cash, refunds, out-of-date journals and the expense chart only with Money and accruals', () => {
   const s = src('app/insurance/page.tsx');
-  assert.match(s, /const seesMoney = holds\(await myPermissions\(sb\), 'insurance\.policies\.money', 'view'\)/);
+  // The person's own permissions, read once for the page (cached per request), decide it.
+  assert.match(s, /const perms = await myPermissions\(\);\s*const seesMoney = holds\(perms, 'insurance\.policies\.money', 'view'\)/);
   assert.match(s, /label="Active premium" value=\{seesMoney \?/);
   assert.match(s, /Cash out \$\{monthName\(nextMonth\)\}`\} value=\{seesMoney \?/);
   assert.match(s, /const refundRows = \(seesMoney \?/);

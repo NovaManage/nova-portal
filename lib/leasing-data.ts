@@ -9,6 +9,7 @@ import { withCovers } from '@/lib/leasing-closing-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { cleanHours, tallyTodos, type Hours, type TodoTally } from '@/lib/leasing-contacts-core';
 import { englishOf } from '@/lib/leasing-english';
+import { zillowRelay } from '@/lib/leasing-autoreply-core';
 import { DEFAULT_LOST_REASONS, fmtPhone, type Stage, type Source } from '@/lib/leasing-core';
 import type { UnitKind, UnitStatus } from '@/lib/leasing-units-core';
 
@@ -78,18 +79,20 @@ export type LeadRow = {
   stage: Stage; lost_reason: string | null; agent_id: string | null; agent_name: string | null;
   received_at: string; first_contact_at: string | null; last_activity_at: string; waiting_since: string | null;
   message: string | null; about: Record<string, string> | null; conversation_url: string | null;
+  /** Their Zillow relay address, when they wrote through Zillow Rental Manager: a reply to it lands in the Zillow conversation. */
+  zillow?: string | null;
   /** The message in English when it was written in Spanish (lib/leasing-english.ts); on the lead's own page only. */
   message_english?: string | null;
 };
 
-const LEAD_COLS = 'id, name, email, phone, source, source_detail, property_id, listing_id, stage, lost_reason, agent_id, received_at, first_contact_at, last_activity_at, waiting_since, message, about, conversation_url, property:properties(name), listing:leasing_listings(name), agent:leasing_agents(name)';
+const LEAD_COLS = 'id, name, email, phone, source, source_detail, property_id, listing_id, stage, lost_reason, agent_id, received_at, first_contact_at, last_activity_at, waiting_since, message, about, conversation_url, lead_key, property:properties(name), listing:leasing_listings(name), agent:leasing_agents(name)';
 
 const shape = (r: any): LeadRow => ({
   id: r.id, name: r.name, email: r.email, phone: r.phone, source: r.source, source_detail: r.source_detail,
   property_id: r.property_id, listing_id: r.listing_id, listing_name: r.listing?.name ?? null, property_name: r.property?.name ?? null,
   stage: r.stage, lost_reason: r.lost_reason, agent_id: r.agent_id, agent_name: r.agent?.name ?? null,
   received_at: r.received_at, first_contact_at: r.first_contact_at, last_activity_at: r.last_activity_at, waiting_since: r.waiting_since,
-  message: r.message, about: r.about, conversation_url: r.conversation_url,
+  message: r.message, about: r.about, conversation_url: r.conversation_url, zillow: zillowRelay(r.lead_key),
   ...(r.message_english !== undefined ? { message_english: englishOf(r.message, r.message_english) } : {}),
 });
 
@@ -218,6 +221,8 @@ export type UnitView = {
   unit_type: string | null; unit_type_note: string | null; bedrooms: number | null; bathrooms: number | null; sqft: number | null;
   kind: UnitKind; den: boolean; heat_included: boolean | null;
   rent_cents: number | null; status: UnitStatus; status_since: string | null; notice_date: string | null; move_out_date: string | null;
+  /** Held for an applicant: their name as Rent Manager's prospect (null when not held, or the name couldn't be read). */
+  held_for: string | null;
   last_move_out: string | null; placed_by: string; rm_status: string | null; rm_status_note: string | null; rm_status_until: string | null;
   floor: number | null; elevator: boolean | null; step_free: boolean | null; offer: boolean; note: string | null;
   parking_included: boolean | null; parking_type: string | null; held_reason: string | null;
@@ -287,7 +292,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -296,7 +301,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
       out.push({ id: r.id, name: r.name, street: r.street, property_id: r.property_id, property_name: r.property?.name ?? 'A property',
         building_name: r.building?.name ?? null, city: r.place?.city ?? null, unit_type: r.unit_type, unit_type_note: r.unit_type_note,
         bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), sqft: num(r.sqft), kind: r.kind ?? 'residential', den: !!r.den, heat_included: r.heat_included,
-        rent_cents: num(r.rent_cents), status: r.status,
+        rent_cents: num(r.rent_cents), status: r.status, held_for: r.status === 'reserved' ? r.held_for ?? null : null,
         status_since: r.status_since, notice_date: r.notice_date, move_out_date: r.move_out_date, last_move_out: r.last_move_out, placed_by: r.placed_by,
         rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
         floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,
@@ -419,17 +424,17 @@ export async function loadJobRuns(sb: SupabaseClient, n = 12): Promise<JobRun[]>
   return (data ?? []) as JobRun[];
 }
 
-export type OfferView = { id: string; property_id: string; property_name: string; unit_id: string | null; unit_name: string | null;
-  first_month_cents: number; starts_on: string | null; ends_on: string; note: string | null };
+export type OfferView = { id: string; special_id: string; property_id: string; property_name: string; unit_id: string | null; unit_name: string | null;
+  kind: 'first_month' | 'no_proration'; first_month_cents: number | null; move_in_from: string | null; starts_on: string | null; ends_on: string; note: string | null };
 /** First-month offers still on or to come (owner, Dec 8 2026: "$99 first month", per property or unit, with an end date). */
 export async function loadOffers(sb: SupabaseClient, today: string): Promise<OfferView[]> {
   const [{ data }, foundation] = await Promise.all([
-    sb.from('leasing_offers').select('id, property_id, unit_id, first_month_cents, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
+    sb.from('leasing_offers').select('id, special_id, property_id, unit_id, kind, first_month_cents, move_in_from, starts_on, ends_on, note, property:properties(name), unit:leasing_units(name)')
       .gte('ends_on', today).order('ends_on'),
     loadPropertyFoundation(sb),
   ]);
-  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
-    unit_name: o.unit?.name ?? null, first_month_cents: o.first_month_cents, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), foundation);
+  return withCovers(((data ?? []) as any[]).map((o) => ({ id: o.id, special_id: o.special_id ?? o.id, property_id: o.property_id, property_name: o.property?.name ?? 'A property', unit_id: o.unit_id,
+    unit_name: o.unit?.name ?? null, kind: o.kind ?? 'first_month', first_month_cents: o.first_month_cents, move_in_from: o.move_in_from ?? null, starts_on: o.starts_on, ends_on: o.ends_on, note: o.note })), foundation);
 }
 
 /** Where every building is (Units › Where the buildings are): each place with its units and how many are offered. */

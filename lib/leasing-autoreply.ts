@@ -23,11 +23,11 @@ import { busyTimes, calendarConfigured } from '@/lib/leasing-calendar';
 import { LEASING_LOGO_CID, sendFromInbox } from '@/lib/leasing-mail-send';
 import { checkEmail, checkText } from '@/lib/leasing-mail';
 import { sendSms, TelebroadError } from '@/lib/telebroad';
-import { offerFor, withCovers } from '@/lib/leasing-closing-core';
+import { noProrationTerms, offerFor, withCovers } from '@/lib/leasing-closing-core';
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedHowMany, placeInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -48,14 +48,17 @@ Write the way the team writes: warm, short and direct, like a helpful leasing ag
 
 CONVERSATION is what was said so far, oldest first. When it has messages from us already, this is the next message in it: answer their latest message, use what they told us since (a size, a date, a building), don't thank them again for reaching out and don't repeat what we already said. When it is their first message, thank them for reaching out in a few words.
 
+Your aim is to help them rent with us, even when we don't have exactly what they asked for (owner, Dec 16 2026). Never end on a no. When what they asked about isn't available, or we have nothing on the street (facts.asked.street_not_ours), in the size, or at the price they want (an alternative marked over_their_budget), say so plainly in a few words and go straight to the closest we have from the alternatives: nearby first, then the same town, then the nearest towns, and say how it is close to what they want. Then ask one or two short questions to match them better, only about what the facts don't already tell us: how many bedrooms (facts.asked.bedrooms), the most they want to pay (facts.asked.budget), when they want to move in, and the towns or areas that work for them. Sound glad to help, never pushy.
+
 Say only what the FACTS say. Never invent a unit, a price, a fee, a date, a time, an amenity, a rule, a link or a requirement. Write each amount exactly as given (for example $1,250). If something they asked is not in the facts, say the agent will follow up on it, and set needs_person to true with what it is in "why". Never write that you don't have something "in front of you" and never ask them which property they mean when the facts already list what is available: two years of the team's mail show those replies go nowhere.
 
 What to cover, in this order, as short paragraphs:
 1. Their questions: answer every question they asked, in order, from the facts. KNOWN lists what the team confirmed about every building and about the buildings in the facts (heat, parking, laundry, how to apply, the application fee...): use it. Asked how to apply, give the steps or link in KNOWN; if KNOWN has none, say the agent will send the application.
 2. What they asked about: if facts.asked.listing.community is true, the listing covers several buildings: say what is available now in the sizes they want (or the listing's sizes) from the alternatives; never call the listing's address a unit. Else, if facts.asked.status says the unit is available (or from a date), say so with its rent. If it is "not available", say so plainly and without any reason (never mention another applicant or a tenant). If "unknown" and alternatives are given, lead with the alternatives instead.
-3. Alternatives: a short list, one line each: bedrooms and bathrooms, the street and city, the rent and when it is available. Never say how many units of a kind there are ("2 available", "several", "a few left") unless a unit's facts give count, which they do only when the renter asked how many: then say it. Add heat included or the parking from the unit's facts when given. A first-month offer goes on its unit's line ("first month $99"). Say "nearby" only for units marked nearby or same building; name the other city for units in another city.
+3. Alternatives: a short list, one line each: bedrooms and bathrooms, the street and city, the rent and when it is available. Never say how many units of a kind there are ("2 available", "several", "a few left") unless a unit's facts give count, which they do only when the renter asked how many: then say it. Add heat included or the parking from the unit's facts when given. A first-month offer goes on its unit's line ("first month $99"). A unit marked over_their_budget is said to be a little above what they mentioned. Say "nearby" only for units marked nearby or same building; name the other city for units in another city.
 4. A showing: if facts.booked_showings lists one, it stands: say it is booked for that time and don't offer others unless they asked to change it. Else, if facts.showing_times has times, offer them and ask which works, or another time that suits them; if none, ask what days and times suit them. Never say a showing is confirmed, booked, scheduled or set unless booked_showings lists it: when they choose a time, thank them and say the agent will confirm it shortly.
-5. For an email, one line inviting them to reply or call with any questions.
+5. A move-in special: if a unit in the reply has move_in_special, tell them about it once, in its own words and with its conditions (for a text, in one short line), as a reason to come see it soon.
+6. For an email, one line inviting them to reply or call with any questions.
 
 A TEXT is at most 600 characters: no subject, the greeting, two to four short lines, the showing times on one line, no list of more than three units, no closing line. Never write a signature, a sign-off or the agent's name: the portal adds it.
 
@@ -85,6 +88,9 @@ type LeadForReply = { id: string; name: string | null; email: string | null; pho
   about: Record<string, string> | null; property_id: string | null; agent_id: string | null; received_at: string; first_contact_at: string | null; listing_name: string | null };
 export type FullFacts = ReplyFacts & { renter: { first_name: string | null; message: string; source: string }; conversation: Said[] };
 
+/** A date as a renter reads it: "December 28". */
+const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+
 /** Parking as a renter may be told it, from the unit's own facts on Units. */
 const parkingWords = (f: any) => (f?.parking_included === true ? `parking included${f.parking_type ? ` (${f.parking_type})` : ''}` : f?.parking_type ? String(f.parking_type) : null);
 
@@ -95,7 +101,7 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
   const [{ data: unitRows }, { data: placeRows }, { data: offers }, foundation, { data: events }, known] = await Promise.all([
     db.from('leasing_units').select('id, name, property_id, place_id, kind, bedrooms, bathrooms, den, rent_cents, status, move_out_date, heat_included, facts:leasing_unit_facts(offer, parking_included, parking_type)').is('gone_at', null),
     db.from('leasing_places').select('id, street, city, state, zip, lat, lng, neighbourhood'),
-    db.from('leasing_offers').select('property_id, unit_id, first_month_cents, starts_on, ends_on').gte('ends_on', today),
+    db.from('leasing_offers').select('property_id, unit_id, kind, first_month_cents, move_in_from, starts_on, ends_on').gte('ends_on', today),
     loadPropertyFoundation(db),
     db.from('leasing_events').select('at, kind, body, detail, email').eq('lead_id', lead.id).in('kind', ['zillow', 'zillow_reply', 'email', 'text', 'call'])
       .order('at', { ascending: false }).limit(40),
@@ -108,9 +114,11 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
   const units: Unit[] = ((unitRows ?? []) as any[]).filter((u) => !hidden.has(u.property_id)).map((u) => {
     const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
     const o = offerFor(covered as any[], { id: u.id, property_id: u.property_id }, today) as any;
+    const np = offerFor(covered as any[], { id: u.id, property_id: u.property_id }, today, 'no_proration') as any;
     return { id: u.id, name: u.name, property_id: u.property_id, place_id: u.place_id, kind: u.kind, bedrooms: u.bedrooms === null ? null : Number(u.bedrooms),
       bathrooms: u.bathrooms === null ? null : Number(u.bathrooms), den: u.den, rent_cents: u.rent_cents, status: u.status, move_out_date: u.move_out_date,
-      offer: f?.offer === true, first_month_cents: o ? o.first_month_cents : null, heat_included: u.heat_included ?? null, parking: parkingWords(f) };
+      offer: f?.offer === true, first_month_cents: o ? o.first_month_cents : null, heat_included: u.heat_included ?? null, parking: parkingWords(f),
+      special: np ? noProrationTerms(np, longDay) : null };
   });
   const places: Place[] = ((placeRows ?? []) as any[]).map((p) => ({ ...p, lat: p.lat === null ? null : Number(p.lat), lng: p.lng === null ? null : Number(p.lng) }));
   const evs = ((events ?? []) as any[]);
@@ -129,9 +137,16 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
     if (named) asked = { place: named, unit: null, property_id: units.find((u) => u.place_id === named.id)?.property_id ?? asked.property_id };
   }
   const bedrooms = bedroomsAsked(lead.about, theirWords || lead.message);
+  // What else they told us they want, to match them as closely as we can (owner, Dec 16 2026): the town, the most they
+  // can pay, and a street of theirs that isn't ours (then the reply says so and offers what is closest).
+  const allTheirs = [theirWords, lead.message].filter(Boolean).join('\n');
+  const town = asked.place || asked.unit ? null : townInWords(allTheirs, places);
+  const budget = budgetInWords(allTheirs);
+  // Never the listing's own street: a listing of ours whose address wasn't matched is not "a street we don't have".
+  const notOurs = asked.place || asked.unit || range?.community || addr ? null : otherStreetInWords(allTheirs, places);
   const placeOf = (u: Unit | null) => (u?.place_id ? places.find((p) => p.id === u.place_id) ?? null : null);
   const askedUnit = asked.unit ? unitFact(asked.unit, placeOf(asked.unit), today, 'asked') : null;
-  const alts = alternatives({ asked: { ...asked, bedrooms }, units, places, today, max: range?.community ? 5 : 3, range });
+  const alts = alternatives({ asked: { ...asked, bedrooms, city: town, budget_cents: budget }, units, places, today, max: range?.community ? 5 : 3, range });
 
   // What the team confirmed: every building's, and the buildings this reply names.
   const named = new Set([askedUnit, ...alts].filter(Boolean).map((u) => units.find((x) => x.id === u!.id)?.place_id).filter(Boolean) as string[]);
@@ -176,12 +191,12 @@ export async function factsFor(db: SupabaseClient, lead: LeadForReply, settings:
       conversation,
       asked: { unit: askedUnit, status: range?.community ? 'several buildings' : askedStatus(asked.unit, today),
         street: range?.community ? null : addr?.street ?? asked.place?.street ?? placeOf(asked.unit)?.street ?? null,
-        city: addr?.city ?? asked.place?.city ?? null, bedrooms, listing },
+        city: addr?.city ?? asked.place?.city ?? town ?? null, bedrooms, listing, budget_cents: budget, street_not_ours: notOurs },
       alternatives: alts,
       slots,
       booked,
       known: knownNow,
-      amounts: factAmounts([askedUnit, ...alts], knownNow, range),
+      amounts: factAmounts([askedUnit, ...alts], knownNow, range, budget),
     },
     agent: { id: agent?.id ?? null, name: agent?.name ?? null },
     lastIn: lastInbound(conversation),
@@ -197,12 +212,13 @@ function factsForModel(f: FullFacts) {
     bedrooms: u.bedrooms === 0 ? 'studio' : u.bedrooms, bathrooms: u.bathrooms, rent: money(u.rent_cents), first_month_offer: money(u.first_month_cents),
     street: u.street, city: u.city, neighbourhood: u.neighbourhood, available: u.available, where: u.where, miles_away: u.miles,
     count: howMany && u.count && u.count > 1 ? u.count : undefined, heat_included: u.heat_included === true ? true : undefined, parking: u.parking ?? undefined,
+    move_in_special: u.special ?? undefined, over_their_budget: u.over_budget ? true : undefined,
   };
   const l = f.asked.listing;
   const size = (n: number | null) => (n === null ? null : n === 0 ? 'studio' : `${n} bedroom`);
   return {
     renter: { first_name: f.renter.first_name, source: f.renter.source },
-    asked: { ...f.asked, unit: unit(f.asked.unit),
+    asked: { ...f.asked, unit: unit(f.asked.unit), budget_cents: undefined, budget: money(f.asked.budget_cents), street_not_ours: f.asked.street_not_ours ?? undefined,
       listing: l ? { name: l.name, community: l.community, rent_from: money(l.rent_from_cents), sizes: l.beds_min === null ? null : [size(l.beds_min), size(l.beds_max)].filter((x, i, a) => x && a.indexOf(x) === i).join(' to ') } : null },
     alternatives: f.alternatives.map(unit),
     showing_times: f.slots.map((s) => s.words),
@@ -212,7 +228,7 @@ function factsForModel(f: FullFacts) {
 
 /* ------------------------------------------------------------------ drafting */
 
-const LEAD_COLS = 'id, name, email, phone, source, stage, message, about, property_id, agent_id, received_at, first_contact_at, listing:leasing_listings(name)';
+const LEAD_COLS = 'id, name, email, phone, source, stage, message, about, property_id, agent_id, received_at, first_contact_at, lead_key, listing:leasing_listings(name)';
 const leadShape = (r: any): LeadForReply => ({ ...r, listing_name: r.listing?.name ?? null });
 
 /**
@@ -233,8 +249,10 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   if (had?.status === 'sent' && !o.by) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
 
   const { facts, agent, lastIn } = await factsFor(db, lead, settings, now);
-  const channel = o.channel && (o.channel === 'email' ? lead.email : lead.phone) ? o.channel : replyChannel(lead, lastIn);
-  if (!channel) return { ok: false, error: 'The lead has no email address or phone number.' };
+  // A Zillow renter with no email of their own is answered by email to their Zillow relay: it lands in the conversation.
+  const mailTo = emailTo({ email: lead.email, zillow: zillowRelay((row as any).lead_key) }, lastIn);
+  const channel = o.channel && (o.channel === 'email' ? mailTo : lead.phone) ? o.channel : replyChannel({ ...lead, email: mailTo }, lastIn);
+  if (!channel) return { ok: false, error: 'The lead has no email address, phone number or Zillow conversation.' };
   const ai = await aiSettings(o.aiDb ?? db);
   let out: { subject: string; body: string; needs_person: boolean; why: string };
   let model: string;
@@ -265,7 +283,7 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   if (out.needs_person) flags.unshift(out.why?.trim() ? `For a person: ${out.why.trim()}` : 'Claude asked for a person to check it.');
   const status: 'draft' | 'held' = flags.length ? 'held' : 'draft';
   const iso = now.toISOString();
-  const record = { lead_id: leadId, status, channel, to_email: channel === 'email' ? lead.email : null, to_phone: channel === 'text' ? lead.phone : null,
+  const record = { lead_id: leadId, status, channel, to_email: channel === 'email' ? mailTo : null, to_phone: channel === 'text' ? lead.phone : null,
     subject, body, flags, model, drafted_at: iso, updated_at: iso, updated_by: o.by ?? null, error: null, sent_at: null, sent_by: null, sent_auto: false,
     gmail_id: null, message_id: null, sms_id: null, facts: { ...facts, agent_id: agent.id, agent_name: agent.name } };
   const saved = had
@@ -382,7 +400,7 @@ export async function sendDraft(db: SupabaseClient, id: string, o: { by: string 
       detail: { title: `${title} (text)`, direction: 'out', line: sent.line, portal: true, autoreply: id, auto: o.auto } }
     : { lead_id: lead.id, at, kind: 'email', source: 'inbox', by: o.by, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: sent.whole,
       email: { from: settings.mailbox, to: sent.to, subject: sent.subject, text: sent.whole },
-      detail: { title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto } });
+      detail: { title: isZillowRelay(sent.to) ? `${title}, on Zillow` : title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto, ...(isZillowRelay(sent.to) ? { via: 'zillow' } : {}) } });
   // An answer like any other: a new lead is Contacted, its first answer stamped, and "wrote again" cleared.
   const patch: Record<string, unknown> = { last_activity_at: at, updated_at: at, waiting_since: null, ...(o.by ? { updated_by: o.by } : {}) };
   if (lead.stage === 'new') {
@@ -402,7 +420,8 @@ async function sendEmail(settings: LeasingSettings, x: { lead: any; to: string |
   Promise<Sent | { ok: false; error: string }> {
   const c = checkEmail({ subject: x.subject, text: x.body });
   if (c.ok === false) { await x.back(x.auto ? 'draft' : 'held', c.error); return { ok: false, error: c.error }; }
-  const to = String(x.lead.email ?? x.to ?? '').trim();
+  // The address chosen when it was drafted (their email, or their Zillow relay), else their email now.
+  const to = String(x.to ?? x.lead.email ?? '').trim();
   if (!to) { await x.back('held', 'The lead has no email address.'); return { ok: false, error: 'The lead has no email address.' }; }
   const whole = signed(c.text, signatureText(settings, x.signer));
   try {

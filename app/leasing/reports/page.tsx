@@ -13,18 +13,11 @@ export const dynamic = 'force-dynamic';
 const RANGES = { '90': 90, '365': 365, all: 3650 } as const;
 type Range = keyof typeof RANGES;
 
-/** Every row of a table since a time, paged past the API's 1,000. */
+/** Every row of a table since a time: the shared whole-table read (lib/supabase/read-all.ts), its later pages side by side. */
 async function all(sb: any, table: string, cols: string, since: string, col: string, extra?: (q: any) => any): Promise<any[]> {
-  const out: any[] = [];
-  for (let from = 0; ; from += 1000) {
-    let q = sb.from(table).select(cols).gte(col, since).order(col).range(from, from + 999);
-    if (extra) q = extra(q);
-    const { data, error } = await q;
-    if (error) throw new Error(error.message);
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return out;
+  const { data, error } = await readAll(() => { const q = sb.from(table).select(cols).gte(col, since).order(col).order('id'); return extra ? extra(q) : q; });
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 /**

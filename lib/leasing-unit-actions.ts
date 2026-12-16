@@ -6,6 +6,7 @@
  * session, so row level security and their property limit decide. "Read units now" reads Rent Manager
  * (GET only) with the service client, after the person's own permission is checked.
  */
+import { randomUUID } from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -134,7 +135,8 @@ export async function saveUnitType(typeId: string, x: UnitTypeInput): Promise<Re
  * unit dropdown for the special able to select more than one"). A unit chosen gets its own offer; a property with
  * none of its units chosen gets one offer for every unit there. All are saved together or none.
  */
-export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]; first_month: string; starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
+export async function saveOffer(x: { special_id?: string | null; property_ids: string[]; unit_ids?: string[]; kind?: 'first_month' | 'no_proration'; first_month?: string; move_in_from?: string | null;
+  starts_on?: string | null; ends_on: string; note?: string }): Promise<Result> {
   const me = await who([['leasing.units.units', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
   const props = [...new Set(Array.isArray(x.property_ids) ? x.property_ids : [])];
@@ -142,11 +144,20 @@ export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]
   if (!props.length || !props.every(isId)) return { ok: false, error: 'Choose at least one property.' };
   if (!unitIds.every(isId)) return { ok: false, error: 'Choose the units from the list.' };
   if (props.length > 200 || unitIds.length > 500) return { ok: false, error: 'That is more than one offer can be saved on at once.' };
-  const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
-  const cents = Math.round(Number(typed) * 100);
-  if (cents > 1_000_000) return { ok: false, error: 'The first month is at most $10,000.' };
+  // Two kinds (Dec 16 2026): a lower first month, or no prorated rent moving in from a day (the rest of that month free,
+  // the next month and the deposit paid in full).
+  const kind = x.kind === 'no_proration' ? 'no_proration' : 'first_month';
   const day = /^\d{4}-\d{2}-\d{2}$/;
+  let cents: number | null = null;
+  if (kind === 'first_month') {
+    const typed = String(x.first_month ?? '').replace(/[$,\s]/g, '');
+    if (!/^\d+(\.\d{1,2})?$/.test(typed)) return { ok: false, error: 'The first month is an amount in dollars, like 99.' };
+    cents = Math.round(Number(typed) * 100);
+    if (cents > 1_000_000) return { ok: false, error: 'The first month is at most $10,000.' };
+  } else {
+    if (!day.test(String(x.move_in_from ?? ''))) return { ok: false, error: 'Give the first move-in day the offer covers.' };
+    if (x.move_in_from! > x.ends_on) return { ok: false, error: 'The first move-in day is after the offer ends.' };
+  }
   if (!day.test(String(x.ends_on ?? ''))) return { ok: false, error: 'Give the last day of the offer.' };
   if (x.starts_on && !day.test(x.starts_on)) return { ok: false, error: 'The first day isn’t a date.' };
   if (x.starts_on && x.starts_on > x.ends_on) return { ok: false, error: 'The offer starts after it ends.' };
@@ -161,21 +172,45 @@ export async function saveOffer(x: { property_ids: string[]; unit_ids?: string[]
   if (units.length !== unitIds.length || units.some((u) => !holders(u).length)) return { ok: false, error: 'A unit chosen isn’t at the properties chosen.' };
   // A property chosen with units of its own chosen has the offer on those units only.
   const withUnit = new Set(units.flatMap(holders));
-  const base = { first_month_cents: cents, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
-  const rows = [...units.map((u) => ({ ...base, property_id: u.property_id, unit_id: u.id })),
-    ...props.filter((p) => !withUnit.has(p)).map((p) => ({ ...base, property_id: p, unit_id: null }))];
+  const base = { kind, first_month_cents: cents, move_in_from: kind === 'no_proration' ? x.move_in_from : null, starts_on: x.starts_on || null, ends_on: x.ends_on, note: String(x.note ?? '').trim().slice(0, 300) || null, created_by: me.id };
+  // One special, however many properties and units (owner, Dec 16 2026): its rows share a special_id. Changing it saves
+  // the new rows first and then takes the old ones off, so the special is never missing in between; a refused delete
+  // returns no error, so it is checked, and the new rows are taken back if the old ones stay.
+  const editing = x.special_id ? String(x.special_id) : null;
+  if (editing && !isId(editing)) return { ok: false, error: 'No such offer.' };
+  let old: string[] = [];
+  if (editing) {
+    const { data } = await me.sb.from('leasing_offers').select('id').eq('special_id', editing);
+    old = (data ?? []).map((r: any) => r.id);
+    if (!old.length) return { ok: false, error: 'That offer is gone: it was removed or ended. Open the page again.' };
+  }
+  const special = editing ?? randomUUID();
+  const rows = [...units.map((u) => ({ ...base, special_id: special, property_id: u.property_id, unit_id: u.id })),
+    ...props.filter((p) => !withUnit.has(p)).map((p) => ({ ...base, special_id: special, property_id: p, unit_id: null }))];
   const ins = await me.sb.from('leasing_offers').insert(rows).select('id');
-  if (ins.error || (ins.data?.length ?? 0) !== rows.length) return { ok: false, error: `The offer wasn’t saved${ins.error ? `: ${ins.error.message}` : ''}.` };
+  if (ins.error || (ins.data?.length ?? 0) !== rows.length) {
+    if (ins.data?.length) await me.sb.from('leasing_offers').delete().in('id', ins.data.map((r: any) => r.id));
+    return { ok: false, error: `The offer wasn’t saved${ins.error ? `: ${ins.error.message}` : ''}.` };
+  }
+  if (old.length) {
+    const del = await me.sb.from('leasing_offers').delete().in('id', old).select('id');
+    if (del.error || (del.data?.length ?? 0) !== old.length) {
+      await me.sb.from('leasing_offers').delete().in('id', ins.data!.map((r: any) => r.id));
+      return { ok: false, error: 'The offer wasn’t changed: you may not have Edit on Units.' };
+    }
+  }
   revalidatePath('/leasing', 'layout');
-  return { ok: true, message: rows.length === 1 ? 'Offer saved.' : `${rows.length} offers saved.` };
+  const where = `${props.length === 1 ? 'one property' : `${props.length} properties`}${unitIds.length ? `, ${unitIds.length === 1 ? 'one unit' : `${unitIds.length} units`}` : ''}`;
+  return { ok: true, message: `${editing ? 'Offer changed' : 'Offer saved'}: ${where}.` };
 }
 
-/** Ends an offer now: taken off, so it no longer shows or counts. A refused delete returns no error, so it is checked. */
-export async function removeOffer(id: string): Promise<Result> {
+/** Ends a special now, everywhere it is on: taken off, so it no longer shows or counts. A refused delete returns no error, so it is checked. */
+export async function removeOffer(specialId: string): Promise<Result> {
   const me = await who([['leasing.units.units', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
-  if (!isId(id)) return { ok: false, error: 'No such offer.' };
-  const del = await me.sb.from('leasing_offers').delete().eq('id', id).select('id');
+  if (!isId(specialId)) return { ok: false, error: 'No such offer.' };
+  // The whole special, at every property and unit it covers.
+  const del = await me.sb.from('leasing_offers').delete().eq('special_id', specialId).select('id');
   if (del.error || !del.data?.length) return { ok: false, error: 'The offer wasn’t removed: you may not have Edit on Units.' };
   revalidatePath('/leasing', 'layout');
   return { ok: true, message: 'Offer removed.' };
