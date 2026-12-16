@@ -147,7 +147,8 @@ export function check(files: { path: string; text: string }[], allow: Allow, com
 
 const git = (args: string[]) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
 
-function load(staged: boolean): { path: string; text: string }[] {
+/** The files the check reads (exported so the CI database snapshot judges its words the same way). */
+export function load(staged: boolean): { path: string; text: string }[] {
   const paths = (staged ? git(['diff', '--cached', '--name-only', '--diff-filter=ACMR']) : git(['ls-files', '--cached', '--others', '--exclude-standard'])).split('\n').filter(Boolean);
   const out: { path: string; text: string }[] = [];
   for (const path of paths) {

@@ -20,14 +20,14 @@
 //
 // It needs pg_dump and psql 17 (PG_BIN=/usr/lib/postgresql/17/bin), or PG_RUN="docker run --rm -i postgres:17.6"
 // to run them in a container. It refuses any database but the test project and changes nothing there.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   LOGIN_DOMAIN, SETUP_TABLES, TEST_REF, cleanDump, copyBlock, datedChanges, sessionPoolerUrl, setupRowFilter,
   snapshotUrlRefusal,
 } from './lib.mjs';
-import { ALLOWLIST_PATH, check, commonWords } from '../check-private.mts';
+import { ALLOWLIST_PATH, check, commonWords, load as loadForCheck } from '../check-private.mts';
 import { scrub } from './scrub.mts';
 
 const OUT = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : 'supabase/ci';
@@ -210,8 +210,9 @@ const meta = {
 // No real people: what the private-data check would refuse is replaced, then checked again. Judged as the
 // committed files are (their paths in supabase/ci/, the codebase's ordinary words), and never printed.
 const allow = JSON.parse(fs.readFileSync(ALLOWLIST_PATH, 'utf8'));
-const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean);
-const common = commonWords(tracked.flatMap((f) => { try { const t = fs.readFileSync(f, 'utf8'); return t.includes('\u0000') ? [] : [t]; } catch { return []; } }));
+// The codebase's ordinary words, from exactly the files the check itself reads (Dec 16 2026: counting the lockfile
+// too made a name pass here that the check then refused).
+const common = commonWords(loadForCheck(false).map((f) => f.text));
 const named = [['supabase/ci/schema.sql', schema], ['supabase/ci/setup-data.sql', setup], ['supabase/ci/snapshot.json', JSON.stringify(meta, null, 2) + '\n']]
   .map(([p, text]) => ({ path: p, text }));
 const clean = scrub(named, allow, common);
