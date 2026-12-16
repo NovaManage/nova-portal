@@ -1786,6 +1786,16 @@ t('the documents of a completed e-signing packet are files to send, marked by th
   assert.ok(/Signed electronically/.test(got[0].note));
 });
 
+// Sending several tenants to the attorney from the NTQ list: on to the next one, never to Legal cases (owner, Dec 16 2026).
+t('after a case leaves the list, the next one in the list as filtered opens', async () => {
+  const { nextInList } = await import('@/lib/collections-stages');
+  assert.equal(nextInList(['a', 'b', 'c'], 'a'), 'b');
+  assert.equal(nextInList(['a', 'b', 'c'], 'c'), 'b');        // the last one: the one before it
+  assert.equal(nextInList(['a'], 'a'), null);                   // none left: the NTQ cases page
+  assert.equal(nextInList(['b', 'c'], 'x'), 'b');               // not in the list (filtered out): the first
+  assert.equal(nextInList([], 'x'), null);
+});
+
 // Rent Manager refuses a close with no outcome: "Other" left three NTQs open there (owner, Dec 16 2026).
 t('an eviction is always closed with an outcome, Withdrawal when none asked for is in the location', async () => {
   const { closeOutcome } = await import('@/lib/collections-stages');

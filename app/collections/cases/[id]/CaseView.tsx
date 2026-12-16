@@ -26,10 +26,12 @@ import {
   Alert, Attention, Badge, Button, Card, CardBody, CardFoot, CardHead, Confirm, DataTable, Detail, Dialog, Disclosure, DL, DropZone, Empty, Field,
   Figures, Footnote, LinkButton, Mark, Menu, PageHead, Tabs, TextButton, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type Tone,
 } from '@/components/ui';
-import CaseRegList, { type Register } from './CaseRegList';
+import CaseRegList, { useNtqNext, type Register } from './CaseRegList';
 
 
 type Act = (a: any, note?: string) => Promise<boolean>;
+/** The steps that hand an NTQ case to the attorney, after which it is on Legal cases. */
+const TO_LEGAL = new Set(['sent_attorney', 'attorney_filed']);
 type RmAsk = { title: string; lines: string[]; cta: string; go: () => void };
 
 /** A balance this person isn't given (NTQ and legal cases › Balances and ledger): Hidden, never $0.00. */
@@ -42,7 +44,7 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
 }) {
   // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
   const { run: runIt, busy } = useRun();
-  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
+  const run = (fn: () => Promise<Res>, refresh = true) => runIt(fn, refresh).then((r) => r.ok);
   const { ask, dialog } = useReason();
   const failed = useSearchParams().get('failed');
   const [confirm, setConfirm] = useState<RmAsk | null>(null);
@@ -53,7 +55,17 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const n = nextStep(c, s, today);
   /** Late is the case's one definition (lib isLate), the same the Today page counts. */
   const late = isLate(n, today);
-  const act: Act = (a, note) => run(() => caseAction(c.id, a, note));
+  /* Sent on to the attorney from the NTQ list: on to the next tenant in that list, filters as they are,
+     not to the case's new Legal page (owner, Dec 16 2026: sending several in a row meant setting the
+     filters again each time). Not refreshed first: the refresh would move the page to Legal cases. */
+  const router = useRouter();
+  const nextNtq = useNtqNext(register, c.id);
+  const act: Act = async (a, note) => {
+    const leaves = Boolean(nextNtq) && !c.sent_attorney_on && TO_LEGAL.has(a?.a);
+    const ok = await run(() => caseAction(c.id, a, note), !leaves);
+    if (ok && leaves) router.push(nextNtq!);
+    return ok;
+  };
   /** Closing: the normal end of the case asks no reason (a note is optional); anything else says why. */
   const closeAs = async (outcome: string) => {
     const need = closeReason(c, outcome);

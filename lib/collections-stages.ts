@@ -177,3 +177,17 @@ export function closeOutcome(outcomes: Map<string, number>, names: string[]): nu
   }
   return null;
 }
+
+/**
+ * The case to open after this one leaves the list (owner, Dec 16 2026: sending tenants to the attorney
+ * one after another from the NTQ quit-date list, the page went to Legal cases and the filters had to be
+ * set again). `ids` is the list as it is shown, with its filters; the next one after `current`, else the
+ * one before it, else none. Pure (tested in scripts/test-collections.mts).
+ */
+export function nextInList(ids: string[], current: string): string | null {
+  const i = ids.indexOf(current);
+  const rest = ids.filter((x) => x !== current);
+  if (!rest.length) return null;
+  if (i < 0) return rest[0];
+  return ids[i + 1] ?? ids[i - 1] ?? null;
+}
