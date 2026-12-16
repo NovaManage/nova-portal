@@ -78,6 +78,8 @@ export type NavItem = {
   badge?: boolean;
   /** Only admins see it. */
   admin?: boolean;
+  /** Only someone with the time-card reviewer switch sees it (the office works the review from the run). */
+  reviewer?: boolean;
   /** Listed so the shape of the module is visible, but not built yet. */
   soon?: boolean;
   /**
@@ -124,6 +126,11 @@ export const NAV: Record<string, NavGroup[]> = {
       { href: '/payroll',            label: 'Overview',   ico: '◎', exact: true },
       { href: '/payroll/runs',       label: 'Pay runs',   ico: '▤' },
       { href: '/payroll/insights',   label: 'Insights',   ico: '◫' },
+    ] },
+    /* The payrolls sent to the time-card reviewer (owner, Dec 16 2026). For someone with only the
+       switch it is the module's one page; the office opens the review from each run instead. */
+    { group: 'Review', items: [
+      { href: '/review', label: 'Time-card review', ico: '✓', reviewer: true },
     ] },
     { group: 'Reference', items: [
       { href: '/payroll/setup', label: 'Setup', ico: '⚙' },

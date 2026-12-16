@@ -5,8 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import Rail, { type RailPanels } from '@/components/Rail';
 import TopBar, { useAdminHome, useModuleTabs } from '@/components/TopBar';
-import { usePerms } from '@/components/Session';
-import { reviewerOnly } from '@/lib/access';
 import Icon from '@/components/ui/Icon';
 import { useDialog } from '@/components/ui/Drawer';
 import { useNotFound } from '@/components/NotFoundMark';
@@ -28,29 +26,15 @@ export default function Shell({ panels, name, email, children }: {
   children: React.ReactNode;
 }) {
   const path = usePathname();
-  const perms = usePerms();
   const [more, setMore] = useState(false);
   // An address that leads nowhere belongs to no module, so it gets no module menu.
   const notFound = useNotFound();
-  // Someone whose only access is the time-card reviewer switch has one page and nothing to move between.
-  const onlyReviews = reviewerOnly(perms);
 
   useEffect(() => { setMore(false); }, [path]);
   // Filters belong to the page they were set on and its records: moving to another page forgets them.
   useEffect(() => { leaveStickyScopes(path); }, [path]);
 
   if (STANDALONE.some((p) => path === p || path.startsWith(p + '/'))) return <>{children}</>;
-
-  // The time-card reviewer has one page to see (her review) and nothing to move between.
-  if (onlyReviews) {
-    return (
-      <div className="n-shell">
-        <a href="#main" className="n-skip">Skip to the page</a>
-        <TopBar name={name} email={email} />
-        <div className="n-frame"><main className="n-main" id="main" tabIndex={-1}>{children}</main></div>
-      </div>
-    );
-  }
 
   // The design system belongs to no module either. Its template examples are drawn beside a menu
   // of the real width (the seven templates), so each is checked at the width a module page gets (SH-10).

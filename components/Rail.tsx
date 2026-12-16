@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import Icon from '@/components/ui/Icon';
 import { Mark, clearSticky, stickyScope } from '@/components/ui';
 import { useMyModules, usePerms } from '@/components/Session';
-import { pageOpen } from '@/lib/access';
+import { isReviewer, pageOpen } from '@/lib/access';
 import { NAV, moduleForPath, type NavItem } from '@/lib/modules';
 
 export type RailStatus = { title: string; sub: string; /** Where the status is dealt with. */ href?: string };
@@ -30,7 +30,7 @@ export function useModuleNav() {
   const mine = useMyModules();
   const current = moduleForPath(path, mine);
   // The same rule the middleware applies; "Admin" links inside a module live under Administration now.
-  const opens = (href: string, _l: NavItem) => pageOpen(perms, href);
+  const opens = (href: string, l: NavItem) => (!l.reviewer || isReviewer(perms)) && pageOpen(perms, href);
   const groups = (NAV[current?.key ?? ''] ?? []).map((g) => ({
     group: g.group,
     items: g.items.map((l: NavItem) => {

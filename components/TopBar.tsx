@@ -33,9 +33,10 @@ export function useModuleTabs() {
     : path === '/users' || path.startsWith('/users/') || path === '/changelog' ? 'admin'
     : path === '/account' || path === '/design' || path.startsWith('/design/') ? null
     : section?.key ?? null;
-  // The time-card reviewer has one page: tabs would only bounce her back.
-  const tabs = Object.keys(perms).length && reviewerOnly(perms) ? [] : [
-    { key: 'home', label: 'Home', href: '/home', icon: 'home' },
+  // Someone with only the reviewer switch has Payroll and its review page alone: Home would bounce them back.
+  const onlyReviews = Object.keys(perms).length > 0 && reviewerOnly(perms);
+  const tabs = [
+    ...(onlyReviews ? [] : [{ key: 'home', label: 'Home', href: '/home', icon: 'home' }]),
     // Each tab opens its module on the first page this person can see (lib/access MODULE_PAGES).
     ...mine.map((m) => ({ key: m.key, label: m.label,
       href: (Object.keys(perms).length && moduleLanding(perms, m.key)) || moduleHref(m), icon: m.key })),

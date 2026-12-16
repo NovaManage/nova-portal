@@ -1243,6 +1243,15 @@ Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, si
 | Design system `/design` | good (g g g g g g g g) | Conversation is in the gallery: a two-sided chat, ours tinted gold. |
 | Lead `/leasing/leads/[id]` | good (g g g g g g g g) | No link opens Zillow's own chat; the Zillow conversation and Reply on Zillow show only where the prospect wrote from Zillow themselves, with every message's words; checked at 1440, 2752 and a phone at 160%. |
 
+## The time-card reviewer reaches the review from the portal (Dec 16 2026)
+
+Screenshots at 1440, 2752 and an iPhone 13 at 160% text, on the test project, on the standard seed, signed in as the test reviewer and the test admin. No page scrolled sideways at any size.
+
+| Page | Score | What changed |
+|---|---|---|
+| Time-card review `/review` | good (g g g g g g g g) | Someone with only the reviewer switch now has the portal's frame: a Payroll tab, and a menu whose one page is Time-card review (no Home tab, which would only send them back). On a phone, Payroll and More in the tab bar. |
+| Home `/home` | good (g g g g g g g g) | Unchanged for the admin: the same tabs; the office's Payroll menu has no Time-card review entry (it reviews from each run). |
+
 ## The property filter on every list; permissions fold by module (Dec 16, 2026)
 
 The owner asked for the same location, portfolio, group and property filter on Payroll, Permissions, Leasing reports, Make-ready "and everywhere else", and for each person's permissions to be easier to edit without so much scrolling. Each page below was looked at on the test project at 1440, 2752 and a phone at 160% text.

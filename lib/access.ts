@@ -41,6 +41,17 @@ export function openModules(p: Perms): string[] {
 }
 
 /**
+ * The module tabs a person sees: the modules they can open, and Payroll for the time-card reviewer
+ * (owner, Dec 16 2026: the reviewer reaches the review from the portal, not only from the emailed
+ * link). The reviewer's Payroll holds the review alone: no Payroll page opens for the switch, so
+ * this is the tab only, never moduleOpen; counts and Home still follow openModules.
+ */
+export function tabModules(p: Perms): string[] {
+  const open = openModules(p);
+  return isReviewer(p) && !open.includes('payroll') ? [...open, 'payroll'] : open;
+}
+
+/**
  * Who reads the pay period dates with their own session: anyone with a Payroll page
  * (scripts/sql/2026-11-25-permissions-shared-reads.sql). The periods are dates only.
  */
