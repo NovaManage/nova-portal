@@ -13,6 +13,7 @@ import { PAY_TYPE_LABEL } from '@/lib/format';
 import PolicyRecordView from './PolicyRecord';
 import { insurancePart } from '@/lib/insurance-part';
 import { readAll } from '@/lib/supabase/read-all';
+import { insurancePropertyChoices } from '@/lib/insurance-properties';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { PolicyPartDetail } from '../PolicyParts';
 import {
@@ -439,7 +440,7 @@ export default async function PolicyDetail(
         siblings={seesMoney ? siblings : stripColumns(siblings as any[], 'policies', perms)}
         chain={seesMoney ? chain ?? [] : stripColumns((chain ?? []) as any[], 'policies', perms)}
         predecessors={seesMoney ? predecessors : stripColumns(predecessors as any[], 'policies', perms)}
-        allProperties={foundation.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label }))}
+        allProperties={insurancePropertyChoices(foundation, allocRows.map((a: any) => a.property_id))}
         financeableOptions={seesMoney ? financeable ?? [] : []}
         actions={actions}
         renewalCycles={renewalCycles ?? []}

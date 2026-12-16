@@ -6,6 +6,7 @@ import { DEFAULTS, milestones, type Settings } from '@/lib/renewal';
 import { rmDetailsChanges } from '@/lib/rm-properties';
 import { todayNY } from '@/lib/dates';
 import SetupView from './SetupView';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { readAll } from '@/lib/supabase/read-all';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export default async function Setup() {
     sb.from('entities').select('id, name, active').order('name'),
     sb.from('gl_accounts').select('id, number, name, parent, postable, active').eq('active', true).order('number'),
     // Setup edits the properties and the groups themselves (owner, units, ties, members): the editor reads the tables.
-    sb.from('properties').select('id, name, entity_id, unit_count, in_rent_manager, parent_property_id, active, rm_property_id, rm_synced_at').order('name'),
+    sb.from('properties').select('id, name, entity_id, unit_count, in_rent_manager, parent_property_id, active, rm_property_id, rm_synced_at, source, status').order('name'),
     // Every building, read whole: one read stops at 1,000 rows whatever .limit asks.
     readAll(() => sb.from('buildings').select('id, name, city, unit_count, property_id, part_of_id, note, active').order('name').order('id')),
     sb.from('property_groups')
@@ -62,6 +63,8 @@ export default async function Setup() {
   const upcoming = (policies.data ?? []).filter((p: any) => !renewed.has(p.id))
     .map((p: any) => ({ ...p, milestones: milestones(p.expiration_date, settings) }));
   const rmChanges = await rmDetailsChanges(sb);
+  // Rent Manager's locations, for a property Insurance adds (the shared foundation's list).
+  const { locations } = await loadPropertyFoundation(sb);
 
   return (
     <SetupView
@@ -84,6 +87,7 @@ export default async function Setup() {
       recSettings={recCfg.data ?? null}
       rmChanges={'error' in rmChanges ? [] : rmChanges}
       rmError={'error' in rmChanges ? rmChanges.error : null}
+      locations={locations}
     />
   );
 }

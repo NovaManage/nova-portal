@@ -4,6 +4,7 @@ import { Page } from '@/components/ui';
 import { myPermissions } from '@/lib/permissions/server';
 import { stripClaim } from '@/lib/permissions/redact';
 import { tableReader } from '@/lib/permissions/pay-reader';
+import { insurancePropertyChoices } from '@/lib/insurance-properties';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 export const dynamic = 'force-dynamic';
@@ -28,8 +29,8 @@ export default async function Claims() {
       <ClaimsView
         claims={await (async () => { const p = await myPermissions(); return (claims.data ?? []).map((c: any) => stripClaim(c, p)); })()}
         policies={policies.data ?? []}
-        // Managed properties for the claim form's picker, parts labelled under their property.
-        properties={foundation.properties.filter((p) => p.active).map((p) => ({ id: p.id, name: p.label }))}
+        // What Insurance may cover, and every property a claim already names (lib/insurance-properties).
+        properties={insurancePropertyChoices(foundation, (claims.data ?? []).flatMap((c: any) => c.property_ids ?? []))}
         foundation={foundation}
         carriers={carriers.data ?? []}
       />
