@@ -1,6 +1,6 @@
 # Test data seeds
 
-The test project's **standard data** (owner, Nov 18 2026): every session sees real volume. Sessions do not change it; to start again, run each script (it removes its previous rows first). Invented data for the Supabase **test** project (Nova Portal Test, `xyuivzejlpybxxnwtxic`) at the volume and shape of the live portal, so page checks see real-volume screens. Each script refuses to run unless `NEXT_PUBLIC_SUPABASE_URL` is the test project, and uses `SUPABASE_SERVICE_ROLE_KEY`.
+The test project's **standard data** (owner, Nov 18 2026): every session sees real volume. CI runs the same seeds on its own throwaway Supabase on every pull request (`scripts/ci-db/local.mjs`, Dec 16 2026), so a seed that breaks fails CI; that is the only other place a seed may run. Sessions do not change it; to start again, run each script (it removes its previous rows first). Invented data for the Supabase **test** project (Nova Portal Test, `xyuivzejlpybxxnwtxic`) at the volume and shape of the live portal, so page checks see real-volume screens. Each script refuses to run unless `NEXT_PUBLIC_SUPABASE_URL` is the test project (or a local Supabase on 127.0.0.1, CI's own), and uses `SUPABASE_SERVICE_ROLE_KEY`.
 
 ```bash
 R="node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings"
