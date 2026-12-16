@@ -176,7 +176,8 @@ begin
        'appwork_tub_orders', 'appwork_rm_units', 'appwork_paint_jobs',
        'compliance_mr_items', 'compliance_mr_item_crews', 'compliance_mr_writes',
        -- phase 3: Payroll's own short names, moved onto properties with the pay runs replayed
-       'payroll_properties', 'payroll_units', 'payroll_invoice_targets', 'payroll_manager_assignments')
+       -- (payroll_properties carries property_id from its confirmed link since Dec 16 2026)
+       'payroll_units', 'payroll_invoice_targets', 'payroll_manager_assignments')
      and not exists (
        select 1 from pg_constraint f join pg_attribute fa on fa.attrelid = f.conrelid and fa.attnum = any (f.conkey)
         where f.conrelid = k.oid and f.contype = 'f' and f.confrelid = 'public.properties'::regclass and fa.attname = 'property_id');

@@ -167,7 +167,7 @@ Most of them repeat what `rm_properties.is_property` already says.
 
 ### Phase 3: Payroll on the foundation (money; its own pull request, with replayed runs)
 
-- `payroll_properties.property_id` filled from the confirmed links. A Payroll short name becomes an alias of a portal property; the four mappings shrink to one (`property_links`).
+- `payroll_properties.property_id` filled from the confirmed links (done, Dec 16 2026: `2027-02-05-payroll-property-ids.sql`, kept by trigger, read only by Payroll's property filters; every run still goes by the short name). A Payroll short name becomes an alias of a portal property; the four mappings shrink to one (`property_links`).
 - `payroll_rm_mappings` kind `property` is read from `properties.rm_property_id`.
 - Portfolio text becomes `property_groups` membership. Building text becomes parts.
 - `payroll_invoice_targets.short_names` becomes property ids.
