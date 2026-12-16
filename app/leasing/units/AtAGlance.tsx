@@ -46,7 +46,8 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       <div key={u.id} className={u.status === 'reserved' ? 'n-muted' : undefined} title={status(u, offers, today)}>
         <TextButton size="sm" onClick={() => onOpen(u)} aria-label={`Open ${u.name}, ${place}: ${status(u, offers, today)}`}>{u.name}</TextButton>
         {' '}<span className="n-tabular">{u.rent_cents === null ? 'no rent' : rent(u.rent_cents)}</span>
-        {notes.length > 0 && <span className="n-muted">{` ${SEP}${notes.join(SEP)}`}</span>}
+        {/* The dot is held to the words before it (no-break spaces), so a narrow column never starts a line with it. */}
+        {notes.length > 0 && <span className="n-muted">{`\u00a0·\u00a0${notes.join('\u00a0· ')}`}</span>}
       </div>);
   };
   // The summary catches the eye (owner, Dec 16 2026: "a little more visible"): a green badge with how many are available,
