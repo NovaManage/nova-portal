@@ -185,7 +185,8 @@
     "2027-01-30-shared-property-status.sql",
     "2027-01-30-shared-structure-place-again.sql",
     "2027-01-31-shared-property-structure-owner.sql",
-    "2027-02-01-insurance-building-cost-by-units.sql"
+    "2027-02-01-insurance-building-cost-by-units.sql",
+    "2027-02-02-shared-property-fields.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
@@ -314,7 +315,7 @@
     "public.perm_templates": 8,
     "public.policy_types": 18,
     "public.profiles": 7,
-    "public.properties": 56,
+    "public.properties": 58,
     "public.property_group_members": 66,
     "public.property_groups": 5,
     "public.rec_settings": 1,
