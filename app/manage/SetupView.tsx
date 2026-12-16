@@ -33,7 +33,7 @@ const LISTS = [
 
 export default function SetupView(p: any) {
   const { properties, buildings, groups, entities, listsData, glAccounts, settings, rawSettings, runs, upcoming,
-    policyTypes, standards, exclusions, sublimits, recSettings, rmChanges, rmError, learning = null } = p;
+    policyTypes, standards, exclusions, sublimits, recSettings, rmChanges, rmError, learning = null, locations = [] } = p;
   const seesLists = useCan('insurance.lists');
   const seesStandards = useCan('insurance.renewals.standards');
   const seesReminders = useCan('insurance.renewals.reminders');
@@ -73,7 +73,7 @@ export default function SetupView(p: any) {
       lede="Every insurance setting and list on one page: properties and what Rent Manager says of them, the carriers and brokers policies point at, our standards and reminders for renewals, and who new recommendations go to.">
         {seesLists && (
           <PageSection id="properties" title="Properties" actions={addButton('properties', 'Add a part', canShared)}>
-            <PropertyManager key={properties.length} properties={properties} entities={entities} buildings={buildings}
+            <PropertyManager key={properties.length} properties={properties} entities={entities} buildings={buildings} locations={locations}
               adding={adding.properties} headless />
           </PageSection>
         )}
