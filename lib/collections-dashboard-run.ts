@@ -15,7 +15,7 @@
  */
 import { withRm } from '@/lib/rm-client';
 import { addDays, todayNY } from '@/lib/collections';
-import { DASH_LOCATIONS, buildDashboard, dashboardPlaces, pullLocation, type RawLocation } from '@/lib/collections-dashboard';
+import { NoOwesReport, buildDashboard, dashboardLocations, dashboardPlaces, pullLocation, type RawLocation } from '@/lib/collections-dashboard';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 
 type Db = any;
@@ -44,19 +44,28 @@ export async function runDashboard(db: Db, opts: { asOf?: string; trigger: 'sche
   if (insErr || !run) return { ok: false, error: `Could not start the run: ${insErr?.message ?? 'no row'}` };
 
   try {
+    // Every location holding a managed property (owner, Dec 15 2026); one without the Owes report is left off and said.
+    const foundation = await loadPropertyFoundation(db);
+    const notRead: string[] = [];
     const raws: RawLocation[] = await withRm(async (rm) => {
       const out: RawLocation[] = [];
       // One location after another: the portal's one Rent Manager session is moved between them.
-      for (const loc of DASH_LOCATIONS) out.push(await pullLocation(rm, loc, asOf));
+      for (const loc of dashboardLocations(foundation)) {
+        try { out.push(await pullLocation(rm, loc, asOf)); }
+        catch (e) { if (e instanceof NoOwesReport) notRead.push(e.message); else throw e; }
+      }
       return out;
     }, { patient: opts.trigger === 'schedule' });
+    if (!raws.length) throw new Error(`No location could be read: ${notRead.join('; ') || 'none holds a managed property'}`);
     // Properties left out in Setup (owner, Dec 14 2026). Read with the column named, so a database
     // without it yet (before its migration) fails loudly rather than quietly counting everything.
     const { data: setup, error: setupErr } = await db.from('collections_settings').select('performance_excluded_properties').maybeSingle();
     if (setupErr) throw new Error(`Could not read Collections setup: ${setupErr.message}`);
     // Each property's portfolio is its portfolio group, and a property not managed is left off (owner, Dec 15 2026).
-    const places = dashboardPlaces(await loadPropertyFoundation(db));
+    const places = dashboardPlaces(foundation, raws.map((r) => r.id));
     const dash = buildDashboard(raws, asOf, (setup?.performance_excluded_properties ?? []) as string[], places);
+    // Said once, in "To check" (the morning email sends a line there only the first day it appears).
+    dash.issues.investigate.push(...notRead);
     const { error } = await db.from('collections_dashboard_runs').update({
       status: 'done', finished_at: new Date().toISOString(),
       data: { as_of: dash.as_of, month: dash.month, through: dash.through,

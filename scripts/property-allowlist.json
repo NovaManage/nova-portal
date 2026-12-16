@@ -36,9 +36,6 @@
     },
     "groups-read": {
       "app/manage/page.tsx": 1
-    },
-    "hardcoded-places": {
-      "lib/collections-dashboard.ts": 1
     }
   }
 }

@@ -37,19 +37,28 @@ import { groupNamesOf, nodeOf, propertyForRm, type Foundation } from '@/lib/prop
 
 /* ------------------------------------------------------------------ config */
 
-export type LocKey = 'sbm' | 'carriage' | 'nova';
+/** A location's name as the figures say it (in lines to look into, and on each tenant row). */
+export type LocKey = string;
+export type DashLocation = { key: LocKey; id: number; name: string };
+export const OWES_REPORT = 'Dashboard Owes (Daily)';
 
 /**
- * The three locations on the dashboard: the ones whose Rent Manager holds the "Dashboard Owes (Daily)"
- * report the figures' charge types are read from (a location without it would fail the whole run).
- * Which portfolio each property counts under is not here: it is the portal's property groups.
+ * The locations Performance reads (owner, Dec 15 2026): every Rent Manager location that holds a managed
+ * property, from the one property foundation. Each is read only if its Rent Manager has the "Dashboard
+ * Owes (Daily)" report the charge types come from; one without it is left off and said once
+ * (`NoOwesReport`). Until then it was a list of three locations here.
  */
-export const DASH_LOCATIONS: { key: LocKey; id: number; name: string }[] = [
-  { key: 'sbm', id: 17, name: 'SBM Portfolio' },
-  { key: 'carriage', id: 12, name: 'Carriage – Regency' },
-  { key: 'nova', id: 3, name: 'Nova South' },
-];
-export const OWES_REPORT = 'Dashboard Owes (Daily)';
+export function dashboardLocations(f: Foundation): DashLocation[] {
+  const ids = new Set<number>();
+  for (const n of f.properties) if (n.active && !n.isPart && n.locationId != null) ids.add(n.locationId);
+  return [...ids].sort((a, b) => a - b).map((id) => {
+    const name = f.locations.find((l) => l.id === id)?.name ?? `Location ${id}`;
+    return { key: name, id, name };
+  });
+}
+
+/** A location whose Rent Manager has no "Dashboard Owes (Daily)" report: left off the figures, not a failed run. */
+export class NoOwesReport extends Error {}
 
 /**
  * Where a Rent Manager property counts on the dashboard (owner, Dec 15 2026): its portal property and
@@ -64,7 +73,7 @@ export const OWES_REPORT = 'Dashboard Owes (Daily)';
 export type DashPlace = { propertyId: string; portfolio: string | null };
 export type DashPlaces = { place: (loc: number, rmPropertyId: number, name: string) => DashPlace | null; portfolios: string[] };
 
-export function dashboardPlaces(f: Foundation): DashPlaces {
+export function dashboardPlaces(f: Foundation, read: number[] = dashboardLocations(f).map((l) => l.id)): DashPlaces {
   const place = (loc: number, rmPropertyId: number, name: string): DashPlace | null => {
     const id = propertyForRm(f, loc, { rmPropertyId, name });
     const n = nodeOf(f, id);
@@ -72,7 +81,7 @@ export function dashboardPlaces(f: Foundation): DashPlaces {
     return { propertyId: id, portfolio: groupNamesOf(f, id).portfolios.sort((a, b) => a.localeCompare(b))[0] ?? null };
   };
   // Every portfolio holding a managed property in the locations read: each one should have rows.
-  const locs = new Set(DASH_LOCATIONS.map((l) => l.id));
+  const locs = new Set(read);
   const portfolios = new Set<string>();
   for (const n of f.properties) if (n.active && !n.isPart && n.locationId != null && locs.has(n.locationId)) for (const g of groupNamesOf(f, n.id).portfolios) portfolios.add(g);
   return { place, portfolios: [...portfolios].sort((a, b) => a.localeCompare(b)) };
@@ -313,6 +322,15 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
     }
     const coll = new Map<string, CollectionsRow>();
     const seen = new Set<string>();
+    /* One row per manager for a property whose units name more than one Property Manager in Rent Manager
+       (Carriage-Regency, owner Nov 2026: the PM Collections pages); one row under the property's manager
+       for every other. Until Dec 15 2026 this was decided by the location (Carriage's alone). */
+    const unitPms = new Map<number, Set<string>>();
+    for (const u of L.units) {
+      const m = firstName(u.pm);
+      if (m) unitPms.set(u.property, (unitPms.get(u.property) ?? new Set<string>()).add(m));
+    }
+    const byManager = (propertyId: number) => (unitPms.get(propertyId)?.size ?? 0) > 1;
 
     for (const t of L.tenants) {
       const calc = tenantCalc(t, byTenant.get(t.id) ?? [], units, L.types, asOf);
@@ -327,12 +345,13 @@ export function buildDashboard(locs: RawLocation[], asOf: string,
         // A property in no portfolio group (the owners' own, with no manager, which the reports never ran for) is off the figures.
         if (!at.portfolio) { if (p.manager) noPortfolio.add(p.name); continue; }
         const ids = { property_id: at.propertyId, loc_id: L.id };
-        if (L.key === 'carriage') {
+        if (byManager(p.id)) {
           const mgr = firstName(u.pm);
-          if (!mgr) { issues.problems.push(`Carriage unit ${u.name}: no Property Manager on the unit in Rent Manager; its charges are not on any manager's row`); continue; }
-          key = `${at.portfolio}|${mgr}`; row = { portfolio: at.portfolio, property: p.name, manager: mgr, month, through, ...ids, by_manager: true };
+          if (!mgr) { issues.problems.push(`${p.name} unit ${u.name}: no Property Manager on the unit in Rent Manager; its charges are not on any manager's row`); continue; }
+          key = `${at.portfolio}|${p.name}|${mgr}`; row = { portfolio: at.portfolio, property: p.name, manager: mgr, month, through, ...ids, by_manager: true };
         } else {
-          const mgr = firstName(p.manager);
+          const one = [...(unitPms.get(p.id) ?? [])];
+          const mgr = firstName(p.manager) ?? (one.length === 1 ? one[0] : null);
           if (!mgr) { issues.problems.push(`${p.name}: no property manager set on the property in Rent Manager`); continue; }
           key = `${at.portfolio}|${p.name}`; row = { portfolio: at.portfolio, property: p.name, manager: mgr, month, through, ...ids };
         }
@@ -516,6 +535,7 @@ export async function pullLocation(rm: RmClient, loc: { key: LocKey; id: number 
   const reports: any[] = Array.isArray(rep.data) ? rep.data : [];
   const def = reports.find((r) => String(r.Name).trim() === OWES_REPORT);
   const types = def ? parseTypeLists(String(def.ExecuteBeforeReportScript ?? '')) : null;
+  if (!def) throw new NoOwesReport(`${loc.key}: Rent Manager has no "${OWES_REPORT}" report, so this location is not on the figures`);
   if (!types) throw new Error(`${loc.key}: the "${OWES_REPORT}" report in Rent Manager could not be read for its charge types`);
 
   // One read at a time, as the Rent Manager connector reads: several large reads at once drew a 502 from its gateway.

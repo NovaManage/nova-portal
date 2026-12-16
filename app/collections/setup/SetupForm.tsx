@@ -43,6 +43,7 @@ function goesTo(k: CcKey, v: CollectionsSettings): string {
     case 'review': case 'digest': return or(v.lead_email, 'the collections lead (no address yet)');
     case 'marshal': return 'the marshal for the unit’s city';
     case 'pm_reinstatement': return 'the unit’s PM';
+    case 'owes_check': return or(v.supervisor_email, 'the PM supervisor (no address yet)');
   }
 }
 
@@ -273,7 +274,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
         </PageSection>
 
         <PageSection id="people" title="Who gets what" sub="Who each email goes to, and who is copied on it.">
-          <SetupCard id="people" title="The people" sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list, and the attorney “Email the attorney” from a case." {...card('people')} word={initial.lead_email || initial.supervisor_email || initial.attorney_email ? 'Edit' : 'Add'}>
+          <SetupCard id="people" title="The people" sub="The lead gets the review-ready email and the daily to-do, the supervisor the pre-quit call list and the who-still-owes check on the 11th and 14th, and the attorney “Email the attorney” from a case." {...card('people')} word={initial.lead_email || initial.supervisor_email || initial.attorney_email ? 'Edit' : 'Add'}>
               {locked('people') ? <DL items={[
                 { label: 'Collections lead', value: shown(v.lead_email) },
                 { label: 'PM supervisor', value: shown(v.supervisor_email) },
@@ -281,7 +282,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
               ]} /> : <div className="n-stack loose">
                 <p className="n-sub n-m0">Separate several addresses with commas.</p>
                 {text('lead_email', 'Collections lead', 'The review-ready email and the daily to-do.', 'name@novamanage.com')}
-                {text('supervisor_email', 'PM supervisor', 'The pre-quit call list.', 'name@novamanage.com')}
+                {text('supervisor_email', 'PM supervisor', 'The pre-quit call list, and who still owes on the 11th and 14th.', 'name@novamanage.com')}
                 {text('attorney_email', 'Attorney', 'Used by “Email the attorney”.', 'attorney@firm.com')}
               </div>}
             

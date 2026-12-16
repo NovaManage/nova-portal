@@ -1167,3 +1167,12 @@ Screenshots at 1440, 2752 and an iPhone 14 at 160% text, on the test project, si
 | Insurance reports `/analytics` | good (g g g g g g g g) | By property over time: each allocation counts once, and the Group view puts a row in the groups the shared foundation gives it, so an Insurance-only part is not counted in its parent's groups. Figures unchanged on the seed. |
 | Reports (old link) `/history` | good (g g g g g g g g) | Redirects to Reports as before. |
 | Insurance setup `/manage` | good (g g g g g g g g) | "Add a property Insurance covers" beside Show hidden opens a drawer with the same form; a property Insurance added says "Insurance only, not in Rent Manager" beside its name, one Rent Manager marks insured-only says "Insurance only". At 2752 the link sits at the toolbar's end; on a phone the drawer's fields stack full width. |
+
+## Collections performance: every location, who still owes this month (Dec 16, 2026)
+
+Screenshots at 1440, 2752 and a Pixel 7 at 160% text, on the test project, signed in as the test admin, on the standard seed; the list also opened from the 11th/14th email's link (`?owes=rent`).
+
+| Page | Score | What changed |
+|---|---|---|
+| Performance `/collections/performance` | good (g g g g g g g g) | Who still owes has a fourth filter, "Every balance" / "Open charges from this month" / "Open rent from this month" (499 of 797 on the seed), after the property filter and before Take out subsidy; the email's link opens it on open rent, and the download says which was picked. On a phone it stacks full width with the others, no sideways scroll. Fixed while looking: at 160% text the % pills in Collected, by where broke inside the figure ("63.5 / 0%"); a badge holding a figure (`.n-tabular`) now stays on one line and the table scrolls inside its card. Rows by manager now come from the units' PMs for any property, not only Carriage-Regency's (no visible change on the seed). |
+| Setup `/collections/setup` | good (g g g g g g g g) | Copied on each email has a seventh email, "Who still owes, the 11th and the 14th" (to the supervisor), and the emails list under Testing and emails has "Who still owes this month" (Automatic) with Preview and Send me a test. The People card and the supervisor field say the supervisor gets it. Four to a row at 1440 (three on the second row, as a definition list), one a row on a phone. |

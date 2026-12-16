@@ -8,13 +8,13 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import type { MailFile } from '@/lib/mailer';
 import {
   loadSettings, openCases, digestDue, esc, mailHtml, portalReaders,
-  reviewEmail, reviewSubject, digestEmail, digestSubject, prequitEmail, prequitSubject,
+  reviewEmail, reviewSubject, digestEmail, digestSubject, prequitEmail, prequitSubject, owesCheckEmail, owesCheckSubject,
 } from '@/lib/collections-run';
-import { todayNY, fmtDay, addDays, monthStart } from '@/lib/collections';
+import { todayNY, fmtDay, addDays, monthStart, owesCheckFor } from '@/lib/collections';
 import { fmtMoney } from '@/components/ui/format';
 import { ccFor } from '@/lib/collections-cc';
 
-export type MailKey = 'review' | 'prequit' | 'digest' | 'marshal' | 'attorney' | 'pm_reinstatement';
+export type MailKey = 'review' | 'prequit' | 'digest' | 'marshal' | 'attorney' | 'pm_reinstatement' | 'owes_check';
 
 export const MAILS: { key: MailKey; title: string; when: string; how: 'sent' | 'draft' }[] = [
   { key: 'review', title: 'The monthly review is ready', when: 'The morning of the review day (the 15th), sent by the portal.', how: 'sent' },
@@ -22,6 +22,7 @@ export const MAILS: { key: MailKey; title: string; when: string; how: 'sent' | '
   { key: 'digest', title: 'Collections today', when: 'Every weekday morning when something is due or late. Sent by the portal.', how: 'sent' },
   { key: 'marshal', title: 'NTQ to serve (to the marshal)', when: 'From a case once the NTQ is issued: sent by the portal with the NTQ attached, a copy to you.', how: 'draft' },
   { key: 'attorney', title: 'New eviction (to the attorney)', when: 'From a case at the attorney step: sent with the served NTQ, the NTQ and the ledger attached.', how: 'draft' },
+  { key: 'owes_check', title: 'Who still owes this month', when: 'The 11th and the 14th of each month (the Monday after when it falls on a weekend). Sent by the portal to the supervisor.', how: 'sent' },
   { key: 'pm_reinstatement', title: 'Send the reinstatement letter (to the PM)', when: 'From a case when the NTQ is not valid: sent by the portal to the unit’s PM.', how: 'draft' },
 ];
 
@@ -69,6 +70,11 @@ async function buildMailOnly(db: Db, s: Awaited<ReturnType<typeof loadSettings>>
         html: mailHtml('New eviction', 'Please start the summary process for the tenant below. Attached: the served NTQ, the full ledger and the signed lease.',
           ['Tenant', 'Unit', 'Owes'], [[SAMPLE.name, `${SAMPLE.property_short} ${SAMPLE.unit}`, fmtMoney(SAMPLE.owed_now)]],
           '<p style="font-size:13px;color:#4a352b">Sent from a case, the served NTQ, the NTQ and the ledger are attached.</p>') };
+    case 'owes_check': {
+      const day = owesCheckFor(today) ?? `${monthStart(today).slice(0, 8)}11`;
+      return { to: s.supervisor_email ?? '(no supervisor email in Setup)', subject: owesCheckSubject(day),
+        html: owesCheckEmail(day, origin, await portalReaders(db, s.supervisor_email ?? '')), sample: false };
+    }
     case 'pm_reinstatement':
       return { to: '(the case’s PM, from Setup → Property managers)', subject: `Reinstatement letter to email — ${SAMPLE.name}`, sample: true,
         html: mailHtml('Reinstatement letter', `Please email the reinstatement letter in ${SAMPLE.name}'s Rent Manager history to the tenant from your email today, then let me know.`, [], []) };

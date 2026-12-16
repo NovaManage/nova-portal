@@ -26,7 +26,7 @@ import { syncCalls, callsAsNotes, callsDb } from '@/lib/collections-calls';
 import { issuePending, expireCases, closeLowBalanceEvictions } from '@/lib/collections-issue';
 import {
   DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf,
-  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, filePromise, promiseCameIn, reviewDateFor, section8DateFor, brokenSinceKept,
+  auditOutreach, fmtDay, money, PREQUIT_SCRIPT, qualifies, checkPromise, distinctPromises, filePromise, promiseCameIn, reviewDateFor, section8DateFor, brokenSinceKept, owesCheckFor,
   digestGroup, casesToday, digestItems, loadOpenCases, type LifeEvent, type DigestGroup, type DigestItem, type StageKey,
   type CollectionsSettings, type CaseRow, type NoteLite, type ReviewKind, type Promise_,
 } from '@/lib/collections';
@@ -581,6 +581,19 @@ export function reviewEmail(r: { count: number; ntq: number; wait: number; intak
     { cta: links ? { label: 'Open the review', href: `${origin}/collections/review` } : null });
 }
 
+export const owesCheckSubject = (day: string) => `Collections: check who still owes this month (the ${Number(day.slice(8, 10))}th)`;
+/**
+ * The 11th and the 14th (owner, Dec 15 2026): the supervisor goes through who still has this month's rent
+ * open on Performance, so the PMs call them before the monthly review. The list itself lives on the
+ * page (one place, so the email and the page never disagree); the button opens it narrowed to open rent.
+ */
+export function owesCheckEmail(day: string, origin: string, links = true) {
+  return mailHtml('Who still owes this month',
+    `This is the ${Number(day.slice(8, 10))}th’s check: please go through the tenants who still have this month’s rent open on Performance › Who still owes, and have each PM call theirs before the monthly review. Switch the list to “Open charges from this month” to see every charge, not only rent.`,
+    [], [], links ? '' : '<p style="font-size:13px;color:#4a352b">Open Collections › Performance in the portal to see the list.</p>',
+    { cta: links ? { label: 'Open who still owes', href: `${origin}/collections/performance?owes=rent` } : null });
+}
+
 export const digestSubject = (n: number) => `Collections today — ${n} to do`;
 /**
  * Weekday mornings: what is due today or late — each name opens its case. Sorted into three
@@ -842,6 +855,19 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
       const links = await portalReaders(db, [s.lead_email, cc].filter(Boolean).join(', '));
       await once(db, `digest:${today}`, s.lead_email, () => sendMail(s.lead_email!,
         digestSubject(due.length), digestEmail(due, opts.origin, links), [], cc));
+    }
+  }
+
+  // 7. The 11th and the 14th (or the Monday after): the supervisor checks who still owes this month.
+  const owesDay = owesCheckFor(today);
+  if (weekday && owesDay) {
+    if (!s.supervisor_email) out.owesCheck = 'No supervisor email in Setup.';
+    else if (!mailerConfigured) out.owesCheck = 'Email is not configured.';
+    else if (!opts.dryRun) {
+      const cc = ccFor(s.email_cc, 'owes_check', s.supervisor_email);
+      const links = await portalReaders(db, [s.supervisor_email, cc].filter(Boolean).join(', '));
+      out.owesCheck = await once(db, `owes-check:${owesDay}`, s.supervisor_email, () => sendMail(s.supervisor_email!,
+        owesCheckSubject(owesDay), owesCheckEmail(owesDay, opts.origin, links), [], cc)) ? 'sent' : 'already sent';
     }
   }
   return out;
