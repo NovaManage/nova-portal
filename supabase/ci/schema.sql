@@ -1616,10 +1616,10 @@ end $$;
 ALTER FUNCTION private.insurance_only_here(p uuid) OWNER TO postgres;
 
 --
--- Name: insurance_placed_units(); Type: FUNCTION; Schema: private; Owner: postgres
+-- Name: insurance_unit_counts(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
-CREATE FUNCTION private.insurance_placed_units() RETURNS TABLE(property_id uuid, units bigint)
+CREATE FUNCTION private.insurance_unit_counts() RETURNS TABLE(property_id uuid, units bigint, other_units bigint)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
@@ -1628,7 +1628,9 @@ CREATE FUNCTION private.insurance_placed_units() RETURNS TABLE(property_id uuid,
     union all
     select up.id, p.parent_property_id from up join properties p on p.id = up.anc where p.parent_property_id is not null
   )
-  select u.property_id, count(*)::bigint
+  select u.property_id,
+         count(*) filter (where u.kind in ('residential', 'commercial'))::bigint,
+         count(*) filter (where u.kind not in ('residential', 'commercial'))::bigint
     from leasing_units u
    where u.gone_at is null
      and (select private.can('insurance.analytics.history', 'view'))
@@ -1638,7 +1640,7 @@ CREATE FUNCTION private.insurance_placed_units() RETURNS TABLE(property_id uuid,
    group by u.property_id;
 $$;
 
-ALTER FUNCTION private.insurance_placed_units() OWNER TO postgres;
+ALTER FUNCTION private.insurance_unit_counts() OWNER TO postgres;
 
 --
 -- Name: is_perm_admin(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -11729,16 +11731,18 @@ CREATE VIEW public.v_building_cost WITH (security_invoker='on') AS
            FROM (below b
              JOIN public.properties p ON ((p.parent_property_id = b.id)))
         ), placed AS (
-         SELECT insurance_placed_units.property_id,
-            insurance_placed_units.units
-           FROM private.insurance_placed_units() insurance_placed_units(property_id, units)
+         SELECT insurance_unit_counts.property_id,
+            insurance_unit_counts.units,
+            insurance_unit_counts.other_units
+           FROM private.insurance_unit_counts() insurance_unit_counts(property_id, units, other_units)
         ), nodes AS (
          SELECT b.top,
             b.id,
             (NOT (EXISTS ( SELECT 1
                    FROM public.properties c
                   WHERE (c.parent_property_id = b.id)))) AS leaf,
-            COALESCE(pl.units, (0)::bigint) AS units
+            COALESCE(pl.units, (0)::bigint) AS units,
+            (COALESCE(pl.units, (0)::bigint) + COALESCE(pl.other_units, (0)::bigint)) AS read_units
            FROM (below b
              LEFT JOIN placed pl ON ((pl.property_id = b.id)))
           WHERE (NOT (b.id IN ( SELECT left_out.id
@@ -11746,6 +11750,7 @@ CREATE VIEW public.v_building_cost WITH (security_invoker='on') AS
         ), tot AS (
          SELECT nodes.top,
             sum(nodes.units) AS all_units,
+            sum(nodes.read_units) AS all_read,
             COALESCE(sum(nodes.units) FILTER (WHERE (NOT nodes.leaf)), (0)::numeric) AS rest
            FROM nodes
           GROUP BY nodes.top
@@ -11768,7 +11773,11 @@ CREATE VIEW public.v_building_cost WITH (security_invoker='on') AS
          SELECT t.top,
             t.top,
             false,
-            (COALESCE(p.unit_count, 0))::bigint AS "coalesce"
+            (
+                CASE
+                    WHEN (t.all_read > (0)::numeric) THEN 0
+                    ELSE COALESCE(p.unit_count, 0)
+                END)::bigint AS "coalesce"
            FROM (tot t
              JOIN public.properties p ON ((p.id = t.top)))
           WHERE (t.all_units = (0)::numeric)
@@ -26424,12 +26433,12 @@ GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO authenticated;
 GRANT ALL ON FUNCTION private.insurance_only_here(p uuid) TO service_role;
 
 --
--- Name: FUNCTION insurance_placed_units(); Type: ACL; Schema: private; Owner: postgres
+-- Name: FUNCTION insurance_unit_counts(); Type: ACL; Schema: private; Owner: postgres
 --
 
-REVOKE ALL ON FUNCTION private.insurance_placed_units() FROM PUBLIC;
-GRANT ALL ON FUNCTION private.insurance_placed_units() TO authenticated;
-GRANT ALL ON FUNCTION private.insurance_placed_units() TO service_role;
+REVOKE ALL ON FUNCTION private.insurance_unit_counts() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.insurance_unit_counts() TO authenticated;
+GRANT ALL ON FUNCTION private.insurance_unit_counts() TO service_role;
 
 --
 -- Name: FUNCTION is_perm_admin(); Type: ACL; Schema: private; Owner: postgres
