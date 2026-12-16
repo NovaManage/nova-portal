@@ -1,7 +1,8 @@
 /**
  * The lease for the attorney's email, found by reading the tenant's files (owner, Nov 2026).
  *
- * Every file attached to the tenant's history notes in Rent Manager is read by the model
+ * Every file attached to the tenant's history notes in Rent Manager, and every document of the tenant's
+ * completed e-signing packets (a lease signed in Rent Manager is kept there, Dec 16 2026), is read by the model
  * (through `ask()`), newest first, until a signed lease is found; `pickLeaseFiles` then says
  * which go: the lease if it is still running, else the lease and the renewals after it; only
  * renewals when there is no lease; nothing (and the email says so) when there is neither.
@@ -14,7 +15,7 @@
  */
 import type { Db } from '@/lib/ai';
 import { ask, aiSettings } from '@/lib/ai';
-import { rmHistoryFiles, rmFileBytes } from '@/lib/collections-emails';
+import { rmHistoryFiles, rmSignedFiles, rmFileBytes } from '@/lib/collections-emails';
 import { pickLeaseFiles, leaseFilesFor, docsOf, type LeaseReading, type LeaseDoc as Doc, type RmFile } from '@/lib/collections-stages';
 import { todayNY } from '@/lib/collections';
 
@@ -84,7 +85,10 @@ export type LeaseFind = {
 
 /** Finds the lease files for the attorney's email, reading the tenant's files as needed. */
 export async function findLeaseFiles(db: Db, c: any): Promise<LeaseFind> {
-  const all = (await rmHistoryFiles(c, /lease|renew/i)).sort((a, b) => b.date.localeCompare(a.date) || b.noteId - a.noteId || a.id - b.id);
+  /* The history notes and the e-signed packets (owner, Dec 16 2026: a lease signed in Rent Manager is kept
+     on its packet, and was never found). The packets are read alongside, so a refusal there costs only them. */
+  const [notes, signed] = await Promise.all([rmHistoryFiles(c, /lease|renew/i), rmSignedFiles(c, /lease|renew/i).catch(() => [] as RmFile[])]);
+  const all = [...notes, ...signed].sort((a, b) => b.date.localeCompare(a.date) || b.noteId - a.noteId || a.id - b.id);
   const docs = docsOf(all);
   const kept: Record<string, any> = { ...(c.checks?.lease_reads ?? {}) };
   const readOf = new Map<number, Read>();
