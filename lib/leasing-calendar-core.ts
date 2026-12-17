@@ -86,9 +86,24 @@ export function showingOf(ev: CalendarEvent, calendar: string): { title: Showing
   // The phone (and the name, when the title has none) may be in the description (Dec 8 2026).
   withDescription(title, ev.description);
   if (!title.units.length && !title.phone) return null;
+  if (blocksTime(ev.summary, title.phone)) return null;
   const s = new Date(start), e = new Date(end);
   if (Number.isNaN(+s) || Number.isNaN(+e) || +e <= +s) return null;
   return { title, start: s.toISOString(), end: e.toISOString(), cancelled: ev.status === 'cancelled' };
+}
+
+/*
+ * Time an agent blocks for other work, not a showing (owner, Dec 17 2026: "The agents sometimes add other events not
+ * showings on the calendar to block time for other things like inspections, I don't want those to become leads"): an
+ * inspection, a move-in, maintenance, cleaning... at a unit. Never a showing, so never a lead; the calendar page shows
+ * it as the agent's busy time (otherEventOf). A walkthrough or a court date is one too unless it names a renter's
+ * phone ("50-A5 Walk thru 860-555-0100" is a renter seeing the unit; "183-C1 Walkthrough" is the unit's walkthrough).
+ */
+const BLOCK_TIME = /\b(inspections?|inspect(ed|ing)?|move[ -]?ins?|move[ -]?outs?|maintenance|repairs?|boiler|exterminat\w*|pest control|clean(ing|ers?)?|turnovers?|make[ -]?ready|lockouts?|apprais(al|er)|contractors?|plumb(er|ing)|electrician|painting|painters?)\b/i;
+const BLOCK_WITHOUT_PHONE = /\b(walk[ -]?through|walk[ -]?thru|walkthrough|court)\b/i;
+export function blocksTime(summary: string | null | undefined, phone: string | null): boolean {
+  const t = String(summary ?? '');
+  return BLOCK_TIME.test(t) || (!phone && BLOCK_WITHOUT_PHONE.test(t));
 }
 
 /**
@@ -143,6 +158,7 @@ export function agentShowingOf(ev: CalendarEvent, agentEmail: string, calendar: 
   const title = parseShowingTitle(ev.summary);
   if (NOT_SHOWING.test(String(ev.summary ?? ''))) return null;
   withDescription(title, ev.description);
+  if (blocksTime(ev.summary, title.phone)) return null;
   const isShowing = title.units.length > 0
     || (!!title.phone && (leadPhones.has(title.phone) || SHOWING_WORD.test(String(ev.summary ?? ''))));
   if (!isShowing) return null;
