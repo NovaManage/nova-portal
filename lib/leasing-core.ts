@@ -75,7 +75,7 @@ export const EVENT_KINDS = [
   { key: 'note', label: 'Note' },
   { key: 'stage', label: 'Stage changed' },
   { key: 'assigned', label: 'Agent changed' },
-  { key: 'answered', label: 'Answered in Zillow' },
+  { key: 'answered', label: 'Answered' },
   { key: 'showing', label: 'Showing' },
   { key: 'rm', label: 'Rent Manager' },
   { key: 'autoreply', label: 'Automatic reply' },
@@ -175,7 +175,7 @@ export const minutesBetween = (a: string | Date, b: string | Date) => Math.max(0
 /**
  * What needs someone, in the order Today shows it:
  *  - new: not contacted yet, oldest first (late past the target);
- *  - waiting: the renter wrote again in Zillow and no one has answered;
+ *  - waiting: the renter wrote or called again and no one has answered;
  *  - follow: contacted, no showing yet, nothing done for `followDays` days.
  */
 export function queue<L extends QueueLead>(leads: L[], now: Date, o: { targetMin: number; followDays: number }) {

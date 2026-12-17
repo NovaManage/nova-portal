@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { layDay } from '../components/ui/time-grid-lay.ts';
-import { agentName, agentOf, agentShowingOf, CALENDAR_FLOOR, fromDescription, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
+import { agentName, agentOf, agentShowingOf, blocksTime, CALENDAR_FLOOR, fromDescription, otherEventOf, parseShowingTitle, showingOf, unitFor } from '../lib/leasing-calendar-core.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -46,6 +46,12 @@ check('not a showing: repeating, all day, out of office, someone else’s, or no
   assert.equal(showingOf(ev({ eventType: 'outOfOffice' }), CAL), null);
   assert.equal(showingOf(ev({ organizer: { email: 'someone@nova.example.com' } }), CAL), null);
   assert.equal(showingOf(ev({ summary: 'Morning meeting' }), CAL), null);
+  // Time blocked for other work is not a showing, so never a lead (owner, Dec 17 2026).
+  for (const t of ['inspection 44-B4', 'Section 8 inspection 382-A1', '30-C9 Move in', '50-C8 move-in', '99-101 boiler', '183-C1 Walkthrough', '65-401 Court 80 Main st'])
+    assert.equal(showingOf(ev({ summary: t }), CAL), null, t);
+  assert.ok(showingOf(ev({ summary: '50-A5 Walk thru 555-201-0100' }), CAL), 'a walkthrough with a renter’s phone is a showing');
+  assert.ok(showingOf(ev({ summary: '73-B06 Robin 555-201-0101 (WALK -IN)' }), CAL), 'a walk-in is a renter');
+  assert.ok(blocksTime('Make ready 12-B4', null) && !blocksTime('Robin 7-T10', null));
 });
 check('a cancelled showing is read, to cancel it in the portal', () => {
   assert.equal(showingOf(ev({ status: 'cancelled' }), CAL)?.cancelled, true);
@@ -117,6 +123,7 @@ check('the phone and name can be in the description', () => {
 check('an agent’s calendar: a unit in the title, or a phone with a street or a known lead', () => {
   const none = new Set<string>();
   assert.deepEqual(agentShowingOf(aev({ summary: '7-T10 Robin', description: '' }), AG, CAL, none)?.title.units, ['7-T10']);
+  assert.equal(agentShowingOf(aev({ summary: '7-T10 inspection', description: '' }), AG, CAL, none), null, 'blocked time on an agent’s calendar');
   const st = agentShowingOf(aev({ summary: 'Woodland street', description: 'Robin Example 555-201-0162' }), AG, CAL, none);
   assert.deepEqual([st?.title.phone, st?.title.name], ['5552010162', 'Robin Example']);
   assert.equal(agentShowingOf(aev({ summary: 'Pick up keys', description: 'Locksmith 555-201-0163' }), AG, CAL, none), null);

@@ -4,8 +4,8 @@
  * Leasing: what people change (owner, Dec 4 2026). Leads, their timelines and Leasing setup are the
  * portal's own and are written with the person's own session, so row level security and their
  * property limit decide. Each action checks the person's permission first and says what to fix in
- * words. Nothing here writes to Rent Manager or Zillow: answering a renter happens in Zillow, by phone
- * or by text, and the agent logs it here.
+ * words. Nothing here writes to Rent Manager. Renters are answered by phone, text or email, never in a Zillow
+ * chat (owner, Dec 17 2026); the one exception asks a Zillow chat lead with no phone or email for one.
  *
  * "Read the inbox now" is the one action that reaches outside: it reads (and, when archiving is on,
  * archives) the leasing inbox's Zillow emails, with the service client, after the person's own
@@ -31,8 +31,8 @@ import { sendSms, TelebroadError } from '@/lib/telebroad';
 import { googleConfigured } from '@/lib/google-workspace';
 import { checkEmail, checkText } from '@/lib/leasing-mail';
 import { LEASING_LOGO_CID, sendFromInbox } from '@/lib/leasing-mail-send';
-import { emailHtml, signatureText, signed, zillowRelay } from '@/lib/leasing-autoreply-core';
-import { signerFor } from '@/lib/leasing-autoreply';
+import { emailHtml, isZillowRelay, signatureText, signed } from '@/lib/leasing-autoreply-core';
+import { sendContactAsk, signerFor } from '@/lib/leasing-autoreply';
 import { findFile } from '@/lib/leasing-closing';
 import { letterVerdict } from '@/lib/leasing-closing-core';
 import { rewriteShowingEvents } from '@/lib/leasing-showing-calendar';
@@ -141,9 +141,30 @@ export async function logContact(leadId: string, kind: string, body: string, at?
   return { ok: true, message: kind === 'note' ? 'Note added.' : 'Logged.' };
 }
 
-/** Answered in Zillow: the renter's message was answered there; clears "wrote again". */
+/** Answered some way the portal doesn't see (in person, from a personal phone): clears "wrote again". */
 export async function markAnswered(leadId: string): Promise<Result> {
-  return logContactAs(leadId, 'answered', 'Answered in Zillow');
+  return logContactAs(leadId, 'answered', 'Marked answered');
+}
+
+/**
+ * Contacted on Zillow (owner, Dec 17 2026): a Zillow chat lead with no phone or email, answered in Zillow's own inbox.
+ * Recorded so the lead counts as contacted; what was said stays in Zillow, which doesn't pass its chats on.
+ */
+export async function markContactedOnZillow(leadId: string): Promise<Result> {
+  return logContactAs(leadId, 'answered', 'Contacted them on Zillow');
+}
+
+/** Asks a Zillow chat lead with no phone or email for one, in their Zillow chat (lib/leasing-autoreply.ts `sendContactAsk`). */
+export async function askForContact(leadId: string): Promise<Result> {
+  const me = await who(LEADS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
+  const lead = await leadOf(me.sb, leadId);
+  if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
+  const r = await sendContactAsk(me.sb, leadId, { by: me.id });
+  if (r.ok === false) return { ok: false, error: r.error };
+  touch();
+  return { ok: true, message: r.message };
 }
 
 async function logContactAs(leadId: string, kind: EventKind, title: string): Promise<Result> {
@@ -159,7 +180,7 @@ async function logContactAs(leadId: string, kind: EventKind, title: string): Pro
   const up = await me.sb.from('leasing_leads').update(patch).eq('id', leadId).select('id');
   if (up.error || !up.data?.length) return { ok: false, error: 'The lead wasn’t updated.' };
   touch();
-  return { ok: true, message: 'Marked as answered.' };
+  return { ok: true, message: title === 'Marked answered' ? 'Marked as answered.' : 'Recorded.' };
 }
 
 /** Move a lead to another stage. Lost needs a reason from setup's list. */
@@ -570,7 +591,7 @@ export async function sendLeadText(leadId: string, body: string): Promise<Result
  * An email to the lead from the leasing inbox (owner, Dec 8 2026). Their answer comes back to that inbox
  * and onto the timeline. Kept on the timeline under its Gmail id and Message-ID, so the email reader keeps it once.
  */
-export async function sendLeadEmail(leadId: string, subject: string, body: string, via: 'email' | 'zillow' = 'email'): Promise<Result> {
+export async function sendLeadEmail(leadId: string, subject: string, body: string): Promise<Result> {
   const me = await who(LEADS);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isId(leadId)) return { ok: false, error: 'No such lead.' };
@@ -578,17 +599,10 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   if (c.ok === false) return { ok: false, error: c.error };
   const lead = await leadOf(me.sb, leadId);
   if (!lead) return { ok: false, error: 'No such lead, or it isn’t yours to see.' };
-  const { data: l } = await me.sb.from('leasing_leads').select('email, lead_key').eq('id', leadId).maybeSingle();
-  // On Zillow (owner, Dec 16 2026): to their relay address, which Zillow posts into the conversation, as with a reply
-  // to Zillow's own email. Only the relay the lead came from, never an address typed here.
-  const to = via === 'zillow' ? zillowRelay(l?.lead_key) : normEmail(l?.email);
-  if (!to) return { ok: false, error: via === 'zillow' ? 'This lead didn’t write through Zillow Rental Manager, so there is no Zillow conversation to answer in.' : 'The lead has no email address: add one in the details.' };
-  // On Zillow only where the prospect wrote to us themselves from it (owner, Dec 16 2026), never on Zillow's generic notices.
-  if (via === 'zillow') {
-    const { data: theirs } = await me.sb.from('leasing_events').select('id').eq('lead_id', leadId).in('kind', ['zillow', 'zillow_reply'])
-      .not('body', 'is', null).limit(1);
-    if (!theirs?.length) return { ok: false, error: 'They haven’t written to us on Zillow yet, so there is no Zillow conversation to answer in.' };
-  }
+  const { data: l } = await me.sb.from('leasing_leads').select('email').eq('id', leadId).maybeSingle();
+  // Their own address only: the portal doesn't answer in Zillow chats (owner, Dec 17 2026).
+  const to = normEmail(l?.email);
+  if (!to || isZillowRelay(to)) return { ok: false, error: 'The lead has no email address: add one in the details.' };
   const settings = await loadLeasingSettings(me.sb);
   if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
   // Signed by the person sending (owner, Dec 10 2026: the agent's name from the portal's data, never typed in code).
@@ -604,11 +618,11 @@ export async function sendLeadEmail(leadId: string, subject: string, body: strin
   await me.sb.from('leasing_events').insert({
     lead_id: leadId, at: iso, kind: 'email', source: 'inbox', by: me.id, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: text,
     email: { from: settings.mailbox, to, subject: c.subject, text },
-    detail: { title: via === 'zillow' ? 'Replied on Zillow' : 'Emailed them', direction: 'out', subject: c.subject, portal: true, ...(via === 'zillow' ? { via: 'zillow' } : {}) },
+    detail: { title: 'Emailed them', direction: 'out', subject: c.subject, portal: true },
   });
   await afterContact(me.sb, me.id, lead, iso);
   touch();
-  return { ok: true, message: via === 'zillow' ? 'Sent to their Zillow conversation.' : 'Email sent.' };
+  return { ok: true, message: 'Email sent.' };
 }
 
 /* ------------------------------------------------------------------ approval to the keys, done outside Rent Manager */

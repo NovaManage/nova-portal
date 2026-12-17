@@ -27,7 +27,7 @@ import { noProrationTerms, offerFor, withCovers } from '@/lib/leasing-closing-co
 import { cleanHours, cleanEmail, nyDay } from '@/lib/leasing-contacts-core';
 import { normPhone, stampFirstContact, type Stage } from '@/lib/leasing-core';
 import {
-  alternatives, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, zillowFollowUpDue, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
+  alternatives, askedHowMany, budgetInWords, contactAsk, contactAskDue, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, askedPlace, askedStatus, autoReplyDue, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, forAPerson, knownFacts, lastInbound,
   listingAddress, listingRange, pickSlots, replyChannel, signatureText, signed, slotWords, textSignOff, unitFact,
   type Channel, type KnowledgeRow, type Place, type ReplyFacts, type Said, type Signer, type Unit,
 } from '@/lib/leasing-autoreply-core';
@@ -236,7 +236,7 @@ const leadShape = (r: any): LeadForReply => ({ ...r, listing_name: r.listing?.na
  * lead replaces the first only while it is unsent). By email or by text: `channel`, else the way they last
  * reached us. `by` is the person who asked for it, null for the sync.
  */
-export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: string | null; now?: Date; settings?: LeasingSettings; aiDb?: any; channel?: Channel; followUp?: boolean } = {}):
+export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: string | null; now?: Date; settings?: LeasingSettings; aiDb?: any; channel?: Channel } = {}):
   Promise<{ ok: true; id: string; status: 'draft' | 'held'; flags: string[] } | { ok: false; error: string }> {
   const now = o.now ?? new Date();
   const settings = o.settings ?? await loadLeasingSettings(db);
@@ -246,16 +246,14 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
   const { data: had } = await db.from('leasing_autoreplies').select('id, status').eq('lead_id', leadId).maybeSingle();
   if (had && !['draft', 'held', 'failed', 'discarded', 'sent'].includes(had.status)) return { ok: false, error: 'This lead’s reply is being sent.' };
   // The sync answers a lead once; a person may draft the next message in the conversation after that one went.
-  // A Zillow follow-up (zillowFollowUpDue) is the next message in the conversation, drafted by the sync the same way.
-  if (had?.status === 'sent' && !o.by && !o.followUp) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
+  if (had?.status === 'sent' && !o.by) return { ok: false, error: 'This lead’s automatic reply has already gone.' };
 
   const { facts, agent, lastIn } = await factsFor(db, lead, settings, now);
-  // A Zillow renter with no email of their own is answered by email to their Zillow relay: it lands in the conversation.
-  // Only where the renter wrote to us themselves from Zillow (owner, Dec 16 2026): a message of theirs in the conversation.
-  const wroteOnZillow = facts.conversation.some((c) => c.who === 'them' && c.how === 'zillow' && c.words.trim());
-  const mailTo = emailTo({ email: lead.email, zillow: wroteOnZillow ? zillowRelay((row as any).lead_key) : null }, lastIn);
+  // Never into a Zillow chat (owner, Dec 17 2026): a reply goes by email to their own address or by text. A lead with only
+  // Zillow's relay address is asked for a phone or email instead (contactAsk), and has no reply drafted.
+  const mailTo = lead.email;
   const channel = o.channel && (o.channel === 'email' ? mailTo : lead.phone) ? o.channel : replyChannel({ ...lead, email: mailTo }, lastIn);
-  if (!channel) return { ok: false, error: 'The lead has no email address, phone number or Zillow conversation.' };
+  if (!channel) return { ok: false, error: 'The lead has no email address or phone number yet.' };
   const ai = await aiSettings(o.aiDb ?? db);
   let out: { subject: string; body: string; needs_person: boolean; why: string };
   let model: string;
@@ -290,11 +288,11 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
     subject, body, flags, model, drafted_at: iso, updated_at: iso, updated_by: o.by ?? null, error: null, sent_at: null, sent_by: null, sent_auto: false,
     gmail_id: null, message_id: null, sms_id: null, facts: { ...facts, agent_id: agent.id, agent_name: agent.name } };
   const saved = had
-    ? await db.from('leasing_autoreplies').update(record).eq('id', had.id).in('status', ['draft', 'held', 'failed', 'discarded', ...(o.by || o.followUp ? ['sent'] : [])]).select('id')
+    ? await db.from('leasing_autoreplies').update(record).eq('id', had.id).in('status', ['draft', 'held', 'failed', 'discarded', ...(o.by ? ['sent'] : [])]).select('id')
     : await db.from('leasing_autoreplies').upsert(record, { onConflict: 'lead_id', ignoreDuplicates: true }).select('id');
   const id = saved.data?.[0]?.id;
   if (!id) return { ok: false, error: saved.error ? `The draft wasn’t saved: ${saved.error.message}` : 'This lead already has its automatic reply.' };
-  const what = o.followUp ? 'Reply to their Zillow message drafted' : channel === 'text' ? 'Text reply drafted' : 'Reply drafted';
+  const what = channel === 'text' ? 'Text reply drafted' : 'Reply drafted';
   await db.from('leasing_events').insert({ lead_id: leadId, at: iso, kind: 'autoreply', source: o.by ? 'person' : 'portal', by: o.by ?? null, body: null,
     detail: { title: status === 'held' ? `${what}, held for a person` : what, autoreply: id, flags, channel } });
   return { ok: true, id, status, flags };
@@ -307,7 +305,10 @@ export async function draftFor(db: SupabaseClient, leadId: string, o: { by?: str
 export async function draftAutoReplies(db: SupabaseClient, o: { until?: number; now?: Date } = {}) {
   const now = o.now ?? new Date();
   const settings = await loadLeasingSettings(db);
-  if (!settings.autoreply_draft) return { ok: true, drafted: 0, sent: 0, held: 0, off: true };
+  // First, a new Zillow chat lead with no phone or email is asked for one (owner, Dec 17 2026), whatever the reply settings:
+  // it is a fixed message, and without it the lead can't be reached any way we answer.
+  const asked = await askNewZillowLeads(db, settings, now, o.until);
+  if (!settings.autoreply_draft) return { ok: true, drafted: 0, sent: 0, held: 0, off: true, ...asked };
   const since = new Date(Math.max(+now - 24 * 3_600_000, settings.autoreply_since ? Date.parse(settings.autoreply_since) : 0)).toISOString();
   const { data: leads, error } = await db.from('leasing_leads').select('id, source, stage, email, phone, received_at, first_contact_at, replies:leasing_autoreplies(id)')
     .eq('stage', 'new').is('first_contact_at', null).in('source', settings.autoreply_sources)
@@ -328,25 +329,69 @@ export async function draftAutoReplies(db: SupabaseClient, o: { until?: number; 
       if (s.ok === false) problems.push(s.error); else sent++;
     }
   }
-  // Then the Zillow follow-ups: a prospect who wrote again in their Zillow chat gets the next reply drafted, and sent
-  // only with "Send without approval" on (owner, Dec 16 2026).
-  const { data: again } = await db.from('leasing_leads').select('id, source, stage, lead_key, waiting_since, replies:leasing_autoreplies(drafted_at)')
-    .like('lead_key', 'zrelay:%').not('waiting_since', 'is', null).not('stage', 'in', '(lost,moved)')
-    .gte('waiting_since', since).order('waiting_since').limit(50);
-  for (const l of (again ?? []) as any[]) {
-    if (drafted >= PER_RUN || (o.until && Date.now() > o.until)) break;
-    const reply = Array.isArray(l.replies) ? l.replies[0] ?? null : l.replies ?? null;
-    if (!zillowFollowUpDue(l, reply, settings, now).due) continue;
-    const d = await draftFor(db, l.id, { now, settings, followUp: true });
-    if (d.ok === false) { problems.push(d.error); if (/cap|switched off|API key/i.test(d.error)) break; continue; }
-    drafted++;
-    if (d.status === 'held') { held++; continue; }
-    if (settings.autoreply_send) {
-      const s = await sendDraft(db, d.id, { by: null, auto: true, settings });
-      if (s.ok === false) problems.push(s.error); else sent++;
-    }
+  return { ok: true, drafted, sent, held, ...asked, ...(problems.length ? { problems: problems.slice(0, 5) } : {}) };
+}
+
+/* ------------------------------------------------------------------ asking a Zillow chat lead for a phone or email */
+
+/** The sync's step: each new Zillow chat lead with no phone or email gets `contactAsk`, once. */
+async function askNewZillowLeads(db: SupabaseClient, settings: LeasingSettings, now: Date, until?: number): Promise<{ asked: number; askProblems?: string[] }> {
+  if (!settings.mailbox || !googleConfigured()) return { asked: 0 };
+  const since = new Date(+now - 24 * 3_600_000).toISOString();
+  const { data } = await db.from('leasing_leads').select('id, lead_key, phone, email, stage, received_at')
+    .like('lead_key', 'zrelay:%').is('phone', null).is('email', null).not('stage', 'in', '(lost,moved)').gte('received_at', since).limit(20);
+  let asked = 0;
+  const problems: string[] = [];
+  for (const l of (data ?? []) as any[]) {
+    if (until && Date.now() > until) break;
+    const r = await sendContactAsk(db, l.id, { by: null, settings, now });
+    if (r.ok === true) asked++; else if (!r.skipped) problems.push(r.error);
   }
-  return { ok: true, drafted, sent, held, ...(problems.length ? { problems: problems.slice(0, 5) } : {}) };
+  return { asked, ...(problems.length ? { askProblems: problems.slice(0, 3) } : {}) };
+}
+
+/**
+ * Sends `contactAsk` to a lead's Zillow chat (their relay address), from the leasing inbox, signed like any email: by the
+ * person who pressed it, else by the lead's agent. Once per lead: a lead asked already is skipped. On the timeline as
+ * "Asked for a phone or email on Zillow", which counts as contacting them.
+ */
+export async function sendContactAsk(db: SupabaseClient, leadId: string, o: { by: string | null; settings?: LeasingSettings; now?: Date }):
+  Promise<{ ok: true; message: string } | { ok: false; error: string; skipped?: boolean }> {
+  const now = o.now ?? new Date();
+  const settings = o.settings ?? await loadLeasingSettings(db);
+  if (!settings.mailbox || !googleConfigured()) return { ok: false, error: 'The leasing inbox isn’t connected: set it in Leasing setup.' };
+  const { data: lead } = await db.from('leasing_leads').select('id, name, lead_key, phone, email, stage, received_at, first_contact_at, agent_id, listing:leasing_listings(name)')
+    .eq('id', leadId).maybeSingle();
+  if (!lead) return { ok: false, error: 'No such lead.' };
+  const to = zillowRelay(lead.lead_key);
+  if (!to) return { ok: false, error: 'This lead didn’t write through a Zillow chat.', skipped: true };
+  if (lead.phone || lead.email) return { ok: false, error: 'We have a phone or email for them: call, text or email them instead.', skipped: true };
+  const { data: before } = await db.from('leasing_events').select('id').eq('lead_id', leadId).eq('detail->>ask', 'contact').limit(1);
+  const due = contactAskDue(lead as any, Boolean(before?.length), now);
+  // A person may ask a lead that came in before the window; never twice.
+  if (due.due === false && (before?.length || !o.by)) return { ok: false, error: due.why, skipped: true };
+  const listing = Array.isArray((lead as any).listing) ? (lead as any).listing[0]?.name : (lead as any).listing?.name;
+  const m = contactAsk({ name: lead.name, listing_name: listing ?? null });
+  const signer = await signerFor(db, { userId: o.by, agentId: lead.agent_id ?? null });
+  const whole = signed(m.body, signatureText(settings, signer));
+  let sent: { gmailId: string | null; messageId: string };
+  try {
+    sent = await sendFromInbox(settings.mailbox, { to, subject: m.subject, text: whole, html: emailHtml(m.body, settings, signer, `cid:${LEASING_LOGO_CID}`) });
+  } catch (e: any) {
+    return { ok: false, error: `It wasn’t sent: ${String(e?.message ?? e).slice(0, 300)}` };
+  }
+  const at = new Date().toISOString();
+  await db.from('leasing_events').insert({ lead_id: leadId, at, kind: 'email', source: 'inbox', by: o.by, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`,
+    body: whole, email: { from: settings.mailbox, to, subject: m.subject, text: whole },
+    detail: { title: 'Asked for a phone or email on Zillow', direction: 'out', subject: m.subject, portal: true, via: 'zillow', ask: 'contact', auto: !o.by } });
+  const patch: Record<string, unknown> = { last_activity_at: at, updated_at: at, waiting_since: null, ...(o.by ? { updated_by: o.by } : {}) };
+  if (lead.stage === 'new') {
+    patch.stage = 'contacted';
+    patch.first_contact_at = stampFirstContact(lead as any, 'contacted', at);
+    await db.from('leasing_events').insert({ lead_id: leadId, at, kind: 'stage', source: o.by ? 'person' : 'portal', by: o.by, detail: { from: 'new', to: 'contacted' } });
+  }
+  await db.from('leasing_leads').update(patch).eq('id', leadId);
+  return { ok: true, message: 'Asked them on Zillow for a phone number or email.' };
 }
 
 /* ------------------------------------------------------------------ who signs */
@@ -421,7 +466,7 @@ export async function sendDraft(db: SupabaseClient, id: string, o: { by: string 
       detail: { title: `${title} (text)`, direction: 'out', line: sent.line, portal: true, autoreply: id, auto: o.auto } }
     : { lead_id: lead.id, at, kind: 'email', source: 'inbox', by: o.by, gmail_id: sent.gmailId, ext_id: `msg:${sent.messageId}`, body: sent.whole,
       email: { from: settings.mailbox, to: sent.to, subject: sent.subject, text: sent.whole },
-      detail: { title: isZillowRelay(sent.to) ? `${title}, on Zillow` : title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto, ...(isZillowRelay(sent.to) ? { via: 'zillow' } : {}) } });
+      detail: { title, direction: 'out', subject: sent.subject, portal: true, autoreply: id, auto: o.auto } });
   // An answer like any other: a new lead is Contacted, its first answer stamped, and "wrote again" cleared.
   const patch: Record<string, unknown> = { last_activity_at: at, updated_at: at, waiting_since: null, ...(o.by ? { updated_by: o.by } : {}) };
   if (lead.stage === 'new') {
@@ -441,8 +486,9 @@ async function sendEmail(settings: LeasingSettings, x: { lead: any; to: string |
   Promise<Sent | { ok: false; error: string }> {
   const c = checkEmail({ subject: x.subject, text: x.body });
   if (c.ok === false) { await x.back(x.auto ? 'draft' : 'held', c.error); return { ok: false, error: c.error }; }
-  // The address chosen when it was drafted (their email, or their Zillow relay), else their email now.
-  const to = String(x.to ?? x.lead.email ?? '').trim();
+  // The address chosen when it was drafted, else their email now; never a Zillow chat (owner, Dec 17 2026), even on a
+  // draft saved before replies stopped going there.
+  const to = [x.to, x.lead.email].map((a) => String(a ?? '').trim()).find((a) => a && !isZillowRelay(a)) ?? '';
   if (!to) { await x.back('held', 'The lead has no email address.'); return { ok: false, error: 'The lead has no email address.' }; }
   const whole = signed(c.text, signatureText(settings, x.signer));
   try {

@@ -6,15 +6,16 @@ import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing
 import {
   EVENT_LABEL, NOTED, fmtPhone, fmtWait, minutesBetween, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, type EventKind, type Stage,
 } from '@/lib/leasing-core';
-import { assignAgent, checkAgencyLetter, findSignedLease, logContact, markAnswered, markLeaseSent, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
+import { askForContact, assignAgent, checkAgencyLetter, findSignedLease, logContact, markAnswered, markContactedOnZillow, markLeaseSent, saveLeadDetails, sendLeadEmail, sendLeadText, setStage } from '@/lib/leasing-actions';
 import { useRun } from '@/lib/useRun';
+import { contactAsk } from '@/lib/leasing-autoreply-core';
 import { wholeEmail, type WholeEmail } from '@/lib/leasing-email-actions';
-import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown, zillowChat } from '@/lib/leasing-contacts-core';
+import { JOURNEY, emailGist, formatEmail, nextStep, nyDay, textShown } from '@/lib/leasing-contacts-core';
 import { setShowingStatus } from '@/lib/leasing-showing-actions';
 import type { AgentChoice, Choice } from '@/components/leasing/AddLead';
 import AutoReplyCard, { type AutoReply } from '@/components/leasing/AutoReplyCard';
 import {
-  Alert, Attention, Badge, Button, Card, CardBody, CardHead, Conversation, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, PropertySelect, Seg, TextButton, Timeline,
+  Alert, Attention, Badge, Button, Card, CardBody, CardHead, DL, Detail, Dialog, Disclosure, Field, Journey, LinkButton, Page, PageHead, PropertySelect, Seg, TextButton, Timeline,
   type JourneyStep,
   fmtDate, fmtDateTime, fmtMoney, plural,
 } from '@/components/ui';
@@ -43,7 +44,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const { run, busy } = useRun();
   // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
   const [kind, setKind] = useState<EventKind>('note');
-  const [writing, setWriting] = useState<'text' | 'email' | 'zillow' | null>(null);
+  const [writing, setWriting] = useState<'text' | 'email' | null>(null);
   const [body, setBody] = useState('');
   const [losing, setLosing] = useState(false);
   const [reason, setReason] = useState('');
@@ -51,17 +52,17 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   const [d, setD] = useState({ name: lead.name ?? '', phone: lead.phone ? fmtPhone(lead.phone) : '', email: lead.email ?? '', property_id: lead.property_id ?? '' });
 
   const who = lead.name ?? (lead.phone ? fmtPhone(lead.phone) : lead.email) ?? 'No name given';
-  // Answer on Zillow only where the prospect wrote to us themselves from Zillow (owner, Dec 16 2026: "only when a
-  // prospect messages directly from Zillow ... not for the generic Zillow messages"): a lead with their own relay
-  // address and a message of theirs that came from it. Zillow's generic contact emails (the community listings) carry
-  // the renter's email instead, and are answered by email.
-  const onZillow = !!lead.zillow && zillowChat(events).some((m) => !m.mine);
-  const zlead = onZillow ? lead : { ...lead, zillow: null };
+  // No answering in Zillow chats (owner, Dec 17 2026: "Zillow messaging sucks and we will not receive emails for every
+  // message"): every lead is contacted by phone, text or email. A Zillow chat lead that came with neither is asked for
+  // one in its chat, once, and the agent can open it in Zillow and record contacting them there.
+  const zillowOnly = !!lead.zillow && !lead.phone && !lead.email;
+  const asked = events.some((e) => e.detail?.ask === 'contact');
   const now = new Date();
   const waited = lead.first_contact_at ? minutesBetween(lead.received_at, lead.first_contact_at) : minutesBetween(lead.received_at, now);
   const attention = [
-    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: onZillow ? 'Answer them in the Zillow conversation, or call or text them from What’s next.' : 'Call, text or email them from What’s next.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
-    lead.waiting_since && { title: 'They wrote again on Zillow', line: `Since ${fmtDateTime(lead.waiting_since)}. Answer them in the Zillow conversation; it clears once you do.`, tone: 'warn' as const },
+    lead.stage === 'new' && { title: `Waiting ${fmtWait(waited)} for a first answer`, line: zillowOnly ? 'They came with no phone or email: ask them for one on Zillow from What’s next.' : 'Call, text or email them from What’s next.', tone: waited > targetMin ? 'stop' as const : 'warn' as const },
+    lead.waiting_since && { title: 'They wrote or called again', line: `Since ${fmtDateTime(lead.waiting_since)}. ${zillowOnly ? 'We have no phone or email for them: open it in Zillow, then record that you contacted them.' : 'Call, text or email them; it clears once you do.'}`, tone: 'warn' as const },
+    zillowOnly && lead.stage !== 'new' && !lead.waiting_since && lead.stage !== 'lost' && lead.stage !== 'moved' && { title: 'No phone or email yet', line: asked ? 'They were asked for one on Zillow. Add it in the details when they send it.' : 'Ask them for one on Zillow from What’s next, and add it in the details when they send it.', tone: 'warn' as const },
     !lead.property_id && { title: 'No property yet', line: lead.listing_name ? 'Tie the listing to its property in Leasing setup, or choose one in the details.' : 'Choose the property in the details.', tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
@@ -80,14 +81,14 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
         ]} />
       <Detail
         main={<>
-          <NextStepCard lead={zlead} events={events} showings={showings} canEdit={canEdit} rm={rm}
+          <NextStepCard lead={lead} zillowOnly={zillowOnly} asked={asked} events={events} showings={showings} canEdit={canEdit} rm={rm}
             onBook={() => setBooking('new')} onMove={(sh) => setBooking(sh)} onWrite={setWriting}
             onLose={() => setLosing(true)} />
           <AutoReplyCard leadId={lead.id} reply={reply} canEdit={canEdit} signature={signature}
-            channels={[lead.email || onZillow ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
-            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} emailOnZillow={!lead.email && onZillow} />
-          {writing && <WriteDialog lead={zlead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
-          {onZillow ? <ZillowChatCard lead={lead} events={events} canEdit={canEdit} offer={offer} about={about} /> : <Card aria-label="What they asked">
+            channels={[lead.email ? 'email' as const : null, lead.phone ? 'text' as const : null].filter((c): c is 'email' | 'text' => !!c)}
+            canDraft={lead.stage !== 'lost' && lead.stage !== 'moved'} />
+          {writing && <WriteDialog lead={lead} how={writing} offer={offer} onClose={() => setWriting(null)} />}
+          <Card aria-label="What they asked">
             <CardHead title="What they asked" sub={lead.listing_name ? `On Zillow: ${lead.listing_name}` : undefined} />
             <CardBody>
               <div className="n-stack">
@@ -96,7 +97,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
                 {about.length > 0 && <DL items={about.map(([k, v]) => ({ label: k, value: String(v) }))} />}
               </div>
             </CardBody>
-          </Card>}
+          </Card>
 
           <Card aria-label="Timeline">
             <CardHead title="Timeline" sub={plural(events.length, 'entry', 'entries')} />
@@ -297,9 +298,9 @@ function EmailToggle({ id }: { id: string }) {
  * to do now (lib/leasing-contacts-core.ts nextStep) and the buttons that do it. Applied, Approved and
  * Moved in come from Rent Manager.
  */
-function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onWrite, onLose }: {
-  lead: LeadRow; events: LeadEvent[]; showings: Showing[]; canEdit: boolean; rm: LeadRm | null;
-  onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email' | 'zillow') => void; onLose: () => void;
+function NextStepCard({ lead, zillowOnly, asked, events, showings, canEdit, rm, onBook, onMove, onWrite, onLose }: {
+  lead: LeadRow; zillowOnly: boolean; asked: boolean; events: LeadEvent[]; showings: Showing[]; canEdit: boolean; rm: LeadRm | null;
+  onBook: () => void; onMove: (s: Showing) => void; onWrite: (how: 'text' | 'email') => void; onLose: () => void;
 }) {
   const { run, busy } = useRun();
   const now = new Date();
@@ -324,6 +325,7 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
   const open = lead.stage !== 'lost' && lead.stage !== 'moved';
   const answering = open && (step.key === 'answer' || step.key === 'reply');
   const [sending, setSending] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [how, setHow] = useState('');
   const due = step.key === 'pay' && rm?.closing?.pay ? payLine(rm.closing.pay, rm.closing.offer_cents ?? null) : null;
   // Brought back, a lost lead returns to where it was when it was marked lost.
@@ -346,10 +348,13 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
             <div className="n-row">
               {tel && <LinkButton href={`tel:${tel}`} variant={answering ? 'primary' : undefined} size="sm">Call {fmtPhone(lead.phone)}</LinkButton>}
               {tel && <Button size="sm" onClick={() => onWrite('text')}>Text them</Button>}
-              {lead.zillow && <Button size="sm" onClick={() => onWrite('zillow')}>Reply on Zillow</Button>}
               {lead.email && <Button size="sm" onClick={() => onWrite('email')}>Email them</Button>}
+              {zillowOnly && open && !asked && <Button size="sm" variant={answering ? 'primary' : undefined} onClick={() => setAsking(true)}>Ask for a phone or email</Button>}
+              {zillowOnly && lead.conversation_url && <LinkButton href={lead.conversation_url} size="sm" target="_blank" rel="noreferrer">Open in Zillow</LinkButton>}
+              {zillowOnly && open && <Button size="sm" busy={busy} onClick={() => run(() => markContactedOnZillow(lead.id))}>I contacted them on Zillow</Button>}
             </div>
-            {(!tel || !lead.email) && <p className="n-sub">{!tel && !lead.email ? 'No phone or email yet: add them in the details to call, text or email.'
+            {zillowOnly ? <p className="n-sub">{asked ? 'They were asked on Zillow for a phone or email. ' : ''}They came through a Zillow chat with no phone or email, and Zillow doesn’t pass every chat message on to us. Add their phone or email in the details as soon as you have it.</p>
+              : (!tel || !lead.email) && <p className="n-sub">{!tel && !lead.email ? 'No phone or email yet: add them in the details to call, text or email.'
               : !tel ? 'No phone number yet: add one in the details to call or text.' : 'No email address yet: add one in the details to email.'}</p>}
           </div>}
           {canEdit && open && <div className="n-row">
@@ -370,6 +375,15 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
           </div>}
         </div>
       </CardBody>
+      {asking && <Dialog title="Ask for a phone or email on Zillow" onClose={() => setAsking(false)}
+        footer={<><Button onClick={() => setAsking(false)}>Cancel</Button>
+          <Button variant="primary" busy={busy} onClick={() => run(() => askForContact(lead.id)).then((r) => { if (r?.ok) setAsking(false); })}>Send it</Button></>}>
+        <div className="n-stack">
+          <p>This goes into their Zillow chat from the leasing inbox, signed with your name, once:</p>
+          {contactAsk({ name: lead.name, listing_name: lead.listing_name ?? null }).body.split('\n\n').map((p, i) => <p key={i} className="n-prewrap">{p}</p>)}
+          <p className="n-sub">It’s the only message the portal sends into a Zillow chat. When they answer with a phone or email, add it in the details.</p>
+        </div>
+      </Dialog>}
       {sending && <Dialog title="Lease sent another way" onClose={() => setSending(false)}
         footer={<><Button onClick={() => setSending(false)}>Cancel</Button>
           <Button variant="primary" busy={busy} onClick={() => run(() => markLeaseSent(lead.id, how)).then((r) => { if (r?.ok) setSending(false); })}>Mark it sent</Button></>}>
@@ -384,74 +398,30 @@ function NextStepCard({ lead, events, showings, canEdit, rm, onBook, onMove, onW
   );
 }
 
-/**
- * A text through Telebroad, an email from the leasing inbox, or a Zillow message (an email from the leasing inbox to their
- * Zillow relay, which Zillow posts into the conversation), written here and sent at once.
- */
-function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email' | 'zillow'; offer: string | null; onClose: () => void }) {
+/** A text through Telebroad or an email from the leasing inbox, written here and sent at once. */
+function WriteDialog({ lead, how, offer, onClose }: { lead: LeadRow; how: 'text' | 'email'; offer: string | null; onClose: () => void }) {
   const { run, busy } = useRun();
   const [subject, setSubject] = useState(lead.listing_name || lead.property_name ? `About ${lead.listing_name ?? lead.property_name}` : '');
   const [body, setBody] = useState('');
   const send = async () => {
     const r = await run(() => (how === 'text' ? sendLeadText(lead.id, body)
-      : sendLeadEmail(lead.id, how === 'zillow' ? `Re: ${lead.listing_name ?? 'your Zillow inquiry'}` : subject, body, how === 'zillow' ? 'zillow' : 'email')));
+      : sendLeadEmail(lead.id, subject, body)));
     if (r?.ok) onClose();
   };
   const to = how === 'text' ? fmtPhone(lead.phone) : lead.email;
   return (
-    <Dialog title={how === 'text' ? `Text ${to}` : how === 'zillow' ? `Reply to ${lead.name ?? 'them'} on Zillow` : `Email ${to}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : how === 'zillow' ? 'Send on Zillow' : 'Send the email'}</Button></>}>
+    <Dialog title={how === 'text' ? `Text ${to}` : `Email ${to}`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={send}>{how === 'text' ? 'Send the text' : 'Send the email'}</Button></>}>
       <div className="n-stack">
         <p className="n-sub">{how === 'text' ? 'Sent through Telebroad from the leasing line. Their answer comes onto the timeline.'
-          : how === 'zillow' ? 'Sent from the leasing inbox to their Zillow conversation, ending with your name; they read it in Zillow. Their answer comes onto the timeline.'
           : 'Sent from the leasing inbox, ending with your name and the signature from Leasing setup. Their answer comes back there and onto the timeline.'}</p>
         {offer && <Alert tone="info" title={`On this unit now: ${offer.replace(/\.+$/, "")}. Mention it if it helps.`} />}
         {how === 'email' && <Field label="Subject" htmlFor="w-subject"><input id="w-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
-        <Field label={how === 'text' ? 'The text' : how === 'zillow' ? 'The message' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
+        <Field label={how === 'text' ? 'The text' : 'The email'} htmlFor="w-body" hint={how === 'text' ? `${body.length} of 1,000 characters` : undefined}>
           <textarea id="w-body" className="n-textarea" rows={how === 'text' ? 4 : 8} value={body} maxLength={how === 'text' ? 1000 : 10_000} onChange={(e) => setBody(e.target.value)} />
         </Field>
       </div>
     </Dialog>
-  );
-}
-
-/**
- * The Zillow conversation in the portal (owner, Dec 16 2026): what they wrote and what we sent, in order, and a box to
- * answer. Zillow has no way to read or write its chats from outside (its lead API only delivers the first message), so
- * this works the way Zillow itself offers: their messages come to the leasing inbox from their relay address, and an
- * email to that address is posted into their chat. An answer typed in Zillow's own inbox is never emailed to us, so it
- * can't show here: answering here keeps the whole conversation in one place.
- */
-function ZillowChatCard({ lead, events, canEdit, offer, about }: { lead: LeadRow; events: LeadEvent[]; canEdit: boolean; offer: string | null; about: Array<[string, unknown]> }) {
-  const { run, busy } = useRun();
-  const [text, setText] = useState('');
-  const chat = zillowChat(events);
-  // Their first message is on the lead itself when the email that brought it isn't on the timeline.
-  const first = lead.message_english ?? lead.message;
-  if (first?.trim() && !chat.some((m) => !m.mine && m.at <= lead.received_at)) chat.unshift({ id: 'first', at: lead.received_at, mine: false, text: first.trim(), by: null });
-  const them = lead.name ?? 'They';
-  const send = () => run(() => sendLeadEmail(lead.id, `Re: ${lead.listing_name ?? 'your Zillow inquiry'}`, text, 'zillow')).then((r) => { if (r?.ok) setText(''); });
-  return (
-    <Card aria-label="Zillow conversation">
-      <CardHead title="Zillow conversation" sub={[lead.listing_name ? `On Zillow: ${lead.listing_name}` : null, plural(chat.length, 'message')].filter(Boolean).join(' · ')} />
-      <CardBody>
-        <div className="n-stack">
-          {chat.length === 0 ? <p className="n-sub">No messages yet.</p>
-            : <Conversation label={`Zillow conversation with ${them}`} items={chat.map((m) => ({
-              id: m.id, mine: m.mine, text: m.text, meta: `${m.mine ? m.by ?? 'Us' : them} · ${fmtDateTime(m.at)}`,
-            }))} />}
-          {about.length > 0 && <DL items={about.map(([k, v]) => ({ label: k, value: String(v) }))} />}
-          {canEdit && <>
-            {offer && <Alert tone="info" title={`On this unit now: ${offer.replace(/\.+$/, "")}. Mention it if it helps.`} />}
-            <Field label="Your answer" htmlFor="zc-body" hint="Goes into their Zillow chat from the leasing inbox, ending with your name.">
-              <textarea id="zc-body" className="n-textarea" rows={3} value={text} maxLength={10_000} onChange={(e) => setText(e.target.value)} />
-            </Field>
-            <div className="n-row"><Button variant="primary" size="sm" busy={busy} disabled={!text.trim()} onClick={send}>Send on Zillow</Button></div>
-          </>}
-          <p className="n-sub">Your answer is emailed to their Zillow address and shows in their Zillow chat. Answer here rather than in Zillow’s own inbox: Zillow doesn’t pass on answers typed there, so they wouldn’t show in the portal.</p>
-        </div>
-      </CardBody>
-    </Card>
   );
 }
 

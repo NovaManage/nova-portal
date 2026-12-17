@@ -8,7 +8,7 @@ import {
   buildingStreet, censusUrl, locateDue, mapLink, milesBetween, oneLine, placeKey, propertyAddress, readCensus, readLatLng, zip5,
 } from '../lib/leasing-places-core.ts';
 import {
-  alternatives, amountsIn, askedHowMany, budgetInWords, emailTo, isZillowRelay, zillowRelay, zillowFollowUpDue, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
+  alternatives, amountsIn, askedHowMany, budgetInWords, contactAsk, contactAskDue, isZillowRelay, zillowRelay, otherStreetInWords, placeInWords, townInWords, saysBooked, askedPlace, askedStatus, autoReplyDue, availableWords, bedroomsAsked, checkDraft, conversationOf, emailHtml, factAmounts, fairHousingFlags,
   forAPerson, knownFacts, lastInbound, listingAddress, listingRange, phoneDots, phoneWords, pickSlots, replyChannel, saysHowMany, signatureHtml, signatureText, signed, slotWords,
   textSignOff, TEXT_MAX, unitFact, type Place, type Unit,
 } from '../lib/leasing-autoreply-core.ts';
@@ -84,16 +84,24 @@ check('a position typed by hand, and distances', () => {
 const SETTINGS = { autoreply_draft: true, autoreply_send: false, autoreply_since: '2026-12-10T12:00:00Z', autoreply_sources: ['zillow', 'website', 'email'] };
 const NOW = new Date('2026-12-10T15:00:00Z');
 const LEAD = { source: 'zillow', stage: 'new', email: 'renter@example.com', received_at: '2026-12-10T14:55:00Z', first_contact_at: null };
-check('a Zillow prospect who wrote again is due the next reply, once per message (owner, Dec 16 2026)', () => {
-  const Z = { source: 'zillow', stage: 'contacted', lead_key: `zrelay:${'a'.repeat(20)}`, waiting_since: '2026-12-10T14:50:00Z' };
-  assert.deepEqual(zillowFollowUpDue(Z, { drafted_at: '2026-12-10T13:00:00Z' }, SETTINGS, NOW), { due: true }, 'the reply drafted before their message');
-  assert.deepEqual(zillowFollowUpDue(Z, null, SETTINGS, NOW), { due: true });
-  assert.equal(zillowFollowUpDue(Z, { drafted_at: '2026-12-10T14:52:00Z' }, SETTINGS, NOW).due, false, 'already drafted since');
-  assert.equal(zillowFollowUpDue({ ...Z, waiting_since: null }, null, SETTINGS, NOW).due, false, 'nothing new');
-  assert.equal(zillowFollowUpDue({ ...Z, lead_key: 'email:renter@example.com|x' }, null, SETTINGS, NOW).due, false, 'not a Zillow chat');
-  assert.equal(zillowFollowUpDue({ ...Z, stage: 'lost' }, null, SETTINGS, NOW).due, false);
-  assert.equal(zillowFollowUpDue(Z, null, { ...SETTINGS, autoreply_draft: false }, NOW).due, false, 'automatic replies off');
-  assert.equal(zillowFollowUpDue({ ...Z, waiting_since: '2026-12-08T14:50:00Z' }, null, { ...SETTINGS, autoreply_since: null }, NOW).due, false, 'over a day old');
+check('a Zillow chat lead with no phone or email is asked for one, once, while new (owner, Dec 17 2026)', () => {
+  const Z = { lead_key: `zrelay:${'a'.repeat(20)}`, phone: null, email: null, stage: 'new', received_at: '2026-12-10T14:50:00Z' };
+  assert.deepEqual(contactAskDue(Z, false, NOW), { due: true });
+  assert.equal(contactAskDue(Z, true, NOW).due, false, 'asked already');
+  assert.equal(contactAskDue({ ...Z, phone: '8605550100' }, false, NOW).due, false, 'has a phone: call or text');
+  assert.equal(contactAskDue({ ...Z, email: 'renter@example.com' }, false, NOW).due, false, 'has an email');
+  assert.equal(contactAskDue({ ...Z, lead_key: 'email:renter@example.com|x' }, false, NOW).due, false, 'not a Zillow chat');
+  assert.equal(contactAskDue({ ...Z, stage: 'lost' }, false, NOW).due, false);
+  assert.equal(contactAskDue({ ...Z, received_at: '2026-12-08T14:50:00Z' }, false, NOW).due, false, 'over a day old');
+});
+check('the ask says kindly why, and asks for a phone to call or text or an email', () => {
+  const m = contactAsk({ name: 'jordan rivera', listing_name: '12 Elm St #3' });
+  assert.equal(m.subject, 'Re: 12 Elm St #3');
+  assert.ok(m.body.startsWith('Hi Jordan,'));
+  assert.match(m.body, /reliable way of keeping track of Zillow chats/);
+  assert.match(m.body, /phone number we can call or text, or an email address/);
+  assert.ok(contactAsk({ name: null, listing_name: null }).body.startsWith('Hi there,'));
+  assert.equal(contactAsk({ name: null, listing_name: null }).subject, 'Re: your Zillow inquiry');
 });
 check('a new, unanswered Zillow, website or email lead with an email is due a draft', () => {
   assert.deepEqual(autoReplyDue(LEAD, SETTINGS, NOW, false), { due: true });
@@ -236,7 +244,7 @@ check('a move-in special goes with its unit, and the budget they named may be wr
   assert.ok(factAmounts([f], null, null, 120000).includes(120000));
 });
 
-check('a Zillow renter is answered in their Zillow conversation: their relay, when they wrote there last or have no email', () => {
+check('a Zillow renter’s relay address is read from the lead key, and only Zillow’s relay domain counts', () => {
   const relay = zillowRelay('zrelay:3k9x2b7q5m1n8v4c6z0a');
   assert.equal(relay, ['3k9x2b7q5m1n8v4c6z0a', 'convo.zillow.com'].join('@')); // an invented relay, built so no address sits in the file
   assert.equal(zillowRelay('email:renter@example.com'), null);
@@ -245,10 +253,6 @@ check('a Zillow renter is answered in their Zillow conversation: their relay, wh
   assert.ok(isZillowRelay(relay));
   assert.ok(!isZillowRelay('renter@example.com'));
   assert.ok(!isZillowRelay(['rentals', 'convo.zillow.com'].join('@')), 'Zillow’s shared sender is not a renter');
-  assert.equal(emailTo({ email: null, zillow: relay }, null), relay);
-  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'zillow'), relay);
-  assert.equal(emailTo({ email: 'renter@example.com', zillow: relay }, 'email'), 'renter@example.com');
-  assert.equal(emailTo({ email: 'renter@example.com', zillow: null }, 'zillow'), 'renter@example.com');
 });
 
 check('another city only when the city has too few', () => {
