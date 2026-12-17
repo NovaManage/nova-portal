@@ -372,17 +372,19 @@ export type NextStep = { key: NextKey; title: string; line: string };
  *   showed: send the application (Rent Manager says when they applied);
  *   applied and approved: waiting on Rent Manager; moved in and lost: nothing.
  */
-export function nextStep(l: { stage: Stage; waiting_since: string | null; phone: string | null; conversation_url: string | null },
+export function nextStep(l: { stage: Stage; waiting_since: string | null; phone: string | null; email?: string | null; conversation_url: string | null },
   showings: { status: string; starts_at: string }[], now: Date): NextStep {
   const booked = showings.filter((s) => s.status === 'booked').sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   const past = booked.find((s) => Date.parse(s.starts_at) <= +now);
   // Sent from the portal, a text or email is on the timeline by itself; a call comes in from Telebroad (Dec 8 2026).
-  const how = [l.phone && 'call or text them', l.conversation_url && 'answer in Zillow'].filter(Boolean).join(', or ') || 'email them';
+  // Never in a Zillow chat (owner, Dec 17 2026): a lead with no phone or email is asked for one there, once.
+  const how = [l.phone && 'call or text them', l.email && 'email them'].filter(Boolean).join(', or ')
+    || (l.conversation_url ? 'they came with no phone or email, so ask them on Zillow for one' : 'add a phone or email in the details');
   if (l.stage === 'lost') return { key: 'lost', title: 'Lost', line: 'Nothing to do. If they come back, move the stage.' };
   if (l.stage === 'moved') return { key: 'done', title: 'Moved in', line: 'They became a tenant. Nothing more to do here.' };
   if (past) return { key: 'result', title: 'Did they come to the showing?', line: `It was ${nyDay(past.starts_at) === nyDay(now.toISOString()) ? 'today' : `on ${dayWords(nyDay(past.starts_at))}`}. Mark whether they came.` };
   if (l.stage === 'new') return { key: 'answer', title: 'Answer them', line: `They are waiting for a first answer: ${how}. It shows on the timeline by itself.` };
-  if (l.waiting_since) return { key: 'reply', title: 'They are waiting on you', line: 'They wrote or called again. Answer them; an answer in Zillow, mark answered.' };
+  if (l.waiting_since) return { key: 'reply', title: 'They are waiting on you', line: 'They wrote or called again. Call, text or email them; answered another way, mark it answered.' };
   if (l.stage === 'contacted') return { key: 'book', title: 'Book a showing', line: 'Pick an agent’s free time and a unit they can see.' };
   if (l.stage === 'booked') return booked.length
     ? { key: 'result', title: 'Showing booked', line: 'After it, mark whether they came.' }
@@ -403,7 +405,7 @@ export type TodoKey = 'answer' | 'reply' | 'result' | 'book' | 'follow' | 'apply
 export type Todo = { key: TodoKey; label: string; due: boolean; late: boolean };
 /** The kinds of outstanding work, in the order Today lists them; each opens Leads filtered to it (?todo=). */
 export const TODO_KINDS: { key: TodoKey; title: string; line: string }[] = [
-  { key: 'answer', title: 'New leads to answer', line: 'Not contacted yet: call, text or answer in Zillow.' },
+  { key: 'answer', title: 'New leads to answer', line: 'Not contacted yet: call, text or email them.' },
   { key: 'reply', title: 'Wrote or called again', line: 'A new message or a missed call on a lead being worked.' },
   { key: 'result', title: 'Showings gone past', line: 'Still marked booked: mark whether the renter came.' },
   { key: 'book', title: 'Showings to book', line: 'Marked as booked, but no showing is on the calendar.' },
@@ -613,27 +615,3 @@ export function looksLikeRenter(message: string | null | undefined): boolean {
   return RENTER_WORDS.test(t) && !PITCH_WORDS.test(t) && !TENANT_WORDS.test(t);
 }
 
-/** One message of a lead's Zillow conversation, as the chat on the lead page shows it. */
-export type ChatMessage = { id: string; at: string; mine: boolean; text: string; by: string | null };
-
-/**
- * A Zillow lead's conversation, oldest first (owner, Dec 16 2026: "a way to have Zillow chats in the portal, messages we
- * send or sent and messages we receive"). Everything on it went through Zillow: their messages reach the leasing inbox
- * from their relay address at convo.zillow.com (`zillow`, then `zillow_reply` for each one after), and ours went to that
- * address (from the portal, an automatic reply, or an agent's own Gmail, all read as `email`), which Zillow posts into
- * the chat. Only for a lead keyed by its relay, where every email on the lead is the conversation. Spanish reads in
- * English; an email shows what was written, without the quoted earlier messages or the signature.
- */
-export function zillowChat(events: Array<{ id: string; at: string; kind: string; body: string | null; english?: string | null; detail?: any; by_name?: string | null }>): ChatMessage[] {
-  const out: ChatMessage[] = [];
-  for (const e of events) {
-    const words = e.english ?? e.body;
-    if (!words?.trim()) continue;
-    if (e.kind === 'zillow' || e.kind === 'zillow_reply') out.push({ id: e.id, at: e.at, mine: false, text: words.trim(), by: null });
-    else if (e.kind === 'email') {
-      const mine = e.detail?.direction === 'out';
-      out.push({ id: e.id, at: e.at, mine, text: cleanEmail(words).trim() || words.trim(), by: mine ? e.by_name ?? e.detail?.mailbox ?? null : null });
-    }
-  }
-  return out.sort((a, b) => a.at.localeCompare(b.at));
-}

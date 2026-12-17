@@ -10,7 +10,7 @@ import { plainError } from '@/lib/plain-error';
 type Channel = 'email' | 'text';
 export type AutoReply = {
   id: string; status: 'draft' | 'held' | 'sending' | 'sent' | 'discarded' | 'failed'; channel?: Channel | null; subject: string; body: string; flags: string[];
-  /** Where an email reply goes: their email, or their Zillow relay (then it is a Zillow message). */
+  /** Where an email reply goes: their own address. */
   to_email?: string | null;
   facts: { asked?: { unit: UnitFact | null; status: string; street: string | null; city: string | null; bedrooms: number | null;
       listing?: { community: boolean; name: string | null; beds_min: number | null; beds_max: number | null } | null };
@@ -40,14 +40,12 @@ const unitLine = (u: UnitFact) => [beds(u.bedrooms), u.bathrooms ? `${u.bathroom
  * the draft itself to change and send by email or text, signed by the person sending it. Once sent, it shows
  * what went, and a person may draft the next message in the conversation.
  */
-export default function AutoReplyCard({ leadId, reply, canEdit, canDraft, channels, signature, emailOnZillow = false }: {
+export default function AutoReplyCard({ leadId, reply, canEdit, canDraft, channels, signature }: {
   leadId: string; reply: AutoReply | null; canEdit: boolean; canDraft: boolean; channels: Channel[]; signature: { html: string; text: string };
-  /** The lead is reached by email only through their Zillow conversation: "Draft a reply on Zillow". */
-  emailOnZillow?: boolean;
 }) {
   const { run, busy } = useRun();
   const draftBy = (c?: Channel) => run(() => draftReplyNow(leadId, c));
-  const by = (word: string, c: Channel) => (c === 'email' && emailOnZillow ? `${word} on Zillow` : `${word} by ${BY[c]}`);
+  const by = (word: string, c: Channel) => `${word} by ${BY[c]}`;
   const choices = canEdit && canDraft && channels.length > 0;
   const draftButtons = (word: string) => !choices ? null : channels.length === 1
     ? <Button size="sm" busy={busy} onClick={() => draftBy(channels[0])}>{by(word, channels[0])}</Button>
@@ -71,8 +69,6 @@ function ReplyBody({ reply, canEdit, signature, again }: { reply: AutoReply; can
   const [subject, setSubject] = useState(reply.subject ?? '');
   const [body, setBody] = useState(reply.body ?? '');
   const channel: Channel = reply.channel === 'text' ? 'text' : 'email';
-  // An email to their Zillow relay lands in the Zillow conversation (Dec 16 2026): said as a Zillow reply.
-  const zillow = channel === 'email' && /@convo\.zillow\.com$/i.test(reply.to_email ?? '');
   const open = canEdit && (reply.status === 'draft' || reply.status === 'held' || reply.status === 'failed');
   const st = STATUS[reply.status];
   const f = reply.facts ?? {};
@@ -85,7 +81,7 @@ function ReplyBody({ reply, canEdit, signature, again }: { reply: AutoReply; can
   const length = channel === 'text' ? `${body.length + signature.text.length + 1} of 640 characters with the sign-off.` : undefined;
   return (
     <Card>
-      <CardHead title={<>{channel === 'text' ? 'Text reply' : zillow ? 'Zillow reply' : 'Email reply'} <Badge tone={st.tone}>{st.label}</Badge></>} level={2} actions={again}
+      <CardHead title={<>{channel === 'text' ? 'Text reply' : 'Email reply'} <Badge tone={st.tone}>{st.label}</Badge></>} level={2} actions={again}
         sub={reply.status === 'sent' ? `Sent ${fmtDateTime(reply.sent_at)}${reply.sent_auto ? ' by itself' : ', approved by a person'}. It is on the timeline.`
           : reply.status === 'discarded' ? 'Set aside: nothing was sent.' : reply.status === 'sending' ? 'Being sent. If this stays, check the timeline before sending anything else.'
           : `Drafted ${fmtDateTime(reply.drafted_at)}${f.conversation?.some((c) => c.who === 'us') ? ', as the next message in the conversation' : ''}. Read it, change anything, and send it.`} />
@@ -110,13 +106,13 @@ function ReplyBody({ reply, canEdit, signature, again }: { reply: AutoReply; can
           {open ? <>
             {channel === 'email' && <Field label="Subject" htmlFor="ar-subject"><input id="ar-subject" className="n-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} /></Field>}
             <Field label={channel === 'text' ? 'The text' : 'The email'} htmlFor="ar-body"
-              hint={channel === 'text' ? `Sent through Telebroad, ending “${signature.text}”. ${length}` : zillow ? 'Sent to their Zillow conversation; your signature, below, is added when it is sent.' : 'Your signature, below, is added when it is sent.'}>
+              hint={channel === 'text' ? `Sent through Telebroad, ending “${signature.text}”. ${length}` : 'Your signature, below, is added when it is sent.'}>
               <textarea id="ar-body" className="n-textarea" rows={channel === 'text' ? 6 : 14} value={body} onChange={(e) => setBody(e.target.value)} />
             </Field>
             {channel === 'email' && <iframe className="n-docframe sig" title="Your signature as the renter sees it" sandbox="" srcDoc={signature.html} />}
             <div className="n-row">
               <Button variant="primary" busy={busy} disabled={(channel === 'email' && !subject.trim()) || !body.trim()}
-                onClick={() => run(() => sendReply(reply.id, subject, body))}>{channel === 'text' ? 'Send the text' : zillow ? 'Send on Zillow' : 'Send the email'}</Button>
+                onClick={() => run(() => sendReply(reply.id, subject, body))}>{channel === 'text' ? 'Send the text' : 'Send the email'}</Button>
               <Button busy={busy} onClick={() => run(() => discardReply(reply.id))}>Set it aside</Button>
             </div>
           </> : reply.status !== 'discarded' && <div className="n-quote">

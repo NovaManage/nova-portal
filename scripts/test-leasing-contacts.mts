@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { tallyTodos,
-  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf, zillowChat,
+  addressesIn, cleanEmail, inboxOther, cleanSender, senderKey, senderIgnored, isWebsiteForm, whereFrom, parseWebsiteMessage, looksLikeRenter, textShown, cleanHours, emailGist, formatEmail, leadTodo, freeRanges, freeSlots, hoursLabel, hoursSummary, leadForEmail, nextStep, ownWords, parseVoicemailEmail, smsOf, weekdayOf,
 } from '../lib/leasing-contacts-core.ts';
 import { englishOf, looksSpanish } from '../lib/leasing-english.ts';
 import { hashOf } from '../lib/translate.ts';
@@ -16,22 +16,6 @@ const check = (name: string, fn: () => void) => {
   try { fn(); console.log('ok  ', name); }
   catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
 };
-
-/* Zillow chat (owner, Dec 16 2026) */
-check('a Zillow conversation: theirs and ours in order, notes and stages left out, our emails without quotes', () => {
-  const chat = zillowChat([
-    { id: 'c', at: '2026-12-14T15:00:00Z', kind: 'email', body: 'Saturday at 11 works.\n\nOn Mon, Dec 14, 2026 at 9:12 AM Renter <x> wrote:\n> Can I see it?', detail: { direction: 'out' }, by_name: 'Agent One' },
-    { id: 'a', at: '2026-12-14T14:12:00Z', kind: 'zillow', body: 'Is the 2 bedroom still available?' },
-    { id: 'n', at: '2026-12-14T14:30:00Z', kind: 'note', body: 'Called, no answer' },
-    { id: 'b', at: '2026-12-14T14:20:00Z', kind: 'zillow_reply', body: 'Hola', english: 'Hello' },
-    { id: 'd', at: '2026-12-14T16:00:00Z', kind: 'email', body: 'Thanks!', detail: { direction: 'in' } },
-    { id: 'e', at: '2026-12-14T16:10:00Z', kind: 'zillow_reply', body: '   ' },
-  ]);
-  assert.deepEqual(chat.map((m) => [m.id, m.mine]), [['a', false], ['b', false], ['c', true], ['d', false]]);
-  assert.equal(chat[1].text, 'Hello', 'Spanish reads in English');
-  assert.equal(chat[2].text, 'Saturday at 11 works.', 'the quoted message is left off');
-  assert.equal(chat[2].by, 'Agent One');
-});
 
 /* emails */
 check('every address in a header, lower case, once', () => {
@@ -175,6 +159,12 @@ const L = (x: any) => ({ stage: 'new', waiting_since: null, phone: '5552010147',
 check('a new lead: answer them, by phone where there is one', () => {
   const n = nextStep(L({}), [], now);
   assert.deepEqual([n.key, n.line.includes('call or text')], ['answer', true]);
+});
+check('never answered in a Zillow chat: a Zillow-only lead is asked for a phone or email (owner, Dec 17 2026)', () => {
+  const z = nextStep(L({ phone: null, email: null, conversation_url: 'https://zillow.example/inbox/1' }), [], now);
+  assert.match(z.line, /ask them on Zillow for one/);
+  assert.doesNotMatch(nextStep(L({ email: 'renter@example.com' }), [], now).line, /Zillow/);
+  assert.match(nextStep(L({ phone: null, email: 'renter@example.com' }), [], now).line, /email them/);
 });
 check('a contacted lead: book a showing; one waiting on us: answer first', () => {
   assert.equal(nextStep(L({ stage: 'contacted' }), [], now).key, 'book');

@@ -53,22 +53,38 @@ export function autoReplyDue(l: DueLead, s: AutoSettings, now: Date, hasDraft: b
 }
 
 /**
- * A Zillow follow-up due its reply (owner, Dec 16 2026: "This Zillow replies should be part of the auto replies and have
- * the draft if the auto reply is off"): a lead whose prospect wrote again in their Zillow chat (`waiting_since`, keyed by
- * their relay), with no reply drafted since that message, within the reply window. Drafted the same way as the first
- * reply; sent on its own only with "Send without approval" on.
+ * The one message the portal sends into a Zillow chat (owner, Dec 17 2026: "Zillow messaging sucks and we will not receive
+ * emails for every message a lead sends us through the Zillow chat ... every lead that we get needs a contact through
+ * Phone, Text, or email"). A Rental Manager lead that came with only Zillow's relay address is asked, kindly, for a phone
+ * number or an email, and why: Zillow's chat doesn't reliably reach us. Fixed words, not Claude's: nothing else is ever
+ * written into a Zillow chat from the portal.
  */
-export function zillowFollowUpDue(l: { source: string; stage: string; lead_key: string | null; waiting_since: string | null },
-  reply: { drafted_at: string | null } | null, s: AutoSettings, now: Date): { due: true } | { due: false; why: string } {
-  if (!s.autoreply_draft) return { due: false, why: 'Automatic replies are off in Leasing setup.' };
-  if (!zillowRelay(l.lead_key)) return { due: false, why: 'They didn’t write to us from Zillow.' };
-  if (!s.autoreply_sources.includes(l.source)) return { due: false, why: 'Leads from this source aren’t answered automatically.' };
+export function contactAsk(l: { name: string | null; listing_name: string | null }): { subject: string; body: string } {
+  const first = String(l.name ?? '').trim().split(/\s+/)[0];
+  const hi = first && /^[\p{L}'-]{2,}$/u.test(first) ? `Hi ${first[0].toUpperCase()}${first.slice(1)},` : 'Hi there,';
+  const about = l.listing_name ? ` about ${l.listing_name}` : '';
+  return {
+    subject: l.listing_name ? `Re: ${l.listing_name}` : 'Re: your Zillow inquiry',
+    body: [
+      hi,
+      `Thank you so much for reaching out${about}! We’d love to help you find your next home.`,
+      'We don’t have a reliable way of keeping track of Zillow chats, and we wouldn’t want to miss a message from you. Could you reply with a phone number we can call or text, or an email address where we can reach you? Then we can answer your questions and set up a showing right away.',
+      'Thank you, and we look forward to hearing from you!',
+    ].join('\n\n'),
+  };
+}
+
+/**
+ * Whether a lead is due that message on its own: it came through Zillow with only its relay address (no phone, no email),
+ * is open, came in within the reply window, and hasn't been asked yet.
+ */
+export function contactAskDue(l: { lead_key: string | null; phone: string | null; email: string | null; stage: string; received_at: string },
+  asked: boolean, now: Date): { due: true } | { due: false; why: string } {
+  if (!zillowRelay(l.lead_key)) return { due: false, why: 'They didn’t write through a Zillow chat.' };
+  if (l.phone || l.email) return { due: false, why: 'We have a phone or email for them: contact them that way.' };
   if (l.stage === 'lost' || l.stage === 'moved') return { due: false, why: 'The lead is closed.' };
-  if (!l.waiting_since) return { due: false, why: 'Nothing new from them.' };
-  const at = Date.parse(l.waiting_since);
-  if (s.autoreply_since && at < Date.parse(s.autoreply_since)) return { due: false, why: 'They wrote before automatic replies were turned on.' };
-  if (+now - at > AUTOREPLY_WINDOW_HOURS * 3_600_000) return { due: false, why: `They wrote more than ${AUTOREPLY_WINDOW_HOURS} hours ago.` };
-  if (reply?.drafted_at && Date.parse(reply.drafted_at) >= at) return { due: false, why: 'Their latest message already has its reply.' };
+  if (asked) return { due: false, why: 'They were asked already.' };
+  if (+now - Date.parse(l.received_at) > AUTOREPLY_WINDOW_HOURS * 3_600_000) return { due: false, why: `The lead came in more than ${AUTOREPLY_WINDOW_HOURS} hours ago.` };
   return { due: true };
 }
 
@@ -87,10 +103,9 @@ export function replyChannel(l: { source: string; email: string | null; phone?: 
 export type Channel = 'email' | 'text';
 
 /**
- * A Zillow renter's relay address (owner, Dec 16 2026: "I want the same seamless experience with Zillow as we have with
- * Gmail and Telebroad"). Rental Manager writes from a random address at convo.zillow.com, one per renter; an email to it
- * from the leasing inbox is posted into their Zillow conversation, as replying to Zillow's email does. From the lead's
- * key (`zrelay:<name>`, lib/leasing-zillow.ts). Only Zillow's own relay domain, never another address.
+ * A Zillow renter's relay address: Rental Manager writes from a random address at convo.zillow.com, one per renter; an
+ * email to it is posted into their Zillow chat. From the lead's key (`zrelay:<name>`, lib/leasing-zillow.ts). The portal
+ * writes to it only to ask for a phone or email (`contactAsk`, owner, Dec 17 2026): Zillow's chat isn't a way we answer.
  */
 export function zillowRelay(leadKey: string | null | undefined): string | null {
   const m = String(leadKey ?? '').match(/^zrelay:([a-z0-9]{16,})$/);
@@ -98,15 +113,6 @@ export function zillowRelay(leadKey: string | null | undefined): string | null {
 }
 /** Whether an address is a Zillow relay: what was sent to it shows in Zillow, not in an inbox. */
 export const isZillowRelay = (to: string | null | undefined) => /^[a-z0-9]{16,}@convo\.zillow\.com$/i.test(String(to ?? '').trim());
-
-/**
- * Where an email reply goes: back into Zillow when they wrote to us there last (or that is the only way to reach them),
- * else their own email.
- */
-export function emailTo(l: { email: string | null; zillow: string | null }, lastIn: Said['how'] | null): string | null {
-  if (l.zillow && (lastIn === 'zillow' || !l.email)) return l.zillow;
-  return l.email;
-}
 
 /* ------------------------------------------------------------------ the conversation so far */
 
