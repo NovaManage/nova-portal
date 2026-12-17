@@ -1272,3 +1272,4 @@ The owner asked for the same location, portfolio, group and property filter on P
 | Claims `/claims` | good (g g g g g g g g) | The claim form's property choice is the shared property drop-down. |
 | Violation case `/compliance/violations/[id]` | good (g g g g g g g g) | The details' property choice is the shared drop-down, with buildings under their property and condo sections as groups; the case's own property is kept. |
 | Letter file `/compliance/violations/letters/[id]` | good (g g g g g g g g) | A new case's property choice is the shared drop-down. |
+| Letter file `/compliance/violations/letters/[id]` | good (g g g g g g g g) | Unit as AppWork names it now takes Rent Manager's full unit name (12-B6) when a unit is matched or chosen, and its hint says so; the hint wraps under the box at 1440 and 2752 and on a phone at 160% text, with no sideways scroll. |

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  addDays, awDate, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
+  addDays, awDate, awUnitFor, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
   appealOf, callFor, lookupUrl, phoneDigits,
@@ -467,6 +467,23 @@ t('a case’s notes are its history’s notes: the notes field is no longer writ
   const sql = readFileSync('scripts/sql/2027-01-27-compliance-violation-notes.sql', 'utf8');
   assert.ok(/insert into public\.compliance_vio_events \(case_id, at, by, kind, text\)\s+select c\.id, c\.created_at, c\.created_by, 'note'/.test(sql));
   assert.ok(/update public\.compliance_vio_cases set notes = null where notes is not null;/.test(sql));
+});
+
+t('a work order goes on the unit as Rent Manager and AppWork name it, never a guess from the letter\'s short name', () => {
+  // One Rent Manager property with several buildings: AppWork has each unit by Rent Manager's name.
+  const units = [{ id: 1, number: '10-B6' }, { id: 2, number: '12-B6' }, { id: 3, number: '14-B6' }, { id: 4, number: '12-A1', external_id: '901' }, { id: 5, number: 'Common' }];
+  // The letter said "B6" at 12 Sample Street; the case's Rent Manager unit is 12-B6.
+  assert.equal(awUnitFor(units, { unit_name: 'B6', rm_unit_id: 900, rm_unit_name: '12-B6' })?.id, 2);
+  assert.equal(awUnitFor(units, { unit_name: 'B6', rm_unit_id: 900, rm_unit_name: '12-b06' })?.id, 2);
+  // "B6" alone is three units: none is picked.
+  assert.equal(awUnitFor(units, { unit_name: 'B6', rm_unit_id: null, rm_unit_name: null }), null);
+  // The unit typed on the case wins when AppWork has it (the building's common unit, say).
+  assert.equal(awUnitFor(units, { unit_name: 'common', rm_unit_id: 900, rm_unit_name: '12-B6' })?.id, 5);
+  // A full name typed with other spacing or zeros still finds its one unit.
+  assert.equal(awUnitFor(units, { unit_name: '14 - B06', rm_unit_id: null, rm_unit_name: null })?.id, 3);
+  // AppWork's external_id, where it holds Rent Manager's UnitID.
+  assert.equal(awUnitFor(units, { unit_name: 'A1', rm_unit_id: 901, rm_unit_name: null })?.id, 4);
+  assert.equal(awUnitFor(units, { unit_name: 'Z9', rm_unit_id: 999, rm_unit_name: '99-Z9' }), null);
 });
 
 console.log(`\nall passed (${n})`);

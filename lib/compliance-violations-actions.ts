@@ -23,7 +23,7 @@ import { normalizeOrder } from '@/lib/compliance-core';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
 import {
-  addDays, categoriesOf, docTypeLabel, emailList, isDay, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
+  addDays, awUnitFor, categoriesOf, docTypeLabel, emailList, isDay, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
   type AppealResult, type Item, type Kind, type LetterDoc,
 } from '@/lib/compliance-violations-core';
 import { callsForNumber, telebroadConfigured, TelebroadError } from '@/lib/telebroad';
@@ -650,7 +650,7 @@ export async function createWorkOrder(caseId: string): Promise<Result<{ orderId?
   const admin = supabaseAdmin();
   if (!admin) return { ok: false, error: 'The portal has no service key to log the write with.' };
   try {
-    const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, category, ref_no, property_id, unit_name, rm_unit_id, closed_on, reinspect_on, issuer_id')
+    const { data: c } = await me.sb.from('compliance_vio_cases').select('id, kind, category, ref_no, property_id, unit_name, rm_location_id, rm_unit_id, closed_on, reinspect_on, issuer_id')
       .eq('id', caseId).maybeSingle();
     if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
     if (c.closed_on) return { ok: false, error: 'This case is closed.' };
@@ -667,10 +667,18 @@ export async function createWorkOrder(caseId: string): Promise<Result<{ orderId?
     }
     const awProp = await awPropertyOf(c.property_id);
     if (!awProp) return { ok: false, error: 'This property is not linked to AppWork yet (Administration › Properties).' };
-    const units = await awUnits(awProp);
-    const want = c.unit_name.trim().toLowerCase();
-    const unit = units.find((u) => u.number.trim().toLowerCase() === want) ?? units.find((u) => c.rm_unit_id != null && u.external_id === String(c.rm_unit_id));
-    if (!unit) return { ok: false, error: `AppWork has no unit ${c.unit_name} at this property. Check the unit on the case, or make the order in AppWork and link it.` };
+    // A case at a part (a building under its Rent Manager property) goes on that property's AppWork property
+    // (awPropertyOf walks up), where the unit is named as Rent Manager names it ("12-B6"), not as the
+    // letter does ("B6"): so Rent Manager's name for the case's unit is looked up (in its own location).
+    const [units, { data: rmUnit }] = await Promise.all([
+      awUnits(awProp),
+      c.rm_location_id != null && c.rm_unit_id != null
+        ? me.sb.from('leasing_units').select('name').eq('rm_location_id', c.rm_location_id).eq('rm_unit_id', c.rm_unit_id).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    const rmName: string | null = rmUnit?.name ? String(rmUnit.name).trim() : null;
+    const unit = awUnitFor(units, { unit_name: c.unit_name, rm_unit_id: c.rm_unit_id, rm_unit_name: rmName });
+    if (!unit) return { ok: false, error: `AppWork has no unit ${c.unit_name}${rmName && rmName !== c.unit_name.trim() ? ` (${rmName} in Rent Manager)` : ''} at this property. Check the unit on the case, or make the order in AppWork and link it.` };
     const { data: iss } = c.issuer_id ? await me.sb.from('compliance_vio_issuers').select('name').eq('id', c.issuer_id).maybeSingle() : { data: null };
     const { data: s } = await me.sb.from('compliance_vio_settings').select('order_priority_id').eq('id', 1).maybeSingle();
     const description = orderText({ kind: c.kind, category: c.category, ref_no: c.ref_no, issuer: iss?.name ?? null, reinspect_on: c.reinspect_on }, its);
