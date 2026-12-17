@@ -537,6 +537,36 @@ export function isCopy(sha: string | null | undefined, seen: { sha256: string | 
 
 /* ------------------------------------------------------------------ the work order */
 
+/** A unit name with case, spaces and leading zeros set aside ("12-b06" is "12-B6"). */
+const awUnitKey = (s: string | null | undefined) => String(s ?? '').toUpperCase().replace(/\s+/g, '').replace(/(^|[^0-9])0+(?=\d)/g, '$1');
+
+/**
+ * The AppWork unit a case's work order goes on. AppWork's unit numbers are Rent Manager's unit names
+ * ("12-B6" in both), while a letter names the unit as the building does ("B6" at 12 Sample Street). Where
+ * a property holds several buildings, several units share that short name (10-B6, 12-B6, 14-B6), so a
+ * short name alone is never guessed from. In order: the unit as typed on the case, exactly; Rent Manager's
+ * own name for the case's unit; AppWork's external_id for that unit; then the typed name once case,
+ * spaces and leading zeros are set aside, only when exactly one unit has it.
+ */
+export function awUnitFor<U extends { number: string; external_id?: string | null }>(
+  units: U[], c: { unit_name: string | null; rm_unit_id: number | null; rm_unit_name: string | null },
+): U | null {
+  const exact = (name: string | null) => {
+    const want = String(name ?? '').trim().toLowerCase();
+    return want ? units.find((u) => u.number.trim().toLowerCase() === want) ?? null : null;
+  };
+  const loose = (name: string | null) => {
+    const k = awUnitKey(name);
+    if (!k) return null;
+    const hits = units.filter((u) => awUnitKey(u.number) === k);
+    return hits.length === 1 ? hits[0] : null;
+  };
+  return exact(c.unit_name)
+    ?? exact(c.rm_unit_name) ?? loose(c.rm_unit_name)
+    ?? (c.rm_unit_id != null ? units.find((u) => u.external_id === String(c.rm_unit_id)) ?? null : null)
+    ?? loose(c.unit_name);
+}
+
 /**
  * The AppWork work order's words: what it is and who sent it, when it is due, each repair of ours in
  * order with where it is, then the tenant's items for the technician to look at (does the tenant comply?),

@@ -184,7 +184,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
   const [f, setF] = useState({
     kind: kind0, category: x?.category ?? (kind0 === 'city' ? 'housing' : 'annual'),
     issuer_id: issuerId ?? '', new_issuer: issuerId ? '' : x?.issuer_name ?? '', new_department: x?.issuer_department ?? '', inspection_firm: x?.inspection_firm ?? '',
-    ref_no: x?.ref_no ?? '', address: x?.address ?? '', unit_name: x?.unit ?? (firstUnit ? tailOf(firstUnit.name) : ''),
+    ref_no: x?.ref_no ?? '', address: x?.address ?? '', unit_name: firstUnit ? firstUnit.name.trim() : x?.unit ?? '',
     property_id: firstUnit?.property_id ?? unitMatch?.property_id ?? '', unit_key: firstUnit ? `${firstUnit.rm_location_id}-${firstUnit.rm_unit_id}` : '',
     contact_name: x?.contact_name ?? '', contact_phone: x?.contact_phone ?? '', contact_email: x?.contact_email ?? '', inspector_name: x?.inspector_name ?? '',
     letter_date: x?.letter_date ?? '', inspection_date: x?.inspection_date ?? '', received_on: today, due_from: x?.due_from ?? 'letter',
@@ -313,13 +313,13 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
               </Field>
               <Field label="Unit in Rent Manager" htmlFor="nc-unit" optional hint="A work order needs the unit. Leave it empty for a whole building or common area.">
                 <select id="nc-unit" className="n-select" value={f.unit_key} disabled={!f.property_id && !candidates.length}
-                  onChange={(e) => { const u = units.find((v) => `${v.rm_location_id}-${v.rm_unit_id}` === e.target.value); set({ unit_key: e.target.value, unit_name: u ? tailOf(u.name) : f.unit_name, property_id: u?.property_id ?? f.property_id }); }}>
+                  onChange={(e) => { const u = units.find((v) => `${v.rm_location_id}-${v.rm_unit_id}` === e.target.value); set({ unit_key: e.target.value, unit_name: u ? u.name.trim() : f.unit_name, property_id: u?.property_id ?? f.property_id }); }}>
                   <option value="">No unit (the building)</option>
                   {candidates.length > 0 && <optgroup label="At this address">{candidates.map((u) => <option key={`c${u.rm_unit_id}`} value={`${u.rm_location_id}-${u.rm_unit_id}`}>{u.name}{u.street ? `${SEP}${u.street}` : ''}</option>)}</optgroup>}
                   <optgroup label="Every unit of the property">{inProp.map((u) => <option key={u.rm_unit_id} value={`${u.rm_location_id}-${u.rm_unit_id}`}>{u.name}{u.street ? `${SEP}${u.street}` : ''}</option>)}</optgroup>
                 </select>
               </Field>
-              {text('unit_name', 'Unit as AppWork names it', { max: 40, hint: 'The unit’s number; the work order is made on it.' })}
+              {text('unit_name', 'Unit as AppWork names it', { max: 40, hint: 'As Rent Manager names it, with its building (12-B6, not B6); the work order is made on it.' })}
             </div>
             {s8 && <>
               {differs && <Alert slim tone="warn" title={`The letter names ${f.tenant_name || 'nobody'}; Rent Manager has ${t!.name} in this unit.`}
@@ -521,8 +521,3 @@ function AddToCase({ f0, into, defDays }: { f0: Frame; into: CaseDetail; defDays
     side={<FileCard f0={f0} label="Add to the case" disabled={missing.length > 0} missing={missing} onFile={submit} />} />;
 }
 
-/** A unit's number from Rent Manager's name ("100PARK-1A" is 1A). */
-function tailOf(name: string) {
-  const m = /-(\w+)$/.exec(name.trim());
-  return m ? m[1] : name.trim();
-}
