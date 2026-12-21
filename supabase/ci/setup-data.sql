@@ -375,20 +375,20 @@ d4b2694e-1c42-4eba-8c51-0a3eb1b73d03	5357	Fire Insurance	t	5350	t	2026-11-15 16:
 f57a2466-1290-466f-87ef-b1da3f5e7fc7	5010	Bank Charges	t	\N	t	2026-11-15 16:20:57.723065+00
 \.
 
-COPY public.inventory_items (id, category, tracked, name, name_es, unit_word, appliance_kind, size, rm_item_id, price_rule, price_bp, price_cents, photo_required, reorder_point, active, sort, created_at) FROM stdin;
-02ac3910-b67e-44ec-8231-4d0308fc00a0	appliances	t	Range 20" electric	Estufa eléctrica 20"	piece	range_electric	20	\N	add	\N	2500	t	\N	t	40	2026-12-09 20:58:59.376822+00
-10981502-c754-4816-8c72-96aa49f36213	appliances	t	Range 20" gas	Estufa de gas 20"	piece	range_gas	20	\N	add	\N	2500	t	\N	t	43	2026-12-09 20:58:59.376822+00
-1215ff71-23b9-474d-82a6-34502c4c0d20	appliances	t	Fridge 18 CF	Refrigerador 18 pies	piece	fridge	18	\N	add	\N	2500	t	\N	t	53	2026-12-09 20:58:59.376822+00
-14d9911d-d1f4-4199-8897-0844c952e423	flooring	f	Flooring	Piso	case	\N	\N	\N	percent	1000	\N	t	\N	t	10	2026-12-09 20:58:59.376822+00
-190bb16f-09c9-41da-9067-667900db986e	smoke_detectors	f	Smoke detector	Detector de humo	piece	\N	\N	\N	none	\N	\N	t	\N	t	30	2026-12-09 20:58:59.376822+00
-29e2f69e-d718-43d8-81ed-10f72aaece18	door_locks	f	Door lock	Cerradura	piece	\N	\N	\N	flat	\N	4500	t	\N	t	20	2026-12-09 20:58:59.376822+00
-5a2f3d22-2dfb-4639-98fc-92ba90e678bb	appliances	t	Range 30" gas	Estufa de gas 30"	piece	range_gas	30	\N	add	\N	2500	t	\N	t	45	2026-12-09 20:58:59.376822+00
-731a71c5-7eb2-49f6-bd19-c9083bc27097	appliances	t	Fridge 9.8 CF	Refrigerador 9.8 pies	piece	fridge	9.8	\N	add	\N	2500	t	\N	t	50	2026-12-09 20:58:59.376822+00
-745d3f9d-32fa-4f5e-88e0-401f2ecf405a	appliances	t	Range 30" electric	Estufa eléctrica 30"	piece	range_electric	30	\N	add	\N	2500	t	\N	t	42	2026-12-09 20:58:59.376822+00
-bc302d88-0b63-4ecb-83d5-a24f1a09b3de	appliances	t	Range 24" electric	Estufa eléctrica 24"	piece	range_electric	24	\N	add	\N	2500	t	\N	t	41	2026-12-09 20:58:59.376822+00
-e3c22f5c-843a-41ee-9613-825cfe786e1b	appliances	t	Fridge 14 CF	Refrigerador 14 pies	piece	fridge	14	\N	add	\N	2500	t	\N	t	51	2026-12-09 20:58:59.376822+00
-e6901bbb-143d-45d5-b3db-13d8b0be7279	appliances	t	Range 24" gas	Estufa de gas 24"	piece	range_gas	24	\N	add	\N	2500	t	\N	t	44	2026-12-09 20:58:59.376822+00
-ea2874d3-032c-4bbc-844d-8fe74875f0a5	appliances	t	Fridge 16.6 CF	Refrigerador 16.6 pies	piece	fridge	16.6	\N	add	\N	2500	t	\N	t	52	2026-12-09 20:58:59.376822+00
+COPY public.inventory_items (id, category, tracked, name, name_es, unit_word, appliance_kind, size, rm_item_id, price_rule, price_bp, price_cents, photo_required, reorder_point, active, sort, created_at, rm_item_name) FROM stdin;
+02ac3910-b67e-44ec-8231-4d0308fc00a0	appliances	t	Range 20" electric	Estufa eléctrica 20"	piece	range_electric	20	\N	add	\N	2500	t	\N	t	40	2026-12-09 20:58:59.376822+00	\N
+10981502-c754-4816-8c72-96aa49f36213	appliances	t	Range 20" gas	Estufa de gas 20"	piece	range_gas	20	\N	add	\N	2500	t	\N	t	43	2026-12-09 20:58:59.376822+00	\N
+1215ff71-23b9-474d-82a6-34502c4c0d20	appliances	t	Fridge 18 CF	Refrigerador 18 pies	piece	fridge	18	\N	add	\N	2500	t	\N	t	53	2026-12-09 20:58:59.376822+00	\N
+14d9911d-d1f4-4199-8897-0844c952e423	flooring	f	Flooring	Piso	case	\N	\N	\N	percent	1000	\N	t	\N	t	10	2026-12-09 20:58:59.376822+00	\N
+190bb16f-09c9-41da-9067-667900db986e	smoke_detectors	f	Smoke detector	Detector de humo	piece	\N	\N	\N	none	\N	\N	t	\N	t	30	2026-12-09 20:58:59.376822+00	\N
+29e2f69e-d718-43d8-81ed-10f72aaece18	door_locks	f	Door lock	Cerradura	piece	\N	\N	\N	flat	\N	4500	t	\N	t	20	2026-12-09 20:58:59.376822+00	\N
+5a2f3d22-2dfb-4639-98fc-92ba90e678bb	appliances	t	Range 30" gas	Estufa de gas 30"	piece	range_gas	30	\N	add	\N	2500	t	\N	t	45	2026-12-09 20:58:59.376822+00	\N
+731a71c5-7eb2-49f6-bd19-c9083bc27097	appliances	t	Fridge 9.8 CF	Refrigerador 9.8 pies	piece	fridge	9.8	\N	add	\N	2500	t	\N	t	50	2026-12-09 20:58:59.376822+00	\N
+745d3f9d-32fa-4f5e-88e0-401f2ecf405a	appliances	t	Range 30" electric	Estufa eléctrica 30"	piece	range_electric	30	\N	add	\N	2500	t	\N	t	42	2026-12-09 20:58:59.376822+00	\N
+bc302d88-0b63-4ecb-83d5-a24f1a09b3de	appliances	t	Range 24" electric	Estufa eléctrica 24"	piece	range_electric	24	\N	add	\N	2500	t	\N	t	41	2026-12-09 20:58:59.376822+00	\N
+e3c22f5c-843a-41ee-9613-825cfe786e1b	appliances	t	Fridge 14 CF	Refrigerador 14 pies	piece	fridge	14	\N	add	\N	2500	t	\N	t	51	2026-12-09 20:58:59.376822+00	\N
+e6901bbb-143d-45d5-b3db-13d8b0be7279	appliances	t	Range 24" gas	Estufa de gas 24"	piece	range_gas	24	\N	add	\N	2500	t	\N	t	44	2026-12-09 20:58:59.376822+00	\N
+ea2874d3-032c-4bbc-844d-8fe74875f0a5	appliances	t	Fridge 16.6 CF	Refrigerador 16.6 pies	piece	fridge	16.6	\N	add	\N	2500	t	\N	t	52	2026-12-09 20:58:59.376822+00	\N
 \.
 
 COPY public.inventory_settings (id, cap_cents, auto_post, stale_days, billing_location, updated_at, updated_by) FROM stdin;
@@ -2140,8 +2140,8 @@ e082c0ec-975b-4221-9180-98921a453d5a	TERR	Terrorism	5352	6003	t	property_extra	5
 \.
 
 COPY public.profiles (id, full_name, email, active, created_at, last_sign_in_at, email_confirmed_at, invited_by, perm_template, time_card_reviewer, language) FROM stdin;
-03a2364f-3d06-41fa-b51e-879600ac011d	Test Reviewer	reviewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-01 16:15:30.793543+00	2026-11-15 16:21:41.175628+00	\N	no_access	t	en
-06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-16 22:38:49.532536+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
+03a2364f-3d06-41fa-b51e-879600ac011d	Test Reviewer	reviewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-16 23:15:58.750979+00	2026-11-15 16:21:41.175628+00	\N	no_access	t	en
+06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-21 20:53:13.730324+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
 37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	Session Admin (temporary)	session-admin@test.novaportal.invalid	f	2026-11-18 04:22:06.321021+00	2026-11-18 05:39:39.817646+00	2026-11-18 04:22:06.321021+00	\N	administrator	f	en
 3c0d12d0-f5b2-4a46-89c7-1ebc7a75f8eb	Planned Test	planned@test.novaportal.invalid	f	2026-11-18 04:27:05.569549+00	2026-11-18 04:27:11.101177+00	2026-11-18 04:27:05.569549+00	37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	read_only	f	en
 bb353a63-d1c6-4ff3-b2ec-5ab0d2f7450b	Test Viewer	viewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-15 21:35:10.477766+00	2026-11-15 16:21:41.175628+00	\N	read_only	f	en

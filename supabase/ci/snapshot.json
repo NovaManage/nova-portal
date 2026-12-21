@@ -1,7 +1,7 @@
 {
   "note": "Taken by scripts/ci-db/snapshot.mjs from the test project. CI fails when scripts/sql/ has a dated change not listed here.",
   "project": "xyuivzejlpybxxnwtxic",
-  "taken": "2026-12-16",
+  "taken": "2026-12-21",
   "changes": [
     "2026-11-03-cron-call-log.sql",
     "2026-11-03-cron-canonical-host.sql",
@@ -190,7 +190,8 @@
     "2027-02-02-shared-property-fields.sql",
     "2027-02-03-leasing-offers-no-proration.sql",
     "2027-02-04-leasing-offers-one-special.sql",
-    "2027-02-05-payroll-property-ids.sql"
+    "2027-02-05-payroll-property-ids.sql",
+    "2027-02-06-inventory-rm-item-name.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
