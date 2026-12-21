@@ -149,6 +149,8 @@ export type Candidate = {
   tenant_id: number; tenant_display_id: number | null; name: string;
   property_short: string | null; property_name: string | null; unit: string | null;
   unit_id: number | null;
+  /** Rent Manager's PropertyID, in this location: to place the tenant among the portal's properties (not stored). */
+  rm_property_id?: number | null;
   /** The PM, from Rent Manager: the unit's field, else the property's manager. */
   manager: string | null;
   rent: number; balance: number; owed: number; section8: number;
@@ -315,7 +317,7 @@ export async function pullLocation(rm: RmClient, loc: number, locName: string,
     return {
       location_id: loc, location_name: locName,
       tenant_id: id, tenant_display_id: t.TenantDisplayID ?? null, name: String(t.Name ?? ''),
-      property_short, property_name, unit, unit_id, manager: pmOf(unit_id, property_id),
+      property_short, property_name, unit, unit_id, rm_property_id: property_id ?? null, manager: pmOf(unit_id, property_id),
       rent, balance, owed, section8: s8,
       paid_this_month: Math.round(mine.reduce((a, p) => a + p.amt, 0) * 100) / 100,
       payments_this_month: mine.length,

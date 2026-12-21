@@ -33,6 +33,8 @@ import {
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ccFor } from '@/lib/collections-cc';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { type Foundation } from '@/lib/property-foundation';
+import { unitLeftOut } from '@/lib/collections';
 import { once } from '@/lib/collections-once';
 
 type Db = any;
@@ -198,7 +200,7 @@ async function toRows(db: Db, s: CollectionsSettings, today: string, cands: Cand
       onTime6: c.on_time_6, doNotNtq: c.do_not_ntq, promise, inCase: inCase.has(key),
       rmEvictionSince: c.rm_eviction ? c.rm_eviction.start_on ?? '' : null, threshold: Number(s.paid_threshold ?? 1000),
       broken, section8: c.s8_tenant, life, movedIn: c.move_in }, today);
-    const { notes, rm_open_eviction, unit_id, manager, promises, payments, files: _f, past_review, ledger, life: _l, move_in: _m, ...rest } = c;
+    const { notes, rm_open_eviction, unit_id, rm_property_id: _p, manager, promises, payments, files: _f, past_review, ledger, life: _l, move_in: _m, ...rest } = c;
     return {
       ...rest, promise, ai, notes: notesOf(c).slice(0, 40),
       // Rent Manager's UnitID, kept so the case can be joined to its unit and placed in its part (owner, Dec 15 2026).
@@ -232,15 +234,16 @@ function lifeOf(ai: any, byRule: LifeEvent | null | undefined): LifeEvent | null
  * "location:PropertyID": left out of the read the way Setup's left-out properties are, so nobody at them
  * is reviewed, rechecked or counted. From the one property foundation, not a list of Collections' own.
  */
-async function notManaged(db: Db): Promise<string[]> {
-  const f = await loadPropertyFoundation(db);
+async function notManaged(db: Db, f?: Foundation): Promise<string[]> {
+  f ??= await loadPropertyFoundation(db);
   return f.properties.filter((p) => !p.active && !p.isPart && p.locationId != null && p.rmPropertyId != null)
     .map((p) => `${p.locationId}:${p.rmPropertyId}`);
 }
 
 /** Reads every location for one run. A location Rent Manager would not give up is named, not hidden. */
 async function pullAll(db: Db, settings: CollectionsSettings, today: string, kind: ReviewKind | 'both') {
-  const s = { ...settings, excluded_properties: [...(settings.excluded_properties ?? []), ...await notManaged(db)] };
+  const f = await loadPropertyFoundation(db);
+  const s = { ...settings, excluded_properties: [...(settings.excluded_properties ?? []), ...await notManaged(db, f)] };
   const names = await locationNames();
   const cands: Candidate[] = [];
   const failed: string[] = [];
@@ -251,7 +254,9 @@ async function pullAll(db: Db, settings: CollectionsSettings, today: string, kin
       catch (e: any) { failed.push(`${names.get(loc) ?? loc}: ${e?.message ?? e}`); failedIds.push(loc); }
     }
   }, { patient: true });
-  return { cands, failed, failedIds };
+  /* A unit left out of Collections (module_exclusions; owner, Dec 21 2026: a condo unit Nova neither owns nor
+     manages, where it only collects the HOA fee and can never issue an NTQ) is never listed. */
+  return { cands: cands.filter((c) => !unitLeftOut(f, c)), failed, failedIds };
 }
 
 /**

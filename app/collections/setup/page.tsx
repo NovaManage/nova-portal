@@ -9,6 +9,9 @@ import { rmConfigured, withRm } from '@/lib/rm-client';
 import SetupForm from './SetupForm';
 import SetupTesting from './SetupTesting';
 import SetupImport from './SetupImport';
+import LeftOut from './LeftOut';
+import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { exclusionsOf, pickerChoices } from '@/lib/property-foundation';
 import { MAILS } from '@/lib/collections-emails';
 import { STAGES, stageOf, todayNY, caseDay } from '@/lib/collections';
 
@@ -65,11 +68,16 @@ export default async function SetupPage() {
   for (const r of imp ?? []) counts[r.status] = (counts[r.status] ?? 0) + 1;
   const testStage = test ? STAGES.find((x) => x.key === stageOf(test, s, caseDay(test, todayNY())))?.label : undefined;
   const p = await myPermissions();
+  // What Collections leaves out one property or unit at a time, left out and brought back only here.
+  const f = await loadPropertyFoundation(sb);
+  const leftOut = exclusionsOf(f, 'collections').map((e) => ({ key: `${e.property_id}|${e.rm_unit_id ?? ''}`, propertyId: e.property_id,
+    label: e.label, rmUnitId: e.rm_unit_id, unitName: e.unit_name ?? null }));
   const names = [...new Set([...(casePms ?? []), ...(reviewPms ?? []), ...(contacts ?? [])].map((x: any) => x.manager_name).filter(Boolean))].sort() as string[];
   return (
     <SetupForm s={s} pms={names} contacts={contacts ?? []} edits={Object.keys(SETTING_SECTIONS).filter((k) => holds(p, k, 'edit'))} rm={rm}
         testing={<SetupTesting testTenant={(s as any).test_tenant ?? null} testCase={test ? { id: test.id, name: test.name, stage: testStage } : null}
           mails={MAILS} canEdit={holds(p, 'collections.settings.testing', 'edit')} myEmail={me.user?.email ?? null} />}
+        leftOut={<LeftOut rows={leftOut} choices={pickerChoices(f, { topOnly: true, rmOnly: true, module: 'collections' }).map(({ id, label }) => ({ id, label }))} canEdit={holds(p, 'collections.settings.timeline', 'edit') || holds(p, 'insurance.lists.properties', 'edit')} />}
         sheet={<SetupImport counts={counts} rows={(imp ?? []).filter((r: any) => r.status === 'unmatched')} canImport={holds(p, 'collections.review', 'edit') && holds(p, 'collections.import_sheet', 'allow')} />} />
   );
 }
