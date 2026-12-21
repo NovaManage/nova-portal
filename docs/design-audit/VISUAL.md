@@ -1291,3 +1291,8 @@ The owner asked for the whole module to be faster, above all the photo upload, a
 | Weekly runs `/inventory/billing` | good (g g g g g g g g) | Its title matches the menu, "Weekly runs". |
 | Purchases `/inventory/purchases` | good (g g g g g g g g) | "1 line read", not "1 lines". |
 | Checking a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | "Add a line" under the lines: a line typed in by hand has its description and can be taken out, so a document that couldn't be read can still be entered. |
+| Field home (phone) `/inventory/field` | good (g g g g g g g g) | Entries waiting for signal go out one at a time and come off the list by their own id. No layout change. |
+| Find (phone) `/inventory/field/find` | good (g g g g g g g g) | Upload addresses are asked for when the page opens, so the sticker and the installed photo start going up at once. No layout change. |
+| Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | After an action the page renders once, not twice. No layout change. |
+| Weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | As the appliance page. |
+| Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | The purchase and its lines are read together; Post renders the page once. No layout change. |
