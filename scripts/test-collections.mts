@@ -4,7 +4,7 @@
  * the court follow-ups the Eviction Status sheet worked out.
  */
 import assert from 'node:assert/strict';
-import { buildFoundation } from '@/lib/property-foundation';
+import { buildFoundation, excludedFrom } from '@/lib/property-foundation';
 import { ccFor, cleanCc, CC_KEYS, CC_MAX } from '@/lib/collections-cc';
 import { stipNeedsRm, stipNoteText } from '@/lib/collections';
 import * as legalFiltersLib from '@/app/collections/court/legalFilters';
@@ -1684,8 +1684,30 @@ t('a property that is not managed, or a part under one, is out of Collections; H
   assert.equal(isManaged(deep, 'ws'), true, 'its sibling under the same property is still managed');
   assert.ok(!DEFAULT_SETTINGS.location_ids.includes(14));
   const run = readFileSync('lib/collections-run.ts', 'utf8');
-  assert.match(run, /excluded_properties: \[\.\.\.\(settings\.excluded_properties \?\? \[\]\), \.\.\.await notManaged\(db\)\]/);
+  assert.match(run, /excluded_properties: \[\.\.\.\(settings\.excluded_properties \?\? \[\]\), \.\.\.await notManaged\(db, f\)\]/);
   assert.match(readFileSync('lib/collections.ts', 'utf8'), /data\.filter\(\(c: any\) => isManaged\(f, c\.property_id\)\)/);
+});
+
+// A unit left out (owner, Dec 21 2026: a condo unit the company neither owns nor manages, where it only collects
+// the HOA fee and cannot issue an NTQ, came up on every review): never read for the review again.
+t('a unit left out of Collections is not listed on the review; its neighbours and other modules still are', () => {
+  const { unitLeftOut } = collectionsLib;
+  const f = buildFoundation([
+    { id: 'cr', name: 'Carriage', parent_property_id: null, rm_location_id: 12, rm_property_id: 18, active: true },
+    { id: 'cr-w', name: '34 Willard', parent_property_id: 'cr', rm_location_id: null, rm_property_id: null, active: true },
+  ], [], [{ location_id: 12, property_id: 18, location_name: 'Location 12', short_name: 'CR', name: 'Carriage' }],
+  [{ module: 'collections', property_id: 'cr', rm_unit_id: 900216, unit_name: 'S216' }]);
+  const tenant = (unit_id: number | null, loc = 12) => ({ location_id: loc, unit_id, property_short: 'CR', property_name: 'Carriage', rm_property_id: 18 });
+  assert.equal(unitLeftOut(f, tenant(900216)), true, 'the unit left out');
+  assert.equal(unitLeftOut(f, tenant(900217)), false, 'the next unit is still read');
+  assert.equal(unitLeftOut(f, tenant(null)), false, 'a tenant with no unit is still read');
+  assert.equal(unitLeftOut(f, tenant(900216, 3)), false, 'the same unit id in another location is another unit');
+  assert.equal(excludedFrom(f, 'collections', 'cr-w', 900216), true, 'it is left out under the part too');
+  assert.equal(excludedFrom(f, 'leasing', 'cr', 900216), false, 'only Collections leaves it out');
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  assert.match(run, /cands: cands\.filter\(\(c\) => !unitLeftOut\(f, c\)\)/, 'the review read drops it');
+  assert.match(readFileSync('app/collections/review/ReviewTable.tsx', 'utf8'), /leaveUnitOut\(r\.id/, 'the review can leave a unit out');
+  assert.match(readFileSync('app/collections/setup/LeftOut.tsx', 'utf8'), /setModuleExclusion\('collections', r\.propertyId, false/, 'Setup can bring it back');
 });
 
 // Who still owes, the 11th and the 14th (owner, Dec 15 2026): to the supervisor, the Monday after on a weekend.

@@ -21,7 +21,7 @@
 
 import { fmtMoney } from '@/components/ui/format';
 import { dayWords } from '@/lib/dates';
-import { nodeOf, type Foundation } from '@/lib/property-foundation';
+import { excludedFrom, nodeOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
 
 /* ------------------------------------------------------------------ dates */
 
@@ -1625,6 +1625,17 @@ export async function loadOpenCases(db: any, foundation?: Foundation): Promise<a
   ]);
   if (error) throw new Error(`The open cases could not be read (${error.message}).`);
   return data.filter((c: any) => isManaged(f, c.property_id));
+}
+
+/**
+ * The tenant's unit (or its property) is left out of Collections (module_exclusions; owner, Dec 21 2026: a
+ * condo unit the company neither owns nor manages, where it only collects the HOA fee). Found by the unit's
+ * own location and Rent Manager property, so a unit id from another location never matches.
+ */
+export function unitLeftOut(f: Foundation, c: { location_id: number; unit_id?: number | null; property_short?: string | null;
+  property_name?: string | null; rm_property_id?: number | null }): boolean {
+  const pid = propertyForRm(f, c.location_id, { rmPropertyId: c.rm_property_id ?? null, short: c.property_short, name: c.property_name });
+  return excludedFrom(f, 'collections', pid, c.unit_id ?? null);
 }
 
 /** False only for a property (or the Rent Manager property it is a part of) marked not managed. No property: counted. */

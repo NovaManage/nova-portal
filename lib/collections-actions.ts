@@ -147,6 +147,38 @@ const INTAKE: Array<[string, Need]> = [...RM, ['collections.send_attorney', 'all
 const LABEL: Record<string, string> = { ntq: 'NTQ', wait: 'Wait', skip: 'Skip', intake: 'Attorney intake' };
 
 /**
+ * Leaves the tenant's unit out of Collections for good, from the review (owner, Dec 21 2026: a condo unit
+ * Nova neither owns nor manages, where it only collects the HOA fee and can never issue an NTQ, came up on
+ * every review). One shared module_exclusions row for the Rent Manager unit, under its Rent Manager property
+ * (setModuleExclusion: Edit on Collections setup or on the property list, and row level security again);
+ * the tenant leaves this month's list with the reason, and every later read leaves the unit out
+ * (`unitLeftOut`). Brought back on Collections › Setup (LeftOut); the change log keeps both.
+ */
+export async function leaveUnitOut(reviewId: string, note: string): Promise<Result> {
+  const { sb, id, error } = await me(REVIEW);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const reason = why(note, 'Leaving a unit out of Collections');
+    const { data: r } = await sb.from('collections_reviews').select('id, name, unit, property_id, rm_unit_id, left_on, decision, case_id').eq('id', reviewId).single();
+    if (!r) return { ok: false, error: 'Not found.' };
+    if (r.case_id) return { ok: false, error: `${r.name} already has a case: close it from the case first.` };
+    if (!r.rm_unit_id || !r.property_id) return { ok: false, error: 'This tenant has no Rent Manager unit on the review yet: read Rent Manager again, then try.' };
+    const { loadPropertyFoundation } = await import('@/lib/property-foundation-load');
+    const { topOf } = await import('@/lib/property-foundation');
+    const top = topOf(await loadPropertyFoundation(sb), r.property_id) ?? r.property_id;
+    const { setModuleExclusion } = await import('@/lib/module-exclusion-actions');
+    const done = await setModuleExclusion('collections', top, true, { rmUnitId: Number(r.rm_unit_id), name: r.unit ?? null }, reason);
+    if (!done.ok) return done;
+    const left = `Unit left out of Collections: ${reason}`.slice(0, 300);
+    // left_on and left_reason are the server's (a signed-in session may write only the decision columns): after the checks above.
+    const { error: upd } = await reviewWriter(sb).from('collections_reviews').update({ left_on: todayNY(), left_reason: left, wait_until: null }).eq('id', reviewId);
+    if (upd) return { ok: false, error: `The unit is left out, but ${r.name} is still on this month's list: ${upd.message}. Reload; the next read of Rent Manager leaves them out.` };
+    await event(sb, { review_id: reviewId, by: id, kind: 'override', text: `Unit ${r.unit ?? r.rm_unit_id} left out of Collections — ${reason}` });
+    return decided(`${r.unit ? `Unit ${r.unit}` : 'The unit'} is left out of Collections: it will not be listed again.`);
+  } catch (e) { return fail(e); }
+}
+
+/**
  * One decision on one tenant: NTQ, attorney intake, wait until a date, or skip. A wait and a
  * skip always say why (a skipped tenant who comes back next month shows it); going against the
  * suggestion needs a reason too. `rewait` moves the date of a wait already set.

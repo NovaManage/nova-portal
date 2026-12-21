@@ -55,12 +55,14 @@ function goesTo(k: CcKey, v: CollectionsSettings): string {
  * changed only by someone with Edit on its part (lib/collections-settings-sections). Testing and the sheet
  * import keep their own state and act on their own.
  */
-export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet }: {
+export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet, leftOut }: {
   s: CollectionsSettings; pms: string[]; contacts: any[]; rm: Promise<RmNames>;
   /** The sections this person may change (Collections setup's parts; lib/collections-settings-sections). */
   edits: string[];
   /** Sections that keep their own state and save on their own. */
   testing?: React.ReactNode; sheet?: React.ReactNode;
+  /** Properties and units left out of Collections (module_exclusions), each with Bring back. */
+  leftOut?: React.ReactNode;
 }) {
   const tb = useRun();
   // Each section is its own part: a field is editable only when its section is (owner, Nov 2026).
@@ -239,6 +241,7 @@ export default function SetupForm({ s, pms, contacts, edits, rm, testing, sheet 
               </div>
             
           </SetupCard>
+          {leftOut}
         </PageSection>
 
         <PageSection id="payments" title="Online payments" sub="Which payments the allocation check looks at, and whether it fixes them.">
