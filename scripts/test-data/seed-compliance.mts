@@ -234,12 +234,23 @@ async function seed() {
 
   /* -------------------------------------------------------------------- runs */
   const runs: any[] = [];
+  /* The morning read's check against AppWork (Dec 2026): clean on the older reads; on the last one a
+     property's orders and another's move-out inspections differ, and one property has no orders at all. */
+  const [pa, pb, pc] = LIVED_IN;
+  const cc = (open: number, completed: number, cancelled: number) => ({ open, completed, cancelled });
+  const awCheck = (d: number) => ({ at: nyAt(addDays(TODAY, 1 - d), 5, 37), properties: LIVED_IN.length,
+    mismatches: d !== 1 ? [] : [
+      { propertyId: pa.aw, property: pa.name, kind: 'orders', appwork: cc(6, 214, 19), portal: cc(9, 131, 12) },
+      { propertyId: pb.aw, property: pb.name, kind: 'move-out inspections', appwork: cc(2, 37, 0), portal: cc(4, 35, 0) },
+    ],
+    noOrders: d !== 1 ? [] : [{ propertyId: pc.aw, property: pc.name }] });
   for (let d = 7; d >= 1; d--) {
     const asOf = addDays(TODAY, -d);
     runs.push({ id: sid(T.run, runs.length + 1), as_of: asOf, trigger: 'schedule', started_by: null, started_at: nyAt(addDays(asOf, 1), 5, 30), finished_at: nyAt(addDays(asOf, 1), 5, 38),
       status: 'done', error: null,
       counts: { from_day: '2026-01-01', move_outs: moveOuts.filter((m) => m.move_out <= asOf).length, with_inspection: moveOuts.filter((m) => m.inspection && m.move_out <= asOf).length,
-        skipped: 3, aw_properties: LIVED_IN.length, aw_inspections: insps.length, aw_orders: total, aw_open: 535, aw_make_readies: 41, aw_read_in_full: 742, aw_timed: 5320 },
+        skipped: 3, aw_properties: LIVED_IN.length, aw_inspections: insps.length, aw_orders: total, aw_open: 535, aw_make_readies: 41, aw_read_in_full: 742, aw_timed: 5320,
+        aw_check: awCheck(d) },
       issues: d === 1 ? ['Inspections: 887 found, 887 on the move-out template.', '2 AppWork orders still to be read in full; the next runs read them.',
         'Unit "Unit 12" at Whitmore Hollow is not in AppWork; its move-out cannot be matched to an inspection.'] : ['Inspections: 887 found, 887 on the move-out template.'] });
   }

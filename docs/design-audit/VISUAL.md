@@ -1319,3 +1319,11 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text (the item d
 |---|---|---|
 | Inventory setup `/inventory/setup` | good (g g g g g g g g) | An item's Rent Manager item is picked from the billing location's own inventory items (read when the item is opened), not typed; the catalog column shows its Rent Manager name. Where Rent Manager can't be read (the test project) the box asks for the number and says why. |
 | Stock `/inventory/stock` | good (g g g g g g g g) | Only an item the portal has on hand holds the count open; one with none on hand that wasn't counted is named in a line and stays at none, so an empty warehouse's count can be closed. |
+
+## Compliance: the portal checked against AppWork every morning (Dec 21 2026)
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, with the seed's last read carrying three differences.
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | A new card above the reads, "Does the portal match AppWork?", lists each difference from the morning check as a problem (the system's `Issues`): a property with no work orders at all, and a property whose work orders or move-out inspections count differently by status, AppWork's figure beside the portal's. Its count shows in the sections list. With none it says every property matched, and when. On the phone each problem wraps under its mark; nothing runs sideways. |

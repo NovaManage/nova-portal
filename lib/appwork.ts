@@ -8,7 +8,8 @@
  */
 
 export class AppworkError extends Error {
-  constructor(message: string, readonly status: number | null = null) { super(message); }
+  readonly status: number | null;
+  constructor(message: string, status: number | null = null) { super(message); this.status = status; }
 }
 
 export const appworkConfigured = () =>
@@ -121,20 +122,33 @@ const awDate = (iso: string) => `${iso.slice(5, 7)}-${iso.slice(8, 10)}-${iso.sl
 const PAGE = 100;
 
 /**
- * Every completed order at one property between two dates, page by page to a short page.
- * Not used for the tubs: with the status filter AppWork left out a technician's finished orders at
- * whole properties (11/2026), so the tubs read awOrders and pick the finished ones themselves.
+ * Every row of a paged list: pages from 0, as AppWork's lists are (its docs say so for every list
+ * but /orders/, whose "page number" turned out the same). Until Dec 2026 the order lists began at
+ * page 1, so each property's first 100 orders were never read: a property with fewer than 100 had
+ * none in the portal at all. A short page is the end; rows are kept once by id, so a page asked
+ * twice, or a list that shifts under the read, never counts a row twice.
+ */
+export async function readPages(fetchPage: (n: number) => Promise<any>, size = PAGE, max = 400): Promise<any[]> {
+  const byId = new Map<string, any>();
+  const loose: any[] = [];
+  for (let n = 0; n < max; n++) {
+    const body = await fetchPage(n);
+    const rows: any[] = Array.isArray(body?.entries) ? body.entries : Array.isArray(body) ? body : [];
+    for (const r of rows) { if (r?.id != null) byId.set(String(r.id), r); else loose.push(r); }
+    if (rows.length < size) break;
+  }
+  return [...byId.values(), ...loose];
+}
+
+/**
+ * Every completed order at one property between two dates. Not used by the reads: the tubs and
+ * compliance read every order (awOrders) and pick the finished ones themselves. The status filter
+ * was dropped in Nov 2026 because finished orders were missing at whole properties; that was the
+ * page-1 start above (a filtered list under 100 rows is all on page 0), not the filter.
  */
 export async function awCompletedOrders(propertyId: number, fromIso: string, toIso: string): Promise<any[]> {
-  const out: any[] = [];
-  for (let page = 1; page < 200; page++) {
-    const body = await get('/orders/', { property_id: propertyId, page_number: page, page_size: PAGE,
-      status: 'completed', from_date: awDate(fromIso), to_date: awDate(toIso) });
-    const rows: any[] = Array.isArray(body?.entries) ? body.entries : Array.isArray(body) ? body : [];
-    out.push(...rows);
-    if (rows.length < PAGE) break;
-  }
-  return out;
+  return readPages((n) => get('/orders/', { property_id: propertyId, page_number: n, page_size: PAGE,
+    status: 'completed', from_date: awDate(fromIso), to_date: awDate(toIso) }), PAGE, 200);
 }
 
 /**
@@ -142,15 +156,18 @@ export async function awCompletedOrders(propertyId: number, fromIso: string, toI
  * open ones as well as the finished. No status is sent, so AppWork's own default (all) applies.
  */
 export async function awOrders(propertyId: number, fromIso: string, toIso: string): Promise<any[]> {
-  const out: any[] = [];
-  for (let page = 1; page < 400; page++) {
-    const body = await get('/orders/', { property_id: propertyId, page_number: page, page_size: PAGE,
-      from_date: awDate(fromIso), to_date: awDate(toIso) });
-    const rows: any[] = Array.isArray(body?.entries) ? body.entries : Array.isArray(body) ? body : [];
-    out.push(...rows);
-    if (rows.length < PAGE) break;
-  }
-  return out;
+  return readPages((n) => get('/orders/', { property_id: propertyId, page_number: n, page_size: PAGE,
+    from_date: awDate(fromIso), to_date: awDate(toIso) }));
+}
+
+/**
+ * One property's orders with one status, between two dates: for the daily check against AppWork, a
+ * second way of asking from the full list the read uses. Its `total` is not believed; rows are counted.
+ */
+export async function awOrdersWithStatus(propertyId: number, status: 'assigned' | 'unassigned' | 'completed' | 'cancelled',
+  fromIso: string, toIso: string): Promise<any[]> {
+  return readPages((n) => get('/orders/', { property_id: propertyId, page_number: n, page_size: PAGE,
+    status, from_date: awDate(fromIso), to_date: awDate(toIso) }));
 }
 
 /** Inspection templates (the client's own: "Move Out", "Annual"…), each with its id and name. */
@@ -191,6 +208,11 @@ export async function awInspections(propertyIds: number[], fromIso: string, toIs
     probes.push({ label: `${status} ${total ?? 0}`, total });
   }
   return { rows: [...seen.values()], probes };
+}
+
+/** One inspection in full (its status now, whatever the list says); a 404 is an inspection AppWork no longer has. */
+export async function awInspection(id: number): Promise<any> {
+  return get(`/inspections/${id}`);
 }
 
 /** One order with its events, and each event's attachments with a fresh address. */

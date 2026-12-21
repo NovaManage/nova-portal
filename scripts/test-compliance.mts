@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { buildFoundation } from '../lib/property-foundation.ts';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
-  rankBy, toInspection, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
+  rankBy, toInspection, compareWithAppWork, checkText, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
   moveOutPlaces, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
@@ -124,6 +124,10 @@ check('order states', () => {
   assert.equal(orderState('in_progress', null), 'open');
   assert.equal(orderState('Withdrawn', null), 'cancelled');
   assert.equal(orderState('', '2026-10-01T00:00:00Z'), 'completed');
+  // Reopened: AppWork says assigned again, and the old completed_at is left on it. The status decides.
+  assert.equal(orderState('assigned', '2026-10-01T00:00:00Z'), 'open');
+  assert.equal(orderState('unassigned', '2026-10-01T00:00:00Z'), 'open');
+  assert.equal(orderState('cancelled', '2026-10-01T00:00:00Z'), 'cancelled');
 });
 check('an order normalised: unassigned is no one, the last assignment is when it was assigned', () => {
   const o = normalizeOrder({ id: 1, property_name: 'Carriage-Regency Apartments', unit_number: '69-301', category: 'Move Out Inspection',
@@ -149,7 +153,20 @@ check('an AppWork inspection as the list gives it: template, unit, assignee, ite
   // A bare day is that day in New York, not the evening before.
   assert.equal(toInspection({ id: 3, status: 'completed', completion_date: '2026-11-11' }).completedAt, '2026-11-11T12:00:00.000Z');
   assert.equal(toInspection({ id: 4, status: 'completed', completion_date: '2026-11-11T00:00:00Z' }).completedAt, '2026-11-11T12:00:00.000Z');
-  assert.equal(toInspection({ id: 2, status: 'open', cancellation_date: '2026-10-05T12:00:00Z' }).state, 'cancelled');
+  // Cancelled, then brought back: AppWork keeps the old cancellation_date. Its status now decides (Dec 2026).
+  assert.equal(toInspection({ id: 2, status: 'open', cancellation_date: '2026-10-05T12:00:00Z' }).state, 'open');
+  assert.equal(toInspection({ id: 5, status: 'completed', cancellation_date: '2026-10-05', completion_date: '2026-10-20' }).state, 'completed');
+  assert.equal(toInspection({ id: 6, status: 'cancelled', cancellation_date: '2026-10-05' }).state, 'cancelled');
+  // A status we don't know: the later date decides.
+  assert.equal(toInspection({ id: 7, status: '', cancellation_date: '2026-10-05', completion_date: '2026-10-20' }).state, 'completed');
+  assert.equal(toInspection({ id: 8, status: '', cancellation_date: '2026-10-25', completion_date: '2026-10-20' }).state, 'cancelled');
+  assert.equal(toInspection({ id: 9, status: '' }).state, 'open');
+});
+check('a move-out finds its inspection once a cancelled one is brought back and completed', () => {
+  const insp = toInspection({ id: 9001, template: 'Move Out', property: 'Maple Court', unit: '7-B', status: 'completed',
+    creation_date: '2026-11-25', cancellation_date: '2026-12-02', completion_date: '2026-12-11' });
+  const got = findInspection({ property: 'Maple Court', unit: '7-B', moveOut: '2026-11-30', notice: null }, [insp]);
+  assert.equal(got?.id, 9001);
 });
 check('move-out templates: the ones ticked on Setup, else any named Move Out', () => {
   assert.equal(isMoveOutTemplate({ id: 232, name: 'Move Out' }, []), true);
@@ -456,6 +473,92 @@ check('a move-out sits in the part its unit is in, through the shared resolver, 
   assert.ok(/update collections_cases\s+set property_id = private\.collections_place\(/.test(sql));
   assert.ok(/update compliance_move_outs\s+set property_id = private\.compliance_move_out_place\(location_id, rm_property_id, rm_unit_id, unit, property\)/.test(sql));
   assert.ok(!/fill_property_rm\(\)/.test(sql.replace(/\/\*[\s\S]*?\*\//g, '')), 'the shared rm fill stays as it is for collections_alloc_groups');
+});
+
+/* ======================================================= AppWork's lists */
+const { readPages } = await import('../lib/appwork.ts');
+const fakeList = (n: number, size = 100) => {
+  const rows = Array.from({ length: n }, (_, k) => ({ id: 5000 + k }));
+  const asked: number[] = [];
+  return { asked, page: async (p: number) => { asked.push(p); return { entries: rows.slice(p * size, (p + 1) * size), total: 9999 }; } };
+};
+await (async () => {
+  try {
+    // A property with fewer than 100 orders: all of them are on page 0 (Dec 2026: such properties had none in the portal).
+    const small = fakeList(57);
+    const got = await readPages(small.page);
+    assert.equal(got.length, 57); assert.deepEqual(small.asked, [0]);
+    // A bigger one: every page from 0 to the short one, the first 100 included.
+    const big = fakeList(250);
+    const all = await readPages(big.page);
+    assert.equal(all.length, 250); assert.deepEqual(big.asked, [0, 1, 2]); assert.equal(all[0].id, 5000);
+    // Exactly a page: one empty page more ends it.
+    const even = fakeList(200);
+    assert.equal((await readPages(even.page)).length, 200); assert.deepEqual(even.asked, [0, 1, 2]);
+    // A list that answers page 0 as page 1 would repeat rows: each is kept once.
+    const rows = Array.from({ length: 130 }, (_, k) => ({ id: k + 1 }));
+    const oneBased = async (p: number) => ({ entries: rows.slice(Math.max(0, p - 1) * 100, Math.max(1, p) * 100) });
+    assert.equal((await readPages(oneBased)).length, 130);
+    console.log('ok   AppWork lists are read from page 0, to the short page, each row once');
+  } catch (e) { failures++; console.log('FAIL AppWork lists are read from page 0, to the short page, each row once'); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'the kept orders are read whole, past 1,000 rows (Dec 2026: the rest lost their saved timers)';
+  try {
+    const { keptOrders } = await import('../lib/compliance-run.ts');
+    const table = Array.from({ length: 2345 }, (_, k) => ({ order_id: k + 1, detail: k % 2 === 0, timing_raw: [{ event_name: 'stop_timer' }] }));
+    const ranges: [number, number][] = [];
+    const db = { from: () => { const q: any = { select: () => q, order: () => q,
+      // PostgREST stops at 1,000 rows whatever range is asked.
+      range: async (a: number, b: number) => { ranges.push([a, b]); return { data: table.slice(a, Math.min(b + 1, a + 1000)), error: null }; } }; return q; } };
+    const kept = await keptOrders(db);
+    assert.equal(kept.size, 2345);
+    assert.equal(kept.get(2345)?.detail, true);
+    assert.ok(kept.get(1500)?.timing_raw, 'an order past the first thousand keeps its events');
+    const bad = { from: () => { const q: any = { select: () => q, order: () => q, range: async () => ({ data: null, error: { message: 'timeout' } }) }; return q; } };
+    await assert.rejects(() => keptOrders(bad), /could not be read/);
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'an open row AppWork no longer lists is looked up by id: as AppWork has it now, gone if AppWork has none';
+  try {
+    const { lookUpStale } = await import('../lib/compliance-run.ts');
+    const { AppworkError } = await import('../lib/appwork.ts');
+    const appwork: Record<number, any> = { 11: { id: 11, status: 'completed', completed_at: '2026-12-01T15:00:00Z' }, 12: { id: 12, status: 'cancelled' } };
+    const asked: number[] = [];
+    const lookup = async (id: number) => { asked.push(id);
+      if (id === 14) throw new AppworkError('AppWork answered 500', 500);
+      if (!appwork[id]) throw new AppworkError('AppWork answered 404', 404);
+      return appwork[id]; };
+    const r = await lookUpStale([11, 12, 13, 14, 15], lookup, 4);
+    assert.deepEqual([...r.found.keys()].sort(), [11, 12]);
+    assert.deepEqual(r.gone, [13], 'a 404 is an order AppWork no longer has');
+    assert.equal(r.failed, 1, 'an error is not taken for gone: it is asked again next run');
+    assert.equal(r.left, 1); assert.ok(!asked.includes(15), 'past the cap waits for the next run');
+    // What it then keeps: the order as AppWork has it now.
+    assert.equal(normalizeOrder(r.found.get(11)).state, 'completed');
+    assert.equal(normalizeOrder(r.found.get(12)).state, 'cancelled');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+check('the daily check against AppWork: any difference is a problem, and so is a property with no orders', () => {
+  const c = (open: number, completed: number, cancelled: number) => ({ open, completed, cancelled });
+  const r = compareWithAppWork([
+    { propertyId: 1, property: 'Maple Court', kind: 'orders', appwork: c(3, 120, 9), portal: c(3, 120, 9) },
+    // Fewer than 100 orders: the read began at page 1 and kept none (Dec 2026).
+    { propertyId: 2, property: 'Birch Row', kind: 'orders', appwork: c(2, 58, 1), portal: c(0, 0, 0) },
+    { propertyId: 3, property: 'Cedar Hall', kind: 'orders', appwork: c(0, 0, 0), portal: c(0, 0, 0) },
+    // Kept open after AppWork cancelled it.
+    { propertyId: 1, property: 'Maple Court', kind: 'move-out inspections', appwork: c(4, 30, 0), portal: c(5, 30, 0) },
+  ], '2026-12-21T11:00:00Z');
+  assert.equal(r.properties, 3);
+  assert.deepEqual(r.mismatches.map((m) => [m.property, m.kind]), [['Birch Row', 'orders'], ['Maple Court', 'move-out inspections']]);
+  assert.deepEqual(r.noOrders.map((p) => p.property), ['Cedar Hall']);
+  assert.equal(checkText(r.mismatches[0]), 'open: AppWork 2, the portal 0; completed: AppWork 58, the portal 0; cancelled: AppWork 1, the portal 0');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

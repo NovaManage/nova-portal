@@ -89,11 +89,10 @@ export async function pullTubs(db: any, opts: { by: string | null; rm?: any } = 
        one of his September orders, and AppWork does not say which date its window is on. */
     const to = todayNY();
     const from = [addDays(s.since, -LIST_MARGIN_DAYS), addDays(to, -LIST_WINDOW_DAYS)].sort()[0];
-    /* Every order, whatever its status, and his finished ones picked out here. Asked for only
-       its "completed" orders, AppWork left out every one of his at four properties (11/2026:
-       8-3S at Lisbon Street, 15V-402 at Vine Street, 212-C01 and 212-C06 at Laurel Street,
-       87-A3 and 87-B3 at Evergreen Avenue, all finished in September and October), while the
-       same list without the status filter — the one the compliance read uses — had them all. */
+    /* Every order, whatever its status, and his finished ones picked out here. In Nov 2026 the
+       "completed" list seemed to leave out his orders at four properties; it was the list starting
+       at page 1, which skipped each property's first 100 orders (a filtered list that short is all
+       on page 0). Fixed in Dec 2026 (readPages); the full list is kept, as it serves compliance too. */
     const lists = await inBatches(props, 6, (p) => awOrders(p.id, from, to));
     const all = lists.flat();
     let tech = s.tech;
