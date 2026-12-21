@@ -14,7 +14,7 @@ import { todayNY } from '@/lib/dates';
 import { toCents } from '@/lib/inventory-classify';
 import { placeLeftOut } from '@/lib/inventory-scope';
 import { rmConfigured, withRm } from '@/lib/rm-client';
-import { labelsFor, notInLocation, stillNeeds, type Choice, type Choices, type RmSetup } from '@/lib/inventory-rm-setup';
+import { itemChoices, labelsFor, notInLocation, stillNeeds, type Choice, type Choices, type RmSetup } from '@/lib/inventory-rm-setup';
 import type { Result as Done } from '@/lib/actions';
 
 // The shared answer (lib/actions.ts), with what each action hands back.
@@ -155,10 +155,29 @@ export async function saveItem(x: ItemInput): Promise<Result<{ id: string }>> {
     price_cents = toCents(x.price);
     if (price_cents === null || price_cents < 0) return { ok: false, error: 'Type the dollars, like 45.00.' };
   }
+  /* The Rent Manager item is picked from the billing location's own inventory items, never typed (owner,
+     Dec 21 2026): the number is checked there and its name kept next to it. Rent Manager locations are
+     separate databases, so it is only ever looked up in the billing location. */
+  const rmItem = Number.isInteger(x.rm_item_id) && x.rm_item_id! > 0 ? x.rm_item_id! : null;
+  let rmName: { rm_item_name: string | null } | {} = { rm_item_name: null };
+  if (rmItem != null) {
+    const billing = await billingLocation(me.sb);
+    if (billing == null) return { ok: false, error: 'Pick the billing location first: the Rent Manager items are in it.' };
+    if (rmConfigured()) {
+      try {
+        const found = await rmItemIn(billing, rmItem);
+        if (!found) return { ok: false, error: 'That Rent Manager item isn’t in the billing location, or isn’t active there. Pick it again.' };
+        rmName = { rm_item_name: found };
+      } catch (e: any) {
+        return { ok: false, error: `Rent Manager couldn’t be read, so the item wasn’t saved: ${String(e?.message ?? e)}` };
+      }
+    } else rmName = {}; // the test project: no Rent Manager to read, so the name kept so far stays
+  }
   const row = {
+    ...rmName,
     category: x.category, tracked, name: text(x.name, 80), name_es: text(x.name_es, 80), unit_word: x.unit_word === 'case' ? 'case' : 'piece',
     appliance_kind: tracked ? x.appliance_kind : null, size: tracked ? text(x.size, 12) : null,
-    rm_item_id: Number.isInteger(x.rm_item_id) ? x.rm_item_id : null, price_rule: x.price_rule, price_bp, price_cents,
+    rm_item_id: rmItem, price_rule: x.price_rule, price_bp, price_cents,
     photo_required: !!x.photo_required, reorder_point: Number.isInteger(x.reorder_point) && x.reorder_point! >= 0 ? x.reorder_point : null,
     active: !!x.active,
   };
@@ -187,6 +206,17 @@ export async function saveSettings(x: { cap: string; autoPost: boolean; staleDay
         .not('confirmed_at', 'is', null).select('location_id');
       if (error) return { ok: false, error: error.message };
       if ((undone?.length ?? 0) < ready.length) return { ok: false, error: 'Moving the billing location means every location’s customer account is picked again, which needs Edit on the Rent Manager setup for every location. The billing location wasn’t changed.' };
+    }
+  }
+  /* The catalog's Rent Manager items are the billing location's too, and a number means nothing in another
+     location (each is its own database), so moving it unlinks them: each is picked again from the new one. */
+  if (next !== await billingLocation(me.sb)) {
+    const { data: linked } = await me.sb.from('inventory_items').select('id').not('rm_item_id', 'is', null);
+    if (linked?.length) {
+      const { data: undone, error } = await me.sb.from('inventory_items').update({ rm_item_id: null, rm_item_name: null })
+        .not('rm_item_id', 'is', null).select('id');
+      if (error) return { ok: false, error: error.message };
+      if ((undone?.length ?? 0) < linked.length) return { ok: false, error: 'Moving the billing location unlinks every catalog item’s Rent Manager item, which needs Edit on the catalog. The billing location wasn’t changed.' };
     }
   }
   /* An update of the one settings row, never an upsert: an upsert is an insert first, and the settings may
@@ -248,6 +278,31 @@ export async function rmChoices(locationId: number): Promise<Result<{ choices: C
   } catch (e: any) {
     return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
   }
+}
+
+/**
+ * The billing location's active Rent Manager inventory items, for the catalog's Rent Manager item pick.
+ * Null when Rent Manager isn't set up on this server (the test project): the page then asks for the number.
+ */
+export async function rmItems(): Promise<Result<{ items: Choice[] | null }>> {
+  const me = await who([['inventory.setup.catalog', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const billing = await billingLocation(me.sb);
+  if (billing == null) return { ok: false, error: 'Pick the billing location first: the Rent Manager items are in it.' };
+  if (!rmConfigured()) return { ok: true, items: null };
+  try {
+    const rows = await withRm((rm) => rm.getAll('InventoryItems', billing, { fields: 'InventoryItemID,Name,IsActive' }));
+    return { ok: true, items: itemChoices(rows) };
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/** An active inventory item's name in the billing location; null when it isn't there or isn't active. */
+async function rmItemIn(billing: number, id: number): Promise<string | null> {
+  const r = await withRm((rm) => rm.request('GET', `InventoryItems/${id}`, { locationId: billing, query: { fields: 'InventoryItemID,Name,IsActive' } }));
+  const row = Array.isArray(r.data) ? r.data[0] : r.data;
+  return itemChoices(row ? [row] : []).find((c) => c.id === id)?.name ?? null;
 }
 
 /** Customer accounts in the billing location whose name has these words, for the customer picker. */

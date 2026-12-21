@@ -100,3 +100,15 @@ export function notInLocation(x: RmSetup, c: Choices): string[] {
   for (const [k, id] of Object.entries(x.chargeTypes ?? {})) if (!has(c.chargeTypes, id)) bad.push(`the charge type for ${k.replace(/_/g, ' ')}`);
   return bad;
 }
+
+/**
+ * Rent Manager inventory items as choices for the catalog: only active ones (an inactive item can't be put on
+ * a purchase order or an invoice), by name. Read from the billing location only.
+ */
+export function itemChoices(rows: any[]): Choice[] {
+  return (rows ?? [])
+    .filter((r) => r && r.IsActive !== false)
+    .map((r) => ({ id: Number(r.InventoryItemID), name: String(r.Name ?? '').trim() }))
+    .filter((c) => Number.isInteger(c.id) && c.id > 0 && c.name)
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+}

@@ -1310,3 +1310,12 @@ The owner asked for everything else the reviews found to be fixed. Each page bel
 | Today `/inventory` | good (g g g g g g g g) | Stock at cost in cents, as on Stock. On a phone the tab bar always shows the module you are in (Inventory was only under More). |
 | Count (phone) `/inventory/field/count` | good (g g g g g g g g) | A sticker read comes back with its appliance already found, one trip instead of two. No layout change. |
 | Find (phone) `/inventory/field/find` | good (g g g g g g g g) | As Count. |
+
+## Inventory: Rent Manager items picked, an empty count closes (Dec 21 2026)
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text (the item dialog at 1440).
+
+| Page | Score | What changed |
+|---|---|---|
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | An item's Rent Manager item is picked from the billing location's own inventory items (read when the item is opened), not typed; the catalog column shows its Rent Manager name. Where Rent Manager can't be read (the test project) the box asks for the number and says why. |
+| Stock `/inventory/stock` | good (g g g g g g g g) | Only an item the portal has on hand holds the count open; one with none on hand that wasn't counted is named in a line and stays at none, so an empty warehouse's count can be closed. |

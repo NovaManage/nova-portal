@@ -15,7 +15,7 @@ export const CATEGORY_LABEL: Record<Category, string> = {
 
 export type Item = {
   id: string; category: Category; tracked: boolean; name: string; name_es: string; unit_word: string;
-  appliance_kind: string | null; size: string | null; rm_item_id: number | null;
+  appliance_kind: string | null; size: string | null; rm_item_id: number | null; rm_item_name: string | null;
   price_rule: 'percent' | 'add' | 'flat' | 'none'; price_bp: number | null; price_cents: number | null;
   photo_required: boolean; reorder_point: number | null; active: boolean; sort: number;
 };
@@ -32,7 +32,7 @@ export type Piece = {
   intended_unit_id: string | null; current_unit_id: string | null; received_at: string | null; installed_at: string | null; created_at: string;
 };
 
-const ITEM_COLS = 'id, category, tracked, name, name_es, unit_word, appliance_kind, size, rm_item_id, price_rule, price_bp, price_cents, photo_required, reorder_point, active, sort';
+const ITEM_COLS = 'id, category, tracked, name, name_es, unit_word, appliance_kind, size, rm_item_id, rm_item_name, price_rule, price_bp, price_cents, photo_required, reorder_point, active, sort';
 const MOVE_COLS = 'id, kind, item_id, piece_id, qty, unit_id, from_unit_id, property_id, reason, note, note_lang, photos, by, at, day, run_id, voided_at, void_reason';
 const PIECE_COLS = 'id, item_id, purchase_line_id, serial, brand, model, color, status, intended_unit_id, current_unit_id, received_at, installed_at, created_at';
 const UNIT_COLS = 'id, name, address, property_id, rm_location_id, properties(name)';

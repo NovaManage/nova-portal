@@ -77,6 +77,29 @@ check('the settings are saved with an update of row 1, never an upsert (no inser
   assert.match(fn, /inventory_settings'\)\.update\(/);
   assert.match(fn, /\.eq\('id', 1\)\.select\('id'\)/);
 });
+check('the catalog’s Rent Manager item is picked from active Rent Manager items only, by name', () => {
+  const got = S.itemChoices([
+    { InventoryItemID: 61, Name: '14 CF Fridge', IsActive: true },
+    { InventoryItemID: 47, Name: 'Old 14.2 CF Refrigerator', IsActive: false },
+    { InventoryItemID: 60, Name: ' 18 CF Fridge ', IsActive: true },
+    { InventoryItemID: 0, Name: 'No number', IsActive: true },
+    { InventoryItemID: 70, Name: '', IsActive: true },
+    { InventoryItemID: 65, Name: '9.8 CF Fridge' },
+  ]);
+  assert.deepEqual(got, [{ id: 65, name: '9.8 CF Fridge' }, { id: 61, name: '14 CF Fridge' }, { id: 60, name: '18 CF Fridge' }]);
+  assert.deepEqual(S.itemChoices(null as any), []);
+});
+check('the item’s Rent Manager number is checked in the billing location before it is saved, and its name kept', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export async function saveItem'), src.indexOf('export async function saveSettings'));
+  assert.match(fn, /rmItemIn\(billing, rmItem\)/);
+  assert.match(fn, /rm_item_name: found/);
+});
+check('moving the billing location unlinks the catalog’s Rent Manager items (another location is another database)', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));
+  assert.match(fn, /inventory_items'\)\.update\(\{ rm_item_id: null, rm_item_name: null \}\)/);
+});
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nInventory setup rules: all passed.');
