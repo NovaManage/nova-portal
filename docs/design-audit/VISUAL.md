@@ -1275,3 +1275,19 @@ The owner asked for the same location, portfolio, group and property filter on P
 | Letter file `/compliance/violations/letters/[id]` | good (g g g g g g g g) | A new case's property choice is the shared drop-down. |
 | Letter file `/compliance/violations/letters/[id]` | good (g g g g g g g g) | Unit as AppWork names it now takes Rent Manager's full unit name (12-B6) when a unit is matched or chosen, and its hint says so; the hint wraps under the box at 1440 and 2752 and on a phone at 160% text, with no sideways scroll. |
 | Collections setup `/collections/setup` | good (g g g g g g g g) | What is reviewed gains a "Units left out" card: a property and unit picker with a reason to leave one out, then the list with Bring back, or a plain empty state. It reads like the card above at 1440 and 2752; on a phone at 160% text the form stacks and each row becomes a small card, with no sideways scroll. |
+
+## Inventory: faster, and the review's fixes (Dec 21 2026)
+
+The owner asked for the whole module to be faster, above all the photo upload, and for two reviews before staff start testing it. Each page below was looked at on the test project at 1440, 2752 and a phone at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Take (phone) `/inventory/field/take` | good (g g g g g g g g) | The photo shows at once and goes up while the person reads the summary; Next waits only while it is made smaller (about 0.2 s for a 12 MP photo). No layout change. |
+| Count (phone) `/inventory/field/count` | good (g g g g g g g g) | The question names the item first ("Flooring: how many are on the shelf?"), in both languages. |
+| Stock `/inventory/stock` | good (g g g g g g g g) | The count names the items not counted yet and says it closes once every item is counted; the title is "N stocked items". |
+| Activity `/inventory/activity` | good (g g g g g g g g) | An empty week offers the week of the latest entries; "Week after" is gone on the current week. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | The flags use the same words as Today; the button reads "Mark it done". |
+| Today `/inventory` | good (g g g g g g g g) | Flag words shared with Appliances. |
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | Its title matches the menu, "Weekly runs". |
+| Purchases `/inventory/purchases` | good (g g g g g g g g) | "1 line read", not "1 lines". |
+| Checking a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | "Add a line" under the lines: a line typed in by hand has its description and can be taken out, so a document that couldn't be read can still be entered. |

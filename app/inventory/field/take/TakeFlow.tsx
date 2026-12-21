@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, Button, Alert, DL, type PickUnit } from '@/components/ui';
 import { t, reasonWords, TAKE_REASONS, type Lang } from '@/lib/inventory-words';
 import { findUnits, recordTake, type TakeInput } from '@/lib/inventory-actions';
-import { newId, upload, isOffline, keepForLater } from '../field-client';
+import { newId, startUpload, warmUpload, isOffline, keepForLater } from '../field-client';
 import { plainError } from '@/lib/plain-error';
 
 type Item = { id: string; name: string; unit: string; photo: boolean };
@@ -23,11 +23,15 @@ export default function TakeFlow({ lang, items, recent, properties }: {
   const [qty, setQty] = useState(1);
   const [reason, setReason] = useState<string | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
+  // The photo's upload, started when it is taken; Save only waits for whatever is left of it.
+  const [sending, setSending] = useState<Promise<string> | null>(null);
+  const [shrinking, setShrinking] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [kept, setKept] = useState(false);
   const [clientId] = useState(newId);
+  useEffect(() => { warmUpload('photo'); }, []);
 
   const search = useCallback(async (typed: string) => {
     const r = await findUnits(typed);
@@ -46,7 +50,8 @@ export default function TakeFlow({ lang, items, recent, properties }: {
     const input: TakeInput = { clientId, kind: way, itemId: item.id, qty, unitId: unit?.id ?? null, propertyId: property?.id ?? null,
       reason: way === 'take' ? (reason ?? 'other') : 'other', note: note.trim() || null, photos: [], lang };
     try {
-      if (photo) input.photos = [await upload('photo', photo)];
+      // An early upload that failed is tried once more, now: the signal may be back since the photo was taken.
+      if (photo) input.photos = [await (sending ?? startUpload('photo', photo)).catch(() => startUpload('photo', photo))];
       const r = await recordTake(input);
       if (r.ok) { setStep('done'); return; }
       if (r.code === 'on_hand') setProblem(t(lang, 'only_on_hand', { n: r.n ?? 0 }));
@@ -54,7 +59,7 @@ export default function TakeFlow({ lang, items, recent, properties }: {
       else if (r.code === 'photo') { setProblem(t(lang, 'photo_needed')); setStep('photo'); }
       else setProblem(`${t(lang, 'failed')} ${plainError(r.error)}`);
     } catch (e) {
-      if (isOffline(e)) { await keepForLater(input, photo); setKept(true); setStep('done'); }
+      if (isOffline(e)) { await keepForLater(input, input.photos.length ? null : photo); setKept(true); setStep('done'); }
       else setProblem(`${t(lang, 'failed')} ${plainError(String((e as any)?.message ?? e))}`);
     } finally { setBusy(false); }
   }
@@ -102,12 +107,13 @@ export default function TakeFlow({ lang, items, recent, properties }: {
 
       {step === 'photo' && <>
         <PhotoField label={t(lang, 'photo')} again={t(lang, 'photo_again')} line={t(lang, 'photo_line')} required={needPhoto}
-          onPhoto={(b) => { setPhoto(b); setProblem(null); }} />
+          longSide={1280} onPicking={() => setShrinking(true)}
+          onPhoto={(b) => { setPhoto(b); setSending(startUpload('photo', b)); setShrinking(false); setProblem(null); }} />
         <label className="n-field">
           <span className="n-label">{t(lang, 'note')}</span>
           <textarea className="n-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
-        <Button variant="primary" block disabled={needPhoto && !photo} onClick={() => setStep('check')}>{t(lang, 'next')}</Button>
+        <Button variant="primary" block disabled={shrinking || (needPhoto && !photo)} onClick={() => setStep('check')}>{t(lang, 'next')}</Button>
       </>}
 
       {step === 'check' && item && <>

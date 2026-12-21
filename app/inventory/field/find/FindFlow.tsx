@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, BigChoices, PhotoField, UnitPicker, DoneMark, Button, Alert, DL, type PickUnit } from '@/components/ui';
 import { t, reasonWords, OTHER_UNIT_REASONS, type Lang, type WordKey } from '@/lib/inventory-words';
 import { findAppliance, findUnits, flagUnknownAppliance, placeAppliance, receiveAppliance, type StickerMatch } from '@/lib/inventory-actions';
-import { newId, upload } from '../field-client';
+import { newId, upload, warmUpload } from '../field-client';
 import { plainError } from '@/lib/plain-error';
 
 type Piece = StickerMatch['pieces'][number];
@@ -27,6 +27,8 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
   const [oldOut, setOldOut] = useState<boolean | null>(null);
   const [doneLine, setDoneLine] = useState<string | undefined>(undefined);
   const [clientId] = useState(newId);
+  // Storage tickets asked for as the page opens, so a photo goes up without that wait.
+  useEffect(() => { warmUpload('sticker'); warmUpload('photo'); }, []);
 
   const kindName = (id: string) => kinds.find((k) => k.id === id)?.name ?? '';
   const search = useCallback(async (typed: string) => {
@@ -173,7 +175,7 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
         onPick={(k) => { setOldOut(k === 'yes'); setStep('installed'); }} />}
 
       {step === 'installed' && <PhotoField label={t(lang, 'photo_installed')} again={t(lang, 'photo_again')} busy={busy}
-        line={busy ? t(lang, 'saving') : undefined} onPhoto={place} required />}
+        line={busy ? t(lang, 'saving') : undefined} longSide={1280} onPhoto={place} required />}
     </Page>
   );
 }

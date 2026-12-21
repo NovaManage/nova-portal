@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, QtyStepper, PhotoField, DoneMark, Button, Alert, Empty, Card, CardHead, CardBody } from '@/components/ui';
 import { t, type Lang } from '@/lib/inventory-words';
 import { findAppliance, saveCount } from '@/lib/inventory-actions';
-import { upload } from '../field-client';
+import { upload, warmUpload } from '../field-client';
 import { plainError } from '@/lib/plain-error';
 
 type Item = { id: string; name: string; unit: string; counted: number | null };
@@ -19,6 +19,7 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
   const [seen, setSeen] = useState(seenStart);
   const [stage, setStage] = useState<'shelf' | 'appliances' | 'done'>(items.length ? 'shelf' : 'appliances');
   const [photoKey, setPhotoKey] = useState(0);
+  useEffect(() => { if (countId) warmUpload('sticker'); }, [countId]);
 
   if (!countId) {
     return <Page template="form" label={t(lang, 'count')}>
@@ -43,7 +44,8 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
     try {
       const path = await upload('sticker', photo);
       const res = await fetch('/api/inventory/sticker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
-      const r = await res.json();
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(r.error ?? res.statusText);
       if (!r.readable || !r.serial) { setProblem(t(lang, 'not_read')); return; }
       const m = await findAppliance({ serial: r.serial });
       if (!m.ok) throw new Error(m.error);

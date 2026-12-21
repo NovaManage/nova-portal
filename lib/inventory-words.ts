@@ -10,6 +10,12 @@
 
 export type Lang = 'en' | 'es';
 
+/** What the field flagged, in the office's words: one wording on Today and on Appliances. */
+export const FLAG_WORDS: Record<string, string> = {
+  unexpected_box: 'A box arrived that nothing expected', unknown_appliance: 'An appliance not in the portal',
+  other_unit: 'Installed or moved somewhere unplanned',
+};
+
 export const WORDS = {
   // home
   hello: { en: 'What did you do?', es: '¿Qué hiciste?' },
@@ -99,7 +105,7 @@ export const WORDS = {
   no_box_match: { en: 'No appliance like this was expected. The office was told; keep it in the warehouse.', es: 'No se esperaba un electrodoméstico así. Se le avisó a la oficina; déjalo en el almacén.' },
 
   // count
-  count_item: { en: 'How many {item} are on the shelf?', es: '¿Cuántos {item} hay en el estante?' },
+  count_item: { en: '{item}: how many are on the shelf?', es: '{item}: ¿cuántos hay en el estante?' },
   count_appliances: { en: 'Take a picture of the sticker of every appliance on the shelf', es: 'Toma una foto de la etiqueta de cada electrodoméstico en el estante' },
   count_seen: { en: '{n} appliances seen', es: '{n} electrodomésticos vistos' },
   count_done: { en: 'I counted everything', es: 'Conté todo' },

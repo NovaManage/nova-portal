@@ -42,9 +42,9 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
 
   const [{ data: settings }, items, moves] = await Promise.all([
     db.from('inventory_settings').select('cap_cents').maybeSingle(),
-    rows(db, 'inventory_items', 'id, category, rm_item_id, price_rule, price_bp, price_cents', (q) => q),
+    rows(db, 'inventory_items', 'id, category, rm_item_id, price_rule, price_bp, price_cents', (q) => q.order('id')),
     rows(db, 'inventory_moves', 'id, kind, item_id, piece_id, unit_id, property_id, at',
-      (q) => q.in('kind', ['take', 'return', 'install', 'move']).is('run_id', null).is('voided_at', null).lte('day', week.end).order('at')),
+      (q) => q.in('kind', ['take', 'return', 'install', 'move']).is('run_id', null).is('voided_at', null).lte('day', week.end).order('at').order('id')),
   ]);
   const cap = settings?.cap_cents ?? 500000;
 

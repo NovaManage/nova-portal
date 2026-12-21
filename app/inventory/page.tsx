@@ -4,12 +4,11 @@ import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { inventoryNeeds, CATEGORY_LABEL } from '@/lib/inventory-data';
 import { weekToBill } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
+import { FLAG_WORDS } from '@/lib/inventory-words';
 import { Badge, Band, Card, CardHead, Empty, Kpi, LinkButton, Page, PageHead, QueueRow, fmtDate, fmtMoney, plural } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-const FLAG: Record<string, string> = { unknown_appliance: 'An appliance the portal doesn’t know', unexpected_box: 'A box nobody ordered',
-  other_unit: 'Installed in another unit than planned' };
 const DOC: Record<string, string> = { purchase_order: 'Purchase order', vendor_bill: 'Vendor bill', invoice: 'Invoice', location_bill: 'Location bill', attachment: 'Attachment' };
 const POSTING: Record<string, string> = { unknown: 'look for it in Rent Manager', failed: 'not posted', closed_period: 'period closed', waiting_check: 'check the first one' };
 
@@ -65,7 +64,7 @@ export default async function InventoryToday() {
             </>}
             {flags.length > 0 && sees('inventory.appliances.appliances') && <>
               <Band>Appliances</Band>
-              {flags.map((f) => <QueueRow key={f.id} state="attention" title={FLAG[f.kind] ?? f.kind}
+              {flags.map((f) => <QueueRow key={f.id} state="attention" title={FLAG_WORDS[f.kind] ?? f.kind}
                 line={f.reason ?? 'Find out what happened, then clear it.'} where={[f.serial ? `serial ${f.serial}` : null, fmtDate(f.at)]}
                 href={f.piece_id ? `/inventory/appliances/${f.piece_id}` : '/inventory/appliances'} go="Open" />)}
             </>}

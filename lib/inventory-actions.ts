@@ -34,6 +34,13 @@ type Result<T = {}> = Ok<T> | No;
 const FIELD: Array<[string, Need]> = [['inventory.field.entries', 'edit']];
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 const touch = () => revalidatePath('/inventory', 'layout');
+/*
+ * An entry from the phone revalidates nothing. Every Inventory page is rendered fresh on each visit
+ * (force-dynamic, nothing cached), so there is nothing to mark out of date, and in this Next any
+ * revalidatePath in an action re-renders the page the person is on inside the action's answer, whatever
+ * path it names: every Save, and each item's Next in a count, waited on a page the phone then leaves
+ * anyway (owner, Dec 21 2026: "make everything work much faster").
+ */
 const BUCKET = 'inventory-files';
 
 async function who(checks: Array<[string, Need]>, any = false): Promise<{ sb: any; id: string } | { error: string }> {
@@ -114,13 +121,15 @@ export async function recordTake(x: TakeInput): Promise<Result<{ id: string }>> 
   if (!isId(x.unitId) && !isId(x.propertyId)) return { ok: false, error: 'Pick the unit.' };
   if (!isReason(x.reason)) return { ok: false, error: 'Pick why.' };
   const photos = (x.photos ?? []).filter((p) => typeof p === 'string' && /^photos\//.test(p)).slice(0, 4);
-  const { data: item } = await me.sb.from('inventory_items').select('photo_required, tracked').eq('id', x.itemId).maybeSingle();
+  // The item and whether the place is left out are read together: one wait, not two.
+  const [{ data: item }, out] = await Promise.all([
+    me.sb.from('inventory_items').select('photo_required, tracked').eq('id', x.itemId).maybeSingle(),
+    // A place left out of Inventory (Setup › Places) gets nothing new; bringing back what was taken there still works.
+    x.kind === 'take' ? placeLeftOut(me.sb, { unitId: isId(x.unitId) ? x.unitId : null, propertyId: isId(x.unitId) ? null : x.propertyId }) : false,
+  ]);
   if (!item || item.tracked) return { ok: false, error: 'That item isn’t counted stock.' };
   if (x.kind === 'take' && item.photo_required && !photos.length) return { ok: false, error: 'A picture is needed for this one.', code: 'photo' };
-  // A place left out of Inventory (Setup › Places) gets nothing new; bringing back what was taken there still works.
-  if (x.kind === 'take' && await placeLeftOut(me.sb, { unitId: isId(x.unitId) ? x.unitId : null, propertyId: isId(x.unitId) ? null : x.propertyId })) {
-    return { ok: false, error: LEFT_OUT[x.lang === 'es' ? 'es' : 'en'] };
-  }
+  if (out) return { ok: false, error: LEFT_OUT[x.lang === 'es' ? 'es' : 'en'] };
   const note = x.note ? String(x.note).trim().slice(0, 1000) : null;
   const { data, error } = await me.sb.rpc('inventory_take', {
     p_client_id: x.clientId, p_item: x.itemId, p_qty: x.qty, p_unit: isId(x.unitId) ? x.unitId : null,
@@ -133,7 +142,6 @@ export async function recordTake(x: TakeInput): Promise<Result<{ id: string }>> 
     if (error.hint === 'took') return { ok: false, error: error.message, code: 'took', n };
     return { ok: false, error: error.message };
   }
-  touch();
   return { ok: true, id: data as string };
 }
 
@@ -196,20 +204,24 @@ export async function receiveAppliance(x: Sticker & { clientId: string; pieceId?
   if (!pieceId) {
     const { error } = await me.sb.from('inventory_flags').insert({ kind: 'unexpected_box', serial, brand: x.brand ?? null, model: x.model ?? null, photo: stickerPhoto(x.photo) });
     if (error) return { ok: false, error: error.message };
-    touch();
     return { ok: true, id: null, flagged: true };
   }
   const { data: piece } = await me.sb.from('inventory_pieces').select('id, item_id, status, serial').eq('id', pieceId).maybeSingle();
   if (!piece) return { ok: false, error: 'That appliance isn’t in the portal.' };
   if (piece.status !== 'ordered') return { ok: true, id: piece.id };   // already received: nothing to do twice
-  const { error: e1 } = await me.sb.from('inventory_pieces').update({
+  const { data: took, error: e1 } = await me.sb.from('inventory_pieces').update({
     status: 'in_stock', received_at: new Date().toISOString(), serial: piece.serial ?? serial, serial_folded: foldSerial(piece.serial ?? serial) || null,
     brand: x.brand ? String(x.brand).slice(0, 60) : undefined, model: x.model ? String(x.model).slice(0, 60) : undefined,
-  }).eq('id', piece.id);
+  }).eq('id', piece.id).eq('status', 'ordered').select('id');
   if (e1) return { ok: false, error: /duplicate|unique/i.test(e1.message) ? 'Another appliance already has this serial. Ask the office.' : e1.message };
-  await me.sb.from('inventory_moves').insert({ client_id: x.clientId, kind: 'receive', item_id: piece.item_id, piece_id: piece.id, qty: 1,
+  // Someone else received it a moment ago (or the update was refused): either way it isn't this receipt's.
+  if (!took?.length) return { ok: true, id: piece.id };
+  // Both writes run on the server one after the other, so the phone's signal can't drop between them; a
+  // failure here is still said, never passed over. (Only the receiver's own movements are visible to them,
+  // so "is there a receipt already" can't be asked here: someone else's would look missing.)
+  const { error: e2 } = await me.sb.from('inventory_moves').insert({ client_id: x.clientId, kind: 'receive', item_id: piece.item_id, piece_id: piece.id, qty: 1,
     photos: stickerPhoto(x.photo) ? [stickerPhoto(x.photo)] : [] });
-  touch();
+  if (e2 && !/duplicate|unique/i.test(e2.message)) return { ok: false, error: `It was marked in stock, but its record wasn’t kept: ${e2.message}. Tell the office.` };
   return { ok: true, id: piece.id };
 }
 
@@ -220,7 +232,6 @@ export async function flagUnknownAppliance(x: Sticker): Promise<Result> {
   const { error } = await me.sb.from('inventory_flags').insert({ kind: 'unknown_appliance', serial: cleanSerial(x.serial) || null,
     brand: x.brand ?? null, model: x.model ?? null, photo: stickerPhoto(x.photo) });
   if (error) return { ok: false, error: error.message };
-  touch();
   return { ok: true };
 }
 
@@ -233,15 +244,17 @@ export async function placeAppliance(x: { clientId: string; pieceId: string; uni
   const me = await who(FIELD);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isId(x.clientId) || !isId(x.pieceId) || !isId(x.unitId)) return { ok: false, error: 'Pick the unit again.' };
-  const [{ data: piece }, { data: unit }] = await Promise.all([
+  const [{ data: piece }, { data: unit }, out, { data: dup }] = await Promise.all([
     me.sb.from('inventory_pieces').select('id, item_id, status, intended_unit_id, current_unit_id').eq('id', x.pieceId).maybeSingle(),
     me.sb.from('inventory_units').select('id, property_id').eq('id', x.unitId).maybeSingle(),
+    placeLeftOut(me.sb, { unitId: x.unitId }),
+    me.sb.from('inventory_moves').select('id, kind, reason, photos').eq('client_id', x.clientId).maybeSingle(),
   ]);
   if (!piece) return { ok: false, error: 'That appliance isn’t in the portal.' };
+  // Sent twice from a retry: the movement is kept once, and whatever didn't finish the first time is finished now.
+  if (dup) return settlePlace(me.sb, piece, x.unitId, dup.kind === 'move', dup.reason ?? null, dup.photos?.[0] ?? null);
   if (!unit) return { ok: false, error: 'Pick the unit again.' };
-  if (await placeLeftOut(me.sb, { unitId: x.unitId })) return { ok: false, error: LEFT_OUT.en };
-  const { data: dup } = await me.sb.from('inventory_moves').select('id').eq('client_id', x.clientId).maybeSingle();
-  if (dup) return { ok: true };
+  if (out) return { ok: false, error: LEFT_OUT.en };
   const moving = x.how === 'move' || piece.status === 'installed';
   if (!moving && !['in_stock', 'ordered'].includes(piece.status)) return { ok: false, error: 'This appliance is marked damaged or returned. Ask the office.' };
   if (moving && piece.current_unit_id === x.unitId) return { ok: false, error: 'It is already in that unit.' };
@@ -255,13 +268,28 @@ export async function placeAppliance(x: { clientId: string; pieceId: string; uni
     photos: photo,
   });
   if (error) return { ok: false, error: error.message };
+  return settlePlace(me.sb, piece, x.unitId, moving, x.reason ?? null, photo[0] ?? null);
+}
+
+/**
+ * Once an install or move is kept, the appliance's place and the office's note are written together, and
+ * both are checked: a retry of the same entry (same client_id) comes back here to finish what didn't.
+ */
+async function settlePlace(sb: any, piece: { id: string; status: string; intended_unit_id: string | null; current_unit_id: string | null },
+  unitId: string, moving: boolean, reason: string | null, photo: string | null): Promise<Result> {
   const now = new Date().toISOString();
-  await me.sb.from('inventory_pieces').update({ status: 'installed', current_unit_id: x.unitId, installed_at: moving ? undefined : now,
-    received_at: piece.status === 'ordered' ? now : undefined }).eq('id', piece.id);
-  if (elsewhere || moving) {
-    await me.sb.from('inventory_flags').insert({ kind: 'other_unit', piece_id: piece.id, unit_id: x.unitId, reason: x.reason ?? null, photo: photo[0] ?? null });
+  const notify = moving || (!!piece.intended_unit_id && piece.intended_unit_id !== unitId);
+  const placed = piece.status === 'installed' && piece.current_unit_id === unitId;
+  const [upd, flag] = await Promise.all([
+    placed ? null : sb.from('inventory_pieces').update({ status: 'installed', current_unit_id: unitId, installed_at: moving ? undefined : now,
+      received_at: piece.status === 'ordered' ? now : undefined }).eq('id', piece.id).select('id'),
+    notify ? sb.from('inventory_flags').select('id').eq('piece_id', piece.id).eq('kind', 'other_unit').eq('unit_id', unitId).is('resolved_at', null).limit(1) : null,
+  ]);
+  if (upd && (upd.error || !upd.data?.length)) return { ok: false, error: upd.error?.message ?? 'It wasn’t saved. Try again.' };
+  if (notify && !flag?.data?.length) {
+    const { error } = await sb.from('inventory_flags').insert({ kind: 'other_unit', piece_id: piece.id, unit_id: unitId, reason, photo });
+    if (error) return { ok: false, error: error.message };
   }
-  touch();
   return { ok: true };
 }
 
@@ -271,7 +299,11 @@ export async function saveCount(x: { countId: string; itemId: string; counted?: 
   const me = await who(FIELD);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isId(x.countId) || !isId(x.itemId)) return { ok: false, error: 'Try again.' };
-  const { data: count } = await me.sb.from('inventory_counts').select('status').eq('id', x.countId).maybeSingle();
+  const shelf = !isId(x.pieceId);
+  const [{ data: count }, wasQ] = await Promise.all([
+    me.sb.from('inventory_counts').select('status').eq('id', x.countId).maybeSingle(),
+    shelf ? me.sb.from('inventory_count_lines').select('id').eq('count_id', x.countId).eq('item_id', x.itemId).is('piece_id', null).maybeSingle() : null,
+  ]);
   if (count?.status !== 'open') return { ok: false, error: 'There is no count open now.' };
   if (isId(x.pieceId)) {
     // Seen twice on the shelf is seen once (the unique index refuses the second).
@@ -279,13 +311,12 @@ export async function saveCount(x: { countId: string; itemId: string; counted?: 
     if (error && !/duplicate|unique/i.test(error.message)) return { ok: false, error: error.message };
   } else {
     if (!Number.isInteger(x.counted) || (x.counted as number) < 0) return { ok: false, error: 'Type how many, as a whole number.' };
-    const { data: was } = await me.sb.from('inventory_count_lines').select('id').eq('count_id', x.countId).eq('item_id', x.itemId).is('piece_id', null).maybeSingle();
+    const was = wasQ?.data;
     const { error } = was
       ? await me.sb.from('inventory_count_lines').update({ counted: x.counted, by: me.id, at: new Date().toISOString() }).eq('id', was.id)
       : await me.sb.from('inventory_count_lines').insert({ count_id: x.countId, item_id: x.itemId, counted: x.counted });
     if (error) return { ok: false, error: error.message };
   }
-  touch();
   return { ok: true };
 }
 

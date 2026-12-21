@@ -21,16 +21,20 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   if (await refusal(sb, 'inventory.activity', 'view')) notFound();
   const q = await searchParams;
   const week = weekOf(day(q.week) ?? todayNY());
-  const [moves, items, p, foundation] = await Promise.all([
+  const [moves, items, p, foundation, { data: last }] = await Promise.all([
     loadMoves(sb, { from: week.start, to: week.end }),
     loadItems(sb, { all: true }), myPermissions(), loadPropertyFoundation(sb),
+    // The latest day anything was entered, so an empty week can point to where the entries are.
+    sb.from('inventory_moves').select('day').order('day', { ascending: false }).limit(1),
   ]);
+  const thisWeek = weekOf(todayNY()).start;
   const [units, people] = await Promise.all([
     loadUnitsById(sb, [...new Set(moves.map((m) => m.unit_id).filter(Boolean) as string[])]), loadPeople(sb, moves.map((m) => m.by)),
   ]);
   const name = new Map(items.map((i) => [i.id, i.name]));
 
-  return <ActivityView week={week} foundation={foundation}
+  return <ActivityView week={week} foundation={foundation} current={week.start >= thisWeek}
+    latest={last?.[0]?.day ? weekOf(last[0].day).start : null}
     canVoid={holds(p, 'inventory.activity.moves', 'edit') || holds(p, 'inventory.stock.stock', 'edit')}
     items={items.map((i) => ({ id: i.id, name: i.name }))}
     people={[...people].map(([pid, n]) => ({ id: pid, name: n }))}

@@ -552,7 +552,7 @@ export const PAGES: Page[] = [
   { key: 'inventory.field', module: 'inventory', label: 'Field (phone)',
     what: 'The technicians’ phone pages in English or Spanish: take and bring back stock, appliances by their sticker, the count.',
     paths: ['/inventory/field'],
-    routes: ['/api/inventory/sticker'],
+    routes: ['/api/inventory/sticker', '/api/inventory/upload-ticket'],
     parts: [
       part('inventory.field.entries', 'Field entries', 'Takes, bring-backs, receiving and installing appliances, and counting. No costs.',
         { tables: ['inventory_moves', 'inventory_count_lines', 'inventory_flags'], reads: ['inventory_pieces', 'inventory_counts'],

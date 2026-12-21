@@ -11,7 +11,9 @@ import { discardDocument, findUnits, savePurchase } from '@/lib/inventory-action
 import { plainError } from '@/lib/plain-error';
 
 type Line = { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
-  stock: boolean; how: 'learned' | 'class' | 'fee' | 'none'; serials: string[]; brand: string | null };
+  stock: boolean; how: 'learned' | 'class' | 'fee' | 'none'; serials: string[]; brand: string | null;
+  /** Typed in on this page (the reader found nothing, or missed it): its words can be edited and it can be taken out. */
+  hand?: boolean };
 type Extra = { kind: ExtraKind; label: string; cents: number };
 export type Draft = {
   documentId: string; vendor: string; docKind: string; docNumber: string; docDate: string; total: number; payBankId: number | null;
@@ -105,7 +107,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
 
   const main = (
     <>
-      {problem && <Alert tone="warn" title="It couldn’t be read">{problem} Type the lines in from the document.</Alert>}
+      {problem && <Alert tone="warn" title="It couldn’t be read">{problem}{/by hand/i.test(problem) ? '' : ' Type the lines in from the document.'} Use “Add a line” for each one.</Alert>}
       {doubts.length > 0 && <Alert tone="info" title="The reader wasn’t sure about">{doubts.join(' ')}</Alert>}
       <Card>
         <CardHead title="Vendor and document" />
@@ -131,9 +133,14 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
         const isAppliance = tracked(l.itemId);
         return (
           <Card key={i}>
-            <CardHead title={`Line ${i + 1}`} sub={l.description} actions={HOW[l.how] ? <Badge tone="neutral">{HOW[l.how]}</Badge> : undefined} />
+            <CardHead title={`Line ${i + 1}`} sub={l.hand ? undefined : l.description}
+              actions={l.hand ? (canEdit ? <TextButton onClick={() => set({ lines: d.lines.filter((_, j) => j !== i) })}>Take it out</TextButton> : undefined)
+                : HOW[l.how] ? <Badge tone="neutral">{HOW[l.how]}</Badge> : undefined} />
             <CardBody>
               <div className="n-form-grid">
+                {l.hand && <Field className="span-2" label="Description" htmlFor={`d${i}`} hint="As it is written on the document.">
+                  <input id={`d${i}`} className="n-input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
+                </Field>}
                 <Field className="span-2" label="What it is" htmlFor={`it${i}`}>
                   <select id={`it${i}`} className="n-select" value={l.stock ? l.itemId ?? '' : 'not'}
                     onChange={(e) => setLine(i, e.target.value === 'not' ? { stock: false, itemId: null } : { stock: true, itemId: e.target.value || null })}>
@@ -162,6 +169,9 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           </Card>
         );
       })}
+
+      {canEdit && <div><TextButton onClick={() => set({ lines: [...d.lines, { description: '', model: null, sku: null, qty: 1, cents: 0, itemId: null,
+        stock: true, how: 'none', serials: [], brand: null, hand: true }] })}>Add a line</TextButton></div>}
 
       <Card>
         <CardHead title="Extras" sub="Tax, shipping, delivery, fees and discounts: spread over the stock lines by amount."

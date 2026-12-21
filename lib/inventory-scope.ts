@@ -57,10 +57,14 @@ export const LEFT_OUT = {
  * property and location; a property alone for its location.
  */
 export async function placeLeftOut(sb: any, p: { unitId?: string | null; propertyId?: string | null }): Promise<boolean> {
-  const x = await loadExcluded(sb);
+  // The list of places left out and the unit are read together: one wait, not two.
+  const [x, unit] = await Promise.all([
+    loadExcluded(sb),
+    p.unitId ? sb.from('inventory_units').select('id, property_id, rm_location_id').eq('id', p.unitId).maybeSingle() : null,
+  ]);
   if (!x.locations.size && !x.properties.size && !x.units.size) return false;
   if (p.unitId) {
-    const { data: u } = await sb.from('inventory_units').select('id, property_id, rm_location_id').eq('id', p.unitId).maybeSingle();
+    const u = unit?.data;
     return !!u && leftOut(x, { unitId: u.id, propertyId: u.property_id, locationId: u.rm_location_id });
   }
   if (p.propertyId) {

@@ -140,7 +140,7 @@ export async function loadMyMoves(sb: any, me: string, since: string): Promise<M
 export type MoveFilter = { from?: string; to?: string; item?: string; unit?: string; property?: string; person?: string; kind?: string };
 export async function loadMoves(sb: any, f: MoveFilter = {}): Promise<Move[]> {
   return all<Move>(() => {
-    let q = sb.from('inventory_moves').select(MOVE_COLS).order('at', { ascending: false });
+    let q = sb.from('inventory_moves').select(MOVE_COLS).order('at', { ascending: false }).order('id');
     if (f.from) q = q.gte('day', f.from);
     if (f.to) q = q.lte('day', f.to);
     if (f.item) q = q.eq('item_id', f.item);
@@ -164,7 +164,7 @@ export async function loadPeople(sb: any, ids: string[]): Promise<Map<string, st
 
 export async function loadPieces(sb: any, opts: { status?: string } = {}): Promise<Piece[]> {
   return all<Piece>(() => {
-    let q = sb.from('inventory_pieces').select(PIECE_COLS).order('created_at', { ascending: false });
+    let q = sb.from('inventory_pieces').select(PIECE_COLS).order('created_at', { ascending: false }).order('id');
     if (opts.status) q = q.eq('status', opts.status);
     return q;
   });
@@ -177,7 +177,7 @@ export async function loadPiece(sb: any, id: string): Promise<Piece | null> {
 
 /** Serials known to the portal, for finding an appliance by a photo of its sticker. */
 export async function loadSerials(sb: any): Promise<{ id: string; serial: string }[]> {
-  const rows = await all<{ id: string; serial: string | null }>(() => sb.from('inventory_pieces').select('id, serial').not('serial', 'is', null));
+  const rows = await all<{ id: string; serial: string | null }>(() => sb.from('inventory_pieces').select('id, serial').not('serial', 'is', null).order('id'));
   return rows.filter((r) => r.serial) as { id: string; serial: string }[];
 }
 
@@ -209,12 +209,15 @@ export type PurchaseLine = {
 const PURCHASE_COLS = 'id, document_id, vendor_name, rm_vendor_id, doc_kind, doc_number, doc_date, total_cents, extras, pay_bank_id, status, created_at';
 
 export async function loadPurchases(sb: any): Promise<Purchase[]> {
-  return all<Purchase>(() => sb.from('inventory_purchases').select(PURCHASE_COLS).order('doc_date', { ascending: false }));
+  return all<Purchase>(() => sb.from('inventory_purchases').select(PURCHASE_COLS).order('doc_date', { ascending: false }).order('id'));
 }
 export async function loadPurchase(sb: any, id: string): Promise<{ purchase: Purchase; lines: PurchaseLine[] } | null> {
-  const { data: purchase } = await sb.from('inventory_purchases').select(PURCHASE_COLS).eq('id', id).maybeSingle();
+  // Both at once: the lines are found by the same id, so there is no need to wait for the purchase first.
+  const [{ data: purchase }, { data: lines }] = await Promise.all([
+    sb.from('inventory_purchases').select(PURCHASE_COLS).eq('id', id).maybeSingle(),
+    sb.from('inventory_purchase_lines').select('*').eq('purchase_id', id).order('sort'),
+  ]);
   if (!purchase) return null;
-  const { data: lines } = await sb.from('inventory_purchase_lines').select('*').eq('purchase_id', id).order('sort');
   return { purchase, lines: (lines ?? []) as PurchaseLine[] };
 }
 
