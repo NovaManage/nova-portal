@@ -2,11 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Pills, PropertyFilter, TextButton, Toolbar, Empty, usePropertyPick, useSticky, type Column } from '@/components/ui';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { fmtDateTime, plural } from '@/components/ui/format';
-import { reasonWords } from '@/lib/inventory-words';
+import { FLAG_WORDS, reasonWords } from '@/lib/inventory-words';
 import { resolveFlag } from '@/lib/inventory-office';
 import { fileLink } from '@/lib/inventory-actions';
 import { plainError } from '@/lib/plain-error';
@@ -18,12 +17,8 @@ type Flag = { id: string; kind: string; serial: string | null; model: string; pi
 export const STATUS: Record<string, [string, 'ok' | 'info' | 'neutral' | 'warn']> = {
   ordered: ['Expected', 'neutral'], in_stock: ['In the warehouse', 'info'], installed: ['Installed', 'ok'], damaged: ['Damaged', 'warn'], returned: ['Returned', 'warn'],
 };
-const FLAG: Record<string, string> = {
-  unexpected_box: 'A box arrived that nothing expected', unknown_appliance: 'An appliance not in the portal', other_unit: 'Installed or moved somewhere unplanned',
-};
 
 export default function AppliancesView({ rows: all, flags, canEdit, staleDays, foundation }: { rows: Row[]; flags: Flag[]; canEdit: boolean; staleDays: number; foundation: Foundation }) {
-  const router = useRouter();
   // Remembered between visits, like every list's filters.
   const [show, setShow] = useSticky<string>('inventory.appliances.show', 'all');
   /* The property filter every module shares (location, portfolio, group, property; owner, Dec 16 2026), by the unit
@@ -50,7 +45,7 @@ export default function AppliancesView({ rows: all, flags, canEdit, staleDays, f
   async function settle(id: string) {
     setError(null);
     const r = await resolveFlag(id, doing[id] ?? '');
-    if (!r.ok) setError(plainError(r.error)); else router.refresh();
+    if (!r.ok) setError(plainError(r.error));
   }
   async function photo(path: string) {
     const r = await fileLink(path);
@@ -70,7 +65,7 @@ export default function AppliancesView({ rows: all, flags, canEdit, staleDays, f
               {flags.map((f) => (
                 <li key={f.id}>
                   <span>
-                    <strong>{FLAG[f.kind]}</strong>
+                    <strong>{FLAG_WORDS[f.kind] ?? f.kind}</strong>
                     <br /><span className="n-muted">{[f.serial && `Serial ${f.serial}`, f.model, f.unit, f.reason && reasonWords(f.reason), f.by,
                       fmtDateTime(f.at)].filter(Boolean).join('\u00a0· ')}</span>
                     {f.pieceId && <> <a className="n-link" href={`/inventory/appliances/${f.pieceId}`}>Open the appliance</a></>}
@@ -79,7 +74,7 @@ export default function AppliancesView({ rows: all, flags, canEdit, staleDays, f
                   {canEdit && <span className="n-row">
                     <input className="n-input" aria-label="What was done" placeholder="What was done"
                       value={doing[f.id] ?? ''} onChange={(e) => setDoing({ ...doing, [f.id]: e.target.value })} />
-                    <Button size="sm" disabled={!(doing[f.id] ?? '').trim()} onClick={() => settle(f.id)}>Cleared</Button>
+                    <Button size="sm" disabled={!(doing[f.id] ?? '').trim()} onClick={() => settle(f.id)}>Mark it done</Button>
                   </span>}
                 </li>
               ))}

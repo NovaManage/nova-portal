@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Page, PageHead, Detail, Card, CardHead, CardBody, DL, Badge, Button, Alert, Timeline, TextButton, UnitPicker, Confirm } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtMoney } from '@/components/ui/format';
 import { reasonWords } from '@/lib/inventory-words';
@@ -20,12 +19,11 @@ const WHAT: Record<string, string> = { receive: 'Received', install: 'Installed'
 export default function ApplianceView({ piece, purchase, history, canEdit }: {
   piece: Piece; purchase: { id: string; vendor: string; number: string | null; date: string } | null; history: Event[]; canEdit: boolean;
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [off, setOff] = useState<'damaged' | 'returned' | null>(null);
   const [why, setWhy] = useState('');
-  const done = (r: { ok: boolean; error?: string }) => { if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setError(null); router.refresh(); } };
+  const done = (r: { ok: boolean; error?: string }) => { if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else setError(null); };
   const open = async (path: string) => { const r = await fileLink(path); if (r.ok) window.open(r.url, '_blank', 'noopener'); };
   const waiting = ['ordered', 'in_stock'].includes(piece.status);
 

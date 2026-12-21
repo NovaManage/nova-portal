@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Figures, Footnote, Empty, type Column } from '@/components/ui';
 import { fmtDate, fmtMoney, plural } from '@/components/ui/format';
 import { closeCount, openCount, setCountReason } from '@/lib/inventory-office';
@@ -14,7 +13,6 @@ export default function StockView({ rows, appliances, count, canEdit }: {
   rows: Row[]; appliances: { id: string; name: string; inStock: number; expected: number }[];
   count: { id: string; month: string; lines: CountLine[]; appliancesSeen: number } | null; canEdit: boolean;
 }) {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -22,7 +20,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
     setBusy(true); setError(null);
     const r = await f();
     setBusy(false);
-    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else router.refresh();
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.'));
   };
   const low = rows.filter((r) => r.low);
 
@@ -36,11 +34,12 @@ export default function StockView({ rows, appliances, count, canEdit }: {
   ];
 
   const diffs = count?.lines.filter((l) => l.counted != null && l.counted !== l.now) ?? [];
-  const missing = count?.lines.filter((l) => l.counted == null).length ?? 0;
+  const notYet = count?.lines.filter((l) => l.counted == null) ?? [];
+  const missing = notYet.length;
 
   return (
     <Page template="list">
-      <PageHead title={`${plural(rows.length, 'counted item')} in stock`} lede="On hand is never typed: received, less taken, plus brought back, and the monthly counts."
+      <PageHead title={`${plural(rows.length, 'stocked item')}`} lede="On hand is never typed: received, less taken, plus brought back, and the monthly counts."
         short="On hand, its value, and the monthly count."
         actions={canEdit && !count ? <Button variant="primary" busy={busy} onClick={() => run(openCount)}>Open this month’s count</Button> : undefined} />
       {error && <Alert tone="stop" slim title={error} />}
@@ -58,7 +57,7 @@ export default function StockView({ rows, appliances, count, canEdit }: {
             actions={canEdit ? <Button variant="primary" busy={busy} disabled={missing > 0}
               onClick={() => run(() => closeCount(count.id))}>Close the count</Button> : undefined} />
           <CardBody>
-            {missing > 0 && <Alert tone="info" slim title={<>{plural(missing, 'item')} not counted yet.</>} />}
+            {missing > 0 && <Alert tone="info" slim title={<>Not counted yet: {notYet.map((l) => l.name).join(', ')}. It can be closed once every item is counted.</>} />}
             {diffs.length === 0 ? <p className="n-muted">No differences so far.</p> : (
               <ul className="n-list">
                 {diffs.map((l) => (

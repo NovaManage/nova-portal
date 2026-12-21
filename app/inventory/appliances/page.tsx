@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadItems, loadOpenFlags, loadPeople, loadPieces, loadSettings, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import { todayNY } from '@/lib/dates';
+import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import AppliancesView from './AppliancesView';
 
@@ -16,13 +17,15 @@ export const dynamic = 'force-dynamic';
 export default async function AppliancesPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.appliances', 'view')) notFound();
-  const [pieces, items, flags, settings, p, foundation] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions(),
-    loadPropertyFoundation(sb)]);
-  const { data: costs } = await sb.from('inventory_piece_costs').select('piece_id, cents');
-  const cost = new Map<string, number>((costs ?? []).map((c: any) => [c.piece_id, c.cents]));
-  const units = await loadUnitsById(sb, [...new Set([...pieces.flatMap((x) => [x.current_unit_id, x.intended_unit_id]), ...flags.map((f) => f.unit_id)]
-    .filter(Boolean) as string[])]);
-  const people = await loadPeople(sb, flags.map((f) => f.by));
+  // Read together: each is its own round trip. Costs are read whole (Supabase stops at 1,000 rows).
+  const [pieces, items, flags, settings, p, foundation, costs] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions(),
+    loadPropertyFoundation(sb), readAll<{ piece_id: string; cents: number }>(() => sb.from('inventory_piece_costs').select('piece_id, cents').order('piece_id'))]);
+  const cost = new Map<string, number>(costs.data.map((c) => [c.piece_id, c.cents]));
+  const [units, people] = await Promise.all([
+    loadUnitsById(sb, [...new Set([...pieces.flatMap((x) => [x.current_unit_id, x.intended_unit_id]), ...flags.map((f) => f.unit_id)]
+      .filter(Boolean) as string[])]),
+    loadPeople(sb, flags.map((f) => f.by)),
+  ]);
   const name = new Map(items.map((i) => [i.id, i.name]));
   const today = todayNY();
   const days = (iso: string | null) => (iso ? Math.round((Date.parse(today) - Date.parse(iso.slice(0, 10))) / 86400000) : null);

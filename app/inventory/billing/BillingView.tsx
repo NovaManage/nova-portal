@@ -23,7 +23,7 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
     setBusy(key); setError(null); setNote(null);
     const r = await f();
     setBusy(null);
-    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setNote(done?.(r) ?? null); router.refresh(); }
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else setNote(done?.(r) ?? null);
   };
 
   const columns: Column<RunRow>[] = [
@@ -39,7 +39,7 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
 
   return (
     <Page template="list">
-      <PageHead title="Weekly billing" lede="Each Monday the week before is priced and cut into checks of up to the cap, one per location and type. Posting sends the invoices and bills to Rent Manager; the checks are printed there."
+      <PageHead title="Weekly runs" lede="Each Monday the week before is priced and cut into checks of up to the cap, one per location and type. Posting sends the invoices and bills to Rent Manager; the checks are printed there."
         short="The weekly runs and what Rent Manager still needs."
         actions={canPrepare && due ? <Button variant="primary" busy={busy === 'prepare'}
           onClick={() => act('prepare', prepareNow, (r) => { router.push(`/inventory/billing/${r.runId}`); return null; })}>

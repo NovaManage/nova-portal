@@ -41,7 +41,7 @@ export default async function PurchasesPage() {
               <QueueRow key={d.id} state={d.status === 'failed' ? 'blocked' : d.status === 'reading' ? 'now' : 'attention'}
                 title={d.reading?.vendor ? `${d.reading.vendor}${d.reading.doc_number ? `\u00a0· ${d.reading.doc_number}` : ''}` : d.file_name}
                 line={d.status === 'failed' ? `${d.problem ?? 'It couldn’t be read.'} Type its lines in instead.`
-                  : d.status === 'reading' ? 'Being read now.' : `Uploaded ${fmtDate(d.uploaded_at)}\u00a0· ${d.reading?.lines?.length ?? 0} lines read`}
+                  : d.status === 'reading' ? 'Being read now.' : `Uploaded ${fmtDate(d.uploaded_at)}\u00a0· ${plural(d.reading?.lines?.length ?? 0, 'line')} read`}
                 href={`/inventory/purchases/review/${d.id}`} go={canEdit ? 'Check it' : 'Open'} />
             ))}
           </CardBody>

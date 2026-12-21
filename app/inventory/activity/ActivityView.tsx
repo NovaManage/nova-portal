@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Page, PageHead, DataTable, Badge, Alert, Button, Toolbar, TextButton, Confirm, Empty, LinkButton, PropertyFilter, usePropertyPick, useSticky, type Column } from '@/components/ui';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { fmtDate, fmtDateTime, plural } from '@/components/ui/format';
@@ -17,11 +16,10 @@ const KIND: Record<string, string> = { take: 'Took', return: 'Brought back', ins
   damage: 'Damaged', vendor_return: 'Returned to vendor', opening: 'Opening stock' };
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-export default function ActivityView({ rows: all, week, foundation, items, people, canVoid }: {
-  rows: Row[]; week: { start: string; end: string }; foundation: Foundation;
+export default function ActivityView({ rows: all, week, current, latest, foundation, items, people, canVoid }: {
+  rows: Row[]; week: { start: string; end: string }; current: boolean; latest: string | null; foundation: Foundation;
   items: { id: string; name: string }[]; people: { id: string; name: string }[]; canVoid: boolean;
 }) {
-  const router = useRouter();
   const [target, setTarget] = useState<Row | null>(null);
   const [why, setWhy] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +65,7 @@ export default function ActivityView({ rows: all, week, foundation, items, peopl
         short={`${fmtDate(week.start)} to ${fmtDate(week.end)}.`}
         actions={<span className="n-row">
           <LinkButton href={`/inventory/activity?week=${addDays(week.start, -7)}`}>Week before</LinkButton>
-          <LinkButton href={`/inventory/activity?week=${addDays(week.start, 7)}`}>Week after</LinkButton>
+          {!current && <LinkButton href={`/inventory/activity?week=${addDays(week.start, 7)}`}>Week after</LinkButton>}
         </span>} />
       {error && <Alert tone="stop" slim title={error} />}
       <Toolbar>
@@ -77,12 +75,15 @@ export default function ActivityView({ rows: all, week, foundation, items, peopl
         {select('What', kind, setKind, 'Every kind of entry', Object.entries(KIND).map(([id, name]) => ({ id, name })))}
         {filtered && <Button size="sm" onClick={() => { setPlace(NO_PICK); setPerson(''); setItem(''); setKind(''); }}>Clear filters</Button>}
       </Toolbar>
-      {rows.length === 0 ? <Empty title={filtered ? 'Nothing this week matches the filters' : 'Nothing this week'} /> :
+      {rows.length === 0 ? <Empty title={filtered ? 'Nothing this week matches the filters' : 'Nothing this week'}
+        action={!filtered && latest && latest !== week.start
+          ? <LinkButton href={`/inventory/activity?week=${latest}`}>{`Go to the latest entries: week of ${fmtDate(latest)}`}</LinkButton> : undefined}>
+        {!filtered && !latest ? 'Nothing has been entered yet. Takes, bring-backs and installs from the phone show here.' : undefined}</Empty> :
         <DataTable columns={columns} rows={rows} rowKey={(r) => r.id} defaultSort={{ key: 'at', dir: 'desc' }} stickyKey="inventory-activity" caption="Activity" />}
       {target && <Confirm title={`Void “${KIND[target.kind]} ${target.qty} ${target.item}”?`} confirmLabel="Void it" danger
         onClose={() => setTarget(null)} onConfirm={async () => {
           const r = await voidMove(target.id, why); setTarget(null);
-          if (!r.ok) setError(plainError(r.error)); else { setError(null); router.refresh(); }
+          if (!r.ok) setError(plainError(r.error)); else setError(null);
         }}>
         <p>Its stock goes back to where it was taken from.</p>
         <label className="n-field"><span className="n-label">Why</span><input className="n-input" value={why} onChange={(e) => setWhy(e.target.value)} /></label>

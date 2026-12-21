@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Figures, Footnote, Empty, TextButton, type Column } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { postRunNow, checkPostingNow, confirmFirst, markDone } from '@/lib/inventory-billing-actions';
@@ -23,7 +22,6 @@ export default function RunView({ run, bills, canPost }: {
   run: { id: string; weekStart: string; weekEnd: string; status: string; postedAt: string | null; blocked: { moves: number; why: string }[] };
   bills: Bill[]; canPost: boolean;
 }) {
-  const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -32,7 +30,7 @@ export default function RunView({ run, bills, canPost }: {
     setBusy(key); setError(null); setNote(null);
     const r = await f();
     setBusy(null);
-    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else { setNote(done?.(r) ?? null); router.refresh(); }
+    if (!r.ok) setError(plainError(r.error ?? 'It didn’t work.')); else setNote(done?.(r) ?? null);
   };
 
   const checks = bills.filter((b) => b.kind === 'bill');

@@ -64,28 +64,49 @@ export async function shrinkPhoto(file: File, longSide = 1600): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(file);
     const scale = Math.min(1, longSide / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+    // Off the page's own canvas where the phone has one, so the screen doesn't stall while it encodes.
+    // A phone with no 2D drawing on it falls through to the page canvas, never to a blank picture.
+    const off = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(w, h) : null;
+    const offCtx = off?.getContext('2d');
+    if (off && offCtx) {
+      offCtx.drawImage(bmp, 0, 0, w, h);
+      bmp.close();
+      return await off.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+    }
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b ?? file), 'image/jpeg', 0.82));
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { bmp.close(); return file; }
+    ctx.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+    return await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b ?? file), 'image/jpeg', 0.8));
   } catch {
     return file;
   }
 }
 
 /** The camera, opened directly on a phone (a file picker on a desk), with the picture shown once taken. */
-export function PhotoField({ label, again, line, onPhoto, busy, required }: {
+export function PhotoField({ label, again, line, onPhoto, onPicking, busy, required, longSide = 1600 }: {
   label: string; again: string; line?: string; onPhoto: (photo: Blob) => void; busy?: boolean; required?: boolean;
+  /** Told the moment a picture is taken, before it is made smaller: the page holds its Next until onPhoto. */
+  onPicking?: () => void;
+  /** The long side it is sent at: a sticker to be read keeps 1600px; a proof photo needs less. */
+  longSide?: number;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  // Two pictures taken close together can finish shrinking out of order: only the latest one counts.
+  const pick = useRef(0);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   async function picked(f: File | undefined) {
     if (!f) return;
-    const small = await shrinkPhoto(f);
-    setPreview(URL.createObjectURL(small));
-    onPhoto(small);
+    // The picture shows the moment it is taken; it is made smaller for sending after that.
+    const mine = ++pick.current;
+    setPreview(URL.createObjectURL(f));
+    onPicking?.();
+    const small = await shrinkPhoto(f, longSide);
+    if (mine === pick.current) onPhoto(small);
   }
   return (
     <div className="n-photo">
