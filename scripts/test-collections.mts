@@ -1706,7 +1706,8 @@ t('a unit left out of Collections is not listed on the review; its neighbours an
   assert.equal(excludedFrom(f, 'leasing', 'cr', 900216), false, 'only Collections leaves it out');
   const run = readFileSync('lib/collections-run.ts', 'utf8');
   assert.match(run, /cands: cands\.filter\(\(c\) => !unitLeftOut\(f, c\)\)/, 'the review read drops it');
-  assert.match(readFileSync('app/collections/review/ReviewTable.tsx', 'utf8'), /leaveUnitOut\(r\.id/, 'the review can leave a unit out');
+  assert.doesNotMatch(readFileSync('app/collections/review/ReviewTable.tsx', 'utf8'), /setModuleExclusion|Leave the unit out/, 'only Setup leaves a unit out (owner, Dec 21 2026)');
+  assert.match(readFileSync('app/collections/setup/LeftOut.tsx', 'utf8'), /setModuleExclusion\('collections', propertyId, true/, 'Setup leaves it out');
   assert.match(readFileSync('app/collections/setup/LeftOut.tsx', 'utf8'), /setModuleExclusion\('collections', r\.propertyId, false/, 'Setup can bring it back');
 });
 

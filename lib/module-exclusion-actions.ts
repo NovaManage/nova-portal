@@ -57,13 +57,16 @@ export async function setModuleExclusion(module: ExclusionModule | typeof OUR_OW
 }
 
 /**
- * The Rent Manager units of a property, for marking one unit as the company's own on Permissions. Read from
- * the shared unit list Leasing keeps (leasing_units, every unit of every portal property, by its own
- * location and PropertyID) with the service client, after checking the person may see Property ties.
+ * The Rent Manager units of a property, for leaving one unit out: as the company's own on Permissions, or out
+ * of one module on its setup page (`module`). Read from the shared unit list Leasing keeps (leasing_units, every
+ * unit of every portal property, by its own location and PropertyID) with the service client, after checking
+ * the person may see Property ties, or that module's setup part or the property list.
  */
-export async function unitsOf(propertyId: string): Promise<{ ok: true; units: Array<{ rmUnitId: number; name: string }> } | { ok: false; error: string }> {
+export async function unitsOf(propertyId: string, module?: ExclusionModule): Promise<{ ok: true; units: Array<{ rmUnitId: number; name: string }> } | { ok: false; error: string }> {
   const sb = await supabaseServer();
-  const no = await refusal(sb, MODULE_EXCLUSION_WRITER[OUR_OWN], 'view');
+  const no = module && (EXCLUSION_MODULES as readonly string[]).includes(module)
+    ? await refusalAny(sb, [['insurance.lists.properties', 'view'], [MODULE_EXCLUSION_WRITER[module], 'view']])
+    : await refusal(sb, MODULE_EXCLUSION_WRITER[OUR_OWN], 'view');
   if (no) return { ok: false, error: no };
   const f = await loadPropertyFoundation(sb);
   const top = nodeOf(f, topOfNode(f, propertyId));

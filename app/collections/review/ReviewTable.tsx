@@ -9,7 +9,7 @@ import { useRmRead } from '@/components/collections/useRmRead';
 import Calls from '@/components/collections/Calls';
 import ReviewList from '@/components/collections/ReviewList';
 import { REC } from '@/components/collections/TenantDetail';
-import { pullReviewNow, decide, acceptSuggestions, leaveUnitOut } from '@/lib/collections-actions';
+import { pullReviewNow, decide, acceptSuggestions } from '@/lib/collections-actions';
 import { addDays, todayNY, type ReviewKind } from '@/lib/collections';
 import { Alert, Badge, Button, CardFoot, Confirm, Footnote, LinkButton, Pills, useSticky, fmtDate, fmtMoney } from '@/components/ui';
 import type { Foundation } from '@/lib/property-foundation';
@@ -82,14 +82,6 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
     if (!res || !(await confirmWrite(r, d))) return false;
     return send(() => decide(r.id, d, undefined, res.note));
   };
-  /* A unit Nova can never NTQ (owner, Dec 21 2026: a condo unit where Nova only collects the HOA fee):
-     left out of Collections for good, not skipped every month. */
-  const leaveOut = async (r: any) => {
-    const res = await ask(`Leave ${r.property_short ?? ''} ${r.unit ?? ''} out of Collections`.replace(/\s+/g, ' '),
-      `${r.name} leaves this list and the unit is never listed for an NTQ again, whatever it owes. Use it for a unit the company does not own or manage. It can be brought back on Collections › Setup, under What is reviewed. Say why.`,
-      { cta: 'Leave the unit out' });
-    return res ? send(() => leaveUnitOut(r.id, res.note)) : false;
-  };
   const undo = async (r: any) => {
     const res = await ask('Undo the decision', `${r.name} goes back to “To decide”.`, { cta: 'Undo' });
     if (res) return run(() => decide(r.id, 'undo', undefined, res.note));
@@ -140,7 +132,6 @@ export default function ReviewTable({ rows, foundation, canEdit, months, month, 
           <Button variant={v('intake')} onClick={() => go('intake')}>Attorney intake</Button>
           <Button variant={v('wait')} onClick={() => go('wait')}>Wait…</Button>
           <Button variant={v('skip')} onClick={() => go('skip')}>Skip…</Button>
-          {r.rm_unit_id && <Button variant="ghost" onClick={async () => { if (await leaveOut(r)) next(); }}>Leave the unit out…</Button>}
         </div>
         <span className="n-sub">The suggested choice is gold. Choosing another asks why. {r.s8_tenant ? '' : 'NTQ asks you to confirm; the next tenant comes up while it is issued in Rent Manager and its letter made. '}
           Attorney intake starts the eviction in Rent Manager and leaves the NTQ and the case to the attorney; you fill out the intake from the case.</span>
