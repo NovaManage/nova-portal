@@ -3,10 +3,10 @@
 import { useState } from 'react';
 import ReadLine, { ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { saveComplianceSettings } from '@/lib/compliance-actions';
-import { JOB_HOURS_CAP } from '@/lib/compliance-core';
+import { JOB_HOURS_CAP, checkText, type AppworkCheck } from '@/lib/compliance-core';
 import type { ComplianceSettings } from '@/lib/compliance-run';
 import {
-  Badge, CardBody, Chip, DataTable, DL, Field, PageSection, SetupCard, SetupPage, fmtDateTime, orNotSet, plural, type Column, type SectionGroup,
+  Badge, CardBody, Chip, DataTable, DL, Field, Issue, Issues, PageSection, SetupCard, SetupPage, fmtDateTime, orNotSet, plural, type Column, type SectionGroup,
 } from '@/components/ui';
 
 /*
@@ -64,6 +64,9 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
 
   const good = (runs.find((r) => r.status === 'done') ?? null) as RunInfo;
   const last = (runs[0] ?? null) as RunInfo;
+  // The morning read's check against AppWork, from the last read that worked (Dec 21 2026).
+  const check: AppworkCheck | null = (runs.find((r) => r.status === 'done')?.counts?.aw_check ?? null) as AppworkCheck | null;
+  const checkProblems = check ? check.mismatches.length + check.noOrders.length + (check.error ? 1 : 0) : 0;
   const runCols: Column<Run>[] = [
     { key: 'started_at', label: 'When', render: (r) => fmtDateTime(r.started_at) },
     { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Morning read' : 'Refresh') },
@@ -79,7 +82,10 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
       { id: 'technicians', label: 'Technicians' },
       ...(violations ? [{ id: 'violations', label: 'Violations and Section 8' }] : []),
     ] },
-    { title: 'Reads', items: [{ id: 'reads', label: 'Rent Manager and AppWork', count: runs.length || null }] },
+    { title: 'Reads', items: [
+      { id: 'appwork-check', label: 'The portal against AppWork', count: checkProblems || null },
+      { id: 'reads', label: 'Rent Manager and AppWork', count: runs.length || null },
+    ] },
   ];
 
   return (
@@ -201,6 +207,22 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
 
       <PageSection id="reads" title="Reads of Rent Manager and AppWork"
         sub="Every morning at about 6 AM the portal reads both for the day before. Refresh now, on any Compliance page, reads them again.">
+        <SetupCard id="appwork-check" title="Does the portal match AppWork?"
+          sub="Every morning each property's work orders and move-out inspections are counted by status in AppWork and in the portal. Any difference is listed here." canEdit clip>
+          <CardBody>
+            {!check ? <span className="n-sub">Not checked yet: the next morning read checks every property.</span>
+              : check.error ? <Issues label="The check against AppWork">
+                <Issue what="The check against AppWork could not run" item={check.error} />
+              </Issues>
+              : !checkProblems ? <span className="n-sub">Every property matched AppWork ({plural(check.properties, 'property', 'properties')}), {fmtDateTime(check.at)}.</span>
+              : <Issues title={`${plural(checkProblems, 'difference')} from AppWork, ${fmtDateTime(check.at)}`}
+                foot="Refresh now reads AppWork again. A difference still here after that is a fault in the portal's read: tell whoever looks after the portal.">
+                {check.noOrders.map((p) => <Issue key={`none-${p.propertyId}`} what="No work orders at all" item={p.property} />)}
+                {check.mismatches.map((l) => <Issue key={`${l.kind}-${l.propertyId}`} what={`${l.kind === 'orders' ? 'Work orders' : 'Move-out inspections'} don't match AppWork`}
+                  item={<>{l.property}: {checkText(l)}</>} />)}
+              </Issues>}
+          </CardBody>
+        </SetupCard>
         <SetupCard id="reads" title="The last ten reads" sub="When each read ran and what it found." canEdit clip>
           <DataTable caption="The last ten reads" stickyKey="cm.setup.reads" rows={runs} rowKey={(r) => r.started_at} columns={runCols} compact
             empty={<CardBody><span className="n-sub">Nothing read yet.</span></CardBody>} />

@@ -250,11 +250,19 @@ const ts = (v: unknown): string | null => {
   return Number.isNaN(t) ? null : new Date(t).toISOString();
 };
 
+/* AppWork's status is what it says now; a date on the record can be left over from before. A
+   reopened order keeps its old completed_at, and a cancelled inspection brought back keeps its old
+   cancellation_date (Dec 2026: six move-out inspections completed in AppWork, and two open, were
+   kept as cancelled, so their move-outs showed no inspection). A date decides only when the status
+   is one we don't know. */
+const OPEN_STATUS = /^(open|assigned|unassigned|in[ _-]?progress|started|scheduled|pending|new|on[ _-]?hold|paused|re-?opened)\b/;
+
 export function orderState(status: unknown, completedAt: unknown): OrderState {
-  const s = fold(status);
+  const s = fold(status).trim();
   if (/cancel|withdr|void|delet|declin|reject|duplicate/.test(s)) return 'cancelled';
-  if (ts(completedAt) || /complet|done|closed|resolved|finish/.test(s)) return 'completed';
-  return 'open';
+  if (/complet|done|closed|resolved|finish/.test(s)) return 'completed';
+  if (OPEN_STATUS.test(s)) return 'open';
+  return ts(completedAt) ? 'completed' : 'open';
 }
 
 /** An order from AppWork's list (and, once read in full, its events). */
@@ -473,9 +481,13 @@ const dayOrTs = (v: unknown): string | null => {
 };
 
 export function toInspection(i: any): Insp {
-  const st = fold(i.status);
-  const state: OrderState = dayOrTs(i.cancellation_date) || /cancel|archiv|delet/.test(st) ? 'cancelled'
-    : dayOrTs(i.completion_date) || /complet|approved|done|finish/.test(st) ? 'completed' : 'open';
+  const st = fold(i.status).trim();
+  // The status first, as for an order (orderState): the dates only when AppWork's word is not one we know, the later one then.
+  const done = dayOrTs(i.completion_date), off = dayOrTs(i.cancellation_date);
+  const state: OrderState = /cancel|archiv|delet/.test(st) ? 'cancelled'
+    : /complet|approved|done|finish/.test(st) ? 'completed'
+    : OPEN_STATUS.test(st) ? 'open'
+    : done && (!off || done >= off) ? 'completed' : off ? 'cancelled' : 'open';
   const who = clean(i.assigned_to) || null;
   const n = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   return {
@@ -776,4 +788,44 @@ export function actionCounts(rows: Array<Parameters<typeof needsAction>[0]>, tod
   const none = act.filter((m) => m.status.state === 'none').length;
   const unassigned = act.filter((m) => m.status.state === 'unassigned').length;
   return { act: act.length, none, unassigned, overdue: act.length - none - unassigned };
+}
+
+/* ============================================== the daily check against AppWork */
+
+export type StateCounts = { open: number; completed: number; cancelled: number };
+export type CheckKind = 'orders' | 'move-out inspections';
+export type CheckLine = { propertyId: number; property: string; kind: CheckKind; appwork: StateCounts; portal: StateCounts };
+/** What the check found: where the portal's counts differ from AppWork's, and properties with no orders at all. */
+export type AppworkCheck = { at: string; properties: number; mismatches: CheckLine[]; noOrders: { propertyId: number; property: string }[]; error?: string };
+
+export const noCounts = (): StateCounts => ({ open: 0, completed: 0, cancelled: 0 });
+export const countStates = (states: OrderState[]): StateCounts => {
+  const c = noCounts();
+  for (const s of states) c[s]++;
+  return c;
+};
+
+/**
+ * Each property's counts by status, AppWork's against the portal's (owner, Dec 21 2026: the portal had
+ * drifted from AppWork for weeks unseen: no orders at small properties, inspections kept cancelled or
+ * open wrongly). Any difference is a problem to show, not a note; so is a property with no orders,
+ * which is how a read that skips a property looks. Counts only: AppWork's own totals were not to be believed.
+ */
+export function compareWithAppWork(lines: CheckLine[], at: string): AppworkCheck {
+  const same = (a: StateCounts, b: StateCounts) => a.open === b.open && a.completed === b.completed && a.cancelled === b.cancelled;
+  const props = new Set(lines.map((l) => l.propertyId));
+  return {
+    at, properties: props.size,
+    mismatches: lines.filter((l) => !same(l.appwork, l.portal)).sort((a, b) => a.property.localeCompare(b.property) || a.kind.localeCompare(b.kind)),
+    noOrders: lines.filter((l) => l.kind === 'orders' && l.appwork.open + l.appwork.completed + l.appwork.cancelled === 0
+      && l.portal.open + l.portal.completed + l.portal.cancelled === 0)
+      .map((l) => ({ propertyId: l.propertyId, property: l.property })).sort((a, b) => a.property.localeCompare(b.property)),
+  };
+}
+
+/** One line of a difference, in words: "AppWork 58 completed, the portal 0". */
+export function checkText(l: CheckLine): string {
+  const parts = (['open', 'completed', 'cancelled'] as const).filter((k) => l.appwork[k] !== l.portal[k])
+    .map((k) => `${k}: AppWork ${l.appwork[k]}, the portal ${l.portal[k]}`);
+  return parts.join('; ');
 }

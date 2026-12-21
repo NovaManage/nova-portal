@@ -11,13 +11,14 @@
  * location the move-out is in, by name, never carried across.
  */
 import { withRm, type RmClient } from '@/lib/rm-client';
-import { appworkConfigured, awInspections, awInspectionTemplates, awOrder, awOrders, awProperties, inBatches, AppworkError } from '@/lib/appwork';
+import { appworkConfigured, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, inBatches, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
+import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
-  addDays, classifyEviction, clean, d10, findInspection, fold, isMoveOutTemplate, isTransfer,
+  addDays, classifyEviction, clean, compareWithAppWork, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer,
   moveOutPlaces, normalizeOrder, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
-  type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
+  type AppworkCheck, type CheckLine, type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
 } from '@/lib/compliance-core';
 
 type Db = any;
@@ -26,8 +27,10 @@ const STALE_MS = 6 * 60_000;
 const KEEP_FAILED_DAYS = 14;
 /** How far back the work orders are listed. An order open longer than this is not seen. */
 const ORDER_DAYS = 400;
-/** Orders read in full per run (for their timers and assignment times); the rest next run. */
-const DETAIL_CAP = 600;
+/** Orders read in full per run (for their timers and assignment times); the rest next run. A run read
+    1,000 in about 30 seconds (Dec 2026), so 2,000 catches up the orders whose detail the old 1,000-row
+    read wiped (about 7,600) in four mornings, well inside the five minutes a run has. */
+const DETAIL_CAP = 2000;
 /** Open orders assigned to a technician, read in full again on every run for their timers (the hours
     worked on jobs not finished yet); the oldest wait for the next run past this many. */
 const OPEN_DETAIL_CAP = 600;
@@ -58,7 +61,7 @@ export async function loadSettings(db: Db): Promise<ComplianceSettings> {
 }
 
 export type RunResult =
-  | { ok: true; id: string; asOf: string; counts: Record<string, number>; problems: number }
+  | { ok: true; id: string; asOf: string; counts: Record<string, unknown>; problems: number }
   | { ok: false; error: string; skipped?: boolean };
 
 /* ======================================================== Rent Manager */
@@ -157,7 +160,7 @@ async function readLocation(rm: RmClient, loc: { key: LocKey; id: number; name: 
  * The make-ready board is not read: Nova doesn't use it (owner, 11/2026). Templates are kept for the Setup picker.
  */
 async function readMoveOutSide(db: Db, propIds: number[], settings: ComplianceSettings, today: string, issues: string[])
-  : Promise<{ inspections: Insp[]; counts: Record<string, number> }> {
+  : Promise<{ inspections: Insp[]; from: string; to: string; counts: Record<string, number> }> {
   const templates = await awInspectionTemplates();
   await db.from('compliance_settings').update({ aw_templates: templates }).eq('id', true);
   const chosen = templates.filter((t) => isMoveOutTemplate(t, settings.move_out_templates));
@@ -203,25 +206,156 @@ async function readMoveOutSide(db: Db, propIds: number[], settings: ComplianceSe
     const { error } = await db.from('compliance_tech_inspections').upsert(part, { onConflict: 'inspection_id' });
     if (error) throw new Error(`AppWork inspections could not be kept for the technicians: ${error.message}`);
   }
+  await settleInspections(db, new Set(got.rows.map((r: any) => Number(r.id))), seen, issues);
   const tpl: Record<string, number> = {};
   for (const i of all) tpl[i.template || '(none)'] = (tpl[i.template || '(none)'] ?? 0) + 1;
   issues.push(`Inspections: ${all.length} found, ${inspections.length} on the move-out template. AppWork: ${got.probes.map((p) => p.label).join(', ')}. `
     + `Templates found: ${Object.entries(tpl).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}.`);
 
-  return { inspections, counts: { aw_inspections: inspections.length } };
+  return { inspections, from, to, counts: { aw_inspections: inspections.length } };
+}
+
+/** Open rows AppWork no longer lists, looked up one by one per run at most; the rest wait for the next run. */
+const SETTLE_CAP = 400;
+
+/**
+ * Each open row AppWork's list no longer returns, asked for by its id (at most SETTLE_CAP a run):
+ * what AppWork has now, the ones it no longer has (404), and how many could not be asked.
+ */
+export async function lookUpStale(ids: number[], lookup: (id: number) => Promise<any>, cap = SETTLE_CAP)
+  : Promise<{ found: Map<number, any>; gone: number[]; failed: number; left: number }> {
+  const found = new Map<number, any>();
+  const gone: number[] = [];
+  let failed = 0;
+  await inBatches(ids.slice(0, cap), 6, async (id) => {
+    try { const d = await lookup(id); if (d && typeof d === 'object') found.set(id, d); else failed++; }
+    catch (e) { if (e instanceof AppworkError && e.status === 404) gone.push(id); else failed++; }
+  });
+  return { found, gone, failed, left: Math.max(0, ids.length - cap) };
+}
+
+/**
+ * Inspections kept open that this read did not return. The read asks only for open and completed
+ * ones, so a cancelled inspection simply stops coming back, and until Dec 2026 it stayed open here
+ * for good (416 such rows). Each is asked for by its id and kept as AppWork has it now; one AppWork
+ * no longer has at all is kept as cancelled. Called only after a complete read: a failed one throws
+ * before this. Until then the pages count no open row the last good read did not see (seen_at).
+ */
+async function settleInspections(db: Db, returned: Set<number>, seen: string, issues: string[]): Promise<void> {
+  const open = new Map<number, any>();
+  for (const table of ['compliance_inspections', 'compliance_tech_inspections']) {
+    const { data, error } = await readAll<any>(() => db.from(table).select('inspection_id, completed_at, seen_at').eq('state', 'open').order('inspection_id'));
+    if (error) throw new Error(`Open inspections could not be read: ${error.message}`);
+    for (const r of data) if (!returned.has(Number(r.inspection_id))) {
+      const had = open.get(Number(r.inspection_id));
+      open.set(Number(r.inspection_id), had && String(had.seen_at ?? '') < String(r.seen_at ?? '') ? had : r);
+    }
+  }
+  // The longest unseen first, so a backlog past the cap moves on each run instead of asking the same ones.
+  const ids = [...open.keys()].sort((a, b) => String(open.get(a)?.seen_at ?? '').localeCompare(String(open.get(b)?.seen_at ?? '')) || a - b);
+  const look = await lookUpStale(ids, awInspection);
+  let failed = look.failed, settled = 0;
+  const patches: [number, Record<string, unknown>][] = [
+    ...[...look.found].map(([id, d]): [number, Record<string, unknown>] => {
+      const n = toInspection({ ...d, id });
+      return [id, { status: n.status || 'unknown', state: n.state, completed_at: n.completedAt ?? open.get(id)?.completed_at ?? null, seen_at: seen }];
+    }),
+    ...look.gone.map((id): [number, Record<string, unknown>] => [id, { status: 'not in AppWork', state: 'cancelled', seen_at: seen }]),
+  ];
+  for (const [id, patch] of patches) {
+    let ok = true;
+    for (const table of ['compliance_inspections', 'compliance_tech_inspections']) {
+      const { error } = await db.from(table).update(patch).eq('inspection_id', id);
+      if (error) ok = false;
+    }
+    if (ok) settled++; else failed++;
+  }
+  if (ids.length) issues.push(`Inspections kept open that AppWork no longer lists: ${ids.length}; ${settled} looked up and kept as AppWork has them now`
+    + `${failed ? `, ${failed} could not be looked up` : ''}${look.left ? `, ${look.left} left for the next run` : ''}.`);
+}
+
+/**
+ * Every order kept, read whole. Until Dec 2026 this was one plain select, which stops at 1,000 rows
+ * (of 12,000): every other order looked never read, and the run wrote detail false and no timers over
+ * what an earlier run had saved, so most technicians' hours by day were lost. A read that fails stops
+ * the run rather than carry on with part of the table.
+ */
+export async function keptOrders(db: Db): Promise<Map<number, any>> {
+  const { data, error } = await readAll<any>(() => db.from('compliance_work_orders')
+    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, work_spans, state, status, seen_at, property_id')
+    .order('order_id'));
+  if (error) throw new Error(`The kept AppWork orders could not be read: ${error.message}`);
+  return new Map<number, any>(data.map((r: any) => [Number(r.order_id), r]));
+}
+
+/**
+ * The daily check against AppWork (owner, Dec 21 2026): for every property, its orders counted by status
+ * from AppWork's lists asked one status at a time (a second way of asking from the full list the read
+ * uses), against the orders the portal keeps from this read; and its move-out inspections, open and
+ * completed, against the portal's from the same days. Never stops the run: a check that cannot run says so.
+ */
+export async function checkAgainstAppWork(db: Db, props: { id: number; name: string }[], orderFrom: string, today: string,
+  orderIds: Set<number>, moveOut: Insp[], inspFrom: string, inspTo: string): Promise<AppworkCheck> {
+  const at = new Date().toISOString();
+  try {
+    const statuses = ['assigned', 'unassigned', 'completed', 'cancelled'] as const;
+    const aw = new Map<number, ReturnType<typeof noCounts>>();
+    await inBatches(props, 4, async (p) => {
+      const c = noCounts();
+      for (const st of statuses) {
+        const rows = await awOrdersWithStatus(p.id, st, orderFrom, today);
+        c[orderState(st, null)] += rows.length;
+      }
+      aw.set(p.id, c);
+    });
+    const { data: kept, error } = await readAll<any>(() => db.from('compliance_work_orders').select('order_id, property_id, state').order('order_id'));
+    if (error) throw new Error(error.message);
+    const mine = new Map<number, ReturnType<typeof noCounts>>();
+    for (const r of kept) {
+      if (!orderIds.has(Number(r.order_id)) || r.property_id == null) continue;
+      const c = mine.get(Number(r.property_id)) ?? mine.set(Number(r.property_id), noCounts()).get(Number(r.property_id))!;
+      if (r.state in c) c[r.state as 'open']++;
+    }
+    const { data: insp, error: e2 } = await readAll<any>(() => db.from('compliance_inspections').select('inspection_id, property_id, state, created_at_aw').order('inspection_id'));
+    if (e2) throw new Error(e2.message);
+    // AppWork's inspection list is asked for open and completed only, so those two are what is compared.
+    const openDone = (c: ReturnType<typeof noCounts>) => ({ ...c, cancelled: 0 });
+    const lines: CheckLine[] = [];
+    for (const p of props) {
+      lines.push({ propertyId: p.id, property: p.name, kind: 'orders', appwork: aw.get(p.id) ?? noCounts(), portal: mine.get(p.id) ?? noCounts() });
+      const a = openDone(countStates(moveOut.filter((i) => i.propertyId === p.id).map((i) => i.state)));
+      const k = openDone(countStates(insp.filter((r: any) => Number(r.property_id) === p.id && r.state !== 'cancelled')
+        .filter((r: any) => { const d = nyDay(r.created_at_aw); return !!d && d >= inspFrom && d <= inspTo; }).map((r: any) => r.state)));
+      if (a.open + a.completed + k.open + k.completed) lines.push({ propertyId: p.id, property: p.name, kind: 'move-out inspections', appwork: a, portal: k });
+    }
+    return compareWithAppWork(lines, at);
+  } catch (e: any) {
+    return { at, properties: props.length, mismatches: [], noOrders: [], error: String(e?.message ?? e) };
+  }
 }
 
 /** Every AppWork work order of the last 400 days: the technicians' work. */
-async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; counts: Record<string, number> }> {
+async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; counts: Record<string, number> }> {
   const from = addDays(today, -ORDER_DAYS);
   const lists = await inBatches(props, 6, (p) => awOrders(p.id, from, today));
   const listed = new Map<number, any>();
   for (const rows of lists) for (const o of rows) if (o?.id != null) listed.set(Number(o.id), o);
 
   // What was read in full before is kept: a completed order does not change.
-  const { data: have } = await db.from('compliance_work_orders')
-    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, state, seen_at');
-  const kept = new Map<number, any>((have ?? []).map((r: any) => [Number(r.order_id), r]));
+  const kept = await keptOrders(db);
+
+  /* An order kept open that the list no longer returns (opened more than 400 days ago, or at a property
+     no longer listed) stayed open here for good until Dec 2026 (33 such). Each is asked for by its id and
+     goes through as if listed, as AppWork has it now; one AppWork no longer has is kept as cancelled. */
+  const stale = [...kept.values()].filter((k) => k.state === 'open' && !listed.has(Number(k.order_id)))
+    .sort((a, b) => String(a.seen_at ?? '').localeCompare(String(b.seen_at ?? '')) || Number(a.order_id) - Number(b.order_id)).map((k) => Number(k.order_id));
+  const look = await lookUpStale(stale, awOrder);
+  const settledFull = new Map<number, any>([...look.found].filter(([, d]) => d?.id != null));
+  for (const [id, d] of settledFull) listed.set(id, d);
+  const gone = look.gone;
+  const staleFailed = look.failed + (look.found.size - settledFull.size);
+  if (stale.length) issues.push(`Orders kept open that AppWork no longer lists: ${stale.length}; ${settledFull.size + gone.length} looked up and kept as AppWork has them now`
+    + `${staleFailed ? `, ${staleFailed} could not be looked up` : ''}${look.left ? `, ${look.left} left for the next run` : ''}.`);
 
   // Read in full once it is completed (for when the tech started it); a completed order does not change.
   const wants = [...listed.values()].filter((o) => {
@@ -238,8 +372,8 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
     .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
   if (openWants.length > OPEN_DETAIL_CAP) issues.push(`${openWants.length - OPEN_DETAIL_CAP} open AppWork orders were not read for their timers this time.`);
   const batch = [...wants.slice(0, DETAIL_CAP), ...openWants.slice(0, OPEN_DETAIL_CAP)];
-  const details = new Map<number, any>();
-  await inBatches(batch, 8, async (o) => {
+  const details = new Map<number, any>(settledFull);
+  await inBatches(batch.filter((o) => !details.has(Number(o.id))), 8, async (o) => {
     try { details.set(Number(o.id), await awOrder(Number(o.id))); } catch { /* read next run */ }
   });
   if (wants.length > batch.length) issues.push(`${wants.length - batch.length} AppWork orders still to be read in full; the next runs read them.`);
@@ -276,11 +410,17 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
       category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
       assigned_to: n.assignedTo, assigned_to_id: n.assignedToId, assigned_to_type: n.assignedToType,
       created_at_aw: n.createdAt, assigned_at: n.assignedAt, started_at: n.startedAt, completed_at: n.completedAt,
-      work_minutes: n.workMinutes, work_from: n.workFrom, detail: n.detail, timing_raw: timing, work_spans: spans, seen_at: seen,
+      work_minutes: n.workMinutes ?? (k?.work_minutes ?? null), work_from: n.workFrom ?? (k?.work_from ?? null), detail: n.detail,
+      // Nothing saved is written over with nothing: with no events read this time, the kept ones and their stretches stay.
+      timing_raw: timing, work_spans: spans ?? (k?.work_spans ?? null), seen_at: seen,
     });
   }
   for (const part of chunks(rows, 500)) {
     const { error } = await db.from('compliance_work_orders').upsert(part, { onConflict: 'order_id' });
+    if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
+  }
+  for (const part of chunks(gone, 200)) {
+    const { error } = await db.from('compliance_work_orders').update({ status: 'not in AppWork', state: 'cancelled', seen_at: seen }).in('order_id', part);
     if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
   }
   const statuses: Record<string, number> = {};
@@ -290,7 +430,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
     aw_read_in_full: details.size, aw_timed: orders.filter((o) => o.workMinutes != null).length,
   };
   issues.push(`AppWork statuses seen: ${Object.entries(statuses).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
-  return { orders, counts };
+  return { orders, from, counts };
 }
 
 /* ================================================================= a run */
@@ -320,7 +460,11 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const props = await awProperties();
       const side = await readMoveOutSide(db, props.map((p) => p.id), settings, today, issues);
       const ord = await readOrders(db, props, today, issues);
-      return { ...side, orders: ord.orders, counts: { ...side.counts, ...ord.counts } };
+      const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to);
+      if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
+      else if (check.mismatches.length || check.noOrders.length) issues.push(`The portal does not match AppWork at ${check.mismatches.length} propert${check.mismatches.length === 1 ? 'y' : 'ies'}`
+        + `${check.noOrders.length ? `, and ${check.noOrders.length} ha${check.noOrders.length === 1 ? 's' : 've'} no orders at all` : ''}; see Compliance setup.`);
+      return { ...side, orders: ord.orders, counts: { ...side.counts, ...ord.counts, aw_check: check } };
     })().catch((e) => {
       throw new Error(e instanceof AppworkError ? e.message : `AppWork could not be read: ${String(e?.message ?? e)}`);
     });
@@ -402,7 +546,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     /* A lease whose move-out was taken back in Rent Manager (a scheduled one cancelled) is gone
        from the window it was read in; it goes from here too. */
     const keys = new Set(rows.map((r) => `${r.location_id}|${r.lease_id}`));
-    const { data: inWindow } = await db.from('compliance_move_outs').select('location_id, lease_id').gte('move_out', from).lte('move_out', to);
+    const { data: inWindow } = await readAll<any>(() => db.from('compliance_move_outs').select('location_id, lease_id').gte('move_out', from).lte('move_out', to).order('location_id').order('lease_id'));
     for (const r of inWindow ?? []) {
       if (!keys.has(`${r.location_id}|${r.lease_id}`)) {
         await db.from('compliance_move_outs').delete().eq('location_id', r.location_id).eq('lease_id', r.lease_id);
