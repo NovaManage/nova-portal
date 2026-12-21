@@ -60,7 +60,7 @@ export default function RunView({ run, bills, canPost }: {
 
   return (
     <Page template="detail">
-      <PageHead crumbs={[{ label: 'Billing', href: '/inventory/billing' }]} title={`Week of ${fmtDate(run.weekStart)}`}
+      <PageHead crumbs={[{ label: 'Weekly runs', href: '/inventory/billing' }]} title={`Week of ${fmtDate(run.weekStart)}`}
         badge={<Badge tone={status.tone}>{status.label}</Badge>}
         lede={`${fmtDate(run.weekStart)} to ${fmtDate(run.weekEnd)}${run.postedAt ? `. Posted ${fmtDateTime(run.postedAt)}.` : '.'}`}
         actions={postable ? <Button variant="primary" busy={busy === 'post'}

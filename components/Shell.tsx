@@ -81,7 +81,12 @@ function TemplateRail({ path }: { path: string }) {
 /** The phone's tab bar: Home, the modules, and More. */
 function BottomNav({ onMore, moreOpen }: { onMore: () => void; moreOpen: boolean }) {
   const { tabs, here } = useModuleTabs();
-  const shown = tabs.filter((t) => t.key !== 'admin').slice(0, 5);
+  // Five fit. The module the person is in always has its tab, in the last place if it isn't among the first
+  // five (owner, Dec 21 2026: Inventory, the seventh, was only reachable through More on a phone).
+  const all = tabs.filter((t) => t.key !== 'admin');
+  const first = all.slice(0, 5);
+  const current = all.find((t) => t.key === here);
+  const shown = current && !first.includes(current) ? [...first.slice(0, 4), current] : first;
   return (
     <nav className="n-bottomnav" aria-label="Modules">
       {shown.map((t) => (

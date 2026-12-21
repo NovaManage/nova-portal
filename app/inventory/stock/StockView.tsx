@@ -45,7 +45,8 @@ export default function StockView({ rows, appliances, count, canEdit }: {
       {error && <Alert tone="stop" slim title={error} />}
       <Figures label="Stock" items={[
         { label: 'Value at cost', value: fmtMoney(rows.reduce((s, r) => s + r.value, 0)) },
-        { label: 'Low', value: String(low.length), tone: low.length ? 'warn' : undefined },
+        // With no reorder point anywhere nothing can be low; the tile says so rather than a reassuring 0.
+        { label: 'Low', value: rows.some((r) => r.reorder != null) ? String(low.length) : 'No reorder points set', tone: low.length ? 'warn' : undefined },
         { label: 'Appliances in the warehouse', value: String(appliances.reduce((s, a) => s + a.inStock, 0)) },
         { label: 'Appliances expected', value: String(appliances.reduce((s, a) => s + a.expected, 0)) },
       ]} />

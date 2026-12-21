@@ -64,18 +64,19 @@ export default function AppliancesView({ rows: all, flags, canEdit, staleDays, f
             <ul className="n-list">
               {flags.map((f) => (
                 <li key={f.id}>
-                  <span>
+                  <div className="n-grow">
                     <strong>{FLAG_WORDS[f.kind] ?? f.kind}</strong>
                     <br /><span className="n-muted">{[f.serial && `Serial ${f.serial}`, f.model, f.unit, f.reason && reasonWords(f.reason), f.by,
                       fmtDateTime(f.at)].filter(Boolean).join('\u00a0· ')}</span>
                     {f.pieceId && <> <a className="n-link" href={`/inventory/appliances/${f.pieceId}`}>Open the appliance</a></>}
                     {f.photo && <> <TextButton onClick={() => photo(f.photo!)}>See the photo</TextButton></>}
-                  </span>
-                  {canEdit && <span className="n-row">
-                    <input className="n-input" aria-label="What was done" placeholder="What was done"
-                      value={doing[f.id] ?? ''} onChange={(e) => setDoing({ ...doing, [f.id]: e.target.value })} />
-                    <Button size="sm" disabled={!(doing[f.id] ?? '').trim()} onClick={() => settle(f.id)}>Mark it done</Button>
-                  </span>}
+                    {/* Always under the words, so every flag reads the same however long its line is. */}
+                    {canEdit && <div className="n-row">
+                      <input className="n-input" aria-label="What was done" placeholder="What was done"
+                        value={doing[f.id] ?? ''} onChange={(e) => setDoing({ ...doing, [f.id]: e.target.value })} />
+                      <Button size="sm" disabled={!(doing[f.id] ?? '').trim()} onClick={() => settle(f.id)}>Mark it done</Button>
+                    </div>}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -92,7 +93,7 @@ export default function AppliancesView({ rows: all, flags, canEdit, staleDays, f
         ]} />
       </Toolbar>
       {shown.length === 0 ? <Empty title="No appliances here">{placed ? 'None is in or meant for a unit at the places picked. Pick other places, or press Clear filters.' : undefined}</Empty>
-        : <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} rowHref={(r) => `/inventory/appliances/${r.id}`}
+        : <DataTable columns={columns} rows={shown} rowKey={(r) => r.id} pageSize={25} rowHref={(r) => `/inventory/appliances/${r.id}`}
             defaultSort={{ key: 'waiting', dir: 'desc' }} stickyKey="inventory-appliances" caption="Appliances" totalsLabel={(rs) => plural(rs.length, 'appliance')} />}
     </Page>
   );

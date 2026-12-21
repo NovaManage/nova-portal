@@ -12,8 +12,8 @@ import { plainError } from '@/lib/plain-error';
 type RunRow = { id: string; weekStart: string; weekEnd: string; status: string; postedAt: string | null; bills: number; total: number; blocked: number; byHand: number };
 type OpenRow = { id: string; kind: string; place: string; state: string; ref: string | null; amount: number | null; error: string | null; at: string; href: string | null };
 
-export default function BillingView({ runs, open, due, canPrepare, canPost }: {
-  runs: RunRow[]; open: OpenRow[]; due: { start: string; end: string } | null; canPrepare: boolean; canPost: boolean;
+export default function BillingView({ runs, open, due, missing, canPrepare, canPost }: {
+  runs: RunRow[]; open: OpenRow[]; due: { start: string; end: string } | null; missing: string[]; canPrepare: boolean; canPost: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,6 +46,8 @@ export default function BillingView({ runs, open, due, canPrepare, canPost }: {
           Prepare the week of {fmtDate(due.start)} now</Button> : undefined} />
       {error && <Alert tone="stop" slim title={error} />}
       {note && <Alert tone="ok" slim title={note} />}
+      {missing.length > 0 && <Alert tone="info" slim title={<>No run was prepared for the week{missing.length > 1 ? 's' : ''} of {missing.map((w) => fmtDate(w)).join(', ')}.
+        Nothing is lost: each run takes every earlier entry not yet billed, so they are in the next run.</>} />}
 
       {open.length > 0 && (
         <Card>

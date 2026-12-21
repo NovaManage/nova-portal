@@ -8,6 +8,8 @@ import BillingView from './BillingView';
 
 export const dynamic = 'force-dynamic';
 
+const nextWeek = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+
 /**
  * Inventory › Billing (plan 3.4): every weekly run, newest first, and each Rent Manager posting that needs
  * a person (its answer lost, refused, in a closed period, or the first of its kind waiting to be checked).
@@ -23,8 +25,14 @@ export default async function BillingPage() {
   const place = new Map(map.map((m) => [m.location_id, m.location_name]));
   const due = weekToBill(todayNY());
   const canPost = holds(p, 'inventory.billing.runs', 'edit') && holds(p, 'inventory.post_rm', 'allow');
+  // Weeks between the first run and the one due now that were never prepared (the Monday job didn't run).
+  // Nothing is lost: each run takes every earlier entry not yet billed, but the page says so.
+  const had = new Set(runs.map((r) => r.week_start));
+  const missing: string[] = [];
+  const first = runs.map((r) => r.week_start).sort()[0];
+  for (let w = first; w && w < due.start; w = nextWeek(w)) if (!had.has(w)) missing.push(w);
 
-  return <BillingView canPrepare={holds(p, 'inventory.billing.runs', 'edit')} canPost={canPost}
+  return <BillingView missing={missing} canPrepare={holds(p, 'inventory.billing.runs', 'edit')} canPost={canPost}
     due={runs.some((r) => r.week_start === due.start) ? null : due}
     runs={runs.map((r) => ({
       id: r.id, weekStart: r.week_start, weekEnd: r.week_end, status: r.status, postedAt: r.posted_at,

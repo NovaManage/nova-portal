@@ -47,7 +47,7 @@ export default function CountFlow({ lang, countId, items, seen: seenStart }: { l
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error ?? res.statusText);
       if (!r.readable || !r.serial) { setProblem(t(lang, 'not_read')); return; }
-      const m = await findAppliance({ serial: r.serial });
+      const m = r.match ?? await findAppliance({ serial: r.serial });
       if (!m.ok) throw new Error(m.error);
       if (m.kind !== 'found') { setProblem(t(lang, 'no_box_match')); return; }
       const s = await saveCount({ countId: countId!, itemId: m.pieces[0].item_id, pieceId: m.pieces[0].id });
