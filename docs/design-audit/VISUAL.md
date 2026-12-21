@@ -1308,3 +1308,5 @@ The owner asked for everything else the reviews found to be fixed. Each page bel
 | Appliances `/inventory/appliances` | good (g g g g g g g g) | Each flag's "What was done" box sits under its words, the same for every flag; the list shows 25 at a time with Show more (a phone was a 25,000px stack). |
 | Stock `/inventory/stock` | good (g g g g g g g g) | The Low tile says "No reorder points set" rather than 0 when no item has one. |
 | Today `/inventory` | good (g g g g g g g g) | Stock at cost in cents, as on Stock. On a phone the tab bar always shows the module you are in (Inventory was only under More). |
+| Count (phone) `/inventory/field/count` | good (g g g g g g g g) | A sticker read comes back with its appliance already found, one trip instead of two. No layout change. |
+| Find (phone) `/inventory/field/find` | good (g g g g g g g g) | As Count. |
