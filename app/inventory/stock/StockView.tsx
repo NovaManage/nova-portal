@@ -34,8 +34,12 @@ export default function StockView({ rows, appliances, count, canEdit }: {
   ];
 
   const diffs = count?.lines.filter((l) => l.counted != null && l.counted !== l.now) ?? [];
+  /* An item not counted yet holds the close only while the portal has some of it on hand. With none on hand,
+     closing writes nothing for it (an uncounted line changes no stock), so an empty warehouse's count can be
+     closed without a 0 typed for every item (owner, Dec 21 2026: a count left open with nothing in stock). */
   const notYet = count?.lines.filter((l) => l.counted == null) ?? [];
-  const missing = notYet.length;
+  const blocking = notYet.filter((l) => l.now > 0);
+  const missing = blocking.length;
 
   return (
     <Page template="list">
@@ -54,11 +58,12 @@ export default function StockView({ rows, appliances, count, canEdit }: {
       {count && (
         <Card>
           <CardHead title={`The count for ${fmtDate(count.month)}`}
-            sub={`${count.lines.length - missing} of ${count.lines.length} items counted\u00a0· ${plural(count.appliancesSeen, 'appliance')} seen. The phones show “Count the warehouse” until it is closed.`}
+            sub={`${count.lines.length - notYet.length} of ${count.lines.length} items counted\u00a0· ${plural(count.appliancesSeen, 'appliance')} seen. The phones show “Count the warehouse” until it is closed.`}
             actions={canEdit ? <Button variant="primary" busy={busy} disabled={missing > 0}
               onClick={() => run(() => closeCount(count.id))}>Close the count</Button> : undefined} />
           <CardBody>
-            {missing > 0 && <Alert tone="info" slim title={<>Not counted yet: {notYet.map((l) => l.name).join(', ')}. It can be closed once every item is counted.</>} />}
+            {missing > 0 && <Alert tone="info" slim title={<>Not counted yet: {blocking.map((l) => l.name).join(', ')}. It can be closed once every item the portal has on hand is counted.</>} />}
+            {missing === 0 && notYet.length > 0 && <p className="n-muted">Not counted: {notYet.map((l) => l.name).join(', ')}. The portal has none on hand, so closing leaves them at none.</p>}
             {diffs.length === 0 ? <p className="n-muted">No differences so far.</p> : (
               <ul className="n-list">
                 {diffs.map((l) => (

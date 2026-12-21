@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRun } from '@/lib/useRun';
 import { useToast } from '@/components/Toast';
@@ -8,7 +8,7 @@ import { PageSection, CardBody, DataTable, Badge, Button, Dialog, Switch, Footno
   Alert, DL, Field, Fold, PropertySelect, SetupPage, SetupCard, useSetupCards, type Column, type SectionGroup } from '@/components/ui';
 import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
-import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, findCustomers,
+import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, rmItems, findCustomers,
   type ItemInput, type PlaceChange } from '@/lib/inventory-office';
 import { readRentManagerNow } from '@/lib/inventory-billing-actions';
 import { stillNeeds, suggestFor, suggestVendor, type Choice, type Choices } from '@/lib/inventory-rm-setup';
@@ -130,13 +130,24 @@ export default function SetupView({ can, items, settings, locations, properties,
 
   /* ---------------------------------------------------------------- catalog */
   const [editing, setEditing] = useState<ItemInput | null>(null);
+  /* The Rent Manager item is picked from the billing location's own inventory items, read once when an item
+     is first opened (owner, Dec 21 2026: linked through Rent Manager, never typed). */
+  const [rmList, setRmList] = useState<Choice[] | null | undefined>(undefined);
+  const [rmListError, setRmListError] = useState<string | null>(null);
+  const editingOpen = editing != null;
+  useEffect(() => {
+    if (!editingOpen || rmList !== undefined || rmListError) return;
+    let live = true;
+    rmItems().then((r) => { if (!live) return; if (r.ok) setRmList(r.items); else setRmListError(plainError(r.error)); });
+    return () => { live = false; };
+  }, [editingOpen, rmList, rmListError]);
   const itemColumns: Column<Item>[] = [
     { key: 'name', label: 'Item', render: (i) => <>{i.name} {!i.active && <Badge tone="neutral">Not stocked</Badge>}</> },
     { key: 'name_es', label: 'In Spanish', phoneHide: true },
     { key: 'category', label: 'Type', render: (i) => CATEGORY_LABEL[i.category] },
     { key: 'price', label: 'Billed at', noSort: true, render: priceWords },
     // A number not set is a blank cell; the items missing their Rent Manager item are said once above the table.
-    { key: 'rm_item_id', label: 'Rent Manager item', kind: 'num', phoneHide: true, render: (i) => (i.rm_item_id == null ? '' : String(i.rm_item_id)) },
+    { key: 'rm_item_name', label: 'Rent Manager item', phoneHide: true, render: (i) => (i.rm_item_id == null ? '' : i.rm_item_name ?? `Number ${i.rm_item_id}`) },
     { key: 'reorder_point', label: 'Reorder at', kind: 'num', phoneHide: true, render: (i) => (i.reorder_point == null ? '' : String(i.reorder_point)) },
     ...(can.catalog ? [{ key: 'edit', label: '', noSort: true, render: (i: Item) => <Button size="sm" variant="ghost" onClick={() => setEditing(toInput(i))}>Change</Button> }] : []),
   ];
@@ -417,8 +428,16 @@ export default function SetupView({ can, items, settings, locations, properties,
             )}
           </div>
           <div className="n-form-grid">
-            <Field label="Rent Manager item" htmlFor="i-rm" hint="In the billing location." optional>
-              <NumberInput id="i-rm" value={editing.rm_item_id} onChange={(v) => setEditing({ ...editing, rm_item_id: v })} /></Field>
+            {rmListError ? (
+              <Field label="Rent Manager item" htmlFor="i-rm" optional>
+                <Alert tone="stop" slim title={rmListError} /></Field>
+            ) : rmList === undefined ? (
+              <Field label="Rent Manager item" htmlFor="i-rm" hint="Reading the billing location’s items…" optional>
+                <select id="i-rm" className="n-select" disabled><option>{editing.rm_item_id == null ? 'Not picked' : 'Reading…'}</option></select></Field>
+            ) : (
+              <Pick id="i-rm" label="Rent Manager item" hint={rmList ? "From the billing location’s inventory items in Rent Manager." : "Its number in the billing location: Rent Manager can’t be read on this server."} list={rmList}
+                value={editing.rm_item_id} onChange={(v) => setEditing({ ...editing, rm_item_id: v })} optional />
+            )}
             {editing.category !== 'appliances' && <Field label="Reorder at" htmlFor="i-reorder" optional>
               <NumberInput id="i-reorder" value={editing.reorder_point} onChange={(v) => setEditing({ ...editing, reorder_point: v })} /></Field>}
           </div>

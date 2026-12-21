@@ -286,7 +286,7 @@ change-log triggers, views `security_invoker`.
 
 | Table | What it holds | Owner part |
 |---|---|---|
-| `inventory_items` | catalog: kind (counted / tracked), category, name, Spanish name, unit word, size, Rent Manager item id, billing rule (percent bp / add cents / flat price cents / none), photo required, reorder point, active | setup.catalog |
+| `inventory_items` | catalog: kind (counted / tracked), category, name, Spanish name, unit word, size, Rent Manager item id and its name (picked from the billing location's Rent Manager items), billing rule (percent bp / add cents / flat price cents / none), photo required, reorder point, active | setup.catalog |
 | `inventory_vendor_lines` | learned matches: Rent Manager vendor + normalised model / SKU / wording → item | purchases |
 | `inventory_documents` | uploaded file path, sha256, reading (json), status, vendor, number, date, totals | purchases |
 | `inventory_purchases`, `inventory_purchase_lines` | the saved purchase, its lines, extras' shares, cost per piece (two prices at most), pay source | purchases |

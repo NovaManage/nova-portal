@@ -7845,6 +7845,7 @@ CREATE TABLE public.inventory_items (
     active boolean DEFAULT true NOT NULL,
     sort integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    rm_item_name text,
     CONSTRAINT inventory_items_appliance_kind_check CHECK ((appliance_kind = ANY (ARRAY['fridge'::text, 'range_electric'::text, 'range_gas'::text]))),
     CONSTRAINT inventory_items_category_check CHECK ((category = ANY (ARRAY['flooring'::text, 'door_locks'::text, 'smoke_detectors'::text, 'appliances'::text]))),
     CONSTRAINT inventory_items_check CHECK (((price_rule = 'percent'::text) = (price_bp IS NOT NULL))),
@@ -7860,6 +7861,12 @@ CREATE TABLE public.inventory_items (
 );
 
 ALTER TABLE public.inventory_items OWNER TO postgres;
+
+--
+-- Name: COLUMN inventory_items.rm_item_name; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.inventory_items.rm_item_name IS 'The Rent Manager inventory item''s name in the billing location, read from Rent Manager when it was picked.';
 
 --
 -- Name: inventory_lots; Type: TABLE; Schema: public; Owner: postgres
