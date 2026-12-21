@@ -1296,3 +1296,15 @@ The owner asked for the whole module to be faster, above all the photo upload, a
 | Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | After an action the page renders once, not twice. No layout change. |
 | Weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | As the appliance page. |
 | Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | The purchase and its lines are read together; Post renders the page once. No layout change. |
+
+## Inventory: tightened after the live cleanup (Dec 21 2026)
+
+The owner asked for everything else the reviews found to be fixed. Each page below was looked at on the test project at 1440, 2752 and a phone at 160% text.
+
+| Page | Score | What changed |
+|---|---|---|
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | A week with no run is named in a plain note: nothing is lost, its entries go into the next run. |
+| Weekly run `/inventory/billing/[id]` | good (g g g g g g g g) | Its crumb reads "Weekly runs", as the menu. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | Each flag's "What was done" box sits under its words, the same for every flag; the list shows 25 at a time with Show more (a phone was a 25,000px stack). |
+| Stock `/inventory/stock` | good (g g g g g g g g) | The Low tile says "No reorder points set" rather than 0 when no item has one. |
+| Today `/inventory` | good (g g g g g g g g) | Stock at cost in cents, as on Stock. On a phone the tab bar always shows the module you are in (Inventory was only under More). |

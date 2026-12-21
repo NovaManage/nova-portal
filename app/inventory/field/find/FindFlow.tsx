@@ -54,7 +54,7 @@ export default function FindFlow({ lang, kinds, recent }: { lang: Lang; kinds: {
       if (!res.ok) throw new Error(r.error);
       setRead({ serial: r.serial, brand: r.brand, model: r.model, photo: path });
       if (!r.readable || !r.serial) { setProblem(t(lang, 'not_read')); setStep('last'); return; }
-      const m = await findAppliance({ serial: r.serial });
+      const m = r.match ?? await findAppliance({ serial: r.serial });
       if (!m.ok) throw new Error(m.error);
       opened(m);
     } catch (e) { fail(e); } finally { setBusy(false); }

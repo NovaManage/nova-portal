@@ -83,7 +83,7 @@ export default async function InventoryToday() {
           </Card>
         </div>
         <div>
-          <Kpi label="Stock at cost" value={fmtMoney(value / 100, { whole: true })} sub={<>{plural(low.length, 'item')} low. <a href="/inventory/stock">Stock</a></>} />
+          <Kpi label="Stock at cost" value={fmtMoney(value / 100)} sub={<>{plural(low.length, 'item')} low. <a href="/inventory/stock">Stock</a></>} />
           <Kpi label={`Week of ${fmtDate(due.start, { year: false })}`} value={run ? fmtMoney((run.summary?.total_cents ?? 0) / 100) : 'Not prepared'}
             sub={run ? `${plural(run.summary?.bills ?? 0, 'check')}; ${run.status === 'posted' ? 'posted' : 'not posted yet'}.` : 'Prepared Monday morning.'} />
           <Kpi label="Appliances waiting" value={String((waiting ?? []).length)} sub="Ordered or in the warehouse, not installed." />
