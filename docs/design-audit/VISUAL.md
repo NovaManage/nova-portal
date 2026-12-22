@@ -1327,3 +1327,11 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, with the s
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | A new card above the reads, "Does the portal match AppWork?", lists each difference from the morning check as a problem (the system's `Issues`): a property with no work orders at all, and a property whose work orders or move-out inspections count differently by status, AppWork's figure beside the portal's. Its count shows in the sections list. With none it says every property matched, and when. On the phone each problem wraps under its mark; nothing runs sideways. |
+
+### Dec 22 2026: Compliance setup, a property with no work orders is a note
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, with the seed's last read carrying two differences and one property with no work orders.
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" no longer lists a property with no work orders in AppWork or the portal as a problem: it is one muted line under the differences, naming the property, saying it is usual for a new or small property. The count in the heading and the sections list counts only real differences. On the phone the line wraps under the footnote; nothing runs sideways. |
