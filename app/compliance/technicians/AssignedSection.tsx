@@ -94,6 +94,13 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
     { key: 'open', label: 'Open at start → end', kind: 'num', sortValue: (r) => nums(r, kind).openEnd,
       render: (r) => { const n = nums(r, kind); return `${n.openStart} → ${n.openEnd}`; } },
   ];
+  /* A period in which nobody was given anything (a quiet day): a column of noughts says nothing, so the two
+     columns about what was assigned give way to what was completed, and the card says nothing was assigned. */
+  const noneGiven = !!work && total === 0 && rows.length > 0;
+  const anyDone = rows.some((r) => nums(r, kind).completed > 0);
+  const shownColumns: Column<Row>[] = noneGiven ? [columns[0],
+    ...(anyDone ? [{ key: 'completed', label: 'Completed in the period', kind: 'num' as const, total: 'sum' as const, sortValue: (r: Row) => nums(r, kind).completed, render: (r: Row) => nums(r, kind).completed }] : []),
+    columns[3]] : columns;
 
   return (
     <Card>
@@ -128,8 +135,9 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
             </Alert>
           </CardBody>
         )}
-        <DataTable caption={`Assigned and completed, ${what}`} stickyKey="cm.tech.assigned" rows={rows} rowKey={(r) => String(r.techId)} columns={columns}
-          defaultSort={{ key: 'assigned', dir: 'desc' }} onRowClick={(r) => setOpenId(r.techId)} selected={(r) => r.techId === openId}
+        {noneGiven && <CardBody><p className="n-m0">No {what} were given to a technician {when}. {anyDone ? 'Below: what each completed, and the open work held.' : 'Nothing was completed either; below is the open work each held.'}</p></CardBody>}
+        <DataTable caption={`Assigned and completed, ${what}`} stickyKey="cm.tech.assigned" rows={rows} rowKey={(r) => String(r.techId)} columns={shownColumns}
+          defaultSort={{ key: noneGiven ? (anyDone ? 'completed' : 'open') : 'assigned', dir: 'desc' }} onRowClick={(r) => setOpenId(r.techId)} selected={(r) => r.techId === openId}
           totalsLabel={(rs) => `Total, ${plural(rs.length, 'technician')}`}
           empty={<Empty title={`No ${what} were given to a technician or open with one ${when}`}>Try another period.</Empty>} />
         <CardBody>
