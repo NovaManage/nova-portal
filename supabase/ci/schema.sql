@@ -4684,7 +4684,8 @@ begin
     '/api/cron/inventory-weekly',
     '/api/cron/inventory-watch',
     '/api/cron/collections-stipulations',
-    '/api/cron/compliance-daytime'
+    '/api/cron/compliance-daytime',
+    '/api/cron/overseer-watch'
   ) then
     raise exception 'cron_call: not a scheduled job path';
   end if;
@@ -5660,7 +5661,7 @@ ALTER FUNCTION public.syd_wake_instinct() OWNER TO postgres;
 CREATE FUNCTION public.trigger_collections_daily() RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
-    AS $$ begin perform public.cron_call('/api/cron/collections', 55000); end; $$;
+    AS $$ begin perform public.cron_call('/api/cron/collections', 290000); end; $$;
 
 ALTER FUNCTION public.trigger_collections_daily() OWNER TO postgres;
 
@@ -5797,6 +5798,17 @@ begin
 end $$;
 
 ALTER FUNCTION public.trigger_make_ready() OWNER TO postgres;
+
+--
+-- Name: trigger_overseer_watch(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.trigger_overseer_watch() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$ begin perform public.cron_call('/api/cron/overseer-watch', 60000); end; $$;
+
+ALTER FUNCTION public.trigger_overseer_watch() OWNER TO postgres;
 
 --
 -- Name: trigger_payroll_watch(); Type: FUNCTION; Schema: public; Owner: postgres
@@ -27853,6 +27865,13 @@ GRANT ALL ON FUNCTION public.trigger_leasing_units() TO service_role;
 
 REVOKE ALL ON FUNCTION public.trigger_make_ready() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.trigger_make_ready() TO service_role;
+
+--
+-- Name: FUNCTION trigger_overseer_watch(); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.trigger_overseer_watch() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trigger_overseer_watch() TO service_role;
 
 --
 -- Name: FUNCTION trigger_payroll_watch(); Type: ACL; Schema: public; Owner: postgres
