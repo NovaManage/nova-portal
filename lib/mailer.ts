@@ -236,6 +236,19 @@ export const emails = {
     ),
   }),
 
+  /** Something went wrong somewhere in the portal (lib/notify/overseer-watch). */
+  overseerTrouble: (n: { subject: string; heading: string; intro: string; groups: { title: string; lines: string[] }[] }, url: string) => ({
+    subject: n.subject,
+    html: shell(
+      escHtml(n.heading),
+      `<p style="margin:0 0 12px">${escHtml(n.intro)}</p>`
+        + n.groups.map((g) => `<p style="margin:12px 0 6px;font-weight:600">${escHtml(g.title)}</p>
+           <ul style="margin:0;padding-left:18px">${g.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`).join(''),
+      { label: 'Open the portal', href: url },
+      'Sent by the portal when something goes wrong, to whoever holds the Overseer job (Permissions › Jobs). It looks every half hour and tells each thing once.',
+    ),
+  }),
+
   invite: (name: string | null, url: string, invitedBy: string | null, payroll = false) => ({
     subject: 'Your access to the Nova Management portal',
     html: shell(
