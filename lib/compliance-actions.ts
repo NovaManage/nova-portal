@@ -8,7 +8,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { rmConfigured } from '@/lib/rm-client';
 import { appworkConfigured } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
-import { REASONS, REASON_LABEL, addDays, handoffText, typedOverCap, type Reason, type Span } from '@/lib/compliance-core';
+import { REASONS, REASON_LABEL, addDays, typedOverCap, type Reason, type Span } from '@/lib/compliance-core';
 import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { runCompliance } from '@/lib/compliance-run';
 import { dtf } from '@/lib/dates';
@@ -103,7 +103,7 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   if ('error' in me) return { ok: false, error: me.error };
   const day = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (!day(input.from) || !day(input.to)) return { ok: false, error: 'Bad dates.' };
-  const cols = 'order_id, assigned_to, assigned_to_type, completed_by, completed_by_type, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes, work_spans';
+  const cols = 'order_id, assigned_to, property_name, unit_number, category, subcategory, description, status, created_at_aw, completed_at, work_minutes, work_spans';
   const all = async (build: () => any) => {
     const out: any[] = [];
     for (let from = 0; from < 20_000; from += 1000) {
@@ -121,8 +121,7 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   const [o, d, io, id] = await Promise.all([
     all(() => { let q = me.sb.from('compliance_work_orders').select(cols).eq('state', 'open').not('assigned_to', 'is', null);
       if (good?.started_at) q = q.gte('seen_at', good.started_at); return q.order('order_id'); }),
-    // Completed: whoever completed it is credited, so one closed by a technician it was no longer assigned to is read too.
-    all(() => me.sb.from('compliance_work_orders').select(cols).eq('state', 'completed').or('assigned_to.not.is.null,completed_by.not.is.null')
+    all(() => me.sb.from('compliance_work_orders').select(cols).eq('state', 'completed').not('assigned_to', 'is', null)
       .gte('completed_at', `${input.from}T00:00:00Z`).lte('completed_at', doneTo).order('order_id')),
     // Inspections are his work too (as AppWork counts them), when assigned to a technician.
     all(() => { let q = me.sb.from('compliance_tech_inspections').select(icols).eq('state', 'open').not('assigned_to', 'is', null).not('tech_id', 'is', null);
@@ -141,24 +140,10 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   }
   const spansOf = (r: any): Span[] | null => (Array.isArray(r.work_spans)
     ? r.work_spans.map((x: any) => (x.length === 3 && accepted.has(`${r.order_id}:${x[0]}`) ? [x[0], x[1], 2] : x)) : null);
-  /* Who had each order, from its assignment history (owner, Dec 22 2026), said on an order that changed hands. */
-  const handed = new Map<number, string>();
-  const orderIds = [...o, ...d].map((r) => Number(r.order_id));
-  for (let i = 0; i < orderIds.length; i += 500) {
-    const { data, error } = await me.sb.from('compliance_order_assignments').select('order_id, kind, tech_name, at')
-      .in('order_id', orderIds.slice(i, i + 500)).order('at');
-    if (error && error.code !== '42P01') return { ok: false, error: error.message }; // 42P01: before the table is in place
-    const by = new Map<number, Array<{ kind: string; tech_name: string | null }>>();
-    for (const a of data ?? []) (by.get(Number(a.order_id)) ?? by.set(Number(a.order_id), []).get(Number(a.order_id))!).push(a);
-    for (const [id, list] of by) { const t = handoffText(list); if (t) handed.set(id, t); }
-  }
   const map = (r: any): TechOrder => ({ kind: 'order', id: Number(r.order_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: [r.category, r.subcategory].filter(Boolean).join(' · '), description: String(r.description ?? '').slice(0, 160), status: r.status ?? '',
     created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: r.work_minutes != null ? Number(r.work_minutes) : null,
-    spans: spansOf(r), handoff: handed.get(Number(r.order_id)) ?? null });
-  // A completed order counts for the technician who completed it; until that is known, or when an admin closed it, for its assignee.
-  const credited = (r: any) => (r.completed_by && /tech/i.test(r.completed_by_type ?? '') ? r.completed_by
-    : r.assigned_to && /tech/i.test(r.assigned_to_type ?? 'tech') ? r.assigned_to : null);
+    spans: spansOf(r) });
   const mapI = (r: any): TechOrder => ({ kind: 'inspection', id: Number(r.inspection_id), property: r.property_name ?? '', unit: r.unit_number ?? '',
     category: r.template ? `Inspection · ${r.template}` : 'Inspection', description: '', status: r.status ?? '',
     created_at: r.created_at_aw, completed_at: r.completed_at, work_minutes: null });
@@ -167,7 +152,7 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   const addDone = (r: any, x: TechOrder) => { const day = ny(x.completed_at); if (day >= input.from && day <= input.to) (done[r.assigned_to] ??= []).push(x); };
   for (const r of o) addOpen(r, map(r));
   for (const r of io) addOpen(r, mapI(r));
-  for (const r of d) { const who = credited(r); if (who) addDone({ assigned_to: who }, map(r)); }
+  for (const r of d) addDone(r, map(r));
   for (const r of id) addDone(r, mapI(r));
   for (const k of Object.keys(open)) open[k].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   for (const k of Object.keys(done)) done[k].sort((a, b) => String(b.completed_at).localeCompare(String(a.completed_at)));

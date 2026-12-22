@@ -15,7 +15,7 @@ export const MADE_LATER: Record<string, string> = {
   renewal_learnings: '2026-12-20-insurance-renewal-end-to-end.sql',
   compliance_mr_week_units: '2026-12-22-compliance-make-ready-week-units.sql',
   compliance_accepted_time: '2026-12-24-compliance-accepted-time.sql',
-  compliance_order_assignments: '2027-02-07-compliance-order-credit.sql',
+  compliance_order_assignments: '2027-02-07-compliance-order-history.sql',
   leasing_settings: '2026-12-25-leasing.sql',
   leasing_listings: '2026-12-25-leasing.sql',
   leasing_agents: '2026-12-25-leasing.sql',

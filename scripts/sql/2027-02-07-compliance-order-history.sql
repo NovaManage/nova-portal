@@ -1,18 +1,18 @@
 /*
- * Compliance: a work order is credited to whoever completed it, and each order keeps its assignment
- * history (owner, Dec 22 2026).
+ * Compliance: each work order keeps its history, as AppWork kept it (owner, Dec 22 2026).
  *
- * AppWork's order says who it is assigned to now. An order can be handed from one technician to
- * another, and closed by someone other than its assignee, so the portal now keeps who completed it
- * (AppWork's last "completed" event: created_by, created_by_id, created_by_type) and counts a
- * completed order for that person. When the completion is not known yet (the order has not been read
- * in full) or was closed by an admin, it stays with the technician it is assigned to.
+ * compliance_order_assignments: one row per status event of an order (created, assigned, taken back,
+ * completed, cancelled, reopened, or another change of status, by its own name in "event"). AppWork shows a
+ * reopened order as a new "assigned" after its "completed", so those are kept as they come. Written only by
+ * the reads (service role), read with View on either Technicians part, and only for a work order the person
+ * can see. It is the record the Technicians page will count assignments from; nothing counts from it yet.
  *
- * compliance_order_assignments: one row per AppWork event that assigned, took back or completed an
- * order, as AppWork kept it. Written only by the daily and three-hourly reads (service role), read
- * with View on either Technicians part, and only for a work order the person can see.
+ * compliance_work_orders also keeps who completed each order (its last "completed" event), for the record:
+ * no count, ranking or score reads it (owner, Dec 22 2026: the completer was always the holder in the 813
+ * completions kept, and the ranking stays as it is).
  *
- * compliance_tech_feed_v4 credits a completed order to its completer.
+ * compliance_runs.trigger gains 'daytime': the read every three hours in the working day
+ * (/api/cron/compliance-daytime, on cron_call's fixed list below), so AppWork is fresher than once a morning.
  */
 begin;
 
@@ -24,7 +24,8 @@ alter table public.compliance_work_orders
 create table if not exists public.compliance_order_assignments (
   event_id   bigint primary key,
   order_id   bigint not null references public.compliance_work_orders (order_id) on delete cascade,
-  kind       text not null check (kind in ('assigned', 'revoked', 'completed')),
+  event      text not null,
+  kind       text not null check (kind in ('created', 'assigned', 'revoked', 'completed', 'cancelled', 'reopened', 'status')),
   tech_id    integer,
   tech_name  text,
   at         timestamptz not null,
@@ -40,11 +41,14 @@ create policy compliance_order_assignments_read on public.compliance_order_assig
 drop policy if exists compliance_order_assignments_scope on public.compliance_order_assignments;
 create policy compliance_order_assignments_scope on public.compliance_order_assignments as restrictive for all to authenticated
   using (exists (select 1 from public.compliance_work_orders w where w.order_id = compliance_order_assignments.order_id));
+-- Read only for signed-in people (the database gives new tables every right by default): nobody types into it.
+revoke insert, update, delete, truncate on public.compliance_order_assignments from authenticated;
 grant select on public.compliance_order_assignments to authenticated;
 revoke all on public.compliance_order_assignments from anon;
 grant select, insert, update, delete on public.compliance_order_assignments to service_role;
 
 -- Brought over from the events already kept on each order (timing_raw); the reads keep both from here on.
+-- Only assignments, takings back and completions were kept before; the reads add the rest as each order is read in full.
 update public.compliance_work_orders w
    set completed_by = nullif(btrim(e->>'created_by'), ''),
        completed_by_id = case when (e->>'created_by_id') ~ '^[0-9]+$' then (e->>'created_by_id')::integer end,
@@ -56,70 +60,89 @@ update public.compliance_work_orders w
          where o.state = 'completed' and jsonb_typeof(o.timing_raw) = 'array') c
  where c.order_id = w.order_id and c.e is not null;
 
-insert into public.compliance_order_assignments (event_id, order_id, kind, tech_id, tech_name, at, by_name, by_type)
-select (x->>'id')::bigint, o.order_id,
-       case x->>'event_name' when 'assigned' then 'assigned' when 'assignment_revoked' then 'revoked' else 'completed' end,
-       case when x->>'event_name' = 'completed'
+insert into public.compliance_order_assignments (event_id, order_id, event, kind, tech_id, tech_name, at, by_name, by_type)
+select (x->>'id')::bigint, o.order_id, lower(x->>'event_name'),
+       case lower(x->>'event_name') when 'assigned' then 'assigned' when 'assignment_revoked' then 'revoked' else 'completed' end,
+       case when lower(x->>'event_name') = 'completed'
             then case when (x->>'created_by_id') ~ '^[0-9]+$' then (x->>'created_by_id')::integer end
             else case when (x->>'tech_id') ~ '^[0-9]+$' then (x->>'tech_id')::integer end end,
-       nullif(btrim(case when x->>'event_name' = 'completed' then x->>'created_by' else x->>'assignee_name' end), ''),
+       nullif(btrim(case when lower(x->>'event_name') = 'completed' then x->>'created_by' else x->>'assignee_name' end), ''),
        (x->>'datetime')::timestamptz,
        nullif(btrim(x->>'created_by'), ''), nullif(btrim(x->>'created_by_type'), '')
   from public.compliance_work_orders o, jsonb_array_elements(o.timing_raw) x
  where jsonb_typeof(o.timing_raw) = 'array'
-   and x->>'event_name' in ('assigned', 'assignment_revoked', 'completed')
+   and lower(x->>'event_name') in ('assigned', 'assignment_revoked', 'completed')
    and (x->>'id') ~ '^[0-9]+$' and (x->>'datetime') is not null
 on conflict (event_id) do nothing;
 
-create or replace function public.compliance_tech_feed_v4(p_since timestamptz, p_seen timestamptz default null)
-returns json
-language sql
-stable
-security invoker
+-- The daytime read.
+alter table public.compliance_runs drop constraint if exists compliance_runs_trigger_check;
+alter table public.compliance_runs add constraint compliance_runs_trigger_check check (trigger in ('schedule', 'daytime', 'refresh'));
+
+-- cron_call's fixed list gains /api/cron/compliance-daytime; otherwise unchanged from 2027-01-19-collections-stipulations-cron.sql.
+create or replace function public.cron_call(path text, timeout_ms int default 290000)
+returns void
+language plpgsql
+security definer
 set search_path = public
 as $$
-  with seen as (
-    select coalesce(p_seen, (select max(started_at) from public.compliance_runs where status = 'done')) as at
-  ), o as (
-    -- A completed order is credited to the technician who completed it; until that is known, or when an
-    -- admin closed it, to the technician it is assigned to.
-    select case when w.state = 'completed' and w.completed_by is not null and w.completed_by_type ilike '%tech%'
-                then w.completed_by else w.assigned_to end as who,
-           floor(extract(epoch from w.created_at_aw) / 60)::bigint as c,
-           floor(extract(epoch from w.completed_at) / 60)::bigint as d,
-           w.work_minutes as m,
-           (w.state = 'open') as open,
-           case when jsonb_typeof(w.work_spans) = 'array' and jsonb_array_length(w.work_spans) > 0
-                then (select jsonb_agg(case when jsonb_array_length(e) = 3 and exists (
-                         select 1 from public.compliance_accepted_time a where a.order_id = w.order_id and a.span_start = (e->>0)::bigint)
-                       then jsonb_build_array(e->0, e->1, 2) else e end)
-                        from jsonb_array_elements(w.work_spans) e) end as s
-      from public.compliance_work_orders w, seen
-     where ((w.state = 'completed' and w.completed_at >= p_since
-             and ((w.completed_by is not null and w.completed_by_type ilike '%tech%')
-               or (w.assigned_to is not null and coalesce(w.assigned_to_type, 'tech') ilike '%tech%')))
-         or (w.state = 'open' and w.assigned_to is not null and coalesce(w.assigned_to_type, 'tech') ilike '%tech%'
-             and (seen.at is null or w.seen_at >= seen.at)))
-    union all
-    select i.assigned_to,
-           floor(extract(epoch from i.created_at_aw) / 60)::bigint,
-           floor(extract(epoch from i.completed_at) / 60)::bigint,
-           null::numeric,
-           (i.state = 'open'),
-           null::jsonb
-      from public.compliance_tech_inspections i, seen
-     where i.assigned_to is not null and i.tech_id is not null
-       and ((i.state = 'completed' and i.completed_at >= p_since)
-         or (i.state = 'open' and (seen.at is null or i.seen_at >= seen.at)))
-  ), names as (
-    select who, (row_number() over (order by who)) - 1 as i from (select distinct who from o) x
-  )
-  select json_build_object(
-    'n', coalesce((select json_agg(who order by i) from names), '[]'::json),
-    'r', coalesce((select json_agg(json_build_array(names.i, o.c, o.d, o.m, o.open, o.s)) from o join names using (who)), '[]'::json));
+declare
+  token text;
+  base constant text := 'https://nova-realty-portal.vercel.app';
+  req bigint;
+begin
+  if cron_call.path is null or cron_call.path not in (
+    '/api/cron/renewal-reminders',
+    '/api/cron/fingercheck-pull',
+    '/api/cron/payroll-watch',
+    '/api/cron/collections',
+    '/api/cron/collections-import',
+    '/api/cron/collections-dashboard',
+    '/api/cron/compliance',
+    '/api/cron/rm-properties',
+    '/api/cron/security-check',
+    '/api/cron/leasing-inbox',
+    '/api/cron/leasing-units',
+    '/api/cron/leasing-sync',
+    '/api/cron/inventory-weekly',
+    '/api/cron/inventory-watch',
+    '/api/cron/collections-stipulations',
+    '/api/cron/compliance-daytime'
+  ) then
+    raise exception 'cron_call: not a scheduled job path';
+  end if;
+
+  update public.cron_calls c
+     set status_code = r.status_code, error_msg = r.error_msg, settled_at = now()
+    from net._http_response r
+   where c.settled_at is null and c.request_id = r.id;
+
+  update public.cron_calls set settled_at = now()
+   where settled_at is null and called_at < now() - interval '1 hour';
+
+  delete from public.cron_calls where called_at < now() - interval '30 days';
+
+  select decrypted_secret into token from vault.decrypted_secrets where name = 'renewal_cron_secret';
+  if token is null then raise exception 'renewal_cron_secret is not in the vault'; end if;
+  select net.http_get(
+    url := base || cron_call.path || '?source=postgres',
+    headers := jsonb_build_object('Authorization', 'Bearer ' || token),
+    timeout_milliseconds := timeout_ms
+  ) into req;
+
+  insert into public.cron_calls (path, request_id) values (cron_call.path, req);
+end;
 $$;
-revoke execute on function public.compliance_tech_feed_v4(timestamptz, timestamptz) from public, anon;
-grant execute on function public.compliance_tech_feed_v4(timestamptz, timestamptz) to authenticated;
+revoke execute on function public.cron_call(text, int) from public, anon, authenticated;
+
+create or replace function public.trigger_compliance_daytime()
+returns void language plpgsql security definer set search_path to 'public'
+as $$ begin perform public.cron_call('/api/cron/compliance-daytime', 290000); end; $$;
+revoke execute on function public.trigger_compliance_daytime() from public, anon, authenticated;
+
+-- 14:20, 17:20, 20:20 and 23:20 UTC: 9:20 AM, 12:20, 3:20 and 6:20 PM in New York in winter (an hour later in summer).
+select cron.unschedule('compliance-daytime') where exists (select 1 from cron.job where jobname = 'compliance-daytime');
+select cron.schedule('compliance-daytime', '20 14,17,20,23 * * *', 'select public.trigger_compliance_daytime()');
 
 -- The change log files the new table under Compliance, as lib/change-log.ts changeLogSectionSql() writes it (word for word).
 create or replace function private.change_log_section(t text) returns text

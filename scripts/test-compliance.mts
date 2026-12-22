@@ -561,5 +561,96 @@ check('the daily check against AppWork: any difference is a problem, and so is a
   assert.equal(checkText(r.mismatches[0]), 'open: AppWork 2, the portal 0; completed: AppWork 58, the portal 0; cancelled: AppWork 1, the portal 0');
 });
 
+await (async () => {
+  const name = 'an order keeps its history (Dec 22 2026): status events kept, reopens and handovers as they come, notes and timers left out';
+  try {
+    const { orderEventsOf, completerOf, awChatter, awEventKind } = await import('../lib/appwork.ts');
+    const ev = [
+      { id: 7, event_name: 'completed', datetime: '2026-06-03T15:00:00Z', created_by: 'Tech Ana', created_by_id: 5, created_by_type: 'Tech' },
+      { id: 1, event_name: 'created', datetime: '2026-06-01T12:00:00Z', created_by: 'Office Bo', created_by_type: 'Admin' },
+      { id: 2, event_name: 'assigned', datetime: '2026-06-01T12:05:00Z', tech_id: 9, assignee_name: 'Tech Cy' },
+      { id: 3, event_name: 'assignment_revoked', datetime: '2026-06-02T09:00:00Z', tech_id: 9, assignee_name: 'Tech Cy' },
+      { id: 4, event_name: 'assigned', datetime: '2026-06-02T09:00:00Z', tech_id: 5, assignee_name: 'Tech Ana' },
+      { id: 5, event_name: 'start_timer', datetime: '2026-06-03T13:00:00Z' },
+      { id: 6, event_name: 'comment', datetime: '2026-06-03T14:00:00Z' },
+      // Reopened: AppWork writes a new "assigned" after the completion, then it is completed again.
+      { id: 8, event_name: 'assigned', datetime: '2026-06-10T08:00:00Z', tech_id: 5, assignee_name: 'Tech Ana' },
+      { id: 9, event_name: 'completed', datetime: '2026-06-11T08:00:00Z', created_by: 'Tech Ana', created_by_id: 5, created_by_type: 'Tech' },
+      { id: 10, event_name: 'withdrawn', datetime: '2026-06-12T08:00:00Z', created_by: 'Office Bo', created_by_type: 'Admin' },
+      { event_name: 'assigned', datetime: '2026-06-12T09:00:00Z' },   // no id: not kept, never guessed
+    ];
+    const h = orderEventsOf(ev);
+    assert.deepEqual(h.map((e) => `${e.eventId}:${e.kind}`), ['1:created', '2:assigned', '3:revoked', '4:assigned', '7:completed', '8:assigned', '9:completed', '10:cancelled']);
+    // Taken back and given on in the same minute: kept in AppWork's own order, the taking back first.
+    assert.deepEqual([h[2].techId, h[3].techId], [9, 5]);
+    assert.deepEqual([h[4].techId, h[4].techName], [5, 'Tech Ana'], 'a completion names whoever completed it');
+    assert.equal(h[7].event, 'withdrawn', 'a status is kept by its own name');
+    assert.deepEqual(completerOf(ev), { name: 'Tech Ana', id: 5, type: 'Tech' }, 'the last completion');
+    assert.equal(completerOf([{ id: 1, event_name: 'assigned', datetime: '2026-06-01T00:00:00Z' }]), null);
+    for (const n of ['comment', 'photo_added', 'attachment', 'note']) assert.ok(awChatter(n), n);
+    for (const n of ['assigned', 'completed', 'withdrawn', 'status_changed', 'start_timer']) assert.ok(!awChatter(n), n);
+    assert.equal(awEventKind('stop_timer'), null, 'timers are not history');
+    assert.equal(awEventKind('reopened'), 'reopened');
+    assert.equal(awEventKind('on_hold'), 'status', 'a status not seen yet is kept, by its own name');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'a closed order is read in full once, and again when it closed another way or its completion moved (Dec 22 2026)';
+  try {
+    const { wantsFullRead } = await import('../lib/compliance-run.ts');
+    const done = { state: 'completed', completedAt: '2026-06-03T15:00:00.000Z' };
+    assert.equal(wantsFullRead(done, undefined), true, 'never kept');
+    assert.equal(wantsFullRead(done, { detail: false, state: 'completed', completed_at: done.completedAt }), true, 'kept, not read in full');
+    assert.equal(wantsFullRead(done, { detail: true, state: 'completed', completed_at: '2026-06-03T15:00:00+00:00' }), false, 'the same time written another way');
+    assert.equal(wantsFullRead(done, { detail: true, state: 'completed', completed_at: '2026-06-01T10:00:00+00:00' }), true, 'reopened and completed again between two reads');
+    assert.equal(wantsFullRead(done, { detail: true, state: 'cancelled', completed_at: null }), true, 'cancelled before, completed now');
+    assert.equal(wantsFullRead({ state: 'cancelled', completedAt: null }, undefined), true, 'a cancelled order is read in full too');
+    assert.equal(wantsFullRead({ state: 'cancelled', completedAt: null }, { detail: true, state: 'cancelled', completed_at: null }), false);
+    assert.equal(wantsFullRead({ state: 'open', completedAt: null }, undefined), false, 'an open one is read for its timers, not "in full"');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'the orders are listed back to where AppWork starts once, until the older ones are read in full (Dec 22 2026)';
+  try {
+    const { orderListFrom, AW_DATA_START } = await import('../lib/compliance-run.ts');
+    const today = '2026-12-22';
+    const recent = '2025-11-17';
+    assert.equal(orderListFrom(today, []), AW_DATA_START, 'nothing kept');
+    assert.equal(orderListFrom(today, [{ created_at_aw: '2025-10-14T00:00:00Z', state: 'completed', detail: true }]), AW_DATA_START, 'never listed back yet');
+    const back = { created_at_aw: '2025-08-18T00:00:00Z', state: 'completed', detail: true };
+    assert.equal(orderListFrom(today, [back, { created_at_aw: '2025-09-01T00:00:00Z', state: 'cancelled', detail: false }]), AW_DATA_START, 'an older one still to read');
+    assert.equal(orderListFrom(today, [back, { created_at_aw: '2025-09-01T00:00:00Z', state: 'open', detail: false }]), recent, 'an open one is looked up by its id instead');
+    assert.equal(orderListFrom(today, [back, { created_at_aw: '2026-06-01T00:00:00Z', state: 'completed', detail: false }]), recent, 'only the recent ones left: they are listed anyway');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'keeping every status event changes no hours or time to done (Dec 22 2026)';
+  try {
+    const { timingEvents } = await import('../lib/compliance-run.ts');
+    const { timeOf, timerSpans } = await import('../lib/compliance-core.ts');
+    const old = [
+      { event_name: 'assigned', datetime: '2026-06-01T12:00:00Z' },
+      { event_name: 'start_timer', from: '2026-06-02T13:00:00Z', datetime: '2026-06-02T13:00:00Z' },
+      { event_name: 'stop_timer', from: '2026-06-02T13:00:00Z', to: '2026-06-02T15:00:00Z', datetime: '2026-06-02T15:00:00Z' },
+      { event_name: 'completed', datetime: '2026-06-02T16:00:00Z' },
+    ];
+    // A status AppWork may write that was not kept before ("accepted" would read as a start).
+    const all = [...old, { event_name: 'accepted', datetime: '2026-06-01T12:30:00Z' }, { event_name: 'created', datetime: '2026-06-01T11:00:00Z' }];
+    assert.deepEqual(timingEvents(all), old);
+    assert.deepEqual(timeOf(timingEvents(all), { completed_at: '2026-06-02T16:00:00Z' }), timeOf(old, { completed_at: '2026-06-02T16:00:00Z' }));
+    assert.deepEqual(timerSpans(timingEvents(all), '2026-06-02T16:00:00Z'), timerSpans(old, '2026-06-02T16:00:00Z'));
+    const { readFileSync } = await import('node:fs');
+    const run = readFileSync('lib/compliance-run.ts', 'utf8');
+    assert.doesNotMatch(run.replace(/timeOf\(timingEvents\(/g, '').replace(/timerSpans\(timingEvents\(/g, ''), /(timeOf|timerSpans)\((k\.timing_raw|timing)\b/, 'the hours are worked out from the timing events only');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');

@@ -346,50 +346,63 @@ export async function awAddWebhook(url: string): Promise<number | null> {
   return Number(r.body?.id) || null;
 }
 
-/* ============================================================ who did the work (owner, Dec 22 2026) */
+/* ============================================================ an order's history (owner, Dec 22 2026) */
 
 /** Who completed an order: AppWork's last "completed" event, as it names the person (a tech or an admin). */
 export type AwCompleter = { name: string; id: number | null; type: string | null };
-/** One assignment event of an order: assigned to someone, taken back from them, or completed by them. */
-export type AwAssignment = { eventId: number; kind: 'assigned' | 'revoked' | 'completed'; techId: number | null; techName: string | null;
-  at: string; byName: string | null; byType: string | null };
+/** One status event of an order, as AppWork kept it: created, assigned to someone, taken back from them,
+    completed, cancelled, reopened, or another change of status (kind "status", its own name in event). */
+export type AwOrderEvent = { eventId: number; event: string;
+  kind: 'created' | 'assigned' | 'revoked' | 'completed' | 'cancelled' | 'reopened' | 'status';
+  techId: number | null; techName: string | null; at: string; byName: string | null; byType: string | null };
 
 const awText = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const awNum = (v: unknown) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const awWhen = (v: unknown) => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : new Date(t).toISOString(); };
-const AW_KIND: Record<string, AwAssignment['kind']> = { assigned: 'assigned', assignment_revoked: 'revoked', completed: 'completed' };
+
+/** An event that is not a change of status: notes, pictures and files (bulky, and nothing is counted from
+    them). Everything else is kept on the order, so a status AppWork names in a way not seen yet is kept too. */
+export const awChatter = (name: unknown) => /comment|photo|image|picture|attach|file|note|message|signature/i.test(String(name ?? ''));
+/** Timers: kept on the order for the hours worked, but not part of its history of who held it. */
+const awTimer = (name: string) => /timer|time_entry|time entry/i.test(name);
+
+export function awEventKind(name: string): AwOrderEvent['kind'] | null {
+  const n = name.toLowerCase();
+  if (!n || awChatter(n) || awTimer(n)) return null;
+  if (n === 'assigned') return 'assigned';
+  if (n === 'assignment_revoked' || /unassign|revok/.test(n)) return 'revoked';
+  if (n === 'completed') return 'completed';
+  if (n === 'created') return 'created';
+  if (/cancel|withdr/.test(n)) return 'cancelled';
+  if (/reopen|re_open/.test(n)) return 'reopened';
+  return 'status';
+}
 
 /**
- * An order's assignments, oldest first, from its events: who it was assigned to (tech_id, assignee_name),
- * who it was taken back from, and who completed it (the event's own author). A reopened order has more
- * than one completion; each is kept.
+ * An order's status events, oldest first (same minute: in AppWork's own order of ids). An assignment
+ * names who it went to (tech_id, assignee_name), a taking back whom it was taken from; a completion
+ * names whoever completed it (the event's author). AppWork shows a reopened order as a new "assigned"
+ * after its "completed", so a reopened order has more than one completion, and each is kept.
  */
-export function assignmentsOf(events: unknown): AwAssignment[] {
-  const out: AwAssignment[] = [];
+export function orderEventsOf(events: unknown): AwOrderEvent[] {
+  const out: AwOrderEvent[] = [];
   for (const e of Array.isArray(events) ? events : []) {
-    const kind = AW_KIND[awText((e as any)?.event_name).toLowerCase()];
+    const name = awText((e as any)?.event_name);
+    const kind = awEventKind(name);
     const id = awNum((e as any)?.id), at = awWhen((e as any)?.datetime ?? (e as any)?.inserted_at);
     if (!kind || id == null || !at) continue;
     const by = awText((e as any)?.created_by) || null, byType = awText((e as any)?.created_by_type) || null;
-    out.push(kind === 'completed'
-      ? { eventId: id, kind, techId: awNum((e as any)?.created_by_id), techName: by, at, byName: by, byType }
-      : { eventId: id, kind, techId: awNum((e as any)?.tech_id), techName: awText((e as any)?.assignee_name) || null, at, byName: by, byType });
+    const toTech = kind === 'assigned' || kind === 'revoked';
+    out.push({ eventId: id, event: name.toLowerCase(), kind, at, byName: by, byType,
+      techId: toTech ? awNum((e as any)?.tech_id) : kind === 'completed' ? awNum((e as any)?.created_by_id) : null,
+      techName: toTech ? awText((e as any)?.assignee_name) || null : kind === 'completed' ? by : null });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at) || a.eventId - b.eventId);
 }
 
-/** Who completed it last (a reopened order is credited to whoever completed it in the end), or null when no event says. */
+/** Who completed it last (a reopened order: whoever completed it in the end), or null when no event says. */
 export function completerOf(events: unknown): AwCompleter | null {
-  const done = assignmentsOf(events).filter((a) => a.kind === 'completed' && a.byName);
+  const done = orderEventsOf(events).filter((a) => a.kind === 'completed' && a.byName);
   const last = done[done.length - 1];
   return last ? { name: last.byName!, id: last.techId, type: last.byType } : null;
-}
-
-/**
- * Who an order counts for (owner, Dec 22 2026: "credit whoever completed it"): the technician who completed
- * it; when no event says who did, or an admin closed it in the office, the technician it is assigned to.
- */
-export function creditedTo(o: { assigned_to?: unknown; assigned_to_id?: unknown }, completer: AwCompleter | null): { name: string | null; id: number | null } {
-  if (completer && /tech/i.test(completer.type ?? '')) return { name: completer.name, id: completer.id };
-  return { name: awText(o.assigned_to) || null, id: awNum(o.assigned_to_id) };
 }

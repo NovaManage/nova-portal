@@ -11,7 +11,7 @@
  * location the move-out is in, by name, never carried across.
  */
 import { withRm, type RmClient } from '@/lib/rm-client';
-import { appworkConfigured, assignmentsOf, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, AppworkError } from '@/lib/appwork';
+import { appworkConfigured, awChatter, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, orderEventsOf, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
 import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
@@ -27,10 +27,13 @@ const STALE_MS = 6 * 60_000;
 const KEEP_FAILED_DAYS = 14;
 /** How far back the work orders are listed. An order open longer than this is not seen. */
 const ORDER_DAYS = 400;
-/** Orders read in full per run (for their timers and assignment times); the rest next run. A run read
-    1,000 in about 30 seconds (Dec 2026), so 2,000 catches up the orders whose detail the old 1,000-row
-    read wiped (about 7,600) in four mornings, well inside the five minutes a run has. */
-const DETAIL_CAP = 2000;
+/** Where Nova's AppWork data starts (owner, Dec 22 2026). Listed back to here once, so every order is
+    kept and read in full (orders open on June 1 2026 were opened before the 400 days); see readOrders. */
+export const AW_DATA_START = '2025-08-17';
+/** Orders read in full per run (for their timers and status events); the rest next run. A run read
+    1,000 in about 30 seconds (Dec 2026), so 3,000 stays well inside the five minutes a run has, and with
+    the daytime reads the orders not read in full yet (about 11,000 in Dec 2026, newest first) are read in a day or two. */
+const DETAIL_CAP = 3000;
 /** Open orders assigned to a technician, read in full again on every run for their timers (the hours
     worked on jobs not finished yet); the oldest wait for the next run past this many. */
 const OPEN_DETAIL_CAP = 600;
@@ -282,7 +285,7 @@ async function settleInspections(db: Db, returned: Set<number>, seen: string, is
  */
 export async function keptOrders(db: Db): Promise<Map<number, any>> {
   const { data, error } = await readAll<any>(() => db.from('compliance_work_orders')
-    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, work_spans, state, status, seen_at, property_id')
+    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, work_spans, state, status, seen_at, property_id, created_at_aw, completed_at, completed_by, completed_by_id, completed_by_type')
     .order('order_id'));
   if (error) throw new Error(`The kept AppWork orders could not be read: ${error.message}`);
   return new Map<number, any>(data.map((r: any) => [Number(r.order_id), r]));
@@ -334,15 +337,47 @@ export async function checkAgainstAppWork(db: Db, props: { id: number; name: str
   }
 }
 
-/** Every AppWork work order of the last 400 days: the technicians' work. */
+/** The events the hours worked and the time to done are worked out from: the ones kept on an order
+    before Dec 22 2026, when every status event began to be kept. The rest don't change those numbers. */
+export const timingEvents = (events: any[]) => events.filter((e: any) => /timer|time|start|progress|assign|complet/i.test(String(e?.event_name ?? '')));
+
+/**
+ * How far back the work orders are listed: 400 days, or back to where AppWork's data starts while the
+ * older orders are not all kept and read in full yet (owner, Dec 22 2026: "read back to there once").
+ * Back to the start until the oldest kept order is from its first two weeks (it has been listed back),
+ * and then until every closed order before the 400 days is read in full.
+ */
+export function orderListFrom(today: string, kept: { created_at_aw?: string | null; state?: string; detail?: boolean }[]): string {
+  const recent = addDays(today, -ORDER_DAYS);
+  if (recent <= AW_DATA_START) return recent;
+  const oldest = kept.map((k) => d10(k.created_at_aw)).filter(Boolean).sort()[0] ?? null;
+  if (!oldest || oldest > addDays(AW_DATA_START, 14)) return AW_DATA_START;
+  const left = kept.some((k) => (k.state === 'completed' || k.state === 'cancelled') && !k.detail && (d10(k.created_at_aw) ?? recent) < recent);
+  return left ? AW_DATA_START : recent;
+}
+
+/**
+ * A closed order (completed or cancelled) is read in full once, for its events; again when it closed
+ * another way or its completion moved (owner, Dec 22 2026: one reopened and completed again between two
+ * reads kept its first events). Kept completion times are compared as times, not as text.
+ */
+export function wantsFullRead(n: { state: string; completedAt: string | null }, k: { detail?: boolean; state?: string; completed_at?: string | null } | undefined): boolean {
+  if (n.state !== 'completed' && n.state !== 'cancelled') return false;
+  if (!k?.detail) return true;
+  if (k.state !== n.state) return true;
+  const a = k.completed_at ? Date.parse(k.completed_at) : null, b = n.completedAt ? Date.parse(n.completedAt) : null;
+  return a !== b;
+}
+
+/** Every AppWork work order of the last 400 days (back to AW_DATA_START until that is read once): the technicians' work. */
 async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; counts: Record<string, number> }> {
-  const from = addDays(today, -ORDER_DAYS);
+  // What was read in full before is kept: a closed order does not change (unless it is reopened; see wantsFullRead).
+  const kept = await keptOrders(db);
+  const from = orderListFrom(today, [...kept.values()]);
+  if (from === AW_DATA_START) issues.push(`AppWork orders are listed back to ${AW_DATA_START}, where Nova's AppWork data starts, until the older ones are all read in full.`);
   const lists = await inBatches(props, 6, (p) => awOrders(p.id, from, today));
   const listed = new Map<number, any>();
   for (const rows of lists) for (const o of rows) if (o?.id != null) listed.set(Number(o.id), o);
-
-  // What was read in full before is kept: a completed order does not change.
-  const kept = await keptOrders(db);
 
   /* An order kept open that the list no longer returns (opened more than 400 days ago, or at a property
      no longer listed) stayed open here for good until Dec 2026 (33 such). Each is asked for by its id and
@@ -357,14 +392,11 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   if (stale.length) issues.push(`Orders kept open that AppWork no longer lists: ${stale.length}; ${settledFull.size + gone.length} looked up and kept as AppWork has them now`
     + `${staleFailed ? `, ${staleFailed} could not be looked up` : ''}${look.left ? `, ${look.left} left for the next run` : ''}.`);
 
-  // Read in full once it is completed (for when the tech started it); a completed order does not change.
-  const wants = [...listed.values()].filter((o) => {
-    const k = kept.get(Number(o.id));
-    const n = normalizeOrder(o);
-    return n.state === 'completed' && !k?.detail;
-  });
-  // Newest first, so a backlog fills in from today backwards.
-  wants.sort((a, b) => String(b.completed_at ?? b.created_at ?? '').localeCompare(String(a.completed_at ?? a.created_at ?? '')));
+  // Read in full once it is completed or cancelled (for its timers and who held it); again if it changed (wantsFullRead).
+  const wants = [...listed.values()].filter((o) => wantsFullRead(normalizeOrder(o), kept.get(Number(o.id))));
+  // Newest first, so a backlog fills in from today backwards (owner, Dec 22 2026: June 1 onwards first).
+  const when = (o: any) => String(o.completed_at ?? o.cancelled_at ?? o.updated_at ?? o.created_at ?? '');
+  wants.sort((a, b) => when(b).localeCompare(when(a)));
   /* An open order assigned to a technician is read in full on every run, for its timers: the hours he
      worked on a job he has not finished count on the days he worked it (owner, Dec 3 2026). It changes
      until it is done, so it is never marked read in full; once completed it is read once more as above. */
@@ -390,28 +422,32 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
       n.detail = true;
       n.assignedAt = n.assignedAt ?? k.assigned_at; n.startedAt = n.startedAt ?? k.started_at;
       // Worked out again from the events kept, so a change in how the time is read reaches every order.
-      const t = Array.isArray(k.timing_raw) ? timeOf(k.timing_raw, { completed_at: n.completedAt }) : null;
+      const t = Array.isArray(k.timing_raw) ? timeOf(timingEvents(k.timing_raw), { completed_at: n.completedAt }) : null;
       n.startedAt = t?.startedAt ?? n.startedAt;
       n.workMinutes = t ? t.minutes : (k.work_minutes != null ? Number(k.work_minutes) : null); n.workFrom = t ? t.from : k.work_from;
     }
     orders.push(n);
+    /* Every status event is kept (owner, Dec 22 2026: who it was assigned to, taken back from, completed by,
+       cancelled, reopened), not only the timers: notes, pictures and files are left out. */
     const timing = d ? (Array.isArray(d.events) ? d.events : [])
-      .filter((e: any) => /timer|time|start|progress|assign|complet/i.test(String(e?.event_name ?? '')))
+      .filter((e: any) => !awChatter(e?.event_name))
       .map((e: any) => { const { attachments, ...rest } = e ?? {}; return rest; }) : k?.timing_raw ?? null;
-    // An open order read for its timers is not "read in full": that is kept for its read once completed.
-    if (n.state !== 'completed') n.detail = false;
+    // An open order read for its timers is not "read in full": that is kept for its read once it is closed.
+    if (n.state === 'open') n.detail = false;
+    else if (d && (n.state === 'completed' || n.state === 'cancelled')) n.detail = true;
     /* Its timers' stretches, finished or not: hours worked are counted day by day from them (owner, Dec 3
        2026). Worked out again from the events kept on every run, as the time to done is. A timer never
        stopped runs to completion on a finished job, and to the moment it was read on an open one. */
     const spans = (n.state === 'open' || n.state === 'completed') && Array.isArray(timing)
-      ? timerSpans(timing, n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
+      ? timerSpans(timingEvents(timing), n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
     n.spans = spans;
-    /* Who completed it, from the events kept (owner, Dec 22 2026: a completed order counts for whoever completed
-       it, not whoever it is assigned to now). Each assignment, taking back and completion is kept as AppWork
-       has it, for an order read in full this time; the ones kept before were brought over by the migration. */
-    const doneBy = n.state === 'completed' && Array.isArray(timing) ? completerOf(timing) : null;
-    if (d) for (const a of assignmentsOf(timing)) history.push({ event_id: a.eventId, order_id: n.orderId, kind: a.kind, tech_id: a.techId,
-      tech_name: a.techName, at: a.at, by_name: a.byName, by_type: a.byType });
+    /* Who completed it, and each status event in its own table (compliance_order_assignments), as AppWork has
+       them, for an order read in full this time; the ones kept before were brought over by the migration.
+       Kept for the record only: no count or ranking reads who completed it (owner, Dec 22 2026). */
+    const doneBy = n.state === 'completed' && Array.isArray(timing) ? completerOf(timing) : (k?.completed_by && n.state === 'completed'
+      ? { name: k.completed_by, id: k.completed_by_id ?? null, type: k.completed_by_type ?? null } : null);
+    if (d) for (const a of orderEventsOf(timing)) history.push({ event_id: a.eventId, order_id: n.orderId, event: a.event, kind: a.kind,
+      tech_id: a.techId, tech_name: a.techName, at: a.at, by_name: a.byName, by_type: a.byType });
     rows.push({
       order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,
       category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
@@ -447,7 +483,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
 
 /* ================================================================= a run */
 
-export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'schedule' | 'refresh'; by?: string | null }): Promise<RunResult> {
+export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'schedule' | 'daytime' | 'refresh'; by?: string | null }): Promise<RunResult> {
   const today = todayNY();
   const asOf = opts.asOf ?? addDays(today, -1);
   // A run still "running" after STALE_MS died without finishing (the function timed out): close it, so it
@@ -488,7 +524,8 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const out: LocRead[] = [];
       for (const l of places.locations) out.push(await readLocation(rm, { key: String(l.id), id: l.id, name: l.name }, from, to));
       return out;
-    }, { patient: opts.trigger === 'schedule' });
+    // Waits out Rent Manager's busy moments on a scheduled read; a person pressing Refresh is told at once.
+    }, { patient: opts.trigger !== 'refresh' });
 
     const allIns = locs.flatMap((l) => l.moveIns);
     const live = aw.inspections.filter((i) => i.state !== 'cancelled');
@@ -586,6 +623,16 @@ export const slimInsp = (i: Insp) => ({
   id: i.id, template: i.template, status: i.status, state: i.state, assigned_to: i.assignedTo, created_at: i.createdAt, completed_at: i.completedAt,
   items: i.items, no_action: i.noAction, cost_cents: i.costCents, has_charges: i.hasCharges, approved: i.approved, completed_by: i.completedBy,
 });
+
+/**
+ * The daytime read (owner, Dec 22 2026: AppWork fresher than once a morning): the same read as Refresh,
+ * for today, every three hours in the working day (pg_cron, public.trigger_compliance_daytime). It reads
+ * the orders not read in full yet, newest first, so the backlog after a change empties within a day or two.
+ * The morning read for yesterday is untouched: it looks only for its own ('schedule') run.
+ */
+export async function runComplianceDaytime(db: Db): Promise<RunResult> {
+  return runCompliance(db, { asOf: todayNY(), trigger: 'daytime' });
+}
 
 /** The morning: once a day, for yesterday, unless that day is already done. */
 export async function runComplianceMorning(db: Db): Promise<RunResult> {
