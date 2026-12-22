@@ -735,6 +735,21 @@ await (async () => {
       const sum = (k: 'completed' | 'cancelled') => parts.reduce((n, p) => n + (p.techs.find((x) => x.techId === t.techId)?.[k] ?? 0), 0);
       assert.equal(sum('completed'), t.completed); assert.equal(sum('cancelled'), t.cancelled);
     }
+    // AppWork's own "reopen" (live, Dec 22 2026) comes before the "assigned" that says who gets it: to someone
+    // else it is Assigned for them, never Reopened and then Moved away for whoever completed it.
+    {
+      const ro = (oid: number, to: number) => O(oid, 'open', to, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'completed'),
+        E('2026-06-10T14:00:00Z', 'reopened'), E('2026-06-10T14:00:07Z', 'assigned', to)]);
+      assert.deepEqual(stepsOf(ro(30, B) as any).steps.map((s: any) => [s.t, s.to ?? null]), [['move', A], ['complete', null], ['reopen', B]]);
+      const rr = assignedVsCompleted([ro(30, B), ro(31, A)] as any, '2026-06-01', '2026-06-30', new Map([[A, 'Tech Ana'], [B, 'Tech Bo']]));
+      const a = rr.techs.find((t) => t.techId === A)!, b = rr.techs.find((t) => t.techId === B)!;
+      assert.deepEqual([a.assigned, a.reopened, a.completed, a.movedAway, a.openEnd], [2, 1, 2, 0, 1], 'Ana: reopened once (31), never moved away (30)');
+      assert.deepEqual([b.assigned, b.reopened, b.openEnd], [1, 0, 1], 'Bo: 30 is assigned to him');
+      assert.ok(balances(a) && balances(b));
+      // A "reopen" with no assignment after it reopens to whoever held it.
+      assert.deepEqual(stepsOf(O(32, 'open', A, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'completed'), E('2026-06-10T14:00:00Z', 'reopened')]) as any)
+        .steps.map((s: any) => s.t), ['move', 'complete', 'reopen']);
+    }
     // A cancellation AppWork wrote no event for still closes the order, at its last event.
     assert.deepEqual(stepsOf(O(20, 'cancelled', A, [E('2026-06-03T14:00:00Z', 'assigned', A)]) as any).steps.map((s) => s.t), ['move', 'cancel']);
     // Inspections: by their creation day and whoever holds them now; open at start and end; cancelled left out.

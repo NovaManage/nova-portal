@@ -84,6 +84,11 @@ export function stepsOf(o: HistOrder): { steps: Step[]; fromHolder: boolean } {
       steps.push({ t: 'cancel', at: e.at, by: holder }); open = false; closer = holder;
     } else if (e.kind === 'reopened') {
       if (open) continue;
+      /* AppWork writes "reopen" and then, seconds to an hour later, "assigned" to whoever gets it (live, Dec 22
+         2026: all 19 reopens). That "assigned" says who: back to whoever completed it is Reopened, to someone
+         else is Assigned for them, not Moved away for the first (owner, Dec 22 2026). */
+      const next = ev.slice(i + 1).find((x) => x.kind === 'assigned' || x.kind === 'cancelled' || x.kind === 'completed' || x.kind === 'revoked');
+      if (next?.kind === 'assigned') continue;
       steps.push({ t: 'reopen', at: e.at, closer, to: holder }); open = true;
     }
   }
