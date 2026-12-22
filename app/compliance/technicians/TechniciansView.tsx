@@ -10,6 +10,7 @@ import {
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
 import type { TechOrder } from '@/lib/compliance-data';
+import AssignedSection from './AssignedSection';
 import {
   Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
   CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
@@ -256,6 +257,9 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
             The 12 weeks line is jobs done per week up to the end of the period.</Footnote>
         </CardBody>
       </Card>
+
+      {/* Assigned and completed (owner, Dec 22 2026): its own card, so the ranking above stays as it is. */}
+      <AssignedSection period={period} periodLabel={label(mode, period, yesterday)} when={when} today={today} exclude={settings.exclude} />
 
       {openRow && (
         <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)} period={period}

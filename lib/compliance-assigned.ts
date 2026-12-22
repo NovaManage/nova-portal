@@ -221,3 +221,30 @@ export function monthsOf(from: string, to: string): { key: string; from: string;
   }
   return out;
 }
+
+export type InspFlow = { techId: number; openStart: number; created: number; completed: number; openEnd: number;
+  /** Of those created in the period, completed now. */
+  createdDone: number;
+  orders: { openStart: number[]; created: number[]; completed: number[]; openEnd: number[]; createdDone: number[] } };
+
+/**
+ * Inspections, per technician: AppWork gives the portal no history for an inspection, so each counts for
+ * whoever holds it now, as given on the day it was created (owner, Dec 22 2026; a footnote on the page says
+ * so). Open at start: created before the period and not completed before it. Cancelled ones are left out.
+ */
+export function inspectionCounts(list: { id: number; techId: number; state: string; created: string | null; completed: string | null }[], from: string, to: string): InspFlow[] {
+  const out = new Map<number, InspFlow>();
+  const f = (id: number) => out.get(id) ?? out.set(id, { techId: id, openStart: 0, created: 0, completed: 0, openEnd: 0, createdDone: 0,
+    orders: { openStart: [], created: [], completed: [], openEnd: [], createdDone: [] } }).get(id)!;
+  for (const i of list) {
+    if (i.state === 'cancelled' || !i.created) continue;
+    const c = nyDay(i.created) ?? '', d = i.state === 'completed' && i.completed ? nyDay(i.completed) ?? '' : null;
+    const openOn = (day: string, strictlyBefore: boolean) => (strictlyBefore ? c < day : c <= day) && (d == null || (strictlyBefore ? d >= day : d > day));
+    const t = f(i.techId);
+    if (openOn(from, true)) { t.openStart++; t.orders.openStart.push(i.id); }
+    if (c >= from && c <= to) { t.created++; t.orders.created.push(i.id); if (d != null) { t.createdDone++; t.orders.createdDone.push(i.id); } }
+    if (d != null && d >= from && d <= to) { t.completed++; t.orders.completed.push(i.id); }
+    if (openOn(to, false)) { t.openEnd++; t.orders.openEnd.push(i.id); }
+  }
+  return [...out.values()].filter((x) => x.openStart || x.created || x.completed || x.openEnd);
+}
