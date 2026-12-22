@@ -737,6 +737,16 @@ await (async () => {
     }
     // A cancellation AppWork wrote no event for still closes the order, at its last event.
     assert.deepEqual(stepsOf(O(20, 'cancelled', A, [E('2026-06-03T14:00:00Z', 'assigned', A)]) as any).steps.map((s) => s.t), ['move', 'cancel']);
+    // Inspections: by their creation day and whoever holds them now; open at start and end; cancelled left out.
+    const { inspectionCounts } = await import('../lib/compliance-assigned.ts');
+    const ins = inspectionCounts([
+      { id: 1, techId: A, state: 'completed', created: '2026-05-20T14:00:00Z', completed: '2026-06-02T14:00:00Z' },
+      { id: 2, techId: A, state: 'open', created: '2026-06-05T14:00:00Z', completed: null },
+      { id: 3, techId: A, state: 'completed', created: '2026-06-05T14:00:00Z', completed: '2026-07-02T14:00:00Z' },
+      { id: 4, techId: A, state: 'cancelled', created: '2026-06-05T14:00:00Z', completed: null },
+    ], '2026-06-01', '2026-06-30');
+    assert.deepEqual(ins.map((x) => [x.openStart, x.created, x.completed, x.openEnd]), [[1, 2, 1, 2]]);
+    assert.equal(ins[0].openStart + ins[0].created - ins[0].completed, ins[0].openEnd, 'inspections balance too');
     console.log('ok  ', name);
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
