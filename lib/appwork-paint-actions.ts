@@ -227,6 +227,12 @@ export async function setPainters(runId: string, chosen: Array<{ kind: string; i
     if (fc && !/^\d{1,8}$/.test(fc)) return { ok: false, error: `A Fingercheck number is digits only (${p.name}).` };
     list.push({ kind: p.kind, id: p.id, name: p.name, fcNumber: fc || null });
   }
+  /* A painter with paints in this run stays: taken off, their paints would leave the page while the
+     run still paid and billed them. */
+  const view = await loadPaint(db, runId);
+  const dropped = (view?.painters ?? []).filter((p) => !list.some((x) => x.kind === p.kind && x.id === p.id));
+  const still = dropped.find((p) => view!.jobs.some((j) => j.status === 'included' && j.painter === p.name));
+  if (still) return { ok: false, error: `${still.name} has paints in this run. Undo those first, then take them off.` };
   /* payroll_settings is written with the server's client after the checks above, as the tubs' pull
      writes its own rows; read back so a write that did not take is said. */
   const { data: took, error: e } = await db.from('payroll_settings').upsert({ key: SETTING_PAINTERS, value: JSON.stringify(list), updated_at: new Date().toISOString() },

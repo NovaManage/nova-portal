@@ -18,7 +18,7 @@
 import { awProperties, awOrders, awOrder, inBatches, appworkConfigured, AppworkError, tokensSwapped } from '@/lib/appwork';
 import {
   slimOrder, mergeOrder, withAcceptances, type Acceptance, isTechs, finishedSince, sameUnitFlag, parseOrder, photosOf, priceOf, tilesOf, flagsOf, nyDay, nyWhen, ownNotes, aiNotes, isAi, fold,
-  unitKey, commentNamesUnit, SCOPE_LABEL, tubComment, mrTubOrder, isTubCategory, isMakeReadyJob, type TubOrder, type Scope, type TubRates, type Photo, type Flag, type Parsed,
+  unitKey, commentNamesUnit, SCOPE_LABEL, tubRef, tubComment, mrTubOrder, isTubCategory, isMakeReadyJob, type TubOrder, type Scope, type TubRates, type Photo, type Flag, type Parsed,
 } from '@/lib/appwork-tubs-core';
 import { readAll } from '@/lib/supabase/read-all';
 import { cachedTranslations, translateAll, translateConfigured, type Translation } from '@/lib/translate';
@@ -628,10 +628,10 @@ export async function tubLinesForRun(db: any, runId: string, rates: any[]): Prom
        bill line and no TUBS charge (tubBills keeps only amounts above zero). */
     const billOwner = j.bill_owner !== false;
     let problem: string | null = null;
-    if (!scope) problem = `Tub order ${j.order_id} was included without a scope`;
-    else if (!m?.confirmed_at || !u) problem = `Tub order ${j.order_id}: its unit (${o?.unit_number ?? '?'}) is not matched to the portal’s list`;
-    else if (tiles == null) problem = `Tub order ${j.order_id}: ${count} tubs and tile, and nobody has said in how many bathrooms the tile was`;
-    else if (price.pay == null || (billOwner && price.bill == null)) problem = `Tub order ${j.order_id}: no ${price.pay != null ? 'billing' : 'pay'} rate for ${SCOPE_LABEL[scope].toLowerCase()} on this run’s date`;
+    if (!scope) problem = `Tub ${tubRef(Number(j.order_id))} was included without a scope`;
+    else if (!m?.confirmed_at || !u) problem = `Tub ${tubRef(Number(j.order_id))}: its unit (${o?.unit_number ?? '?'}) is not matched to the portal’s list`;
+    else if (tiles == null) problem = `Tub ${tubRef(Number(j.order_id))}: ${count} tubs and tile, and nobody has said in how many bathrooms the tile was`;
+    else if (price.pay == null || (billOwner && price.bill == null)) problem = `Tub ${tubRef(Number(j.order_id))}: no ${price.pay != null ? 'billing' : 'pay'} rate for ${SCOPE_LABEL[scope].toLowerCase()} on this run’s date`;
     const unitCode = u?.code ?? o?.unit_number ?? '';
     return { orderId: j.order_id, unitCode, rmUnit: u ? (u.is_property ? null : (u.rm_unit || u.code)) : null,
       shortName: u?.short_name ?? null, location: null, scope, tile: Boolean(j.tile), count, pay: price.pay, bill: billOwner ? price.bill : 0, billOwner,

@@ -9,7 +9,7 @@ import { Drawer } from '@/components/ui';
 import { FileDrop } from '@/components/ui';
 import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
-import { day, periodLabel } from '@/lib/payroll';
+import { day, invoiceFileName, periodLabel } from '@/lib/payroll';
 import { SOURCES, SOURCES_FOR, type ImportSource } from '@/lib/payroll-import';
 import OfficeHours from './OfficeHours';
 import SourceRows from './SourceRows';
@@ -387,8 +387,7 @@ export default function RunView({ run, period, inputs, adjustments, result, grou
                   diff: g.header && estimateBills?.[g.key] != null ? g.header.amount - estimateBills[g.key] : null,
                   has: !!g.header, href: `/payroll/runs/${run.id}/export?group=${g.key}`, invoice: false })),
                 ...invoiceKinds.map(([kind, v]: any) => ({ id: `i:${kind}`,
-                  label: kind === 'contractor' ? 'Contractors Invoices'
-                    : kind === 'payroll' ? 'Payroll Invoices' : kind === 'tubs' ? 'Tub Invoices' : 'Commission Invoices',
+                  label: invoiceFileName(kind),
                   lines: v.n, amount: v.total, est: null, diff: null, has: true,
                   href: `/payroll/runs/${run.id}/export?group=${kind}_invoices`, invoice: true })),
               ]}

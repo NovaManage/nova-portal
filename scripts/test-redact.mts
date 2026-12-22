@@ -477,7 +477,9 @@ check('Rowan\'s tubs: his Fingercheck pay, what he is owed and each tub line\'s 
       expected: 0, billed: 812.4, difference: 812.4, ok: false }];
   f.result.tubLines = [{ orderId: 9, unitCode: '4B', scope: 'tub', count: 1, pay: 350, bill: 500, comment: 'Tub 4B' }];
   f.bySource.tubs = [{ orderId: 9, unitCode: '4B', shortName: 'ELM', scope: 'tub', tile: false, count: 1, pay: 350, bill: 500, comment: 'Tub 4B', problem: null }];
+  f.bySource.paint = [{ orderId: 8, unitCode: '4C', shortName: 'ELM', type: '1br', coats: 1, painter: 'Pat Lee', pay: 700, bill: 850, comment: 'Paint 4C', problem: null }];
   const r: any = redactFull(f, P.back_charges);
+  assert.equal(r.bySource.paint[0].pay, null); assert.equal(r.bySource.paint[0].bill, 850); assert.equal(r.bySource.paint[0].unitCode, '4C');
   for (const c of r.result.checks.slice(1)) {
     assert.equal(c.expected, null); assert.equal(c.billed, null); assert.equal(c.difference, null);
     assert.ok(!/812/.test(c.note), c.note); assert.equal(c.ok, false);
@@ -1373,9 +1375,9 @@ check('the guide for someone without the Tubs step keeps where it stands, not wh
   ], history: [{ step: 'tubs', text: 'Left out: tub 30-C6 (order 9). why' }, { step: 'entry', text: 'Ticked' }] };
   const o: any = guideWithoutTubs(g);
   const t = o.steps[0];
-  assert.equal(t.status, 'needs_you'); assert.equal(t.statusText, 'Needs you: the tubs are not shared with you');
+  assert.equal(t.status, 'needs_you'); assert.equal(t.statusText, 'Needs you: the tubs and unit paints are not shared with you');
   assert.deepEqual([t.did, t.todo, t.cta, t.data], [[], [], null, null]);
-  assert.deepEqual(t.gate, { ok: false, reasons: ['The tubs are not decided yet'] });
+  assert.deepEqual(t.gate, { ok: false, reasons: ['The tubs and unit paints are not decided yet'] });
   assert.ok(!/30-C6|AppWork|500|order 9/.test(JSON.stringify(o)), JSON.stringify(o));
   assert.deepEqual(o.steps[1], g.steps[1]);
   assert.deepEqual(o.history.map((h: any) => h.step), ['entry']);
@@ -1590,7 +1592,7 @@ check('P2: the Close step\'s to-dos for the review and the tubs say the cut-down
   assert.equal(close.todo[2].text, '5. Payroll Entry: Needs you');
   const t: any = guideWithoutTubs(g);
   const c2 = t.steps.find((s: any) => s.key === 'close');
-  assert.equal(c2.todo[1].text, '4. Rowan’s tubs: Needs you: the tubs are not shared with you');
+  assert.equal(c2.todo[1].text, '4. Rowan’s tubs: Needs you: the tubs and unit paints are not shared with you');
   assert.equal(c2.data.summary.overrides[0].reason, NOTE_HIDDEN);
   const both: any = guideWithoutTubs(guideWithoutReview(g));
   assert.ok(!/Jane|30-C6|\$500|300 cash/.test(JSON.stringify(both.steps.find((s: any) => s.key === 'close'))));

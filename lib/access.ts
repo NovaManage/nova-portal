@@ -95,6 +95,7 @@ const RULES: Array<[string, string[]]> = [
      and each section is shown only to someone who may see it. */
   ['/manage$', ['any:insurance.lists|insurance.renewals.standards|insurance.renewals.reminders|insurance.recommendations.settings']],
   ['/payroll/runs/*/tubs', ['payroll.runs.tubs']],
+  ['/payroll/runs/*/paint', ['payroll.runs.tubs']],
   ['/payroll/runs/*/exceptions', ['payroll.runs.hours']],
   ['/payroll/runs/*/compare', ['payroll.runs.hours']],
   ['/payroll/runs/*/position-audit', ['payroll.runs.hours', 'payroll.accept_answers']],
