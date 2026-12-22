@@ -808,8 +808,8 @@ export const countStates = (states: OrderState[]): StateCounts => {
 /**
  * Each property's counts by status, AppWork's against the portal's (owner, Dec 21 2026: the portal had
  * drifted from AppWork for weeks unseen: no orders at small properties, inspections kept cancelled or
- * open wrongly). Any difference is a problem to show, not a note; so is a property with no orders,
- * which is how a read that skips a property looks. Counts only: AppWork's own totals were not to be believed.
+ * open wrongly). Any difference is a problem to show, not a note. A property with no orders in AppWork
+ * or the portal is listed apart, as a note: a new property of one unit can have none (owner, Dec 22 2026). Counts only: AppWork's own totals were not to be believed.
  */
 export function compareWithAppWork(lines: CheckLine[], at: string): AppworkCheck {
   const same = (a: StateCounts, b: StateCounts) => a.open === b.open && a.completed === b.completed && a.cancelled === b.cancelled;
