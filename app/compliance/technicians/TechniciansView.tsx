@@ -297,7 +297,8 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
   const openCols: Column<TechOrder>[] = [
     { key: 'property', label: 'Where', sortValue: where, render: (o) => <><span className="n-strong">{where(o)}</span>{link(o)}</> },
     // No status: everything listed here is open and assigned to him.
-    { key: 'category', label: 'What', render: (o) => <>{o.category || 'No category'}{o.description && <span className="n-sub">{o.description}</span>}</> },
+    { key: 'category', label: 'What', render: (o) => <>{o.category || 'No category'}{o.description && <span className="n-sub">{o.description}</span>}
+      {o.handoff && <span className="n-sub">{o.handoff}</span>}</> },
     { key: 'created_at', label: 'Created', render: (o) => fmtDate(o.created_at) },
     { key: 'timed', label: `Worked ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
     { key: 'waiting', label: 'Waiting', kind: 'num', sortValue: (o) => age(o.created_at), render: (o) => {
@@ -307,7 +308,8 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
   ];
   const doneCols: Column<TechOrder>[] = [
     { key: 'property', label: 'Where', sortValue: where, render: (o) => <><span className="n-strong">{where(o)}</span>{link(o)}</> },
-    { key: 'category', label: 'What', render: (o) => o.category || 'No category' },
+    // A job that changed hands says who had it: it counts for whoever completed it (owner, Dec 22 2026).
+    { key: 'category', label: 'What', render: (o) => <>{o.category || 'No category'}{o.handoff && <span className="n-sub">{o.handoff}</span>}</> },
     { key: 'completed_at', label: 'Completed', render: (o) => fmtDate(o.completed_at) },
     { key: 'wait', label: 'Tenant waited', kind: 'num', sortValue: (o) => (o.created_at && o.completed_at ? Date.parse(o.completed_at) - Date.parse(o.created_at) : null),
       render: (o) => { const h = o.created_at && o.completed_at ? (Date.parse(o.completed_at) - Date.parse(o.created_at)) / 3_600_000 : null; return hoursText(h == null ? null : Math.round(h * 10) / 10); } },

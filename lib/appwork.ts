@@ -345,3 +345,51 @@ export async function awAddWebhook(url: string): Promise<number | null> {
   const r = await write('POST', '/webhooks', { webhook: { type: 'order', url } });
   return Number(r.body?.id) || null;
 }
+
+/* ============================================================ who did the work (owner, Dec 22 2026) */
+
+/** Who completed an order: AppWork's last "completed" event, as it names the person (a tech or an admin). */
+export type AwCompleter = { name: string; id: number | null; type: string | null };
+/** One assignment event of an order: assigned to someone, taken back from them, or completed by them. */
+export type AwAssignment = { eventId: number; kind: 'assigned' | 'revoked' | 'completed'; techId: number | null; techName: string | null;
+  at: string; byName: string | null; byType: string | null };
+
+const awText = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+const awNum = (v: unknown) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+const awWhen = (v: unknown) => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : new Date(t).toISOString(); };
+const AW_KIND: Record<string, AwAssignment['kind']> = { assigned: 'assigned', assignment_revoked: 'revoked', completed: 'completed' };
+
+/**
+ * An order's assignments, oldest first, from its events: who it was assigned to (tech_id, assignee_name),
+ * who it was taken back from, and who completed it (the event's own author). A reopened order has more
+ * than one completion; each is kept.
+ */
+export function assignmentsOf(events: unknown): AwAssignment[] {
+  const out: AwAssignment[] = [];
+  for (const e of Array.isArray(events) ? events : []) {
+    const kind = AW_KIND[awText((e as any)?.event_name).toLowerCase()];
+    const id = awNum((e as any)?.id), at = awWhen((e as any)?.datetime ?? (e as any)?.inserted_at);
+    if (!kind || id == null || !at) continue;
+    const by = awText((e as any)?.created_by) || null, byType = awText((e as any)?.created_by_type) || null;
+    out.push(kind === 'completed'
+      ? { eventId: id, kind, techId: awNum((e as any)?.created_by_id), techName: by, at, byName: by, byType }
+      : { eventId: id, kind, techId: awNum((e as any)?.tech_id), techName: awText((e as any)?.assignee_name) || null, at, byName: by, byType });
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at) || a.eventId - b.eventId);
+}
+
+/** Who completed it last (a reopened order is credited to whoever completed it in the end), or null when no event says. */
+export function completerOf(events: unknown): AwCompleter | null {
+  const done = assignmentsOf(events).filter((a) => a.kind === 'completed' && a.byName);
+  const last = done[done.length - 1];
+  return last ? { name: last.byName!, id: last.techId, type: last.byType } : null;
+}
+
+/**
+ * Who an order counts for (owner, Dec 22 2026: "credit whoever completed it"): the technician who completed
+ * it; when no event says who did, or an admin closed it in the office, the technician it is assigned to.
+ */
+export function creditedTo(o: { assigned_to?: unknown; assigned_to_id?: unknown }, completer: AwCompleter | null): { name: string | null; id: number | null } {
+  if (completer && /tech/i.test(completer.type ?? '')) return { name: completer.name, id: completer.id };
+  return { name: awText(o.assigned_to) || null, id: awNum(o.assigned_to_id) };
+}

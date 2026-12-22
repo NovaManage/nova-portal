@@ -829,3 +829,24 @@ export function checkText(l: CheckLine): string {
     .map((k) => `${k}: AppWork ${l.appwork[k]}, the portal ${l.portal[k]}`);
   return parts.join('; ');
 }
+
+/* ===================================================== who had an order (owner, Dec 22 2026) */
+
+/**
+ * An order's assignments said in a line, only when it changed hands: assigned to more than one technician,
+ * or completed by someone other than the last one it was assigned to. `list` is the order's history oldest
+ * first (compliance_order_assignments). Null when one person had it throughout.
+ */
+export function handoffText(list: Array<{ kind: string; tech_name: string | null }>): string | null {
+  const people: string[] = [];
+  for (const a of list) {
+    const name = clean(a.tech_name);
+    if (a.kind === 'assigned' && name && people[people.length - 1] !== name) people.push(name);
+  }
+  const done = [...list].reverse().find((a) => a.kind === 'completed' && clean(a.tech_name));
+  const by = done ? clean(done.tech_name) : null;
+  const distinct = new Set(people);
+  if (distinct.size <= 1 && (!by || !people.length || by === people[people.length - 1])) return null;
+  const had = people.length ? `Assigned to ${people.join(', then ')}` : 'Not assigned in AppWork';
+  return by ? `${had}; completed by ${by}` : had;
+}

@@ -11,7 +11,7 @@
  * location the move-out is in, by name, never carried across.
  */
 import { withRm, type RmClient } from '@/lib/rm-client';
-import { appworkConfigured, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, inBatches, AppworkError } from '@/lib/appwork';
+import { appworkConfigured, assignmentsOf, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
 import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
@@ -380,6 +380,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
 
   const orders: WorkOrder[] = [];
   const rows: any[] = [];
+  const history: any[] = [];
   const seen = new Date().toISOString();
   for (const o of listed.values()) {
     const d = details.get(Number(o.id));
@@ -405,6 +406,12 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
     const spans = (n.state === 'open' || n.state === 'completed') && Array.isArray(timing)
       ? timerSpans(timing, n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
     n.spans = spans;
+    /* Who completed it, from the events kept (owner, Dec 22 2026: a completed order counts for whoever completed
+       it, not whoever it is assigned to now). Each assignment, taking back and completion is kept as AppWork
+       has it, for an order read in full this time; the ones kept before were brought over by the migration. */
+    const doneBy = n.state === 'completed' && Array.isArray(timing) ? completerOf(timing) : null;
+    if (d) for (const a of assignmentsOf(timing)) history.push({ event_id: a.eventId, order_id: n.orderId, kind: a.kind, tech_id: a.techId,
+      tech_name: a.techName, at: a.at, by_name: a.byName, by_type: a.byType });
     rows.push({
       order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,
       category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
@@ -413,11 +420,16 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
       work_minutes: n.workMinutes ?? (k?.work_minutes ?? null), work_from: n.workFrom ?? (k?.work_from ?? null), detail: n.detail,
       // Nothing saved is written over with nothing: with no events read this time, the kept ones and their stretches stay.
       timing_raw: timing, work_spans: spans ?? (k?.work_spans ?? null), seen_at: seen,
+      completed_by: doneBy?.name ?? null, completed_by_id: doneBy?.id ?? null, completed_by_type: doneBy?.type ?? null,
     });
   }
   for (const part of chunks(rows, 500)) {
     const { error } = await db.from('compliance_work_orders').upsert(part, { onConflict: 'order_id' });
     if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
+  }
+  for (const part of chunks(history, 500)) {
+    const { error } = await db.from('compliance_order_assignments').upsert(part, { onConflict: 'event_id' });
+    if (error) throw new Error(`AppWork orders' assignments could not be kept: ${error.message}`);
   }
   for (const part of chunks(gone, 200)) {
     const { error } = await db.from('compliance_work_orders').update({ status: 'not in AppWork', state: 'cancelled', seen_at: seen }).in('order_id', part);

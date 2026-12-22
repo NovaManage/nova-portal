@@ -144,7 +144,9 @@ export async function signedIn(db: Db): Promise<string | null> {
 export type TechOrder = { kind: 'order' | 'inspection'; id: number; property: string; unit: string; category: string; description: string; status: string;
   created_at: string | null; completed_at: string | null; work_minutes: number | null;
   /** On a work order: the stretches its timers ran (Span in lib/compliance-core). */
-  spans?: Span[] | null };
+  spans?: Span[] | null;
+  /** On a work order that changed hands: who had it and who completed it ("Assigned to A, then B; completed by B"). */
+  handoff?: string | null };
 
 /**
  * The move-outs of the last 60 days and how many need action, by the one rule (lib/compliance-core
