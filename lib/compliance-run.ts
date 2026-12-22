@@ -521,8 +521,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const ord = await readOrders(db, props, today, issues);
       const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to);
       if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
-      else if (check.mismatches.length || check.noOrders.length) issues.push(`The portal does not match AppWork at ${check.mismatches.length} propert${check.mismatches.length === 1 ? 'y' : 'ies'}`
-        + `${check.noOrders.length ? `, and ${check.noOrders.length} ha${check.noOrders.length === 1 ? 's' : 've'} no orders at all` : ''}; see Compliance setup.`);
+      /* A property with no orders in AppWork either is not a difference: a new property of one unit can have
+         none (owner, Dec 22 2026). It is listed on Setup as a note, not as something wrong. */
+      else if (check.mismatches.length) issues.push(`The portal does not match AppWork at ${check.mismatches.length} propert${check.mismatches.length === 1 ? 'y' : 'ies'}; see Compliance setup.`);
       return { ...side, orders: ord.orders, counts: { ...side.counts, ...ord.counts, aw_check: check } };
     })().catch((e) => {
       throw new Error(e instanceof AppworkError ? e.message : `AppWork could not be read: ${String(e?.message ?? e)}`);
