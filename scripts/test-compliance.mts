@@ -652,5 +652,16 @@ await (async () => {
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
 
+{
+  const { slowDown, SLOWED_MAX } = await import('../lib/appwork.ts');
+  check('a 429 waits as long as AppWork asks, else 2, 4, 8 … up to 30 seconds, eight times before it is a refusal (Dec 22 2026)', () => {
+    assert.equal(slowDown('5', 0), 5000);
+    assert.equal(slowDown('120', 0), 30_000);
+    assert.deepEqual([0, 1, 2, 3, 4, 7].map((n) => slowDown(null, n)), [2000, 4000, 8000, 16_000, 30_000, 30_000]);
+    assert.equal(slowDown('soon', 1), 4000);
+    assert.equal(SLOWED_MAX, 8);
+  });
+}
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');

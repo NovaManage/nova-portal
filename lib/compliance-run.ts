@@ -30,10 +30,11 @@ const ORDER_DAYS = 400;
 /** Where Nova's AppWork data starts (owner, Dec 22 2026). Listed back to here once, so every order is
     kept and read in full (orders open on June 1 2026 were opened before the 400 days); see readOrders. */
 export const AW_DATA_START = '2025-08-17';
-/** Orders read in full per run (for their timers and status events); the rest next run. A run read
-    1,000 in about 30 seconds (Dec 2026), so 3,000 stays well inside the five minutes a run has, and with
-    the daytime reads the orders not read in full yet (about 11,000 in Dec 2026, newest first) are read in a day or two. */
-const DETAIL_CAP = 3000;
+/** Orders read in full per run (for their timers and status events); the rest next run. Five at a time and
+    2,000 a run (Dec 22 2026: the morning read was refused with 429 reading 2,500 eight at a time), so a run stays
+    inside its five minutes even when AppWork makes it wait; with the daytime reads the orders not read in full
+    yet (about 8,700 on Dec 22 2026, newest first) are read in a day or two. */
+const DETAIL_CAP = 2000;
 /** Open orders assigned to a technician, read in full again on every run for their timers (the hours
     worked on jobs not finished yet); the oldest wait for the next run past this many. */
 const OPEN_DETAIL_CAP = 600;
@@ -405,7 +406,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   if (openWants.length > OPEN_DETAIL_CAP) issues.push(`${openWants.length - OPEN_DETAIL_CAP} open AppWork orders were not read for their timers this time.`);
   const batch = [...wants.slice(0, DETAIL_CAP), ...openWants.slice(0, OPEN_DETAIL_CAP)];
   const details = new Map<number, any>(settledFull);
-  await inBatches(batch.filter((o) => !details.has(Number(o.id))), 8, async (o) => {
+  await inBatches(batch.filter((o) => !details.has(Number(o.id))), 5, async (o) => {
     try { details.set(Number(o.id), await awOrder(Number(o.id))); } catch { /* read next run */ }
   });
   if (wants.length > batch.length) issues.push(`${wants.length - batch.length} AppWork orders still to be read in full; the next runs read them.`);

@@ -57,6 +57,20 @@ export const reasonIn = (body: string) => {
   return text && text.length <= 200 ? scrub(text) : '';
 };
 
+/* AppWork limits how fast it is asked (Dec 22 2026: the morning read was refused with 429 after paging 14,000
+   orders and reading 2,500 in full, eight at a time). When it says "too many", every request waits, not
+   only the one refused: they share this pause, so the others stop asking too instead of each being refused. */
+let pauseUntil = 0;
+const pauseFor = (ms: number) => { pauseUntil = Math.max(pauseUntil, Date.now() + ms); };
+const paused = async () => { for (let w = pauseUntil - Date.now(); w > 0; w = pauseUntil - Date.now()) await new Promise((r) => setTimeout(r, w)); };
+/** How long to wait after the n-th "too many requests" in a row: as long as AppWork asks, else 2, 4, 8 … up to 30 seconds. */
+export function slowDown(retryAfter: string | null, n: number): number {
+  const after = Number(retryAfter);
+  return Number.isFinite(after) && after > 0 ? Math.min(after, 30) * 1000 : Math.min(2000 * 2 ** n, 30_000);
+}
+/** Eight waits in a row (about two and a half minutes at most) before a 429 counts as a refusal. */
+export const SLOWED_MAX = 8;
+
 async function get(path: string, query: Record<string, string | number> = {}, retried = false): Promise<any> {
   if (!appworkConfigured()) {
     throw new AppworkError('AppWork is not connected yet: its two tokens are not set on the server.');
@@ -68,15 +82,15 @@ async function get(path: string, query: Record<string, string | number> = {}, re
   let slowed = 0;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
+      await paused();
       const res = await fetch(url, {
         headers: { 'x-api-token': tokens().api, 'x-client-token': tokens().client, accept: 'application/json' },
         cache: 'no-store', signal: AbortSignal.timeout(25_000),
       });
       /* Too many requests: wait as long as AppWork asks (or a growing pause) and ask again; this
-         does not use up an attempt, but four in a row is a refusal. */
-      if (res.status === 429 && slowed < 4) {
-        const after = Number(res.headers.get('retry-after'));
-        await new Promise((r) => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : 1500 * 2 ** slowed));
+         does not use up an attempt, but SLOWED_MAX in a row is a refusal. Every other request waits as well. */
+      if (res.status === 429 && slowed < SLOWED_MAX) {
+        pauseFor(slowDown(res.headers.get('retry-after'), slowed));
         slowed++; attempt--; continue;
       }
       if (res.status >= 500) { last = new AppworkError(`AppWork answered ${res.status}`, res.status); continue; }
@@ -271,6 +285,7 @@ async function write(method: 'POST' | 'PUT', path: string, body: unknown, retrie
   for (let slowed = 0; ; slowed++) {
     let res: Response;
     try {
+      await paused();
       res = await fetch(`${base()}${path}`, {
         method, body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(30_000),
         headers: { 'x-api-token': tokens().api, 'x-client-token': tokens().client, accept: 'application/json', 'content-type': 'application/json' },
@@ -278,9 +293,8 @@ async function write(method: 'POST' | 'PUT', path: string, body: unknown, retrie
     } catch (e: any) {
       throw new AppworkError(`AppWork did not answer, so it is not known whether it took this: ${scrub(String(e?.message ?? e))}`);
     }
-    if (res.status === 429 && slowed < 4) {
-      const after = Number(res.headers.get('retry-after'));
-      await new Promise((r) => setTimeout(r, Number.isFinite(after) && after > 0 ? Math.min(after, 20) * 1000 : 1500 * 2 ** slowed));
+    if (res.status === 429 && slowed < SLOWED_MAX) {
+      pauseFor(slowDown(res.headers.get('retry-after'), slowed));
       continue;
     }
     if ((res.status === 401 || res.status === 403) && !retried) {
