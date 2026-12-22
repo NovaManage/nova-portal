@@ -298,6 +298,16 @@ export async function keptOrders(db: Db): Promise<Map<number, any>> {
  * uses), against the orders the portal keeps from this read; and its move-out inspections, open and
  * completed, against the portal's from the same days. Never stops the run: a check that cannot run says so.
  */
+/**
+ * Whether a kept inspection is one AppWork's list gives for these days: AppWork's start and end dates take in an
+ * inspection created in them or completed in them (Dec 22 2026: four completed in early November 2025, created in
+ * late October, were in AppWork's list and not in the portal's count, though the portal kept all four).
+ */
+export function inInspectionWindow(r: { created_at_aw?: string | null; completed_at?: string | null }, from: string, to: string): boolean {
+  const within = (v: string | null | undefined) => { const d = v ? nyDay(v) : null; return !!d && d >= from && d <= to; };
+  return within(r.created_at_aw) || within(r.completed_at);
+}
+
 export async function checkAgainstAppWork(db: Db, props: { id: number; name: string }[], orderFrom: string, today: string,
   orderIds: Set<number>, moveOut: Insp[], inspFrom: string, inspTo: string): Promise<AppworkCheck> {
   const at = new Date().toISOString();
@@ -320,7 +330,7 @@ export async function checkAgainstAppWork(db: Db, props: { id: number; name: str
       const c = mine.get(Number(r.property_id)) ?? mine.set(Number(r.property_id), noCounts()).get(Number(r.property_id))!;
       if (r.state in c) c[r.state as 'open']++;
     }
-    const { data: insp, error: e2 } = await readAll<any>(() => db.from('compliance_inspections').select('inspection_id, property_id, state, created_at_aw').order('inspection_id'));
+    const { data: insp, error: e2 } = await readAll<any>(() => db.from('compliance_inspections').select('inspection_id, property_id, state, created_at_aw, completed_at').order('inspection_id'));
     if (e2) throw new Error(e2.message);
     // AppWork's inspection list is asked for open and completed only, so those two are what is compared.
     const openDone = (c: ReturnType<typeof noCounts>) => ({ ...c, cancelled: 0 });
@@ -329,7 +339,7 @@ export async function checkAgainstAppWork(db: Db, props: { id: number; name: str
       lines.push({ propertyId: p.id, property: p.name, kind: 'orders', appwork: aw.get(p.id) ?? noCounts(), portal: mine.get(p.id) ?? noCounts() });
       const a = openDone(countStates(moveOut.filter((i) => i.propertyId === p.id).map((i) => i.state)));
       const k = openDone(countStates(insp.filter((r: any) => Number(r.property_id) === p.id && r.state !== 'cancelled')
-        .filter((r: any) => { const d = nyDay(r.created_at_aw); return !!d && d >= inspFrom && d <= inspTo; }).map((r: any) => r.state)));
+        .filter((r: any) => inInspectionWindow(r, inspFrom, inspTo)).map((r: any) => r.state)));
       if (a.open + a.completed + k.open + k.completed) lines.push({ propertyId: p.id, property: p.name, kind: 'move-out inspections', appwork: a, portal: k });
     }
     return compareWithAppWork(lines, at);
@@ -511,8 +521,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const ord = await readOrders(db, props, today, issues);
       const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to);
       if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
-      else if (check.mismatches.length || check.noOrders.length) issues.push(`The portal does not match AppWork at ${check.mismatches.length} propert${check.mismatches.length === 1 ? 'y' : 'ies'}`
-        + `${check.noOrders.length ? `, and ${check.noOrders.length} ha${check.noOrders.length === 1 ? 's' : 've'} no orders at all` : ''}; see Compliance setup.`);
+      /* A property with no orders in AppWork either is not a difference: a new property of one unit can have
+         none (owner, Dec 22 2026). It is listed on Setup as a note, not as something wrong. */
+      else if (check.mismatches.length) issues.push(`The portal does not match AppWork at ${check.mismatches.length} propert${check.mismatches.length === 1 ? 'y' : 'ies'}; see Compliance setup.`);
       return { ...side, orders: ord.orders, counts: { ...side.counts, ...ord.counts, aw_check: check } };
     })().catch((e) => {
       throw new Error(e instanceof AppworkError ? e.message : `AppWork could not be read: ${String(e?.message ?? e)}`);
