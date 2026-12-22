@@ -69,7 +69,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
   const checkProblems = check ? check.mismatches.length + check.noOrders.length + (check.error ? 1 : 0) : 0;
   const runCols: Column<Run>[] = [
     { key: 'started_at', label: 'When', render: (r) => fmtDateTime(r.started_at) },
-    { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Morning read' : 'Refresh') },
+    { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Morning read' : r.trigger === 'daytime' ? 'Daytime read' : 'Refresh') },
     { key: 'status', label: 'Result', render: (r) => <>
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
       {r.error && <span className="n-sub">{r.error}</span>}</> },

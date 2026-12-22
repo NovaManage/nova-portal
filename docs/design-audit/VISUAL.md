@@ -1327,3 +1327,11 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, with the s
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | A new card above the reads, "Does the portal match AppWork?", lists each difference from the morning check as a problem (the system's `Issues`): a property with no work orders at all, and a property whose work orders or move-out inspections count differently by status, AppWork's figure beside the portal's. Its count shows in the sections list. With none it says every property matched, and when. On the phone each problem wraps under its mark; nothing runs sideways. |
+
+### Dec 22 2026: Technicians, assigned and completed
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1 to Nov 17 2026, with the seed's order histories (handovers, reopens, cancellations, and about one order in thirty not read yet).
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | A new card under the ranking, "Assigned and completed · period", says up front that these are job counts, not effort. Work orders, Inspections or Both; one row per technician: Assigned, Completed of assigned (count and %), Open at start → end, with a total. A warning says how many orders are still counted by who holds them now, a red one names any technician whose numbers don't add up, and the footnote covers 0 of 0, a recent period and the inspections' basis. A technician's record shows the figures, how the work orders add up line by line, what became of those assigned, inspections, the orders behind each line (click a line) and month by month; Compare puts two or more side by side. The ranking above is unchanged. On the phone the rows stack, the notice and figures wrap, and nothing runs sideways. |
