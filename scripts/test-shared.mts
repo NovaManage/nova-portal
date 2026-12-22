@@ -18,6 +18,7 @@ import { rmReadAllById, rmGetWithRetry } from '@/lib/rm-client';
 import { readAll } from '@/lib/supabase/read-all';
 import { unitPmField, pmOf, rmManagers } from '@/lib/rm-managers';
 import { NAV } from '@/lib/modules';
+import { troubleFrom, describeTrouble, callFailure, lookForTrouble } from '@/lib/notify/overseer-watch';
 
 let failures = 0;
 const pending: Promise<void>[] = [];
@@ -115,6 +116,97 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
   assert.match(sql, /primary key \(key, address\)/);
   assert.match(sql, /revoke all on public\.notify_sent from public, anon, authenticated;/);
 });
+
+/* ------------------------------------------------------------------ anything that goes wrong (owner, Dec 22 2026) */
+{
+  const call = (id: number, path: string, status_code: number | null, error_msg: string | null = null, settled = true) =>
+    ({ id, path, called_at: `2026-12-22T11:${String(id).padStart(2, '0')}:00Z`, status_code, error_msg, settled_at: settled ? '2026-12-22T12:00:00Z' : null });
+  const diff = { propertyId: 9, property: 'Cedar Hall', kind: 'inspections', appwork: { open: 4, completed: 4, cancelled: 0 }, portal: { open: 4, completed: 2, cancelled: 0 } };
+  const run = (id: number, status: string, extra: any = {}) => ({ id, trigger: 'daytime', status, started_at: `2026-12-22T14:2${id}:00Z`, finished_at: null, error: null, counts: null, ...extra });
+
+  check('every failed scheduled job is something that went wrong, said plainly; a call that worked or is in flight is not', () => {
+    assert.equal(callFailure(call(1, '/api/cron/compliance', 200)), null);
+    assert.equal(callFailure(call(2, '/api/cron/compliance', null, null, false)), null, 'no answer yet says nothing');
+    assert.match(callFailure(call(3, '/api/cron/collections', null, 'Timeout of 55000 ms reached. Total time: 55007 ms'))!, /no answer within 55 seconds/);
+    assert.match(callFailure(call(4, '/api/cron/compliance', 500))!, /ran and failed/);
+    assert.match(callFailure(call(5, '/api/cron/compliance', 401))!, /CRON_SECRET/);
+    const t = troubleFrom([call(1, '/api/cron/compliance', 200), call(4, '/api/cron/compliance', 500), call(6, '/api/cron/leasing-sync', 500)], []);
+    assert.deepEqual(t.map((x) => x.key), ['call:4', 'call:6']);
+    assert.deepEqual(t.map((x) => x.area), ['Compliance', 'Leasing']);
+    assert.match(t[0].what, /^The Compliance morning read \(Dec 22, 6:04 AM\) ran and failed\.$/);
+  });
+
+  check('a Compliance read that failed, a check that could not run and each difference from AppWork are told; the same difference once', () => {
+    const t = troubleFrom([], [
+      run(1, 'failed', { error: 'AppWork answered 429 for /orders/' }),
+      run(2, 'done', { counts: { aw_check: { error: 'AppWork answered 500' } } }),
+      run(3, 'done', { counts: { aw_check: { mismatches: [diff] } } }),
+      run(4, 'done', { counts: { aw_check: { mismatches: [diff], noOrders: [{ propertyId: 2, property: 'New One' }] } } }),
+      run(5, 'running'),
+    ]);
+    assert.deepEqual(t.map((x) => x.key.split(':')[0]), ['compliance-run', 'aw-check-error', 'aw-diff'], 'the same difference at the next read is one thing; no orders is not something wrong');
+    assert.match(t[0].what, /daytime read .* failed: AppWork answered 429/);
+    assert.match(t[2].what, /^Cedar Hall: move-out inspections don't match AppWork\. AppWork has 4 open, 4 completed, 0 cancelled; the portal has 4 open, 2 completed, 0 cancelled/);
+    const both = troubleFrom([{ ...call(4, '/api/cron/compliance-daytime', 500), called_at: '2026-12-22T14:20:00Z' }], [run(1, 'failed', { error: 'AppWork answered 429' })]);
+    assert.deepEqual(both.map((x) => x.key), ['compliance-run:1'], 'a failed read is told once, with its reason, not again as a failed call');
+    const moved = troubleFrom([], [run(6, 'done', { counts: { aw_check: { mismatches: [{ ...diff, portal: { open: 4, completed: 3, cancelled: 0 } }] } } })]);
+    assert.notEqual(moved[0].key, t[2].key, 'a difference that changes is told again');
+  });
+
+  check('the email groups what went wrong by part of the portal', () => {
+    const n = describeTrouble(troubleFrom([call(4, '/api/cron/compliance', 500), call(6, '/api/cron/leasing-sync', 500)], [run(1, 'failed', { error: 'x' })]));
+    assert.equal(n.subject, 'Portal: 3 things went wrong (Compliance, Leasing)');
+    assert.deepEqual(n.groups.map((g) => [g.title, g.lines.length]), [['Compliance', 2], ['Leasing', 1]]);
+  });
+
+  check('the watcher tells the Overseer each thing once, and gives it back when the email fails', async () => {
+    // A stand-in for the few queries the watcher makes.
+    const tables: Record<string, any[]> = {
+      cron_calls: [call(4, '/api/cron/compliance', 500), call(1, '/api/cron/compliance', 200)],
+      compliance_runs: [run(3, 'done', { counts: { aw_check: { mismatches: [diff] } } })],
+      job_assignments: [{ job_key: 'overseer', external_email: null, profiles: { email: 'boss@example.com', active: true } }],
+      notify_sent: [],
+    };
+    const q = (t: string) => {
+      let rows = () => tables[t]; const f: Array<(r: any) => boolean> = []; let op: 'select' | 'delete' = 'select'; let ins: any[] | null = null;
+      const b: any = {
+        select: () => b, order: () => b, gte: () => b, not: () => b,
+        eq: (k: string, v: any) => { f.push((r) => r[k] === v); return b; },
+        in: (k: string, v: any[]) => { if (k !== 'status') f.push((r) => v.includes(r[k])); return b; },
+        upsert: (rs: any[]) => { ins = rs.filter((r) => !tables[t].some((x) => x.key === r.key && x.address === r.address)); tables[t].push(...ins); return b; },
+        delete: () => { op = 'delete'; return b; },
+        then: (ok: any) => {
+          if (ins) return Promise.resolve({ data: ins, error: null }).then(ok);
+          if (op === 'delete') { tables[t] = tables[t].filter((r) => !f.every((g) => g(r))); return Promise.resolve({ error: null }).then(ok); }
+          return Promise.resolve({ data: rows().filter((r) => f.every((g) => g(r))), error: null }).then(ok);
+        },
+      };
+      return b;
+    };
+    const db = { from: q };
+    const mailed: any[] = [];
+    const looked = await lookForTrouble(db, { send: false, mail: async () => { throw new Error('send=0 sends nothing'); } });
+    assert.equal(looked.found, 2); assert.deepEqual(looked.to, ['boss@example.com']); assert.equal(tables.notify_sent.length, 0, 'a look without sending claims nothing');
+    const broken = await lookForTrouble(db, { send: true, mail: async () => { throw new Error('SMTP down'); } });
+    assert.equal(broken.told, 0); assert.equal(tables.notify_sent.length, 0, 'a failed email gives its claims back');
+    const first = await lookForTrouble(db, { send: true, mail: async (to, n) => { mailed.push([to, n.subject]); } });
+    assert.equal(first.told, 1); assert.deepEqual(mailed, [['boss@example.com', 'Portal: 2 things went wrong (Compliance)']]);
+    const again = await lookForTrouble(db, { send: true, mail: async (to, n) => { mailed.push([to, n.subject]); } });
+    assert.equal(again.told, 0); assert.equal(mailed.length, 1, 'told once');
+    tables.cron_calls.push(call(7, '/api/cron/collections', null, 'Timeout of 290000 ms reached.'));
+    await lookForTrouble(db, { send: true, mail: async (to, n) => { mailed.push([to, n.subject, n.groups.flatMap((g) => g.lines).length]); } });
+    assert.deepEqual(mailed[1], ['boss@example.com', 'Portal: 1 thing went wrong (Collections)', 1], 'only what is new');
+  });
+
+  check('the watcher is on cron_call\'s list, every half hour, and the Collections morning is waited for', () => {
+    const sql = fs.readFileSync('scripts/sql/2027-02-08-overseer-watch.sql', 'utf8');
+    assert.match(sql, /'\/api\/cron\/overseer-watch'\n\s*\) then/);
+    assert.match(sql, /cron\.schedule\('overseer-watch', '10,40 \* \* \* \*'/);
+    assert.match(sql, /cron_call\('\/api\/cron\/collections', 290000\)/);
+    const route = fs.readFileSync('app/api/cron/overseer-watch/route.ts', 'utf8');
+    assert.match(route, /cronRefusal\(req\)/); assert.match(route, /'send'\) !== '0'/);
+  });
+}
 
 /* ------------------------------------------------------------------ the owner's switches */
 check('switches: writes stay off and senders stay on unless set; only "true" and "false" count', () => {

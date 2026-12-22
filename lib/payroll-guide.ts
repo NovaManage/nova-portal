@@ -901,7 +901,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     purpose: 'One look at what each location is billed, before it goes to the approver.',
     why: 'Contractors are billed from their punches at their rate, with employer tax, our fee and workers comp on top, and the overtime '
       + 'premium past 40 hours a week. Payroll bills carry each department’s pay, the property managers’ pay split over the properties '
-      + 'they manage by units, and head maintenance per unit. Whatever is not billed is Nova’s remainder.',
+      + 'they manage by units, and head maintenance per unit. Tubs and unit paints are billed job by job at the owner’s price. Whatever is not billed is Nova’s remainder.',
     did: [{ text: `Worked out the bills from ${mode === 'actual' ? 'the processed checks' : fc?.previewSource === 'register' ? 'the Preview register' : 'the time cards (estimate)'}` }],
     todo: highlights.map((h, i) => ({ key: `h${i}`, text: `${h.text} — ${h.why}`, ...(h.pay ? { pay: h.pay } : {}),
       ...(h.bill ? { bill: true } : {}) })),
@@ -914,8 +914,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       fix: { label: `Go to Step ${stepN('register')}`, href: `${base}?step=register` } }],
     data: {
       rows: [
-        ...main.contractor.map((x, i) => ({ label: x.label, amount: x.amount, estimate: est?.contractor[i]?.amount ?? null })),
-        ...main.payroll.map((x, i) => ({ label: x.label, amount: x.amount, estimate: est?.payroll[i]?.amount ?? null })),
+        ...main.sections.flatMap((s, i) => s.bills.map((x, j) => ({ label: x.label, amount: x.amount,
+          estimate: est?.sections[i]?.bills[j]?.amount ?? null }))),
       ],
       total: main.total, charged: main.charged, remainder: main.remainder,
       estTotal: est?.total ?? null, estCharged: est?.charged ?? null, estRemainder: est?.remainder ?? null,

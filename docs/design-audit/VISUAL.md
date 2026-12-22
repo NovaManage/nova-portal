@@ -1336,3 +1336,36 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1
 |---|---|---|
 | Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | A new card under the ranking, "Assigned and completed · period", says up front that these are job counts, not effort. Work orders, Inspections or Both; one row per technician: Assigned, Completed of assigned (count and %), Open at start → end, with a total. A warning says how many orders are still counted by who holds them now, a red one names any technician whose numbers don't add up, and the footnote covers 0 of 0, a recent period and the inspections' basis. A technician's record shows the figures, how the work orders add up line by line, what became of those assigned, inspections, the orders behind each line (click a line) and month by month; Compare puts two or more side by side. The ranking above is unchanged. On the phone the rows stack, the notice and figures wrap, and nothing runs sideways. |
 | Compliance setup: daytime reads `/compliance/setup` | good (g g g g g g g g) | The reads section says when the portal reads (each morning for the day before, and four times through the day for today), and the last ten reads name a daytime read "Daytime read" beside "Morning read" and "Refresh". Only words changed; at 1440, 2752 and the phone at 160% text the table and intro wrap as before, nothing runs sideways. |
+
+### Dec 22 2026: Compliance setup, a property with no work orders is a note
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, with the seed's last read carrying two differences and one property with no work orders.
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" no longer lists a property with no work orders in AppWork or the portal as a problem: it is one muted line under the differences, naming the property, saying it is usual for a new or small property. The count in the heading and the sections list counts only real differences. On the phone the line wraps under the footnote; nothing runs sideways. |
+
+### Dec 22 2026: a pay run, contractor hours at Nova's office
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, with one seeded unit marked as the office for the look (put back after): two contractors, ten days each.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run, every figure `/payroll/runs/[id]` | good (g g g g g g g g) | A card "Contractor hours at Nova's office", one row per contractor with days, hours, who pays and what the work was; edged as a stop until each is decided. "Decide…" opens a drawer: the days, the note, and an owner or Nova. On the phone each row stacks with its button under it. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | A code's drawer has a second tick box, "This is Nova's own office", under the property one, and the list shows it as a badge. The drawer's rows had almost no gap between them; it is now spaced with `n-stack`. |
+
+### Dec 22 2026: Technicians, a technician's jobs fit the drawer
+
+Looked at on the test project at 1115 (the owner's screen), 1440, 2752 and a phone at 160% text, November 2026, a technician with jobs never timed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | In a technician's drawer, "Done" showed a job with no start time as a long phrase ("time not available for inspections") in the Start to complete column, which never wraps, so the table ran past the drawer's right edge (owner, Dec 22 2026). It now says "Not timed" in grey, with one line under the table saying why. The table fits the drawer at every width; nothing scrolls sideways. |
+
+### Dec 22 2026: the approval packet, tubs and unit paints
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, on the seed's run with three paints billed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Approval packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | "Tub back-charge" and "Unit paint back-charge" sit under the payroll back-charge, each with its bills, laid out as the others are; Total back-charged and Nova's remainder count them. The approver's email and link carry the same lines. |

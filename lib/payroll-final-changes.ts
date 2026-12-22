@@ -67,9 +67,9 @@ export type BreakdownRow = { label: string; indent?: boolean; strong?: boolean;
 
 /**
  * The final figures laid out as the approver's approval email lays them out (owner, Nov 24 2026: "show the
- * breakdown the same as on the email sent to the approver for approval"): total payroll, the contractor
- * back-charge and each contractor bill, the payroll back-charge and each payroll bill, the total
- * back-charged and Nova's remainder — each against what he approved, in cents.
+ * breakdown the same as on the email sent to the approver for approval"): total payroll, each kind of
+ * back-charge (contractors, payroll, tubs, unit paints) and its bills, the total back-charged and Nova's
+ * remainder — each against what he approved, in cents.
  *
  * Each bill as he approved it comes from his approval's fingerprint. The total payroll as he saw it is
  * kept with approvals from Nov 24 2026 on (state.tovi.figures.total); before that it was not kept, so
@@ -79,8 +79,7 @@ export function finalBreakdown(input: {
   approvedFingerprint: string | null | undefined;
   approvedTotal: number | null | undefined;
   /** The run's figures now (lib/payroll-packet figures), each bill with its group key. */
-  final: { total: number; contractor: { key: string; label: string; amount: number }[];
-    payroll: { key: string; label: string; amount: number }[] };
+  final: { total: number; sections: { label: string; bills: { key: string; label: string; amount: number }[] }[] };
 }): BreakdownRow[] | null {
   const approved = approvedCents(input.approvedFingerprint);
   if (!approved) return null;
@@ -91,17 +90,15 @@ export function finalBreakdown(input: {
     xs.map((x) => row(x.label, approved.get(x.key) ?? 0, c(x.amount), { indent: true }));
   const sum = (xs: { key: string; amount: number }[], side: 'a' | 'f') =>
     xs.reduce((t, x) => t + (side === 'a' ? approved.get(x.key) ?? 0 : c(x.amount)), 0);
-  const { contractor, payroll } = input.final;
-  const aCharged = sum(contractor, 'a') + sum(payroll, 'a');
-  const fCharged = sum(contractor, 'f') + sum(payroll, 'f');
+  const all = input.final.sections.flatMap((s) => s.bills);
+  const aCharged = sum(all, 'a');
+  const fCharged = sum(all, 'f');
   const aTotal = input.approvedTotal == null ? null : c(input.approvedTotal);
   const fTotal = c(input.final.total);
   return [
     row('Total payroll (gross and employer tax)', aTotal, fTotal, { strong: true }),
-    row('Contractor back-charge', sum(contractor, 'a'), sum(contractor, 'f'), { strong: true }),
-    ...bills(contractor),
-    row('Payroll back-charge', sum(payroll, 'a'), sum(payroll, 'f'), { strong: true }),
-    ...bills(payroll),
+    ...input.final.sections.flatMap((s) => [
+      row(s.label, sum(s.bills, 'a'), sum(s.bills, 'f'), { strong: true }), ...bills(s.bills)]),
     row('Total back-charged', aCharged, fCharged, { strong: true }),
     row('Nova’s remainder', aTotal == null ? null : aTotal - aCharged, fTotal - fCharged, { strong: true }),
   ];

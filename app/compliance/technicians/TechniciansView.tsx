@@ -317,8 +317,10 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
       render: (o) => { const h = o.created_at && o.completed_at ? (Date.parse(o.completed_at) - Date.parse(o.created_at)) / 3_600_000 : null; return hoursText(h == null ? null : Math.round(h * 10) / 10); } },
     { key: 'timed', label: `Timed ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
     // How long the job took, start to complete: shown beside its hours, not added into them (owner, Dec 3 2026).
+    /* A job with no start time says so in two words: a long phrase here, in a number column that never wraps, pushed
+       the column past the drawer's right edge (owner, Dec 22 2026). The footnote under the table says why. */
     { key: 'work_minutes', label: 'Start to complete', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
-      : o.kind === 'inspection' ? 'time not available for inspections' : 'not started in app') },
+      : <span className="n-muted">Not timed</span>) },
   ];
   /* Every day of the period up to today, a day with nothing timed included: that is the day someone asks about. */
   const last = period.to < today ? period.to : today;
@@ -373,6 +375,8 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
           <h3 id="t-done" className="n-h3">Done {when}&nbsp;· {data.done.length}</h3>
           <DataTable caption="Work orders and inspections done" stickyKey="cm.tech.done" rows={data.done} rowKey={key} columns={doneCols} compact
             empty={<Empty title="None done" />} />
+          {data.done.some((o) => o.work_minutes == null) && <p className="n-sub">
+            Not timed: the job was never started in the AppWork app, or it is an inspection, which AppWork keeps no start time for.</p>}
         </section>
         <section className="n-stack tight" aria-labelledby="t-open">
           <h3 id="t-open" className="n-h3">Open now&nbsp;· {data.open.length}</h3>

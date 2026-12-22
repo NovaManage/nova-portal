@@ -94,7 +94,7 @@ export async function loadRunExceptions(db: any, runId: string) {
     .select('short_name, payroll_location, maintenance_dept, janitor_dept, security_dept, add_maintenance_dept').range(a, b)));
   const deadProps = props.filter((p: any) => DEAD_LOCATIONS.has(p.payroll_location));
   const unitRows = await timed('ex.units', () => readAllRows((a, b) => db.from('payroll_units')
-    .select('code, short_name, active, is_property').order('code').range(a, b)));
+    .select('code, short_name, active, is_property, is_office').order('code').range(a, b)));
   const deadNames = new Set(deadProps.map((p: any) => p.short_name));
   const deadUnits = unitRows.filter((u: any) => deadNames.has(u.short_name));
   const activeUnits = unitRows.filter((u: any) => u.active !== false);
@@ -133,6 +133,8 @@ export async function loadRunExceptions(db: any, runId: string) {
     deadJobs: new Set(deadUnits.map((u: any) => String(u.code).trim())),
     unitJobs: activeUnits.length ? new Set(activeUnits.map((u: any) => String(u.code).trim().toLowerCase())) : undefined,
     propertyJobs: new Set(activeUnits.filter((u: any) => u.is_property)
+      .map((u: any) => String(u.code).trim().toLowerCase())),
+    officeJobs: new Set(activeUnits.filter((u: any) => u.is_office)
       .map((u: any) => String(u.code).trim().toLowerCase())),
     aliases: new Map((codeMap ?? []).filter((a: any) => a.value).map((a: any) => [String(a.key), String(a.value)])),
     billAs, gasEligible, checkDate: snap.check_date, offHoursExcluded: new Set(excluded.keys()),

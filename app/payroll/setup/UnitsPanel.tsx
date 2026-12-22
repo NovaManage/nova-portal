@@ -92,6 +92,8 @@ export default function UnitsPanel({ units, properties, foundation }: any) {
                     the property
                   </span>
                 ) : u.rm_unit}
+                {u.is_office && <>{' '}<span className="n-badge"
+                  title="Contractor hours here are on no owner’s bill until someone says what the work was">Nova’s office</span></>}
                 {twice && <>{' '}<span className="n-badge warn"
                   title="Two codes in this property name the same unit">twice</span></>}
               </span>;
@@ -134,7 +136,7 @@ export default function UnitsPanel({ units, properties, foundation }: any) {
       {editing && (
         <Modal title={editing === 'new' ? 'Add a code' : `Edit ${editing.code}`}
           onClose={() => setEditing(null)}>
-          <form onSubmit={async (e) => {
+          <form className="n-stack loose" onSubmit={async (e) => {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             const r = await run(() => saveUnit(editing === 'new' ? null : editing.id, fd));
@@ -176,7 +178,7 @@ export default function UnitsPanel({ units, properties, foundation }: any) {
               <NoteInput stored={editing === 'new' ? null : editing.note}
                 placeholder="e.g. renamed in Fingercheck because 205 was taken" />
             </div>
-            <div className="n-field">
+            <div className="n-stack tight">
               <label className="n-check">
                 <input type="checkbox" name="is_property"
                   defaultChecked={editing !== 'new' && Boolean(editing.is_property)} />
@@ -186,6 +188,17 @@ export default function UnitsPanel({ units, properties, foundation }: any) {
                 Fingercheck’s general job for a building — a common area, a roof, the grounds.
                 Hours on it bill to the property’s labour account instead of unit turn, with no
                 unit against them, and a contractor on one is flagged so the punch gets read.
+              </div>
+            </div>
+            <div className="n-stack tight">
+              <label className="n-check">
+                <input type="checkbox" name="is_office"
+                  defaultChecked={editing !== 'new' && Boolean(editing.is_office)} />
+                This is Nova’s own office
+              </label>
+              <div className="n-sub">
+                Contractor hours here are not billed to the property’s owner. The run holds them until
+                someone says what the work was and which owner, or Nova, pays for it.
               </div>
             </div>
             <div className="n-row end">

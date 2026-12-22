@@ -4684,7 +4684,8 @@ begin
     '/api/cron/inventory-weekly',
     '/api/cron/inventory-watch',
     '/api/cron/collections-stipulations',
-    '/api/cron/compliance-daytime'
+    '/api/cron/compliance-daytime',
+    '/api/cron/overseer-watch'
   ) then
     raise exception 'cron_call: not a scheduled job path';
   end if;
@@ -5660,7 +5661,7 @@ ALTER FUNCTION public.syd_wake_instinct() OWNER TO postgres;
 CREATE FUNCTION public.trigger_collections_daily() RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
-    AS $$ begin perform public.cron_call('/api/cron/collections', 55000); end; $$;
+    AS $$ begin perform public.cron_call('/api/cron/collections', 290000); end; $$;
 
 ALTER FUNCTION public.trigger_collections_daily() OWNER TO postgres;
 
@@ -5797,6 +5798,17 @@ begin
 end $$;
 
 ALTER FUNCTION public.trigger_make_ready() OWNER TO postgres;
+
+--
+-- Name: trigger_overseer_watch(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.trigger_overseer_watch() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$ begin perform public.cron_call('/api/cron/overseer-watch', 60000); end; $$;
+
+ALTER FUNCTION public.trigger_overseer_watch() OWNER TO postgres;
 
 --
 -- Name: trigger_payroll_watch(); Type: FUNCTION; Schema: public; Owner: postgres
@@ -10162,7 +10174,8 @@ CREATE TABLE public.payroll_units (
     note text,
     active boolean DEFAULT true NOT NULL,
     origin text DEFAULT 'listing'::text NOT NULL,
-    is_property boolean DEFAULT false NOT NULL
+    is_property boolean DEFAULT false NOT NULL,
+    is_office boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE public.payroll_units OWNER TO postgres;
@@ -10184,6 +10197,12 @@ COMMENT ON COLUMN public.payroll_units.origin IS 'listing = came from the Payrol
 --
 
 COMMENT ON COLUMN public.payroll_units.is_property IS 'The code is the property itself — a general job, a common area, a roof — and not an apartment in it. Those hours bill to the property''s labour account, never to unit turn, and a contractor on one is flagged so the punch can be read.';
+
+--
+-- Name: COLUMN payroll_units.is_office; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.payroll_units.is_office IS 'Nova''s own office. Contractor hours here are never billed to the property''s owner by themselves: the run holds them until someone says what the work was and who pays.';
 
 --
 -- Name: payroll_wc_types; Type: TABLE; Schema: public; Owner: postgres
@@ -27853,6 +27872,13 @@ GRANT ALL ON FUNCTION public.trigger_leasing_units() TO service_role;
 
 REVOKE ALL ON FUNCTION public.trigger_make_ready() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.trigger_make_ready() TO service_role;
+
+--
+-- Name: FUNCTION trigger_overseer_watch(); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.trigger_overseer_watch() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trigger_overseer_watch() TO service_role;
 
 --
 -- Name: FUNCTION trigger_payroll_watch(); Type: ACL; Schema: public; Owner: postgres

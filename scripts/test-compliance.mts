@@ -523,6 +523,20 @@ await (async () => {
 })();
 
 await (async () => {
+  const name = 'the AppWork check counts an inspection completed in its days, as AppWork lists it, though created before (Dec 22 2026)';
+  try {
+    const { inInspectionWindow } = await import('../lib/compliance-run.ts');
+    const from = '2025-11-01', to = '2025-12-31';
+    assert.ok(inInspectionWindow({ created_at_aw: '2025-10-29T12:00:00Z', completed_at: '2025-11-03T12:00:00Z' }, from, to), 'created before, completed in');
+    assert.ok(inInspectionWindow({ created_at_aw: '2025-11-21T12:00:00Z', completed_at: null }, from, to), 'created in, still open');
+    assert.ok(!inInspectionWindow({ created_at_aw: '2025-10-01T12:00:00Z', completed_at: '2025-10-20T12:00:00Z' }, from, to), 'both before');
+    assert.ok(!inInspectionWindow({ created_at_aw: '2025-10-01T12:00:00Z', completed_at: null }, from, to), 'open, created before');
+    // 11:30 PM New York on Oct 31 is Nov 1 in UTC: before the days.
+    assert.ok(!inInspectionWindow({ created_at_aw: '2025-10-20T12:00:00Z', completed_at: '2025-11-01T03:30:00Z' }, from, to));
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+await (async () => {
   const name = 'an open row AppWork no longer lists is looked up by id: as AppWork has it now, gone if AppWork has none';
   try {
     const { lookUpStale } = await import('../lib/compliance-run.ts');
