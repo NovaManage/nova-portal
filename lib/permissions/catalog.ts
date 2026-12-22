@@ -311,7 +311,7 @@ const COLUMNS: Record<string, string> = {
   collections_pm_contacts: 'manager_name email phone',
   compliance_move_outs: 'loc tenant portfolio property unit unit_type manager move_in move_out notice_date eviction eviction_detail transfer reason_auto reason_evidence notes inspection reason_set reason_note reoccupied_on',
   compliance_inspections: 'template property_name unit_number tenant status state assigned_to completed_at due_date scheduled_for num_items completed_items total_cost_cents has_charges is_approved completed_by',
-  compliance_work_orders: 'property_name unit_number category subcategory description priority status state assigned_to assigned_to_type assigned_at started_at completed_at work_minutes completed_by completed_by_type',
+  compliance_work_orders: 'property_name unit_number category subcategory description priority status state assigned_to assigned_to_type assigned_at started_at completed_at work_minutes',
   compliance_settings: 'open_limit stale_days min_to_rank exclude_techs since inspect_days move_out_templates aw_templates',
   compliance_runs: 'as_of trigger started_at finished_at status counts issues error',
   profiles: 'full_name email active last_sign_in_at',
