@@ -11,6 +11,7 @@ import { parseRegister, registerTies, inputsFromRegister, splitEmployee, contrac
 import { signOffFixedAfter, figuresConfirmedByApproval } from '../lib/payroll-guide.ts';
 import { inputsFromSnapshot, isOnCallCode } from '../lib/fingercheck-inputs.ts';
 import { pullSummary, hasChecks } from '../lib/fingercheck-classify.ts';
+import { figures, packetEmail, packetSummary, packetWorkbook } from '../lib/payroll-packet.ts';
 import { approvedCents, finalAgainstApproved, finalBreakdown } from '../lib/payroll-final-changes.ts';
 import { readXlsRows } from '../lib/xls-read.ts';
 import { gapAudit } from '../lib/payroll-gap-audit.ts';
@@ -299,9 +300,9 @@ check('final figures against what the approver approved: read back from his fing
 });
 
 check('final figures laid out as the approver\'s approval email: each bill under its back-charge, totals and remainder, to the cent', () => {
-  const final = { total: 1000,
-    contractor: [{ key: 'ns_c', label: 'Nova South Contractor Bill', amount: 229.25 }, { key: 'sbm_c', label: 'SBM Contractor Bill', amount: 0 }],
-    payroll: [{ key: 'ns_p', label: 'Nova South Payroll Bill', amount: 500.5 }] };
+  const final = { total: 1000, sections: [
+    { label: 'Contractor back-charge', bills: [{ key: 'ns_c', label: 'Nova South Contractor Bill', amount: 229.25 }, { key: 'sbm_c', label: 'SBM Contractor Bill', amount: 0 }] },
+    { label: 'Payroll back-charge', bills: [{ key: 'ns_p', label: 'Nova South Payroll Bill', amount: 500.5 }] }] };
   const rows = finalBreakdown({ approvedFingerprint: 'preview-register|ns_c:20000,ns_p:50050', approvedTotal: 990, final })!;
   assert.deepEqual(rows.map((r) => r.label), ['Total payroll (gross and employer tax)', 'Contractor back-charge', 'Nova South Contractor Bill',
     'SBM Contractor Bill', 'Payroll back-charge', 'Nova South Payroll Bill', 'Total back-charged', 'Nova’s remainder']);
@@ -318,6 +319,40 @@ check('final figures laid out as the approver\'s approval email: each bill under
   assert.equal(old.find((r) => r.label === 'Nova’s remainder')!.approved, null);
   assert.equal(old.find((r) => r.label === 'Total back-charged')!.diff, 0);
   assert.equal(finalBreakdown({ approvedFingerprint: null, approvedTotal: 1, final }), null);
+});
+
+check('the approver\'s packet counts tubs and unit paints as back-charged, never as Nova\'s remainder (owner, Dec 22 2026)', () => {
+  const g = (key: string, kind: string, label: string) => ({ key, kind, label, run_type: 'regular' });
+  const groups = [g('c', 'contractor', 'SBM Contractor Bill'), g('p', 'payroll', 'SBM Payroll Bill'), g('t', 'tubs', 'SBM Tub Bill'),
+    g('t2', 'tubs', 'Carriage Tub Bill'), g('pa', 'paint', 'SBM Paint Bill'), { ...g('cm', 'commission', 'Commission Bill'), run_type: 'commission' }];
+  const H = (group: string, amount: number) => ({ group, kind: 'H', amount });
+  const bills = [H('c', 100.1), H('p', 200.2), H('t', 300), H('pa', 50),
+    { group: 't', kind: 'D', shortName: 'ALDEN', unit: '5A', amount: 300, comment: 'Tub reglazed' }];
+  const full: any = { period: { startsOn: '2026-12-06', endsOn: '2026-12-19' }, ref: { groups }, bySource: { department: [{ total: 1000 }] },
+    result: { bills }, estimateResult: { bills: [H('c', 90), H('t', 300)] },
+    fc: { mode: 'preview', previewSource: 'register', estimate: { bySource: { department: [{ total: 900 }] } } } };
+  const s = packetSummary(full);
+  const at = (l: string) => s.rows.find((r) => r.label === l)!;
+  assert.deepEqual(s.rows.map((r) => r.label), ['Total payroll (gross and employer tax)', 'Contractor back-charge', 'SBM Contractor Bill',
+    'Payroll back-charge', 'SBM Payroll Bill', 'Tub back-charge', 'SBM Tub Bill', 'Carriage Tub Bill', 'Unit paint back-charge', 'SBM Paint Bill',
+    'Total back-charged', 'Nova’s remainder']);
+  assert.deepEqual([at('Tub back-charge').actual, at('Tub back-charge').estimate, at('Unit paint back-charge').actual], [300, 300, 50]);
+  assert.deepEqual([at('Total back-charged').actual, at('Nova’s remainder').actual, at('Nova’s remainder').estimate], [650.3, 349.7, 510]);
+  // The total is the sum of every bill the run makes, whatever its kind.
+  assert.equal(s.main.charged, 650.3);
+  const text = packetEmail(full);
+  assert.match(text, /Tub back-charge: \$300\.00 \(SBM \$300\.00\)/);
+  assert.match(text, /Unit paint back-charge: \$50\.00/);
+  assert.match(text, /Nova's remainder: \$349\.70/);
+  const book = packetWorkbook(full);
+  assert.deepEqual(book.find((x) => x.name === 'Tubs')!.rows.at(-1), ['Total', null, null, null, 300]);
+  assert.equal(book.some((x) => x.name === 'Unit Paints'), false);
+  // A kind of bill added later is counted before anyone names it here.
+  const later = figures({ bills: [...bills, H('n', 25)] }, [{ total: 1000 }], [...groups.slice(0, 5), g('n', 'new_kind', 'New Bill')]);
+  assert.deepEqual([later.charged, later.sections.at(-1)!.label], [675.3, 'Other back-charge']);
+  // The final figures against the approval: his fingerprint held the tubs all along.
+  const rows = finalBreakdown({ approvedFingerprint: 'preview-register|c:10010,p:20020,pa:5000,t:30000', approvedTotal: 1000, final: s.main })!;
+  assert.deepEqual([rows.at(-1)!.approved, rows.at(-1)!.final], [349.7, 349.7]);
 });
 
 check('an estimate lists a 1099 payee with no time card and no earlier check as not in the estimate', () => {

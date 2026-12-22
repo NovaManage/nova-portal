@@ -21,16 +21,38 @@ const money = (n: number) => fmtMoney(n);
 export type SummaryRow = { label: string; indent?: boolean; estimate: number | null;
   actual: number | null };
 
+export type BillFigure = { key: string; label: string; amount: number };
+/** One kind of back-charge (contractors, payroll, tubs, unit paints): its bills and what they come to. */
+export type ChargeSection = { kind: string; label: string; amount: number; bills: BillFigure[] };
+
+/** What each kind of bill is called to the approver, in the order he reads them. */
+const SECTIONS: [string, string][] = [['contractor', 'Contractor back-charge'], ['payroll', 'Payroll back-charge'],
+  ['tubs', 'Tub back-charge'], ['paint', 'Unit paint back-charge']];
+
+/**
+ * What the payroll cost, every bill that goes back to an owner, and what is left with Nova.
+ *
+ * Every kind of bill the run has is counted. Tubs and unit paints were added to the run later than this
+ * summary, which named only contractor and payroll bills: they were billed and posted, but sat in Nova's
+ * remainder on the approver's packet (owner, Dec 22 2026). So a kind with no name here is still counted,
+ * under "Other back-charge", never left out.
+ */
 export function figures(result: any, departments: any[], groups: any[]) {
   const header = (g: any) => (result?.bills ?? [])
     .find((b: any) => b.group === g.key && b.kind === 'H');
-  const of = (kind: string) => groups.filter((g) => g.kind === kind)
-    .map((g) => ({ key: g.key as string, label: g.label as string, amount: Number(header(g)?.amount ?? 0) }));
-  const contractor = of('contractor');
-  const payroll = of('payroll');
+  const named = new Set(SECTIONS.map(([kind]) => kind));
+  const section = (kind: string, label: string, mine: any[]): ChargeSection => {
+    const bills = mine.map((g) => ({ key: g.key as string, label: g.label as string, amount: Number(header(g)?.amount ?? 0) }));
+    return { kind, label, bills, amount: r2(bills.reduce((t, x) => t + x.amount, 0)) };
+  };
+  const other = groups.filter((g) => !named.has(g.kind));
+  const sections = [
+    ...SECTIONS.map(([kind, label]) => section(kind, label, groups.filter((g) => g.kind === kind))),
+    ...(other.length ? [section('other', 'Other back-charge', other)] : []),
+  ].filter((s) => s.bills.length);
   const total = r2(departments.reduce((t, d) => t + Number(d.total ?? 0), 0));
-  const charged = r2([...contractor, ...payroll].reduce((t, x) => t + x.amount, 0));
-  return { total, contractor, payroll, charged, remainder: r2(total - charged) };
+  const charged = r2(sections.reduce((t, s) => t + s.amount, 0));
+  return { total, sections, charged, remainder: r2(total - charged) };
 }
 
 export function packetSummary(full: Full) {
@@ -52,12 +74,10 @@ export function packetSummary(full: Full) {
 
   const rows: SummaryRow[] = [
     { label: 'Total payroll (gross and employer tax)', ...pair((f) => f.total) },
-    { label: 'Contractor back-charge', ...pair((f) => r2(f.contractor.reduce((t, x) => t + x.amount, 0))) },
-    ...main.contractor.map((x, i) => ({ label: x.label, indent: true,
-      ...pair((f) => f.contractor[i]?.amount ?? 0) })),
-    { label: 'Payroll back-charge', ...pair((f) => r2(f.payroll.reduce((t, x) => t + x.amount, 0))) },
-    ...main.payroll.map((x, i) => ({ label: x.label, indent: true,
-      ...pair((f) => f.payroll[i]?.amount ?? 0) })),
+    ...main.sections.flatMap((s, i) => [
+      { label: s.label, ...pair((f) => f.sections[i]?.amount ?? 0) },
+      ...s.bills.map((x, j) => ({ label: x.label, indent: true, ...pair((f) => f.sections[i]?.bills[j]?.amount ?? 0) })),
+    ]),
     { label: 'Total back-charged', ...pair((f) => f.charged) },
     { label: 'Nova’s remainder', ...pair((f) => f.remainder) },
   ];
@@ -69,7 +89,7 @@ export function packetEmail(full: Full) {
   const f = s.main;
   const period = `${full.period.startsOn} to ${full.period.endsOn}`;
   const list = (xs: { label: string; amount: number }[]) =>
-    xs.filter((x) => x.amount).map((x) => `${x.label.replace(/ (Contractor|Payroll) Bill$/i, '')} `
+    xs.filter((x) => x.amount).map((x) => `${x.label.replace(/ (Contractor|Payroll|Tub|Paint) Bill$/i, '')} `
       + money(x.amount)).join(', ');
   const cd = full.fc?.checkDate ? `, check date ${full.fc.checkDate}` : '';
   return [
@@ -82,10 +102,8 @@ export function packetEmail(full: Full) {
         : '.'),
     '',
     `Total payroll: ${money(f.total)}`,
-    `Contractor back-charge: ${money(f.contractor.reduce((t, x) => t + x.amount, 0))}`
-      + ` (${list(f.contractor)})`,
-    `Payroll back-charge: ${money(f.payroll.reduce((t, x) => t + x.amount, 0))}`
-      + ` (${list(f.payroll)})`,
+    ...f.sections.map((x) => `${x.label}: ${money(x.amount)}${x.amount ? ` (${list(x.bills)})` : ''}`),
+    `Total back-charged: ${money(f.charged)}`,
     `Nova's remainder: ${money(f.remainder)}`,
     '',
     'The audit workbook is attached.',
@@ -111,6 +129,17 @@ function stepSheet(name: string, step: any): Sheet {
   if (step.total) rows.push([step.total.label, ...Array(Math.max(0, cols.length - 2)).fill(null),
     step.total.hidden || step.total.value == null ? 'Hidden' : step.total.value]);
   return { name, rows };
+}
+
+/** The flat bills (tubs, unit paints) job by job: they have no working to explain, only their lines. */
+function flatSheet(name: string, full: Full, kind: string): Sheet[] {
+  const keys = new Map((full.ref.groups as any[]).filter((g) => g.run_type === 'regular' && g.kind === kind)
+    .map((g) => [g.key as string, g.label as string]));
+  const lines = ((full.result?.bills ?? []) as any[]).filter((b) => b.kind === 'D' && keys.has(b.group));
+  if (!lines.length) return [];
+  return [{ name, rows: [['Bill', 'Property', 'Unit', 'What', 'Billed'],
+    ...lines.map((b) => [keys.get(b.group)!, b.shortName ?? '', b.unit ?? '', b.comment ?? '', Number(b.amount)]),
+    ['Total', null, null, null, r2(lines.reduce((t, b) => t + Number(b.amount), 0))]] }];
 }
 
 export function packetWorkbook(full: Full): Sheet[] {
@@ -151,5 +180,7 @@ export function packetWorkbook(full: Full): Sheet[] {
     stepSheet('Departments', step('departments')),
     stepSheet('Property Managers', step('managers')),
     stepSheet('Head Maintenance', step('head')),
+    ...flatSheet('Tubs', full, 'tubs'),
+    ...flatSheet('Unit Paints', full, 'paint'),
   ];
 }

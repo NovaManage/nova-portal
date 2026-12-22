@@ -1352,3 +1352,11 @@ Looked at on the test project at 1115 (the owner's screen), 1440, 2752 and a pho
 | Page | Score | What changed |
 |---|---|---|
 | Technicians `/compliance/technicians` | good (g g g g g g g g) | In a technician's drawer, "Done" showed a job with no start time as a long phrase ("time not available for inspections") in the Start to complete column, which never wraps, so the table ran past the drawer's right edge (owner, Dec 22 2026). It now says "Not timed" in grey, with one line under the table saying why. The table fits the drawer at every width; nothing scrolls sideways. |
+
+### Dec 22 2026: the approval packet, tubs and unit paints
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, on the seed's run with three paints billed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Approval packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | "Tub back-charge" and "Unit paint back-charge" sit under the payroll back-charge, each with its bills, laid out as the others are; Total back-charged and Nova's remainder count them. The approver's email and link carry the same lines. |

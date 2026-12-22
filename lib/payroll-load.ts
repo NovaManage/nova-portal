@@ -640,8 +640,8 @@ export function computeRun(
         + `${unclaimed.size > 6 ? ` and ${unclaimed.size - 6} more` : ''} `
         + 'are billed but reach no invoice'
       : 'The two exports have to carry the same money',
-    expected: dOf([...c.bills, ...p.bills, ...t.bills]),
-    billed: E.r2([...c.invoices, ...payrollInvoices, ...t.invoices].reduce((s, i) => s + i.amount, 0)),
+    expected: dOf([...c.bills, ...p.bills, ...t.bills, ...pa.bills]),
+    billed: E.r2([...c.invoices, ...payrollInvoices, ...t.invoices, ...pa.invoices].reduce((s, i) => s + i.amount, 0)),
   }].map(withDifference).concat(entryChecks);
 
   /* When the two exports disagree, say which properties caused it rather than

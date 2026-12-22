@@ -85,7 +85,9 @@
 //     wait, and Step 8 says the register differences beside a failing check (Dec 8 2026).
 // 68: contractor hours at Nova's own office wait for a decision of who pays, and its note is hidden
 //     like any typed note (owner, Dec 22 2026).
-export const CODE = 68;
+// 69: tub and unit paint bills are counted as back-charged on Step 6, the packet and the final figures;
+//     they sat in Nova's remainder (owner, Dec 22 2026).
+export const CODE = 69;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
