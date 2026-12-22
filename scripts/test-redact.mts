@@ -975,6 +975,9 @@ check('a commission row\'s note is hidden whole; the correction it is kept with 
   assert.equal(r[0].value, NOTE_HIDDEN); assert.equal(r[1].value, NOTE_HIDDEN);
   assert.equal(r[0].key, 'A1|MI');
   assert.deepEqual(redactAdjustments(a, P.office_editor), a);
+  // The note on hours at Nova's office is typed: it goes, and who pays stays.
+  const office = [{ kind: 'office_unit', key: 'k', value: JSON.stringify({ billAs: 'B1', note: 'owes him $40', by: 'u' }) }];
+  assert.deepEqual(JSON.parse(redactAdjustments(office, P.back_charges)[0].value), { billAs: 'B1', note: NOTE_HIDDEN });
 });
 
 check('the Tubs page: his notes, the request, why a job was left out and the amount read from his note', () => {

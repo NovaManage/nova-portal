@@ -10,6 +10,7 @@ import { fileEditRefusal, payReader, tableReader } from '@/lib/permissions/pay-r
 import { parseImport, SOURCES, type ImportSource } from '@/lib/payroll-import';
 import { readSheetBytes } from '@/lib/sheet-file';
 import { classifyChecks, mayFinalise } from '@/lib/fingercheck-classify';
+import { officeKey } from '@/lib/payroll-engine';
 import { dropApplies, editApplies, pinCorrections, readRowEdit, rowIdentity } from '@/lib/payroll';
 
 // The portal's one action answer (lib/actions.ts), passed on for the pages that import it from here.
@@ -423,6 +424,70 @@ export async function acceptRegisterGap(runId: string, number: string, accept: b
     `Accepted as it is, not billed: ${d.name}, $${(cents / 100).toFixed(2)} — ${why}`, { typed: [why] });
   revalidatePath(`/payroll/runs/${runId}`);
   return { ok: true, message: `Accepted: ${d.name}’s $${(Math.abs(cents) / 100).toFixed(2)} no longer holds the register step.` };
+}
+
+/**
+ * Who pays for a contractor's hours at Nova's own office (owner, Dec 22 2026): never the owner of the
+ * property the office is in by default. A person says what the work was, and either the unit whose owner
+ * is billed or that it was work for Nova, billed to nobody. `lines` are the engine's officeKey, one per
+ * person and day. `decision` null takes the decision back, and the hours hold the run again.
+ */
+export async function decideOfficeHours(runId: string, lines: string[],
+  decision: { billAs: string | null; note: string } | null): Promise<Result> {
+  const sb = await supabaseServer();
+  const may = await refusalAll(sb, [['payroll.runs', 'edit']]);
+  if (may) return { ok: false, error: may };
+  const refused = await closedRefusal(sb, runId);
+  if (refused) return { ok: false, error: refused };
+  const keys = [...new Set((lines ?? []).map(String))];
+  if (!keys.length) return { ok: false, error: 'Choose at least one day.' };
+
+  const { computeRunFull } = await import('@/lib/payroll-run-compute');
+  const reader = await payReader(sb);
+  const full = await computeRunFull(reader.db, runId);
+  const office = new Map<string, any>(((full?.result?.lines ?? []) as any[]).filter((l) => l.office).map((l) => [officeKey(l), l]));
+  if (keys.some((k) => !office.has(k))) {
+    return { ok: false, error: 'Some of those hours are no longer at Nova’s office on this run. Reload the page and look again.' };
+  }
+  const writer = (await tableReader(sb, 'payroll_run_adjustments')).db;
+  const { logEvent } = await import('@/lib/payroll-notify');
+  const { data: { user } } = await sb.auth.getUser();
+  const said = [...new Set(keys.map((k) => office.get(k).employee))].join('; ') + `, ${keys.length} day${keys.length === 1 ? '' : 's'}`;
+
+  if (!decision) {
+    const mine = () => writer.from('payroll_run_adjustments');
+    const { error } = await mine().delete().eq('run_id', runId).eq('kind', 'office_unit').in('key', keys);
+    if (error) return fail(error);
+    const { data: left } = await mine().select('id').eq('run_id', runId).eq('kind', 'office_unit').in('key', keys);
+    if (left?.length) return { ok: false, error: 'The decision was not taken back. Nothing was changed.' };
+    await logEvent(sb, runId, user?.id ?? null, 'review', 'office_unit', `Decision on office hours taken back: ${said}`);
+    revalidatePath(`/payroll/runs/${runId}`);
+    return { ok: true, message: 'Taken back: the hours hold the run until they are decided.' };
+  }
+
+  const note = String(decision.note ?? '').trim();
+  if (!note) return { ok: false, error: 'Say what the work was.' };
+  if (isHiddenText(note)) return { ok: false, error: 'This note is hidden from you. Clear it and type a new one.' };
+  { const long = noteTooLong(note); if (long) return { ok: false, error: long }; }
+  let billAs: string | null = null;
+  if (decision.billAs !== null) {
+    const typed = String(decision.billAs).trim();
+    if (!typed) return { ok: false, error: 'Type the code of the unit whose owner pays.' };
+    const { data: unit } = await reader.db.from('payroll_units').select('code, short_name, is_office')
+      .eq('code_norm', typed.toLowerCase()).eq('active', true).maybeSingle();
+    if (!unit) return { ok: false, error: `There is no code “${typed}”. Look it up on Payroll setup → Properties & codes.` };
+    if (unit.is_office) return { ok: false, error: `“${unit.code}” is Nova’s own office. Choose the unit the work was for.` };
+    if (!unit.short_name) return { ok: false, error: `“${unit.code}” is not against a property, so there is no owner to bill.` };
+    billAs = unit.code;
+  }
+  const at = new Date().toISOString();
+  const { error } = await writer.from('payroll_run_adjustments').upsert(keys.map((key) => ({ run_id: runId, kind: 'office_unit', key,
+    value: JSON.stringify({ billAs, note, by: user?.id ?? null, at }), updated_at: at })), { onConflict: 'run_id,kind,key' });
+  if (error) return fail(error);
+  await logEvent(sb, runId, user?.id ?? null, 'review', 'office_unit',
+    `Office hours decided, ${billAs ? `billed as ${billAs}` : 'Nova’s own cost, billed to nobody'}: ${said} — ${note}`, { typed: [note] });
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: billAs ? `Billed as ${billAs}.` : 'Kept as Nova’s own cost: nobody is billed.' };
 }
 
 export async function setRunStatus(runId: string, status: 'open' | 'closed'): Promise<Result> {

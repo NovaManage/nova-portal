@@ -83,13 +83,15 @@
 // 67: what stops a step says less and plainer: the failing checks in one line on Steps 7 to 9, the rows that
 //     need a decision in one line, the review by who has its items, Close in one line, a locked step only its
 //     wait, and Step 8 says the register differences beside a failing check (Dec 8 2026).
-export const CODE = 67;
+// 68: contractor hours at Nova's own office wait for a decision of who pays, and its note is hidden
+//     like any typed note (owner, Dec 22 2026).
+export const CODE = 68;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = '06206ce4c448df02d4af1c8212d95e4d4253456b3ad9367dbcbc0e93f9f86c6c';
+export const REDACT_HASH = '97e307ff42c7559ffc76042475031c665541c3dac4731faf5edcd8fff512e48f';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);

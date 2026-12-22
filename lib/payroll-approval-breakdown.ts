@@ -70,7 +70,7 @@ export function approvalBreakdown(input: {
   const contracting: ContractLine[] = (input.lines ?? []).map((l: any, i: number) => {
     const hours = Number(l.effectiveHours ?? l.hours ?? 0);
     return {
-      portfolio: label(l.location), property: l.shortName ?? 'Unassigned',
+      portfolio: l.novaCost ? 'Nova’s own cost' : label(l.location), property: l.novaCost ? 'Nova’s own cost' : l.shortName ?? 'Unassigned',
       unit: String(l.rmUnit ?? l.code ?? '—'), employee: String(l.employee ?? ''),
       hours: Math.round(hours * 100) / 100,
       /* What the engine priced as paid on the line: straight time, the overtime premium on weeks over

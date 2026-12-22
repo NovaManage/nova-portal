@@ -131,7 +131,7 @@ export async function loadCodes(sb: any) {
   const [props, units, locs, listingLocs, deps, opts, assigns, kinds, rates, runTypes, periods, groups, glAccounts, targets, snap] = await Promise.all([
     readAll(() => db.from('v_payroll_properties').select('*').order('sort_order')),
     readAll(() => db.from('payroll_units')
-      .select('id, code, rm_unit, short_name, building, rm_property, city, origin, note, active, is_property').order('code')),
+      .select('id, code, rm_unit, short_name, building, rm_property, city, origin, note, active, is_property, is_office').order('code')),
     db.from('payroll_locations').select('*').order('sort_order'),
     sb.from('payroll_listing_locations').select('*').order('sort_order'),
     sb.from('payroll_departments').select('*').order('sort_order'),

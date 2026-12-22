@@ -20,7 +20,7 @@ export async function loadReference(onDate: string, client: any) {
       db.from('payroll_locations').select('*').order('sort_order'),
       readAll(() => db.from('v_payroll_properties').select('*').eq('active', true)
         .order('sort_order')),
-      readAll(() => db.from('payroll_units').select('code, rm_unit, short_name, is_property')
+      readAll(() => db.from('payroll_units').select('code, rm_unit, short_name, is_property, is_office')
         .eq('active', true).order('code')),
       db.from('payroll_departments').select('*').eq('active', true).order('sort_order'),
       db.from('payroll_wc_types').select('*'),
@@ -55,7 +55,8 @@ export async function loadReference(onDate: string, client: any) {
        the Rent Manager unit column: the work was on the building, so it is billed to the
        property's labour account rather than to unit turn. */
     units.set(String(u.code).trim().toLowerCase(),
-      { code: u.code, rmUnit: u.is_property ? null : (u.rm_unit || null), shortName: u.short_name });
+      { code: u.code, rmUnit: u.is_property ? null : (u.rm_unit || null), shortName: u.short_name,
+        ...(u.is_office ? { office: true } : {}) });
   }
 
   /* Which account each kind of line posts to. Held as a setting so a chart of
@@ -287,6 +288,8 @@ export function computeRun(
   const splits = new Map<string, number>();
   for (const [k, v] of adj('split')) { const n = Number(v); if (n > 1) splits.set(k, n); }
   const aliases = adj('code_map');
+  const officeDecisions = new Map<string, E.OfficeDecision>();
+  for (const [k, v] of adj('office_unit')) { const d = E.parseOfficeDecision(v); if (d) officeDecisions.set(k, d); }
 
   /* What Fingercheck will pay each contractor an hour. The time card's own rate
      can be behind a mid-period rise, so the entry file is what the run bills at. */
@@ -304,7 +307,7 @@ export function computeRun(
     punches: (inputs.contractor ?? []) as E.Punch[],
     rates: ref.engineRates, units: ref.units, properties: ref.propertyMap,
     employeeRates: ref.employeeRates, employeeNames: ref.employeeNames,
-    entries, splits, codeAliases: aliases,
+    entries, splits, codeAliases: aliases, officeDecisions,
   });
 
   const cGroups = ref.groups.filter((g: any) => g.kind === 'contractor')

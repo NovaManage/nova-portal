@@ -73,6 +73,8 @@ export type Snapshot = { data: Record<string, any[]>; period_end: string;
   unitJobs?: Set<string>;
   /** Of those, the ones that are the property itself — a general job — and not a unit. */
   propertyJobs?: Set<string>;
+  /** Of those, Nova's own office: not a unit it renovates, and not an owner's to pay for. */
+  officeJobs?: Set<string>;
   /** The run's own code corrections: a punch's code → the code it is billed as. */
   aliases?: Map<string, string>;
   /** The per-person settings: always bill as this position. */
@@ -600,8 +602,8 @@ export const RULES: Rule[] = [
     key: 'no_job',
     title: '6. Contractor on a general property job, not a unit',
     why: 'A contractor’s hours must be on a unit that the codes-and-units list (the one the bills '
-      + 'use) knows. Flags a line with no job, a property-level job, and any job that does not map '
-      + 'to a unit.',
+      + 'use) knows. Flags a line with no job, a property-level job, Nova’s own office, and any job that '
+      + 'does not map to a unit.',
     fix: 'Move the hours to the job code of the unit that was worked, or read the punch and say '
       + 'what the work on the building was.',
     run: (s) => {
@@ -614,6 +616,13 @@ export const RULES: Rule[] = [
           let detail: string | null = null;
           let plain: string | null = null;
           if (!code) detail = 'No job on the punch';
+          /* Nova's own office is a unit on the list, at an owner's property, so nothing flagged it
+             and that owner was billed (owner, Dec 22 2026). */
+          else if (s.officeJobs?.has(low(code)) || s.officeJobs?.has(low(readAs))) {
+            plain = `Job ${code} is Nova’s own office, not a unit — say what the work was, or move the hours `
+              + 'to the unit that was worked';
+            detail = `${plain}. It is on no owner’s bill until that is decided on the run`;
+          }
           /* Fingercheck keeps a general job for each property, and those codes are on the
              codes-and-units list. They are not a unit: the work was on the building, so
              somebody has to read the punch and say what it was. The reviewer is asked for

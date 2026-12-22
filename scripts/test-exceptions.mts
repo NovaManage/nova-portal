@@ -569,6 +569,11 @@ check('a contractor on a general property job is flagged although the code is on
   // The reviewer is asked what was done and nothing about where it is billed.
   assert.match(flags[0].plain!, /say what was done there, or move the hours to the unit/);
   assert.ok(!/unit turn/.test(flags[0].plain!));
+  // Nova's own office is flagged too, and the reviewer is not told about billing (owner, Dec 22 2026).
+  const office = rule('no_job').run({ ...s, unitJobs: new Set(['ofc']), officeJobs: new Set(['ofc']),
+    data: { ...s.data, paid_hours: [punch('OFC')] } } as any);
+  assert.match(office[0].detail, /Nova’s own office/);
+  assert.ok(!/bill/.test(office[0].plain!));
   // A code nobody knows at all still reads differently: it is not billable anywhere yet.
   const unknown = rule('no_job').run({ ...s,
     data: { ...s.data, paid_hours: [punch('ZZ9')] } } as any);

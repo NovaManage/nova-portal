@@ -47,6 +47,40 @@ const billOf = (punches: any[], r = rates) => {
     D: bills.filter((b) => b.kind === 'D').reduce((t, b) => t + cents(b.amount), 0) };
 };
 
+/* A contractor's punch at Nova's own office billed the owner of the building it is in, with nothing
+   said (owner, Dec 22 2026). It waits for a person to say what the work was and who pays. */
+check('hours at Nova’s own office bill nobody until decided, then the owner chosen or Nova', () => {
+  const withOffice = new Map(units).set('ofc', { code: 'OFC', rmUnit: 'OFC', shortName: 'PropA', office: true });
+  const run = (decisions: [string, E.OfficeDecision][] = [], aliases: [string, string][] = []) => {
+    const lines = E.computeContractorLines({ rates, units: withOffice, properties: props, employeeRates: new Map(), employeeNames: new Map(),
+      punches: ['2026-10-26', '2026-10-27'].map((date) => ({ employee: 'Doe, J', date, code: 'OFC', item: 'RG1', hours: 8, rate: 25 })),
+      officeDecisions: new Map(decisions), codeAliases: new Map(aliases) });
+    const { bills, invoices } = E.contractorBills(lines, period, [{ key: 'c', location: 'Nova', label: 'Bill' }], (e) => e);
+    return { lines, invoices, detail: bills.filter((b) => b.kind === 'D') };
+  };
+  const [mon, tue] = ['Doe, J|2026-10-26|OFC', 'Doe, J|2026-10-27|OFC'];
+  const open = run();
+  assert.ok(open.lines.every((l) => /Nova’s own office/.test(l.problem ?? '')));
+  assert.equal(open.detail.length + open.invoices.length, 0);
+  // Reading the code as another for the whole run carries no note, so it decides nothing.
+  assert.ok(run([], [['OFC', 'B1']]).lines.every((l) => l.problem));
+
+  // One day for an owner's unit, the other for Nova: 8 h x $25 x 1.24 = $248.00, on the chosen unit only.
+  const split = run([[mon, { billAs: 'B1', note: 'Loaded cabinets for B1' }], [tue, { billAs: null, note: 'Painted the office' }]]);
+  assert.ok(split.lines.every((l) => !l.problem));
+  assert.deepEqual(split.detail.map((b) => [b.shortName, b.unit, cents(b.amount)]), [['PropB', 'Apt 9', 24800]]);
+  assert.match(split.detail[0].comment, /^B1: /);
+  assert.equal(split.invoices.reduce((t, i) => t + cents(i.amount), 0), 24800);
+  const nova = split.lines.find((l) => l.novaCost)!;
+  assert.equal(nova.total, 0);
+  assert.equal(nova.regularPay, 200);   // still paid
+  // Two units decided on two days stay two lines.
+  assert.equal(run([[mon, { billAs: 'A1', note: 'x' }], [tue, { billAs: 'B1', note: 'y' }]]).detail.length, 2);
+  // Back to an office is no answer, and neither is a decision with no note.
+  assert.ok(run([[mon, { billAs: 'OFC', note: 'x' }]]).lines[0].problem);
+  assert.equal(E.parseOfficeDecision(JSON.stringify({ billAs: 'B1', note: ' ' })), null);
+});
+
 check('an on-call row in a punch file is not billed: Nova never pays on-call, the owner does', () => {
   const plain = billOf(week());
   const withOnCall = billOf([...week(), { employee: 'Doe, J', date: '2026-10-27', code: 'A1', item: 'OC', hours: 2, rate: 50 },
