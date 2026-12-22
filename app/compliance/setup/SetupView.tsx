@@ -206,7 +206,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
       </PageSection>}
 
       <PageSection id="reads" title="Reads of Rent Manager and AppWork"
-        sub="Every morning at about 6 AM the portal reads both for the day before. Refresh now, on any Compliance page, reads them again.">
+        sub="Every morning at about 6 AM the portal reads both for the day before, and reads them again for today at about 9:20 AM, 12:20, 3:20 and 6:20 PM. Refresh now, on any Compliance page, reads them at once.">
         <SetupCard id="appwork-check" title="Does the portal match AppWork?"
           sub="Every morning each property's work orders and move-out inspections are counted by status in AppWork and in the portal. Any difference is listed here." canEdit clip>
           <CardBody>
