@@ -1335,3 +1335,10 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, with the s
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" no longer lists a property with no work orders in AppWork or the portal as a problem: it is one muted line under the differences, naming the property, saying it is usual for a new or small property. The count in the heading and the sections list counts only real differences. On the phone the line wraps under the footnote; nothing runs sideways. |
+### Dec 22 2026: Technicians, a technician's jobs fit the drawer
+
+Looked at on the test project at 1115 (the owner's screen), 1440, 2752 and a phone at 160% text, November 2026, a technician with jobs never timed.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | In a technician's drawer, "Done" showed a job with no start time as a long phrase ("time not available for inspections") in the Start to complete column, which never wraps, so the table ran past the drawer's right edge (owner, Dec 22 2026). It now says "Not timed" in grey, with one line under the table saying why. The table fits the drawer at every width; nothing scrolls sideways. |
