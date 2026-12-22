@@ -27,7 +27,23 @@ export const combinedLoad = (r: Rates) => r.employerTaxPct + r.managementFeePct;
  * than an apartment in it — general maintenance, a common area, a roof — and
  * that work is billed to the property with no unit against it.
  */
-export type UnitRef = { code: string; rmUnit: string | null; shortName: string | null };
+export type UnitRef = { code: string; rmUnit: string | null; shortName: string | null;
+  /** Nova's own office: contractor hours here are never billed by themselves (see OfficeDecision). */
+  office?: boolean };
+/**
+ * Who pays for a contractor's hours punched at Nova's own office, decided by a person with a note of
+ * what the work was (owner, Dec 22 2026): the unit whose owner is billed, or null for Nova's own cost.
+ */
+export type OfficeDecision = { billAs: string | null; note: string };
+export const officeKey = (l: { employee: string; date: string; code: string }) => `${l.employee}|${l.date}|${l.code}`;
+/** A decision as the run keeps it (payroll_run_adjustments, kind `office_unit`). Null without its note. */
+export function parseOfficeDecision(value: string | null | undefined): OfficeDecision | null {
+  try {
+    const v = JSON.parse(String(value ?? ''));
+    const note = String(v?.note ?? '').trim();
+    return note ? { billAs: String(v.billAs ?? '').trim() || null, note } : null;
+  } catch { return null; }
+}
 export type PropertyRef = {
   shortName: string;
   payrollLocation: string | null;
@@ -70,6 +86,10 @@ export type ContractorLine = {
   rateSource: 'fingercheck' | 'entry' | 'time card' | 'list' | 'none';
   /** The straight-time rate the time card itself priced, when it differs. */
   cardRate: number | null;
+  /** Punched at Nova's own office. */
+  office?: boolean;
+  /** Decided as work for Nova itself: paid, and billed to nobody. */
+  novaCost?: boolean;
   problem: string | null;
 };
 
@@ -156,6 +176,8 @@ export type ContractorInput = {
      fix for a punch entered against a code that does not exist. It is kept with
      the run, so the file and the audit still show what was actually typed. */
   codeAliases?: Map<string, string>;
+  /** What was decided about hours at Nova's office, by officeKey. */
+  officeDecisions?: Map<string, OfficeDecision>;
 };
 
 /** Names come with trailing spaces and odd casing; match on the shape of them. */
@@ -334,12 +356,21 @@ export function computeContractorLines(input: ContractorInput): ContractorLine[]
     const card = cardRates.get(l.employee) ?? null;
     const regularPay = regular * rate;
     const overtimePay = overtime * rate * rates.otMultiplier;
-    const load = (gas + regularPay + overtimePay) * combinedLoad(rates)
+    /* Nova's office is a unit at an owner's property, so its code used to bill that owner like an
+       apartment (owner, Dec 22 2026). Hours there wait for a decision; the run-wide "read it as"
+       does not answer for them, because it carries no note of what the work was. */
+    const aliased = aliases.get(l.code) ?? l.code;
+    const isOffice = (c: string) => Boolean(units.get(c.trim().toLowerCase())?.office);
+    const office = isOffice(l.code) || isOffice(aliased);
+    const decision = office ? input.officeDecisions?.get(officeKey(l)) : undefined;
+    const novaCost = Boolean(decision && !decision.billAs);
+
+    const load = novaCost ? 0 : (gas + regularPay + overtimePay) * combinedLoad(rates)
                + (regular + overtime) * rates.workersCompHourly;
 
-    const readAs = aliases.get(l.code) ?? l.code;
+    const readAs = office ? (decision?.billAs ?? l.code) : aliased;
     const unit = units.get(readAs.trim().toLowerCase());
-    const shortName = unit?.shortName ?? null;
+    const shortName = novaCost ? null : unit?.shortName ?? null;
     const prop = shortName ? properties.get(shortName) : undefined;
 
     /* What stops a line is a code nobody can place, not a code with no unit
@@ -349,6 +380,9 @@ export function computeContractorLines(input: ContractorInput): ContractorLine[]
     if (!l.code) problem = `${l.employee} worked ${l.hours} hours on ${l.date} with no code `
       + `on the punch, so there is nothing to bill it to`;
     else if (!rate) problem = `No hourly rate for ${l.employee} — no punch in this run carries one`;
+    else if (novaCost) problem = null;
+    else if (office && (!decision || unit?.office)) problem = `${l.employee} punched ${r2(l.hours)} hours on ${l.date} at `
+      + 'Nova’s own office, which is not billed to an owner. Say what the work was and who pays for it';
     else if (!unit) problem = `Code ${readAs} is not on the codes and units list`;
     else if (!shortName) problem = `Code ${readAs} has no property`;
     else if (!prop) problem = `Property ${shortName} is not on the properties list`;
@@ -357,14 +391,15 @@ export function computeContractorLines(input: ContractorInput): ContractorLine[]
     return {
       employee: l.employee, date: l.date, code: l.code,
       readAs: readAs === l.code ? null : readAs,
-      rmUnit: unit?.rmUnit ?? null, shortName, location: prop?.payrollLocation ?? null,
+      rmUnit: novaCost ? null : unit?.rmUnit ?? null, shortName, location: prop?.payrollLocation ?? null,
       hours: l.hours, split: l.split, effectiveHours: l.effectiveHours,
       weekStart: l.weekStart, weekHours: wh, ten99: l.ten99,
       regular, overtime, gas, regularPay, overtimePay, load,
       rate, rateSource: resolved.source,
       // Only worth saying when the two disagree; otherwise it is noise.
       cardRate: card !== null && Math.abs(card - rate) > 0.0001 ? card : null,
-      total: r2(gas + regularPay + overtimePay + load),
+      total: novaCost ? 0 : r2(gas + regularPay + overtimePay + load),
+      ...(office ? { office, novaCost } : {}),
       problem,
     };
   });
@@ -405,10 +440,13 @@ export function contractorBills(
     const mine = lines.filter((l) => l.location === g.location && l.total !== 0 && !l.problem);
     const agg = new Map<string, { emp: string; prop: string | null; code: string; unit: string | null; amount: number; hours: number }>();
     for (const l of mine) {
-      const k = `${l.employee}|${l.shortName}|${l.code}`;
+      /* Office hours go on the bill under the unit they were decided to be for: the owner sees the
+         unit worked, and days decided differently stay on lines of their own. */
+      const code = l.office ? l.readAs ?? l.code : l.code;
+      const k = `${l.employee}|${l.shortName}|${code}`;
       const cur = agg.get(k);
       if (cur) { cur.amount += l.total; cur.hours += l.hours; }
-      else agg.set(k, { emp: l.employee, prop: l.shortName, code: l.code, unit: l.rmUnit, amount: l.total, hours: l.hours });
+      else agg.set(k, { emp: l.employee, prop: l.shortName, code, unit: l.rmUnit, amount: l.total, hours: l.hours });
     }
     const rows = [...agg.values()].sort((a, b) => a.code.localeCompare(b.code));
     if (!rows.length) continue;

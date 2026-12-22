@@ -193,7 +193,8 @@
     "2027-02-05-payroll-property-ids.sql",
     "2027-02-06-inventory-rm-item-name.sql",
     "2027-02-07-compliance-order-history.sql",
-    "2027-02-08-overseer-watch.sql"
+    "2027-02-08-overseer-watch.sql",
+    "2027-02-08-payroll-office-unit.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

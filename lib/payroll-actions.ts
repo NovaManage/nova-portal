@@ -575,6 +575,7 @@ export async function saveUnit(id: string | null, fd: FormData): Promise<Result>
     ...noteOf(fd),
     // The listing cannot tell a general job from an apartment, so this is set here and kept.
     is_property: fd.get('is_property') === 'on',
+    is_office: fd.get('is_office') === 'on',
   };
   // Something added here is not the listing's to retire.
   if (!id) row.origin = 'manual';

@@ -1335,6 +1335,16 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, with the s
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" no longer lists a property with no work orders in AppWork or the portal as a problem: it is one muted line under the differences, naming the property, saying it is usual for a new or small property. The count in the heading and the sections list counts only real differences. On the phone the line wraps under the footnote; nothing runs sideways. |
+
+### Dec 22 2026: a pay run, contractor hours at Nova's office
+
+Looked at on the test project at 1440, 2752 and a phone at 160% text, with one seeded unit marked as the office for the look (put back after): two contractors, ten days each.
+
+| Page | Score | What changed |
+|---|---|---|
+| A pay run, every figure `/payroll/runs/[id]` | good (g g g g g g g g) | A card "Contractor hours at Nova's office", one row per contractor with days, hours, who pays and what the work was; edged as a stop until each is decided. "Decide…" opens a drawer: the days, the note, and an owner or Nova. On the phone each row stacks with its button under it. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | A code's drawer has a second tick box, "This is Nova's own office", under the property one, and the list shows it as a badge. The drawer's rows had almost no gap between them; it is now spaced with `n-stack`. |
+
 ### Dec 22 2026: Technicians, a technician's jobs fit the drawer
 
 Looked at on the test project at 1115 (the owner's screen), 1440, 2752 and a phone at 160% text, November 2026, a technician with jobs never timed.

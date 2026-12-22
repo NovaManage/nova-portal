@@ -11,6 +11,7 @@ import { useRun } from '@/lib/useRun';
 import { useCan } from '@/components/Session';
 import { day, periodLabel } from '@/lib/payroll';
 import { SOURCES, SOURCES_FOR, type ImportSource } from '@/lib/payroll-import';
+import OfficeHours from './OfficeHours';
 import SourceRows from './SourceRows';
 import Working from './Working';
 import FingercheckBar from './FingercheckBar';
@@ -69,7 +70,7 @@ export default function RunView({ run, period, inputs, adjustments, result, grou
      fixed on the Review tab — offering to "read it as another code" there sent
      people to the wrong place for every Move In and Transfer. */
   const stuck = result.kind === 'regular'
-    ? result.lines.filter((l: any) => l.problem)
+    ? result.lines.filter((l: any) => l.problem && !l.office)
     : result.review.filter((r: any) => r.mappingProblem);
   const toReview = result.kind === 'commission'
     ? result.review.filter((r: any) => r.chargeProblem && !r.mappingProblem)
@@ -180,6 +181,11 @@ export default function RunView({ run, period, inputs, adjustments, result, grou
             {toReview.map((r: any) => `${r.unit ?? r.code} (${r.type})`).join('\u00a0· ')}
           </div>
         </Alert>
+      )}
+
+      {result.kind === 'regular' && result.lines.some((l: any) => l.office) && (
+        <OfficeHours runId={run.id} lines={result.lines.filter((l: any) => l.office)}
+          canEdit={canEdit} adjustments={adjustments} act={act} busy={busy} />
       )}
 
       {stuck.length > 0 && (
@@ -637,7 +643,7 @@ function ContractorReview({ lines }: any) {
       <Figures label="Where this run came out" items={stat.map((s) => ({ label: s.label, value: s.v }))} />
 
       {table('By contractor', 'Contractor', roll((l: any) => l.employee))}
-      {table('By property', 'Property', roll((l: any) => l.shortName))}
+      {table('By property', 'Property', roll((l: any) => (l.novaCost ? 'Nova’s own cost' : l.shortName)))}
 
       {lines.length === 0 && (
         <div className="n-card"><Empty title="Nothing loaded yet." /></div>

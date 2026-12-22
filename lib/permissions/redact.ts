@@ -620,6 +620,12 @@ export function redactAdjustments(adjustments: any[] | null | undefined, perms: 
       const value = hideTyped(a.value, perms) ?? '';
       return value === a.value ? a : { ...a, value };
     }
+    // What the work at Nova's office was, typed with the decision of who pays: the decision stays, the note goes.
+    if (a.kind === 'office_unit' && a.value && !seesAllPay(perms)) {
+      let d: any = null;
+      try { d = JSON.parse(a.value); } catch { /* unreadable: nothing of it is passed on */ }
+      return { ...a, value: JSON.stringify({ billAs: d?.billAs ?? null, note: NOTE_HIDDEN }) };
+    }
     if (a.kind !== 'row_edit' || !a.value) return a;
     const [source, idx] = String(a.key).split('|');
     let parsed: any;

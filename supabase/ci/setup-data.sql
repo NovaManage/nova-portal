@@ -438,7 +438,7 @@ T	Transfer	percent_above	\N	0.4500	50.00	t	50.00	t	30
 \.
 
 COPY public.payroll_data_stamp (id, n, at, n_ex) FROM stdin;
-1	981	2026-12-16 22:32:04.230696+00	677
+1	995	2026-12-22 16:46:13.084912+00	686
 \.
 
 COPY public.payroll_departments (code, description, wc_type, bill_group, is_sbm_trade, active, sort_order) FROM stdin;
@@ -605,293 +605,293 @@ notify_email	payroll-notify@test.novaportal.invalid	\N	2026-11-15 16:20:57.72306
 review_email	reviewer@test.novaportal.invalid	\N	2026-11-15 16:20:57.723065+00
 \.
 
-COPY public.payroll_units (id, code, rm_unit, short_name, street, city, state, zip, listing_location, portfolio, building, rm_property, source_sheet, note, active, origin, is_property) FROM stdin;
-00516313-00aa-42a3-a8bb-75003e87d0fc	NBRIT-2B	2B	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-01e09df2-5714-4168-9440-d9c620118398	WTHRS-2B	2B	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-03d35d4a-f74a-4615-82b5-805549cf35cc	CHSTNT-4D	4D	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-04c55951-8b9e-4dac-bf6b-72a8353c43eb	ALDEN-5A	5A	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-05881cfa-84b2-4e13-a324-97edb63aa214	PARKSD-5A	5A	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-08112b80-723e-4265-a470-94d76d75d84e	STANLY-4D	4D	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-08195012-1202-4c8c-9036-4140729eb12d	RVRSD-4D	4D	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-083e4973-a41e-4163-a335-30787fefbb76	TP22-7A	7A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-08c20ba6-23f1-48c5-aa27-85773c3d4462	ELM42-5A	5A	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-090671fa-3fd1-4c43-be7a-f93aecd3fa4b	CHSTNT-1A	1A	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-10b92b6b-3e40-455f-a961-c26ac15f0163	TP22-6B	6B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-11178cae-01be-4287-9b7e-9365a946db88	ELM42-4D	4D	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-118aff23-de04-49d7-9c77-4d709c877467	TP10-3A	3A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-11de6904-71c3-48b6-8d37-18c94422c547	WTHRS-4D	4D	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-1234c725-3cc2-4ed2-b787-fca903821b31	HLLSD-2B	2B	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-13aaee4f-58c5-40e4-b9d3-3e4f33fa0198	LISBON-1A	1A	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-1436fef2-1d0d-4693-8958-e4fc6c1b9dcc	NBRIT-3C	3C	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-153f2d2b-3f71-4daa-a332-6df5e4382781	WMAIN-4D	4D	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-168620b4-bc90-4b90-9cd2-70e6dbacd234	MDLTN-6B	6B	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-16db0eaf-9ca1-4b53-a3fd-ad75a2286b12	WOODLD-1A	1A	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-17493944-39cd-4ea7-bbce-73965af5a9d3	SIGRNY-6B	6B	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-18934297-0b68-4e3b-a28d-9a68773cbc24	CMMRCL-2B	2B	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-1dab6fe1-6411-4e32-819c-3beecc21f380	PARKSD-2B	2B	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-1e533f4f-9278-4522-a469-65978cdd0a43	WOODLD-3C	3C	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-1e6d98f9-364d-4a11-9680-347fae2e902a	RVRSD-3C	3C	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-203e3d34-5f45-48ab-9418-042a5959258e	CMMRCL-5A	5A	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-21c2ffa8-d003-43c3-9eaa-681e31940fd2	EHART-4D	4D	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-235e9ad3-a3bc-4bf2-8b74-ef87feace3d4	HLLSD-3C	3C	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-24bb5a17-38b2-4b72-bc5c-76019375bb8b	SDEANE-4D	4D	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-25c7892f-962f-49e9-8910-a7482b8b718b	ELM42-2B	2B	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-25d84433-d0fc-4832-9992-02bd11e49b47	FRMGTN-5A	5A	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-26edc58a-0505-4561-97bf-08f44b2011b7	NBRIT-5A	5A	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-26f831c8-bf84-491f-b1fe-bba4ef667d14	MAPLE7-1A	1A	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f
-293de08a-6389-4dec-9a00-ea907b53328f	BLMFLD-2B	2B	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-2b09d4db-5172-49f9-a3c5-59e657009a4a	STANLY-2B	2B	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-2c258c06-53a1-4eee-8537-0a26a00d63cc	PINE-3C	3C	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f
-2c7030af-7aaa-4354-891a-d7596c74b444	ELM42-6B	6B	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-2ceecf1e-ad72-46af-b2a8-a70b7c36b83f	TP10-1D	1D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-2fa84baa-3579-4b21-8ac6-dcf1692c47fe	BURNSD-2B	2B	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-30e110f1-cc65-4082-a926-972666d2522e	WOODLD-5A	5A	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-30e2747f-42da-4276-9459-49fdce72010a	LONGV-6B	6B	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-32b75fe8-3547-4010-be6b-6555211917df	MRDN-6B	6B	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-356157b0-4757-497a-8c21-472ee3476c1f	BURNSD-3C	3C	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-35993cbf-2659-403a-b72c-b728f27b8930	MNTGM-4D	4D	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-35e1b25a-bb2c-4b9f-a7af-4e055c78432b	TP22-9A	9A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-363fae0c-9e31-425a-b957-763a0fb32cb6	TP22-5D	5D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-36a19344-5072-47d6-b1f8-9c8e5ad160e0	FRMGTN-1A	1A	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-37151c83-be85-480e-9c67-25dfc67230f7	TP10-4A	4A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-371fc476-431a-4610-ac12-8eaeff4d1328	LONGV-1A	1A	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-378d394f-db84-4bb3-a558-9aac916feabc	BRDST-1A	1A	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-37f71eaf-e4bb-4da2-b59b-e9503a6a004d	PINE-2B	2B	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f
-38fe57ee-6488-41ba-b610-236b84767e61	CPTL-3C	3C	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-390604e5-94f7-4495-ae6f-c13585dcb38d	BRSTL-4D	4D	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-392b539d-34a5-47cf-894f-4b91495db3e7	MAPLE7-2B	2B	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f
-392c8dec-8ebb-4528-a166-888c26010788	BLUHLS-4D	4D	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-39af9bc1-0e6d-407b-b468-7ea9b802bf1e	WOODLD-2B	2B	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-3afa5a92-bd42-468d-af46-ebe2a2fe6ca6	TP10-1B	1B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-3b3466d6-826e-484d-81f1-c01dd12e8750	STANLY-5A	5A	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-3b760119-cadd-4c2b-9b19-303e04c26463	LONGV-5A	5A	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-3da79cc2-3cd0-4cdd-8570-338b4efdda38	FAIRVW-3C	3C	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-3e4989e6-24dd-43dc-98f0-dac048c6bb27	TP22-5C	5C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-3e5475ff-6531-4f5f-8576-282a3b77ea7d	PROSPT-5A	5A	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-3eed528a-284e-4959-a843-ad82fbebf84d	BRSTL-3C	3C	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-3f135ae3-0206-4a97-81a1-3732cb0a9376	MNTGM-6B	6B	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-3f27933c-fdd6-4e5e-a795-248c3fcd8221	TP22-6A	6A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-3f79b9b3-96b1-4fba-a523-864c6d939d92	MRDN-5A	5A	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-40093bd5-9185-4f99-af8b-fe1e108b4c23	TP22-4A	4A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-40296fc0-1025-493a-bc4a-92d005410c3a	FRMGTN-2B	2B	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-40dc7115-44de-4887-b65a-d8de11feb024	TP10-1A	1A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	\N	t	manual	f
-40dcd470-ed52-4e79-8f7c-66e97e0d565f	WMAIN-1A	1A	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-41c19417-b874-42fc-ab16-d4ba75e84ecb	GRNWD-2B	2B	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-4286a1c6-f453-471c-8ad2-af0c43a93e5d	BLUHLS-2B	2B	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-44ffe2f4-038b-4e65-b9c6-cd717a5bfba0	PARKSD-1A	1A	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-47988fce-a470-4e76-b4f7-f6c77e983bed	PROSPT-3C	3C	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-48e7aa84-b478-47b1-b571-a299dcf931b8	WTHRS-6B	6B	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-4994f96f-a230-4eb7-8cc1-8bc5bc178db5	OAKRDG-6B	6B	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-4a2ceb0b-50a6-41e4-b14f-f7919a5bb2e3	TP10-5B	5B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-4a38ed1e-8c56-4b69-9e01-65e79b71de0d	FRMGTN-3C	3C	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-4c1f479a-c24c-4e6d-870d-cb7665f1872e	EHART-5A	5A	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-4daf3eac-c4b3-4635-b340-b3f1c02efc48	TP22-9B	9B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-4f93e057-bc29-4696-ab18-f4d12e9dd748	STANLY-6B	6B	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-518e2d90-aa91-4712-8734-ad729e8b2b82	RVRSD-5A	5A	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-52b62b63-aac8-4e82-890b-718f904cdc1c	CDRHL-6B	6B	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-54a2d859-dffd-43b7-a20f-88d31b7576ef	OAKRDG-2B	2B	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-579f5061-fc95-450a-bb44-a772e6922b22	WOODLD-4D	4D	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-57b94d8d-160b-4bb1-bb82-7ec80fd8c900	LONGV-2B	2B	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-580ab8e2-9ce6-4d64-976e-9bb84338b4f6	WHTMR-4D	4D	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
-58e7faae-12a8-4b44-9a14-2b7c6cff28de	HMSTD-2B	2B	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-5ab3e258-af7f-4f62-9114-371d2e390a0e	TP22-8D	8D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-5ab9cdc5-575f-480c-892b-a77c8b4c20d6	TP22-3C	3C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	\N	t	manual	f
-5afefcf4-deda-41e1-8be1-6073090a745d	MRDN-4D	4D	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-5b013347-74e7-45ee-bc41-201d053d7587	TP22-4D	4D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-5b903489-9b17-47fc-9af1-f37015fa584e	MNCHR-6B	6B	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-5bd805ba-82bb-49db-8705-a93d0329f2c4	HLLSD-5A	5A	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-5c197e8b-1c7d-4635-98a9-23fd909c9cd9	BLUHLS-5A	5A	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-5c5b7155-c1d4-44a1-b9f3-c6962408bc7d	TP22-4B	4B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-5d040e20-2a7a-4dd3-bb65-4d51816a4414	CMMRCL-3C	3C	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-5e367f6b-cb0b-4faa-88a5-3fabc92b1244	MRDN-3C	3C	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-5e5159ab-b706-4567-b3f1-58ee3c9cf228	CDRHL-5A	5A	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-5f5a3d05-57f4-48a2-9e26-6ce13d394242	WSHTN-3C	3C	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f
-605a0890-0b38-499b-a2df-f83e1d7dc425	ASYLM-4D	4D	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-607b1d5e-b3b7-414a-a2ac-7ba02163d09d	CMMRCL-6B	6B	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-60e5075e-0691-4d5a-92d1-cddc4ad0b46e	TP10-4B	4B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-615b121d-96bc-4c0a-8ce9-4b3a6fe2492a	ZION-5A	5A	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-61b91463-281e-4f51-98f5-a73eeb584d7c	ZION-6B	6B	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-61c1bb33-c3c6-448a-b9c2-8fceea44efc7	WTHRS-3C	3C	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-6292d1d1-9692-4fcf-9134-56900da64b79	ZION-4D	4D	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-630875ce-0890-4969-bd37-14cc1c2c5503	TP22-5B	5B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-6399ca23-7b01-4bb8-8199-6ff6a9a53451	BLMFLD-4D	4D	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-67a605b7-07a7-4eec-9997-89e5d89f9985	ASYLM-6B	6B	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-67ca6aa0-e997-4a65-b2ca-937f088742e1	BURNSD-4D	4D	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-67ec7df0-9764-4c4e-a02a-494ffdd9d593	PROSPT-4D	4D	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-686516c5-9d8e-47ea-a038-56ab308c92ac	CHSTNT-5A	5A	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-68b9c52e-1ac5-4564-b802-041333679b48	SDEANE-2B	2B	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-68c524cd-6dba-4807-a5c2-3859f0f80fe2	ZION-3C	3C	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-6a13a30f-d8b3-4da1-98b6-fdaa80a6b78d	WTHRS-1A	1A	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-6b79beb5-51ec-4e99-a1bd-0c0b5b3e0872	STANLY-1A	1A	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-6da58d21-818f-47a4-be8c-8a717a913a74	WHTMR-3C	3C	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
-6e112dc6-081a-44cd-b824-6102c9f1257d	RVRSD-1A	1A	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-6ee98ab4-a432-498d-b2a9-f235da01a928	OAKRDG-1A	1A	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-6f41ddd8-451d-471a-9eaf-95b8af7d1b3a	RVRSD-2B	2B	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-70537daa-0340-45fa-b714-0fb2e16da3e0	BURNSD-5A	5A	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-70ca35fa-7b92-4570-bafb-02315d13bc07	BURNSD-6B	6B	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-70febc59-11dd-4e18-a6f1-31ee8ec0ea9b	EHART-3C	3C	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-71592488-b887-465a-9fca-afee033ee7bf	TP22-6C	6C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-71bafc31-9790-4b60-bad3-0ddbeb1ddc82	PARKSD-4D	4D	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-730e5269-986f-4b04-9050-d43507e05ec5	TP10-2D	2D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-73a610a1-d328-491a-8ec6-ded722a991c6	MNCHR-3C	3C	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-73d8bb63-9621-4c39-8381-bf22c31bc4b2	BRSTL-5A	5A	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-77559562-1c53-41d6-9e9b-b57cefc96d2a	WMAIN-6B	6B	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-779dd530-8dfd-40b6-9861-31dd0249a928	HMSTD-6B	6B	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-7851bea9-3519-4f73-ad79-bbf2bf84a70b	EHART-2B	2B	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-7a39e35d-2201-4d23-9457-fd6ec0bbe5e9	WMAIN-3C	3C	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-7afb0779-451d-4100-8b39-2d1fb6cf7d93	TP10-2B	2B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	\N	t	manual	f
-7b9ba4b8-0dad-4e22-833e-432bb33483cb	GRNWD-3C	3C	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-7fc38bf1-4ade-46ec-bcec-7334bb055cf8	MNTGM-3C	3C	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-7ff7c1b8-81bf-408b-8881-57840ae94d1e	MNCHR-4D	4D	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-8075dbfb-c501-4ce6-8d1f-06ef195b7049	ASYLM-1A	1A	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-81515e50-0bbf-43f6-aa4f-5f7724773d76	CHSTNT-3C	3C	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-81522a52-0aff-4aa8-8642-9bef4a6791a6	LISBON-3C	3C	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-824877f9-ce0f-4887-b9ff-abd74db78b10	TP10-5A	5A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-831dc68b-d334-40bd-97b6-5adb2c199f0c	ACTON-2B	2B	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-838ef171-1fcb-4109-85f6-29e183a09e67	MNTGM-5A	5A	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-83ef86e5-43a0-435e-8774-d9576b558a94	LISBON-4D	4D	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-8540a903-0f93-485b-aca1-954fd5f83d7a	FRMGTN-6B	6B	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-8792384e-1166-4855-8a6b-d2410043a723	HMSTD-4D	4D	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-898c2c99-c049-4be0-8bd9-2e04982eebbc	TP22-6D	6D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-89a3c1cf-38ec-4775-86b2-b2e6f04e005c	CDRHL-3C	3C	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-8a2a3f04-6e00-4c0a-8f44-90ef83b752e0	TP22-8C	8C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-8a3d1866-6844-43e0-b346-da4b68946e35	BLMFLD-1A	1A	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-8b5a0be6-6c76-4716-826d-0e9bf48721a5	BLUHLS-3C	3C	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-8bbe942f-356a-41f6-93e2-945bb6b360df	SDEANE-5A	5A	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-8bfa6c03-72c7-4765-bd96-17bf570357dc	ALDEN-1A	1A	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-8d4b973a-fc29-489c-be44-c86e1d9c14bc	FAIRVW-5A	5A	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-8d8bb197-6434-43c0-b92f-70af1e799189	ALBNY-3C	3C	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-8e7713d3-c574-45a4-918f-5214330e41e0	CHSTNT-2B	2B	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-8ec7c186-0cb2-4cc8-870c-f3f0af0f183a	PROSPT-2B	2B	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-8f322b99-8f54-4244-a944-565326637e35	MRDN-1A	1A	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-90002cc9-c281-4fe5-a1ac-4fe5252f01b6	LISBON-5A	5A	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-9024a87a-7d63-4df6-b2a1-2e0f244315e3	BRSTL-6B	6B	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-90424b03-dd44-4a40-a102-361a050eb738	SDEANE-6B	6B	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-90e00cac-a6bf-44a1-8299-d1962bf75d01	BLMFLD-3C	3C	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-918260ca-0d32-47f2-8e4e-38aba7e530ec	TP22-8B	8B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-937503e0-910a-4135-ad42-534e7247e992	LISBON-2B	2B	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-93903580-1df3-4a51-a4d5-5ee5a9bc8e34	MNTGM-2B	2B	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-94c38dc4-5f9f-4f68-9557-39cbe113913c	LONGV-3C	3C	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-950ee8c0-9d63-4b71-80e0-f13abfa9bfe6	SDEANE-1A	1A	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-961649a6-4770-44a9-aae7-cc360973117a	CHSTNT-6B	6B	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f
-97368379-4c6b-4116-bf9b-1266b80561b4	CMMRCL-4D	4D	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-97c15542-5440-4ce7-98e3-75c948a29293	OAKRDG-3C	3C	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-9812ecf1-3aff-4216-b12a-a528fac0f089	ALBNY-5A	5A	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-98a54485-eec7-4f9f-90c9-006203ec899a	BLUHLS-1A	1A	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-98f1b5a5-9b3a-46e5-8dd6-3292de789090	TP10-2C	2C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-9a8e8a6b-51c5-4455-8ad4-4436842ed016	WMAIN-2B	2B	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-9afb3fdd-380a-44a5-b30d-a138f4708886	GRNWD-6B	6B	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-9bec2bef-9028-49e4-a500-759d54af97d6	MNCHR-1A	1A	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-9c36cf21-9aef-4760-992a-b9d6bec2d02a	WOODLD-6B	6B	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f
-9c7814c3-8bdc-4de7-bac4-9b2a2000c145	ALBNY-1A	1A	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-9cd319b1-b1ac-43fb-a332-4354d61ecedd	LISBON-6B	6B	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f
-9d9b44b6-99d9-45d8-b384-84d98b43bf25	ALBNY-2B	2B	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-9db46ad1-395b-42fd-bf0f-c0433dd30b84	CPTL-4D	4D	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-9e0d239f-2ff4-49e7-947c-538d3083fbe3	EHART-6B	6B	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-9ffc87e8-0ce5-4684-a95b-3ef3dacd5a72	ALDEN-2B	2B	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-a06f6511-cecf-4036-b18f-e5548eaa5506	RVRSD-6B	6B	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f
-a0d3568d-2d06-4604-8802-64d9e4c1f360	TP10-4D	4D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-a1c867c5-993c-4e85-8f50-0bd96200d892	PROSPT-1A	1A	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-a2191bc6-3cfd-4cc4-a87d-dbfd83dd372f	HMSTD-3C	3C	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-a29b5214-e9cf-45d1-9199-4a26a5eed99f	LONGV-4D	4D	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f
-a3a8c60e-f702-40ea-83dc-e63e07a76a64	ASYLM-2B	2B	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-a4669d69-de3d-44e7-b53f-1cb820bce8c3	CPTL-6B	6B	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-a57551aa-abe6-4f63-8c13-8e2337a7bdb5	WHTMR-6B	6B	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
-a57962b4-14c9-4e9b-b50d-9661bd1d7c2a	TP10-1C	1C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-a583bb71-3d86-4d25-a35a-90d99ac12c36	PARKSD-3C	3C	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-a6a2ac14-2d0d-4a8b-8f40-44ee45b27619	HLLSD-1A	1A	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-a6d8d7ef-89f3-4d7d-9a0e-a3a5f37215c7	BLUHLS-6B	6B	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f
-a7e5954e-5c02-4770-b395-1550b4122ddf	FAIRVW-4D	4D	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-a7f32e87-e129-4f81-be31-9b8f57908aa9	BLMFLD-5A	5A	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-a90cee58-f4a9-48bb-be94-e3710a4861b3	MNTGM-1A	1A	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f
-a988dfb2-cd3c-4615-9103-dbe82477e218	SIGRNY-3C	3C	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-ab053f9e-e9a9-4252-814d-04db693f73c6	ALDEN-4D	4D	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-aba631fe-697d-41c6-907f-ba1c71b2261e	SDEANE-3C	3C	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f
-ad1eb9a4-2ca5-4fd1-98a0-3b9fe26bbf40	PROSPT-6B	6B	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f
-ad4dbc8f-3c42-46d2-af43-32c25bf2125d	MDLTN-3C	3C	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-ae4f6081-e47b-4ffd-9bde-ca253cae4edc	HMSTD-5A	5A	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-afb29bee-47b2-47cc-a420-c820061886e5	TP10-2A	2A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-b22c7370-a091-46b0-993a-997c80e9a954	BRDST-6B	6B	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-b3602677-78ed-4994-973a-3da4017b4b9f	BURNSD-1A	1A	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f
-b528efc8-57d3-492f-8cde-8d187f229408	TP22-8A	8A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-b5fdff4d-aaa6-4f28-b408-2606b29498f7	BLMFLD-6B	6B	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f
-b7f208f3-ebbd-48ca-845a-5e17445ab4d5	TP10-3D	3D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-b84c2840-5fe1-48cb-9d99-b3dde36d3ddc	NBRIT-4D	4D	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-bb852ce1-b176-4856-b3a5-68e34a5d0cc1	CPTL-1A	1A	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-bca3d7d3-d4e5-48fe-9261-51801c0450ee	WHTMR-2B	2B	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
-bd23524d-b34c-4b2f-9831-1fbe0eb65102	FAIRVW-1A	1A	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-bd3483f5-d81d-4e5f-a272-f66ec2bb0a66	MDLTN-5A	5A	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-bd6f9306-3600-4672-bd97-f7439b1e6a30	ACTON-1A	1A	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-bfbc611e-7516-4002-be5a-2f0b604c517d	MNCHR-5A	5A	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-c1460e64-94f5-451b-933c-d1cfc416dc9c	TP22-7B	7B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-c14713e6-3075-4c7f-bf62-9876fa871763	TP10-3B	3B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-c1d733a2-679b-42f0-960b-c8b9e1732497	MDLTN-4D	4D	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-c1e33e73-2346-41af-b28b-93e8e3eba1a7	ACTON-4D	4D	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-c23c07a2-d0a1-4e4d-b891-1316867d2263	BRSTL-1A	1A	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-c289c76b-a4d6-4d5d-ad88-521681993d1e	PARKSD-6B	6B	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f
-c30a84dd-8eb2-4ee6-bc0a-38acaa962756	WTHRS-5A	5A	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f
-c472b8ca-81ac-4aed-be4f-4fe632cdeab7	TP22-GEN	\N	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	\N	t	manual	t
-c54c80d5-abd6-477c-b85b-dac4848c5cf3	ZION-2B	2B	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-c6b2f45b-6d5b-4b47-9ae2-1c4259ac58d3	ZION-1A	1A	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f
-c731fade-5a85-4436-95db-2f76bc062f27	SIGRNY-5A	5A	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-c89a0735-890f-40f9-9251-f68619d4e4f5	GRNWD-5A	5A	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-c9bb1ee9-8cd1-46cc-b648-922b4f5e204f	EHART-1A	1A	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f
-ca176316-9a4b-42d6-b5fc-bc753b60ec27	ALBNY-4D	4D	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-ca42d90d-9756-411e-ba7b-916e0e2a1992	FAIRVW-2B	2B	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-ca992c76-42a3-406c-b57b-7e4360046626	MNCHR-2B	2B	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f
-cb5dda09-2670-40de-9674-8c11030e7768	BRDST-4D	4D	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-cbfb4f71-e9c2-4f60-8f19-f9391adede47	PINE-1A	1A	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f
-cd001e32-88ee-49c8-9316-4263a06c936f	CDRHL-2B	2B	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-cd76e4c0-d083-48ba-8460-f285446888e1	FAIRVW-6B	6B	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f
-cf3d8c3d-f272-4433-8356-3500253eae9c	NBRIT-1A	1A	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-d00326c1-a9a6-416b-8128-4d1bd38353d7	ELM42-1A	1A	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-d043d1a2-e2f9-4305-aae9-f752569241b4	HLLSD-4D	4D	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-d0519464-39d9-4672-956c-314e2500067c	OAKRDG-4D	4D	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-d4a9335d-af76-4c97-8887-2a1afd6a5fc1	NBRIT-6B	6B	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f
-d6219505-ce2f-49ac-a63f-d89419060dd5	WMAIN-5A	5A	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f
-d717256e-a107-4afd-95c4-b56f127803eb	CPTL-5A	5A	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-d9a05bcf-3c0a-452e-87cb-debb7909b753	CPTL-2B	2B	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f
-dab66edc-76b7-438c-8dea-adcb690f658c	SIGRNY-2B	2B	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-daf8eda2-b9ef-48f2-852e-45ac41601840	ACTON-5A	5A	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-dbcbaf00-4af2-4e4c-8923-16c609381e84	TP22-5A	5A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-deb6b733-c144-4294-988d-487dc010fd3f	BRSTL-2B	2B	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f
-df6325f9-98c0-4c19-9eb0-1708eb002a4a	SIGRNY-4D	4D	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-dff4f15a-b5dc-4d1d-8fcb-e3bb9df20bb9	CDRHL-4D	4D	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-e0bdcf04-1375-40d7-b2ec-24d6e3e224fd	MDLTN-1A	1A	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-e158ef6d-b6b7-4c10-a1ca-9f0d305387bb	TP10-3C	3C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-e2d26b76-f53d-4af2-84e6-437e32214d92	WHTMR-1A	1A	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
-e49fb7a3-d1c6-4597-bbc2-16d09414977c	WSHTN-1A	1A	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f
-e55d02d1-7848-4a1e-b7a8-009918225408	TP22-4C	4C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-e849cb5e-79f8-44a6-883f-573b4c863cbf	MAPLE7-3C	3C	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f
-e8c4c583-87fe-4bb0-99bf-4c7ffa46660e	ACTON-3C	3C	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-e9d7ec43-1985-43a6-9abe-31804e9d8844	ELM42-3C	3C	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f
-ea275546-6b64-4b9a-ac35-532f4454dd58	GRNWD-4D	4D	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-eb144950-047a-4b73-842e-921c2d9d6c06	WSHTN-4D	4D	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f
-eb5e6067-948e-4d89-a6cc-768d4676a1b8	HLLSD-6B	6B	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f
-eb770e8e-8a59-44d5-85c7-be887f4055ee	BRDST-3C	3C	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-ebfb56d2-22fd-4a66-84a4-c181d0c17e3a	STANLY-3C	3C	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f
-ed40bbdf-c1ba-4336-b9d0-9682d47fa717	WSHTN-2B	2B	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f
-ed842574-5c60-417e-a0db-3e7a6b375cc0	FRMGTN-4D	4D	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f
-edfd51ff-8d0f-46b5-a089-f7fbac569092	ALDEN-6B	6B	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-ee8400aa-f825-49b3-bd7e-e2d523e26f19	MRDN-2B	2B	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f
-eea58bd6-ddbf-41c0-81df-e724e6e043ad	CMMRCL-1A	1A	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f
-f012469c-ed6c-4e79-8439-cb9b3b12e660	BRDST-5A	5A	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-f0384ade-9542-4716-bdb8-9e9f1d2cbef5	SIGRNY-1A	1A	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f
-f0f1a898-58cb-4ac5-9460-3352db5de042	HMSTD-1A	1A	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f
-f12b8008-7343-4f85-9b00-e7193ae7f51b	TP22-7C	7C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-f2059609-d146-43fd-a7fd-cea9bd4dace1	GRNWD-1A	1A	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f
-f29eb3cd-b707-456a-beb4-0a5f425c83da	ACTON-6B	6B	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f
-f33bfe73-fab9-4625-bcd4-2cbc8ad473d2	OAKRDG-5A	5A	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f
-f4c3ca75-06cd-4c9d-bc44-ca88c53a1f4b	ALBNY-6B	6B	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f
-f57ed93b-80a1-43d5-8bb0-0309e0aec0e4	MDLTN-2B	2B	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f
-f966f655-1b75-4f46-9214-5766e47b0e58	BRDST-2B	2B	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f
-fab3c27c-9315-49cb-902b-7d4766063330	CDRHL-1A	1A	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f
-facf7f57-13dd-4ffe-8bc7-5912a004a6ad	TP10-4C	4C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f
-fb12e8d4-7d0d-4a88-bc0a-145bf25a54f2	ALDEN-3C	3C	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f
-fcf87f0d-090d-4a65-b1a8-01b0388bb65b	ASYLM-3C	3C	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-fe6849bf-1e3a-46f1-8264-84ba362dd028	TP22-7D	7D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f
-ff274261-ba31-42c3-8a40-b6a9208ae4e9	ASYLM-5A	5A	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f
-ff42c402-994e-407d-9b5a-f1a59a1bdb39	WHTMR-5A	5A	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f
+COPY public.payroll_units (id, code, rm_unit, short_name, street, city, state, zip, listing_location, portfolio, building, rm_property, source_sheet, note, active, origin, is_property, is_office) FROM stdin;
+00516313-00aa-42a3-a8bb-75003e87d0fc	NBRIT-2B	2B	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+01e09df2-5714-4168-9440-d9c620118398	WTHRS-2B	2B	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+03d35d4a-f74a-4615-82b5-805549cf35cc	CHSTNT-4D	4D	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+04c55951-8b9e-4dac-bf6b-72a8353c43eb	ALDEN-5A	5A	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+05881cfa-84b2-4e13-a324-97edb63aa214	PARKSD-5A	5A	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+08112b80-723e-4265-a470-94d76d75d84e	STANLY-4D	4D	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+08195012-1202-4c8c-9036-4140729eb12d	RVRSD-4D	4D	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+083e4973-a41e-4163-a335-30787fefbb76	TP22-7A	7A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+08c20ba6-23f1-48c5-aa27-85773c3d4462	ELM42-5A	5A	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+090671fa-3fd1-4c43-be7a-f93aecd3fa4b	CHSTNT-1A	1A	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+10b92b6b-3e40-455f-a961-c26ac15f0163	TP22-6B	6B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+11178cae-01be-4287-9b7e-9365a946db88	ELM42-4D	4D	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+118aff23-de04-49d7-9c77-4d709c877467	TP10-3A	3A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+11de6904-71c3-48b6-8d37-18c94422c547	WTHRS-4D	4D	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+1234c725-3cc2-4ed2-b787-fca903821b31	HLLSD-2B	2B	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+13aaee4f-58c5-40e4-b9d3-3e4f33fa0198	LISBON-1A	1A	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+1436fef2-1d0d-4693-8958-e4fc6c1b9dcc	NBRIT-3C	3C	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+153f2d2b-3f71-4daa-a332-6df5e4382781	WMAIN-4D	4D	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+168620b4-bc90-4b90-9cd2-70e6dbacd234	MDLTN-6B	6B	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+16db0eaf-9ca1-4b53-a3fd-ad75a2286b12	WOODLD-1A	1A	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+17493944-39cd-4ea7-bbce-73965af5a9d3	SIGRNY-6B	6B	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+18934297-0b68-4e3b-a28d-9a68773cbc24	CMMRCL-2B	2B	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+1dab6fe1-6411-4e32-819c-3beecc21f380	PARKSD-2B	2B	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+1e533f4f-9278-4522-a469-65978cdd0a43	WOODLD-3C	3C	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+1e6d98f9-364d-4a11-9680-347fae2e902a	RVRSD-3C	3C	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+203e3d34-5f45-48ab-9418-042a5959258e	CMMRCL-5A	5A	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+21c2ffa8-d003-43c3-9eaa-681e31940fd2	EHART-4D	4D	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+235e9ad3-a3bc-4bf2-8b74-ef87feace3d4	HLLSD-3C	3C	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+24bb5a17-38b2-4b72-bc5c-76019375bb8b	SDEANE-4D	4D	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+25c7892f-962f-49e9-8910-a7482b8b718b	ELM42-2B	2B	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+25d84433-d0fc-4832-9992-02bd11e49b47	FRMGTN-5A	5A	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+26edc58a-0505-4561-97bf-08f44b2011b7	NBRIT-5A	5A	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+26f831c8-bf84-491f-b1fe-bba4ef667d14	MAPLE7-1A	1A	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f	f
+293de08a-6389-4dec-9a00-ea907b53328f	BLMFLD-2B	2B	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+2b09d4db-5172-49f9-a3c5-59e657009a4a	STANLY-2B	2B	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+2c258c06-53a1-4eee-8537-0a26a00d63cc	PINE-3C	3C	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f	f
+2c7030af-7aaa-4354-891a-d7596c74b444	ELM42-6B	6B	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+2ceecf1e-ad72-46af-b2a8-a70b7c36b83f	TP10-1D	1D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+2fa84baa-3579-4b21-8ac6-dcf1692c47fe	BURNSD-2B	2B	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+30e110f1-cc65-4082-a926-972666d2522e	WOODLD-5A	5A	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+30e2747f-42da-4276-9459-49fdce72010a	LONGV-6B	6B	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+32b75fe8-3547-4010-be6b-6555211917df	MRDN-6B	6B	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+356157b0-4757-497a-8c21-472ee3476c1f	BURNSD-3C	3C	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+35993cbf-2659-403a-b72c-b728f27b8930	MNTGM-4D	4D	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+35e1b25a-bb2c-4b9f-a7af-4e055c78432b	TP22-9A	9A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+363fae0c-9e31-425a-b957-763a0fb32cb6	TP22-5D	5D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+36a19344-5072-47d6-b1f8-9c8e5ad160e0	FRMGTN-1A	1A	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+37151c83-be85-480e-9c67-25dfc67230f7	TP10-4A	4A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+371fc476-431a-4610-ac12-8eaeff4d1328	LONGV-1A	1A	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+378d394f-db84-4bb3-a558-9aac916feabc	BRDST-1A	1A	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+37f71eaf-e4bb-4da2-b59b-e9503a6a004d	PINE-2B	2B	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f	f
+38fe57ee-6488-41ba-b610-236b84767e61	CPTL-3C	3C	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+390604e5-94f7-4495-ae6f-c13585dcb38d	BRSTL-4D	4D	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+392b539d-34a5-47cf-894f-4b91495db3e7	MAPLE7-2B	2B	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f	f
+392c8dec-8ebb-4528-a166-888c26010788	BLUHLS-4D	4D	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+39af9bc1-0e6d-407b-b468-7ea9b802bf1e	WOODLD-2B	2B	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+3afa5a92-bd42-468d-af46-ebe2a2fe6ca6	TP10-1B	1B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+3b3466d6-826e-484d-81f1-c01dd12e8750	STANLY-5A	5A	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+3b760119-cadd-4c2b-9b19-303e04c26463	LONGV-5A	5A	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+3da79cc2-3cd0-4cdd-8570-338b4efdda38	FAIRVW-3C	3C	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+3e4989e6-24dd-43dc-98f0-dac048c6bb27	TP22-5C	5C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+3e5475ff-6531-4f5f-8576-282a3b77ea7d	PROSPT-5A	5A	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+3eed528a-284e-4959-a843-ad82fbebf84d	BRSTL-3C	3C	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+3f135ae3-0206-4a97-81a1-3732cb0a9376	MNTGM-6B	6B	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+3f27933c-fdd6-4e5e-a795-248c3fcd8221	TP22-6A	6A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+3f79b9b3-96b1-4fba-a523-864c6d939d92	MRDN-5A	5A	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+40093bd5-9185-4f99-af8b-fe1e108b4c23	TP22-4A	4A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+40296fc0-1025-493a-bc4a-92d005410c3a	FRMGTN-2B	2B	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+40dc7115-44de-4887-b65a-d8de11feb024	TP10-1A	1A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	\N	t	manual	f	f
+40dcd470-ed52-4e79-8f7c-66e97e0d565f	WMAIN-1A	1A	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+41c19417-b874-42fc-ab16-d4ba75e84ecb	GRNWD-2B	2B	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+4286a1c6-f453-471c-8ad2-af0c43a93e5d	BLUHLS-2B	2B	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+44ffe2f4-038b-4e65-b9c6-cd717a5bfba0	PARKSD-1A	1A	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+47988fce-a470-4e76-b4f7-f6c77e983bed	PROSPT-3C	3C	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+48e7aa84-b478-47b1-b571-a299dcf931b8	WTHRS-6B	6B	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+4994f96f-a230-4eb7-8cc1-8bc5bc178db5	OAKRDG-6B	6B	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+4a2ceb0b-50a6-41e4-b14f-f7919a5bb2e3	TP10-5B	5B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+4a38ed1e-8c56-4b69-9e01-65e79b71de0d	FRMGTN-3C	3C	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+4c1f479a-c24c-4e6d-870d-cb7665f1872e	EHART-5A	5A	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+4daf3eac-c4b3-4635-b340-b3f1c02efc48	TP22-9B	9B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+4f93e057-bc29-4696-ab18-f4d12e9dd748	STANLY-6B	6B	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+518e2d90-aa91-4712-8734-ad729e8b2b82	RVRSD-5A	5A	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+52b62b63-aac8-4e82-890b-718f904cdc1c	CDRHL-6B	6B	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+54a2d859-dffd-43b7-a20f-88d31b7576ef	OAKRDG-2B	2B	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+579f5061-fc95-450a-bb44-a772e6922b22	WOODLD-4D	4D	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+57b94d8d-160b-4bb1-bb82-7ec80fd8c900	LONGV-2B	2B	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+580ab8e2-9ce6-4d64-976e-9bb84338b4f6	WHTMR-4D	4D	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
+58e7faae-12a8-4b44-9a14-2b7c6cff28de	HMSTD-2B	2B	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+5ab3e258-af7f-4f62-9114-371d2e390a0e	TP22-8D	8D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+5ab9cdc5-575f-480c-892b-a77c8b4c20d6	TP22-3C	3C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	\N	t	manual	f	f
+5afefcf4-deda-41e1-8be1-6073090a745d	MRDN-4D	4D	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+5b013347-74e7-45ee-bc41-201d053d7587	TP22-4D	4D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+5b903489-9b17-47fc-9af1-f37015fa584e	MNCHR-6B	6B	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+5bd805ba-82bb-49db-8705-a93d0329f2c4	HLLSD-5A	5A	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+5c197e8b-1c7d-4635-98a9-23fd909c9cd9	BLUHLS-5A	5A	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+5c5b7155-c1d4-44a1-b9f3-c6962408bc7d	TP22-4B	4B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+5d040e20-2a7a-4dd3-bb65-4d51816a4414	CMMRCL-3C	3C	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+5e367f6b-cb0b-4faa-88a5-3fabc92b1244	MRDN-3C	3C	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+5e5159ab-b706-4567-b3f1-58ee3c9cf228	CDRHL-5A	5A	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+5f5a3d05-57f4-48a2-9e26-6ce13d394242	WSHTN-3C	3C	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f	f
+605a0890-0b38-499b-a2df-f83e1d7dc425	ASYLM-4D	4D	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+607b1d5e-b3b7-414a-a2ac-7ba02163d09d	CMMRCL-6B	6B	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+60e5075e-0691-4d5a-92d1-cddc4ad0b46e	TP10-4B	4B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+615b121d-96bc-4c0a-8ce9-4b3a6fe2492a	ZION-5A	5A	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+61b91463-281e-4f51-98f5-a73eeb584d7c	ZION-6B	6B	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+61c1bb33-c3c6-448a-b9c2-8fceea44efc7	WTHRS-3C	3C	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+6292d1d1-9692-4fcf-9134-56900da64b79	ZION-4D	4D	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+630875ce-0890-4969-bd37-14cc1c2c5503	TP22-5B	5B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+6399ca23-7b01-4bb8-8199-6ff6a9a53451	BLMFLD-4D	4D	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+67a605b7-07a7-4eec-9997-89e5d89f9985	ASYLM-6B	6B	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+67ca6aa0-e997-4a65-b2ca-937f088742e1	BURNSD-4D	4D	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+67ec7df0-9764-4c4e-a02a-494ffdd9d593	PROSPT-4D	4D	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+686516c5-9d8e-47ea-a038-56ab308c92ac	CHSTNT-5A	5A	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+68b9c52e-1ac5-4564-b802-041333679b48	SDEANE-2B	2B	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+68c524cd-6dba-4807-a5c2-3859f0f80fe2	ZION-3C	3C	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+6a13a30f-d8b3-4da1-98b6-fdaa80a6b78d	WTHRS-1A	1A	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+6b79beb5-51ec-4e99-a1bd-0c0b5b3e0872	STANLY-1A	1A	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+6da58d21-818f-47a4-be8c-8a717a913a74	WHTMR-3C	3C	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
+6e112dc6-081a-44cd-b824-6102c9f1257d	RVRSD-1A	1A	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+6ee98ab4-a432-498d-b2a9-f235da01a928	OAKRDG-1A	1A	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+6f41ddd8-451d-471a-9eaf-95b8af7d1b3a	RVRSD-2B	2B	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+70537daa-0340-45fa-b714-0fb2e16da3e0	BURNSD-5A	5A	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+70ca35fa-7b92-4570-bafb-02315d13bc07	BURNSD-6B	6B	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+70febc59-11dd-4e18-a6f1-31ee8ec0ea9b	EHART-3C	3C	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+71592488-b887-465a-9fca-afee033ee7bf	TP22-6C	6C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+71bafc31-9790-4b60-bad3-0ddbeb1ddc82	PARKSD-4D	4D	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+730e5269-986f-4b04-9050-d43507e05ec5	TP10-2D	2D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+73a610a1-d328-491a-8ec6-ded722a991c6	MNCHR-3C	3C	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+73d8bb63-9621-4c39-8381-bf22c31bc4b2	BRSTL-5A	5A	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+77559562-1c53-41d6-9e9b-b57cefc96d2a	WMAIN-6B	6B	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+779dd530-8dfd-40b6-9861-31dd0249a928	HMSTD-6B	6B	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+7851bea9-3519-4f73-ad79-bbf2bf84a70b	EHART-2B	2B	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+7a39e35d-2201-4d23-9457-fd6ec0bbe5e9	WMAIN-3C	3C	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+7afb0779-451d-4100-8b39-2d1fb6cf7d93	TP10-2B	2B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	\N	t	manual	f	f
+7b9ba4b8-0dad-4e22-833e-432bb33483cb	GRNWD-3C	3C	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+7fc38bf1-4ade-46ec-bcec-7334bb055cf8	MNTGM-3C	3C	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+7ff7c1b8-81bf-408b-8881-57840ae94d1e	MNCHR-4D	4D	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+8075dbfb-c501-4ce6-8d1f-06ef195b7049	ASYLM-1A	1A	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+81515e50-0bbf-43f6-aa4f-5f7724773d76	CHSTNT-3C	3C	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+81522a52-0aff-4aa8-8642-9bef4a6791a6	LISBON-3C	3C	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+824877f9-ce0f-4887-b9ff-abd74db78b10	TP10-5A	5A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+831dc68b-d334-40bd-97b6-5adb2c199f0c	ACTON-2B	2B	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+838ef171-1fcb-4109-85f6-29e183a09e67	MNTGM-5A	5A	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+83ef86e5-43a0-435e-8774-d9576b558a94	LISBON-4D	4D	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+8540a903-0f93-485b-aca1-954fd5f83d7a	FRMGTN-6B	6B	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+8792384e-1166-4855-8a6b-d2410043a723	HMSTD-4D	4D	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+898c2c99-c049-4be0-8bd9-2e04982eebbc	TP22-6D	6D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+89a3c1cf-38ec-4775-86b2-b2e6f04e005c	CDRHL-3C	3C	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+8a2a3f04-6e00-4c0a-8f44-90ef83b752e0	TP22-8C	8C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+8a3d1866-6844-43e0-b346-da4b68946e35	BLMFLD-1A	1A	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+8b5a0be6-6c76-4716-826d-0e9bf48721a5	BLUHLS-3C	3C	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+8bbe942f-356a-41f6-93e2-945bb6b360df	SDEANE-5A	5A	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+8bfa6c03-72c7-4765-bd96-17bf570357dc	ALDEN-1A	1A	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+8d4b973a-fc29-489c-be44-c86e1d9c14bc	FAIRVW-5A	5A	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+8d8bb197-6434-43c0-b92f-70af1e799189	ALBNY-3C	3C	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+8e7713d3-c574-45a4-918f-5214330e41e0	CHSTNT-2B	2B	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+8ec7c186-0cb2-4cc8-870c-f3f0af0f183a	PROSPT-2B	2B	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+8f322b99-8f54-4244-a944-565326637e35	MRDN-1A	1A	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+90002cc9-c281-4fe5-a1ac-4fe5252f01b6	LISBON-5A	5A	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+9024a87a-7d63-4df6-b2a1-2e0f244315e3	BRSTL-6B	6B	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+90424b03-dd44-4a40-a102-361a050eb738	SDEANE-6B	6B	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+90e00cac-a6bf-44a1-8299-d1962bf75d01	BLMFLD-3C	3C	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+918260ca-0d32-47f2-8e4e-38aba7e530ec	TP22-8B	8B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+937503e0-910a-4135-ad42-534e7247e992	LISBON-2B	2B	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+93903580-1df3-4a51-a4d5-5ee5a9bc8e34	MNTGM-2B	2B	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+94c38dc4-5f9f-4f68-9557-39cbe113913c	LONGV-3C	3C	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+950ee8c0-9d63-4b71-80e0-f13abfa9bfe6	SDEANE-1A	1A	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+961649a6-4770-44a9-aae7-cc360973117a	CHSTNT-6B	6B	CHSTNT	118-124 Chestnut Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CHSTNT	\N	seed:visual	t	manual	f	f
+97368379-4c6b-4116-bf9b-1266b80561b4	CMMRCL-4D	4D	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+97c15542-5440-4ce7-98e3-75c948a29293	OAKRDG-3C	3C	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+9812ecf1-3aff-4216-b12a-a528fac0f089	ALBNY-5A	5A	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+98a54485-eec7-4f9f-90c9-006203ec899a	BLUHLS-1A	1A	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+98f1b5a5-9b3a-46e5-8dd6-3292de789090	TP10-2C	2C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+9a8e8a6b-51c5-4455-8ad4-4436842ed016	WMAIN-2B	2B	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+9afb3fdd-380a-44a5-b30d-a138f4708886	GRNWD-6B	6B	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+9bec2bef-9028-49e4-a500-759d54af97d6	MNCHR-1A	1A	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+9c36cf21-9aef-4760-992a-b9d6bec2d02a	WOODLD-6B	6B	WOODLD	729 Park Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	WOODLD	\N	seed:visual	t	manual	f	f
+9c7814c3-8bdc-4de7-bac4-9b2a2000c145	ALBNY-1A	1A	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+9cd319b1-b1ac-43fb-a332-4354d61ecedd	LISBON-6B	6B	LISBON	359 Franklin Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	LISBON	\N	seed:visual	t	manual	f	f
+9d9b44b6-99d9-45d8-b384-84d98b43bf25	ALBNY-2B	2B	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+9db46ad1-395b-42fd-bf0f-c0433dd30b84	CPTL-4D	4D	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+9e0d239f-2ff4-49e7-947c-538d3083fbe3	EHART-6B	6B	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+9ffc87e8-0ce5-4684-a95b-3ef3dacd5a72	ALDEN-2B	2B	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+a06f6511-cecf-4036-b18f-e5548eaa5506	RVRSD-6B	6B	RVRSD	1506 Wethersfield Road	Manchester	CT	06040	Nova	Test Portfolio	\N	RVRSD	\N	seed:visual	t	manual	f	f
+a0d3568d-2d06-4604-8802-64d9e4c1f360	TP10-4D	4D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+a1c867c5-993c-4e85-8f50-0bd96200d892	PROSPT-1A	1A	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+a2191bc6-3cfd-4cc4-a87d-dbfd83dd372f	HMSTD-3C	3C	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+a29b5214-e9cf-45d1-9199-4a26a5eed99f	LONGV-4D	4D	LONGV	1247 Franklin Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	LONGV	\N	seed:visual	t	manual	f	f
+a3a8c60e-f702-40ea-83dc-e63e07a76a64	ASYLM-2B	2B	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+a4669d69-de3d-44e7-b53f-1cb820bce8c3	CPTL-6B	6B	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+a57551aa-abe6-4f63-8c13-8e2337a7bdb5	WHTMR-6B	6B	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
+a57962b4-14c9-4e9b-b50d-9661bd1d7c2a	TP10-1C	1C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+a583bb71-3d86-4d25-a35a-90d99ac12c36	PARKSD-3C	3C	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+a6a2ac14-2d0d-4a8b-8f40-44ee45b27619	HLLSD-1A	1A	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+a6d8d7ef-89f3-4d7d-9a0e-a3a5f37215c7	BLUHLS-6B	6B	BLUHLS	1432 Farmington Street	Meriden	CT	06450	Nova	Test Portfolio	\N	BLUHLS	\N	seed:visual	t	manual	f	f
+a7e5954e-5c02-4770-b395-1550b4122ddf	FAIRVW-4D	4D	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+a7f32e87-e129-4f81-be31-9b8f57908aa9	BLMFLD-5A	5A	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+a90cee58-f4a9-48bb-be94-e3710a4861b3	MNTGM-1A	1A	MNTGM	1469 Albany Avenue	Middletown	CT	06457	Nova	Test Portfolio	\N	MNTGM	\N	seed:visual	t	manual	f	f
+a988dfb2-cd3c-4615-9103-dbe82477e218	SIGRNY-3C	3C	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+ab053f9e-e9a9-4252-814d-04db693f73c6	ALDEN-4D	4D	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+aba631fe-697d-41c6-907f-ba1c71b2261e	SDEANE-3C	3C	SDEANE	285 Albany Avenue	Bristol	CT	06010	Nova	Test Portfolio	\N	SDEANE	\N	seed:visual	t	manual	f	f
+ad1eb9a4-2ca5-4fd1-98a0-3b9fe26bbf40	PROSPT-6B	6B	PROSPT	501-509 Prospect Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PROSPT	\N	seed:visual	t	manual	f	f
+ad4dbc8f-3c42-46d2-af43-32c25bf2125d	MDLTN-3C	3C	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+ae4f6081-e47b-4ffd-9bde-ca253cae4edc	HMSTD-5A	5A	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+afb29bee-47b2-47cc-a420-c820061886e5	TP10-2A	2A	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+b22c7370-a091-46b0-993a-997c80e9a954	BRDST-6B	6B	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+b3602677-78ed-4994-973a-3da4017b4b9f	BURNSD-1A	1A	BURNSD	1136 Farmington Street	Manchester	CT	06040	Nova	Test Portfolio	\N	BURNSD	\N	seed:visual	t	manual	f	f
+b528efc8-57d3-492f-8cde-8d187f229408	TP22-8A	8A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+b5fdff4d-aaa6-4f28-b408-2606b29498f7	BLMFLD-6B	6B	BLMFLD	840 Farmington Street	Hartford	CT	06106	Nova	Test Portfolio	\N	BLMFLD	\N	seed:visual	t	manual	f	f
+b7f208f3-ebbd-48ca-845a-5e17445ab4d5	TP10-3D	3D	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+b84c2840-5fe1-48cb-9d99-b3dde36d3ddc	NBRIT-4D	4D	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+bb852ce1-b176-4856-b3a5-68e34a5d0cc1	CPTL-1A	1A	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+bca3d7d3-d4e5-48fe-9261-51801c0450ee	WHTMR-2B	2B	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
+bd23524d-b34c-4b2f-9831-1fbe0eb65102	FAIRVW-1A	1A	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+bd3483f5-d81d-4e5f-a272-f66ec2bb0a66	MDLTN-5A	5A	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+bd6f9306-3600-4672-bd97-f7439b1e6a30	ACTON-1A	1A	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+bfbc611e-7516-4002-be5a-2f0b604c517d	MNCHR-5A	5A	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+c1460e64-94f5-451b-933c-d1cfc416dc9c	TP22-7B	7B	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+c14713e6-3075-4c7f-bf62-9876fa871763	TP10-3B	3B	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+c1d733a2-679b-42f0-960b-c8b9e1732497	MDLTN-4D	4D	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+c1e33e73-2346-41af-b28b-93e8e3eba1a7	ACTON-4D	4D	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+c23c07a2-d0a1-4e4d-b891-1316867d2263	BRSTL-1A	1A	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+c289c76b-a4d6-4d5d-ad88-521681993d1e	PARKSD-6B	6B	PARKSD	544 Farmington Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	PARKSD	\N	seed:visual	t	manual	f	f
+c30a84dd-8eb2-4ee6-bc0a-38acaa962756	WTHRS-5A	5A	WTHRS	396 Main Street	Manchester	CT	06040	Nova	Test Portfolio	\N	WTHRS	\N	seed:visual	t	manual	f	f
+c472b8ca-81ac-4aed-be4f-4fe632cdeab7	TP22-GEN	\N	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	\N	t	manual	t	f
+c54c80d5-abd6-477c-b85b-dac4848c5cf3	ZION-2B	2B	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+c6b2f45b-6d5b-4b47-9ae2-1c4259ac58d3	ZION-1A	1A	ZION	231 Zion Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ZION	\N	seed:visual	t	manual	f	f
+c731fade-5a85-4436-95db-2f76bc062f27	SIGRNY-5A	5A	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+c89a0735-890f-40f9-9251-f68619d4e4f5	GRNWD-5A	5A	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+c9bb1ee9-8cd1-46cc-b648-922b4f5e204f	EHART-1A	1A	EHART	1099 Washington Boulevard	Middletown	CT	06457	Nova	Test Portfolio	\N	EHART	\N	seed:visual	t	manual	f	f
+ca176316-9a4b-42d6-b5fc-bc753b60ec27	ALBNY-4D	4D	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+ca42d90d-9756-411e-ba7b-916e0e2a1992	FAIRVW-2B	2B	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+ca992c76-42a3-406c-b57b-7e4360046626	MNCHR-2B	2B	MNCHR	988 Main Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	MNCHR	\N	seed:visual	t	manual	f	f
+cb5dda09-2670-40de-9674-8c11030e7768	BRDST-4D	4D	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+cbfb4f71-e9c2-4f60-8f19-f9391adede47	PINE-1A	1A	PINE	17 Pine Street	Bloomfield	CT	06002	Nova	Test Portfolio	\N	PINE	\N	seed:visual	t	manual	f	f
+cd001e32-88ee-49c8-9316-4263a06c936f	CDRHL-2B	2B	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+cd76e4c0-d083-48ba-8460-f285446888e1	FAIRVW-6B	6B	FAIRVW	1210 Wethersfield Road	Hartford	CT	06106	Nova	Test Portfolio	\N	FAIRVW	\N	seed:visual	t	manual	f	f
+cf3d8c3d-f272-4433-8356-3500253eae9c	NBRIT-1A	1A	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+d00326c1-a9a6-416b-8128-4d1bd38353d7	ELM42-1A	1A	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+d043d1a2-e2f9-4305-aae9-f752569241b4	HLLSD-4D	4D	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+d0519464-39d9-4672-956c-314e2500067c	OAKRDG-4D	4D	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+d4a9335d-af76-4c97-8887-2a1afd6a5fc1	NBRIT-6B	6B	NBRIT	88 Arch Street	Bristol	CT	06010	Nova	Test Portfolio	\N	NBRIT	\N	seed:visual	t	manual	f	f
+d6219505-ce2f-49ac-a63f-d89419060dd5	WMAIN-5A	5A	WMAIN	211 Washington Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WMAIN	\N	seed:visual	t	manual	f	f
+d717256e-a107-4afd-95c4-b56f127803eb	CPTL-5A	5A	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+d9a05bcf-3c0a-452e-87cb-debb7909b753	CPTL-2B	2B	CPTL	655 Franklin Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	CPTL	\N	seed:visual	t	manual	f	f
+dab66edc-76b7-438c-8dea-adcb690f658c	SIGRNY-2B	2B	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+daf8eda2-b9ef-48f2-852e-45ac41601840	ACTON-5A	5A	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+dbcbaf00-4af2-4e4c-8923-16c609381e84	TP22-5A	5A	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+deb6b733-c144-4294-988d-487dc010fd3f	BRSTL-2B	2B	BRSTL	877 Albany Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	BRSTL	\N	seed:visual	t	manual	f	f
+df6325f9-98c0-4c19-9eb0-1708eb002a4a	SIGRNY-4D	4D	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+dff4f15a-b5dc-4d1d-8fcb-e3bb9df20bb9	CDRHL-4D	4D	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+e0bdcf04-1375-40d7-b2ec-24d6e3e224fd	MDLTN-1A	1A	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+e158ef6d-b6b7-4c10-a1ca-9f0d305387bb	TP10-3C	3C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+e2d26b76-f53d-4af2-84e6-437e32214d92	WHTMR-1A	1A	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
+e49fb7a3-d1c6-4597-bbc2-16d09414977c	WSHTN-1A	1A	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f	f
+e55d02d1-7848-4a1e-b7a8-009918225408	TP22-4C	4C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+e849cb5e-79f8-44a6-883f-573b4c863cbf	MAPLE7-3C	3C	MAPLE7	7 Maple Avenue	Hartford	CT	06106	Nova	Test Portfolio	\N	MAPLE7	\N	seed:visual	t	manual	f	f
+e8c4c583-87fe-4bb0-99bf-4c7ffa46660e	ACTON-3C	3C	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+e9d7ec43-1985-43a6-9abe-31804e9d8844	ELM42-3C	3C	ELM42	42 Elm Street	Hartford	CT	06106	Nova	Test Portfolio	\N	ELM42	\N	seed:visual	t	manual	f	f
+ea275546-6b64-4b9a-ac35-532f4454dd58	GRNWD-4D	4D	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+eb144950-047a-4b73-842e-921c2d9d6c06	WSHTN-4D	4D	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f	f
+eb5e6067-948e-4d89-a6cc-768d4676a1b8	HLLSD-6B	6B	HLLSD	1395 Washington Boulevard	Bristol	CT	06010	Nova	Test Portfolio	\N	HLLSD	\N	seed:visual	t	manual	f	f
+eb770e8e-8a59-44d5-85c7-be887f4055ee	BRDST-3C	3C	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+ebfb56d2-22fd-4a66-84a4-c181d0c17e3a	STANLY-3C	3C	STANLY	1062 Broad Road	Meriden	CT	06450	Nova	Test Portfolio	\N	STANLY	\N	seed:visual	t	manual	f	f
+ed40bbdf-c1ba-4336-b9d0-9682d47fa717	WSHTN-2B	2B	WSHTN	1321 Park Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	WSHTN	\N	seed:visual	t	manual	f	f
+ed842574-5c60-417e-a0db-3e7a6b375cc0	FRMGTN-4D	4D	FRMGTN	507 Washington Boulevard	New Britain	CT	06051	Nova	Test Portfolio	\N	FRMGTN	\N	seed:visual	t	manual	f	f
+edfd51ff-8d0f-46b5-a089-f7fbac569092	ALDEN-6B	6B	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+ee8400aa-f825-49b3-bd7e-e2d523e26f19	MRDN-2B	2B	MRDN	914 Wethersfield Road	West Hartford	CT	06119	Nova	Test Portfolio	\N	MRDN	\N	seed:visual	t	manual	f	f
+eea58bd6-ddbf-41c0-81df-e724e6e043ad	CMMRCL-1A	1A	CMMRCL	1284 Main Street	West Hartford	CT	06119	Nova	Test Portfolio	\N	CMMRCL	\N	seed:visual	t	manual	f	f
+f012469c-ed6c-4e79-8439-cb9b3b12e660	BRDST-5A	5A	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+f0384ade-9542-4716-bdb8-9e9f1d2cbef5	SIGRNY-1A	1A	SIGRNY	766 Broad Road	Manchester	CT	06040	Nova	Test Portfolio	\N	SIGRNY	\N	seed:visual	t	manual	f	f
+f0f1a898-58cb-4ac5-9460-3352db5de042	HMSTD-1A	1A	HMSTD	1617 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	HMSTD	\N	seed:visual	t	manual	f	f
+f12b8008-7343-4f85-9b00-e7193ae7f51b	TP22-7C	7C	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+f2059609-d146-43fd-a7fd-cea9bd4dace1	GRNWD-1A	1A	GRNWD	1358 Broad Road	East Hartford	CT	06108	Nova	Test Portfolio	\N	GRNWD	\N	seed:visual	t	manual	f	f
+f29eb3cd-b707-456a-beb4-0a5f425c83da	ACTON-6B	6B	ACTON	15 Acton Place	Meriden	CT	06450	Nova	Test Portfolio	\N	ACTON	\N	seed:visual	t	manual	f	f
+f33bfe73-fab9-4625-bcd4-2cbc8ad473d2	OAKRDG-5A	5A	OAKRDG	137 Park Avenue	New Britain	CT	06051	Nova	Test Portfolio	\N	OAKRDG	\N	seed:visual	t	manual	f	f
+f4c3ca75-06cd-4c9d-bc44-ca88c53a1f4b	ALBNY-6B	6B	ALBNY	1450 Albany Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	ALBNY	\N	seed:visual	t	manual	f	f
+f57ed93b-80a1-43d5-8bb0-0309e0aec0e4	MDLTN-2B	2B	MDLTN	951 Franklin Boulevard	Wethersfield	CT	06109	Nova	Test Portfolio	\N	MDLTN	\N	seed:visual	t	manual	f	f
+f966f655-1b75-4f46-9214-5766e47b0e58	BRDST-2B	2B	BRDST	581 Albany Avenue	Wethersfield	CT	06109	Nova	Test Portfolio	\N	BRDST	\N	seed:visual	t	manual	f	f
+fab3c27c-9315-49cb-902b-7d4766063330	CDRHL-1A	1A	CDRHL	1580 Main Street	Hartford	CT	06106	Nova	Test Portfolio	\N	CDRHL	\N	seed:visual	t	manual	f	f
+facf7f57-13dd-4ffe-8bc7-5912a004a6ad	TP10-4C	4C	TestProp10	10 Example Street	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP10	\N	seed:visual	t	manual	f	f
+fb12e8d4-7d0d-4a88-bc0a-145bf25a54f2	ALDEN-3C	3C	ALDEN	248 Farmington Street	East Hartford	CT	06108	Nova	Test Portfolio	\N	ALDEN	\N	seed:visual	t	manual	f	f
+fcf87f0d-090d-4a65-b1a8-01b0388bb65b	ASYLM-3C	3C	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+fe6849bf-1e3a-46f1-8264-84ba362dd028	TP22-7D	7D	TestProp22	22 Sample Avenue	Hartford	CT	06100	Nova	Test Portfolio	\N	TESTP22	\N	seed:visual	t	manual	f	f
+ff274261-ba31-42c3-8a40-b6a9208ae4e9	ASYLM-5A	5A	ASYLM	692 Main Street	Meriden	CT	06450	Nova	Test Portfolio	\N	ASYLM	\N	seed:visual	t	manual	f	f
+ff42c402-994e-407d-9b5a-f1a59a1bdb39	WHTMR-5A	5A	WHTMR	433 Park Avenue	Bloomfield	CT	06002	Nova	Test Portfolio	\N	WHTMR	\N	seed:visual	t	manual	f	f
 \.
 
 COPY public.payroll_wc_types (name, rate_per_100, note) FROM stdin;
@@ -2141,7 +2141,7 @@ e082c0ec-975b-4221-9180-98921a453d5a	TERR	Terrorism	5352	6003	t	property_extra	5
 
 COPY public.profiles (id, full_name, email, active, created_at, last_sign_in_at, email_confirmed_at, invited_by, perm_template, time_card_reviewer, language) FROM stdin;
 03a2364f-3d06-41fa-b51e-879600ac011d	Test Reviewer	reviewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-16 23:15:58.750979+00	2026-11-15 16:21:41.175628+00	\N	no_access	t	en
-06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-22 15:05:16.373365+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
+06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-22 16:51:52.937968+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
 37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	Session Admin (temporary)	session-admin@test.novaportal.invalid	f	2026-11-18 04:22:06.321021+00	2026-11-18 05:39:39.817646+00	2026-11-18 04:22:06.321021+00	\N	administrator	f	en
 3c0d12d0-f5b2-4a46-89c7-1ebc7a75f8eb	Planned Test	planned@test.novaportal.invalid	f	2026-11-18 04:27:05.569549+00	2026-11-18 04:27:11.101177+00	2026-11-18 04:27:05.569549+00	37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	read_only	f	en
 bb353a63-d1c6-4ff3-b2ec-5ab0d2f7450b	Test Viewer	viewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-15 21:35:10.477766+00	2026-11-15 16:21:41.175628+00	\N	read_only	f	en

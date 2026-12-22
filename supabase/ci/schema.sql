@@ -10174,7 +10174,8 @@ CREATE TABLE public.payroll_units (
     note text,
     active boolean DEFAULT true NOT NULL,
     origin text DEFAULT 'listing'::text NOT NULL,
-    is_property boolean DEFAULT false NOT NULL
+    is_property boolean DEFAULT false NOT NULL,
+    is_office boolean DEFAULT false NOT NULL
 );
 
 ALTER TABLE public.payroll_units OWNER TO postgres;
@@ -10196,6 +10197,12 @@ COMMENT ON COLUMN public.payroll_units.origin IS 'listing = came from the Payrol
 --
 
 COMMENT ON COLUMN public.payroll_units.is_property IS 'The code is the property itself — a general job, a common area, a roof — and not an apartment in it. Those hours bill to the property''s labour account, never to unit turn, and a contractor on one is flagged so the punch can be read.';
+
+--
+-- Name: COLUMN payroll_units.is_office; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.payroll_units.is_office IS 'Nova''s own office. Contractor hours here are never billed to the property''s owner by themselves: the run holds them until someone says what the work was and who pays.';
 
 --
 -- Name: payroll_wc_types; Type: TABLE; Schema: public; Owner: postgres
