@@ -39,7 +39,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     items={items.map((i) => ({ id: i.id, name: i.name }))}
     people={[...people].map(([pid, n]) => ({ id: pid, name: n }))}
     rows={moves.map((m) => ({
-      id: m.id, at: m.at, kind: m.kind, item: name.get(m.item_id) ?? '', item_id: m.item_id, property_id: m.property_id ?? null, by_id: m.by, qty: m.kind === 'move' ? 1 : Math.abs(m.qty),
+      id: m.id, at: m.at, kind: m.kind, item: name.get(m.item_id) ?? '', item_id: m.item_id, property_id: m.property_id ?? null, by_id: m.by, qty: m.kind === 'move' || m.kind === 'planned' ? 1 : Math.abs(m.qty),
       unit: m.unit_id ? unitLabel(units.get(m.unit_id)) : m.property_id ? `Common area, ${propertyLabel(foundation, m.property_id, '')}` : '',
       by: people.get(m.by) ?? '', reason: m.reason, note: m.note, noteLang: m.note_lang, photos: m.photos ?? [],
       billed: !!m.run_id, voided: m.voided_at ? (m.void_reason ?? 'Voided') : null,

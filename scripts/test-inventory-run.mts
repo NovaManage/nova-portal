@@ -83,5 +83,52 @@ check('an entry for a unit the portal no longer knows is held back', () => {
   assert.equal(r.blocked.length, 1);
 });
 
+// Billed early to the planned unit (owner, Dec 23 2026).
+const pc = (id: string, kind: RunMove['kind'], unitId: string | null, priorBilled: RunMove['priorBilled'] = null): RunMove =>
+  ({ id, kind, itemId: 'fridge', pieceId: 'pe1', unitId, propertyId: null, costs: [], pieceCents: 73148, priorBilled });
+const paid = { unitCents: 73148, markupCents: 2500, unitId: 'u1', runId: 'r1' };
+check('an early bill to the planned unit is billed like an install', () => {
+  const r = entriesOf([pc('e1', 'planned', 'u1')], ctx);
+  assert.deepEqual(r.entries.map((e) => [e.qty, e.unitCents, e.markupCents, e.unitLabel]), [[1, 73148, 2500, '30-307']]);
+  assert.deepEqual(r.refunds, []);
+});
+check('billed early, then installed in that unit: nothing more is billed, and the install is settled', () => {
+  const r = entriesOf([pc('i9', 'install', 'u1', paid)], ctx);
+  assert.deepEqual(r.entries, []);
+  assert.deepEqual(r.refunds, []);
+  assert.deepEqual(r.settled, ['i9']);
+});
+check('billed early, then installed in another unit: the owner who paid is refunded and the new unit billed', () => {
+  const r = entriesOf([pc('i9', 'install', 'u2', paid)], ctx);
+  assert.deepEqual(r.refunds.map((x) => [x.moveId, x.unitLabel, x.cents, x.customerId]), [['i9', '30-307', 75648, 501]]);
+  assert.deepEqual(r.entries.map((e) => [e.unitLabel, e.unitCents, e.markupCents]), [['30-308', 73148, 2500]]);
+});
+check('billed early, then written off: the owner is refunded and nobody is billed', () => {
+  for (const kind of ['damage', 'vendor_return'] as const) {
+    const r = entriesOf([pc('w9', kind, null, paid)], ctx);
+    assert.deepEqual(r.entries, []);
+    assert.deepEqual(r.refunds.map((x) => [x.moveId, x.unitLabel, x.cents]), [['w9', '30-307', 75648]]);
+    assert.deepEqual(r.settled, ['w9']);
+  }
+});
+check('an early bill and a write-off in the same week: nothing billed, nothing refunded, both settled', () => {
+  const r = entriesOf([pc('e1', 'planned', 'u1'), pc('w1', 'damage', null)], ctx);
+  assert.deepEqual(r.entries, []);
+  assert.deepEqual(r.refunds, []);
+  assert.deepEqual(r.settled, ['e1', 'w1']);
+});
+check('an early bill and an install elsewhere in the same week: billed once, where it went', () => {
+  const r = entriesOf([pc('e1', 'planned', 'u1'), pc('i1', 'install', 'u2')], ctx);
+  assert.deepEqual(r.entries.map((e) => [e.unitLabel, e.moveIds]), [['30-308', ['e1', 'i1']]]);
+  assert.deepEqual(r.refunds, []);
+});
+check('a refund that can’t be worked out holds the write-off back, unsettled', () => {
+  const r = entriesOf([pc('w9', 'damage', null, { ...paid, unitId: 'u3' })], ctx);
+  assert.deepEqual(r.refunds, []);
+  assert.deepEqual(r.settled, []);
+  assert.equal(r.blocked.length, 1);
+  assert.match(r.blocked[0].why, /refund/);
+});
+
 console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exit(failures ? 1 : 0);

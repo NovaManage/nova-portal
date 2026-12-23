@@ -112,3 +112,52 @@ export function itemChoices(rows: any[]): Choice[] {
     .filter((c) => Number.isInteger(c.id) && c.id > 0 && c.name)
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
 }
+
+/* ------------------------------------------------------------------ set once, found in each location */
+
+/**
+ * The accounts that are the same in every location (owner, Dec 23 2026: "set once, found in each location"):
+ * Nova's vendor by its name and each item type's expense account by its number (6055, 6051, …). Each
+ * location's own vendor and account are found in that location's Rent Manager by these, never carried from
+ * another location: the number is Nova's chart of accounts, the id behind it is the location's own.
+ */
+export type Plan = { vendorName: string | null; expense: Partial<Record<Category, string>> };
+export type Account = { id: number; ref: string; name: string };
+/** What one location's Rent Manager holds for the plan: its vendor and accounts, and what it lacks. */
+export type Found = { vendorId: number | null; gl: Partial<Record<Category, number>>; labels: Record<string, string>; missing: string[] };
+
+const norm = (s: string | null | undefined) => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+export const accountLabel = (a: { ref: string; name: string }) => [a.ref, a.name].filter(Boolean).join(' · ');
+
+/** The plan looked up in one location's own lists: exact names and numbers only, one match each. */
+export function findPlan(plan: Plan, lists: { vendors: Choice[]; accounts: Account[] }): Found {
+  const out: Found = { vendorId: null, gl: {}, labels: {}, missing: [] };
+  if (!plan.vendorName?.trim()) out.missing.push('Nova’s vendor isn’t set');
+  else {
+    const hits = lists.vendors.filter((v) => norm(v.name) === norm(plan.vendorName));
+    if (hits.length === 1) { out.vendorId = hits[0].id; out.labels.vendor = hits[0].name; }
+    else out.missing.push(hits.length ? `more than one vendor is named “${plan.vendorName}”` : `no vendor named “${plan.vendorName}”`);
+  }
+  for (const c of CATEGORIES) {
+    const ref = String(plan.expense?.[c] ?? '').trim();
+    if (!ref) { out.missing.push(`the ${CATEGORY_WORDS[c].toLowerCase()} account isn’t set`); continue; }
+    const hits = lists.accounts.filter((a) => a.ref.trim() === ref);
+    if (hits.length === 1) { out.gl[c] = hits[0].id; out.labels[`gl:${c}`] = accountLabel(hits[0]); }
+    else out.missing.push(hits.length ? `more than one account ${ref}` : `no account ${ref} (${CATEGORY_WORDS[c].toLowerCase()})`);
+  }
+  return out;
+}
+
+/** What a location has saved that differs from what its Rent Manager holds now, in words. */
+export function changedSince(saved: { vendorId: number | null; gl: Record<string, number>; labels: Record<string, string> }, found: Found): string[] {
+  const out: string[] = [];
+  if (found.vendorId != null && found.vendorId !== saved.vendorId) out.push(saved.vendorId == null ? 'Nova’s vendor found' : 'Nova’s vendor changed');
+  for (const c of CATEGORIES) {
+    const id = found.gl[c];
+    if (id == null) continue;
+    if (id !== saved.gl?.[c]) out.push(`${CATEGORY_WORDS[c].toLowerCase()} account ${saved.gl?.[c] == null ? 'found' : 'changed'}`);
+    else if (found.labels[`gl:${c}`] && found.labels[`gl:${c}`] !== saved.labels?.[`gl:${c}`]) out.push(`${CATEGORY_WORDS[c].toLowerCase()} account renamed`);
+  }
+  if (found.vendorId != null && found.vendorId === saved.vendorId && found.labels.vendor !== saved.labels?.vendor) out.push('Nova’s vendor renamed');
+  return out;
+}

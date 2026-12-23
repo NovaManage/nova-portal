@@ -9,9 +9,10 @@ import { PageSection, CardBody, DataTable, Badge, Button, Dialog, Switch, Footno
 import { fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
 import { CATEGORY_LABEL, type Category, type Item } from '@/lib/inventory-data';
 import { saveItem, saveSettings, saveRmMap, saveCustomer, savePlaces, propertyUnits, rmChoices, rmItems, findCustomers,
-  type ItemInput, type PlaceChange } from '@/lib/inventory-office';
+  planChoices, savePlan, checkLocations, saveFound, locationBanks, saveLocationAccounts,
+  type ItemInput, type PlaceChange, type LocationCheck } from '@/lib/inventory-office';
 import { readRentManagerNow } from '@/lib/inventory-billing-actions';
-import { stillNeeds, suggestFor, suggestVendor, type Choice, type Choices } from '@/lib/inventory-rm-setup';
+import { accountLabel, stillNeeds, suggestFor, type Account, type Choice, type Choices, type Plan } from '@/lib/inventory-rm-setup';
 import { plainError } from '@/lib/plain-error';
 
 type Location = { id: number; name: string; customerId: number | null; vendorId: number | null; bankId: number | null;
@@ -106,8 +107,8 @@ function CustomerPick({ id, value, label, onChange }: { id: string; value: numbe
   );
 }
 
-export default function SetupView({ can, items, settings, locations, properties, customers, excluded, notBuildings, lastRead }: {
-  can: Can; items: Item[];
+export default function SetupView({ can, items, settings, locations, properties, customers, excluded, notBuildings, lastRead, plan }: {
+  can: Can; items: Item[]; plan: Plan;
   settings: { cap: string; autoPost: boolean; staleDays: number; billingLocation: number | null };
   locations: Location[]; properties: Prop[]; customers: Customer[]; excluded: ExcludedRow[]; notBuildings: NotBuilding[]; lastRead: string | null;
 }) {
@@ -161,6 +162,7 @@ export default function SetupView({ can, items, settings, locations, properties,
   const sDirty = JSON.stringify(s) !== JSON.stringify(settings);
   const saveS = () => saveSettings(s);
   const billingId = settings.billingLocation;
+  const home = locations.find((l) => l.id === billingId) ?? null;
   const locName = (id: number) => locations.find((l) => l.id === id)?.name ?? notBuildings.find((n) => n.locationId === id)?.locationName ?? `Location ${id}`;
 
   /* ---------------------------------------------------------------- places */
@@ -265,7 +267,7 @@ export default function SetupView({ can, items, settings, locations, properties,
         </PageSection>
 
         <PageSection id="rm" title="Rent Manager accounts"
-          sub={`Each location’s accounts are picked by name from that location itself: each location is its own Rent Manager. A location with everything it needs is ready; nothing posts for one that isn’t. ${lastRead ? `Units last read ${fmtDateTime(lastRead)}; they are read each morning.` : 'Not read from Rent Manager yet.'}`}>
+          sub={`Set once: Nova’s vendor and the account for each type, by name and number. The portal finds them in each location’s own Rent Manager; each location only needs its customer account. A location with everything it needs is ready; nothing posts for one that isn’t. ${lastRead ? `Units last read ${fmtDateTime(lastRead)}; they are read each morning.` : 'Not read from Rent Manager yet.'}`}>
           <SetupCard id="home" title="The billing location" sub="Invoices to the properties, and Nova’s purchases, are made here. The customer accounts are in it."
             canEdit={can.billing} word={billingId == null ? 'Add' : 'Change'} dirty={sDirty} onSave={saveS} onCancel={() => setS(settings)}
             view={<DL items={[{ label: 'Billing location', value: billingId == null ? none('Not picked: nothing posts until it is') : locName(billingId) }]} />}>
@@ -278,8 +280,11 @@ export default function SetupView({ can, items, settings, locations, properties,
                   </Field>
                 </div>
           </SetupCard>
-          {shown.length === 0 && <Empty title="No locations yet">Read Rent Manager to list them.</Empty>}
-          {shown.map((l) => <RmCard key={l.id} l={l} home={l.id === billingId} homeSet={billingId != null} can={can.rm} />)}
+          <PlanCard plan={plan} can={can.rm} billingSet={billingId != null} />
+          {home && <BillingCard l={home} can={can.rm} />}
+          {shown.length === 0 ? <Empty title="No locations yet">Read Rent Manager to list them.</Empty> : (
+            <LocationsCheck shown={shown} planSet={!!plan.vendorName} can={can.rm} canSave={can.rm} homeSet={billingId != null} billingId={billingId} />
+          )}
           {leftOutNames.length > 0 && <Footnote>Left out of Inventory, so not asked about here: {leftOutNames.join(', ')}. Put them back under Places.</Footnote>}
         </PageSection>
 
@@ -449,103 +454,193 @@ export default function SetupView({ can, items, settings, locations, properties,
   );
 }
 
-type Draft = { customerId: number | null; vendorId: number | null; bankId: number | null; gl: Record<string, number>; chargeTypes: Record<string, number> };
+/**
+ * The accounts that are the same in every location, set once (owner, Dec 23 2026): Nova's vendor by its name and
+ * each type's expense account by its number, picked from the billing location's lists. Each location's own
+ * vendor and accounts are then found in that location's Rent Manager (LocationsCheck).
+ */
+function PlanCard({ plan, can, billingSet }: { plan: Plan; can: boolean; billingSet: boolean }) {
+  const [d, setD] = useState<Plan>(plan);
+  const [lists, setLists] = useState<{ vendors: Choice[] | null; accounts: Account[] | null } | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = JSON.stringify(d) !== JSON.stringify(plan);
+  const begin = async () => {
+    setError(null); setLists(undefined);
+    const r = await planChoices();
+    if (!r.ok) { setError(plainError(r.error)); return; }
+    setLists({ vendors: r.vendors, accounts: r.accounts });
+  };
+  const accountWords = (ref: string | undefined) => (ref ? ref : none());
+  return (
+    <SetupCard id="plan" title="The same in every location" canEdit={can && billingSet} word={plan.vendorName ? 'Edit' : 'Add'}
+      sub="Nova’s vendor and the expense account for each type. Picked once; found in each location by name and number."
+      dirty={dirty} onOpen={begin} onCancel={() => { setD(plan); setLists(undefined); setError(null); }} onSave={() => savePlan(d)}
+      view={<DL items={[
+        { label: 'Nova’s vendor', value: plan.vendorName ?? none() },
+        ...CATS.map((c) => ({ label: `Expense account: ${CATEGORY_LABEL[c].toLowerCase()}`, value: accountWords(plan.expense[c]) })),
+      ]} />}>
+      {error ? <p className="n-sub">{error} Press Cancel and try again.</p> : lists === undefined ? <p className="n-muted">Reading the billing location’s vendors and accounts from Rent Manager…</p> : (
+        <div className="n-stack">
+          <p className="n-sub">{lists.vendors ? 'Picked from the billing location. Each location must have a vendor with this name and accounts with these numbers.'
+            : 'Rent Manager can’t be read from here, so type the vendor’s name and each account number.'}</p>
+          <div className="n-form-grid">
+            <Field label="Nova’s vendor" htmlFor="p-v">
+              {lists.vendors ? (
+                <select id="p-v" className="n-select" value={d.vendorName ?? ''} onChange={(e) => setD({ ...d, vendorName: e.target.value || null })}>
+                  <option value="">Pick one</option>
+                  {[...new Set(lists.vendors.map((v) => v.name))].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              ) : <input id="p-v" className="n-input" value={d.vendorName ?? ''} onChange={(e) => setD({ ...d, vendorName: e.target.value })} />}
+            </Field>
+          </div>
+          <h4 className="n-h3">Expense account for each type</h4>
+          <div className="n-form-grid">
+            {CATS.map((c) => (
+              <Field key={c} label={CATEGORY_LABEL[c]} htmlFor={`p-${c}`}>
+                {lists.accounts ? (
+                  <select id={`p-${c}`} className="n-select" value={d.expense[c] ?? ''} onChange={(e) => setD({ ...d, expense: { ...d.expense, [c]: e.target.value || undefined } })}>
+                    <option value="">Pick one</option>
+                    {lists.accounts.map((a) => <option key={a.id} value={a.ref}>{accountLabel(a)}</option>)}
+                  </select>
+                ) : <input id={`p-${c}`} className="n-input n-tabular" value={d.expense[c] ?? ''} onChange={(e) => setD({ ...d, expense: { ...d.expense, [c]: e.target.value } })} />}
+              </Field>
+            ))}
+          </div>
+        </div>
+      )}
+    </SetupCard>
+  );
+}
+
+type Extras = { gl: Record<string, number>; chargeTypes: Record<string, number> };
 
 /**
- * One location's Rent Manager accounts. Read as names; Edit reads that location's own lists from Rent
- * Manager and offers them to pick from, with a suggestion where exactly one name points at the type.
+ * What only the billing location has: Nova's purchases (a stock account per type, Nova's own property) and the
+ * invoices to the properties (a charge type per type), picked by name from its own lists.
  */
-function RmCard({ l, home, homeSet, can }: { l: Location; home: boolean; homeSet: boolean; can: boolean }) {
-  const id = `rm${l.id}`;
-  const start: Draft = { customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: l.gl, chargeTypes: l.chargeTypes };
-  const [d, setD] = useState<Draft>(start);
-  const [customerName, setCustomerName] = useState<string | null>(l.labels.customer ?? null);
+function BillingCard({ l, can }: { l: Location; can: boolean }) {
+  const start: Extras = { gl: l.gl, chargeTypes: l.chargeTypes };
+  const [d, setD] = useState<Extras>(start);
   const [lists, setLists] = useState<Choices | null | undefined>(undefined);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const needs = stillNeeds(start, home);
   const dirty = JSON.stringify(d) !== JSON.stringify(start);
-
   const begin = async () => {
-    setError(null); setLoading(true);
+    setError(null);
     const r = await rmChoices(l.id);
-    setLoading(false);
     if (!r.ok) { setError(plainError(r.error)); setLists(undefined); return; }
     setLists(r.choices);
-    // Start from a suggestion where nothing is picked and exactly one name points at it.
     if (r.choices) {
-      const c = r.choices;
-      const gl = { ...l.gl };
       const ct = { ...l.chargeTypes };
-      for (const cat of CATS) {
-        if (gl[cat] == null) { const s = suggestFor(cat, c.accounts, /expense|repair|maint|supplies|replace/i) ?? suggestFor(cat, c.accounts); if (s != null) gl[cat] = s; }
-        if (home && ct[cat] == null) { const s = suggestFor(cat, c.chargeTypes); if (s != null) ct[cat] = s; }
-      }
-      setD({ ...start, vendorId: l.vendorId ?? suggestVendor(c.vendors), gl, chargeTypes: ct });
+      for (const cat of CATS) if (ct[cat] == null) { const s = suggestFor(cat, r.choices.chargeTypes); if (s != null) ct[cat] = s; }
+      setD({ ...start, chargeTypes: ct });
     }
-  };
-  const cancel = () => { setD(start); setCustomerName(l.labels.customer ?? null); setLists(undefined); setError(null); };
-  const save = async () => {
-    const r = await saveRmMap({ locationId: l.id, ...d });
-    if (r.ok) setLists(undefined);
-    return r;
   };
   const setGl = (k: string, v: number | null) => { const gl = { ...d.gl }; if (v == null) delete gl[k]; else gl[k] = v; setD({ ...d, gl }); };
   const setCt = (k: string, v: number | null) => { const ct = { ...d.chargeTypes }; if (v == null) delete ct[k]; else ct[k] = v; setD({ ...d, chargeTypes: ct }); };
   const lab = (k: string) => l.labels[k];
+  // Saved with the location's other accounts as they are: only these change here.
+  const save = () => saveRmMap({ locationId: l.id, customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: d.gl, chargeTypes: d.chargeTypes });
+  return (
+    <SetupCard id="home-extras" title={`Only in ${l.name}`} canEdit={can} sub="Nova’s purchases (a stock account per type, Nova’s own property) and the invoices to the properties (a charge type per type)."
+      dirty={dirty && lists !== undefined} onOpen={begin} onCancel={() => { setD(start); setLists(undefined); setError(null); }} onSave={save}
+      view={<DL items={[
+        ...CATS.map((c) => ({ label: `Stock account: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.gl[`stock_${c}`], lab(`gl:stock_${c}`)) })),
+        { label: 'Nova’s own property (purchase bills)', value: named(l.gl.nova_property, lab('gl:nova_property')) },
+        ...CATS.map((c) => ({ label: `Charge type: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.chargeTypes[c], lab(`ct:${c}`)) })),
+      ]} />}>
+      {error ? <p className="n-sub">{error} Press Cancel and try again.</p> : lists === undefined ? <p className="n-muted">Reading {l.name}’s accounts from Rent Manager…</p> : (
+        <div className="n-stack">
+          <h4 className="n-h3">Stock account for each type</h4>
+          <div className="n-form-grid">
+            {CATS.map((c) => <Pick key={c} id={`h-s${c}`} label={CATEGORY_LABEL[c]} list={lists?.accounts ?? null} value={d.gl[`stock_${c}`]} onChange={(v) => setGl(`stock_${c}`, v)} />)}
+            <Pick id="h-np" label="Nova’s own property" hint="Purchase bills are entered on it." list={lists?.properties ?? null} value={d.gl.nova_property}
+              onChange={(v) => setGl('nova_property', v)} />
+          </div>
+          <h4 className="n-h3">Charge type for each type</h4>
+          <div className="n-form-grid">
+            {CATS.map((c) => <Pick key={c} id={`h-t${c}`} label={CATEGORY_LABEL[c]} list={lists?.chargeTypes ?? null} value={d.chargeTypes[c]} onChange={(v) => setCt(c, v)} />)}
+          </div>
+        </div>
+      )}
+    </SetupCard>
+  );
+}
+
+/**
+ * Every location in one place. Its vendor and expense accounts are found in its own Rent Manager by the
+ * plan, checked each time the page opens; Save keeps what was found. Each one's own choices are its customer
+ * account (in the billing location) and, optionally, its bank.
+ */
+function LocationsCheck({ shown, planSet, can, canSave, homeSet, billingId }: {
+  shown: Location[]; planSet: boolean; can: boolean; canSave: boolean; homeSet: boolean; billingId: number | null;
+}) {
+  const [checks, setChecks] = useState<LocationCheck[] | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const { run, busy } = useRun();
+  const check = async () => {
+    setReading(true); setError(null);
+    const r = await checkLocations();
+    setReading(false);
+    if (!r.ok) { setError(plainError(r.error)); return; }
+    setChecks(r.checks);
+  };
+  // Read each location's Rent Manager when the page opens, so what is shown is what Rent Manager has now.
+  useEffect(() => { if (planSet) check(); }, [planSet]); // eslint-disable-line react-hooks/exhaustive-deps
+  const byId = new Map((checks ?? []).map((c) => [c.locationId, c]));
+  const changed = (checks ?? []).filter((c) => c.changes.length > 0);
+  const save = async () => { const r = await run(async () => { const x = await saveFound(); return x.ok ? { ok: true, message: x.message } : { ok: false, error: plainError(x.error) }; }); if (r.ok) check(); };
 
   return (
-    <SetupCard id={id} title={l.name} canEdit={can}
-      sub={home ? 'The billing location: invoices to the properties and Nova’s purchases are made here.' : 'Its customer account, Nova’s vendor, its bank and its accounts.'}
+    <>
+      {!planSet ? <Alert tone="info" slim title="Set Nova’s vendor and the accounts above: the portal then finds them in each location." />
+        : reading ? <p className="n-muted">Checking each location’s Rent Manager…</p>
+        : error ? <Alert tone="stop" slim title={error} />
+        : checks === null ? <p className="n-sub">Rent Manager can’t be read from here, so each location shows what was saved.</p>
+        : changed.length > 0 ? (
+          <Alert tone="warn" slim title={`Rent Manager differs from what is saved for ${plural(changed.length, 'location')}: ${changed.map((c) => shown.find((l) => l.id === c.locationId)?.name).filter(Boolean).join(', ')}.`}
+            tools={canSave ? <Button size="sm" variant="primary" busy={busy} onClick={save}>Save what Rent Manager has</Button> : undefined} />
+        ) : <p className="n-sub">Every location matches its Rent Manager.{' '}<TextButton onClick={check}>Check again</TextButton></p>}
+      {shown.map((l) => <LocationCard key={l.id} l={l} check={byId.get(l.id) ?? null} home={l.id === billingId} homeSet={homeSet} can={can} />)}
+    </>
+  );
+}
+
+function LocationCard({ l, check, home, homeSet, can }: { l: Location; check: LocationCheck | null; home: boolean; homeSet: boolean; can: boolean }) {
+  const id = `rm${l.id}`;
+  const [customer, setCustomer] = useState<{ id: number | null; name: string | null }>({ id: l.customerId, name: l.labels.customer ?? null });
+  const [bank, setBank] = useState<number | null>(l.bankId);
+  const [banks, setBanks] = useState<Choice[] | null | undefined>(undefined);
+  const dirty = customer.id !== l.customerId || bank !== l.bankId;
+  const needs = stillNeeds({ customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: l.gl, chargeTypes: l.chargeTypes }, home);
+  const missing = check?.found.missing ?? [];
+  const begin = async () => { const r = await locationBanks(l.id); setBanks(r.ok ? r.banks : null); };
+  const cancel = () => { setCustomer({ id: l.customerId, name: l.labels.customer ?? null }); setBank(l.bankId); setBanks(undefined); };
+  const accounts = CATS.map((c) => l.gl[c] == null ? null : `${CATEGORY_LABEL[c]}: ${l.labels[`gl:${c}`] ?? `number ${l.gl[c]}`}`).filter(Boolean);
+  return (
+    <SetupCard id={id} title={l.name} canEdit={can} word={l.customerId == null ? 'Add' : 'Change'}
+      sub={home ? 'The billing location: invoices to the properties and Nova’s purchases are made here.' : undefined}
       meta={l.confirmedAt ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">Not ready</Badge>}
-      word={l.vendorId == null && l.customerId == null ? 'Add' : 'Edit'}
-      dirty={dirty && !loading && lists !== undefined} onOpen={begin} onCancel={cancel} onSave={save}
-      view={
-          <div className="n-stack">
-            {!l.confirmedAt && needs.length > 0 && <p className="n-sub">Still needs {needs.join(', ')}.</p>}
-            <DL items={[
-              { label: 'Customer account it’s invoiced to', value: named(l.customerId, lab('customer')) },
-              { label: 'Nova’s vendor', value: named(l.vendorId, lab('vendor')) },
-              { label: 'Bank its checks come from', value: l.bankId == null ? none('The location’s usual bank') : named(l.bankId, lab('bank')) },
-              ...CATS.map((c) => ({ label: `Expense account: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.gl[c], lab(`gl:${c}`)) })),
-              ...(home ? [
-                ...CATS.map((c) => ({ label: `Stock account: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.gl[`stock_${c}`], lab(`gl:stock_${c}`)) })),
-                { label: 'Nova’s own property (purchase bills)', value: named(l.gl.nova_property, lab('gl:nova_property')) },
-                ...CATS.map((c) => ({ label: `Charge type: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.chargeTypes[c], lab(`ct:${c}`)) })),
-              ] : []),
-            ]} />
-          </div>}>
-        {loading ? <p className="n-muted">Reading {l.name}’s vendors, banks and accounts from Rent Manager…</p>
-          : error ? <p className="n-sub">{error} Press Cancel and try again.</p> : (
-          <div className="n-stack">
-            <p className="n-sub">{lists ? `Every list here is read from ${l.name} itself. A suggestion is filled in where one name fits; check it before you save.`
-              : 'Rent Manager can’t be read from here, so type each number from this location.'}</p>
-            <div className="n-form-grid">
-              {homeSet ? <CustomerPick id={`${id}-c`} value={d.customerId} label={customerName}
-                onChange={(v, n) => { setD({ ...d, customerId: v }); setCustomerName(n); }} />
-                : <p className="n-sub">Pick the billing location first: the customer accounts are in it.</p>}
-              <Pick id={`${id}-v`} label="Nova’s vendor" list={lists?.vendors ?? null} value={d.vendorId} onChange={(v) => setD({ ...d, vendorId: v })} />
-              <Pick id={`${id}-b`} label="Bank its checks come from" optional hint="Left empty, Rent Manager uses the location’s usual bank."
-                list={lists?.banks ?? null} value={d.bankId} onChange={(v) => setD({ ...d, bankId: v })} />
-            </div>
-            <h4 className="n-h3">Expense account for each type</h4>
-            <div className="n-form-grid">
-              {CATS.map((c) => <Pick key={c} id={`${id}-g${c}`} label={CATEGORY_LABEL[c]} list={lists?.accounts ?? null} value={d.gl[c]} onChange={(v) => setGl(c, v)} />)}
-            </div>
-            {home && <>
-              <h4 className="n-h3">Nova’s purchases: stock account for each type</h4>
-              <div className="n-form-grid">
-                {CATS.map((c) => <Pick key={c} id={`${id}-s${c}`} label={CATEGORY_LABEL[c]} list={lists?.accounts ?? null} value={d.gl[`stock_${c}`]} onChange={(v) => setGl(`stock_${c}`, v)} />)}
-                <Pick id={`${id}-np`} label="Nova’s own property" hint="Purchase bills are entered on it." list={lists?.properties ?? null} value={d.gl.nova_property}
-                  onChange={(v) => setGl('nova_property', v)} />
-              </div>
-              <h4 className="n-h3">Invoices to the properties: charge type for each type</h4>
-              <div className="n-form-grid">
-                {CATS.map((c) => <Pick key={c} id={`${id}-t${c}`} label={CATEGORY_LABEL[c]} list={lists?.chargeTypes ?? null} value={d.chargeTypes[c]} onChange={(v) => setCt(c, v)} />)}
-              </div>
-            </>}
-          </div>
-        )}
+      dirty={dirty} onOpen={begin} onCancel={cancel}
+      onSave={() => saveLocationAccounts({ locationId: l.id, customerId: customer.id, bankId: bank })}
+      view={<div className="n-stack">
+        {missing.length > 0 && <p className="n-sub">Not in its Rent Manager: {missing.join('; ')}.</p>}
+        {check && check.changes.length > 0 && <p className="n-sub">Rent Manager differs: {check.changes.join(', ')}.</p>}
+        {!l.confirmedAt && needs.length > 0 && <p className="n-sub">Still needs {needs.join(', ')}.</p>}
+        <DL items={[
+          { label: 'Customer account it’s invoiced to', value: named(l.customerId, l.labels.customer) },
+          { label: 'Nova’s vendor', value: named(l.vendorId, l.labels.vendor) },
+          { label: 'Expense accounts', value: accounts.length ? accounts.join('; ') : none() },
+          { label: 'Bank its checks come from', value: l.bankId == null ? none('The location’s usual bank') : named(l.bankId, l.labels.bank) },
+        ]} />
+      </div>}>
+      <div className="n-form-grid">
+        {homeSet ? <CustomerPick id={`${id}-c`} value={customer.id} label={customer.name} onChange={(v, n) => setCustomer({ id: v, name: n })} />
+          : <p className="n-sub">Pick the billing location first: the customer accounts are in it.</p>}
+        {banks === undefined ? <p className="n-muted">Reading {l.name}’s banks…</p>
+          : <Pick id={`${id}-b`} label="Bank its checks come from" optional hint="Left empty, Rent Manager uses the location’s usual bank."
+              list={banks} value={bank} onChange={setBank} />}
+      </div>
     </SetupCard>
   );
 }

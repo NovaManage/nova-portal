@@ -518,6 +518,10 @@ export const PAGES: Page[] = [
         { tables: ['inventory_pieces', 'inventory_piece_costs'], reads: ['inventory_purchases', 'inventory_purchase_lines', 'inventory_moves',
           'inventory_run_bills', 'inventory_run_lines', 'inventory_flags'],
           alsoWrites: ['inventory_flags'] }),
+      // Given by name, like posting (owner, Dec 23 2026): the Inventory lead back-bills a planned unit's owner
+      // before the appliance is installed or its serial is in. Everyone else enters the serial number first.
+      act('inventory.bill_planned', 'Bill an appliance to its planned unit',
+        'Bills an appliance to the unit it is set aside for before it is installed, and sets a planned unit before its serial number is in. Everyone else enters the serial number first.', 'edit'),
     ] },
   { key: 'inventory.activity', module: 'inventory', label: 'Activity',
     what: 'Every take, bring-back, install and move, by unit, property, person and week.',
@@ -534,7 +538,7 @@ export const PAGES: Page[] = [
       part('inventory.billing.runs', 'Weekly runs', 'Each run’s bills and lines, credits and refunds, and the Rent Manager postings.',
         { tables: ['inventory_runs', 'inventory_run_bills', 'inventory_run_lines', 'inventory_rm_postings', 'inventory_move_costs'],
           reads: ['inventory_moves', 'inventory_pieces', 'inventory_piece_costs', 'inventory_lots', 'inventory_purchases', 'inventory_rm_map',
-            'inventory_rm_customers'] }),
+            'inventory_rm_customers', 'inventory_rm_plan'] }),
       act('inventory.post_rm', 'Post to Rent Manager', 'Posts purchases and weekly runs to Rent Manager: purchase orders, bills and invoices.', 'edit', { group: 'rm' }),
     ] },
   { key: 'inventory.setup', module: 'inventory', label: 'Inventory setup', limitedCap: 'view',
@@ -544,7 +548,7 @@ export const PAGES: Page[] = [
       part('inventory.setup.catalog', 'Catalog and prices', 'Each item, its Spanish name, its Rent Manager item, price rule, photo rule and reorder point.',
         { tables: ['inventory_items'] }),
       part('inventory.setup.rm', 'Rent Manager accounts', 'Each location’s customer, vendor, bank and expense accounts; the units list; and the places left out of Inventory.',
-        { tables: ['inventory_rm_map', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'], reads: ['properties', 'rm_properties'] }),
+        { tables: ['inventory_rm_map', 'inventory_rm_plan', 'inventory_rm_customers', 'inventory_units', 'inventory_excluded'], reads: ['properties', 'rm_properties'] }),
       part('inventory.setup.general', 'Billing switches', 'The cap per check, posting by itself, and when an appliance waits too long.',
         { tables: ['inventory_settings'] }),
       act('inventory.read_now', 'Read Rent Manager now', 'Reads the units, vendors and accounts from Rent Manager now (it never writes there).', 'edit'),
