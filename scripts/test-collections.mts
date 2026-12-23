@@ -12,7 +12,7 @@ import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, un
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
-import { allocate, kindOf, issuesOf } from '@/lib/collections-alloc';
+import { allocate, kindOf, issuesOf, scanLocation, fixRows } from '@/lib/collections-alloc';
 import { dayWords } from '@/lib/dates';
 import {
   addWorkdays, addDays, findPromise, recommend, stageOf, auditOutreach, nextFollowUp, courtStatus,
@@ -1965,6 +1965,59 @@ await (async () => {
   assert.doesNotMatch(readFileSync('lib/collections-calls.ts', 'utf8'), /syncCalls\([^)]*rm: RmClient/);
   assert.match(sync, /order\('calls_synced_at', \{ ascending: true, nullsFirst: true \}\)/, 'the cases read longest ago first');
   n++; console.log('ok the calls are read from Telebroad with Rent Manager’s login handed back, longest unread first');
+})();
+
+// A payment Rent Manager has locked keeps what it pays: no other month is planned on its money (Nov 26 2026: a
+// locked October payment held most of November's rent, and the November fix was refused, "No open charge found").
+await (async () => {
+  const charge = (ID: number, type: number, date: string, Amount: number) => ({ ID, ChargeTypeID: type, Amount, TransactionDate: date });
+  const pay = (PaymentID: number, date: string, Amount: number, to: [number, number][]) => ({ PaymentID, AccountID: 7, AccountType: 'Customer', Amount,
+    TransactionDate: date, Reference: 'Web Pay', ReversalDate: null, Allocations: to.map(([ChargeID, a]) => ({ ChargeID, Amount: a, AllocationType: 'DirectAllocation' })) });
+  const tables: Record<string, any[]> = {
+    ChargeTypes: [{ ChargeTypeID: 2, Name: 'RC' }, { ChargeTypeID: 10, Name: 'LC' }],
+    Charges: [charge(11, 2, '2026-04-01', 1000), charge(20, 2, '2026-11-01', 1000), charge(30, 10, '2026-03-11', 100)],
+    Payments: [pay(1, '2026-10-28', 600, [[20, 600]]), pay(2, '2026-11-10', 400, [[20, 400]]), pay(3, '2026-11-25', 600, [[30, 100], [11, 500]])],
+    Tenants: [{ TenantID: 7, Name: 'Tenant Seven', PropertyID: 1, Leases: [], OpenReceivables: [
+      { ChargeID: 10, ChargeTypeID: 2, TransactionDate: '2026-03-01', AmountDue: 600 }, { ChargeID: 11, ChargeTypeID: 2, TransactionDate: '2026-04-01', AmountDue: 500 }] }],
+    Properties: [{ PropertyID: 1, Name: 'One', ShortName: 'One' }],
+  };
+  const rm: any = { getAll: async (path: string) => tables[path] ?? [], request: async () => ({ data: [] }) };
+  const scan = async (rows: any[]) => {
+    const saved: any[] = [];
+    const db: any = { from: () => {
+      const q: any = { select: () => q, eq: () => q, in: () => q, update: () => q, match: () => q,
+        maybeSingle: async () => ({ data: null }), upsert: async (r: any) => { saved.push(r); return { error: null }; },
+        then: (ok: any) => ok({ data: rows, error: null }) };
+      return q;
+    } };
+    await scanLocation(rm, db, 17, 'L', { refs: ['web pay'], s8: [], lookback: 60 }, '2026-11-26');
+    return saved;
+  };
+  const onNovember = (g: any) => g.payments.flatMap((p: any) => p.proposed).filter((l: any) => l.charge_id === 20).reduce((x: number, l: any) => x + l.amount, 0);
+  const base = { manager_name: null, unit: null, property_short: 'One', note: 'why' };
+  for (const status of ['excluded', 'dismissed', 'written', 'failed']) {
+    const saved = await scan([{ ...base, month: '2026-10-01', status }]);
+    const nov = saved.find((r) => r.month === '2026-11-01');
+    assert.equal(onNovember(nov), 400, `${status}: November's rent has only the 400 its own payments free`);
+    assert.deepEqual(nov.payments[1].proposed.map((l: any) => [l.charge_id, l.amount]), [[10, 600]], `${status}: the rest goes to the oldest rent`);
+    // A failed row keeps its reason when it is read again.
+    const oct = saved.find((r) => r.month === '2026-10-01');
+    if (status === 'failed') assert.deepEqual([oct.status, oct.note], ['failed', 'why']); else assert.equal(oct, undefined);
+  }
+  // A later month that stays is not spent by an earlier one either.
+  const early = (await scan([{ ...base, month: '2026-11-01', status: 'excluded' }])).find((r) => r.month === '2026-10-01');
+  assert.deepEqual(early.payments[0].proposed.map((l: any) => [l.charge_id, l.amount]), [[10, 600]]);
+  // October not recorded yet: it moves first, so November may use what it frees.
+  assert.equal(onNovember((await scan([])).find((r) => r.month === '2026-11-01')), 1000);
+
+  // An earlier month that fails stops that tenant's later months, and nobody else's.
+  const q: any = { update: () => q, select: () => q, eq: () => q, insert: async () => ({}), single: async () => ({ data: { status: 'proposed' } }), then: (ok: any) => ok({}) };
+  const was = process.env.RM_ENABLE_POSTING; delete process.env.RM_ENABLE_POSTING;   // every write is refused
+  const row = (id: string, month: string, tenant_id: number) => ({ id, month, tenant_id, location_id: 17, name: id, payments: [] });
+  const res = await fixRows({ from: () => q } as any, [row('late', '2026-11-01', 7), row('early', '2026-10-01', 7), row('other', '2026-11-01', 8)], null);
+  if (was !== undefined) process.env.RM_ENABLE_POSTING = was;
+  assert.deepEqual(res.map((r) => [r.id, Boolean(r.waits)]), [['early', false], ['late', true], ['other', false]]);
+  n++; console.log('ok a payment that stays where it is keeps its charges: no other month is planned on its money');
 })();
 
 console.log(`\n${n} collections checks passed`);
