@@ -44,7 +44,8 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
     db.from('inventory_settings').select('cap_cents').maybeSingle(),
     rows(db, 'inventory_items', 'id, category, rm_item_id, price_rule, price_bp, price_cents', (q) => q.order('id')),
     rows(db, 'inventory_moves', 'id, kind, item_id, piece_id, unit_id, property_id, at',
-      (q) => q.in('kind', ['take', 'return', 'install', 'move']).is('run_id', null).is('voided_at', null).lte('day', week.end).order('at').order('id')),
+      (q) => q.in('kind', ['take', 'return', 'install', 'move', 'planned', 'damage', 'vendor_return']).is('run_id', null).is('voided_at', null)
+        .lte('day', week.end).order('at').order('id')),
   ]);
   const cap = settings?.cap_cents ?? 500000;
 
@@ -53,9 +54,13 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
   const [costs, pieceCosts, priorMoves] = await Promise.all([
     inChunks(db, 'inventory_move_costs', 'move_id, qty, cents', 'move_id', counted),
     inChunks(db, 'inventory_piece_costs', 'piece_id, cents', 'piece_id', pieceIds),
-    inChunks(db, 'inventory_moves', 'id, piece_id, unit_id, run_id, at', 'piece_id', pieceIds),
+    inChunks(db, 'inventory_moves', 'id, kind, piece_id, unit_id, run_id, at, voided_at', 'piece_id', pieceIds),
   ]);
-  // What an earlier run billed for each appliance moved this week: its last billed install or move.
+  /* A write-off matters to billing only for an appliance billed early to its planned unit (its owner is
+     refunded). Any other write-off is left alone, as before. */
+  const early = new Set(priorMoves.filter((m) => m.kind === 'planned' && !m.voided_at).map((m) => m.piece_id));
+  const billable = moves.filter((m) => !['damage', 'vendor_return'].includes(m.kind) || early.has(m.piece_id));
+  // What an earlier run billed for each appliance this week touches: its last billed line (an early bill, an install or a move).
   const billedMoves = priorMoves.filter((m) => m.run_id).sort((a, b) => a.at.localeCompare(b.at));
   const billedLines = billedMoves.length
     ? await rows(db, 'inventory_run_lines', 'run_id, unit_id, unit_cents, markup_cents, qty, move_ids',
@@ -79,13 +84,13 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
     properties: new Map(props.map((p) => [p.id, { label: p.name, locationId: p.rm_location_id,
       customerId: customers.find((c) => c.property_id === p.id)?.customer_id ?? null }])),
   };
-  const runMoves: RunMove[] = moves.map((m) => ({
+  const runMoves: RunMove[] = billable.map((m) => ({
     id: m.id, kind: m.kind, itemId: m.item_id, pieceId: m.piece_id, unitId: m.unit_id, propertyId: m.property_id,
     costs: costs.filter((c) => c.move_id === m.id).map((c) => ({ qty: c.qty, cents: c.cents })),
     pieceCents: m.piece_id ? pieceCosts.find((c) => c.piece_id === m.piece_id)?.cents ?? 0 : null,
-    priorBilled: m.kind === 'move' && m.piece_id ? prior.get(m.piece_id) ?? null : null,
+    priorBilled: m.piece_id ? prior.get(m.piece_id) ?? null : null,
   }));
-  const { entries, refunds, blocked } = entriesOf(runMoves, ctx);
+  const { entries, refunds, blocked, settled } = entriesOf(runMoves, ctx);
   const cut = cutBills(entries, cap);
   const total = cut.bills.reduce((s, b) => s + b.totalCents, 0);
   const summary = { bills: cut.bills.length, total_cents: total, credits: cut.credits.length, refunds: refunds.length, over_cap: cut.overCap.length,
@@ -129,7 +134,7 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
       if (e2) throw new Error(e2.message);
     }
     // The entries this run settles; what was held back stays for the next run.
-    const done = [...new Set([...entries.flatMap((e) => e.moveIds), ...cut.settled])];
+    const done = [...new Set([...entries.flatMap((e) => e.moveIds), ...cut.settled, ...settled, ...refunds.map((r) => r.moveId)])];
     for (let i = 0; i < done.length; i += CHUNK) {
       const { error: e3 } = await db.from('inventory_moves').update({ run_id: run.id }).in('id', done.slice(i, i + CHUNK)).is('run_id', null);
       if (e3) throw new Error(e3.message);

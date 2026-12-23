@@ -16,7 +16,7 @@ export default async function SetupPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.setup', 'view')) notFound();
   const p = await myPermissions();
-  const [items, settings, map, foundation, { data: customers }, { data: units }, { data: excluded }, notBuildings] = await Promise.all([
+  const [items, settings, map, foundation, { data: customers }, { data: units }, { data: excluded }, notBuildings, { data: plan }] = await Promise.all([
     loadItems(sb, { all: true }), loadSettings(sb), loadRmMap(sb),
     // Every property tied to Rent Manager, inactive ones too, so Places shows the whole location (the one property foundation).
     loadPropertyFoundation(sb),
@@ -26,12 +26,15 @@ export default async function SetupPage() {
     // Rent Manager entries an admin marked "not a real building" (Administration › Properties): not in the
     // portal, so not in Inventory; named here so a location that seems to be missing properties says why.
     sb.from('rm_properties').select('location_id, location_name, name, short_name').eq('is_property', false).is('gone_at', null).order('name'),
+    // The accounts set once for every location (owner, Dec 23 2026).
+    sb.from('inventory_rm_plan').select('vendor_name, expense').eq('id', 1).maybeSingle(),
   ]);
   const can = (part: string) => holds(p, part, 'edit');
 
   return <SetupView
     can={{ catalog: can('inventory.setup.catalog'), billing: can('inventory.setup.general'), rm: can('inventory.setup.rm'), readNow: holds(p, 'inventory.read_now', 'allow') }}
     items={items}
+    plan={{ vendorName: plan?.vendor_name ?? null, expense: plan?.expense ?? {} }}
     settings={{ cap: (settings.cap_cents / 100).toFixed(2), autoPost: settings.auto_post, staleDays: settings.stale_days, billingLocation: settings.billing_location }}
     locations={map.map((m) => ({ id: m.location_id, name: m.location_name, customerId: m.customer_id, vendorId: m.vendor_id, bankId: m.bank_id,
       gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, labels: m.labels ?? {}, confirmedAt: m.confirmed_at }))}

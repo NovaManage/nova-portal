@@ -12,9 +12,11 @@ import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
 import { todayNY } from '@/lib/dates';
 import { toCents } from '@/lib/inventory-classify';
-import { placeLeftOut } from '@/lib/inventory-scope';
+import { loadExcluded, placeLeftOut } from '@/lib/inventory-scope';
+import { cleanSerial, foldSerial } from '@/lib/inventory-serial';
 import { rmConfigured, withRm } from '@/lib/rm-client';
-import { itemChoices, labelsFor, notInLocation, stillNeeds, type Choice, type Choices, type RmSetup } from '@/lib/inventory-rm-setup';
+import { CATEGORIES, accountLabel, changedSince, findPlan, itemChoices, labelsFor, notInLocation, stillNeeds, type Account, type Choice, type Choices,
+  type Found, type Plan, type RmSetup } from '@/lib/inventory-rm-setup';
 import type { Result as Done } from '@/lib/actions';
 
 // The shared answer (lib/actions.ts), with what each action hands back.
@@ -97,6 +99,57 @@ export async function setIntendedUnit(pieceId: string, unitId: string | null): P
     .in('status', ['ordered', 'in_stock']).select('id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'It is installed already, or isn’t here.' };
+  touch();
+  return { ok: true };
+}
+
+/**
+ * Bills an appliance to its planned unit now, before it is installed or its serial is in (owner, Dec 23 2026:
+ * the Inventory lead back-bills the owner). Only for someone given "Bill an appliance to its planned unit".
+ * The next weekly run bills it; installed later in that unit nothing more is billed, installed elsewhere or
+ * written off the owner is refunded (lib/inventory-run-core.ts). The database refuses everyone else.
+ */
+export async function billPlannedUnit(pieceId: string): Promise<Result> {
+  const me = await who([['inventory.appliances.appliances', 'edit'], ['inventory.bill_planned', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(pieceId)) return { ok: false, error: 'That appliance isn’t here.' };
+  const { data: piece } = await me.sb.from('inventory_pieces').select('intended_unit_id').eq('id', pieceId).maybeSingle();
+  if (!piece) return { ok: false, error: 'That appliance isn’t here.' };
+  if (!piece.intended_unit_id) return { ok: false, error: 'Set its planned unit first.' };
+  if (await placeLeftOut(me.sb, { unitId: piece.intended_unit_id })) return { ok: false, error: 'That unit is left out of Inventory (Setup › Places). Pick another.' };
+  const { error } = await me.sb.rpc('inventory_bill_planned', { p_piece: pieceId });
+  if (error) return { ok: false, error: error.message };
+  touch();
+  return { ok: true };
+}
+
+/** An early bill taken back before a weekly run billed it (a mistake): the appliance is waiting again. */
+export async function takeBackEarlyBill(moveId: string, reason: string): Promise<Result> {
+  const me = await who([['inventory.appliances.appliances', 'edit'], ['inventory.bill_planned', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(moveId)) return { ok: false, error: 'That isn’t here.' };
+  if (!text(reason)) return { ok: false, error: 'Say why.' };
+  const { error } = await me.sb.rpc('inventory_void_move', { p_move: moveId, p_reason: text(reason) });
+  if (error) return { ok: false, error: error.message };
+  touch();
+  return { ok: true };
+}
+
+/**
+ * An appliance's serial number typed in from its sticker, when the phone couldn't read it. Only one with no
+ * serial yet: a serial read is never changed here. Without "Bill an appliance to its planned unit", nothing
+ * else can be done with an appliance that has arrived until its serial is in (owner, Dec 23 2026).
+ */
+export async function setSerial(pieceId: string, serial: string): Promise<Result> {
+  const me = await who([['inventory.appliances.appliances', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(pieceId)) return { ok: false, error: 'That appliance isn’t here.' };
+  const clean = cleanSerial(serial);
+  if (clean.length < 4) return { ok: false, error: 'Type the whole serial number from the sticker.' };
+  const { data, error } = await me.sb.from('inventory_pieces').update({ serial: clean, serial_folded: foldSerial(clean) })
+    .eq('id', pieceId).is('serial', null).select('id');
+  if (error) return { ok: false, error: /duplicate|unique/i.test(error.message) ? 'Another appliance already has this serial number.' : error.message };
+  if (!data?.length) return { ok: false, error: 'It has a serial number already, or isn’t here.' };
   touch();
   return { ok: true };
 }
@@ -378,6 +431,209 @@ export async function saveRmMap(x: RmSetup & { locationId: number }): Promise<Re
   }).eq('location_id', x.locationId).select('location_id');
   if (error) return { ok: false, error: error.message };
   if (!data?.length) return { ok: false, error: 'That location isn’t set up yet: read Rent Manager first.' };
+  touch();
+  return { ok: true, message: done ? 'Saved. It is ready to post.' : `Saved. Nothing posts for it until it has ${needs.join(', ')}.` };
+}
+
+/* ------------------------------------------------------------ set once, found in each location */
+
+/** The plan as saved: Nova's vendor by name and each type's expense account by its number. */
+async function planOf(sb: any): Promise<Plan> {
+  const { data } = await sb.from('inventory_rm_plan').select('vendor_name, expense').eq('id', 1).maybeSingle();
+  return { vendorName: data?.vendor_name ?? null, expense: data?.expense ?? {} };
+}
+
+/** One location's vendors and accounts, read from that location itself. */
+async function locationLists(rm: any, locationId: number, vendorName: string | null): Promise<{ vendors: Choice[]; accounts: Account[] }> {
+  // Only the vendors with Nova's name (a location can have thousands); every account (a few hundred).
+  const vendors = vendorName?.trim()
+    ? await rm.getAll('Vendors', locationId, { fields: 'VendorID,Name', filters: `Name,eq,${vendorName.trim().replace(/[,;]/g, ' ')}` }) : [];
+  const accounts = await rm.getAll('GLAccounts', locationId, { fields: 'GLAccountID,Reference,Name' });
+  return {
+    vendors: vendors.map((v: any) => ({ id: Number(v.VendorID), name: String(v.Name ?? '').trim() })).filter((v: Choice) => Number.isInteger(v.id)),
+    accounts: accounts.map((a: any) => ({ id: Number(a.GLAccountID), ref: String(a.Reference ?? '').trim(), name: String(a.Name ?? '').trim() }))
+      .filter((a: Account) => Number.isInteger(a.id) && a.ref),
+  };
+}
+
+/** The locations Inventory serves (every one Setup lists), with what each has saved. */
+async function servedLocations(sb: any): Promise<any[]> {
+  const [{ data: map }, out] = await Promise.all([
+    sb.from('inventory_rm_map').select('location_id, location_name, customer_id, vendor_id, bank_id, gl, charge_types, labels, confirmed_at').order('location_id'),
+    loadExcluded(sb),
+  ]);
+  return (map ?? []).filter((m: any) => !out.locations.has(m.location_id));
+}
+
+/**
+ * The billing location's vendors and accounts to pick the plan from (so it is picked, never typed): the
+ * numbers are Nova's chart of accounts, the same in every location. Null when Rent Manager can't be read here.
+ */
+export async function planChoices(): Promise<Result<{ vendors: Choice[] | null; accounts: Account[] | null }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const billing = await billingLocation(me.sb);
+  if (billing == null) return { ok: false, error: 'Pick the billing location first: the accounts are picked from it.' };
+  if (!rmConfigured()) return { ok: true, vendors: null, accounts: null };
+  try {
+    return await withRm(async (rm) => {
+      const [vendors, accounts] = [await rm.getAll('Vendors', billing, { fields: 'VendorID,Name' }), await rm.getAll('GLAccounts', billing, { fields: 'GLAccountID,Reference,Name' })];
+      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { numeric: true });
+      return { ok: true as const,
+        vendors: vendors.map((v: any) => ({ id: Number(v.VendorID), name: String(v.Name ?? '').trim() })).filter((v: Choice) => v.name).sort(byName),
+        accounts: accounts.map((a: any) => ({ id: Number(a.GLAccountID), ref: String(a.Reference ?? '').trim(), name: String(a.Name ?? '').trim() }))
+          .filter((a: Account) => a.ref).sort((a: Account, b: Account) => a.ref.localeCompare(b.ref, 'en', { numeric: true })) };
+    });
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/** Saves the plan: Nova's vendor's name and each type's expense account number. */
+export async function savePlan(x: Plan): Promise<Result> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const vendorName = text(x.vendorName, 120) || null;
+  const expense: Record<string, string> = {};
+  for (const c of CATEGORIES) {
+    const ref = text(x.expense?.[c], 20);
+    if (ref && !/^[\w.\-]+$/.test(ref)) return { ok: false, error: 'Pick each account from the list.' };
+    if (ref) expense[c] = ref;
+  }
+  const { data, error } = await me.sb.from('inventory_rm_plan').upsert({ id: 1, vendor_name: vendorName, expense, updated_at: new Date().toISOString(), updated_by: me.id })
+    .select('id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'It wasn’t saved.' };
+  touch();
+  return { ok: true };
+}
+
+export type LocationCheck = { locationId: number; found: Found; changes: string[] };
+
+/**
+ * Each location's Rent Manager read now, the plan looked up in it: what it found, what it lacks, and what
+ * differs from what is saved. Reads only; null when Rent Manager can't be read here (the test project).
+ */
+export async function checkLocations(): Promise<Result<{ checks: LocationCheck[] | null }>> {
+  const me = await who([['inventory.setup.rm', 'view']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!rmConfigured()) return { ok: true, checks: null };
+  const [plan, locations] = await Promise.all([planOf(me.sb), servedLocations(me.sb)]);
+  try {
+    const checks = await withRm(async (rm) => {
+      const out: LocationCheck[] = [];
+      for (const l of locations) {
+        const found = findPlan(plan, await locationLists(rm, l.location_id, plan.vendorName));
+        out.push({ locationId: l.location_id, found, changes: changedSince({ vendorId: l.vendor_id, gl: l.gl ?? {}, labels: l.labels ?? {} }, found) });
+      }
+      return out;
+    });
+    return { ok: true, checks };
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/**
+ * Keeps what each location's Rent Manager holds for the plan: its own vendor and expense accounts, read
+ * again here (never taken from the page). Pressing Save is the person's confirmation (plan 3.5): a location
+ * with its customer account and nothing missing is ready; one lacking something stops being ready, so
+ * nothing posts to an account Rent Manager no longer has.
+ */
+export async function saveFound(): Promise<Result<{ message: string }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager can’t be read from here.' };
+  const [plan, locations, billing] = await Promise.all([planOf(me.sb), servedLocations(me.sb), billingLocation(me.sb)]);
+  if (!plan.vendorName) return { ok: false, error: 'Set Nova’s vendor and the accounts first.' };
+  let ready = 0;
+  const notReady: string[] = [];
+  try {
+    await withRm(async (rm) => {
+      for (const l of locations) {
+        const found = findPlan(plan, await locationLists(rm, l.location_id, plan.vendorName));
+        const gl = { ...(l.gl ?? {}) };
+        const labels = { ...(l.labels ?? {}) };
+        for (const c of CATEGORIES) { delete gl[c]; delete labels[`gl:${c}`]; }
+        Object.assign(gl, found.gl);
+        Object.assign(labels, found.labels);
+        if (found.vendorId == null) delete labels.vendor;
+        const setup: RmSetup = { customerId: l.customer_id, vendorId: found.vendorId, bankId: l.bank_id, gl, chargeTypes: l.charge_types ?? {} };
+        const needs = stillNeeds(setup, l.location_id === billing);
+        const done = needs.length === 0 && found.missing.length === 0;
+        const { data, error } = await me.sb.from('inventory_rm_map').update({ vendor_id: found.vendorId, gl, labels,
+          confirmed_at: done ? new Date().toISOString() : null, confirmed_by: done ? me.id : null, updated_at: new Date().toISOString() })
+          .eq('location_id', l.location_id).select('location_id');
+        if (error) throw new Error(error.message);
+        if (!data?.length) throw new Error(`${l.location_name} wasn’t saved: it needs Edit on that location.`);
+        if (done) ready++; else notReady.push(l.location_name);
+      }
+    });
+  } catch (e: any) {
+    return { ok: false, error: `Not everything was saved: ${String(e?.message ?? e)}` };
+  }
+  touch();
+  return { ok: true, message: notReady.length ? `Saved. Ready: ${ready}. Not ready yet: ${notReady.join(', ')}.` : 'Saved. Every location is ready to post.' };
+}
+
+/** A location's banks, read from that location, for its optional bank. */
+export async function locationBanks(locationId: number): Promise<Result<{ banks: Choice[] | null }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Number.isInteger(locationId)) return { ok: false, error: 'Pick the location.' };
+  if (!rmConfigured()) return { ok: true, banks: null };
+  try {
+    const rows = await withRm((rm) => rm.getAll('Banks', locationId, { fields: 'BankID,Name' }));
+    return { ok: true, banks: rows.map((b: any) => ({ id: Number(b.BankID), name: String(b.Name ?? '').trim() })).filter((b: Choice) => Number.isInteger(b.id) && b.name)
+      .sort((a: Choice, b: Choice) => a.name.localeCompare(b.name)) };
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager couldn’t be read: ${String(e?.message ?? e)}` };
+  }
+}
+
+/**
+ * A location's own two choices: the customer account it is invoiced to (in the billing location) and,
+ * optionally, the bank its checks come from (in that location). Each is checked where it lives.
+ */
+export async function saveLocationAccounts(x: { locationId: number; customerId: number | null; bankId: number | null }): Promise<Result<{ message: string }>> {
+  const me = await who([['inventory.setup.rm', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!Number.isInteger(x.locationId)) return { ok: false, error: 'Pick the location.' };
+  const n = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 ? (v as number) : null);
+  const customerId = n(x.customerId);
+  const bankId = n(x.bankId);
+  const [{ data: l }, billing] = await Promise.all([
+    me.sb.from('inventory_rm_map').select('location_id, vendor_id, gl, charge_types, labels').eq('location_id', x.locationId).maybeSingle(), billingLocation(me.sb)]);
+  if (!l) return { ok: false, error: 'That location isn’t set up yet: read Rent Manager first.' };
+  if (customerId != null && billing == null) return { ok: false, error: 'Pick the billing location first: the customer accounts are in it.' };
+  const labels = { ...(l.labels ?? {}) };
+  if (rmConfigured()) {
+    try {
+      if (customerId != null) {
+        const name = await customerIn(billing!, customerId);
+        if (!name) return { ok: false, error: 'That customer account isn’t in the billing location. Pick it again.' };
+        labels.customer = name;
+      }
+      if (bankId != null) {
+        const banks = await withRm((rm) => rm.getAll('Banks', x.locationId, { fields: 'BankID,Name' }));
+        const bank = banks.find((b: any) => Number(b.BankID) === bankId);
+        if (!bank) return { ok: false, error: 'That bank isn’t in this location. Pick it again.' };
+        labels.bank = String(bank.Name ?? '').trim();
+      }
+    } catch (e: any) {
+      return { ok: false, error: `Rent Manager couldn’t be read, so nothing was saved: ${String(e?.message ?? e)}` };
+    }
+  }
+  if (customerId == null) delete labels.customer;
+  if (bankId == null) delete labels.bank;
+  const setup: RmSetup = { customerId, vendorId: l.vendor_id, bankId, gl: l.gl ?? {}, chargeTypes: l.charge_types ?? {} };
+  const needs = stillNeeds(setup, x.locationId === billing);
+  const done = needs.length === 0;
+  const { data, error } = await me.sb.from('inventory_rm_map').update({ customer_id: customerId, bank_id: bankId, labels,
+    confirmed_at: done ? new Date().toISOString() : null, confirmed_by: done ? me.id : null, updated_at: new Date().toISOString() })
+    .eq('location_id', x.locationId).select('location_id');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'It wasn’t saved: it needs Edit on that location.' };
   touch();
   return { ok: true, message: done ? 'Saved. It is ready to post.' : `Saved. Nothing posts for it until it has ${needs.join(', ')}.` };
 }

@@ -59,6 +59,10 @@ export default function CourtSheet({ rows, foundation, today, rmUrl, canEdit, in
   const legalCols: Column<any>[] = [
     tenant, property, docket,
     { key: 'status', label: 'Status', sortValue: (r) => LEGAL_ORDER.indexOf(r.status), render: (r) => r.status === 'Case closed' ? <Badge>Closed</Badge> : r.status },
+    /* What the tenant owes now, from Rent Manager, as money like the stipulations' Amount (owner, Dec 23 2026);
+       never shown to someone who may not see balances. */
+    ...(owedHidden ? [] : [{ key: 'owed_now', label: 'Owes', kind: 'money' as const, sortValue: (r: any) => r.owed_now == null ? null : Number(r.owed_now),
+      render: (r: any) => r.owed_now == null ? <span className="n-sub">Not read</span> : fmtMoney(r.owed_now) }]),
     { key: 'due', label: 'Follow up', render: (r) => r.status === 'Case closed' ? fmtDate(r.closed_on) : r.fu.date
       ? <span className="n-row">{fmtDate(r.fu.date, { year: false })}{r.days != null && r.days < 0 ? <Badge tone="stop">{-r.days} day{r.days === -1 ? '' : 's'} overdue</Badge> : r.days === 0 ? <Badge tone="warn">Today</Badge> : r.fu.held && r.fu.date === r.fu.held ? <Badge tone="info">On hold</Badge> : r.fu.stay && r.fu.date === r.fu.stay ? <Badge tone="info">Stay</Badge> : null}</span>
       : <span className="n-sub">{r.fu.text}</span> },

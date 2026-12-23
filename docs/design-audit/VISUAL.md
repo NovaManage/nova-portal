@@ -1381,6 +1381,18 @@ Looked at on the test project at 1440, 2752 and a phone (Step 3, the two pages a
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 3 names the unit paints it waits for; Step 4 has a line for each painter; Step 5 names a painter whose pay is off. The paint invoices are "Unit Paint Invoices" (they said "Commission Invoices"), and a paint bill carries the Back-charge badge as a tub bill does. |
 | Payroll insights `/payroll/insights` | good (g g g g g g g g) | Tubs and unit paints have their own figure, line and column. In the by-property table the Tubs & paints and Commission columns show only when they hold something, so a regular run's table fits its card at 1440. |
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | One more line on the checklist, "Tub and paint accounts", laid out as the others. It shows once every location is confirmed, which the test project's are not, so the line itself was not seen on screen. |
+| Legal cases `/collections/court` | good (g g g g g g g g) | Cases with the attorney gains an Owes column (what the tenant owes now, money right-aligned like the stipulations' Amount) between Status and Follow up, only for those who see balances. One row each at 1440 and 2752; on a phone at 160% text each case card shows Owes beside Status, with no sideways scroll. |
+
+## Inventory: bill an appliance to its planned unit; Rent Manager accounts set once (Dec 23 2026)
+
+Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | The Planned unit card has "Bill the owner now" (with a confirm) for someone given the new switch; once billed it says when and on which weekly run, offers "Take the early bill back" until a run bills it, and Change and Clear go away. Without the switch, an appliance with no serial number says "Enter its serial number first" and has no planned unit or write-off; an Edit user can type the serial from the sticker in The appliance card. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | One billed early reads "Billed early to …" in the unit column instead of "Planned: …". No layout change. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | Rent Manager accounts is three short cards and one per location: "The same in every location" (Nova's vendor by name, an expense account number per type, picked from the billing location), "Only in" the billing location (stock accounts, Nova's property, charge types), then each location with its Ready badge, what its Rent Manager lacks, and only its customer account and optional bank to change. On open the page checks every location's Rent Manager and offers "Save what Rent Manager has" when they differ; the test project can't read Rent Manager, so it says each location shows what was saved. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | An early bill reads "Billed to planned unit". No layout change. |
 
 ### Dec 23 2026: Technicians, assigned and completed, completed of kept
 
@@ -1389,3 +1401,5 @@ Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1
 | Page | Score | What changed |
 |---|---|---|
 | Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | "Completed of kept" (assigned less cancelled and moved away) is the main share, in bold, with Completed of assigned beside it, in the table, the record, month by month and Compare; the footnote explains both. A second notice says how many cancelled orders have no cancellation date yet, so the period can still change. In a technician's record, reopened after completed and brought back after cancelled are separate lines, and a line that counts an order more than once says how many different orders it is. Share of all assigned moved under Assigned, so the figures keep one row. The tables fit at every width; on the phone the rows stack and nothing runs sideways. |
+| Technicians: order of the page `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed now sits between the figures and the ranking. Its Total row is filled in for every column and heads the table, tinted; ten technicians show, then "Show all 25 technicians". The two notices became one line, "Can still change", with Why. While the numbers are read the rows, total and button are held open, so the ranking under it stays where it is. On the phone the total is one tinted card and nothing runs sideways. |
+| The design gallery `/design` | good (g g g g g g g g) | Table gains two examples: the total first with "Show all", and a table still being read. |

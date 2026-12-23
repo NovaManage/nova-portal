@@ -13,7 +13,7 @@ type Row = { id: string; at: string; kind: string; item: string; item_id: string
   noteLang: string | null; photos: string[]; billed: boolean; voided: string | null };
 
 const KIND: Record<string, string> = { take: 'Took', return: 'Brought back', install: 'Installed', move: 'Moved', receive: 'Received', count: 'Count',
-  damage: 'Damaged', vendor_return: 'Returned to vendor', opening: 'Opening stock' };
+  damage: 'Damaged', vendor_return: 'Returned to vendor', opening: 'Opening stock', planned: 'Billed to planned unit' };
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 export default function ActivityView({ rows: all, week, current, latest, foundation, items, people, canVoid }: {
