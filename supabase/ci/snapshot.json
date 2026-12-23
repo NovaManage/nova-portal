@@ -1,7 +1,7 @@
 {
   "note": "Taken by scripts/ci-db/snapshot.mjs from the test project. CI fails when scripts/sql/ has a dated change not listed here.",
   "project": "xyuivzejlpybxxnwtxic",
-  "taken": "2026-12-22",
+  "taken": "2026-12-23",
   "changes": [
     "2026-11-03-cron-call-log.sql",
     "2026-11-03-cron-canonical-host.sql",
@@ -193,6 +193,7 @@
     "2027-02-05-payroll-property-ids.sql",
     "2027-02-06-inventory-rm-item-name.sql",
     "2027-02-07-compliance-order-history.sql",
+    "2027-02-08-inventory-bill-planned-rm-plan.sql",
     "2027-02-08-overseer-watch.sql",
     "2027-02-08-payroll-office-unit.sql"
   ],
@@ -316,7 +317,7 @@
     "public.payroll_settings": 4,
     "public.payroll_units": 286,
     "public.payroll_wc_types": 2,
-    "public.perm_catalog": 973,
+    "public.perm_catalog": 974,
     "public.perm_overrides": 72,
     "public.perm_scope": 1,
     "public.perm_template_grants": 150,
