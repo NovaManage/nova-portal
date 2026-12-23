@@ -2,9 +2,9 @@ import nodemailer, { type Transporter } from 'nodemailer';
 import { dayWords } from '@/lib/dates';
 import { fmtMoney } from '@/components/ui/format';
 import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
-import { NOVA_LOGO_BASE64 } from './email-logo';
-import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from './signature';
-import { NOVA_MARK_BASE64 } from './signature-logo';
+import { NOVA_LOGO_BASE64 } from '@/lib/email-logo';
+import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from '@/lib/signature';
+import { NOVA_MARK_BASE64 } from '@/lib/signature-logo';
 
 /**
  * Every email this app sends leaves through here.
@@ -177,6 +177,24 @@ export const emails = {
         part('Late', d.late) + part('Due soon', d.soon) + part('Payment stopped (abated)', d.abated),
         { label: 'Open the cases', href: url },
         'Sent each morning while Compliance › Setup › Violations and Section 8 has the email on. Change who gets it there.', 'compliance'),
+    };
+  },
+  /** Last month's move-outs, on the 5th, to whoever holds the Move-out report job (lib/compliance-move-out-report). No tenant names. */
+  moveOutReport: (n: { subject: string; title: string; asOf: string; summary: { label: string; text: string }[]; needs: { place: string; text: string }[] }, url: string) => {
+    const shown = n.needs.slice(0, 15), more = n.needs.length - shown.length;
+    return {
+      subject: n.subject,
+      html: shell(
+        escHtml(n.title),
+        `<table width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #f1ede6">${n.summary.map((s) => row(escHtml(s.label), escHtml(s.text))).join('')}</table>`
+          + (shown.length ? `<p style="margin:18px 0 6px;font-weight:600">Inspections not done (${n.needs.length})</p>
+             <ul style="margin:0;padding-left:18px">${shown.map((x) => `<li style="margin:0 0 8px"><strong>${escHtml(x.place)}</strong><br>${escHtml(x.text)}</li>`).join('')}</ul>` : '')
+          + (more > 0 ? `<p style="margin:0">And ${more} more, in the attached report.</p>` : '')
+          + `<p style="margin:18px 0 0">The attached report lists every move-out: the unit and its type, how long the tenant stayed, whether it was an eviction, and the inspection and who has it.</p>`,
+        { label: 'Open the move-outs', href: url },
+        `As of ${escHtml(n.asOf)}. Sent by the portal on the 5th of each month, or the Monday after a weekend, to whoever holds the Move-out report job (Permissions › Jobs).`,
+        'compliance',
+      ),
     };
   },
   /** The weekly security check's result, to whoever holds the Overseer job (lib/security-check). */

@@ -4719,7 +4719,8 @@ begin
     '/api/cron/inventory-watch',
     '/api/cron/collections-stipulations',
     '/api/cron/compliance-daytime',
-    '/api/cron/overseer-watch'
+    '/api/cron/overseer-watch',
+    '/api/cron/move-out-report'
   ) then
     raise exception 'cron_call: not a scheduled job path';
   end if;
@@ -5869,6 +5870,17 @@ begin
 end $$;
 
 ALTER FUNCTION public.trigger_make_ready() OWNER TO postgres;
+
+--
+-- Name: trigger_move_out_report(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.trigger_move_out_report() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$ begin perform public.cron_call('/api/cron/move-out-report', 120000); end; $$;
+
+ALTER FUNCTION public.trigger_move_out_report() OWNER TO postgres;
 
 --
 -- Name: trigger_overseer_watch(); Type: FUNCTION; Schema: public; Owner: postgres
@@ -8416,7 +8428,7 @@ CREATE TABLE public.job_assignments (
     set_by uuid,
     set_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT job_assignments_check CHECK (((profile_id IS NOT NULL) OR (external_email IS NOT NULL))),
-    CONSTRAINT job_assignments_job_key_check CHECK ((job_key = ANY (ARRAY['exception_reviewer'::text, 'run_preparer'::text, 'approver'::text, 'overseer'::text, 'inventory_lead'::text])))
+    CONSTRAINT job_assignments_job_key_check CHECK ((job_key = ANY (ARRAY['exception_reviewer'::text, 'run_preparer'::text, 'approver'::text, 'overseer'::text, 'inventory_lead'::text, 'move_out_report'::text])))
 );
 
 ALTER TABLE public.job_assignments OWNER TO postgres;
@@ -28038,6 +28050,13 @@ GRANT ALL ON FUNCTION public.trigger_leasing_units() TO service_role;
 
 REVOKE ALL ON FUNCTION public.trigger_make_ready() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.trigger_make_ready() TO service_role;
+
+--
+-- Name: FUNCTION trigger_move_out_report(); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.trigger_move_out_report() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trigger_move_out_report() TO service_role;
 
 --
 -- Name: FUNCTION trigger_overseer_watch(); Type: ACL; Schema: public; Owner: postgres

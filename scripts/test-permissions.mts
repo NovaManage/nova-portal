@@ -451,7 +451,7 @@ check('check-security rule 7 names the reviewer switch too', () => {
 });
 
 check('one list of jobs: the screen names every job the action accepts, and no other', () => {
-  assert.deepEqual([...JOB_KEYS], ['exception_reviewer', 'run_preparer', 'approver', 'overseer', 'inventory_lead']);
+  assert.deepEqual([...JOB_KEYS], ['exception_reviewer', 'run_preparer', 'approver', 'overseer', 'inventory_lead', 'move_out_report']);
   for (const k of JOB_KEYS) assert.ok(JOB_LABEL[k], `${k} has a label`);
   assert.equal(JOBS.length, JOB_KEYS.length);
   const actions = fs.readFileSync('lib/permission-actions.ts', 'utf8');

@@ -36,6 +36,7 @@ export const JOB_NAMES: Record<string, { area: string; name: string }> = {
   '/api/cron/collections-stipulations': { area: 'Collections', name: 'The stipulations check' },
   '/api/cron/compliance': { area: 'Compliance', name: 'The Compliance morning read' },
   '/api/cron/compliance-daytime': { area: 'Compliance', name: 'The Compliance daytime read' },
+  '/api/cron/move-out-report': { area: 'Compliance', name: 'The monthly move-out report' },
   '/api/cron/make-ready': { area: 'Compliance', name: 'The make-ready board read' },
   '/api/cron/rm-properties': { area: 'Administration', name: 'The Rent Manager properties read' },
   '/api/cron/security-check': { area: 'Administration', name: 'The weekly security check' },
