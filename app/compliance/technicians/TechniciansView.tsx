@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
 import { acceptTypedTime, periodOrders } from '@/lib/compliance-actions';
 import { useRun } from '@/lib/useRun';
@@ -10,6 +10,7 @@ import {
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
 import type { TechOrder } from '@/lib/compliance-data';
+import AssignedSection from './AssignedSection';
 import {
   Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
   CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
@@ -40,14 +41,28 @@ function label(mode: Mode, p: Period, yesterday: string) {
 
 type Row = TechRow & { trend: number[] | null };
 
-export default function TechniciansView({ feed, hasRun, good, last, today, yesterday, settings, canRefresh, canAccept }: {
+export default function TechniciansView({ feed, hasRun, good, last, today, yesterday, settings, canRefresh, canAccept, start }: {
+  /** What the address asked for when the page opened. */
+  start: { grain: string | null; day: string | null; from: string | null; to: string | null; open: string | null };
   feed: Feed; hasRun: boolean; good: RunInfo; last: RunInfo; today: string; yesterday: string; canAccept: boolean;
   settings: TechSettings; canRefresh: boolean;
 }) {
-  const [mode, setMode] = useSticky<Mode>('cm.tech.mode', 'day');
-  const [anchor, setAnchor] = useSticky('cm.tech.anchor', yesterday);
-  const [range, setRange] = useSticky<Period>('cm.tech.range', { from: addDays(yesterday, -6), to: yesterday });
-  const [open, setOpen] = useState<string | null>(null);
+  const [keptMode, setMode] = useSticky<Mode>('cm.tech.mode', 'day');
+  const [keptAnchor, setAnchor] = useSticky('cm.tech.anchor', yesterday);
+  const [keptRange, setRange] = useSticky<Period>('cm.tech.range', { from: addDays(yesterday, -6), to: yesterday });
+  const [open, setOpen] = useState<string | null>(start.open);
+  /* The period the address asks for (?grain=month&day=…, ?grain=range&from=…&to=…; ?open= alone means yesterday)
+     is shown from the first drawing, then kept like any other choice. It used to open on yesterday and change a
+     moment later, which moved the page and read yesterday's work for nobody (owner, Dec 23 2026). */
+  const asked = useMemo(() => {
+    const g = start.grain;
+    if (g === 'range' && isDay(start.from) && isDay(start.to)) return { mode: 'range' as Mode, range: { from: start.from!, to: start.to! } };
+    if (g === 'week' || g === 'month' || g === 'day') return { mode: g as Mode, anchor: isDay(start.day) ? start.day! : yesterday };
+    return start.open && !g ? { mode: 'day' as Mode, anchor: yesterday } : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [opening, setOpening] = useState(!!asked);
+  const mode = (opening && asked?.mode) || keptMode, anchor = (opening && asked?.anchor) || keptAnchor, range = (opening && asked?.range) || keptRange;
   // The days the calendars offer: the last three years, to today.
   const pickable = useMemo(() => { const out: string[] = []; for (let d = addDays(today, -1096); d <= today; d = addDays(d, 1)) out.push(d); return out; }, [today]);
   // Everyone is listed by default, those with nothing done in the period too (owner, Nov 26 2026): a
@@ -57,15 +72,12 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
 
   // The period is kept in the address, so a link or a refresh opens the same view — without a trip to the server.
   // ?open=<name> opens that technician (the Today page links each one here).
-  // The address as the page was opened, read once (React runs effects twice in development, and the
-  // address is rewritten in between).
-  const firstQ = useRef<string | null>(null);
   useEffect(() => {
-    const q = new URLSearchParams(firstQ.current ??= window.location.search);
-    const g = q.get('grain');
-    if (g === 'week' || g === 'month' || g === 'day') { setMode(g); setAnchor(isDay(q.get('day')) ? q.get('day')! : yesterday); }
-    if (g === 'range' && isDay(q.get('from')) && isDay(q.get('to'))) { setMode('range'); setRange({ from: q.get('from')!, to: q.get('to')! }); }
-    if (q.get('open')) { setOpen(q.get('open')); if (!g) { setMode('day'); setAnchor(yesterday); } }
+    if (!asked) return;
+    setMode(asked.mode);
+    if (asked.anchor) setAnchor(asked.anchor);
+    if (asked.range) setRange(asked.range);
+    setOpening(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -85,11 +97,13 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
   const [reread, setReread] = useState(0);
   useEffect(() => {
     if (!hasRun || details[pkey]) return;
-    let live = true;
-    periodOrders({ from: period.from, to: period.to })
-      .then((x) => { if (live) setDetails((m) => ({ ...m, [pkey]: x.ok ? { open: x.open, done: x.done } : { error: (x as { error: string }).error } })); })
-      .catch((e) => live && setDetails((m) => ({ ...m, [pkey]: { error: String(e?.message ?? e) } })));
-    return () => { live = false; };
+    // Once the period has settled (AssignedSection says why).
+    const t = setTimeout(() => {
+      periodOrders({ from: period.from, to: period.to })
+        .then((x) => setDetails((m) => ({ ...m, [pkey]: x.ok ? { open: x.open, done: x.done } : { error: (x as { error: string }).error } })))
+        .catch((e) => setDetails((m) => ({ ...m, [pkey]: { error: String(e?.message ?? e) } })));
+    }, 150);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pkey, hasRun, reread]);
   const here = details[pkey];
@@ -210,6 +224,10 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
         { label: 'A job took, typically', value: totals.work != null ? minutesText(totals.work) : noTime(totals.done), word: totals.work == null, sub: `Start to Complete; ${totals.started} of ${totals.done} started in the app` },
         { label: 'Open now', value: totals.open, sub: 'Work orders and inspections assigned to a technician today, whatever the period' },
       ]} />
+
+      {/* Assigned and completed (owner, Dec 22 2026): its own card, so the ranking stays as it is; over the ranking
+          since Dec 23 2026, under the period and the figures that both follow. */}
+      <AssignedSection period={period} periodLabel={label(mode, period, yesterday)} when={when} today={today} exclude={settings.exclude} team={rows.length} />
 
       <Card>
         <CardHead title={`${ranked ? 'Ranking' : 'Technicians'}\u00a0· ${label(mode, period, yesterday)}`}

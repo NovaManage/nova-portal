@@ -56,7 +56,7 @@ export function sortRows<R extends Record<string, any>>(rows: R[], columns: Colu
 
 export default function DataTable<R extends Record<string, any>>({
   columns, rows, rowKey, rowHref, onRowClick, defaultSort, stickyKey, caption, empty, totalsLabel,
-  attention, selected, cards = true, compact, groupBy, groupBand, expanded, pageSize, rowClass,
+  attention, selected, cards = true, compact, groupBy, groupBand, expanded, pageSize, showAll, totalsTop, loading, rowClass,
 }: {
   columns: Column<R>[];
   rows: R[];
@@ -82,6 +82,14 @@ export default function DataTable<R extends Record<string, any>>({
   expanded?: (r: R) => React.ReactNode;
   /** Show this many rows, then "Show more". Sorting and totals still cover every row. */
   pageSize?: number;
+  /** With pageSize: one button, "Show all 25 technicians" (this is the noun), then "Show the first 10",
+   *  in place of Show more. For a short list held back so what is under it stays near. */
+  showAll?: string;
+  /** The totals row heads the rows instead of closing them: the whole team first, then each person. */
+  totalsTop?: boolean;
+  /** Still being read: this many rows are held open, with the totals row and Show all, so nothing under
+   *  the table moves when the rows arrive. */
+  loading?: number;
   /** A row's own look: 'dim' (a row with nothing in it yet, or one that no longer applies), 'strong'
    *  (a header row among its lines), 'total' (a summary row that heads its lines and must catch the
    *  eye: tinted and bold), 'gone' (a row left out: dim and struck through). */
@@ -98,7 +106,9 @@ export default function DataTable<R extends Record<string, any>>({
   const sorted = useMemo(() => sortRows(rows, columns, sort), [rows, sort, columns]);
 
   const toggle = (key: string) => setSort((s) => (s?.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }));
-  const showTotals = !!totalsLabel && columns.some((c) => c.total != null) && rows.length > 0;
+  const showTotals = !!totalsLabel && columns.some((c) => c.total != null) && (rows.length > 0 || loading != null);
+  const holding = <span className="n-skel word" aria-hidden="true" />;
+  const count = loading ?? sorted.length;
   const cell = (c: Column<R>, r: R) => {
     if (c.render) return c.render(r);
     const v = r[c.key];
@@ -121,11 +131,34 @@ export default function DataTable<R extends Record<string, any>>({
     return m;
   }, [rows, groupBy, groupBand]);
 
-  if (!rows.length && empty) return <>{empty}</>;
+  if (!rows.length && empty && loading == null) return <>{empty}</>;
+
+  const totalsRow = showTotals && (
+    <tr className={totalsTop ? 'total' : undefined}>
+      {columns.map((c, i) => {
+        const label = i === 0 ? totalsLabel!(sorted) : null;
+        let v: React.ReactNode = label;
+        if (i > 0 && c.total === 'sum') {
+          // Summed in cents so the total ties to the rows shown.
+          const cents = sorted.reduce((t, r) => {
+            const x = c.sortValue ? c.sortValue(r) : r[c.key];
+            const n = typeof x === 'number' ? x : Number(x);
+            return t + (Number.isFinite(n) ? Math.round(n * 100) : 0);
+          }, 0);
+          v = c.kind === 'money' ? fmtMoney(cents / 100) : (cents / 100).toLocaleString('en-US');
+        } else if (i > 0 && c.total != null && c.total !== 'sum') v = c.total;
+        if (loading != null && (i === 0 || c.total != null)) v = holding;
+        return (
+          <td key={c.key} data-label={i === 0 ? 'Total' : (v ? c.label : '')}
+            className={[numeric(c) && 'num', c.kind === 'money' && 'money'].filter(Boolean).join(' ') || undefined}>{v}</td>
+        );
+      })}
+    </tr>
+  );
 
   return (
     /* `short`: six columns or fewer, held to a reading width; its card ends with it (system.css). */
-    <div className={columns.length <= 6 ? 'n-table-wrap short' : 'n-table-wrap'}>
+    <div className={columns.length <= 6 ? 'n-table-wrap short' : 'n-table-wrap'} aria-busy={loading != null || undefined}>
       <table className={['n-table', cards && 'cards', compact && 'compact'].filter(Boolean).join(' ')}>
         {caption && <caption className="n-sr">{caption}</caption>}
         <thead>
@@ -147,8 +180,12 @@ export default function DataTable<R extends Record<string, any>>({
             })}
           </tr>
         </thead>
+        {totalsTop && showTotals && <tbody>{totalsRow}</tbody>}
         <tbody>
-          {sorted.slice(0, shown).map((r) => {
+          {loading != null && Array.from({ length: Math.min(loading, shown) }, (_, i) => (
+            <tr key={`hold-${i}`}>{columns.map((c) => <td key={c.key} data-label={c.label} className={numeric(c) ? 'num' : undefined}>{holding}</td>)}</tr>
+          ))}
+          {loading == null && sorted.slice(0, shown).map((r) => {
             const g = grouped ? groupBy!(r) : null;
             const band = grouped && g !== lastGroup ? (lastGroup = g, (
               <tr key={`g-${g}`} className="group"><td colSpan={columns.length}>
@@ -178,31 +215,16 @@ export default function DataTable<R extends Record<string, any>>({
             ) : null];
           })}
         </tbody>
-        {showTotals && (
-          <tfoot>
-            <tr>
-              {columns.map((c, i) => {
-                const label = i === 0 ? totalsLabel!(sorted) : null;
-                let v: React.ReactNode = label;
-                if (i > 0 && c.total === 'sum') {
-                  // Summed in cents so the total ties to the rows shown.
-                  const cents = sorted.reduce((t, r) => {
-                    const x = c.sortValue ? c.sortValue(r) : r[c.key];
-                    const n = typeof x === 'number' ? x : Number(x);
-                    return t + (Number.isFinite(n) ? Math.round(n * 100) : 0);
-                  }, 0);
-                  v = c.kind === 'money' ? fmtMoney(cents / 100) : (cents / 100).toLocaleString('en-US');
-                } else if (i > 0 && c.total != null && c.total !== 'sum') v = c.total;
-                return (
-                  <td key={c.key} data-label={i === 0 ? 'Total' : (v ? c.label : '')}
-                    className={[numeric(c) && 'num', c.kind === 'money' && 'money'].filter(Boolean).join(' ') || undefined}>{v}</td>
-                );
-              })}
-            </tr>
-          </tfoot>
-        )}
+        {!totalsTop && showTotals && <tfoot>{totalsRow}</tfoot>}
       </table>
-      {sorted.length > shown && (
+      {showAll && pageSize != null && count > pageSize && (
+        <div className="n-table-more">
+          <button type="button" className="n-btn sm" disabled={loading != null} aria-expanded={shown > pageSize}
+            onClick={() => setShown(shown > pageSize ? pageSize : Infinity)}>
+            {shown > pageSize ? `Show the first ${pageSize}` : `Show all ${count.toLocaleString('en-US')} ${showAll}`}</button>
+        </div>
+      )}
+      {!showAll && loading == null && sorted.length > shown && (
         <div className="n-table-more">
           <span className="n-sub">Showing {shown.toLocaleString('en-US')} of {sorted.length.toLocaleString('en-US')}, in the order above.</span>
           <button type="button" className="n-btn sm" onClick={() => setShown(shown + (pageSize ?? 100))}>

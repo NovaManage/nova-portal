@@ -69,7 +69,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
   const checkProblems = check ? check.mismatches.length + (check.error ? 1 : 0) : 0;
   const runCols: Column<Run>[] = [
     { key: 'started_at', label: 'When', render: (r) => fmtDateTime(r.started_at) },
-    { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Morning read' : 'Refresh') },
+    { key: 'trigger', label: 'How', render: (r) => (r.trigger === 'schedule' ? 'Morning read' : r.trigger === 'daytime' ? 'Daytime read' : 'Refresh') },
     { key: 'status', label: 'Result', render: (r) => <>
       <Badge tone={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'stop' : 'info'}>{r.status === 'done' ? 'Worked' : r.status === 'failed' ? 'Failed' : 'Reading'}</Badge>
       {r.error && <span className="n-sub">{r.error}</span>}</> },
@@ -206,7 +206,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
       </PageSection>}
 
       <PageSection id="reads" title="Reads of Rent Manager and AppWork"
-        sub="Every morning at about 6 AM the portal reads both for the day before. Refresh now, on any Compliance page, reads them again.">
+        sub="Every morning at about 6 AM the portal reads both for the day before, and reads them again for today at about 9:20 AM, 12:20, 3:20 and 6:20 PM. Refresh now, on any Compliance page, reads them at once.">
         <SetupCard id="appwork-check" title="Does the portal match AppWork?"
           sub="Every morning each property's work orders and move-out inspections are counted by status in AppWork and in the portal. Any difference is listed here." canEdit clip>
           <CardBody>

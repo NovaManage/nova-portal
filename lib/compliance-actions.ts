@@ -11,6 +11,8 @@ import { todayNY } from '@/lib/dates';
 import { REASONS, REASON_LABEL, addDays, typedOverCap, type Reason, type Span } from '@/lib/compliance-core';
 import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { runCompliance } from '@/lib/compliance-run';
+import { readAll } from '@/lib/supabase/read-all';
+import { closedBefore, type HistEvent, type HistKind, type HistOrder } from '@/lib/compliance-assigned';
 import { dtf } from '@/lib/dates';
 
 
@@ -157,6 +159,85 @@ export async function periodOrders(input: { from: string; to: string }): Promise
   for (const k of Object.keys(open)) open[k].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   for (const k of Object.keys(done)) done[k].sort((a, b) => String(b.completed_at).localeCompare(String(a.completed_at)));
   return { ok: true, open, done };
+}
+
+/** A work order or inspection behind a number on Assigned and completed: where, what and its AppWork number. */
+export type AssignedJob = { id: number; where: string; what: string; created: string | null; completed: string | null };
+export type AssignedRead = {
+  orders: HistOrder[]; jobs: Record<number, AssignedJob>; names: Record<number, string>;
+  /** Inspections by their creation day and whoever holds them now (AppWork gives the portal no history for them). */
+  inspections: { id: number; techId: number; state: string; created: string | null; completed: string | null }[];
+  inspJobs: Record<number, AssignedJob>;
+};
+
+/**
+ * Assigned and completed on Technicians (owner, Dec 22 2026): every work order that touches the period, with
+ * its history as AppWork kept it (compliance_order_assignments), and the inspections. The browser works out
+ * each technician's numbers (assignedVsCompleted in lib/compliance-assigned). Read with the person's own
+ * session, so row level security and their property limit apply; View on Technicians, as the page.
+ */
+export async function assignedPeriod(input: { from: string; to: string }): Promise<({ ok: true } & AssignedRead) | { ok: false; error: string }> {
+  const me = await who([['compliance.technicians', 'view']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const day = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (!day(input.from) || !day(input.to) || input.from > input.to) return { ok: false, error: 'Bad dates.' };
+  try {
+    // A New York day runs to 5 AM UTC the next morning at most: a day either side, the exact cut is made by New York day.
+    const fromTs = `${addDays(input.from, -1)}T00:00:00Z`, toTs = `${addDays(input.to, 2)}T00:00:00Z`;
+    const cols = 'order_id, state, assigned_to, assigned_to_id, assigned_to_type, created_at_aw, assigned_at, completed_at, seen_at, property_name, unit_number, category, subcategory';
+    /* Every order that could be open at the start, or changed in the period: created by its end, and not
+       completed before its start (a completed order's completed_at is its last completion, so one reopened
+       later is here). Cancelled ones are all here: AppWork gives no cancellation time on the order. One with no
+       creation date is here too: `lte` alone drops it without a word, and with it a handover (Dec 23 2026). */
+    /* Each order comes with its history in the one request, and the inspections and the last good read are asked for
+       at the same time (owner, Dec 23 2026: a month took over nine seconds; the history was asked for afterwards,
+       three hundred orders at a time, then the inspections). */
+    const [{ data: good }, { data: rows, error }, { data: insp, error: e2 }] = await Promise.all([
+      me.sb.from('compliance_runs').select('started_at').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle(),
+      readAll<any>(() => me.sb.from('compliance_work_orders').select(`${cols}, history:compliance_order_assignments(event_id, kind, tech_id, tech_name, at)`)
+        .or(`created_at_aw.is.null,created_at_aw.lte.${toTs}`).or(`state.neq.completed,completed_at.gte.${fromTs}`).order('order_id')),
+      readAll<any>(() => me.sb.from('compliance_tech_inspections')
+        .select('inspection_id, tech_id, assigned_to, state, created_at_aw, completed_at, seen_at, template, property_name, unit_number')
+        .not('tech_id', 'is', null).lte('created_at_aw', toTs).or(`state.eq.open,completed_at.gte.${fromTs}`).order('inspection_id')),
+    ]);
+    if (error) return { ok: false, error: `The work orders could not be read: ${error.message}` };
+    if (e2) return { ok: false, error: `The inspections could not be read: ${e2.message}` };
+    const events = new Map<number, HistEvent[]>();
+    const names: Record<number, string> = {};
+    // An open row the last good read did not see is not counted (it is settled by the next read).
+    const kept = rows.filter((r: any) => {
+      if (r.state === 'open' && good?.started_at && r.seen_at && r.seen_at < good.started_at) return false;
+      const list: HistEvent[] = (r.history ?? []).map((e: any) => ({ id: Number(e.event_id), at: e.at, kind: e.kind as HistKind, techId: e.tech_id != null ? Number(e.tech_id) : null }))
+        .sort((a: HistEvent, b: HistEvent) => a.id - b.id);
+      if (closedBefore(r.state, r.completed_at ?? null, list, fromTs)) return false;
+      if (list.length) events.set(Number(r.order_id), list);
+      for (const e of [...(r.history ?? [])].sort((a: any, b: any) => a.event_id - b.event_id)) {
+        if (e.tech_id != null && e.tech_name && (e.kind === 'assigned' || e.kind === 'revoked')) names[Number(e.tech_id)] = e.tech_name;
+      }
+      return true;
+    });
+    // Only a technician's orders count here; on live every assigned order is a technician's (Dec 22 2026).
+    const isTech = (t: unknown) => /tech/i.test(String(t ?? ''));
+    const jobs: Record<number, AssignedJob> = {};
+    const orders: HistOrder[] = kept.map((r: any) => {
+      const holderId = r.assigned_to_id != null && isTech(r.assigned_to_type) ? Number(r.assigned_to_id) : null;
+      if (holderId != null && r.assigned_to) names[holderId] ??= r.assigned_to;
+      jobs[Number(r.order_id)] = { id: Number(r.order_id), where: [r.property_name, r.unit_number].filter(Boolean).join('\u00a0· '),
+        what: [r.category, r.subcategory].filter(Boolean).join(' · '), created: r.created_at_aw, completed: r.completed_at };
+      return { id: Number(r.order_id), state: r.state, holderId, holderName: r.assigned_to ?? null, createdAt: r.created_at_aw, assignedAt: r.assigned_at,
+        completedAt: r.completed_at, events: events.get(Number(r.order_id)) ?? null };
+    });
+    const inspJobs: Record<number, AssignedJob> = {};
+    const inspections = insp.filter((r: any) => r.state !== 'open' || !good?.started_at || !r.seen_at || r.seen_at >= good.started_at).map((r: any) => {
+      if (r.assigned_to) names[Number(r.tech_id)] ??= r.assigned_to;
+      inspJobs[Number(r.inspection_id)] = { id: Number(r.inspection_id), where: [r.property_name, r.unit_number].filter(Boolean).join('\u00a0· '),
+        what: r.template ? `Inspection · ${r.template}` : 'Inspection', created: r.created_at_aw, completed: r.completed_at };
+      return { id: Number(r.inspection_id), techId: Number(r.tech_id), state: r.state, created: r.created_at_aw, completed: r.completed_at };
+    });
+    return { ok: true, orders, jobs, names, inspections, inspJobs };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message ?? e) };
+  }
 }
 
 /**

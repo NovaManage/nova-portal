@@ -4,7 +4,8 @@
  *   state, some not moved out yet, some linked by hand or with a reason set by a person),
  *   compliance_inspections (AppWork move-out inspections), compliance_tech_inspections (every
  *   template, for the Technicians page), compliance_work_orders (the full live volume, 11,047,
- *   written in batches; about two in five open ones a technician has carry their timers' stretches) and compliance_runs (a week of morning reads and one failed refresh).
+ *   written in batches; about two in five open ones a technician has carry their timers' stretches), each order's history
+ *   (compliance_order_assignments: given, handed over, completed, reopened, cancelled) and compliance_runs (a week of morning reads and one failed refresh).
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts --remove
@@ -39,10 +40,13 @@ const db = client();
 const r = rng(777);
 const T = { run: 52 } as const;
 const ORDER0 = 95_000_000, INSP0 = 96_000_000, TECH_INSP0 = 96_500_000, LEASE0 = 950_000;
+/** Each work order's history (compliance_order_assignments): AppWork's event ids, from here. */
+const EVENT0 = 9_500_000_000;
 const MOVE_OUT_TEMPLATE = { id: 232, name: 'Move Out' };
 
 async function remove() {
   const out: Record<string, number> = {};
+  out.compliance_order_assignments = await removeWhere(db, 'compliance_order_assignments', (q) => q.gt('event_id', EVENT0).lt('event_id', EVENT0 + 100_000_000));
   out.compliance_work_orders = await removeWhere(db, 'compliance_work_orders', (q) => q.gt('order_id', ORDER0).lt('order_id', ORDER0 + 1_000_000));
   out.compliance_tech_inspections = await removeWhere(db, 'compliance_tech_inspections', (q) => q.gt('inspection_id', INSP0).lt('inspection_id', INSP0 + 1_000_000));
   out.compliance_inspections = await removeWhere(db, 'compliance_inspections', (q) => q.gt('inspection_id', INSP0).lt('inspection_id', INSP0 + 1_000_000));
@@ -230,7 +234,53 @@ async function seed() {
     if (Number(o.work_minutes) > 24 * 60 && rc.chance(0.6)) spans.unshift([end - 24 * 60 - rc.int(60, 180), rc.int(60, 240)]);
     o.work_spans = spans;
   }
+  /* Each order's history, as AppWork keeps it (owner, Dec 22 2026; compliance_order_assignments): created,
+     given to whoever holds it, completed by them. As live shows: about one in eight of a technician's orders
+     was handed over from another technician first (taken back and given on in the same minute); a few
+     completed ones were reopened (a new "assigned" after "completed") and completed again, most back to the
+     same technician; a cancelled one is taken back and withdrawn together. About one in thirty has no history
+     yet (not read in full), so the page shows how many it counts by who holds them now. A stream of its own. */
+  const rh = rng(7170);
+  const events: any[] = [];
+  let ev = EVENT0;
+  const at = (ms: number) => new Date(Math.min(ms, Date.now() - 60_000)).toISOString();
+  // AppWork names whoever an order is given to by its own id: a technician's, or a vendor's or the office's.
+  const idOf = (name: string) => (TECHS.includes(name) ? techId(name) : 9_800 + OTHERS.indexOf(name));
+  const push = (o: any, ms: number, event_name: string, kind: string, tech: string | null, by: string | null, byType: string | null) =>
+    events.push({ event_id: ++ev, order_id: o.order_id, event: event_name, kind, tech_id: tech ? idOf(tech) : null, tech_name: tech, at: at(ms), by_name: by, by_type: byType });
+  for (const o of orders) {
+    if (rh.chance(1 / 30)) continue;
+    const created = Date.parse(o.created_at_aw);
+    const tech = o.assigned_to;
+    push(o, created, 'created', 'created', null, 'Office - Maintenance Coordinator', 'Admin');
+    if (!tech) continue;
+    // A vendor's or the office's order: AppWork's history names only technicians, so it keeps just its creation.
+    if (o.assigned_to_type !== 'tech') continue;
+    const given = Date.parse(o.assigned_at ?? o.created_at_aw);
+    const end = o.completed_at ? Date.parse(o.completed_at) : Date.now();
+    if (rh.chance(0.12)) {
+      const first = rh.pick(TECHS.filter((t) => t !== tech));
+      push(o, given, 'assigned', 'assigned', first, 'Office - Maintenance Coordinator', 'Admin');
+      const mid = given + Math.max(60_000, Math.floor((end - given) * rh.int(10, 60) / 100));
+      push(o, mid, 'assignment_revoked', 'revoked', first, 'Office - Maintenance Coordinator', 'Admin');
+      push(o, mid + 20_000, 'assigned', 'assigned', tech, 'Office - Maintenance Coordinator', 'Admin');
+    } else push(o, given, 'assigned', 'assigned', tech, 'Office - Maintenance Coordinator', 'Admin');
+    if (o.state === 'completed' && o.completed_at) {
+      if (rh.chance(0.015) && end - given > 3 * 86_400_000) {
+        const firstDone = given + Math.floor((end - given) / 3);
+        push(o, firstDone, 'completed', 'completed', tech, tech, 'Tech');
+        push(o, firstDone + 86_400_000, 'assigned', 'assigned', tech, 'Office - Maintenance Coordinator', 'Admin');
+      }
+      push(o, end, 'completed', 'completed', tech, tech, 'Tech');
+      o.completed_by = tech; o.completed_by_id = techId(tech); o.completed_by_type = 'Tech';
+    } else if (o.state === 'cancelled') {
+      const when = given + rh.int(1, 20) * 86_400_000;
+      push(o, when, 'assignment_revoked', 'revoked', tech, 'Office - Maintenance Coordinator', 'Admin');
+      push(o, when + 5_000, 'withdrawn', 'cancelled', null, 'Office - Maintenance Coordinator', 'Admin');
+    }
+  }
   counts.compliance_work_orders = await insertAll(db, 'compliance_work_orders', orders, 1000);
+  counts.compliance_order_assignments = await insertAll(db, 'compliance_order_assignments', events, 1000);
 
   /* -------------------------------------------------------------------- runs */
   const runs: any[] = [];
