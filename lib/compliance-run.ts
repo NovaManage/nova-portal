@@ -11,12 +11,12 @@
  * location the move-out is in, by name, never carried across.
  */
 import { withRm, type RmClient } from '@/lib/rm-client';
-import { appworkConfigured, awChatter, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, orderEventsOf, AppworkError } from '@/lib/appwork';
+import { appworkConfigured, awChatter, awEventKind, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, orderEventsOf, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
 import { readAll } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
-  addDays, classifyEviction, clean, compareWithAppWork, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer,
+  addDays, classifyEviction, clean, compareWithAppWork, orderDifferences, ts, type CheckOrder, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer,
   moveOutPlaces, normalizeOrder, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
   type AppworkCheck, type CheckLine, type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
 } from '@/lib/compliance-core';
@@ -308,35 +308,58 @@ export function inInspectionWindow(r: { created_at_aw?: string | null; completed
   return within(r.created_at_aw) || within(r.completed_at);
 }
 
+/**
+ * Whether something happened to an order in AppWork since a moment: it was opened, done, or given any status.
+ * The read takes minutes and the check asks AppWork again after it, so an order opened or completed in between
+ * differs without anything being wrong (Dec 22 2026: two such were emailed as differences). A minute is
+ * allowed for the two clocks. An edit doesn't count: it says nothing about the status.
+ */
+export function orderMovedSince(order: any, sinceIso: string): boolean {
+  const since = Date.parse(sinceIso) - 60_000;
+  const times = [order?.created_at, order?.completed_at, order?.cancelled_at,
+    ...(Array.isArray(order?.events) ? order.events : []).filter((e: any) => !['status', null].includes(awEventKind(String(e?.event_name ?? '')))).map((e: any) => e?.datetime)];
+  return times.some((t) => { const v = ts(t); return v != null && Date.parse(v) >= since; });
+}
+
+/** Orders that differ, looked up one by one at most: more than this is real drift, not a few that just moved. */
+const DIFFERENCES_LOOKED_UP = 40;
+
 export async function checkAgainstAppWork(db: Db, props: { id: number; name: string }[], orderFrom: string, today: string,
-  orderIds: Set<number>, moveOut: Insp[], inspFrom: string, inspTo: string): Promise<AppworkCheck> {
+  orderIds: Set<number>, moveOut: Insp[], inspFrom: string, inspTo: string, readSince: string): Promise<AppworkCheck> {
   const at = new Date().toISOString();
   try {
     const statuses = ['assigned', 'unassigned', 'completed', 'cancelled'] as const;
-    const aw = new Map<number, ReturnType<typeof noCounts>>();
+    // By order, not only counted: one that moves between two of the lists while they are asked is counted once.
+    const aw = new Map<number, CheckOrder>();
     await inBatches(props, 4, async (p) => {
-      const c = noCounts();
       for (const st of statuses) {
         const rows = await awOrdersWithStatus(p.id, st, orderFrom, today);
-        c[orderState(st, null)] += rows.length;
+        for (const o of rows) aw.set(Number(o.id), { propertyId: p.id, state: orderState(st, null) });
       }
-      aw.set(p.id, c);
     });
     const { data: kept, error } = await readAll<any>(() => db.from('compliance_work_orders').select('order_id, property_id, state').order('order_id'));
     if (error) throw new Error(error.message);
-    const mine = new Map<number, ReturnType<typeof noCounts>>();
+    const mine = new Map<number, CheckOrder>();
     for (const r of kept) {
       if (!orderIds.has(Number(r.order_id)) || r.property_id == null) continue;
-      const c = mine.get(Number(r.property_id)) ?? mine.set(Number(r.property_id), noCounts()).get(Number(r.property_id))!;
-      if (r.state in c) c[r.state as 'open']++;
+      mine.set(Number(r.order_id), { propertyId: Number(r.property_id), state: r.state });
     }
+    /* An order opened, done or cancelled in AppWork since the read began is not a difference: the next read
+       has it. Each one that differs is asked for by its id; past the cap, or if it can't be read, it stands. */
+    await inBatches(orderDifferences(aw, mine).slice(0, DIFFERENCES_LOOKED_UP), 4, async (id) => {
+      const o = await awOrder(id).catch(() => null);
+      if (!o || !orderMovedSince(o, readSince)) return;
+      const now = aw.get(id);
+      if (now) mine.set(id, now); else mine.delete(id);
+    });
+    const countOf = (m: Map<number, CheckOrder>, pid: number) => countStates([...m.values()].filter((o) => o.propertyId === pid).map((o) => o.state));
     const { data: insp, error: e2 } = await readAll<any>(() => db.from('compliance_inspections').select('inspection_id, property_id, state, created_at_aw, completed_at').order('inspection_id'));
     if (e2) throw new Error(e2.message);
     // AppWork's inspection list is asked for open and completed only, so those two are what is compared.
     const openDone = (c: ReturnType<typeof noCounts>) => ({ ...c, cancelled: 0 });
     const lines: CheckLine[] = [];
     for (const p of props) {
-      lines.push({ propertyId: p.id, property: p.name, kind: 'orders', appwork: aw.get(p.id) ?? noCounts(), portal: mine.get(p.id) ?? noCounts() });
+      lines.push({ propertyId: p.id, property: p.name, kind: 'orders', appwork: countOf(aw, p.id), portal: countOf(mine, p.id) });
       const a = openDone(countStates(moveOut.filter((i) => i.propertyId === p.id).map((i) => i.state)));
       const k = openDone(countStates(insp.filter((r: any) => Number(r.property_id) === p.id && r.state !== 'cancelled')
         .filter((r: any) => inInspectionWindow(r, inspFrom, inspTo)).map((r: any) => r.state)));
@@ -518,8 +541,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     const aw = await (async () => {
       const props = await awProperties();
       const side = await readMoveOutSide(db, props.map((p) => p.id), settings, today, issues);
+      const readSince = new Date().toISOString();
       const ord = await readOrders(db, props, today, issues);
-      const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to);
+      const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to, readSince);
       if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
       /* A property with no orders in AppWork either is not a difference: a new property of one unit can have
          none (owner, Dec 22 2026). It is listed on Setup as a note, not as something wrong. */

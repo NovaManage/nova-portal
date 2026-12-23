@@ -16,13 +16,14 @@
  * It reads, works out, and tells the people who act.
  */
 
-import { withRm } from '@/lib/rm-client';
+import { OUT_OF_TIME, withRm } from '@/lib/rm-client';
+import { MORNING_MS, leftOver, openMorning, runMorning, type MorningState, type MorningStep } from '@/lib/collections-morning';
 import { mailerConfigured, sendMail } from '@/lib/mailer';
 import { pullLocation, refreshLocationCases, NOTE_DAYS, type Candidate } from '@/lib/collections-rm';
 import { readNotes, readSignedNtq, readAttachment } from '@/lib/collections-ai';
 import { AiUnavailable } from '@/lib/ai';
 import { scanAll, fixRows } from '@/lib/collections-alloc';
-import { syncCalls, callsAsNotes, callsDb } from '@/lib/collections-calls';
+import { syncCalls, tenantPhones, callsAsNotes, callsDb } from '@/lib/collections-calls';
 import { issuePending, expireCases, closeLowBalanceEvictions } from '@/lib/collections-issue';
 import {
   DEFAULT_SETTINGS, addDays, monthStart, todayNY, caseDay, recommend, isDecisionDay, quitDate, stageOf,
@@ -391,7 +392,7 @@ export async function recheckDue(db: Db, today: string) {
 export const openCases = (db: Db): Promise<any[]> => loadOpenCases(db);
 
 /** Every open case read again from Rent Manager: ticks, balance, quit date, audit. */
-export async function refreshCases(db: Db, today: string, onlyId?: string) {
+export async function refreshCases(db: Db, today: string, onlyId?: string, until?: number) {
   const s = await loadSettings(db);
   // One case asked for by name is read whatever its status: a closed case still shows its put-back ticks.
   const cases = onlyId
@@ -495,7 +496,7 @@ export async function refreshCases(db: Db, today: string, onlyId?: string) {
         await (supabaseAdmin() ?? db).from('collections_cases').update(patch).eq('id', c.id);
       }
     }
-  }, { patient: true });
+  }, { patient: true, until });
   return { refreshed: cases.length, audited };
 }
 
@@ -680,8 +681,15 @@ export async function digestDue(db: Db, today: string): Promise<DigestItem[]> {
  * then the review's undecided tenants every other day, largest balance first —
  * a capped number a run, so the morning job stays short. Tenants with new
  * call summaries get their review re-read.
+ *
+ * The cases read longest ago go first. They came in no order until Dec 23 2026, and with more open cases than
+ * the day's number some had not been read since mid November, and some never.
+ *
+ * `morning` (the scheduled run) stops at its time and leaves the AI's reading of the calls to the end of the
+ * morning (`readNewCalls`), after the emails; a person's button does it all at once.
  */
-export async function syncDueCalls(db: Db, today: string, cap: number, only?: { kind: 'case' | 'review'; id: string }) {
+export async function syncDueCalls(db: Db, today: string, cap: number, only?: { kind: 'case' | 'review'; id: string },
+  morning?: { until: number }) {
   const s = await loadSettings(db);
   const picks: { kind: 'case' | 'review'; id: string; location_id: number; tenant_id: number; since: string }[] = [];
   if (only) {
@@ -691,7 +699,7 @@ export async function syncDueCalls(db: Db, today: string, cap: number, only?: { 
       since: only.kind === 'case' ? addDays(data.approved_on, -30) : addDays(today, -NOTE_DAYS) });
   } else {
     const { data: cases } = await db.from('collections_cases_seen').select('id, location_id, tenant_id, approved_on, calls_synced_at')
-      .eq('status', 'open').or(`calls_synced_at.is.null,calls_synced_at.lt.${today}`);
+      .eq('status', 'open').or(`calls_synced_at.is.null,calls_synced_at.lt.${today}`).order('calls_synced_at', { ascending: true, nullsFirst: true });
     for (const c of cases ?? []) picks.push({ kind: 'case', id: c.id, location_id: c.location_id, tenant_id: c.tenant_id, since: addDays(c.approved_on, -30) });
     const { data: cyc } = await db.from('collections_cycles').select('id').eq('month', monthStart(today));
     if (cyc?.length) {
@@ -706,28 +714,50 @@ export async function syncDueCalls(db: Db, today: string, cap: number, only?: { 
   const byLoc = new Map<number, typeof batch>();
   for (const p of batch) byLoc.set(p.location_id, [...(byLoc.get(p.location_id) ?? []), p]);
   let calls = 0; let summaries = 0; const notes = new Set<string>();
+  // Rent Manager only for the phone numbers, then its login is handed back: Telebroad takes minutes.
+  const phones = new Map<number, Map<number, string[]>>();
   await withRm(async (rm) => {
-    for (const [loc, ps] of byLoc) {
-      const r = await syncCalls(db, rm, loc, ps.map((p) => ({ tenant_id: p.tenant_id, since: p.since })));
-      calls += r.calls; summaries += r.summaries; if (r.note) notes.add(r.note);
-      const now = new Date().toISOString();
-      const caseIds = ps.filter((p) => p.kind === 'case').map((p) => p.id);
-      const revIds = ps.filter((p) => p.kind === 'review').map((p) => p.id);
-      if (caseIds.length) await db.from('collections_cases').update({ calls_synced_at: now }).in('id', caseIds);
-      if (revIds.length) await db.from('collections_reviews').update({ calls_synced_at: now }).in('id', revIds);
-    }
-  }, { patient: !only });
+    for (const [loc, ps] of byLoc) phones.set(loc, await tenantPhones(rm, loc, ps.map((p) => p.tenant_id)));
+  }, { patient: !only, until: morning?.until });
+  const reached: typeof batch = [];
+  for (const [loc, ps] of byLoc) {
+    const r = await syncCalls(db, phones.get(loc) ?? new Map(), loc, ps.map((p) => ({ tenant_id: p.tenant_id, since: p.since })), morning?.until);
+    calls += r.calls; summaries += r.summaries; if (r.note) notes.add(r.note);
+    const read = ps.filter((p) => r.done.includes(p.tenant_id));
+    reached.push(...read);
+    const now = new Date().toISOString();
+    const caseIds = read.filter((p) => p.kind === 'case').map((p) => p.id);
+    const revIds = read.filter((p) => p.kind === 'review').map((p) => p.id);
+    if (caseIds.length) await db.from('collections_cases').update({ calls_synced_at: now }).in('id', caseIds);
+    if (revIds.length) await db.from('collections_reviews').update({ calls_synced_at: now }).in('id', revIds);
+  }
+  const reviewIds = reached.filter((p) => p.kind === 'review').map((p) => p.id);
+  const result = { tenants: reached.length, waiting: Math.max(0, picks.length - reached.length), calls, summaries, note: [...notes].join(' ') || undefined };
+  if (morning) return { ...result, reread: summaries ? reviewIds : [] };
   // Each new transcript is read against the stage's script (rules, what was said, promises).
   if (s.ai_on) {
     const { reviewCalls } = await import('@/lib/collections-call-review');
-    await reviewCalls(db, batch.filter((p) => p.kind === 'case').map((p) => p.id), only ? 15 : 40).catch(() => 0);
+    await reviewCalls(db, reached.filter((p) => p.kind === 'case').map((p) => p.id), only ? 15 : 40).catch(() => 0);
   }
   // New summaries change what the notes say: read those review tenants again.
-  if (summaries && s.ai_on) {
-    const revIds = batch.filter((p) => p.kind === 'review').map((p) => p.id);
-    if (revIds.length) await rereadReviews(db, today, revIds).catch(() => null);
+  if (summaries && s.ai_on && reviewIds.length) await rereadReviews(db, today, reviewIds).catch(() => null);
+  return result;
+}
+
+/**
+ * The AI's reading of what the morning's calls brought: review tenants with new summaries, then the calls of the
+ * cases read today against their stage's script. Returns false when it stopped at its time.
+ */
+async function readNewCalls(db: Db, today: string, state: MorningState, until: number): Promise<boolean> {
+  if (!(await loadSettings(db)).ai_on) return true;
+  if (state.reread?.length) {
+    await rereadReviews(db, today, state.reread).catch(() => null);
+    state.reread = [];
   }
-  return { tenants: batch.length, waiting: Math.max(0, picks.length - batch.length), calls, summaries, note: [...notes].join(' ') || undefined };
+  const { data } = await db.from('collections_cases_seen').select('id').eq('status', 'open').gte('calls_synced_at', today);
+  const { reviewCalls } = await import('@/lib/collections-call-review');
+  await reviewCalls(db, (data ?? []).map((c: any) => c.id), 40, until).catch(() => 0);
+  return Date.now() < until;
 }
 
 /** Re-reads review rows with their notes and calls: the AI reading and the suggestion. */
@@ -762,7 +792,15 @@ async function rereadReviews(db: Db, today: string, ids: string[]) {
 
 /* ---------------------------------------------------------- the morning */
 
-export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean; today?: string }) {
+/** The most the morning spends on Telebroad's calls (60 tenants took 2 minutes 40 on Dec 23 2026). */
+const CALLS_MS = 100_000;
+
+/**
+ * Each part is a step (lib/collections-morning): a step starts only with its time left, what is finished is kept,
+ * and the schedule's next call carries on. The time a step needs is what it has taken, with room.
+ */
+export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean; today?: string; startedAt?: number }) {
+  const endsAt = (opts.startedAt ?? Date.now()) + MORNING_MS;
   const today = opts.today ?? todayNY();
   const out: Record<string, any> = { today };
   /* The morning writes to Rent Manager and sends mail on what Setup says. It runs on
@@ -775,6 +813,21 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
   }
   const s = await loadSettings(db);
   if (!s.automation_on) return { ...out, skipped: 'Automation is switched off in Setup.' };
+  // A dry run keeps no record: it only works out what would be sent.
+  const { state, save } = opts.dryRun
+    ? { state: { done: [], started: [], tries: 1 } as MorningState, save: async () => {} } : await openMorning(db, today);
+  const steps: MorningStep[] = [];
+  /** A step whose answer is kept under its own name; its failure is `<error>Error`, which fails the call. */
+  const errorKeys = new Map<string, string>();
+  const step = (key: string, error: string, needMs: number, run: MorningStep['run'], optional = false) => {
+    errorKeys.set(key, error); steps.push({ key, needMs, run, optional });
+  };
+  const readCalls = async (cap: number, until: number) => {
+    const { reread, ...r }: any = await syncDueCalls(db, today, cap, undefined, { until });
+    state.reread = [...(state.reread ?? []), ...(reread ?? [])];
+    state.callsLeft = r.waiting ? Math.max(0, cap - r.tenants) : 0;
+    return r;
+  };
   const weekday = ![0, 6].includes(new Date(today + 'T12:00:00Z').getUTCDay());
 
   /* 1. The review, on its day: the 15th, or the Monday after when the 15th is a weekend (or a
@@ -785,18 +838,22 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
   const has = (k: ReviewKind) => (cycles ?? []).some((c: any) => (c.kind ?? 'regular') === k);
   const runs: Array<[ReviewKind, string]> = [['regular', reviewDateFor(month, s)], ['section8', section8DateFor(month, s)]];
   for (const [kind, on] of runs) {
-    if (has(kind) || today < on || today > addDays(on, 3) || opts.dryRun) continue;
-    try {
+    const [name, error] = kind === 'regular' ? ['review', 'reviewError'] : ['section8', 'section8Error'];
+    /* Its month's row is made before the tenants are read, so one begun this morning and cut off is run again
+       though the row is there. */
+    if ((has(kind) && !state.started.includes(name)) || today < on || today > addDays(on, 3) || opts.dryRun) continue;
+    // About three and a half minutes in Dec 2026, so it has a call to itself.
+    step(name, error, 230_000, async () => {
       const r = await pullReview(db, { today, kind });
-      out[kind === 'regular' ? 'review' : 'section8'] = r;
-      if (r.failed.length) out[kind === 'regular' ? 'reviewError' : 'section8Error'] = `Not read: ${r.failed.join(' · ')}`.slice(0, 600);
+      out[name] = r;
+      if (r.failed.length) out[error] = `Not read: ${r.failed.join(' · ')}`.slice(0, 600);
       if (s.lead_email && mailerConfigured) {
         const cc = ccFor(s.email_cc, 'review', s.lead_email);
         const links = await portalReaders(db, [s.lead_email, cc].filter(Boolean).join(', '));
         await once(db, `${kind === 'regular' ? 'review' : 'review-s8'}:${month}`, s.lead_email, () => sendMail(s.lead_email!,
           reviewSubject(r.count, kind), reviewEmail(r, opts.origin, links), [], cc));
       }
-    } catch (e: any) { out[kind === 'regular' ? 'reviewError' : 'section8Error'] = String(e?.message ?? e); }
+    });
   }
 
   // 2–3. Waits that are over; every open case read fresh.
@@ -806,53 +863,61 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
        are not swamped and new cases do not come in every day). A wait that ended in between waits
        for the next NTQ day. */
     if (isDecisionDay(today, s)) {
-      try { out.recheck = await recheckDue(db, today); } catch (e: any) { out.recheckError = String(e?.message ?? e); }
+      step('recheck', 'recheckError', 100_000, async () => { out.recheck = await recheckDue(db, today); });
     } else out.recheck = { skipped: 'not a NTQ day (the review day or the last Monday)' };
-    /* A hold that ended: said once in the case's history. The hold's date stays on the case: a
-       step that fell due while it was held is due from the day it came back, not late (owner,
-       Nov 2026: a case pushed off for a reason is not late). Until Nov 2026 the date was cleared
-       here, and the case came back already late on its old date. */
-    const { data: holds } = await db.from('collections_cases_seen').select('id, hold_until, checks').eq('status', 'open').lte('hold_until', today);
-    for (const h of holds ?? []) {
-      if (h.checks?.hold_back === h.hold_until) continue;
-      await db.from('collections_cases').update({ checks: { ...(h.checks ?? {}), hold_back: h.hold_until } }).eq('id', h.id);
-      await event(db, { case_id: h.id, kind: 'hold', text: h.checks?.paid_close?.until === h.hold_until
-        ? 'A week after the payment: close as paid if it did not come back'
-        : h.checks?.paid_recheck?.until === h.hold_until
-        ? 'The 11th: back to check the balance (paid after the NTQ)' : 'Hold date reached — back in the process' });
-    }
+    step('holds', 'holdsError', 15_000, async () => {
+      /* A hold that ended: said once in the case's history. The hold's date stays on the case: a
+         step that fell due while it was held is due from the day it came back, not late (owner,
+         Nov 2026: a case pushed off for a reason is not late). Until Nov 2026 the date was cleared
+         here, and the case came back already late on its old date. */
+      const { data: holds } = await db.from('collections_cases_seen').select('id, hold_until, checks').eq('status', 'open').lte('hold_until', today);
+      for (const h of holds ?? []) {
+        if (h.checks?.hold_back === h.hold_until) continue;
+        await db.from('collections_cases').update({ checks: { ...(h.checks ?? {}), hold_back: h.hold_until } }).eq('id', h.id);
+        await event(db, { case_id: h.id, kind: 'hold', text: h.checks?.paid_close?.until === h.hold_until
+          ? 'A week after the payment: close as paid if it did not come back'
+          : h.checks?.paid_recheck?.until === h.hold_until
+          ? 'The 11th: back to check the balance (paid after the NTQ)' : 'Hold date reached — back in the process' });
+      }
+    });
     // Any approved NTQ not yet issued (a bulk decision cut short, an RM hiccup) is issued now.
-    try { out.issued = await issuePending(db, s, null, 'the morning run'); } catch (e: any) { out.issueError = String(e?.message ?? e); }
-    try { out.expired = await expireCases(db, s, today); } catch (e: any) { out.expireError = String(e?.message ?? e); }
-    try { out.lowBalanceClosed = await closeLowBalanceEvictions(db, today); } catch (e: any) { out.lowBalanceError = String(e?.message ?? e); }
+    step('issue', 'issueError', 60_000, async () => { out.issued = await issuePending(db, s, null, 'the morning run'); });
+    step('expire', 'expireError', 40_000, async () => { out.expired = await expireCases(db, s, today); });
+    step('lowBalance', 'lowBalanceError', 40_000, async () => { out.lowBalanceClosed = await closeLowBalanceEvictions(db, today); });
     // Stipulation payments that came due yesterday or before: checked in Rent Manager, missed ones flagged.
-    try { const { checkStipPayments } = await import('@/lib/collections-stip'); out.stip = await checkStipPayments(db, { today }); }
-    catch (e: any) { out.stipError = String(e?.message ?? e); }
+    step('stip', 'stipError', 40_000, async () => {
+      const { checkStipPayments } = await import('@/lib/collections-stip'); out.stip = await checkStipPayments(db, { today });
+    });
     // Stipulations not yet in the tenant's history in Rent Manager (saved before Dec 14 2026, or a post that failed).
-    try { const { postMissingStipulations } = await import('@/lib/collections-stip-rm'); out.stipRm = await postMissingStipulations(db); }
-    catch (e: any) { out.stipRmError = String(e?.message ?? e); }
+    step('stipRm', 'stipRmError', 40_000, async () => {
+      const { postMissingStipulations } = await import('@/lib/collections-stip-rm'); out.stipRm = await postMissingStipulations(db);
+    });
     // Phone calls first, so the case read and its audit see them.
-    try { out.calls = await syncDueCalls(db, today, s.calls_per_run ?? 60); } catch (e: any) { out.callsError = String(e?.message ?? e); }
-    try { out.cases = await refreshCases(db, today); } catch (e: any) { out.casesError = String(e?.message ?? e); }
+    step('calls', 'callsError', 60_000, async () => {
+      // At most this long, leaving the cases, the payments and the emails theirs: the rest of the day's number is read after the emails.
+      out.calls = await readCalls(s.calls_per_run ?? 60, Math.min(Date.now() + CALLS_MS, endsAt - 30_000));
+    });
+    step('cases', 'casesError', 60_000, async () => { out.cases = await refreshCases(db, today, undefined, endsAt); });
     // Online payments this month, checked against "this month's rent first", then fixed in RM.
-    try {
+    step('allocations', 'allocationsError', 80_000, async () => {
       const names = await locationNames();
       out.allocations = await scanAll(db, s.location_ids.map((l) => ({ id: l, name: names.get(l) ?? `Location ${l}` })),
-        { refs: s.online_refs, s8: s.excluded_codes, lookback: s.alloc_lookback_days });
+        { refs: s.online_refs, s8: s.excluded_codes, lookback: s.alloc_lookback_days, until: endsAt });
       if (s.alloc_auto_fix !== false) {
         const { data: todo } = await db.from('collections_alloc_groups').select('*').eq('status', 'proposed');
-        const res = await fixRows(db, todo ?? [], null);
+        // No tenant's payments are started in the last 30 seconds: one under way is always finished.
+        const res = await fixRows(db, todo ?? [], null, endsAt - 30_000);
         out.allocationsFixed = { fixed: res.filter((r) => r.ok).length, problems: res.filter((r) => !r.ok).length };
+        return res.length === (todo ?? []).length;
       }
-    } catch (e: any) { out.allocationsError = String(e?.message ?? e); }
+    });
   }
 
   // 4. The call list, three days before each quit date.
-  try { out.prequit = await sendPrequit(db, today, opts.origin, { dryRun: opts.dryRun }); }
-  catch (e: any) { out.prequitError = String(e?.message ?? e); }
+  step('prequit', 'prequitError', 20_000, async () => { out.prequit = await sendPrequit(db, today, opts.origin, { dryRun: opts.dryRun }); });
 
   // 6. One email to the lead of what is due.
-  if (weekday && s.lead_email && mailerConfigured) {
+  if (weekday && s.lead_email && mailerConfigured) step('digest', 'digestError', 20_000, async () => {
     const due = await digestDue(db, today);
     out.due = due.length;
     if (due.length && !opts.dryRun) {
@@ -861,19 +926,34 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
       await once(db, `digest:${today}`, s.lead_email, () => sendMail(s.lead_email!,
         digestSubject(due.length), digestEmail(due, opts.origin, links), [], cc));
     }
-  }
+  });
 
   // 7. The 11th and the 14th (or the Monday after): the supervisor checks who still owes this month.
   const owesDay = owesCheckFor(today);
   if (weekday && owesDay) {
     if (!s.supervisor_email) out.owesCheck = 'No supervisor email in Setup.';
     else if (!mailerConfigured) out.owesCheck = 'Email is not configured.';
-    else if (!opts.dryRun) {
+    else if (!opts.dryRun) step('owesCheck', 'owesCheckError', 20_000, async () => {
       const cc = ccFor(s.email_cc, 'owes_check', s.supervisor_email);
       const links = await portalReaders(db, [s.supervisor_email, cc].filter(Boolean).join(', '));
       out.owesCheck = await once(db, `owes-check:${owesDay}`, s.supervisor_email, () => sendMail(s.supervisor_email!,
         owesCheckSubject(owesDay), owesCheckEmail(owesDay, opts.origin, links), [], cc)) ? 'sent' : 'already sent';
-    }
+    });
   }
+
+  // Last, after everything someone waits for: the rest of the day's calls, then the AI's reading of the new ones.
+  // Unfinished, neither is a failure: who isn't reached is first tomorrow.
+  if (!opts.dryRun) step('moreCalls', 'moreCallsError', 30_000, async () => {
+    if (!state.callsLeft) return;
+    out.moreCalls = await readCalls(state.callsLeft, endsAt - 25_000);
+    return !state.callsLeft;
+  }, true);
+  if (!opts.dryRun) step('readCalls', 'readCallsError', 30_000, () => readNewCalls(db, today, state, endsAt - 25_000), true);
+
+  const left = await runMorning(steps, state, { endsAt, save,
+    onError: (key, e) => { out[errorKeys.get(key)!] = String(e?.message ?? e); }, outOfTime: (e) => e?.message === OUT_OF_TIME });
+  if (left.length) out.left = left;
+  const unfinished = leftOver(steps, left, state.tries);
+  if (unfinished) out.leftError = unfinished;
   return out;
 }

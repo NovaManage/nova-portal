@@ -197,6 +197,7 @@
     "2027-02-08-overseer-watch.sql",
     "2027-02-08-payroll-office-unit.sql",
     "2027-02-09-inventory-change-log-section.sql",
+    "2027-02-10-collections-morning-in-parts.sql",
     "2027-02-10-inventory-plan-each-bill-now.sql"
   ],
   "setupTables": [
