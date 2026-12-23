@@ -8,11 +8,12 @@
  * - Setup: one row per location for its accounts, made the first time the location is seen; its name is
  *   Rent Manager's display name, kept current. A location left out of Inventory isn't read.
  * - Paid: the invoices and bills the portal posted are read back, and marked paid when Rent Manager says so
- *   (ePay makes the deposits; a person prints the checks).
+ *   (ePay makes the deposits; a person prints the checks), with the number of the check that paid each bill.
  */
 import { rmConfigured, withRm } from '@/lib/rm-client';
 import { locationName } from '@/lib/inventory-scope';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
+import { checkRefs, refundsPaidBy } from '@/lib/inventory-run-core';
 
 export async function readUnits(db: any): Promise<{ units: number; gone: number; locations: number }> {
   if (!rmConfigured()) throw new Error('Rent Manager isn’t set up on the server.');
@@ -66,23 +67,48 @@ export async function readUnits(db: any): Promise<{ units: number; gone: number;
   return { units, gone, locations: byLoc.size };
 }
 
-/** Marks the posted invoices and bills that Rent Manager shows as fully paid. */
+/**
+ * Marks the posted invoices and bills that Rent Manager shows as fully paid. A paid bill also keeps the number of
+ * the check that paid it, found through each check line's BillDetailID (owner, Dec 23 2026), and a refund that
+ * came with a run's bill is done with that check's number: that check is the refund.
+ */
 export async function readPaid(db: any): Promise<number> {
   if (!rmConfigured()) return 0;
-  const { data: open } = await db.from('inventory_rm_postings').select('id, kind, location_id, rm_id')
+  const { data: open } = await db.from('inventory_rm_postings').select('id, kind, location_id, rm_id, run_id, bill_id')
     .eq('state', 'posted').is('paid_at', null).in('kind', ['invoice', 'location_bill', 'vendor_bill']).not('rm_id', 'is', null).limit(100);
   if (!open?.length) return 0;
   let paid = 0;
   await withRm(async (rm) => {
     for (const p of open) {
-      const path = p.kind === 'invoice' ? `Invoices/${p.rm_id}` : `Bills/${p.rm_id}`;
-      const row = (await rm.request('GET', path, { locationId: p.location_id })).data;
+      const isBill = p.kind !== 'invoice';
+      const path = isBill ? `Bills/${p.rm_id}` : `Invoices/${p.rm_id}`;
+      const row = (await rm.request('GET', path, { locationId: p.location_id,
+        query: isBill ? { embeds: 'BillDetails', fields: 'ID,IsFullyAllocated,BillDetails' } : {} })).data;
       const r = Array.isArray(row) ? row[0] : row;
-      if (r?.IsFullyAllocated) {
-        await db.from('inventory_rm_postings').update({ paid_at: new Date().toISOString() }).eq('id', p.id);
-        paid++;
-      }
+      if (!r?.IsFullyAllocated) continue;
+      // The checks whose lines pay this bill's lines, in the bill's own location.
+      const lineIds = isBill ? ((r.BillDetails ?? []) as any[]).map((d) => Number(d.BillDetailID)).filter((n) => n > 0) : [];
+      const ref = lineIds.length
+        ? checkRefs(await rm.getAll('Checks', p.location_id, { fields: 'ID,Reference', filters: `CheckDetails.BillDetailID,in,(${lineIds.join(',')})` }))
+        : '';
+      await db.from('inventory_rm_postings').update({ paid_at: new Date().toISOString(), paid_ref: ref || null }).eq('id', p.id);
+      paid++;
+      if (ref && p.kind === 'location_bill' && p.run_id && p.bill_id) await settleRefunds(db, p.run_id, p.bill_id, ref);
     }
   });
   return paid;
+}
+
+/** The run's refunds that came with this bill, done with the check that paid it (one already done is left alone). */
+export async function settleRefunds(db: any, runId: string, billId: string, ref: string) {
+  const [{ data: refunds }, { data: lines }] = await Promise.all([
+    db.from('inventory_run_bills').select('id').eq('run_id', runId).eq('kind', 'refund').is('done_at', null),
+    db.from('inventory_run_lines').select('bill_id, move_ids').eq('run_id', runId),
+  ]);
+  if (!refunds?.length) return;
+  const movesOf = (id: string) => (lines ?? []).filter((l: any) => l.bill_id === id).flatMap((l: any) => l.move_ids ?? []);
+  const ids = refundsPaidBy(refunds.map((r: any) => ({ id: r.id, moveIds: movesOf(r.id) })), movesOf(billId));
+  if (ids.length) {
+    await db.from('inventory_run_bills').update({ done_ref: ref, done_at: new Date().toISOString() }).in('id', ids).is('done_at', null);
+  }
 }
