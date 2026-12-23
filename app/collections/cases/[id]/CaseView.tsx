@@ -540,6 +540,7 @@ function NoPosting({ on }: { on: boolean }) {
 }
 
 function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, closeAs }: any) {
+  const router = useRouter();
   switch (st as StageKey) {
     case 'approved': {
       const blocked = dnqNote && !c.dnq_override;
@@ -679,13 +680,17 @@ function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, 
           <Mark state={prepped ? 'now' : 'todo'}>2</Mark>
           <div className="n-stack tight n-grow"><b>Email the attorney</b>
             <p className="n-sub">The signed NTQ, the full ledger and the signed lease go attached.</p>
-            {(s.attorney_email || c.is_test) ? <div><CaseEmailButton caseId={c.id} mailKey="attorney" label="Email the attorney (files attached)" /></div>
+            {/* Read ahead as the case opens; once it went with the ledger and the lease and nothing else is missing, it is
+                recorded as sent today on its own, and the NTQ list goes on to the next tenant (owner's collections lead, Dec 22 2026). */}
+            {(s.attorney_email || c.is_test) ? <div><CaseEmailButton caseId={c.id} mailKey="attorney" label="Email the attorney (files attached)" prefetch
+                onSent={(r) => { if (r.ready) act({ a: 'sent_attorney', on: today }); else router.refresh(); }} /></div>
               : <p className="n-sub">No attorney email is set in Setup: send the file from your own email.</p>}</div>
         </li>
         <li>
           <Mark state="todo">3</Mark>
           <div className="n-stack tight n-grow"><b>Mark it as sent</b>
-            <p className="n-sub">{ready ? 'The attorney file is complete.' : 'Not everything on the attorney file is ticked yet; recording it asks why.'}</p>
+            <p className="n-sub">{ready ? 'The attorney file is complete.' : servedNtqMissing(c, st) ? 'There is no signed NTQ on file: recording it asks why.'
+              : 'Emailing the attorney ticks the ledger and the lease and records this by itself; anything still missing asks why.'}</p>
             <DateAct label="Sent to the attorney" init={today} busy={busy} primary={prepped}
               onGo={(d) => ready ? act({ a: 'sent_attorney', on: d })
                 : ov('Send an incomplete file', servedNtqMissing(c, st)
@@ -792,17 +797,23 @@ function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
   const auditNotes: any[] = Array.isArray(a?.notes) ? a.notes : [];
   const spaced = Number(a?.spacedCalls ?? a?.calls ?? 0) || 0;
   const noCallsNeeded = Boolean(a?.notNeeded) || (Number(c.owed_now ?? 1) <= 0 && !c.__hidden?.balances);
-  const clean = a?.ok && Number(c.owed_now ?? 1) > 0 && !noSigned;
+  // The PM's outreach is shown but does not hold the case back (owner's collections lead, Dec 22 2026).
+  const clean = Number(c.owed_now ?? 1) > 0 && !noSigned;
   const paidUp = Number(c.owed_now ?? 1) <= 0 && !c.__hidden?.balances;
+  /* Owes a little (under $1,000 or a month's rent, lowBalance): it can wait for the 11th too, not only a
+     balance paid to zero (owner's collections lead, Dec 22 2026). Only to the 11th, never to a close as paid. */
+  const small = !paidUp && !c.__hidden?.balances && Number(c.owed_now ?? 0) > 0 && lowBalance(c);
   /* Paid after the NTQ: wait for the 11th and look again; or, when the NTQ runs out before then,
      close as paid a week after the payment, once it can no longer come back (owner, Nov 2026). */
   const plan = paidUpPlan(c, s, today);
   const closeNow = plan.kind === 'close_after' && plan.until <= today;
   const back = c.checks?.paid_close ?? c.checks?.paid_recheck;
   const choices = paidUpChoices(c, s, today);
+  const smallWait = small && choices.wait?.kind === 'recheck' ? choices.wait : null;
   return <div className="n-stack">
     {back && <Alert slim tone="info" title={c.checks?.paid_close ? `A week after the payment (${fmtDate(back.until)}).` : `Back from the ${fmtDate(back.until)} recheck.`}>
       {paidUp ? (c.checks?.paid_close ? 'The payment did not come back: close the case as paid.' : 'Still nothing owed: close it as paid, or wait for the next 11th.')
+        : small ? `Owes ${fmtMoney(Number(c.owed_now))}, under $1,000 or a month's rent: wait for the next 11th, send the case to the attorney, or close it as too low.`
         : 'The tenant owes again: send the case to the attorney.'}</Alert>}
     {paidUp && !back && <Alert slim tone="ok" title="Nothing owed now: the tenant paid after the NTQ.">
       {plan.kind === 'recheck'
@@ -833,9 +844,11 @@ function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
       {paidUp && choices.wait && <Button variant={choices.closeFirst ? 'secondary' : 'primary'} disabled={busy} onClick={() => act({ a: 'paid_recheck' })}>
         {choices.wait.kind === 'recheck' ? `${back ? 'Wait for the next 11th' : 'Don’t send'}: back on ${fmtDate(choices.wait.until, { year: false })}`
           : `Close as paid on ${fmtDate(choices.wait.until, { year: false })}`}</Button>}
+      {smallWait && <Button disabled={busy} onClick={() => act({ a: 'paid_recheck' })}>
+        {back ? 'Wait for the next 11th' : 'Recheck on the 11th'}: back on {fmtDate(smallWait.until, { year: false })}</Button>}
       <Button variant={paidUp ? 'secondary' : 'primary'} disabled={busy} onClick={() => clean ? act({ a: 'attorney_go' })
         : ov('Send to the attorney anyway', noSigned ? 'There is no signed NTQ on file; the attorney needs it to file. Upload it first.'
-          : !a ? 'The outreach audit has not run yet.' : !a.ok ? `PM outreach is not complete: ${a.missing.join(', ')}.` : 'The balance shows as paid.', { a: 'attorney_go' })}>Send to the attorney</Button>
+          : 'The balance shows as paid.', { a: 'attorney_go' })}>Send to the attorney</Button>
       <Button disabled={busy} onClick={() => ov('Hold the case', 'Look again on the date. The tenant made a case to wait.',
         (d: string) => ({ a: 'hold', until: d }), { init: addDays(today, 7), label: 'Recheck on' })}>Hold until…</Button>
       {!(paidUp && (closeNow || back)) && <Button disabled={busy} onClick={() => closeAs('paid')}>Paid: close…</Button>}
