@@ -134,3 +134,19 @@ export function runWindow(day: string, now: boolean, weekOf: (d: string) => { st
 export function plansBareAppliance(serialsTyped: number, unitIds: (string | null)[]): boolean {
   return unitIds.some((u, k) => !!u && k >= serialsTyped);
 }
+
+/**
+ * The refunds a run's bill pays (owner, Dec 23 2026). An appliance billed to one unit and installed in another
+ * gives, in the same run, a refund to the first owner and a bill line for the new unit carrying the same entry.
+ * The check that pays that bill is the refund (it is swiped to the receiving owner's account), so its number is
+ * the refund's reference. A write-off's refund has no bill and is never matched.
+ */
+export function refundsPaidBy(refunds: { id: string; moveIds: string[] }[], billMoveIds: string[]): string[] {
+  const onBill = new Set(billMoveIds);
+  return refunds.filter((r) => r.moveIds.length > 0 && r.moveIds.every((m) => onBill.has(m))).map((r) => r.id);
+}
+
+/** A check's reference as kept: each check once, in order ("1043", "1043, 1044"). Blank references are left out. */
+export function checkRefs(checks: { Reference?: unknown }[]): string {
+  return [...new Set(checks.map((c) => String(c.Reference ?? '').trim()).filter(Boolean))].join(', ');
+}

@@ -1397,3 +1397,11 @@ Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the te
 | Run `/inventory/billing/[id]` | good (g g g g g g g g) | A run made now is titled "Billed now, up to …" with the lede "Everything not billed yet, up to …". Held-back reasons are said once each with their count instead of a line per entry. |
 | Inventory today `/inventory` | good (g g g g g g g g) | A run made now in the Billing band is named "Billed now, up to …"; the week figure counts only the Monday run of the week. No layout change. |
 | Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | An early bill not on a run yet says it goes on the next run (Weekly runs › Bill now, or Monday's). One line of wording; no layout change. |
+
+## Inventory: the check that paid a bill fills in its refund (Dec 23 2026)
+
+Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Run `/inventory/billing/[id]` | good (g g g g g g g g) | A paid bill in a location reads "Paid · Bill in a location · paid by check 1043". A refund that came with one of the run's bills says the check that pays that property's bill is the refund and that its number fills in once Rent Manager shows the bill paid (it can still be typed); once filled it reads "Done · 1043". A write-off's refund keeps its old wording. No layout change. |
