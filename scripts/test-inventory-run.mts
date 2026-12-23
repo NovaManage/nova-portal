@@ -6,7 +6,7 @@
  * Run with: npm run test:inventory
  */
 import assert from 'node:assert/strict';
-import { entriesOf, plansBareAppliance, runWindow, type RunMove, type RunContext } from '../lib/inventory-run-core.ts';
+import { checkRefs, entriesOf, plansBareAppliance, refundsPaidBy, runWindow, type RunMove, type RunContext } from '../lib/inventory-run-core.ts';
 import { weekOf, weekToBill } from '../lib/inventory-money.ts';
 
 let failures = 0;
@@ -148,6 +148,24 @@ check('a planned unit on an appliance with its serial typed is fine', () => {
 check('a planned unit past the serials typed is on an appliance with no serial', () => {
   assert.equal(plansBareAppliance(1, ['u1', 'u2']), true);
   assert.equal(plansBareAppliance(0, [null, 'u2']), true);
+});
+
+// The check that pays a bill is the refund that came with it (owner, Dec 23 2026).
+check('a refund whose entry is on the bill is paid by that bill’s check', () => {
+  assert.deepEqual(refundsPaidBy([{ id: 'r1', moveIds: ['i1'] }, { id: 'r2', moveIds: ['w9'] }], ['i1', 'i2']), ['r1']);
+});
+check('the billing rules pair a moved appliance’s refund with the new unit’s bill, and a write-off’s with none', () => {
+  const moved = entriesOf([pc('i9', 'install', 'u2', paid)], ctx);
+  assert.deepEqual(refundsPaidBy(moved.refunds.map((x) => ({ id: x.moveId, moveIds: [x.moveId] })), moved.entries.flatMap((e) => e.moveIds)), ['i9']);
+  const off = entriesOf([pc('w9', 'damage', null, paid)], ctx);
+  assert.deepEqual(refundsPaidBy(off.refunds.map((x) => ({ id: x.moveId, moveIds: [x.moveId] })), off.entries.flatMap((e) => e.moveIds)), []);
+});
+check('a write-off’s refund, or one with no lines, is never matched', () => {
+  assert.deepEqual(refundsPaidBy([{ id: 'r2', moveIds: ['w9'] }, { id: 'r3', moveIds: [] }], ['i1']), []);
+});
+check('the check numbers kept: each once, blanks left out', () => {
+  assert.equal(checkRefs([{ Reference: '1043' }, { Reference: ' 1043 ' }, { Reference: '' }, { Reference: '1044' }]), '1043, 1044');
+  assert.equal(checkRefs([]), '');
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');

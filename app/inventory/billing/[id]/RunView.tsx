@@ -8,9 +8,11 @@ import { RUN_STATUS, POST_KIND, POST_STATE } from '../words';
 import { plainError } from '@/lib/plain-error';
 
 type Line = { id: string; item: string; unit: string; qty: number; each: number; total: number };
-type Post = { id: string; kind: string; state: string; ref: string | null; error: string | null; paidAt: string | null };
+type Post = { id: string; kind: string; state: string; ref: string | null; error: string | null; paidAt: string | null; paidRef: string | null };
 type Bill = { id: string; kind: string; place: string; owner: string; category: string; part: number; parts: number; total: number;
-  doneRef: string | null; doneAt: string | null; lines: Line[]; posts: Post[] };
+  doneRef: string | null; doneAt: string | null; lines: Line[]; posts: Post[];
+  /** A refund that came with this run's bill (its id): the check that pays that bill is the refund. */
+  paidBy?: string | null };
 
 const BY_HAND: Record<string, { title: string; line: string }> = {
   credit: { title: 'Credit', line: 'More came back than was taken this week. Enter it in Rent Manager as a credit to the property, then type its reference here.' },
@@ -34,6 +36,7 @@ export default function RunView({ run, bills, canPost }: {
   };
 
   const checks = bills.filter((b) => b.kind === 'bill');
+  const placeOf = (id: string) => { const o = bills.find((x) => x.id === id); return o ? o.owner || o.place : 'another unit'; };
   const byHand = bills.filter((b) => b.kind !== 'bill');
   const status = RUN_STATUS[run.status] ?? { label: run.status, tone: 'neutral' as const };
   const postable = canPost && ['prepared', 'posting', 'stopped'].includes(run.status) && checks.length > 0;
@@ -48,7 +51,8 @@ export default function RunView({ run, bills, canPost }: {
     <li key={x.id}>
       <div className="n-grow">
         <div><Badge tone={POST_STATE[x.state]?.tone ?? 'neutral'}>{x.paidAt ? 'Paid' : POST_STATE[x.state]?.label ?? x.state}</Badge> {POST_KIND[x.kind] ?? x.kind}
-          {x.ref && <>&nbsp;· <span className="n-tabular">{x.ref}</span></>}</div>
+          {x.ref && <>&nbsp;· <span className="n-tabular">{x.ref}</span></>}
+          {x.paidRef && <>&nbsp;· paid by check <span className="n-tabular">{x.paidRef}</span></>}</div>
         {x.state !== 'posted' && <div className="n-muted">{x.error ?? POST_STATE[x.state]?.line}</div>}
       </div>
       {canPost && x.state === 'unknown' && <TextButton disabled={!!busy} onClick={() => act(x.id, () => checkPostingNow(x.id),
@@ -100,7 +104,8 @@ export default function RunView({ run, bills, canPost }: {
             sub={`${b.owner && b.owner !== b.place ? `${b.place}\u00a0· ` : ''}${fmtMoney(b.total)}`}
             actions={b.doneAt ? <Badge tone="ok">Done&nbsp;· {b.doneRef}</Badge> : <Badge tone="warn">To do by hand</Badge>} />
           <CardBody>
-            {!b.doneAt && <p>{BY_HAND[b.kind]?.line}</p>}
+            {!b.doneAt && <p>{b.paidBy ? `An appliance billed to this owner went to ${placeOf(b.paidBy)} instead. The check that pays ${placeOf(b.paidBy)}’s bill on this run is the refund: its number fills in here once Rent Manager shows that bill paid. You can also type it.`
+              : BY_HAND[b.kind]?.line}</p>}
             <DataTable columns={columns} rows={b.lines} rowKey={(l) => l.id} defaultSort={{ key: 'unit', dir: 'asc' }} caption={`${BY_HAND[b.kind]?.title ?? b.kind} lines`} />
             {canPost && !b.doneAt && (
               <form className="n-row" onSubmit={(e) => { e.preventDefault(); act(b.id, () => markDone(b.id, refs[b.id] ?? ''), () => 'Kept.'); }}>

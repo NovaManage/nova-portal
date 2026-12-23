@@ -31,7 +31,7 @@ import { servedFileOn } from '@/lib/collections-batch-parts';
 import { issueCase, issueIntake, issuePending, letterFor } from '@/lib/collections-issue';
 import {
   todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
-  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, letterRemoval, brokenSinceKept, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
+  INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, lowBalance, letterRemoval, brokenSinceKept, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
 import type { Result } from '@/lib/actions';
@@ -544,14 +544,20 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
            comes back on the 11th of next month to look again (owner, Nov 2026). A normal step:
            no reason needed. */
         if (stageOf(c, s, today) !== 'quit_review') return { ok: false, error: 'Only a case at its quit-day review can wait for the 11th.' };
-        if (Number(c.owed_now ?? 0) > 0) return { ok: false, error: `The balance is ${money(c.owed_now)}, not paid. Hold the case with a reason instead.` };
+        /* A small balance can wait for the 11th too (owner's collections lead, Dec 22 2026: "it should always give me
+           that option if its under 1000/1 month rent", the attorney's own floor, lowBalance). It only waits for
+           the 11th: with the NTQ running out before then there is nothing to come back for. */
+        const owes = Number(c.owed_now ?? 0) > 0;
+        if (owes && !lowBalance(c)) return { ok: false, error: `The balance is ${money(c.owed_now)}: send the case to the attorney, or hold it with a reason.` };
         /* When the NTQ runs out before the 11th there is nothing to come back for: the case waits a
            week after the payment, so a returned payment is seen, and then closes as paid (owner, Nov 2026). */
         const plan = paidUpPlan(c, s, today);
+        if (owes && plan.kind !== 'recheck') return { ok: false, error: `The NTQ runs out ${fmtDay(plan.expires)}, before the 11th: send the case to the attorney, or close it as too low.` };
         const until = plan.until;
         const key = plan.kind === 'recheck' ? 'paid_recheck' : 'paid_close';
         await set({ hold_until: until > today ? until : null, checks: { ...(c.checks ?? {}), [key]: { until, at: new Date().toISOString(), by: id } } },
-          (plan.kind === 'recheck' ? `Paid after the NTQ — not to the attorney; back on ${fmtDay(until)} to check the balance again`
+          (owes ? `Owes ${money(c.owed_now)}, under $1,000 or a month's rent — not to the attorney yet; back on ${fmtDay(until)} to check the balance again`
+            : plan.kind === 'recheck' ? `Paid after the NTQ — not to the attorney; back on ${fmtDay(until)} to check the balance again`
             : `Paid after the NTQ, and the NTQ runs out ${fmtDay(plan.expires)}, before the 11th — not to the attorney; close as paid on ${fmtDay(until)}, a week after the payment, if it has not come back`)
           + (note?.trim() ? ` — ${note.trim()}` : ''), 'hold');
         break;
@@ -559,12 +565,14 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
       case 'attorney_go': {
         // No signed NTQ on file (a case brought in from Rent Manager without one): going on needs a reason.
         const noSigned = servedNtqMissing(c, stageOf(c, s, today));
-        const clean = c.audit_ok === true && Number(c.owed_now ?? 1) > 0 && !noSigned;
+        /* The PM's outreach does not hold the case back (owner's collections lead, Dec 22 2026: "I send a tenant
+           to legal regardless if pm reached tenant or not"): it is said on the case, and asks for no reason. */
+        const clean = Number(c.owed_now ?? 1) > 0 && !noSigned;
         const r = clean ? (note?.trim() || null) : why(note, noSigned ? 'Sending to the attorney with no signed NTQ on file'
-          : c.audit_ok === false ? 'Sending to the attorney when the PM calls were not all done'
-          : Number(c.owed_now ?? 1) <= 0 ? 'Sending to the attorney when the balance is paid' : 'Sending to the attorney before the audit');
+          : 'Sending to the attorney when the balance is paid');
+        const calls = c.audit_ok === false ? ' (PM outreach not complete)' : c.audit_ok == null ? ' (before the outreach audit)' : '';
         await set({ checks: { ...c.checks, attorney_go: { done: true, by: id, at: new Date().toISOString() } } },
-          `Going to the attorney${r ? ` — ${r}` : ''}`, clean ? 'attorney_go' : 'override'); break;
+          `Going to the attorney${calls}${r ? ` — ${r}` : ''}`, clean ? 'attorney_go' : 'override'); break;
       }
       case 'attorney_back': {
         const r = why(note, 'Taking the case back from the attorney file');
@@ -579,8 +587,29 @@ export async function caseAction(caseId: string, act: CaseAct, note?: string): P
         const patch: Record<string, any> = { sent_attorney_on: needDate(act.on),
           ...(c.intake ? { court: { ...(c.court ?? {}), file_extra_days: INTAKE_FILE_EXTRA_DAYS } } : {}) };
         await set(patch, `File sent to the attorney ${fmtDay(act.on)}${r ? ` — incomplete: ${r}` : ''}`, r ? 'override' : 'sent_attorney');
-        const rs = await sync(patch).catch((e) => [{ step: 'rm', ok: false, text: String(e?.message ?? e) }] as StepResult[]);
-        return done(`Recorded. ${said(rs)}`);
+        /* Recorded now; Rent Manager's eviction moves on to the attorney just after the answer (owner's collections
+           lead, Dec 22 2026: sending a month's NTQs to legal one after another, the wait on each made a huge
+           difference). What Rent Manager answered is in the case's activity. */
+        const rmSb = reviewWriter(sb);
+        after(async () => {
+          try {
+            const rs = await (async () => {
+              const a2 = { ...c, ...patch };
+              const e = escalation(a2);
+              const out: StepResult[] = [];
+              await withWriter(rmSb, a2, id, note ?? null, async (w) => {
+                if (e.stage) out.push(await w.setStage(e.stage, e.date!, e.fields));
+                else if (Object.keys(e.fields).length) out.push(await w.setFields(e.fields));
+              });
+              return out;
+            })();
+            const bad = rs.filter((x) => !x.ok);
+            if (bad.length) await event(rmSb, { case_id: caseId, by: id, kind: 'override', text: `Rent Manager was not fully moved on to the attorney: ${said(bad)}` });
+          } catch (e: any) {
+            await event(rmSb, { case_id: caseId, by: id, kind: 'override', text: `Rent Manager was not moved on to the attorney: ${plainRmError(String(e?.message ?? e))}` }).catch(() => {});
+          }
+        });
+        return done('Recorded. Rent Manager is moved on to the attorney in the background; the case’s activity says when.');
       }
       case 'attorney_filed': {
         /* An intake's attorney can be ahead of the portal (owner, Dec 2026: Lorna Jessup, 50-N412, the
@@ -1879,7 +1908,7 @@ export async function setTestTenant(locationId: number, tenantId: number, name: 
 /** The marshal / attorney / PM email for one case, as it will go out, with its attachments listed. */
 export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorney' | 'pm_reinstatement'):
   Promise<Result & { to?: string; cc?: string; subject?: string; html?: string; htmlNoLease?: string; attachments?: string[]; test?: boolean; me?: string; rmFiles?: any[]; rmError?: string; ticked?: number[];
-    replyTo?: string; lease?: { status: string; text: string; partial?: string } }> {
+    replyTo?: string; lease?: { status: string; text: string; partial?: string }; noServed?: boolean }> {
   // A case's emails say what the tenant owes: Balances and ledger too (security review H2).
   const { sb, id, error } = await me([...CASES, ['collections.cases.balances', 'view']]);
   if (!id) return { ok: false, error: error! };
@@ -1913,8 +1942,10 @@ export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorne
     }
     // Who it is copied to: the person sending and Setup › People's list for this email (as sendCaseEmail sends it).
     const cc = ccFor((await loadSettings(sb)).email_cc, key, m.to, [u.user?.email]) ?? '';
+    // No served NTQ goes (owner, Dec 23 2026: three "New eviction" emails went on Dec 22 without one, and the attorney asked for each).
+    const noServed = key === 'attorney' && !c.intake && !(c.signed_ntq?.path || c.signed_ntq?.note_id || c.signed_ntq?.file_id);
     return { ok: true, to: m.to, cc, subject: m.subject, html: m.html, htmlNoLease, attachments: m.attachments, test: Boolean(c.is_test), me: u.user?.email ?? '',
-      rmFiles: rmFiles.slice(0, 120), rmError, ticked, lease, replyTo: replyToFor(key) };
+      rmFiles: rmFiles.slice(0, 120), rmError, ticked, lease, replyTo: replyToFor(key), noServed };
   } catch (e) { return fail(e) as any; }
 }
 
@@ -1948,7 +1979,23 @@ export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' 
     // The email went: its record on the case must not fail quietly (until Nov 2026 none was ever kept).
     const { error: logErr } = await event(sb, { case_id: caseId, by: id, kind: 'email', text: `${what} (${to}${cc ? `; copied to ${cc}` : ''})${m.files.length ? ` with ${m.files.map((f) => f.filename).join(', ')}` : ''}${key === 'attorney' && opts.noLease ? ' — said we have no lease on file' : ''}${c.is_test ? ' — test' : ''}` });
     if (logErr) console.error('collections: the email was sent but not logged on the case', caseId, logErr.message);
+    /* The attorney's email carries the full ledger, always, and the signed lease the person picked (or says there
+       is none on file): those two lines of the attorney file are ticked by the email itself (owner's collections
+       lead, Dec 22 2026: every file read "incomplete" though the ledger and the lease went; nobody ticked them).
+       Merged into the row's own auto on the server, as the served NTQ's flags are (attachServed). */
+    let ready = false;
+    if (key === 'attorney') {
+      const admin = supabaseAdmin();
+      if (admin) {
+        const { data: row } = await admin.from('collections_cases').select('auto, checks, intake').eq('id', caseId).maybeSingle();
+        const leaseDone = rmFiles.length > 0 || Boolean(opts.noLease);
+        const auto = { ...(row?.auto ?? {}), ledger: true, ...(leaseDone ? { lease: true } : {}), attorney_mail_on: todayNY() };
+        const { error: tickErr } = await admin.from('collections_cases').update({ auto }).eq('id', caseId);
+        if (tickErr) console.error('collections: the attorney email went but its files were not ticked', caseId, tickErr.message);
+        else ready = !c.sent_attorney_on && fileReady({ checks: row?.checks ?? {}, auto, intake: row?.intake });
+      }
+    }
     revalidatePath('/collections', 'layout');
-    return done(`Sent to ${to}${m.files.length ? ` with ${m.files.length} attachment${m.files.length === 1 ? '' : 's'}` : ''}.`);
+    return { ...done(`Sent to ${to}${m.files.length ? ` with ${m.files.length} attachment${m.files.length === 1 ? '' : 's'}` : ''}.`), ready } as Result & { ready?: boolean };
   } catch (e) { return fail(e); }
 }
