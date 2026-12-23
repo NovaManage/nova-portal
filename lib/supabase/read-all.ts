@@ -41,3 +41,40 @@ export async function readAll<T = any>(
     if (out.length > 200_000) return { data: out, error: null };
   }
 }
+
+/** The database gave up on a statement (57014), or the request itself timed out. */
+export const isTimeout = (e: any): boolean => e?.code === '57014' || /statement timeout|timed? ?out/i.test(String(e?.message ?? ''));
+
+/** One request, asked once more after a short pause if it timed out. Any other error, or a second timeout, is returned. */
+export async function retryTimeout<R extends { error: any }>(ask: () => PromiseLike<R>, pauseMs = 1500): Promise<R> {
+  const first = await ask();
+  if (!first.error || !isTimeout(first.error)) return first;
+  await new Promise((r) => setTimeout(r, pauseMs));
+  return ask();
+}
+
+/**
+ * A whole large table by its key: the rows after the last key read, in key order, one page at a time.
+ * readAll asks by position, so each later page walks past every row before it, four pages at once; on the
+ * AppWork orders that ran past the database's 8 seconds and failed a read (Dec 23 2026). By key, every page
+ * costs the same. It ends on an empty page, not a short one, so a lower server limit can't cut it off.
+ * All or nothing: a page that fails (a timeout, twice) gives the error and no rows.
+ */
+export async function readAllByKey<T = any>(
+  page: (after: number | null, limit: number) => PromiseLike<{ data: any[] | null; error: any }>,
+  keyOf: (row: T) => number,
+  opts: { limit?: number; pauseMs?: number } = {},
+): Promise<{ data: T[]; error: any }> {
+  const out: T[] = [];
+  for (let after: number | null = null; ;) {
+    const at = after;
+    const { data, error } = await retryTimeout(() => page(at, opts.limit ?? PAGE), opts.pauseMs);
+    if (error) return { data: [], error };
+    const rows = (data ?? []) as T[];
+    if (!rows.length) return { data: out, error: null };
+    const last = keyOf(rows[rows.length - 1]);
+    if (!Number.isFinite(last) || (after != null && last <= after)) return { data: [], error: { message: `the rows did not come back in order after ${after}` } };
+    out.push(...rows);
+    after = last;
+  }
+}
