@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { assignedPeriod, type AssignedJob, type AssignedRead } from '@/lib/compliance-actions';
 import { addDays, type Period } from '@/lib/compliance-core';
 import {
-  assignedVsCompleted, balances, inspectionCounts, monthsOf, type InspFlow, type TechFlow,
+  assignedVsCompleted, balances, inspectionCounts, keptOf, monthsOf, type InspFlow, type TechFlow,
 } from '@/lib/compliance-assigned';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Drawer, Empty, Figures, Footnote, MultiSelect, Seg, Skeleton, Toolbar,
@@ -31,6 +31,8 @@ function nums(r: Row, kind: Kind) {
   const add = (a: number | undefined, b: number | undefined) => (a ?? 0) + (b ?? 0);
   return {
     assigned: add(o?.assigned, i?.created),
+    // Assigned and left with him: not cancelled, not moved away. Inspections have neither here.
+    kept: add(o ? keptOf(o) : 0, i?.created),
     doneOfAssigned: add(o?.ofAssigned.completed, i?.createdDone),
     completed: add(o?.completed, i?.completed),
     openStart: add(o?.openStart, i?.openStart),
@@ -76,6 +78,7 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
   const rows = work ? work.rows.filter((r) => { const n = nums(r, kind); return n.assigned || n.completed || n.openStart || n.openEnd; }) : [];
   const total = rows.reduce((a, r) => a + nums(r, kind).assigned, 0);
   const byHolder = work ? work.rows.reduce((a, r) => a + (r.o?.byHolder ?? 0), 0) : 0;
+  const undated = work && kind !== 'inspections' ? work.flows.undated : 0;
   const unbalanced = work ? work.rows.filter((r) => r.o && !balances(r.o)) : [];
   // Assigned lately and not done yet is normal: the share completed keeps rising for a while after a period ends.
   const recent = period.to >= addDays(today, -30);
@@ -89,18 +92,20 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
       {r.o && !balances(r.o) && <> <Badge tone="stop">Doesn’t add up</Badge></>}
     </> },
     { key: 'assigned', label: 'Assigned', kind: 'num', total: 'sum', sortValue: (r) => nums(r, kind).assigned, render: (r) => nums(r, kind).assigned },
+    { key: 'kept', label: 'Completed of kept', kind: 'num', sortValue: (r) => pct(nums(r, kind).doneOfAssigned, nums(r, kind).kept),
+      render: (r) => { const n = nums(r, kind); return <span className="n-strong">{share(n.doneOfAssigned, n.kept)}</span>; } },
     { key: 'done', label: 'Completed of assigned', kind: 'num', sortValue: (r) => pct(nums(r, kind).doneOfAssigned, nums(r, kind).assigned),
       render: (r) => { const n = nums(r, kind); return share(n.doneOfAssigned, n.assigned); } },
     { key: 'open', label: 'Open at start → end', kind: 'num', sortValue: (r) => nums(r, kind).openEnd,
       render: (r) => { const n = nums(r, kind); return `${n.openStart} → ${n.openEnd}`; } },
   ];
-  /* A period in which nobody was given anything (a quiet day): a column of noughts says nothing, so the two
+  /* A period in which nobody was given anything (a quiet day): a column of noughts says nothing, so the
      columns about what was assigned give way to what was completed, and the card says nothing was assigned. */
   const noneGiven = !!work && total === 0 && rows.length > 0;
   const anyDone = rows.some((r) => nums(r, kind).completed > 0);
   const shownColumns: Column<Row>[] = noneGiven ? [columns[0],
     ...(anyDone ? [{ key: 'completed', label: 'Completed in the period', kind: 'num' as const, total: 'sum' as const, sortValue: (r: Row) => nums(r, kind).completed, render: (r: Row) => nums(r, kind).completed }] : []),
-    columns[3]] : columns;
+    columns[columns.length - 1]] : columns;
 
   return (
     <Card>
@@ -128,6 +133,14 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
             </Alert>
           </CardBody>
         )}
+        {undated > 0 && (
+          <CardBody>
+            <Alert tone="warn" title={`These numbers can still change: ${plural(undated, 'cancelled work order')} with no cancellation date yet`}>
+              AppWork’s history for {undated === 1 ? 'it' : 'them'} has not been read, so the portal cannot say when {undated === 1 ? 'it was' : 'they were'} cancelled or who had {undated === 1 ? 'it' : 'them'}.
+              Any cancelled in this period will be added when the reads every three hours reach {undated === 1 ? 'it' : 'them'}.
+            </Alert>
+          </CardBody>
+        )}
         {unbalanced.length > 0 && kind !== 'inspections' && (
           <CardBody>
             <Alert tone="stop" title={`${plural(unbalanced.length, 'technician')} whose numbers don’t add up`}>
@@ -143,11 +156,12 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
         <CardBody>
           <Footnote>
             Assigned counts the {what} given to the technician {when}, each once.
-            {kind !== 'inspections' && ' Completed of assigned is how many of those the same technician has completed as of now; one still open, cancelled, or given to someone else is not.'}
+            {kind !== 'inspections' && ' Kept is what was left with the technician: assigned, less cancelled and moved away. Completed of kept is how many of those the technician has completed as of now, so only work still open brings it down. Completed of assigned is the same completions out of everything assigned, so cancelled and moved away bring it down too. Neither counts in the ranking.'}
             {kind !== 'orders' && ' Inspections count for whoever holds them now, as given on the day they were created: AppWork gives the portal no history for an inspection; cancelled ones are left out.'}
-            {' '}With nothing assigned, it shows 0 of 0 and 0%.
-            {recent && ' This period is recent, so Completed of assigned is still rising as the technicians finish what they were given.'}
+            {' '}With nothing to count, a share shows 0 of 0 and 0%.
+            {recent && ' This period is recent, so both shares are still rising as the technicians finish what they were given.'}
             {' '}Open at start → end is what the technician held open just before the first day and at the end of the last, in New York days.
+            {kind !== 'inspections' && ' A past period can change: both shares are as of now, so an order finished, reopened, cancelled or given to someone else later changes them, and history that reaches the portal late changes any number here.'}
           </Footnote>
         </CardBody>
       </>}
@@ -159,7 +173,7 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
         <Drawer wide onClose={() => setComparing(false)} title={`Compare ${plural(compareRows.length, 'technician')}`} context={`Assigned and completed\u00a0· ${periodLabel}`}
           footer={<Button onClick={() => setComparing(false)}>Close</Button>}>
           <CompareTable rows={compareRows} kind={kind} total={total} />
-          <Footnote>Job counts, not effort. Completed of assigned is as of now.{recent && ' It is still rising for this recent period.'}</Footnote>
+          <Footnote>Job counts, not effort. Kept is assigned, less cancelled and moved away. Both shares are as of now{recent ? ', and still rising for this recent period' : ''}.</Footnote>
         </Drawer>
       )}
     </Card>
@@ -172,13 +186,16 @@ function CompareTable({ rows, kind, total }: { rows: Row[]; kind: Kind; total: n
   const o = (r: Row) => r.o;
   const lines: Line[] = [
     { key: 'assigned', label: 'Assigned', v: (r) => nums(r, kind).assigned },
+    { key: 'kept', label: 'Completed of kept', v: (r) => { const n = nums(r, kind); return share(n.doneOfAssigned, n.kept); } },
     { key: 'done', label: 'Completed of assigned', v: (r) => { const n = nums(r, kind); return share(n.doneOfAssigned, n.assigned); } },
     { key: 'completed', label: 'Completed in the period, whenever assigned', v: (r) => nums(r, kind).completed },
     { key: 'open', label: 'Open at start → end', v: (r) => { const n = nums(r, kind); return `${n.openStart} → ${n.openEnd}`; } },
     { key: 'share', label: 'Share of all assigned', v: (r) => `${pct(nums(r, kind).assigned, total)}%` },
     ...(kind !== 'inspections' ? [
-      { key: 'reopened', label: 'Reopened (work orders)', v: (r: Row) => o(r)?.reopened ?? 0 },
-      { key: 'cancelled', label: 'Cancelled (work orders)', v: (r: Row) => o(r)?.cancelled ?? 0 },
+      { key: 'reopenedDone', label: 'Reopened after completed (work orders)', v: (r: Row) => o(r)?.reopenedDone ?? 0 },
+      { key: 'reopenedCancelled', label: 'Brought back after cancelled (work orders)', v: (r: Row) => o(r)?.reopenedCancelled ?? 0 },
+      { key: 'cancelled', label: 'Times cancelled', v: (r: Row) => o(r)?.cancelled ?? 0 },
+      { key: 'cancelledOrders', label: 'Different work orders cancelled', v: (r: Row) => new Set(o(r)?.orders.cancelled ?? []).size },
       { key: 'moved', label: 'Moved away (work orders)', v: (r: Row) => o(r)?.movedAway ?? 0 },
     ] : []),
   ];
@@ -200,9 +217,11 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
     ...(o && kind !== 'inspections' ? [
       { key: 'openStart', label: 'Work orders open at the start', ids: o.orders.openStart },
       { key: 'assigned', label: 'Work orders assigned', ids: o.orders.assigned },
-      { key: 'reopened', label: 'Work orders reopened', ids: o.orders.reopened },
+      // One order can be reopened, completed or cancelled more than once: the list names it once.
+      { key: 'reopenedDone', label: 'Work orders reopened after they were completed', ids: [...new Set(o.orders.reopenedDone)] },
+      { key: 'reopenedCancelled', label: 'Work orders brought back after they were cancelled', ids: [...new Set(o.orders.reopenedCancelled)] },
       { key: 'completed', label: 'Work orders completed', ids: [...new Set(o.orders.completed)] },
-      { key: 'cancelled', label: 'Work orders cancelled', ids: o.orders.cancelled },
+      { key: 'cancelled', label: 'Work orders cancelled', ids: [...new Set(o.orders.cancelled)] },
       { key: 'movedAway', label: 'Work orders moved away', ids: o.orders.movedAway },
       { key: 'openEnd', label: 'Work orders open at the end', ids: o.orders.openEnd },
       { key: 'ofCompleted', label: 'Assigned, completed by them', ids: o.orders.ofAssigned.completed },
@@ -220,12 +239,15 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
   const chosen = buckets.find((b) => b.key === show) ?? null;
   const pick = (key: string) => setShow(show === key ? null : key);
   type Flow = { key: string; label: string; n: number; sign: string; sub?: string };
+  // A line counts each time it happened, so that the lines add up; the different orders are said when fewer.
+  const times = (ids: number[]) => { const n = new Set(ids).size; return n < ids.length ? plural(n, 'different work order') : null; };
   const flow: Flow[] = o && kind !== 'inspections' ? [
     { key: 'openStart', label: 'Open at the start', n: o.openStart, sign: '' },
     { key: 'assigned', label: 'Assigned', n: o.assigned, sign: '+' },
-    { key: 'reopened', label: 'Reopened, back to them', n: o.reopened, sign: '+' },
-    { key: 'completed', label: 'Completed', n: o.completed, sign: '−', sub: o.completedReopenedLater ? `${o.completedReopenedLater} of them reopened later` : undefined },
-    { key: 'cancelled', label: 'Cancelled', n: o.cancelled, sign: '−' },
+    { key: 'reopenedDone', label: 'Reopened after it was completed, back to them', n: o.reopenedDone, sign: '+', sub: times(o.orders.reopenedDone) ?? undefined },
+    { key: 'reopenedCancelled', label: 'Brought back after it was cancelled', n: o.reopenedCancelled, sign: '+', sub: times(o.orders.reopenedCancelled) ?? undefined },
+    { key: 'completed', label: 'Completed', n: o.completed, sign: '−', sub: [times(o.orders.completed), o.completedReopenedLater ? `${o.completedReopenedLater} reopened later` : null].filter(Boolean).join('; ') || undefined },
+    { key: 'cancelled', label: 'Cancelled', n: o.cancelled, sign: '−', sub: times(o.orders.cancelled) ?? undefined },
     { key: 'movedAway', label: 'Moved away to someone else', n: o.movedAway, sign: '−' },
     { key: 'openEnd', label: 'Open at the end', n: o.openEnd, sign: '=' },
   ] : [];
@@ -250,6 +272,7 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
   const monthCols: Column<M>[] = [
     { key: 'key', label: 'Month', sortValue: (m) => m.key, render: (m) => new Date(`${m.from}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) },
     { key: 'assigned', label: 'Assigned', kind: 'num', sortValue: (m) => m.assigned, render: (m) => m.assigned },
+    { key: 'kept', label: 'Completed of kept', kind: 'num', sortValue: (m) => pct(m.doneOfAssigned, m.kept), render: (m) => <span className="n-strong">{share(m.doneOfAssigned, m.kept)}</span> },
     { key: 'done', label: 'Completed of assigned', kind: 'num', sortValue: (m) => pct(m.doneOfAssigned, m.assigned), render: (m) => share(m.doneOfAssigned, m.assigned) },
     { key: 'completed', label: 'Completed in the month', kind: 'num', sortValue: (m) => m.completed, render: (m) => m.completed },
     { key: 'open', label: 'Open at start → end', kind: 'num', sortValue: (m) => m.openEnd, render: (m) => `${m.openStart} → ${m.openEnd}` },
@@ -269,11 +292,11 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
       {o && o.byHolder > 0 && kind !== 'inspections' && <Alert tone="warn" title={o.byHolder === 1 ? 'A work order here is counted by who holds it now' : `${o.byHolder} work orders here are counted by who holds them now`}>
         {o.byHolder === 1 ? 'Its history has' : 'Their history has'} not been read from AppWork yet; the reads every three hours fill it in.</Alert>}
       <Figures label={`${r.name}, assigned and completed`} items={[
-        { label: 'Assigned', value: n.assigned, sub: kind === 'both' ? `${o?.assigned ?? 0} work orders, ${i?.created ?? 0} inspections` : `Given to them ${when}` },
-        { label: 'Completed of assigned', value: `${pct(n.doneOfAssigned, n.assigned)}%`, sub: `${n.doneOfAssigned} of ${n.assigned}, as of now${recent ? '; still rising' : ''}` },
+        { label: 'Assigned', value: n.assigned, sub: `${pct(n.assigned, total)}% of all ${total.toLocaleString('en-US')} assigned${kind === 'both' ? `; ${o?.assigned ?? 0} work orders, ${i?.created ?? 0} inspections` : ''}` },
+        { label: 'Completed of kept', value: `${pct(n.doneOfAssigned, n.kept)}%`, sub: `${n.doneOfAssigned} of ${n.kept}, as of now${recent ? '; still rising' : ''}` },
+        { label: 'Completed of assigned', value: `${pct(n.doneOfAssigned, n.assigned)}%`, sub: `${n.doneOfAssigned} of ${n.assigned}, cancelled and moved away included` },
         { label: 'Completed in the period', value: n.completed, sub: 'Whenever they were assigned (Jobs done above counts these)' },
         { label: 'Open at start → end', value: `${n.openStart} → ${n.openEnd}` },
-        { label: 'Share of all assigned', value: `${pct(n.assigned, total)}%`, sub: `${n.assigned} of ${total}` },
       ]} />
       {flow.length > 0 && (
         <section className="n-stack tight" aria-labelledby="a-flow">
@@ -313,7 +336,7 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
           <DataTable caption="Assigned and completed, month by month" rows={perMonth} rowKey={(m) => m.key} columns={monthCols} compact defaultSort={{ key: 'key', dir: 'asc' }} />
         </section>
       )}
-      <Footnote>Job counts, not effort. A work order completed, reopened and completed again counts as completed twice; completed of assigned counts it once, if it is completed now. Days are New York days.</Footnote>
+      <Footnote>Job counts, not effort. A work order completed, reopened and completed again counts as completed twice; the two shares count it once, if it is completed now. Kept is assigned, less cancelled and moved away. Only work reopened after it was completed can say anything about how well it was done; a cancelled order brought back does not. Days are New York days.</Footnote>
     </Drawer>
   );
 }

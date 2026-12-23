@@ -188,8 +188,9 @@ export async function assignedPeriod(input: { from: string; to: string }): Promi
     const cols = 'order_id, state, assigned_to, assigned_to_id, assigned_to_type, created_at_aw, assigned_at, completed_at, seen_at, property_name, unit_number, category, subcategory';
     /* Every order that could be open at the start, or changed in the period: created by its end, and not
        completed before its start (a completed order's completed_at is its last completion, so one reopened
-       later is here). Cancelled ones are all here: AppWork gives no cancellation time on the order. */
-    const { data: rows, error } = await readAll<any>(() => me.sb.from('compliance_work_orders').select(cols).lte('created_at_aw', toTs)
+       later is here). Cancelled ones are all here: AppWork gives no cancellation time on the order. One with no
+       creation date is here too: `lte` alone drops it without a word, and with it a handover (Dec 23 2026). */
+    const { data: rows, error } = await readAll<any>(() => me.sb.from('compliance_work_orders').select(cols).or(`created_at_aw.is.null,created_at_aw.lte.${toTs}`)
       .or(`state.neq.completed,completed_at.gte.${fromTs}`).order('order_id'));
     if (error) return { ok: false, error: `The work orders could not be read: ${error.message}` };
     // An open row the last good read did not see is not counted (it is settled by the next read).

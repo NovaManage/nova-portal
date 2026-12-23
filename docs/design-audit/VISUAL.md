@@ -1381,3 +1381,11 @@ Looked at on the test project at 1440, 2752 and a phone (Step 3, the two pages a
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 3 names the unit paints it waits for; Step 4 has a line for each painter; Step 5 names a painter whose pay is off. The paint invoices are "Unit Paint Invoices" (they said "Commission Invoices"), and a paint bill carries the Back-charge badge as a tub bill does. |
 | Payroll insights `/payroll/insights` | good (g g g g g g g g) | Tubs and unit paints have their own figure, line and column. In the by-property table the Tubs & paints and Commission columns show only when they hold something, so a regular run's table fits its card at 1440. |
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | One more line on the checklist, "Tub and paint accounts", laid out as the others. It shows once every location is confirmed, which the test project's are not, so the line itself was not seen on screen. |
+
+### Dec 23 2026: Technicians, assigned and completed, completed of kept
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1 to Nov 17 2026, with the seed's order histories.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | "Completed of kept" (assigned less cancelled and moved away) is the main share, in bold, with Completed of assigned beside it, in the table, the record, month by month and Compare; the footnote explains both. A second notice says how many cancelled orders have no cancellation date yet, so the period can still change. In a technician's record, reopened after completed and brought back after cancelled are separate lines, and a line that counts an order more than once says how many different orders it is. Share of all assigned moved under Assigned, so the figures keep one row. The tables fit at every width; on the phone the rows stack and nothing runs sideways. |

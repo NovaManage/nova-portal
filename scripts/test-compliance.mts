@@ -679,7 +679,7 @@ await (async () => {
 await (async () => {
   const name = 'assigned vs. completed (Dec 22 2026): handovers, reopens, cancels and the balance, in New York days';
   try {
-    const { assignedVsCompleted, balances, completedShare, monthsOf, stepsOf } = await import('../lib/compliance-assigned.ts');
+    const { assignedVsCompleted, balances, completedShare, keptOf, keptShare, monthsOf, stepsOf } = await import('../lib/compliance-assigned.ts');
     let id = 1;
     const E = (at: string, kind: any, techId: number | null = null) => ({ id: id++, at, kind, techId });
     const O = (oid: number, state: string, holderId: number | null, events: any[] | null, extra: any = {}) =>
@@ -763,6 +763,32 @@ await (async () => {
       // A "reopen" with no assignment after it reopens to whoever held it.
       assert.deepEqual(stepsOf(O(32, 'open', A, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'completed'), E('2026-06-10T14:00:00Z', 'reopened')]) as any)
         .steps.map((s: any) => s.t), ['move', 'complete', 'reopen']);
+    }
+    // Reopened after completed and brought back after cancelled are counted apart; cancelled counts every time (owner, Dec 23 2026).
+    {
+      const again = O(40, 'completed', A, [E('2026-06-02T14:00:00Z', 'assigned', A), E('2026-06-03T14:00:00Z', 'cancelled'), E('2026-06-04T14:00:00Z', 'assigned', A),
+        E('2026-06-05T14:00:00Z', 'cancelled'), E('2026-06-06T14:00:00Z', 'assigned', A), E('2026-06-07T14:00:00Z', 'completed'), E('2026-06-08T14:00:00Z', 'assigned', A), E('2026-06-09T14:00:00Z', 'completed')]);
+      // Cancelled before the period and brought back in it: what closed it is known from before the period.
+      const earlier = O(41, 'open', A, [E('2026-05-02T14:00:00Z', 'assigned', A), E('2026-05-03T14:00:00Z', 'cancelled'), E('2026-06-04T14:00:00Z', 'assigned', A)]);
+      // Completed by A, reopened to B, handed back to A: A's second time, after a completion.
+      const back = O(42, 'open', A, [E('2026-06-02T15:00:00Z', 'assigned', A), E('2026-06-03T15:00:00Z', 'completed'), E('2026-06-04T15:00:00Z', 'assigned', B), E('2026-06-05T15:00:00Z', 'assigned', A)]);
+      const f = assignedVsCompleted([again, earlier, back] as any, '2026-06-01', '2026-06-30').techs.find((t) => t.techId === A)!;
+      assert.deepEqual([f.orders.reopenedDone, f.orders.reopenedCancelled], [[40, 42], [40, 40, 41]]);
+      assert.equal(f.reopenedDone + f.reopenedCancelled, f.reopened, 'the two add up to Reopened');
+      assert.deepEqual([f.cancelled, new Set(f.orders.cancelled).size], [2, 1], 'cancelled twice, one order');
+      assert.ok(balances(f));
+    }
+    // Completed of kept: out of assigned less cancelled and moved away; nothing kept is 0%, never N/A.
+    assert.deepEqual([keptOf(a), keptShare(a)], [5, 60]);
+    assert.equal(keptShare({ assigned: 2, ofAssigned: { completed: 0, open: 0, cancelled: 1, movedAway: 1 } } as any), 0);
+    // A cancelled order whose history isn't read has no cancellation date: said, so a past period isn't taken as final.
+    {
+      const un = [O(50, 'cancelled', A, null, { createdAt: '2026-04-16T12:00:00Z', assignedAt: '2026-04-16T12:00:00Z' }), O(51, 'cancelled', null, null, { createdAt: '2026-02-18T12:00:00Z' }),
+        O(52, 'cancelled', null, null, { createdAt: '2026-08-01T12:00:00Z' }), O(53, 'cancelled', A, null, { createdAt: '2026-06-05T12:00:00Z', assignedAt: '2026-06-05T12:00:00Z' })];
+      const u = assignedVsCompleted(un as any, '2026-06-01', '2026-06-30');
+      assert.deepEqual([u.undated, u.byHolder], [2, 1], '50 and 51 could have been cancelled in June; 52 came after it; 53 is counted by its holder');
+      const read = assignedVsCompleted([{ ...un[0], events: [E('2026-04-16T12:00:00Z', 'assigned', A), E('2026-06-16T12:00:00Z', 'cancelled')] }] as any, '2026-06-01', '2026-06-30');
+      assert.deepEqual([read.undated, read.techs[0].openStart, read.techs[0].cancelled], [0, 1, 1], 'once read, it was open at the start and cancelled in June');
     }
     // A cancellation AppWork wrote no event for still closes the order, at its last event.
     assert.deepEqual(stepsOf(O(20, 'cancelled', A, [E('2026-06-03T14:00:00Z', 'assigned', A)]) as any).steps.map((s) => s.t), ['move', 'cancel']);

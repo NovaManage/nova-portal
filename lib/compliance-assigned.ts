@@ -11,7 +11,9 @@
  * - Assigned: distinct orders given to him in the period. Given again while he holds it: not again. Taken
  *   back and given back the same minute (AppWork writes both together): nothing. Given back after it moved
  *   away in the period: that move away is undone, not a second Assigned.
- * - Reopened: an order he completed (or that was cancelled while he held it) given back to him. Given to
+ * - Reopened: an order he completed (or that was cancelled while he held it) given back to him. The two are
+ *   counted apart (`reopenedDone`, `reopenedCancelled`): only work reopened after it was completed can say
+ *   anything about how well it was done; a cancelled order brought back says nothing (owner, Dec 23 2026). Given to
  *   someone else when reopened: Assigned for them, nothing more for him (it already left him when he completed it).
  * - Completed: every completion in the period while he held it (a job completed, reopened and completed
  *   again counts twice), with how many of those were reopened later. Only the holder at completion gets it.
@@ -23,7 +25,9 @@
  *
  * An order not read in full yet has no history: it counts as given to whoever holds it now, when AppWork says
  * it was assigned (else created), completed when it says, and is counted in `byHolder` so the page can say how
- * many were counted that way.
+ * many were counted that way. A cancelled one is worse: AppWork's order gives no cancellation date, so until
+ * its history is read nobody can say which period it was cancelled in. Those are counted in `undated`, and
+ * the page says the period can still change (owner, Dec 23 2026: two such orders changed Jun-Dec overnight).
  */
 import { nyDay } from '@/lib/compliance-core';
 
@@ -106,10 +110,12 @@ export type TechFlow = {
   techId: number; name: string;
   openStart: number; assigned: number; reopened: number; completed: number; completedReopenedLater: number;
   cancelled: number; movedAway: number; openEnd: number;
+  /** Reopened, by what had closed the order: completed, or cancelled. They add up to `reopened`. */
+  reopenedDone: number; reopenedCancelled: number;
   /** Of the orders assigned in the period, as of now. */
   ofAssigned: { completed: number; open: number; cancelled: number; movedAway: number };
   /** Orders behind each number. */
-  orders: { openStart: number[]; assigned: number[]; reopened: number[]; completed: number[]; cancelled: number[]; movedAway: number[]; openEnd: number[];
+  orders: { openStart: number[]; assigned: number[]; reopened: number[]; reopenedDone: number[]; reopenedCancelled: number[]; completed: number[]; cancelled: number[]; movedAway: number[]; openEnd: number[];
     ofAssigned: { completed: number[]; open: number[]; cancelled: number[]; movedAway: number[] } };
   /** Orders in his numbers counted by who holds them now (not read in full yet). */
   byHolder: number;
@@ -117,8 +123,9 @@ export type TechFlow = {
 
 const emptyFlow = (techId: number, name: string): TechFlow => ({
   techId, name, openStart: 0, assigned: 0, reopened: 0, completed: 0, completedReopenedLater: 0, cancelled: 0, movedAway: 0, openEnd: 0,
+  reopenedDone: 0, reopenedCancelled: 0,
   ofAssigned: { completed: 0, open: 0, cancelled: 0, movedAway: 0 },
-  orders: { openStart: [], assigned: [], reopened: [], completed: [], cancelled: [], movedAway: [], openEnd: [],
+  orders: { openStart: [], assigned: [], reopened: [], reopenedDone: [], reopenedCancelled: [], completed: [], cancelled: [], movedAway: [], openEnd: [],
     ofAssigned: { completed: [], open: [], cancelled: [], movedAway: [] } },
   byHolder: 0,
 });
@@ -132,16 +139,19 @@ export const balances = (f: TechFlow) => f.openStart + f.assigned + f.reopened -
  */
 export function assignedVsCompleted(orders: HistOrder[], from: string, to: string, names: Map<number, string> = new Map()): {
   techs: TechFlow[]; totalAssigned: number; byHolder: number;
+  /** Cancelled orders, not in any number here, whose history isn't read: when they were cancelled isn't known, so they could still change the period. */
+  undated: number;
 } {
   const flows = new Map<number, TechFlow>();
   const flow = (id: number) => flows.get(id) ?? flows.set(id, emptyFlow(id, names.get(id) ?? `Technician ${id}`)).get(id)!;
   const day = (iso: string) => nyDay(iso) ?? '';
   const inside = (iso: string) => { const d = day(iso); return d >= from && d <= to; };
   const before = (iso: string) => day(iso) < from;
-  let byHolderAll = 0;
+  let byHolderAll = 0, undated = 0;
   for (const o of orders) {
     const { steps, fromHolder } = stepsOf(o);
-    if (!steps.length) continue;
+    const unknownEnd = fromHolder && o.state === 'cancelled' && !o.completedAt && (!o.createdAt || day(o.createdAt) <= to);
+    if (!steps.length) { if (unknownEnd) undated++; continue; }
     const touched = new Set<number>();
     // Who holds it (open) just before the period, and at its end.
     const holdAt = (until: (iso: string) => boolean) => {
@@ -161,22 +171,30 @@ export function assignedVsCompleted(orders: HistOrder[], from: string, to: strin
 
     const given = new Set<number>();          // given to him in the period (Assigned once)
     const away = new Map<number, number>();   // moved away from him in the period, not given back yet
+    // What last closed it: a reopen after a completion and one after a cancellation are different things.
+    let closed: 'complete' | 'cancel' = 'complete';
+    const reopen = (id: number) => {
+      const f = flow(id); touched.add(id);
+      f.reopened++; f.orders.reopened.push(o.id);
+      if (closed === 'cancel') { f.reopenedCancelled++; f.orders.reopenedCancelled.push(o.id); } else { f.reopenedDone++; f.orders.reopenedDone.push(o.id); }
+    };
     const enter = (id: number) => {
       const f = flow(id); touched.add(id);
       if (!given.has(id)) { given.add(id); f.assigned++; f.orders.assigned.push(o.id); return; }
       const n = away.get(id) ?? 0;
       if (n > 0) { away.set(id, n - 1); f.movedAway--; f.orders.movedAway.splice(f.orders.movedAway.lastIndexOf(o.id), 1); return; }
       // Given to him again after it closed in between (reopened to someone else, then handed to him).
-      f.reopened++; f.orders.reopened.push(o.id);
+      reopen(id);
     };
     steps.forEach((s, i) => {
+      if (s.t === 'complete' || s.t === 'cancel') closed = s.t;
       if (!inside(s.at)) return;
       if (s.t === 'move') {
         if (s.from != null) { const f = flow(s.from); f.movedAway++; f.orders.movedAway.push(o.id); away.set(s.from, (away.get(s.from) ?? 0) + 1); touched.add(s.from); }
         if (s.to != null) enter(s.to);
       } else if (s.t === 'reopen') {
         if (s.to == null) return;
-        if (s.to === s.closer) { const f = flow(s.to); f.reopened++; f.orders.reopened.push(o.id); touched.add(s.to); }
+        if (s.to === s.closer) reopen(s.to);
         else enter(s.to);
       } else if (s.t === 'complete') {
         if (s.by == null) return;
@@ -203,12 +221,18 @@ export function assignedVsCompleted(orders: HistOrder[], from: string, to: strin
         f.ofAssigned[fate]++; f.orders.ofAssigned[fate].push(o.id);
       }
     }
+    if (unknownEnd && !touched.size) undated++;
     if (fromHolder && touched.size) { byHolderAll++; for (const id of touched) flow(id).byHolder++; }
   }
   const techs = [...flows.values()].filter((f) => f.openStart || f.assigned || f.reopened || f.completed || f.cancelled || f.movedAway || f.openEnd)
     .sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name));
-  return { techs, totalAssigned: techs.reduce((n, f) => n + f.assigned, 0), byHolder: byHolderAll };
+  return { techs, totalAssigned: techs.reduce((n, f) => n + f.assigned, 0), byHolder: byHolderAll, undated };
 }
+
+/** Of the orders assigned, those left with him: not cancelled, not moved away. Completed by him or still open with him. */
+export const keptOf = (f: TechFlow) => f.assigned - f.ofAssigned.cancelled - f.ofAssigned.movedAway;
+/** Completed of kept, the main share (owner, Dec 23 2026): a job cancelled or given to someone else was not his to finish. */
+export const keptShare = (f: TechFlow) => { const kept = keptOf(f); return kept ? Math.round((f.ofAssigned.completed / kept) * 1000) / 10 : 0; };
 
 /** Completed of assigned, as a share: 0 of 0 is 0% (the page says why in a footnote, never N/A). */
 export const completedShare = (f: TechFlow) => (f.assigned ? Math.round((f.ofAssigned.completed / f.assigned) * 1000) / 10 : 0);
