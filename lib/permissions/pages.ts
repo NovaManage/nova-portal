@@ -521,7 +521,7 @@ export const PAGES: Page[] = [
       // Given by name, like posting (owner, Dec 23 2026): the Inventory lead back-bills a planned unit's owner
       // before the appliance is installed or its serial is in. Everyone else enters the serial number first.
       act('inventory.bill_planned', 'Bill an appliance to its planned unit',
-        'Bills an appliance to the unit it is set aside for before it is installed, and sets a planned unit before its serial number is in. Everyone else enters the serial number first.', 'edit'),
+        'Bills an appliance to its planned unit before it is installed or its serial number is in.', 'edit'),
     ] },
   { key: 'inventory.activity', module: 'inventory', label: 'Activity',
     what: 'Every take, bring-back, install and move, by unit, property, person and week.',
