@@ -7,7 +7,7 @@
  * priority) is never touched by a read.
  */
 import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib/appwork';
-import { rmConfigured, withRm } from '@/lib/rm-client';
+import { RM_BUSY, rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
 import { addDays, boardShape, categoryOf, fromPublicMakeReady, isHome, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
@@ -302,6 +302,8 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
             fields: 'UnitID,PropertyID,Name,UnitType,CurrentOccupancyStatus,UnitStatuses', embeds: 'UnitType,CurrentOccupancyStatus,UnitStatuses' }));
         }
       } catch (e: any) {
+        // Another job has the login: it would be waited for again at every location. Left for the next look.
+        if (e?.message === RM_BUSY) throw e;
         problems.push(`Location ${loc} could not be read (${String(e?.message ?? e).slice(0, 120)}); its units were left as they were.`);
         continue;
       }
@@ -331,7 +333,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
         if (!error) added++;
       }
     }
-  });
+  }, { waitMs: RM_WAIT_MS });
   await db.from('compliance_mr_state').update({ rm_read_at: now, rm_error: problems.length ? problems.join(' ') : null }).eq('id', true);
   return added;
 }
@@ -342,6 +344,11 @@ const TYPE_RETRY_HOURS = 24;
 /* Lookups made before this moment used AppWork's external_id, which AppWork doesn't fill for Nova's
    units, so every one missed; they count as never made and are looked up again by name. */
 const TYPE_BY_NAME_FROM = '2026-11-18T22:00:00Z';
+
+/* The board is looked at every five minutes, so it doesn't queue for the portal's one Rent Manager login while
+   another job has it: it takes Rent Manager's part at the next look. It waited 45 seconds a location, and ran
+   out of its two minutes, each time the Collections morning was long (Dec 13, 14, 21 and 23 2026). */
+const RM_WAIT_MS = 10_000;
 
 /**
  * The unit type from the unit in Rent Manager (owner, Nov 18 2026), for cards not looked up yet.
@@ -402,7 +409,7 @@ export async function fillUnitTypes(db: Db): Promise<number> {
           if (type) found++;
         }
       }
-    });
+    }, { waitMs: RM_WAIT_MS });
   }
   for (let k = 0; k < missed.length; k += 300) {
     await db.from('compliance_mr_cards').update({ rm_checked_at: now }).in('card_id', missed.slice(k, k + 300)).is('rm_unit_type', null);

@@ -10,12 +10,12 @@
  * - Paid: the invoices and bills the portal posted are read back, and marked paid when Rent Manager says so
  *   (ePay makes the deposits; a person prints the checks), with the number of the check that paid each bill.
  */
-import { rmConfigured, withRm } from '@/lib/rm-client';
+import { rmConfigured, withRm, type RmOpts } from '@/lib/rm-client';
 import { locationName } from '@/lib/inventory-scope';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { checkRefs, refundsPaidBy } from '@/lib/inventory-run-core';
 
-export async function readUnits(db: any): Promise<{ units: number; gone: number; locations: number }> {
+export async function readUnits(db: any, rmOpts: RmOpts = {}): Promise<{ units: number; gone: number; locations: number }> {
   if (!rmConfigured()) throw new Error('Rent Manager isn’t set up on the server.');
   const [foundation, { data: out }] = await Promise.all([
     loadPropertyFoundation(db),
@@ -63,7 +63,7 @@ export async function readUnits(db: any): Promise<{ units: number; gone: number;
       const { data: lost } = await db.from('inventory_units').update({ gone_at: now }).eq('rm_location_id', loc).lt('seen_at', now).is('gone_at', null).select('id');
       gone += lost?.length ?? 0;
     }
-  });
+  }, rmOpts);
   return { units, gone, locations: byLoc.size };
 }
 
@@ -72,7 +72,7 @@ export async function readUnits(db: any): Promise<{ units: number; gone: number;
  * the check that paid it, found through each check line's BillDetailID (owner, Dec 23 2026), and a refund that
  * came with a run's bill is done with that check's number: that check is the refund.
  */
-export async function readPaid(db: any): Promise<number> {
+export async function readPaid(db: any, rmOpts: RmOpts = {}): Promise<number> {
   if (!rmConfigured()) return 0;
   const { data: open } = await db.from('inventory_rm_postings').select('id, kind, location_id, rm_id, run_id, bill_id')
     .eq('state', 'posted').is('paid_at', null).in('kind', ['invoice', 'location_bill', 'vendor_bill']).not('rm_id', 'is', null).limit(100);
@@ -95,7 +95,7 @@ export async function readPaid(db: any): Promise<number> {
       paid++;
       if (ref && p.kind === 'location_bill' && p.run_id && p.bill_id) await settleRefunds(db, p.run_id, p.bill_id, ref);
     }
-  });
+  }, rmOpts);
   return paid;
 }
 
