@@ -249,7 +249,8 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
   const rmProp = new Map(propIds.map((id: any) => [id, nodeOf(foundation, id)?.rmPropertyId ?? null]));
   const itemName = new Map((items ?? []).map((i: any) => [i.id, i.name]));
   const today = todayNY();
-  const week = `week of ${run.week_start}`;
+  // A run made now names the day it billed up to; a Monday run its week.
+  const week = run.kind === 'now' ? `billed ${run.week_end}` : `week of ${run.week_start}`;
 
   await withRm(async (rm) => {
     for (const b of bills ?? []) {
@@ -294,7 +295,7 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
       if (lbRow?.rm_id) {
         const r = await attach(db, rm, { doc_key: `run:${runId}:statement:${b.id}`, location_id: b.location_id, billRmId: lbRow.rm_id, run_id: runId, bill_id: b.id },
           async () => ({ bytes: await statementPdf({ title: label, location: where.location_name, invoiceRef: invoice?.ref ?? null, totalCents: b.total_cents,
-            lines: statementLines(mine) }), name: `Inventory statement ${run.week_start} ${CATEGORY[b.category]}${b.parts > 1 ? ` ${b.part} of ${b.parts}` : ''}.pdf`,
+            lines: statementLines(mine) }), name: `Inventory statement ${run.kind === 'now' ? run.week_end : run.week_start} ${CATEGORY[b.category]}${b.parts > 1 ? ` ${b.part} of ${b.parts}` : ''}.pdf`,
             type: 'application/pdf' }));
         if (r === 'posted') out.posted++; else if (r === 'waiting') out.waiting++; else out.stopped.push(`${label}: ${r}`);
       }

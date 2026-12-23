@@ -1384,3 +1384,16 @@ Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the te
 | Appliances `/inventory/appliances` | good (g g g g g g g g) | One billed early reads "Billed early to …" in the unit column instead of "Planned: …". No layout change. |
 | Inventory setup `/inventory/setup` | good (g g g g g g g g) | Rent Manager accounts is three short cards and one per location: "The same in every location" (Nova's vendor by name, an expense account number per type, picked from the billing location), "Only in" the billing location (stock accounts, Nova's property, charge types), then each location with its Ready badge, what its Rent Manager lacks, and only its customer account and optional bank to change. On open the page checks every location's Rent Manager and offers "Save what Rent Manager has" when they differ; the test project can't read Rent Manager, so it says each location shows what was saved. |
 | Activity `/inventory/activity` | good (g g g g g g g g) | An early bill reads "Billed to planned unit". No layout change. |
+
+## Inventory: a planned unit for each appliance; Bill now (Dec 23 2026)
+
+Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | The appliances card lists each appliance with its own planned unit ("Planned for …", "Billed early to …" or "No planned unit"), Set or Change with the unit picker in the row, "Bill the owner now" on each, and "Bill all N owners now" in the card's heading with one confirm listing them. The sub line says how many have a planned unit. On the phone each row stacks, badges and buttons under the unit. |
+| Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | "Planned unit for the appliances" (one for all) became "Planned units": a row for each appliance ("Fridge 18 CF · 1 of 2") with Set, Change and Clear. Without the early-bill switch, an appliance with no serial reads "Planned once its serial number is in". |
+| Weekly runs `/inventory/billing` | good (g g g g g g g g) | A primary "Bill now" beside "Prepare the week of … now" (now the secondary button). A run made now is named "Billed now, up to Dec 23, 2026" in the Run column. When nothing can be billed it says why, entry counts and reasons, in a stop alert. |
+| Run `/inventory/billing/[id]` | good (g g g g g g g g) | A run made now is titled "Billed now, up to …" with the lede "Everything not billed yet, up to …". Held-back reasons are said once each with their count instead of a line per entry. |
+| Inventory today `/inventory` | good (g g g g g g g g) | A run made now in the Billing band is named "Billed now, up to …"; the week figure counts only the Monday run of the week. No layout change. |
+| Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | An early bill not on a run yet says it goes on the next run (Weekly runs › Bill now, or Monday's). One line of wording; no layout change. |

@@ -2,11 +2,12 @@ import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
-import { loadItems, loadPurchase } from '@/lib/inventory-data';
+import { loadItems, loadPurchase, loadUnitsById, unitLabel } from '@/lib/inventory-data';
 import { Page, PageHead, Detail, Card, CardHead, CardBody, DL, Figures, LinkButton, Badge, Footnote } from '@/components/ui';
 import { fmtDate, fmtMoney, plural } from '@/components/ui/format';
 import PurchaseLines from './PurchaseLines';
 import PostPurchase from './PostPurchase';
+import PurchasePieces from './PurchasePieces';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,7 +29,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   const { purchase: p, lines } = found;
   const [items, { data: pieces }, { data: doc }, { data: posts }, perms] = await Promise.all([
     loadItems(sb, { all: true }),
-    sb.from('inventory_pieces').select('id, item_id, serial, status, purchase_line_id').in('purchase_line_id', lines.map((l) => l.id)),
+    sb.from('inventory_pieces').select('id, item_id, serial, status, purchase_line_id, intended_unit_id, created_at').in('purchase_line_id', lines.map((l) => l.id)).order('created_at').order('id'),
     p.document_id ? sb.from('inventory_documents').select('file_path, file_name').eq('id', p.document_id).maybeSingle() : Promise.resolve({ data: null }),
     sb.from('inventory_rm_postings').select('kind, state, rm_ref, error, posted_at').eq('purchase_id', id).order('claimed_at'),
     myPermissions(),
@@ -37,6 +38,14 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   // Posted in full: the purchase order, its bill, and the document on the bill when there is one.
   const allPosted = ['purchase_order', 'vendor_bill', ...(p.document_id ? ['attachment'] : [])].every((k) => (posts ?? []).some((r: any) => r.kind === k && ['posted', 'waiting_check'].includes(r.state)));
   const name = new Map(items.map((i) => [i.id, i.name]));
+  // Each appliance's planned unit, and which were billed to it early (a 'planned' entry not taken back).
+  const pieceIds = (pieces ?? []).map((pc: any) => pc.id);
+  const [units, { data: earlyMoves }] = await Promise.all([
+    loadUnitsById(sb, [...new Set((pieces ?? []).map((pc: any) => pc.intended_unit_id).filter(Boolean))] as string[]),
+    pieceIds.length ? sb.from('inventory_moves').select('piece_id').eq('kind', 'planned').is('voided_at', null).in('piece_id', pieceIds) : Promise.resolve({ data: [] }),
+  ]);
+  const billedEarly = new Set((earlyMoves ?? []).map((m: any) => m.piece_id));
+  const canEditPieces = holds(perms, 'inventory.appliances.appliances', 'edit');
   const link = doc ? (await supabaseAdmin()!.storage.from('inventory-files').createSignedUrl(doc.file_path, 900)).data?.signedUrl : null;
   const extrasCents = (p.extras ?? []).reduce((s, e) => s + e.cents, 0) + lines.filter((l) => !l.stock).reduce((s, l) => s + l.cents, 0);
 
@@ -55,19 +64,9 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
           .filter(Boolean).join(' + ') : '',
       }))} />
       {(pieces?.length ?? 0) > 0 && (
-        <Card>
-          <CardHead title={plural(pieces!.length, 'appliance')} />
-          <CardBody>
-            <ul className="n-list">
-              {pieces!.map((pc: any) => (
-                <li key={pc.id}>
-                  <a href={`/inventory/appliances/${pc.id}`}>{name.get(pc.item_id)}&nbsp;· <span className="n-tabular">{pc.serial ?? 'serial when it arrives'}</span></a>
-                  <Badge tone={pc.status === 'installed' ? 'ok' : pc.status === 'ordered' ? 'neutral' : pc.status === 'in_stock' ? 'info' : 'warn'}>{STATUS[pc.status]}</Badge>
-                </li>
-              ))}
-            </ul>
-          </CardBody>
-        </Card>
+        <PurchasePieces canEdit={canEditPieces} canBillEarly={canEditPieces && holds(perms, 'inventory.bill_planned', 'allow')}
+          pieces={pieces!.map((pc: any) => ({ id: pc.id, kind: name.get(pc.item_id) ?? '', serial: pc.serial, status: pc.status, status_label: STATUS[pc.status] ?? pc.status,
+            planned: pc.intended_unit_id ? { id: pc.intended_unit_id, name: unitLabel(units.get(pc.intended_unit_id)) } : null, early: billedEarly.has(pc.id) }))} />
       )}
       <Footnote>Each line’s share of the extras is in proportion to its amount, to the penny; a line’s odd cents go one each to its first pieces.</Footnote>
     </>

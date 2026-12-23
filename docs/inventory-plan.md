@@ -314,7 +314,7 @@ counts (a view without cost), pieces (no cost column; cost is in purchase lines)
 
 Pages and parts: `inventory.today`, `inventory.purchases`, `inventory.stock`, `inventory.appliances`,
 `inventory.activity`, `inventory.billing`, `inventory.setup`, and `inventory.field` (all field pages and
-`/inventory/field/find`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`, `inventory.bill_planned` ("Bill an appliance to its planned unit", given by name: bills the owner before it is installed or its serial is in; without it, an appliance that has arrived needs its serial before anything else is done with it).
+`/inventory/field/find`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`, `inventory.bill_planned` ("Bill an appliance to its planned unit", given by name: bills the owner before it is installed or its serial is in; without it, an appliance that has arrived needs its serial before anything else is done with it). Each expected appliance has its own planned unit (on the review form and the purchase page), and Weekly runs › Bill now bills everything waiting up to today as a run of its own (Dec 23 2026).
 New built-in role **Field staff**: Field only (Edit), nothing else. Office editor: Edit on the office pages;
 Read only: View. `Access change:` line in the PR.
 

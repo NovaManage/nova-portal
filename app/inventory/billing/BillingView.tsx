@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Page, PageHead, Card, CardHead, CardBody, DataTable, Badge, Button, Alert, Empty, TextButton, Footnote, type Column } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtMoney, plural } from '@/components/ui/format';
-import { prepareNow, checkPostingNow, confirmFirst } from '@/lib/inventory-billing-actions';
+import { prepareNow, billNow, checkPostingNow, confirmFirst } from '@/lib/inventory-billing-actions';
 import { RUN_STATUS, POST_KIND, POST_STATE } from './words';
 import { plainError } from '@/lib/plain-error';
 
-type RunRow = { id: string; weekStart: string; weekEnd: string; status: string; postedAt: string | null; bills: number; total: number; blocked: number; byHand: number };
+type RunRow = { id: string; name: string; now: boolean; weekStart: string; weekEnd: string; status: string; postedAt: string | null; bills: number; total: number; blocked: number; byHand: number };
 type OpenRow = { id: string; kind: string; place: string; state: string; ref: string | null; amount: number | null; error: string | null; at: string; href: string | null };
 
 export default function BillingView({ runs, open, due, missing, canPrepare, canPost }: {
@@ -27,7 +27,7 @@ export default function BillingView({ runs, open, due, missing, canPrepare, canP
   };
 
   const columns: Column<RunRow>[] = [
-    { key: 'weekStart', label: 'Week', kind: 'date', render: (r) => <Link href={`/inventory/billing/${r.id}`}>{fmtDate(r.weekStart, { year: false })} to {fmtDate(r.weekEnd)}</Link> },
+    { key: 'weekStart', label: 'Run', kind: 'date', render: (r) => <Link href={`/inventory/billing/${r.id}`}>{r.now ? r.name : `${fmtDate(r.weekStart, { year: false })} to ${fmtDate(r.weekEnd)}`}</Link> },
     { key: 'status', label: 'Status', render: (r) => <Badge tone={RUN_STATUS[r.status]?.tone ?? 'neutral'}>{RUN_STATUS[r.status]?.label ?? r.status}</Badge> },
     { key: 'bills', label: 'Checks', kind: 'num' },
     { key: 'total', label: 'Billed', kind: 'money', total: 'sum' },
@@ -39,11 +39,16 @@ export default function BillingView({ runs, open, due, missing, canPrepare, canP
 
   return (
     <Page template="list">
-      <PageHead title="Weekly runs" lede="Each Monday the week before is priced and cut into checks of up to the cap, one per location and type. Posting sends the invoices and bills to Rent Manager; the checks are printed there."
+      <PageHead title="Weekly runs" lede="Each Monday the week before is priced and cut into checks of up to the cap, one per location and type. Bill now does the same at once for everything not billed yet. Posting sends the invoices and bills to Rent Manager; the checks are printed there."
         short="The weekly runs and what Rent Manager still needs."
-        actions={canPrepare && due ? <Button variant="primary" busy={busy === 'prepare'}
-          onClick={() => act('prepare', prepareNow, (r) => { router.push(`/inventory/billing/${r.runId}`); return null; })}>
-          Prepare the week of {fmtDate(due.start)} now</Button> : undefined} />
+        actions={canPrepare ? <>
+          {due && <Button busy={busy === 'prepare'}
+            onClick={() => act('prepare', prepareNow, (r) => { router.push(`/inventory/billing/${r.runId}`); return null; })}>
+            Prepare the week of {fmtDate(due.start)} now</Button>}
+          <Button variant="primary" busy={busy === 'now'}
+            onClick={() => act('now', billNow, (r) => (r.empty ? r.empty : (router.push(`/inventory/billing/${r.runId}`), null)))}>
+            Bill now</Button>
+        </> : undefined} />
       {error && <Alert tone="stop" slim title={error} />}
       {note && <Alert tone="ok" slim title={note} />}
       {missing.length > 0 && <Alert tone="info" slim title={<>No run was prepared for the week{missing.length > 1 ? 's' : ''} of {missing.map((w) => fmtDate(w)).join(', ')}.

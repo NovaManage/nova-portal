@@ -1,4 +1,9 @@
 /** Billing's words, shared by the list and one run (a plain module, so the server pages can read them too). */
+import { fmtDate } from '@/components/ui/format';
+
+/** A run's name: the week a Monday run bills, or the day a run made now billed up to (owner, Dec 23 2026). */
+export const runName = (r: { kind?: string | null; week_start: string; week_end: string }) =>
+  r.kind === 'now' ? `Billed now, up to ${fmtDate(r.week_end)}` : `Week of ${fmtDate(r.week_start)}`;
 export const RUN_STATUS: Record<string, { label: string; tone: 'ok' | 'info' | 'warn' | 'stop' | 'neutral' }> = {
   prepared: { label: 'Ready to post', tone: 'info' }, posting: { label: 'Posting', tone: 'info' }, posted: { label: 'Posted', tone: 'ok' },
   stopped: { label: 'Stopped', tone: 'stop' }, empty: { label: 'Nothing to bill', tone: 'neutral' },
