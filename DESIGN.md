@@ -189,7 +189,9 @@ A row of key figures in one white strip split by hairlines (two-up on a phone). 
 
 ### Table: `<DataTable>`
 The one table for registers and money. A table of six columns or fewer keeps a reading width (`--table-max`, 1200px) on a wide screen inside its full-width card, so a row's title, figures and actions stay within one sweep of the eye; a table of more columns (a run's every figure, a schedule) takes the room it is given. `check:layout` fails a row of six cells or fewer, or a queue row, stretched past 1,400px.
-- `pageSize` shows the first rows of a long table (hundreds of tenants), then "Showing 100 of 614", Show more and Show all; sorting and the totals row still cover every row.
+- `pageSize` shows the first rows of a long table (hundreds of tenants), then "Showing 100 of 614", Show more and Show all; sorting and the totals row still cover every row. With `showAll="technicians"` there is one button instead, "Show all 25 technicians" (then "Show the first 10"), for a short list held back so what is under it stays near.
+- `totalsTop` puts the totals row first, over the rows, where the whole team matters before each person.
+- `loading={n}` holds n rows, the totals row and the button open while the rows are read, so nothing under the table moves when they arrive.
 - **Every column sorts** (click the heading; the order is remembered for the session). Empty values sort last.
 - `kind: 'money'` and `'num'` are mono and right-aligned; money uses brackets for negatives.
 - **Totals:** `total: 'sum'` on a column and `totalsLabel` show a totals row under a 2px ink rule, summed in cents so it ties to the rows shown.

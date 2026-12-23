@@ -693,6 +693,155 @@ await (async () => {
     assert.equal(SLOWED_MAX, 8);
   });
 }
+await (async () => {
+  const name = 'assigned vs. completed (Dec 22 2026): handovers, reopens, cancels and the balance, in New York days';
+  try {
+    const { assignedVsCompleted, balances, completedShare, keptOf, keptShare, monthsOf, stepsOf, teamTotal, closedBefore } = await import('../lib/compliance-assigned.ts');
+    let id = 1;
+    const E = (at: string, kind: any, techId: number | null = null) => ({ id: id++, at, kind, techId });
+    const O = (oid: number, state: string, holderId: number | null, events: any[] | null, extra: any = {}) =>
+      ({ id: oid, state, holderId, createdAt: null, assignedAt: null, completedAt: null, events, ...extra });
+    const A = 1, B = 2;   // two technicians
+    const orders = [
+      // 1. Moved A -> B inside the period, B completes: both get Assigned; A Moved away; only B the completion.
+      O(1, 'completed', B, [E('2026-06-02T14:00:00Z', 'assigned', A), E('2026-06-05T14:00:00Z', 'revoked', A), E('2026-06-05T14:00:30Z', 'assigned', B), E('2026-06-06T14:00:00Z', 'completed')]),
+      // 2. Moved A -> B after the period's end: A holds it open at the end; B nothing in the period.
+      O(2, 'open', B, [E('2026-06-10T14:00:00Z', 'assigned', A), E('2026-07-02T14:00:00Z', 'revoked', A), E('2026-07-02T14:00:10Z', 'assigned', B)]),
+      // 3. Assigned twice to the same technician while he holds it: once.
+      O(3, 'completed', A, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'assigned', A), E('2026-06-08T14:00:00Z', 'completed')]),
+      // 4. Taken back and given back to him the same minute: not moved away, not assigned again.
+      O(4, 'open', A, [E('2026-06-03T15:00:00Z', 'assigned', A), E('2026-06-09T15:00:00Z', 'revoked', A), E('2026-06-09T15:00:20Z', 'assigned', A)]),
+      // 5. Cancelled while A held it; the taking back AppWork writes with it is the cancellation, not a move.
+      O(5, 'cancelled', null, [E('2026-06-03T16:00:00Z', 'assigned', A), E('2026-06-12T16:00:00Z', 'revoked', A), E('2026-06-12T16:00:05Z', 'cancelled')]),
+      // 6. Reopened back to A (a new "assigned" after "completed"), and completed again: two completions, one reopened later.
+      O(6, 'completed', A, [E('2026-06-03T17:00:00Z', 'assigned', A), E('2026-06-04T17:00:00Z', 'completed'), E('2026-06-10T17:00:00Z', 'assigned', A), E('2026-06-11T17:00:00Z', 'completed')]),
+      // 7. Assigned before the period, completed in it: open at start, completed, not Assigned.
+      O(7, 'completed', A, [E('2026-05-20T14:00:00Z', 'assigned', A), E('2026-06-15T14:00:00Z', 'completed')]),
+      // 8. Reopened and given to B: Assigned for B, not Moved away for A; B still has it open.
+      O(8, 'open', B, [E('2026-06-03T18:00:00Z', 'assigned', A), E('2026-06-04T18:00:00Z', 'completed'), E('2026-06-20T18:00:00Z', 'assigned', B)]),
+      // 9. Taken back and given to nobody: moved away.
+      O(9, 'open', null, [E('2026-06-03T19:00:00Z', 'assigned', A), E('2026-06-21T19:00:00Z', 'revoked', A)]),
+      // 10. Given to A, moved to B, given back to A in the period: Assigned once, no Moved away; B Assigned and Moved away.
+      O(10, 'open', A, [E('2026-06-03T20:00:00Z', 'assigned', A), E('2026-06-05T20:00:00Z', 'assigned', B), E('2026-06-07T20:00:00Z', 'assigned', A)]),
+      // 11. Not read in full yet: counted by who holds it now, when AppWork says it was assigned.
+      O(11, 'completed', A, null, { assignedAt: '2026-06-03T21:00:00Z', completedAt: '2026-06-04T21:00:00Z' }),
+      // 12. 11:30 PM New York on May 31 is June 1 in UTC: before the period.
+      O(12, 'open', A, [E('2026-06-01T03:30:00Z', 'assigned', A)]),
+    ];
+    const r = assignedVsCompleted(orders as any, '2026-06-01', '2026-06-30', new Map([[A, 'Tech Ana'], [B, 'Tech Bo']]));
+    const a = r.techs.find((f) => f.techId === A)!, b = r.techs.find((f) => f.techId === B)!;
+    assert.deepEqual(a.orders.assigned.sort((x, y) => x - y), [1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+    assert.deepEqual(a.orders.openStart.sort((x, y) => x - y), [7, 12], 'held at the start, in New York days');
+    assert.deepEqual([a.reopened, a.orders.reopened], [1, [6]]);
+    assert.deepEqual(a.orders.completed.sort((x, y) => x - y), [3, 6, 6, 7, 8, 11], 'every completion while he held it');
+    assert.equal(a.completedReopenedLater, 2, 'the first completions of 6 and 8 were reopened later');
+    assert.deepEqual(a.orders.cancelled, [5]);
+    assert.deepEqual(a.orders.movedAway.sort((x, y) => x - y), [1, 9], 'not 4 (same minute, same man), not 8 (reopened to B), not 10 (given back)');
+    assert.deepEqual(a.orders.openEnd.sort((x, y) => x - y), [2, 4, 10, 12]);
+    assert.ok(balances(a), 'A balances');
+    assert.deepEqual(b.orders.assigned.sort((x, y) => x - y), [1, 8, 10]);
+    assert.deepEqual([b.orders.completed, b.orders.movedAway, b.orders.openEnd, b.openStart], [[1], [10], [8], 0]);
+    assert.ok(balances(b), 'B balances');
+    // Of A's assigned, as of now: the four add up to Assigned.
+    assert.deepEqual(a.orders.ofAssigned.completed.sort((x, y) => x - y), [3, 6, 11]);
+    assert.deepEqual(a.orders.ofAssigned.open.sort((x, y) => x - y), [4, 10]);
+    assert.deepEqual(a.orders.ofAssigned.cancelled, [5]);
+    assert.deepEqual(a.orders.ofAssigned.movedAway.sort((x, y) => x - y), [1, 2, 8, 9]);
+    const of = a.ofAssigned; assert.equal(of.completed + of.open + of.cancelled + of.movedAway, a.assigned);
+    assert.equal(completedShare(a), 30);
+    assert.deepEqual([a.byHolder, r.byHolder], [1, 1], 'one order counted by who holds it now');
+    assert.equal(r.totalAssigned, 13);
+    assert.equal(completedShare({ assigned: 0, ofAssigned: { completed: 0 } } as any), 0, '0 of 0 is 0%, never N/A');
+    // Across the period's end: in July, 2 is B's (Assigned), and A's Moved away.
+    const jul = assignedVsCompleted(orders as any, '2026-07-01', '2026-07-31');
+    const ja = jul.techs.find((f) => f.techId === A)!, jb = jul.techs.find((f) => f.techId === B)!;
+    assert.ok(ja.orders.movedAway.includes(2) && jb.orders.assigned.includes(2) && jul.techs.every(balances));
+    // Every month of a longer period balances, and the months add up to the period's flows.
+    const months = monthsOf('2026-05-15', '2026-07-10');
+    assert.deepEqual(months.map((m) => [m.from, m.to]), [['2026-05-15', '2026-05-31'], ['2026-06-01', '2026-06-30'], ['2026-07-01', '2026-07-10']]);
+    const whole = assignedVsCompleted(orders as any, '2026-05-15', '2026-07-10');
+    const parts = months.map((m) => assignedVsCompleted(orders as any, m.from, m.to));
+    for (const t of whole.techs) {
+      assert.ok(balances(t));
+      const sum = (k: 'completed' | 'cancelled') => parts.reduce((n, p) => n + (p.techs.find((x) => x.techId === t.techId)?.[k] ?? 0), 0);
+      assert.equal(sum('completed'), t.completed); assert.equal(sum('cancelled'), t.cancelled);
+    }
+    // AppWork's own "reopen" (live, Dec 22 2026) comes before the "assigned" that says who gets it: to someone
+    // else it is Assigned for them, never Reopened and then Moved away for whoever completed it.
+    {
+      const ro = (oid: number, to: number) => O(oid, 'open', to, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'completed'),
+        E('2026-06-10T14:00:00Z', 'reopened'), E('2026-06-10T14:00:07Z', 'assigned', to)]);
+      assert.deepEqual(stepsOf(ro(30, B) as any).steps.map((s: any) => [s.t, s.to ?? null]), [['move', A], ['complete', null], ['reopen', B]]);
+      const rr = assignedVsCompleted([ro(30, B), ro(31, A)] as any, '2026-06-01', '2026-06-30', new Map([[A, 'Tech Ana'], [B, 'Tech Bo']]));
+      const a = rr.techs.find((t) => t.techId === A)!, b = rr.techs.find((t) => t.techId === B)!;
+      assert.deepEqual([a.assigned, a.reopened, a.completed, a.movedAway, a.openEnd], [2, 1, 2, 0, 1], 'Ana: reopened once (31), never moved away (30)');
+      assert.deepEqual([b.assigned, b.reopened, b.openEnd], [1, 0, 1], 'Bo: 30 is assigned to him');
+      assert.ok(balances(a) && balances(b));
+      // A "reopen" with no assignment after it reopens to whoever held it.
+      assert.deepEqual(stepsOf(O(32, 'open', A, [E('2026-06-03T14:00:00Z', 'assigned', A), E('2026-06-04T14:00:00Z', 'completed'), E('2026-06-10T14:00:00Z', 'reopened')]) as any)
+        .steps.map((s: any) => s.t), ['move', 'complete', 'reopen']);
+    }
+    // Reopened after completed and brought back after cancelled are counted apart; cancelled counts every time (owner, Dec 23 2026).
+    {
+      const again = O(40, 'completed', A, [E('2026-06-02T14:00:00Z', 'assigned', A), E('2026-06-03T14:00:00Z', 'cancelled'), E('2026-06-04T14:00:00Z', 'assigned', A),
+        E('2026-06-05T14:00:00Z', 'cancelled'), E('2026-06-06T14:00:00Z', 'assigned', A), E('2026-06-07T14:00:00Z', 'completed'), E('2026-06-08T14:00:00Z', 'assigned', A), E('2026-06-09T14:00:00Z', 'completed')]);
+      // Cancelled before the period and brought back in it: what closed it is known from before the period.
+      const earlier = O(41, 'open', A, [E('2026-05-02T14:00:00Z', 'assigned', A), E('2026-05-03T14:00:00Z', 'cancelled'), E('2026-06-04T14:00:00Z', 'assigned', A)]);
+      // Completed by A, reopened to B, handed back to A: A's second time, after a completion.
+      const back = O(42, 'open', A, [E('2026-06-02T15:00:00Z', 'assigned', A), E('2026-06-03T15:00:00Z', 'completed'), E('2026-06-04T15:00:00Z', 'assigned', B), E('2026-06-05T15:00:00Z', 'assigned', A)]);
+      const f = assignedVsCompleted([again, earlier, back] as any, '2026-06-01', '2026-06-30').techs.find((t) => t.techId === A)!;
+      assert.deepEqual([f.orders.reopenedDone, f.orders.reopenedCancelled], [[40, 42], [40, 40, 41]]);
+      assert.equal(f.reopenedDone + f.reopenedCancelled, f.reopened, 'the two add up to Reopened');
+      assert.deepEqual([f.cancelled, new Set(f.orders.cancelled).size], [2, 1], 'cancelled twice, one order');
+      assert.ok(balances(f));
+    }
+    // Completed of kept: out of assigned less cancelled and moved away; nothing kept is 0%, never N/A.
+    assert.deepEqual([keptOf(a), keptShare(a)], [5, 60]);
+    assert.equal(keptShare({ assigned: 2, ofAssigned: { completed: 0, open: 0, cancelled: 1, movedAway: 1 } } as any), 0);
+    // The team's total: counts summed, the share worked out from the sums, not an average of shares (owner, Dec 23 2026).
+    {
+      const t = teamTotal([{ done: 1, kept: 1 }, { done: 1, kept: 99 }], ['done', 'kept']);
+      assert.deepEqual(t, { done: 2, kept: 100 }, '2 of 100 is 2%; the average of 100% and 1% would be 50.5%');
+      const [x, y] = r.techs.map((f) => ({ assigned: f.assigned, openEnd: f.openEnd }));
+      assert.deepEqual(teamTotal([x, y], ['assigned', 'openEnd']), { assigned: a.assigned + b.assigned, openEnd: a.openEnd + b.openEnd }, 'order 1, moved from Ana to Bo, is in both');
+      assert.deepEqual(teamTotal([] as any[], ['assigned']), { assigned: 0 });
+    }
+    // Cancelled for good before the period: not sent to the page, and leaving it out changes nothing.
+    {
+      const gone = O(60, 'cancelled', null, [E('2026-05-02T14:00:00Z', 'assigned', A), E('2026-05-03T14:00:00Z', 'cancelled')]);
+      const from = '2026-05-31T00:00:00Z';
+      assert.equal(closedBefore('cancelled', null, gone.events, from), true);
+      assert.equal(closedBefore('cancelled', null, null, from), false, 'not read yet: kept');
+      assert.equal(closedBefore('cancelled', null, [E('2026-05-02T14:00:00Z', 'status')], from), false, 'no cancellation in its history: kept');
+      assert.equal(closedBefore('cancelled', '2026-06-04T14:00:00Z', gone.events, from), false, 'a later closing date on the order: kept');
+      assert.equal(closedBefore('open', null, gone.events, from), false);
+      assert.equal(closedBefore('cancelled', null, [...gone.events, E('2026-06-03T14:00:00Z', 'assigned', A)], from), false, 'brought back in the period: kept');
+      assert.deepEqual(assignedVsCompleted([...orders, gone] as any, '2026-06-01', '2026-06-30').techs, assignedVsCompleted(orders as any, '2026-06-01', '2026-06-30').techs);
+    }
+    // A cancelled order whose history isn't read has no cancellation date: said, so a past period isn't taken as final.
+    {
+      const un = [O(50, 'cancelled', A, null, { createdAt: '2026-04-16T12:00:00Z', assignedAt: '2026-04-16T12:00:00Z' }), O(51, 'cancelled', null, null, { createdAt: '2026-02-18T12:00:00Z' }),
+        O(52, 'cancelled', null, null, { createdAt: '2026-08-01T12:00:00Z' }), O(53, 'cancelled', A, null, { createdAt: '2026-06-05T12:00:00Z', assignedAt: '2026-06-05T12:00:00Z' })];
+      const u = assignedVsCompleted(un as any, '2026-06-01', '2026-06-30');
+      assert.deepEqual([u.undated, u.byHolder], [2, 1], '50 and 51 could have been cancelled in June; 52 came after it; 53 is counted by its holder');
+      const read = assignedVsCompleted([{ ...un[0], events: [E('2026-04-16T12:00:00Z', 'assigned', A), E('2026-06-16T12:00:00Z', 'cancelled')] }] as any, '2026-06-01', '2026-06-30');
+      assert.deepEqual([read.undated, read.techs[0].openStart, read.techs[0].cancelled], [0, 1, 1], 'once read, it was open at the start and cancelled in June');
+    }
+    // A cancellation AppWork wrote no event for still closes the order, at its last event.
+    assert.deepEqual(stepsOf(O(20, 'cancelled', A, [E('2026-06-03T14:00:00Z', 'assigned', A)]) as any).steps.map((s) => s.t), ['move', 'cancel']);
+    // Inspections: by their creation day and whoever holds them now; open at start and end; cancelled left out.
+    const { inspectionCounts } = await import('../lib/compliance-assigned.ts');
+    const ins = inspectionCounts([
+      { id: 1, techId: A, state: 'completed', created: '2026-05-20T14:00:00Z', completed: '2026-06-02T14:00:00Z' },
+      { id: 2, techId: A, state: 'open', created: '2026-06-05T14:00:00Z', completed: null },
+      { id: 3, techId: A, state: 'completed', created: '2026-06-05T14:00:00Z', completed: '2026-07-02T14:00:00Z' },
+      { id: 4, techId: A, state: 'cancelled', created: '2026-06-05T14:00:00Z', completed: null },
+    ], '2026-06-01', '2026-06-30');
+    assert.deepEqual(ins.map((x) => [x.openStart, x.created, x.completed, x.openEnd]), [[1, 2, 1, 2]]);
+    assert.equal(ins[0].openStart + ins[0].created - ins[0].completed, ins[0].openEnd, 'inspections balance too');
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
 
 /* ------------------------------------------------- the monthly move-out report (owner, Dec 23 2026) */
 {

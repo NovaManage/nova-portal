@@ -1329,6 +1329,25 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, with the s
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | A new card above the reads, "Does the portal match AppWork?", lists each difference from the morning check as a problem (the system's `Issues`): a property with no work orders at all, and a property whose work orders or move-out inspections count differently by status, AppWork's figure beside the portal's. Its count shows in the sections list. With none it says every property matched, and when. On the phone each problem wraps under its mark; nothing runs sideways. |
 
+### Dec 22 2026: Technicians, assigned and completed
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1 to Nov 17 2026, with the seed's order histories (handovers, reopens, cancellations, and about one order in thirty not read yet).
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | A new card under the ranking, "Assigned and completed · period", says up front that these are job counts, not effort. Work orders, Inspections or Both; one row per technician: Assigned, Completed of assigned (count and %), Open at start → end, with a total. A warning says how many orders are still counted by who holds them now, a red one names any technician whose numbers don't add up, and the footnote covers 0 of 0, a recent period and the inspections' basis. A technician's record shows the figures, how the work orders add up line by line, what became of those assigned, inspections, the orders behind each line (click a line) and month by month; Compare puts two or more side by side. The ranking above is unchanged. On the phone the rows stack, the notice and figures wrap, and nothing runs sideways. |
+| Compliance setup: daytime reads `/compliance/setup` | good (g g g g g g g g) | The reads section says when the portal reads (each morning for the day before, and four times through the day for today), and the last ten reads name a daytime read "Daytime read" beside "Morning read" and "Refresh". Only words changed; at 1440, 2752 and the phone at 160% text the table and intro wrap as before, nothing runs sideways. |
+
+### Dec 23 2026: Technicians, assigned and completed, completed of kept
+
+Looked at on the test project at 1440, 2752 and an iPhone 14 at 160% text, Jun 1 to Nov 17 2026, with the seed's order histories.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians: assigned and completed `/compliance/technicians` | good (g g g g g g g g) | "Completed of kept" (assigned less cancelled and moved away) is the main share, in bold, with Completed of assigned beside it, in the table, the record, month by month and Compare; the footnote explains both. A second notice says how many cancelled orders have no cancellation date yet, so the period can still change. In a technician's record, reopened after completed and brought back after cancelled are separate lines, and a line that counts an order more than once says how many different orders it is. Share of all assigned moved under Assigned, so the figures keep one row. The tables fit at every width; on the phone the rows stack and nothing runs sideways. |
+| Technicians: order of the page `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed now sits between the figures and the ranking. Its Total row is filled in for every column and heads the table, tinted; ten technicians show, then "Show all 25 technicians". The two notices became one line, "Can still change", with Why. While the numbers are read the rows, total and button are held open, so the ranking under it stays where it is. On the phone the total is one tinted card and nothing runs sideways. |
+| The design gallery `/design` | good (g g g g g g g g) | Table gains two examples: the total first with "Show all", and a table still being read. |
+
 ### Dec 22 2026: Compliance setup, a property with no work orders is a note
 
 Looked at on the test project at 1440, 2752 and a phone at 160% text, with the seed's last read carrying two differences and one property with no work orders.
