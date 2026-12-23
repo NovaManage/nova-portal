@@ -13,7 +13,7 @@
 import { withRm, type RmClient } from '@/lib/rm-client';
 import { appworkConfigured, awChatter, awEventKind, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, orderEventsOf, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
-import { readAll } from '@/lib/supabase/read-all';
+import { readAll, readAllByKey, retryTimeout } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
   addDays, classifyEviction, clean, compareWithAppWork, orderDifferences, ts, type CheckOrder, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer,
@@ -278,18 +278,47 @@ async function settleInspections(db: Db, returned: Set<number>, seen: string, is
     + `${failed ? `, ${failed} could not be looked up` : ''}${look.left ? `, ${look.left} left for the next run` : ''}.`);
 }
 
+/** What a run needs of every kept order. Not its events (timing_raw, about 47 MB of text for 18,000 orders):
+    those are read by loadKeptEvents, for the few orders that need them. */
+const KEPT_COLUMNS = 'order_id, detail, assigned_at, started_at, work_minutes, work_from, work_spans, state, status, seen_at, property_id, created_at_aw, completed_at, completed_by, completed_by_id, completed_by_type';
+
 /**
  * Every order kept, read whole. Until Dec 2026 this was one plain select, which stops at 1,000 rows
  * (of 12,000): every other order looked never read, and the run wrote detail false and no timers over
  * what an earlier run had saved, so most technicians' hours by day were lost. A read that fails stops
- * the run rather than carry on with part of the table.
+ * the run rather than carry on with part of the table. By key and without the events since Dec 23 2026,
+ * when a daytime read ran out of time here (owner).
  */
-export async function keptOrders(db: Db): Promise<Map<number, any>> {
-  const { data, error } = await readAll<any>(() => db.from('compliance_work_orders')
-    .select('order_id, detail, assigned_at, started_at, work_minutes, work_from, timing_raw, work_spans, state, status, seen_at, property_id, created_at_aw, completed_at, completed_by, completed_by_id, completed_by_type')
-    .order('order_id'));
+export async function keptOrders(db: Db, pauseMs?: number): Promise<Map<number, any>> {
+  const { data, error } = await readAllByKey<any>((after, limit) => {
+    const q = db.from('compliance_work_orders').select(KEPT_COLUMNS);
+    return (after == null ? q : q.gt('order_id', after)).order('order_id').limit(limit);
+  }, (r) => Number(r.order_id), { pauseMs });
   if (error) throw new Error(`The kept AppWork orders could not be read: ${error.message}`);
   return new Map<number, any>(data.map((r: any) => [Number(r.order_id), r]));
+}
+
+/**
+ * The version of the rules the hours and the time to done are worked out by (timeOf, timerSpans,
+ * timingEvents, completerOf). RAISE IT when any of them changes: the next run then reads every order's
+ * events and works them all out again. Otherwise the saved numbers stand, being the same rules on the same events.
+ */
+export const TIMING_RULES = 1;
+
+/** Whether a kept order not read in full this time needs its events: the rules changed, it is open (a running
+    timer counts up to when it was last seen), or its state or completion moved since its numbers were saved. */
+export function needsKeptEvents(n: { state: string; completedAt: string | null }, k: { state?: string; completed_at?: string | null }, rulesChanged: boolean): boolean {
+  const at = (v: string | null | undefined) => (v ? Date.parse(v) : null);
+  return rulesChanged || n.state === 'open' || k.state !== n.state || at(k.completed_at) !== at(n.completedAt);
+}
+
+/** Puts the kept events on these orders. One that can't be read stops the run, as keptOrders does. */
+export async function loadKeptEvents(db: Db, kept: Map<number, any>, ids: number[], pauseMs?: number): Promise<void> {
+  for (const part of chunks(ids, 200)) {
+    const { data, error } = await retryTimeout<any>(() => db.from('compliance_work_orders').select('order_id, timing_raw').in('order_id', part), pauseMs);
+    if (error) throw new Error(`The kept AppWork orders' events could not be read: ${error.message}`);
+    for (const r of data ?? []) { const k = kept.get(Number(r.order_id)); if (k) k.timing_raw = r.timing_raw; }
+  }
 }
 
 /**
@@ -403,6 +432,70 @@ export function wantsFullRead(n: { state: string; completedAt: string | null }, 
   return a !== b;
 }
 
+/**
+ * One order's row to keep, and its history: as AppWork has it now (`n`, with `d` when it was read in full
+ * this time), and what was saved before (`k`) for everything not read this time. `k.timing_raw` is there
+ * only when loadKeptEvents read it. The row carries timing_raw only when AppWork gave the events this time:
+ * left out, the saved events stay as they are (see saveOrders).
+ */
+export function orderToKeep(n: WorkOrder, d: any, k: any, seen: string): { row: any; history: any[] } {
+  const keptEvents: any[] | null = !d && Array.isArray(k?.timing_raw) ? k.timing_raw : null;
+  if (!d && k?.detail) {
+    n.detail = true;
+    n.assignedAt = n.assignedAt ?? k.assigned_at;
+    // Worked out again from the kept events when they were read; else as saved, by the same rules from the same events.
+    const t = keptEvents ? timeOf(timingEvents(keptEvents), { completed_at: n.completedAt }) : null;
+    n.startedAt = t ? t.startedAt ?? n.startedAt ?? k.started_at : k.started_at ?? n.startedAt;
+    n.workMinutes = t ? t.minutes : (k.work_minutes != null ? Number(k.work_minutes) : null); n.workFrom = t ? t.from : k.work_from;
+  }
+  /* Every status event is kept (owner, Dec 22 2026: who it was assigned to, taken back from, completed by,
+     cancelled, reopened), not only the timers: notes, pictures and files are left out. */
+  const read: any[] | null = d && Array.isArray(d.events) ? d.events
+    .filter((e: any) => !awChatter(e?.event_name))
+    .map((e: any) => { const { attachments, ...rest } = e ?? {}; return rest; }) : null;
+  const timing = read ?? keptEvents;
+  // An open order read for its timers is not "read in full": that is kept for its read once it is closed.
+  if (n.state === 'open') n.detail = false;
+  else if (d && (n.state === 'completed' || n.state === 'cancelled')) n.detail = true;
+  /* Its timers' stretches, finished or not: hours worked are counted day by day from them (owner, Dec 3
+     2026). A timer never stopped runs to completion on a finished job, and to the moment it was read on an open one. */
+  const spans = (n.state === 'open' || n.state === 'completed') && timing
+    ? timerSpans(timingEvents(timing), n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
+  n.spans = spans ?? (n.state === 'cancelled' ? null : k?.work_spans ?? null);
+  /* Who completed it, and each status event in its own table (compliance_order_assignments), as AppWork has
+     them, for an order read in full this time; the ones kept before were brought over by the migration.
+     Kept for the record only: no count or ranking reads who completed it (owner, Dec 22 2026). */
+  const doneBy = n.state !== 'completed' ? null : timing ? completerOf(timing)
+    : k?.completed_by ? { name: k.completed_by, id: k.completed_by_id ?? null, type: k.completed_by_type ?? null } : null;
+  const history = !read ? [] : orderEventsOf(read).map((a) => ({ event_id: a.eventId, order_id: n.orderId, event: a.event, kind: a.kind,
+    tech_id: a.techId, tech_name: a.techName, at: a.at, by_name: a.byName, by_type: a.byType }));
+  const row = {
+    order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,
+    category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
+    assigned_to: n.assignedTo, assigned_to_id: n.assignedToId, assigned_to_type: n.assignedToType,
+    created_at_aw: n.createdAt, assigned_at: n.assignedAt, started_at: n.startedAt, completed_at: n.completedAt,
+    work_minutes: n.workMinutes ?? (k?.work_minutes ?? null), work_from: n.workFrom ?? (k?.work_from ?? null), detail: n.detail,
+    // Nothing saved is written over with nothing: with no events read this time, the kept stretches stay.
+    work_spans: spans ?? (k?.work_spans ?? null), seen_at: seen,
+    completed_by: doneBy?.name ?? null, completed_by_id: doneBy?.id ?? null, completed_by_type: doneBy?.type ?? null,
+    ...(read ? { timing_raw: read } : {}),
+  };
+  return { row, history };
+}
+
+/**
+ * Keeps the orders. Rows with events and rows without are never saved in one request: a bulk save names every
+ * column any of its rows has, and a row without that column gets null, which would wipe its saved events.
+ */
+export async function saveOrders(db: Db, rows: any[]): Promise<void> {
+  for (const group of [rows.filter((r) => 'timing_raw' in r), rows.filter((r) => !('timing_raw' in r))]) {
+    for (const part of chunks(group, 500)) {
+      const { error } = await db.from('compliance_work_orders').upsert(part, { onConflict: 'order_id' });
+      if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
+    }
+  }
+}
+
 /** Every AppWork work order of the last 400 days (back to AW_DATA_START until that is read once): the technicians' work. */
 async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; counts: Record<string, number> }> {
   // What was read in full before is kept: a closed order does not change (unless it is reopened; see wantsFullRead).
@@ -444,59 +537,22 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   });
   if (wants.length > batch.length) issues.push(`${wants.length - batch.length} AppWork orders still to be read in full; the next runs read them.`);
 
+  // Every order as AppWork has it now, then the kept events of those that need them (needsKeptEvents).
+  const now = [...listed.values()].map((o) => { const d = details.get(Number(o.id)); return { d, n: normalizeOrder(o, d) }; });
+  const { data: last, error: lastError } = await db.from('compliance_runs').select('counts').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle();
+  if (lastError) throw new Error(`The last read could not be looked up: ${lastError.message}`);
+  const rulesChanged = Number(last?.counts?.timing_rules ?? 1) !== TIMING_RULES;
+  await loadKeptEvents(db, kept, now.filter(({ d, n }) => !d && kept.has(n.orderId) && needsKeptEvents(n, kept.get(n.orderId), rulesChanged)).map(({ n }) => n.orderId));
+
   const orders: WorkOrder[] = [];
   const rows: any[] = [];
   const history: any[] = [];
   const seen = new Date().toISOString();
-  for (const o of listed.values()) {
-    const d = details.get(Number(o.id));
-    const n = normalizeOrder(o, d);
-    const k = kept.get(n.orderId);
-    if (!d && k?.detail) {
-      n.detail = true;
-      n.assignedAt = n.assignedAt ?? k.assigned_at; n.startedAt = n.startedAt ?? k.started_at;
-      // Worked out again from the events kept, so a change in how the time is read reaches every order.
-      const t = Array.isArray(k.timing_raw) ? timeOf(timingEvents(k.timing_raw), { completed_at: n.completedAt }) : null;
-      n.startedAt = t?.startedAt ?? n.startedAt;
-      n.workMinutes = t ? t.minutes : (k.work_minutes != null ? Number(k.work_minutes) : null); n.workFrom = t ? t.from : k.work_from;
-    }
-    orders.push(n);
-    /* Every status event is kept (owner, Dec 22 2026: who it was assigned to, taken back from, completed by,
-       cancelled, reopened), not only the timers: notes, pictures and files are left out. */
-    const timing = d ? (Array.isArray(d.events) ? d.events : [])
-      .filter((e: any) => !awChatter(e?.event_name))
-      .map((e: any) => { const { attachments, ...rest } = e ?? {}; return rest; }) : k?.timing_raw ?? null;
-    // An open order read for its timers is not "read in full": that is kept for its read once it is closed.
-    if (n.state === 'open') n.detail = false;
-    else if (d && (n.state === 'completed' || n.state === 'cancelled')) n.detail = true;
-    /* Its timers' stretches, finished or not: hours worked are counted day by day from them (owner, Dec 3
-       2026). Worked out again from the events kept on every run, as the time to done is. A timer never
-       stopped runs to completion on a finished job, and to the moment it was read on an open one. */
-    const spans = (n.state === 'open' || n.state === 'completed') && Array.isArray(timing)
-      ? timerSpans(timingEvents(timing), n.state === 'completed' ? n.completedAt : d ? seen : (k?.seen_at ?? seen)) : null;
-    n.spans = spans;
-    /* Who completed it, and each status event in its own table (compliance_order_assignments), as AppWork has
-       them, for an order read in full this time; the ones kept before were brought over by the migration.
-       Kept for the record only: no count or ranking reads who completed it (owner, Dec 22 2026). */
-    const doneBy = n.state === 'completed' && Array.isArray(timing) ? completerOf(timing) : (k?.completed_by && n.state === 'completed'
-      ? { name: k.completed_by, id: k.completed_by_id ?? null, type: k.completed_by_type ?? null } : null);
-    if (d) for (const a of orderEventsOf(timing)) history.push({ event_id: a.eventId, order_id: n.orderId, event: a.event, kind: a.kind,
-      tech_id: a.techId, tech_name: a.techName, at: a.at, by_name: a.byName, by_type: a.byType });
-    rows.push({
-      order_id: n.orderId, property_id: n.propertyId, property_name: n.propertyName, unit_id: n.unitId, unit_number: n.unitNumber,
-      category: n.category, subcategory: n.subcategory, description: n.description, priority: n.priority, status: n.status, state: n.state,
-      assigned_to: n.assignedTo, assigned_to_id: n.assignedToId, assigned_to_type: n.assignedToType,
-      created_at_aw: n.createdAt, assigned_at: n.assignedAt, started_at: n.startedAt, completed_at: n.completedAt,
-      work_minutes: n.workMinutes ?? (k?.work_minutes ?? null), work_from: n.workFrom ?? (k?.work_from ?? null), detail: n.detail,
-      // Nothing saved is written over with nothing: with no events read this time, the kept ones and their stretches stay.
-      timing_raw: timing, work_spans: spans ?? (k?.work_spans ?? null), seen_at: seen,
-      completed_by: doneBy?.name ?? null, completed_by_id: doneBy?.id ?? null, completed_by_type: doneBy?.type ?? null,
-    });
+  for (const { d, n } of now) {
+    const r = orderToKeep(n, d, kept.get(n.orderId), seen);
+    orders.push(n); rows.push(r.row); history.push(...r.history);
   }
-  for (const part of chunks(rows, 500)) {
-    const { error } = await db.from('compliance_work_orders').upsert(part, { onConflict: 'order_id' });
-    if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
-  }
+  await saveOrders(db, rows);
   for (const part of chunks(history, 500)) {
     const { error } = await db.from('compliance_order_assignments').upsert(part, { onConflict: 'event_id' });
     if (error) throw new Error(`AppWork orders' assignments could not be kept: ${error.message}`);
@@ -509,7 +565,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   for (const o of orders) statuses[o.status || '(none)'] = (statuses[o.status || '(none)'] ?? 0) + 1;
   const counts = {
     aw_properties: props.length, aw_orders: orders.length, aw_open: orders.filter((o) => o.state === 'open').length,
-    aw_read_in_full: details.size, aw_timed: orders.filter((o) => o.workMinutes != null).length,
+    aw_read_in_full: details.size, aw_timed: orders.filter((o) => o.workMinutes != null).length, timing_rules: TIMING_RULES,
   };
   issues.push(`AppWork statuses seen: ${Object.entries(statuses).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
   return { orders, from, counts };

@@ -6,7 +6,7 @@
  * Run with: npm run test:compliance
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { buildFoundation } from '../lib/property-foundation.ts';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
@@ -503,24 +503,138 @@ await (async () => {
   } catch (e) { failures++; console.log('FAIL AppWork lists are read from page 0, to the short page, each row once'); console.log(e); }
 })();
 
+/** A made-up orders table that answers as PostgREST does: 1,000 rows at most, and a bulk save that names every
+    column any of its rows has and writes null where a row lacks it. `fail` answers a request with an error. */
+const ordersDb = (rows: any[], fail: (ask: { after: number | null; ids: number[] | null; cols: string }) => any = () => null) => {
+  const table = new Map<number, any>(rows.map((r) => [r.order_id, { ...r }]));
+  const asked: { after: number | null; ids: number[] | null; cols: string }[] = [];
+  const from = () => {
+    const ask = { after: null as number | null, ids: null as number[] | null, cols: '' };
+    let limit = 1000;
+    const q: any = {
+      select: (c: string) => { ask.cols = c; return q; }, gt: (_: string, v: number) => { ask.after = v; return q; },
+      in: (_: string, v: number[]) => { ask.ids = v; return q; }, order: () => q, limit: (n: number) => { limit = Math.min(n, 1000); return q; },
+      then: (ok: any, no: any) => Promise.resolve().then(() => {
+        asked.push({ ...ask });
+        const error = fail(ask);
+        if (error) return { data: null, error };
+        const cols = ask.cols.split(',').map((c) => c.trim());
+        const data = [...table.values()].filter((r) => (ask.after == null || r.order_id > ask.after) && (!ask.ids || ask.ids.includes(r.order_id)))
+          .sort((x, y) => x.order_id - y.order_id).slice(0, limit).map((r) => Object.fromEntries(cols.map((c) => [c, r[c] ?? null])));
+        return { data, error: null };
+      }).then(ok, no),
+      upsert: async (part: any[]) => {
+        const all = [...new Set(part.flatMap((r) => Object.keys(r)))];
+        for (const r of part) table.set(r.order_id, { ...(table.get(r.order_id) ?? {}), ...Object.fromEntries(all.map((c) => [c, r[c] ?? null])) });
+        return { error: null };
+      },
+    };
+    return q;
+  };
+  return { db: { from }, table, asked };
+};
+const timedOut = { code: '57014', message: 'canceling statement due to statement timeout' };
+
 await (async () => {
-  const name = 'the kept orders are read whole, past 1,000 rows (Dec 2026: the rest lost their saved timers)';
+  const name = 'the kept orders are read whole by key, past 1,000 rows, without their events (Dec 23 2026)';
   try {
     const { keptOrders } = await import('../lib/compliance-run.ts');
-    const table = Array.from({ length: 2345 }, (_, k) => ({ order_id: k + 1, detail: k % 2 === 0, timing_raw: [{ event_name: 'stop_timer' }] }));
-    const ranges: [number, number][] = [];
-    const db = { from: () => { const q: any = { select: () => q, order: () => q,
-      // PostgREST stops at 1,000 rows whatever range is asked.
-      range: async (a: number, b: number) => { ranges.push([a, b]); return { data: table.slice(a, Math.min(b + 1, a + 1000)), error: null }; } }; return q; } };
-    const kept = await keptOrders(db);
+    // Ids with gaps, as AppWork's are.
+    const rows = Array.from({ length: 2345 }, (_, k) => ({ order_id: (k + 1) * 3, detail: k % 2 === 0, timing_raw: [{ event_name: 'stop_timer' }] }));
+    const t = ordersDb(rows);
+    const kept = await keptOrders(t.db, 1);
     assert.equal(kept.size, 2345);
-    assert.equal(kept.get(2345)?.detail, true);
-    assert.ok(kept.get(1500)?.timing_raw, 'an order past the first thousand keeps its events');
-    const bad = { from: () => { const q: any = { select: () => q, order: () => q, range: async () => ({ data: null, error: { message: 'timeout' } }) }; return q; } };
-    await assert.rejects(() => keptOrders(bad), /could not be read/);
+    assert.equal(kept.get(2345 * 3)?.detail, true);
+    assert.deepEqual(t.asked.map((a) => a.after), [null, 3000, 6000, 7035], 'each page starts after the last id; an empty one ends it');
+    assert.ok(t.asked.every((a) => !/timing_raw/.test(a.cols)), 'the events are not asked for');
+    assert.ok(!('timing_raw' in kept.get(3)));
     console.log('ok  ', name);
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
+
+await (async () => {
+  const name = 'a page that times out is asked once more; twice, or any other error, stops the read (Dec 23 2026)';
+  try {
+    const { keptOrders, loadKeptEvents } = await import('../lib/compliance-run.ts');
+    const rows = Array.from({ length: 2500 }, (_, k) => ({ order_id: k + 1, detail: true, timing_raw: [] }));
+    let n = 0;
+    const once = ordersDb(rows, (a) => (a.after === 1000 && ++n === 1 ? timedOut : null));
+    assert.equal((await keptOrders(once.db, 1)).size, 2500, 'whole after one timeout');
+    assert.deepEqual(once.asked.map((a) => a.after), [null, 1000, 1000, 2000, 2500]);
+    const twice = ordersDb(rows, (a) => (a.after === 1000 ? timedOut : null));
+    await assert.rejects(() => keptOrders(twice.db, 1), /could not be read: canceling statement/);
+    assert.deepEqual(twice.asked.map((a) => a.after), [null, 1000, 1000], 'two tries, then it stops');
+    const other = ordersDb(rows, () => ({ code: '42501', message: 'permission denied' }));
+    await assert.rejects(() => keptOrders(other.db, 1), /permission denied/);
+    assert.equal(other.asked.length, 1, 'only a timeout is asked again');
+    const ev = ordersDb(rows, () => timedOut);
+    await assert.rejects(() => loadKeptEvents(ev.db, new Map([[1, {}]]), [1], 1), /events could not be read/);
+    assert.equal(ev.asked.length, 2);
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'nothing saved is lost because it was not loaded: events, hours, timers and who completed it (Dec 23 2026)';
+  try {
+    const { keptOrders, loadKeptEvents, needsKeptEvents, orderToKeep, saveOrders } = await import('../lib/compliance-run.ts');
+    const events = (id: number, day: string) => [
+      { id: id * 10 + 1, event_name: 'assigned', datetime: `${day}T12:00:00Z`, assigned_to: 'Sam Sample', assigned_to_id: 901, assigned_to_type: 'Technician' },
+      { id: id * 10 + 2, event_name: 'start_timer', from: `${day}T13:00:00Z`, datetime: `${day}T13:00:00Z` },
+      { id: id * 10 + 3, event_name: 'stop_timer', from: `${day}T13:00:00Z`, to: `${day}T15:00:00Z`, datetime: `${day}T15:00:00Z` },
+      { id: id * 10 + 4, event_name: 'completed', datetime: `${day}T16:00:00Z`, completed_by: 'Sam Sample' }];
+    const listed = (id: number, status = 'completed', at: string | null = '2026-06-02T16:00:00Z') => ({ id, status, property_id: 1, property_name: 'Sample House', unit_number: '1A',
+      assigned_to: 'Sam Sample', assigned_to_id: 901, assigned_to_type: 'Technician', created_at: '2026-06-01T12:00:00Z', completed_at: at });
+    const full = (id: number) => ({ ...listed(id), events: events(id, '2026-06-02') });
+    const t = ordersDb([]);
+    const seen1 = '2026-06-03T10:00:00.000Z', seen2 = '2026-06-04T10:00:00.000Z';
+    // The first run reads 1, 2 and 3 in full.
+    await saveOrders(t.db, [1, 2, 3].map((id) => orderToKeep(normalizeOrder(listed(id), full(id)), full(id), undefined, seen1).row));
+    const before = structuredClone([1, 2, 3].map((id) => t.table.get(id)));
+    assert.ok(before.every((r) => r.timing_raw.length === 4 && r.work_minutes === 180 && r.work_spans.length && r.started_at), 'saved with its events and hours');
+    // The next run: 1 and 2 did not change and their events are not loaded; 3 is read again, 4 is new, in the same save.
+    const kept = await keptOrders(t.db, 1);
+    const rows = [orderToKeep(normalizeOrder(listed(1)), undefined, kept.get(1), seen2).row, orderToKeep(normalizeOrder(listed(3), full(3)), full(3), kept.get(3), seen2).row,
+      orderToKeep(normalizeOrder(listed(2)), undefined, kept.get(2), seen2).row, orderToKeep(normalizeOrder(listed(4)), undefined, undefined, seen2).row];
+    assert.ok(!('timing_raw' in rows[0]) && 'timing_raw' in rows[1]);
+    await saveOrders(t.db, rows);
+    for (const [i, id] of [1, 2, 3].entries()) assert.deepEqual(t.table.get(id), { ...before[i], seen_at: seen2 }, `order ${id} keeps everything saved`);
+    assert.ok(t.table.has(4));
+    // The made-up table does write null where a mixed save leaves a column out, so this test would catch one.
+    const mixed = ordersDb([{ order_id: 1, timing_raw: [1] }, { order_id: 3, timing_raw: [1] }]);
+    await mixed.db.from().upsert([{ order_id: 1 }, { order_id: 3, timing_raw: [2] }]);
+    assert.equal(mixed.table.get(1).timing_raw, null);
+    // Loaded or not, an unchanged order comes out the same.
+    const again = await keptOrders(t.db, 1); await loadKeptEvents(t.db, again, [2], 1);
+    assert.equal(again.get(2).timing_raw.length, 4); assert.ok(!('timing_raw' in again.get(1)));
+    const same = (k: any) => { const { order_id, ...r } = orderToKeep(normalizeOrder(listed(k.order_id)), undefined, k, seen2).row; return r; };
+    assert.deepEqual(same(again.get(2)), same(again.get(1)));
+    // AppWork answers an order in full without its events: the saved ones stay.
+    assert.ok(!('timing_raw' in orderToKeep(normalizeOrder(listed(1), listed(1)), listed(1), again.get(1), seen2).row));
+    // Whose events a run needs: only an open order, one that moved, or all of them when the rules change.
+    const k = { state: 'completed', completed_at: '2026-06-02T16:00:00+00:00' }, n = { state: 'completed', completedAt: '2026-06-02T16:00:00.000Z' };
+    assert.equal(needsKeptEvents(n, k, false), false);
+    assert.equal(needsKeptEvents(n, k, true), true);
+    assert.equal(needsKeptEvents({ ...n, completedAt: '2026-06-05T16:00:00Z' }, k, false), true);
+    assert.equal(needsKeptEvents({ state: 'open', completedAt: null }, { state: 'open', completed_at: null }, false), true);
+    assert.equal(needsKeptEvents({ state: 'cancelled', completedAt: null }, k, false), true);
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+{
+  check('the AppWork daytime read starts in a minute when no other scheduled job does (Dec 23 2026)', () => {
+    const minutes = (f: string) => new Set(f.split(',').flatMap((p) => { const [r, step] = p.split('/'); const [a, b] = r === '*' ? [0, 59] : r.split('-').map(Number);
+      const out: number[] = []; for (let m = a; m <= (b ?? a); m += Number(step ?? 1)) out.push(m); return out; }));
+    // Each job's schedule as the last dated change that sets it leaves it.
+    const jobs = new Map<string, string>();
+    for (const f of readdirSync('scripts/sql').filter((x) => /^\d{4}-/.test(x)).sort())
+      for (const m of readFileSync(`scripts/sql/${f}`, 'utf8').matchAll(/cron\.schedule\(\s*'([^']+)',\s*'([^']+)'/g)) jobs.set(m[1], m[2]);
+    const [mine] = [...minutes(jobs.get('compliance-daytime')!.split(' ')[0])];
+    assert.ok(jobs.size > 10);
+    for (const [job, at] of jobs) if (job !== 'compliance-daytime') assert.ok(!minutes(at.split(' ')[0]).has(mine), `${job} also starts at :${mine}`);
+  });
+}
 
 await (async () => {
   const name = 'the AppWork check counts an inspection completed in its days, as AppWork lists it, though created before (Dec 22 2026)';
