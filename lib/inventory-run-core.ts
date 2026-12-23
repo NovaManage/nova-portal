@@ -117,3 +117,20 @@ export function entriesOf(moves: RunMove[], ctx: RunContext): { entries: RunEntr
   }
   return { entries, refunds, blocked, settled };
 }
+
+/**
+ * What a run covers (owner, Dec 23 2026). A Monday run bills the week before; a run made now (Bill now) bills
+ * everything not yet billed up to the day it is made, and is filed under that day's week.
+ */
+export function runWindow(day: string, now: boolean, weekOf: (d: string) => { start: string; end: string },
+  weekToBill: (d: string) => { start: string; end: string }): { start: string; end: string } {
+  return now ? { start: weekOf(day).start, end: day } : weekToBill(day);
+}
+
+/**
+ * Serial number first, at a purchase's save (owner, Dec 23 2026): a line's first appliances take the serials
+ * typed, in order; any planned unit on an appliance past them is on one with no serial yet. True when so.
+ */
+export function plansBareAppliance(serialsTyped: number, unitIds: (string | null)[]): boolean {
+  return unitIds.some((u, k) => !!u && k >= serialsTyped);
+}

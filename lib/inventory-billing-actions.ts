@@ -13,6 +13,7 @@ import { refusalAll, type Need } from '@/lib/permissions/server';
 import { prepareRun } from '@/lib/inventory-run';
 import { checkPosting, postPurchase, postRun } from '@/lib/inventory-rm';
 import type { Result as Done } from '@/lib/actions';
+import { plural } from '@/components/ui/format';
 
 // The shared answer (lib/actions.ts), with what each action hands back.
 type Result<T = {}> = (Extract<Done, { ok: true }> & { error?: undefined } & T) | Extract<Done, { ok: false }>;
@@ -40,6 +41,23 @@ export async function prepareNow(): Promise<Result<{ runId: string }>> {
     const r = await prepareRun(me.db);
     touch();
     return { ok: true, runId: r.runId };
+  } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
+}
+
+/**
+ * Bills now (owner, Dec 23 2026): everything not yet billed up to today, as a run of its own, so an appliance
+ * billed early to its planned unit, or anything else this week, needn't wait for Monday.
+ */
+export async function billNow(): Promise<Result<{ runId: string; empty: string | null }>> {
+  const me = await who([['inventory.billing.runs', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  try {
+    const r = await prepareRun(me.db, undefined, { now: true });
+    touch();
+    if (r.runId) return { ok: true, runId: r.runId, empty: null };
+    // Nothing billed: say why, when something was held back, so it can be fixed in Setup.
+    if (r.blocked) return { ok: false, error: `Nothing could be billed: ${plural(r.blocked, 'entry was', 'entries were')} held back. ${(r.held ?? []).join(' ')} Fix it in Setup, then press Bill now again.` };
+    return { ok: true, runId: '', empty: 'Nothing was waiting to be billed.' };
   } catch (e: any) { return { ok: false, error: String(e?.message ?? e) }; }
 }
 

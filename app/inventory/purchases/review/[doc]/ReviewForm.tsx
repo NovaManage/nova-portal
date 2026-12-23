@@ -12,11 +12,14 @@ import { plainError } from '@/lib/plain-error';
 
 type Line = { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
   stock: boolean; how: 'learned' | 'class' | 'fee' | 'none'; serials: string[]; brand: string | null;
+  /** Each appliance's own planned unit, in order (owner, Dec 23 2026); a gap takes the delivery unit, null is none. */
+  planned?: (PickUnit | null | undefined)[];
   /** Typed in on this page (the reader found nothing, or missed it): its words can be edited and it can be taken out. */
   hand?: boolean };
 type Extra = { kind: ExtraKind; label: string; cents: number };
 export type Draft = {
   documentId: string; vendor: string; docKind: string; docNumber: string; docDate: string; total: number; payBankId: number | null;
+  /** The unit the document says it was delivered to: every appliance's planned unit until changed. */
   extras: Extra[]; lines: Line[]; intendedUnit: PickUnit | null;
 };
 
@@ -35,9 +38,11 @@ function MoneyInput({ cents, onChange, label, id }: { cents: number; onChange: (
     onBlur={() => { const c = toCents(text); setBad(c === null); if (c !== null) { onChange(c); setText((c / 100).toFixed(2)); } }} />;
 }
 
-export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items, canEdit }: {
+export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items, canEdit, canPlanNoSerial }: {
   draft: Draft; fileName: string; fileUrl: string | null; doubts: string[]; problem: string | null; paidWith: string | null;
   banks: { id: number; name: string }[]; items: { id: string; name: string; tracked: boolean; category: string }[]; canEdit: boolean;
+  /** Given "Bill an appliance to its planned unit": may plan an appliance whose serial isn't in yet. */
+  canPlanNoSerial: boolean;
 }) {
   const router = useRouter();
   const [d, setD] = useState(draft);
@@ -48,6 +53,24 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
   const setLine = (i: number, patch: Partial<Line>) => setD((x) => ({ ...x, lines: x.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
   const setExtra = (i: number, patch: Partial<Extra>) => setD((x) => ({ ...x, extras: x.extras.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
   const tracked = (id: string | null) => !!items.find((i) => i.id === id)?.tracked;
+  const [picking, setPicking] = useState<string | null>(null);
+  // The serials typed for a line, in order: the first ones go on its first appliances.
+  const serialsOf = (l: Line) => l.serials.map((s) => s.trim()).filter(Boolean);
+  // Without the early-bill action an appliance with no serial waits for its serial (owner, Dec 23 2026).
+  const mayPlan = (l: Line, k: number) => canPlanNoSerial || k < serialsOf(l).length;
+  const plannedAt = (l: Line, k: number): PickUnit | null => {
+    if (!mayPlan(l, k)) return null;
+    const v = l.planned?.[k];
+    return v === undefined ? d.intendedUnit : v;
+  };
+  const setPlanned = (i: number, k: number, u: PickUnit | null) => setD((x) => ({ ...x, lines: x.lines.map((l, j) => {
+    if (j !== i) return l;
+    const planned = [...(l.planned ?? [])];
+    while (planned.length < k) planned.push(undefined);
+    planned[k] = u;
+    return { ...l, planned };
+  }) }));
+  const appliances = d.lines.map((l, i) => ({ l, i })).filter(({ l }) => l.stock && tracked(l.itemId) && l.qty > 0);
 
   // The same rule the save uses: the review shows exactly what will be stored.
   const costed = useMemo(() => {
@@ -67,7 +90,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
       documentId: d.documentId, vendor: d.vendor, docKind: d.docKind, docNumber: d.docNumber || null, docDate: d.docDate,
       totalCents: d.total, payBankId: d.payBankId, rmVendorId: null, extras: d.extras,
       lines: d.lines.map((l) => ({ ...l, itemId: l.stock ? l.itemId : null, serials: tracked(l.itemId) ? l.serials : [],
-        intendedUnitId: tracked(l.itemId) ? d.intendedUnit?.id ?? null : null })),
+        intendedUnitIds: tracked(l.itemId) ? Array.from({ length: Math.min(l.qty, 500) }, (_, k) => plannedAt(l, k)?.id ?? null) : [] })),
     });
     setBusy(false);
     if (!r.ok) { setError(plainError(r.error)); return; }
@@ -191,15 +214,36 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
         </CardBody>
       </Card>
 
-      {d.lines.some((l) => tracked(l.itemId)) && (
+      {appliances.length > 0 && (
         <Card>
-          <CardHead title="Planned unit for the appliances" sub="Optional. Where the appliances are meant to go; the charge always follows where they’re installed." />
+          <CardHead title="Planned units" sub="Optional. Where each appliance is meant to go; the charge follows where it’s installed." />
           <CardBody>
-            {d.intendedUnit
-              ? <p><strong>{d.intendedUnit.name}</strong> {d.intendedUnit.where} <TextButton onClick={() => set({ intendedUnit: null })}>Clear</TextButton></p>
-              : <UnitPicker label="Planned unit" recent={[]} recentLabel="" placeholder="Type the unit, like 73-C06" empty="No unit matches."
-                  onSearch={async (q) => { const r = await findUnits(q); return r.ok ? r.units.map((u) => ({ id: u.id, name: u.name, where: u.address ?? u.property })) : []; }}
-                  onPick={(u) => set({ intendedUnit: u })} />}
+            <ul className="n-list">
+              {appliances.flatMap(({ l, i }) => Array.from({ length: Math.min(l.qty, 500) }, (_, k) => {
+                const key = `${i}-${k}`;
+                const u = plannedAt(l, k);
+                const name = items.find((it) => it.id === l.itemId)?.name ?? l.description;
+                return (
+                  <li key={key}>
+                    <div className="n-stack">
+                      <span>{name}{l.qty > 1 && <span className="n-muted">&nbsp;· {k + 1} of {l.qty}</span>}</span>
+                      {picking === key
+                        ? <UnitPicker label="Planned unit" recent={[]} recentLabel="" placeholder="Type the unit, like 73-C06" empty="No unit matches."
+                            onSearch={async (q) => { const r = await findUnits(q); return r.ok ? r.units.map((x) => ({ id: x.id, name: x.name, where: x.address ?? x.property })) : []; }}
+                            onPick={(x) => { setPlanned(i, k, x); setPicking(null); }} />
+                        : <span className="n-sub">{!mayPlan(l, k) ? 'Planned once its serial number is in'
+                          : u ? <><strong>{u.name}</strong> {u.where}</> : 'No planned unit'}</span>}
+                    </div>
+                    {canEdit && mayPlan(l, k) && <span className="n-row">
+                      {picking === key ? <TextButton onClick={() => setPicking(null)}>Cancel</TextButton> : <>
+                        <Button size="sm" onClick={() => setPicking(key)}>{u ? 'Change' : 'Set'}</Button>
+                        {u && <TextButton onClick={() => setPlanned(i, k, null)}>Clear</TextButton>}
+                      </>}
+                    </span>}
+                  </li>
+                );
+              }))}
+            </ul>
           </CardBody>
         </Card>
       )}

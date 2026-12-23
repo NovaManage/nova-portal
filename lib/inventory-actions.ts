@@ -15,13 +15,14 @@ import { randomUUID } from 'node:crypto';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
-import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
+import { refusalAll, refusalAny, myPermissions, holds, type Need } from '@/lib/permissions/server';
 import { cleanSerial, foldSerial, matchLast, matchSerial } from '@/lib/inventory-serial';
 import { isLang, isReason, looksSpanish, type Lang } from '@/lib/inventory-words';
 import { loadSerials, searchUnits, type Unit } from '@/lib/inventory-data';
 import { LEFT_OUT, placeLeftOut } from '@/lib/inventory-scope';
 import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
+import { plansBareAppliance } from '@/lib/inventory-run-core';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
 import type { Result as Done } from '@/lib/actions';
 
@@ -327,7 +328,9 @@ export type PurchaseInput = {
   totalCents: number; payBankId: number | null; rmVendorId: number | null;
   extras: { kind: ExtraKind; label: string; cents: number }[];
   lines: { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
-    stock: boolean; serials: string[]; brand: string | null; intendedUnitId: string | null }[];
+    stock: boolean; serials: string[]; brand: string | null;
+    /** Each appliance's planned unit, in order (owner, Dec 23 2026: five fridges, five units). */
+    intendedUnitIds: (string | null)[] }[];
 };
 const KINDS = ['sales_order', 'bill', 'invoice', 'receipt', 'estimate'];
 const EXTRA_KINDS: ExtraKind[] = ['tax', 'shipping', 'delivery', 'fee', 'discount', 'other'];
@@ -351,11 +354,21 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
     if (!isInt(l.qty) || l.qty <= 0) return { ok: false, error: `Line ${i + 1}: the quantity must be a whole number above zero.` };
     if (!isInt(l.cents)) return { ok: false, error: `Line ${i + 1}: fill in its amount.` };
     if (l.stock && !isId(l.itemId)) return { ok: false, error: `Line ${i + 1}: pick the item, or mark it “not inventory”.` };
-    if (l.intendedUnitId && !isId(l.intendedUnitId)) return { ok: false, error: `Line ${i + 1}: pick the unit again.` };
+    if (!Array.isArray(l.intendedUnitIds ?? []) || (l.intendedUnitIds ?? []).length > l.qty) return { ok: false, error: `Line ${i + 1}: pick the units again.` };
+    if ((l.intendedUnitIds ?? []).some((u) => u !== null && !isId(u))) return { ok: false, error: `Line ${i + 1}: pick the unit again.` };
   }
+  // An appliance with no serial gets a planned unit only from someone given the early-bill action (owner,
+  // Dec 23 2026: everyone else enters the serial first). The first serials typed go on a line's first pieces.
+  const mayPlanBare = holds(await myPermissions(), 'inventory.bill_planned', 'allow');
   for (const [i, l] of x.lines.entries()) {
-    if (l.intendedUnitId && await placeLeftOut(me.sb, { unitId: l.intendedUnitId })) {
-      return { ok: false, error: `Line ${i + 1}: that unit is left out of Inventory (Setup › Places). Pick another, or leave it empty.` };
+    const typed = (l.serials ?? []).map(cleanSerial).filter(Boolean).length;
+    if (!mayPlanBare && plansBareAppliance(typed, l.intendedUnitIds ?? [])) {
+      return { ok: false, error: `Line ${i + 1}: an appliance gets its planned unit once its serial number is in.` };
+    }
+    for (const u of new Set((l.intendedUnitIds ?? []).filter(Boolean) as string[])) {
+      if (await placeLeftOut(me.sb, { unitId: u })) {
+        return { ok: false, error: `Line ${i + 1}: that unit is left out of Inventory (Setup › Places). Pick another, or leave it empty.` };
+      }
     }
   }
   const costed = costDocument({
@@ -376,7 +389,7 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
       share_cents: c?.shareCents ?? 0, total_cents: c?.totalCents ?? 0,
       hi_qty: hi?.qty ?? 0, hi_cents: hi?.cents ?? null, lo_qty: lo?.qty ?? 0, lo_cents: lo?.cents ?? null,
       serials: (l.serials ?? []).map(cleanSerial).filter(Boolean),
-      brand: l.brand ? String(l.brand).slice(0, 60) : null, intended_unit_id: l.intendedUnitId || null,
+      brand: l.brand ? String(l.brand).slice(0, 60) : null, intended_unit_ids: (l.intendedUnitIds ?? []).map((u) => u || null),
     };
   });
   for (const l of lines) {

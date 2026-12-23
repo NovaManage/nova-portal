@@ -6,7 +6,8 @@
  * Run with: npm run test:inventory
  */
 import assert from 'node:assert/strict';
-import { entriesOf, type RunMove, type RunContext } from '../lib/inventory-run-core.ts';
+import { entriesOf, plansBareAppliance, runWindow, type RunMove, type RunContext } from '../lib/inventory-run-core.ts';
+import { weekOf, weekToBill } from '../lib/inventory-money.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -128,6 +129,25 @@ check('a refund that can’t be worked out holds the write-off back, unsettled',
   assert.deepEqual(r.settled, []);
   assert.equal(r.blocked.length, 1);
   assert.match(r.blocked[0].why, /refund/);
+});
+
+// Bill now (owner, Dec 23 2026).
+check('a Monday run bills the week before', () => {
+  assert.deepEqual(runWindow('2026-12-23', false, weekOf, weekToBill), { start: '2026-12-14', end: '2026-12-20' });
+});
+check('a run made now bills up to today, filed under this week', () => {
+  assert.deepEqual(runWindow('2026-12-23', true, weekOf, weekToBill), { start: '2026-12-21', end: '2026-12-23' });
+  assert.deepEqual(runWindow('2026-12-21', true, weekOf, weekToBill), { start: '2026-12-21', end: '2026-12-21' });
+  assert.deepEqual(runWindow('2026-12-27', true, weekOf, weekToBill), { start: '2026-12-21', end: '2026-12-27' });
+});
+// A planned unit per appliance, serial first at the save.
+check('a planned unit on an appliance with its serial typed is fine', () => {
+  assert.equal(plansBareAppliance(2, ['u1', 'u2', null]), false);
+  assert.equal(plansBareAppliance(0, [null, null]), false);
+});
+check('a planned unit past the serials typed is on an appliance with no serial', () => {
+  assert.equal(plansBareAppliance(1, ['u1', 'u2']), true);
+  assert.equal(plansBareAppliance(0, [null, 'u2']), true);
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');
