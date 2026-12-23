@@ -52,21 +52,27 @@ export async function tenantPhones(rm: RmClient, loc: number, tenantIds: number[
   return out;
 }
 
-export type SyncResult = { calls: number; summaries: number; note?: string };
+/** `done`: the tenants whose calls were read; one not reached in the time given is read next time. */
+export type SyncResult = { calls: number; summaries: number; done: number[]; note?: string };
 
 /**
  * Reads the calls of these tenants from `since`, stores them, and fetches
  * summaries for answered calls that do not have one yet. Never throws for
  * Telebroad trouble: the reason comes back in `note`, so the rest of the
  * morning's work is not lost to it.
+ *
+ * The phone numbers (tenantPhones) are read before and handed in: Telebroad takes minutes, and until
+ * Dec 23 2026 the portal's one Rent Manager login was held all that time, so every other job waited
+ * and failed. `until` is when to stop, between two tenants.
  */
-export async function syncCalls(db: Db, rm: RmClient, loc: number, tenants: { tenant_id: number; since: string }[]): Promise<SyncResult> {
-  if (!telebroadConfigured() || !tenants.length) return { calls: 0, summaries: 0, note: telebroadConfigured() ? undefined : 'Telebroad is not connected.' };
-  const phones = await tenantPhones(rm, loc, tenants.map((t) => t.tenant_id));
+export async function syncCalls(db: Db, phones: Map<number, string[]>, loc: number, tenants: { tenant_id: number; since: string }[], until = Infinity): Promise<SyncResult> {
+  const done: number[] = [];
+  if (!telebroadConfigured() || !tenants.length) return { calls: 0, summaries: 0, done, note: telebroadConfigured() ? undefined : 'Telebroad is not connected.' };
   let calls = 0; let summaries = 0; let note: string | undefined;
   let canReadTranscripts = true;
 
   for (const t of tenants) {
+    if (Date.now() >= until) break;
     const nums = phones.get(t.tenant_id) ?? [];
     const seen = new Map<string, { c: TbCall; n: string }>();
     try {
@@ -79,6 +85,7 @@ export async function syncCalls(db: Db, rm: RmClient, loc: number, tenants: { te
     } catch (e: any) {
       note = e instanceof TelebroadError ? e.message : `Telebroad: ${e?.message ?? e}`;
       if (e instanceof TelebroadError && e.kind === 'key') break;
+      done.push(t.tenant_id);   // one tenant Telebroad can't answer for doesn't hold up the rest: next time round
       continue;
     }
     const rows = [...seen.values()].map(({ c, n }) => {
@@ -89,6 +96,7 @@ export async function syncCalls(db: Db, rm: RmClient, loc: number, tenants: { te
     });
     if (rows.length) await (await callsDb(db)).from('collections_calls').upsert(rows, { onConflict: 'call_id,location_id,tenant_id', ignoreDuplicates: false });
     calls += rows.length;
+    done.push(t.tenant_id);
 
     // Summaries: answered calls with real talk, not yet summarised, up to a week of retries.
     if (!canReadTranscripts) continue;
@@ -112,7 +120,7 @@ export async function syncCalls(db: Db, rm: RmClient, loc: number, tenants: { te
       }
     }
   }
-  return { calls, summaries, note };
+  return { calls, summaries, done, note };
 }
 
 /** The calls as notes the AI reader understands, for the review's reading of a tenant. */

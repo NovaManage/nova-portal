@@ -113,8 +113,18 @@ const WAIT_MS = 45_000;
 /** After "most sessions": wait this long, try once more, and again — then stop. */
 const SESSION_BACKOFF_MS = [30_000, 60_000, 120_000];
 
+/**
+ * For a scheduled read (`outageWaits`): the waits it may spend in all while Rent Manager is down (502, 503,
+ * 504, or no answer). On Dec 23 2026 Rent Manager was down for about two minutes at 5:15 AM and two morning
+ * jobs gave up after 17 seconds. About two and a half minutes, shared by every read the action makes.
+ */
+export const RM_OUTAGE_WAITS = [5_000, 10_000, 20_000, 30_000, 30_000, 30_000, 30_000];
+
 /** Said when an action given a time to stop (`until`) reaches it: its login is handed back as it ends. */
 export const OUT_OF_TIME = 'Rent Manager was not finished in the time this read had; the login was handed back and the next read carries on.';
+
+/** Said when another action held the login for as long as this one waits. */
+export const RM_BUSY = 'Rent Manager is busy with another action in the portal. Try again in a minute.';
 
 export const NO_FREE_SESSION = 'Rent Manager has no free session for this user right now; try again in a few '
   + 'minutes. Nothing was half-posted: a post picks up from where it stopped.';
@@ -151,6 +161,12 @@ async function databaseStore(): Promise<RmStore> {
   };
 }
 
+export type RmOpts = {
+  waitMs?: number; patient?: boolean; backoffMs?: number[]; until?: number;
+  /** How a scheduled read waits while Rent Manager is down (RM_OUTAGE_WAITS); a page never does. */
+  outageWaits?: number[];
+};
+
 export class RmClient {
   private base: string;
   private token: string | null = null;
@@ -176,8 +192,11 @@ export class RmClient {
   /** Aborts every request still going at `until`, its answer's body too, so nothing hangs past it. */
   private stop = new AbortController();
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The waits left to ride out Rent Manager being down; empty for everything but a scheduled read. */
+  private outageWaits: number[];
 
-  constructor(opts: { waitMs?: number; patient?: boolean; backoffMs?: number[]; until?: number } = {}) {
+  constructor(opts: RmOpts = {}) {
+    this.outageWaits = [...(opts.outageWaits ?? [])];
     this.until = opts.until ?? null;
     if (this.until != null) this.stopTimer = setTimeout(() => this.stop.abort(), Math.max(0, this.until - Date.now()));
     this.waitMs = opts.waitMs ?? WAIT_MS;
@@ -204,7 +223,7 @@ export class RmClient {
       }
       if (Date.now() > until) {
         if (this.until != null && Date.now() > this.until) throw new RmError(OUT_OF_TIME);
-        throw new RmError('Rent Manager is busy with another action in the portal. Try again in a minute.');
+        throw new RmError(RM_BUSY);
       }
       await sleep(Math.min(1500, this.waitMs));
     }
@@ -246,6 +265,22 @@ export class RmClient {
         ? `Rent Manager did not answer within ${timeoutMs / 1000}s.`
         : `Could not reach Rent Manager: ${e?.message ?? e}`);
     } finally { clearTimeout(t); }
+  }
+
+  /**
+   * A call that changes nothing (a read, or moving the session to a location), asked again while Rent Manager
+   * is down and there are waits left. Never used for a write: one with no answer may have been saved.
+   */
+  private async rideOut(send: () => Promise<Response>): Promise<Response> {
+    for (;;) {
+      let res: Response | null = null; let err: unknown = null;
+      try { res = await send(); } catch (e) { if (!rmTransient(e)) throw e; err = e; }
+      if (res && !rmTransient({ status: res.status })) return res;
+      const ms = this.outageWaits.shift();
+      if (ms == null) { if (res) return res; throw err; }
+      await res?.text().catch(() => {});
+      await this.nap(ms);
+    }
   }
 
   /**
@@ -308,8 +343,9 @@ export class RmClient {
     this.location = null;
     await this.save({ location_id: null });
     const url = `${this.base}/Authentication/ChangeLocation?locationID=${locationId}`;
-    let res = await this.fetch(url, { method: 'POST', headers: this.headers() });
-    if (res.status === 401) { await this.signIn(); res = await this.fetch(url, { method: 'POST', headers: this.headers() }); }
+    const move = () => this.rideOut(() => this.fetch(url, { method: 'POST', headers: this.headers() }));
+    let res = await move();
+    if (res.status === 401) { await this.signIn(); res = await move(); }
     if (!res.ok) {
       throw new RmError(`Rent Manager could not switch to location ${locationId} (HTTP ${res.status}).`,
         { status: res.status, body: parse(await res.text()) });
@@ -384,12 +420,13 @@ export class RmClient {
     if (opts.locationId != null) await this.useLocation(opts.locationId);
     await this.pace();
 
-    const send = () => this.fetch(target, {
+    const once = () => this.fetch(target, {
       method,
       // A form sets its own multipart boundary header.
       headers: this.headers(opts.form ? {} : opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
+    const send = method === 'GET' ? () => this.rideOut(once) : once;
     let res = await send();
     if (res.status === 401) {
       await this.signIn();
@@ -451,7 +488,7 @@ export class RmClient {
  * handed back however it ends, so the next action finds it free.
  */
 export async function withRm<T>(fn: (rm: RmClient) => Promise<T>,
-  opts: { waitMs?: number; patient?: boolean; backoffMs?: number[]; until?: number } = {}): Promise<T> {
+  opts: RmOpts = {}): Promise<T> {
   const rm = new RmClient(opts);
   try { return await fn(rm); }
   finally { await rm.close().catch(() => {}); }

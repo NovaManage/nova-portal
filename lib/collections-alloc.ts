@@ -19,7 +19,7 @@
  * moved off one charge is free for the next. Then it is read back.
  */
 
-import { withRm, type RmClient, RmError, rmPostingEnabled } from '@/lib/rm-client';
+import { withRm, type RmClient, RmError, OUT_OF_TIME, rmPostingEnabled } from '@/lib/rm-client';
 import { monthStart, todayNY, fmtDay, money, addDays } from '@/lib/collections';
 import { managersFor } from '@/lib/collections-rm';
 
@@ -231,14 +231,18 @@ export async function scanLocation(rm: RmClient, db: Db, loc: number, locName: s
 }
 
 export async function scanAll(db: Db, locs: { id: number; name: string }[],
-  opts: { refs: string[]; s8: string[]; lookback: number; only?: number[]; from?: string }) {
+  opts: { refs: string[]; s8: string[]; lookback: number; only?: number[]; from?: string; until?: number }) {
   let checked = 0; let flagged = 0; const failed: string[] = [];
   await withRm(async (rm) => {
     for (const l of locs) {
       try { const r = await scanLocation(rm, db, l.id, l.name, opts); checked += r.checked; flagged += r.flagged; }
-      catch (e: any) { failed.push(`${l.name}: ${e?.message ?? e}`); }
+      catch (e: any) {
+        // Out of time is not a location that failed: the morning's next call scans again.
+        if (e?.message === OUT_OF_TIME) throw e;
+        failed.push(`${l.name}: ${e?.message ?? e}`);
+      }
     }
-  }, { patient: true });
+  }, { patient: true, until: opts.until });
   return { checked, flagged, failed };
 }
 
@@ -377,10 +381,14 @@ export async function writeGroup(db: Db, row: any, by: string | null): Promise<s
 
 export type FixOutcome = { id: string; name: string; ok: boolean; text: string };
 
-/** Writes each proposed row to Rent Manager, one tenant at a time, recording what happened. */
-export async function fixRows(db: Db, rows: any[], by: string | null): Promise<FixOutcome[]> {
+/**
+ * Writes each proposed row to Rent Manager, one tenant at a time, recording what happened. Past `until` no
+ * further tenant is started; one under way is always finished, never left half re-applied.
+ */
+export async function fixRows(db: Db, rows: any[], by: string | null, until = Infinity): Promise<FixOutcome[]> {
   const results: FixOutcome[] = [];
   for (const row of rows) {
+    if (Date.now() >= until) break;
     try {
       const text = await writeGroup(db, row, by);
       await db.from('collections_alloc_groups').update({ status: 'written', decided_by: by, decided_at: new Date().toISOString(),

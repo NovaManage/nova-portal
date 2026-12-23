@@ -55,17 +55,18 @@ Answer in JSON:
 - next: one short line on what to say on the next call, or null.
 Be brief and plain. Do not invent anything that is not in the transcript.`;
 
-/** Reads the calls of these cases that have a transcript and no reading yet (a few per run). */
-export async function reviewCalls(db: Db, caseIds: string[], cap = 25): Promise<number> {
+/** Reads the calls of these cases that have a transcript and no reading yet (a few per run), until `until`. */
+export async function reviewCalls(db: Db, caseIds: string[], cap = 25, until = Infinity): Promise<number> {
   if (!aiConfigured() || !caseIds.length) return 0;
   const { data: cases } = await db.from('collections_cases_seen').select('id, location_id, tenant_id, issued_on, quit_on, sent_attorney_on, invalid_on, closed_on, court').in('id', caseIds);
   let n = 0;
   for (const c of cases ?? []) {
-    if (n >= cap) break;
+    if (n >= cap || Date.now() >= until) break;
     const { data: calls } = await (await callsDb(db)).from('collections_calls').select('call_id, location_id, tenant_id, at, direction, staff_name, transcript_text, summary')
       .eq('location_id', c.location_id).eq('tenant_id', c.tenant_id).eq('transcript', 'ok').is('review', null).not('transcript_text', 'is', null)
       .order('at', { ascending: false }).limit(cap - n);
     for (const x of calls ?? []) {
+      if (Date.now() >= until) return n;
       const stage = stageAt(c, String(x.at).slice(0, 10));
       const g = STAGE_GUIDE[stage];
       try {
