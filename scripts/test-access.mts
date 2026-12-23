@@ -109,6 +109,7 @@ check('someone switched off (everything None) lands on their account, never in a
 
 check('the most specific page rule wins', () => {
   assert.deepEqual(pageNeeds('/payroll/runs/123/tubs'), ['payroll.runs.tubs']);
+  assert.deepEqual(pageNeeds('/payroll/runs/123/paint'), ['payroll.runs.tubs']);
   assert.deepEqual(pageNeeds('/payroll/runs/123/exceptions'), ['payroll.runs.hours']);
   assert.deepEqual(pageNeeds('/payroll/setup/employees'), ['payroll.people']);
   assert.deepEqual(pageNeeds('/users/roles'), ['admin.permissions']);
@@ -342,7 +343,7 @@ check('Sofia as moved: No access, the switch, Technicians View; Technicians open
 check('a part set to None closes the sub-page that is all that part; the page itself still opens', () => {
   const p = perms('read_only', { 'payroll.runs.tubs': 'none', 'payroll.runs.hours': 'none', 'payroll.runs.billing': 'none' });
   assert.equal(pageOpen(p, '/payroll/runs/r1'), true);
-  for (const path of ['/payroll/runs/r1/tubs', '/payroll/runs/r1/exceptions', '/payroll/runs/r1/compare', '/payroll/runs/r1/rent-manager']) {
+  for (const path of ['/payroll/runs/r1/tubs', '/payroll/runs/r1/paint', '/payroll/runs/r1/exceptions', '/payroll/runs/r1/compare', '/payroll/runs/r1/rent-manager']) {
     assert.equal(pageOpen(p, path), false, path);
   }
 });

@@ -10,7 +10,6 @@ import { computeRunFull } from '@/lib/payroll-run-compute';
 import { packetSummary } from '@/lib/payroll-packet';
 import { withRm, rmConfigured, rmPostingEnabled, rmEnvironment } from '@/lib/rm-client';
 import { buildDocuments, postingGate, resolveLive, type GlChoice } from '@/lib/rm-post';
-import { PHASES } from '@/lib/payroll';
 import { Alert, Card, CardBody, CardHead, Empty, Figures, LinkButton, fmtDate, fmtDateTime, Issues, Issue } from '@/components/ui';
 import ExceptionsView from './exceptions/ExceptionsView';
 import TubsView from './tubs/TubsView';
@@ -123,12 +122,7 @@ export async function tubsPanel(id: string, opts: { inStep?: boolean } = {}) {
   const step = redactTubStep(tubStep(whole), perms);
   const view = redactTubs(whole, perms);
   const canEdit = holds(perms, 'payroll.tubs', 'edit') && holds(perms, 'payroll.decide_tubs', 'allow') && !view.closed;
-  /* Where this sits in the run, from the run's own list of steps, so the numbers never drift. */
-  const order = PHASES.flatMap((p) => p.steps);
-  const phase = PHASES.find((p) => p.steps.includes('tubs'))!;
-  const nav = { n: order.indexOf('tubs') + 1, of: order.length, phase: phase.title,
-    next: { n: order.indexOf('entry') + 1, title: 'Payroll Entry in Fingercheck', href: `/payroll/runs/${id}?step=entry` } };
-  return { view, node: <TubsView view={JSON.parse(JSON.stringify(stripServerOnly(view)))} step={step} nav={nav} canEdit={canEdit} inStep={opts.inStep} /> };
+  return { view, node: <TubsView view={JSON.parse(JSON.stringify(stripServerOnly(view)))} step={step} canEdit={canEdit} inStep={opts.inStep} /> };
 }
 
 /** Step 7: what goes to the approver — the summary and the audit workbook. The approver gets the link; there is no email to copy (owner, Nov 24 2026). */

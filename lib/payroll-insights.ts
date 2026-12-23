@@ -105,7 +105,10 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
   const regular = runs.filter((r) => r.runType === 'regular');
   const commission = runs.filter((r) => r.runType === 'commission');
 
-  const isContractor = (b: any) => b.gl === '6057' || b.gl === '5151';
+  /* Tubs and unit paints are flat jobs with bills of their own (owner, Dec 22 2026): told apart by the bill's
+     kind, since either can be coded to any account. */
+  const isJob = (b: any) => b.work === 'tubs' || b.work === 'paint';
+  const isContractor = (b: any) => !isJob(b) && (b.gl === '6057' || b.gl === '5151');
 
   /* ------------------------------------------------- what it costs vs bills */
   {
@@ -117,7 +120,8 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
     const managerCost = sum(regular.map((r: any) => (r.inputs.property_manager_total != null
       ? Number(r.inputs.property_manager_total)
       : sum((r.inputs.property_manager ?? []).map((m: any) => Number(m.total ?? 0))))));
-    const billedPayroll = sum(D.filter((b) => !isContractor(b)).map((b) => b.amount));
+    const billedPayroll = sum(D.filter((b) => !isContractor(b) && !isJob(b)).map((b) => b.amount));
+    const billedJobs = sum(D.filter(isJob).map((b) => b.amount));
     const billedContractors = sum(D.filter(isContractor).map((b) => b.amount));
 
     /* A department carrying the managers is the management company's own, and
@@ -150,7 +154,9 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
           note: 'Wages, employer tax, workers compensation, head maintenance and security' },
         { what: 'Billed to owners — contractors', amount: billedContractors,
           note: 'Hours at the rate, overtime, gas, and the load on top' },
-        { what: 'Billed in total', amount: r2(billedPayroll + billedContractors), note: '' },
+        ...(billedJobs ? [{ what: 'Billed to owners — tubs and unit paints', amount: billedJobs,
+          note: 'Each job at its billing rate' }] : []),
+        { what: 'Billed in total', amount: r2(billedPayroll + billedContractors + billedJobs), note: '' },
       ],
       /* Payroll against payroll, so the three add up: paid out − billed = not recovered.
          Contractors are billed on their own and shown apart. */
@@ -161,6 +167,8 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
           note: 'Paid out less billed. Mostly the office payroll, which no owner is charged for' },
         { label: 'Contractors billed', value: money(billedContractors),
           note: 'Separate: contractors are paid and billed outside the payroll figures' },
+        ...(billedJobs ? [{ label: 'Tubs and unit paints billed', value: money(billedJobs),
+          note: 'Separate: paid and billed by the job' }] : []),
       ],
     });
   }
@@ -174,9 +182,10 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
       const cur = byProp.get(key) ?? {
         property: key, rmProperty: p?.rm_property ?? '', units: p?.units ?? 0,
         portfolio: p?.portfolio ?? '—', location: p?.payroll_location ?? '—',
-        contractors: 0, wages: 0, taxes: 0, comp: 0, security: 0, commission: 0, total: 0,
+        contractors: 0, jobs: 0, wages: 0, taxes: 0, comp: 0, security: 0, commission: 0, total: 0,
       };
       if (b.runType === 'commission') cur.commission += b.amount;
+      else if (isJob(b)) cur.jobs += b.amount;
       else if (isContractor(b)) cur.contractors += b.amount;
       else if (b.gl === '5051') cur.wages += b.amount;
       else if (b.gl === '5052') cur.taxes += b.amount;
@@ -187,7 +196,7 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
     }
     const rows = [...byProp.values()].map((r) => ({
       ...r,
-      contractors: r2(r.contractors), wages: r2(r.wages), taxes: r2(r.taxes),
+      contractors: r2(r.contractors), jobs: r2(r.jobs), wages: r2(r.wages), taxes: r2(r.taxes),
       comp: r2(r.comp), security: r2(r.security), commission: r2(r.commission),
       total: r2(r.total),
       perUnit: r.units ? r2(r.total / r.units) : 0,
@@ -198,8 +207,8 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
       group: 'Money',
       title: 'Every property, and what it was billed',
       blurb: 'Each property’s share of everything that went out — the labour spread onto it '
-        + 'from the departments, its manager’s time, the contractors who worked there, and '
-        + 'commission. Cost per unit is the fair way to compare a 12-unit building with a '
+        + 'from the departments, its manager’s time, the contractors who worked there, its tubs and '
+        + 'unit paints, and commission. Cost per unit is the fair way to compare a 12-unit building with a '
         + '460-unit one.',
       runTypes: ['regular', 'commission'],
       columns: [{ key: 'property', label: 'Property' },
@@ -210,7 +219,9 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
         { key: 'comp', label: 'Comp', kind: 'money' },
         { key: 'security', label: 'Security', kind: 'money' },
         { key: 'contractors', label: 'Contractors', kind: 'money' },
-        { key: 'commission', label: 'Commission', kind: 'money' },
+        /* A column of nothing but zeros is left out: with both, the table no longer fits its card at 1440. */
+        ...(rows.some((r) => r.jobs) ? [{ key: 'jobs', label: 'Tubs & paints', kind: 'money' as const }] : []),
+        ...(rows.some((r) => r.commission) ? [{ key: 'commission', label: 'Commission', kind: 'money' as const }] : []),
         { key: 'total', label: 'Total', kind: 'money' },
         { key: 'perUnit', label: 'Per unit', kind: 'money' }],
       rows,
@@ -219,7 +230,7 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
         units: rows.reduce((t, r) => t + (r.units ?? 0), 0),
         wages: sum(rows.map((r) => r.wages)), taxes: sum(rows.map((r) => r.taxes)),
         comp: sum(rows.map((r) => r.comp)), security: sum(rows.map((r) => r.security)),
-        contractors: sum(rows.map((r) => r.contractors)),
+        contractors: sum(rows.map((r) => r.contractors)), jobs: sum(rows.map((r) => r.jobs)),
         commission: sum(rows.map((r) => r.commission)),
         total: sum(rows.map((r) => r.total)),
       },
@@ -473,7 +484,8 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
         kind: r.runType === 'regular' ? 'Payroll & contractors' : 'Commission',
         lines: d.length,
         contractors: sum(d.filter(isContractor).map((b: any) => b.amount)),
-        other: sum(d.filter((b: any) => !isContractor(b)).map((b: any) => b.amount)),
+        jobs: sum(d.filter(isJob).map((b: any) => b.amount)),
+        other: sum(d.filter((b: any) => !isContractor(b) && !isJob(b)).map((b: any) => b.amount)),
         total: sum(d.map((b: any) => b.amount)),
         endsOn: r.endsOn,
       };
@@ -489,12 +501,14 @@ function buildAllViews(runs: RunSlice[], properties: PropertyRef[]): View[] {
       columns: [{ key: 'period', label: 'Period' }, { key: 'kind', label: 'Run' },
         { key: 'lines', label: 'Detail lines', kind: 'num' },
         { key: 'contractors', label: 'Contractors', kind: 'money' },
+        { key: 'jobs', label: 'Tubs & paints', kind: 'money' },
         { key: 'other', label: 'Payroll / commission', kind: 'money' },
         { key: 'total', label: 'Billed', kind: 'money' }],
       rows,
       totals: {
         period: `${rows.length} runs`,
         contractors: sum(rows.map((r) => r.contractors)),
+        jobs: sum(rows.map((r) => r.jobs)),
         other: sum(rows.map((r) => r.other)),
         total: sum(rows.map((r) => r.total)),
       },

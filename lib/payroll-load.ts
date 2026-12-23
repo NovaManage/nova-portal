@@ -3,6 +3,8 @@ import { dayWords } from '@/lib/dates';
 import { readAll } from '@/lib/payroll-db';
 import { regularTrace, commissionTrace } from '@/lib/payroll-trace';
 import { readRowEdit, editApplies, dropApplies } from '@/lib/payroll';
+import { tubRef } from '@/lib/appwork-tubs-core';
+import { paintRef } from '@/lib/appwork-paint-core';
 import { DEAD_LOCATIONS } from '@/lib/payroll-exceptions';
 import { HIDDEN, type Swap } from '@/lib/permissions/redact';
 import { fmtMoney } from '@/components/ui/format';
@@ -336,9 +338,9 @@ export function computeRun(
   const tubLines: E.TubBillInput[] = ((inputs.tubs ?? []) as any[]).map((l) => {
     const location = l.shortName ? (ref.propertyMap.get(l.shortName)?.payrollLocation ?? null) : null;
     let problem: string | null = l.problem ?? null;
-    if (!problem && !location) problem = `Tub order ${l.orderId}: ${l.shortName ?? 'its property'} has no payroll location`;
+    if (!problem && !location) problem = `Tub ${tubRef(l.orderId)}: ${l.shortName ?? 'its property'} has no payroll location`;
     else if (!problem && !tGroups.some((g: any) => g.location === location)) {
-      problem = `Tub order ${l.orderId}: ${l.shortName} bills through ${location}, which has no tub bill`;
+      problem = `Tub ${tubRef(l.orderId)}: ${l.shortName} bills through ${location}, which has no tub bill`;
     }
     return { ...l, location, problem };
   });
@@ -351,9 +353,9 @@ export function computeRun(
   const paintLines: E.PaintBillInput[] = ((inputs.paint ?? []) as any[]).map((l) => {
     const location = l.shortName ? (ref.propertyMap.get(l.shortName)?.payrollLocation ?? null) : null;
     let problem: string | null = l.problem ?? null;
-    if (!problem && !location) problem = `Paint task ${l.orderId}: ${l.shortName ?? 'its property'} has no payroll location`;
+    if (!problem && !location) problem = `Paint ${paintRef(l.orderId)}: ${l.shortName ?? 'its property'} has no payroll location`;
     else if (!problem && !paGroups.some((g: any) => g.location === location)) {
-      problem = `Paint task ${l.orderId}: ${l.shortName} bills through ${location}, which has no paint bill`;
+      problem = `Paint ${paintRef(l.orderId)}: ${l.shortName} bills through ${location}, which has no paint bill`;
     }
     return { ...l, location, problem };
   });

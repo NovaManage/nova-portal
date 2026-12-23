@@ -1,6 +1,7 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { readAll } from '@/lib/payroll-db';
 import { loadReference, computeRun } from '@/lib/payroll-load';
+import { withWorkLines } from '@/lib/payroll-work-lines';
 import { loadRunInputs } from '@/lib/payroll-run-inputs';
 import { type RunSlice } from '@/lib/payroll-insights';
 import { periodLabel } from '@/lib/payroll';
@@ -68,6 +69,8 @@ export default async function Insights() {
       if (!mine.length) continue;
       for (const i of mine) bySource[i.source] = i.rows as any[];
     }
+    await withWorkLines(sb, run, ref.rates, bySource);
+    const workOf = new Map<string, string>(ref.groups.map((g: any) => [g.key, g.kind]));
     const full: any = computeRun(ref, run.run_type, period,
       bySource, (adjustments ?? []).filter((a: any) => a.run_id === run.id));
 
@@ -79,7 +82,8 @@ export default async function Insights() {
       startsOn: period.startsOn,
       endsOn: period.endsOn,
       result: {
-        bills: full.bills ?? [],
+        /* `work`: the jobs a line bills (tubs or unit paints), from its bill's own kind, never its account. */
+        bills: (full.bills ?? []).map((b: any) => ({ ...b, work: workOf.get(b.group) ?? null })),
         lines: (full.lines ?? []).map((l: any) => ({
           employee: l.employee, code: l.code, rmUnit: l.rmUnit, shortName: l.shortName,
           location: l.location, hours: l.hours, regular: l.regular, overtime: l.overtime,

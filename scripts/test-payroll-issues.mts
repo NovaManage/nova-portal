@@ -96,6 +96,9 @@ await check('Step 8 says why it is not done in every state, a failing check and 
   assert.deepEqual(processIssues({ ...at, mode: 'actual', checks: [{ label: 'Tubs', ok: false, difference: 40 }],
     diffBills: [{ label: 'Elm Ridge payroll', diff: 11.73 }], tieAcked: true }).map((i) => i.key), ['tie:0']);
   assert.deepEqual(processIssues({ ...at, mode: 'actual', done: true, checks: [{ label: 'x', ok: false }] }), []);
+  // A unit paint's problem opens the unit paints, a tub's the tubs (Dec 22 2026: both opened the tubs).
+  assert.equal(problemFix('Paint order 64001: no pay rate for 1 bedroom on this run’s date', base).href, `${base}/paint`);
+  assert.equal(problemFix('Tub order 41455: no pay rate for tub on this run’s date', base).href, `${base}/tubs`);
   // Nov 2026 (live): Step 8 held by on-call marked at the register; its gap is in the working on Step 5.
   const onCall = processIssues({ ...at, mode: 'actual', checks: [{ label: 'On-call marked at the register, against the processed checks', ok: false, difference: 112.5 }],
     hrefOf: (c) => (/^On-call/.test(c.label) ? `${base}?step=register#working` : null) });
