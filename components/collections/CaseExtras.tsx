@@ -14,20 +14,33 @@ import {
  * An email about this case, sent by the portal from Nova's address with its
  * documents attached: opens a preview (who, subject, attachments), then sends.
  */
-export function CaseEmailButton({ caseId, mailKey, label, primary }: {
+export function CaseEmailButton({ caseId, mailKey, label, primary, prefetch, onSent }: {
   caseId: string; mailKey: 'marshal' | 'attorney' | 'pm_reinstatement'; label: string; primary?: boolean;
+  /** Start reading the email (and, for the attorney, the tenant's files for the lease) as the case opens, so it is ready when pressed. */
+  prefetch?: boolean;
+  /** After it went: `ready` when that made the attorney file complete. */
+  onSent?: (r: { ready?: boolean }) => void;
 }) {
   // useRun says how it went and refreshes; these steps go on only when it worked, so `run` answers yes or no.
   const { run: runIt, busy } = useRun();
-  const run = (fn: () => Promise<Res>) => runIt(fn).then((r) => r.ok);
   const [m, setM] = useState<any>(null);
+  /* Read ahead (owner's collections lead, Dec 22 2026: sending a month's NTQs to legal, the minute the lease
+     search took on each one made a huge difference). Kept as a promise, so pressing the button early waits for
+     the same read instead of starting a second one. */
+  const [ahead, setAhead] = useState<Promise<any> | null>(null);
+  useEffect(() => {
+    if (!prefetch) return;
+    setAhead(previewCaseEmail(caseId, mailKey).catch(() => null));
+  }, [prefetch, caseId, mailKey]);
   const [pick, setPick] = useState<number[]>([]);
   const [noLease, setNoLease] = useState(false);
   // The file shown below the list, so a person can check it before it goes (owner, Nov 30 2026).
   const [view, setView] = useState<{ id: number; noteId: number; name: string } | null>(null);
   const open = async () => {
     setM({ loading: true }); setView(null);
-    const r: any = await previewCaseEmail(caseId, mailKey);
+    const early: any = ahead ? await ahead : null;
+    setAhead(null);
+    const r: any = early?.ok ? early : await previewCaseEmail(caseId, mailKey);
     // The likeliest file (the newest signed lease, or the reinstatement letter) is ticked; the person confirms it.
     const first = (r.rmFiles ?? []).find((f: any) => f.match);
     // The attorney gets the lease the portal found by reading the tenant's files, ticked for the person to confirm.
@@ -64,7 +77,7 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
       note="Sent from the portal and logged on the case."
       footer={<><Button onClick={() => setM(null)}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={m.loading || m.ok === false}
-          onClick={() => run(() => sendCaseEmail(caseId, mailKey, chosen, { noLease: sayNoLease })).then((ok) => ok && setM(null))}>
+          onClick={() => runIt(() => sendCaseEmail(caseId, mailKey, chosen, { noLease: sayNoLease }), !onSent).then((r: any) => { if (r.ok) { setM(null); onSent?.(r); } })}>
           {needFile && !chosen.length && !sayNoLease ? `Send without ${what}` : 'Send the email'}</Button></>}>
       {m.loading ? <><p className="n-sub">{mailKey === 'attorney' ? 'Reading the tenant’s files in Rent Manager for the signed lease, newest first. This can take a minute.' : 'Getting the email ready…'}</p><Skeleton lines={4} /></>
         : m.ok === false ? <Alert tone="stop" title="This email can’t be sent.">{m.error}</Alert> : <>
@@ -74,6 +87,8 @@ export function CaseEmailButton({ caseId, mailKey, label, primary }: {
           m.replyTo ? { label: 'Replies go to', value: m.replyTo } : null,
           { label: 'Attached', value: [...(m.attachments ?? []), ...chosen.map((f) => `${f.name} (from Rent Manager)`)].join('\u00a0· ') || 'Nothing' },
         ]} />
+        {m.noServed && <Alert tone="stop" title="No served NTQ goes with this email.">
+          There is no signed, served NTQ on the case or in Rent Manager, and the attorney cannot file without it. Upload it on the case first, unless the attorney already has it.</Alert>}
         {mailKey === 'attorney' && m.lease && (m.lease.status === 'none'
           ? <Alert tone="warn" title="No lease found for this tenant.">
               <p>{m.lease.text}{m.lease.partial ? ` ${m.lease.partial}` : ''}</p>

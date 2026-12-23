@@ -1719,6 +1719,39 @@ t('the legal cases register has an Owes column from owed_now, hidden without bal
   assert.match(readFileSync('app/collections/court/page.tsx', 'utf8'), /owedHidden=\{!seesBalances\(p\)\}/);
 });
 
+// The collections lead's notes of Dec 22 2026: the attorney file, the hand-off's speed, and the 11th for a small balance.
+t('the attorney email ticks the ledger and lease; PM outreach never holds a case; a small balance can wait for the 11th', () => {
+  const { fileReady, lowBalance } = collectionsLib;
+  const a = readFileSync('lib/collections-actions.ts', 'utf8');
+  // Every case sent on Dec 22 had all automatic lines ticked but the ledger and the lease, so every one read incomplete.
+  const sent = { checks: {}, auto: { served_ntq: true, ntq_checked: true, dob: true, ssn: true, late_removed: true, rent_to_uo: true, recurring_uo: true, late_off: true } };
+  assert.equal(fileReady(sent), false, 'without the email the file is not complete');
+  assert.equal(fileReady({ ...sent, auto: { ...sent.auto, ledger: true, lease: true } }), true, 'the email\'s two ticks complete it');
+  assert.equal(fileReady({ ...sent, auto: { ...sent.auto, served_ntq: false, ntq_checked: false, ledger: true, lease: true } }), false, 'no served NTQ: still incomplete');
+  const mail = a.slice(a.indexOf('export async function sendCaseEmail'));
+  assert.match(mail, /ledger: true, \.\.\.\(leaseDone \? \{ lease: true \} : \{\}\)/);
+  assert.match(mail, /const leaseDone = rmFiles\.length > 0 \|\| Boolean\(opts\.noLease\)/);
+  assert.match(a, /noServed = key === 'attorney' && !c\.intake/, 'the preview says when no served NTQ goes');
+  // The outreach audit is said on the case, never asks for a reason.
+  const goAt = a.indexOf("case 'attorney_go': {");
+  const go = a.slice(goAt, a.indexOf("case 'attorney_back'", goAt));
+  assert.match(go, /const clean = Number\(c\.owed_now \?\? 1\) > 0 && !noSigned;/);
+  assert.doesNotMatch(go, /PM calls were not all done/);
+  assert.match(readFileSync('app/collections/cases/[id]/CaseView.tsx', 'utf8'), /const clean = Number\(c\.owed_now \?\? 1\) > 0 && !noSigned;/);
+  // Sent to the attorney: Rent Manager after the answer.
+  const from = a.indexOf("case 'sent_attorney': {");
+  const sentStep = a.slice(from, a.indexOf("case 'attorney_filed'", from));
+  assert.match(sentStep, /after\(async \(\) => \{/);
+  // The 11th for a small balance: under $1,000 or a month's rent, only to the 11th.
+  assert.equal(lowBalance({ owed_now: 183, rent: 1200 }), true);
+  assert.equal(lowBalance({ owed_now: 1100, rent: 1200 }), true, 'under a month\'s rent');
+  assert.equal(lowBalance({ owed_now: 1500, rent: 1200 }), false);
+  const reAt = a.indexOf("case 'paid_recheck': {");
+  const re = a.slice(reAt, a.indexOf("case 'attorney_go'", reAt));
+  assert.match(re, /if \(owes && !lowBalance\(c\)\) return \{ ok: false/);
+  assert.match(re, /if \(owes && plan\.kind !== 'recheck'\) return \{ ok: false/);
+});
+
 // Who still owes, the 11th and the 14th (owner, Dec 15 2026): to the supervisor, the Monday after on a weekend.
 t('the who-still-owes email goes on the 11th and the 14th, the Monday after a weekend, to the supervisor, once', () => {
   const { owesCheckFor } = collectionsLib;
