@@ -8,8 +8,8 @@
  * back with its reason and stays unbilled, so it goes on the first run after Setup is fixed. A week is
  * prepared once (inventory_runs.week_start is unique).
  */
-import { cutBills, weekToBill, type PriceRule } from '@/lib/inventory-money';
-import { entriesOf, type RunContext, type RunMove } from '@/lib/inventory-run-core';
+import { cutBills, weekOf, weekToBill, type PriceRule } from '@/lib/inventory-money';
+import { entriesOf, runWindow, type RunContext, type RunMove } from '@/lib/inventory-run-core';
 import { todayNY } from '@/lib/dates';
 
 const CHUNK = 300;
@@ -32,13 +32,22 @@ async function inChunks(db: any, table: string, cols: string, key: string, ids: 
 const ruleOf = (i: any): PriceRule => i.price_rule === 'percent' ? { rule: 'percent', basisPoints: i.price_bp }
   : i.price_rule === 'add' ? { rule: 'add', cents: i.price_cents } : i.price_rule === 'flat' ? { rule: 'flat', cents: i.price_cents } : { rule: 'none' };
 
-export type Prepared = { runId: string; weekStart: string; status: string; bills: number; totalCents: number; blocked: number; existed: boolean };
+export type Prepared = { runId: string; weekStart: string; status: string; bills: number; totalCents: number; blocked: number; existed: boolean;
+  /** Why entries were held back, each reason once. */
+  held?: string[] };
 
-export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
-  const week = weekToBill(day);
-  const { data: was } = await db.from('inventory_runs').select('id, status, summary').eq('week_start', week.start).maybeSingle();
-  if (was) return { runId: was.id, weekStart: week.start, status: was.status, bills: was.summary?.bills ?? 0, totalCents: was.summary?.total_cents ?? 0,
-    blocked: was.summary?.blocked?.length ?? 0, existed: true };
+/**
+ * `now` (owner, Dec 23 2026: "run the billing now"): everything not yet billed up to today, as a run of its own,
+ * instead of waiting for Monday. The week's own Monday run still comes, with whatever came after.
+ */
+export async function prepareRun(db: any, day = todayNY(), opts: { now?: boolean } = {}): Promise<Prepared> {
+  const kind = opts.now ? 'now' : 'weekly';
+  const week = runWindow(day, !!opts.now, weekOf, weekToBill);
+  if (!opts.now) {
+    const { data: was } = await db.from('inventory_runs').select('id, status, summary').eq('week_start', week.start).eq('kind', 'weekly').maybeSingle();
+    if (was) return { runId: was.id, weekStart: week.start, status: was.status, bills: was.summary?.bills ?? 0, totalCents: was.summary?.total_cents ?? 0,
+      blocked: was.summary?.blocked?.length ?? 0, existed: true };
+  }
 
   const [{ data: settings }, items, moves] = await Promise.all([
     db.from('inventory_settings').select('cap_cents').maybeSingle(),
@@ -96,11 +105,16 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
   const summary = { bills: cut.bills.length, total_cents: total, credits: cut.credits.length, refunds: refunds.length, over_cap: cut.overCap.length,
     blocked: blocked.map((b) => ({ moves: b.moveIds.length, why: b.why })) };
 
-  const { data: run, error } = await db.from('inventory_runs').insert({ week_start: week.start, week_end: week.end,
+  const held = [...new Set(blocked.map((b) => b.why))];
+  const nothing = !(cut.bills.length || cut.credits.length || refunds.length || cut.overCap.length);
+  /* Billing now that finds nothing to bill keeps no run (a Monday run is kept even empty: it marks its week
+     done). What was held back stays unbilled and is said, so Setup can be fixed and Bill now pressed again. */
+  if (opts.now && nothing) return { runId: '', weekStart: week.start, status: 'empty', bills: 0, totalCents: 0, blocked: blocked.length, existed: false, held };
+  const { data: run, error } = await db.from('inventory_runs').insert({ kind, week_start: week.start, week_end: week.end,
     status: cut.bills.length || cut.credits.length || refunds.length || cut.overCap.length ? 'prepared' : 'empty', summary }).select('id, status').single();
   if (error) {
     // Two jobs at once: the other one made it.
-    if (/duplicate|unique/i.test(error.message)) return prepareRun(db, day);
+    if (/duplicate|unique/i.test(error.message)) return prepareRun(db, day, opts);
     throw new Error(`The run couldn’t be kept: ${error.message}`);
   }
 
@@ -136,8 +150,11 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
     // The entries this run settles; what was held back stays for the next run.
     const done = [...new Set([...entries.flatMap((e) => e.moveIds), ...cut.settled, ...settled, ...refunds.map((r) => r.moveId)])];
     for (let i = 0; i < done.length; i += CHUNK) {
-      const { error: e3 } = await db.from('inventory_moves').update({ run_id: run.id }).in('id', done.slice(i, i + CHUNK)).is('run_id', null);
+      const part = done.slice(i, i + CHUNK);
+      const { data: took, error: e3 } = await db.from('inventory_moves').update({ run_id: run.id }).in('id', part).is('run_id', null).select('id');
       if (e3) throw new Error(e3.message);
+      // Another run took some of these meanwhile (two clicks on Bill now): this one is taken back, never billed twice.
+      if ((took ?? []).length !== part.length) throw new Error('another run billed some of these at the same time. Open Weekly runs to see it.');
     }
   } catch (e: any) {
     // Half a run is worse than none: it is taken back whole, and the next try starts again.
@@ -145,5 +162,5 @@ export async function prepareRun(db: any, day = todayNY()): Promise<Prepared> {
     await db.from('inventory_runs').delete().eq('id', run.id);
     throw new Error(`The run couldn’t be prepared: ${e.message}`);
   }
-  return { runId: run.id, weekStart: week.start, status: run.status, bills: cut.bills.length, totalCents: total, blocked: blocked.length, existed: false };
+  return { runId: run.id, weekStart: week.start, status: run.status, bills: cut.bills.length, totalCents: total, blocked: blocked.length, existed: false, held };
 }

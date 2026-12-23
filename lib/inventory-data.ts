@@ -234,7 +234,7 @@ export async function loadDocument(sb: any, id: string): Promise<(Doc & { file_p
 
 /* ------------------------------------------------------------ billing */
 
-export type Run = { id: string; week_start: string; week_end: string; status: string; prepared_at: string; posted_at: string | null; posted_by: string | null; summary: any };
+export type Run = { id: string; kind: 'weekly' | 'now'; week_start: string; week_end: string; status: string; prepared_at: string; posted_at: string | null; posted_by: string | null; summary: any };
 export type RunBill = { id: string; run_id: string; kind: string; location_id: number; customer_id: number | null; category: Category; part: number; parts: number; total_cents: number; done_ref: string | null; done_at: string | null };
 export type RunLine = { id: string; bill_id: string; location_id: number; property_id: string | null; unit_id: string | null; unit_label: string; item_id: string; rm_item_id: number | null; qty: number; unit_cents: number; markup_cents: number; move_ids: string[]; sort: number };
 
