@@ -8,19 +8,23 @@
  * - An appliance is billed once, to the unit it ended the week in ("the charge always follows where it was
  *   installed"). Moved after it was billed, the owner who paid is refunded what they paid (D13), and the new
  *   unit is billed.
+ * - An appliance billed early to its planned unit (a 'planned' entry, owner Dec 23 2026) is billed like an
+ *   install. Installed later in that same unit, nothing more is billed; installed elsewhere, the owner who
+ *   paid is refunded and the unit it went to is billed; written off (damaged, sent back), the owner is
+ *   refunded and nobody is billed.
  * - Nothing is billed to a guess: an entry whose unit, customer account or Rent Manager item is missing is
  *   held back with the reason, and stays unbilled until Setup is fixed.
  */
 import { priceOf, type BillEntry, type Category, type Cents, type PriceRule } from '@/lib/inventory-money';
 
 export type RunMove = {
-  id: string; kind: 'take' | 'return' | 'install' | 'move'; itemId: string; pieceId: string | null;
+  id: string; kind: 'take' | 'return' | 'install' | 'move' | 'planned' | 'damage' | 'vendor_return'; itemId: string; pieceId: string | null;
   unitId: string | null; propertyId: string | null;
   /** take / return: the lots used, at their cost (a bring-back's quantities are negative). */
   costs: { qty: number; cents: Cents }[];
   /** install / move: the appliance's own cost. */
   pieceCents: Cents | null;
-  /** move: what a run already billed for this appliance, and where. */
+  /** an appliance's entry: what a run already billed for it, and where (its last billed line). */
   priorBilled: { unitCents: Cents; markupCents: Cents; unitId: string | null; runId: string } | null;
 };
 export type RunContext = {
@@ -46,8 +50,10 @@ function whereOf(ctx: RunContext, unitId: string | null, propertyId: string | nu
   return { propertyId: pid, unitId, unitLabel: unit?.label ?? 'Common area', locationId: prop.locationId, customerId: prop.customerId, propertyLabel: prop.label };
 }
 
-export function entriesOf(moves: RunMove[], ctx: RunContext): { entries: RunEntry[]; refunds: Refund[]; blocked: Blocked[] } {
+export function entriesOf(moves: RunMove[], ctx: RunContext): { entries: RunEntry[]; refunds: Refund[]; blocked: Blocked[]; settled: string[] } {
   const entries: RunEntry[] = [];
+  // Entries the run settles with no line of their own: an install where it was billed already, a write-off.
+  const settled: string[] = [];
   const refunds: Refund[] = [];
   const blocked: Blocked[] = [];
 
@@ -74,26 +80,40 @@ export function entriesOf(moves: RunMove[], ctx: RunContext): { entries: RunEntr
     for (const c of m.costs) if (c.qty) entry([m.id], m.itemId, w, c.qty, c.cents);
   }
 
-  // Appliances: the week's install and moves of one appliance, in order, billed once where it ended.
+  // Appliances: the week's entries for one appliance, in order, billed once where it ended.
+  const PIECE = new Set(['install', 'move', 'planned', 'damage', 'vendor_return']);
   const byPiece = new Map<string, RunMove[]>();
-  for (const m of moves.filter((x) => (x.kind === 'install' || x.kind === 'move') && x.pieceId)) {
+  for (const m of moves.filter((x) => PIECE.has(x.kind) && x.pieceId)) {
     byPiece.set(m.pieceId!, [...(byPiece.get(m.pieceId!) ?? []), m]);
   }
+  const refund = (ids: string[], moveId: string, last: RunMove, prior: NonNullable<RunMove['priorBilled']>): boolean => {
+    const was = whereOf(ctx, prior.unitId, null);
+    if (typeof was === 'string') { blocked.push({ moveIds: ids, why: `The refund can’t be worked out: ${was}` }); return false; }
+    const item = ctx.items.get(last.itemId);
+    if (!item || item.rmItemId == null) { blocked.push({ moveIds: ids, why: 'The item has no Rent Manager item in Inventory setup.' }); return false; }
+    refunds.push({ moveId, pieceId: last.pieceId!, locationId: was.locationId, customerId: was.customerId,
+      category: item.category, propertyId: was.propertyId, unitId: was.unitId, unitLabel: was.unitLabel, itemId: last.itemId,
+      rmItemId: item.rmItemId, cents: prior.unitCents + prior.markupCents, unitCents: prior.unitCents, markupCents: prior.markupCents, runId: prior.runId });
+    return true;
+  };
   for (const list of byPiece.values()) {
     const last = list[list.length - 1];
     const ids = list.map((m) => m.id);
     const prior = list.find((m) => m.priorBilled)?.priorBilled ?? null;
+    // Written off after it was billed early: the owner who paid gets it back, and nobody is billed. Written
+    // off before any run billed it: nothing to bill or refund.
+    if (last.kind === 'damage' || last.kind === 'vendor_return') {
+      if (prior && !refund(ids, last.id, last, prior)) continue;
+      settled.push(...ids);
+      continue;
+    }
+    // Installed (or moved back) where a run billed it already, as when it was billed early to its planned
+    // unit: nothing more is billed.
+    if (prior && last.unitId != null && prior.unitId === last.unitId) { settled.push(...ids); continue; }
     const w = ready(ids, last.itemId, last.unitId, last.propertyId);
     if (!w) continue;
-    if (prior) {
-      const was = whereOf(ctx, prior.unitId, null);
-      if (typeof was === 'string') { blocked.push({ moveIds: ids, why: `The refund can’t be worked out: ${was}` }); continue; }
-      const item = ctx.items.get(last.itemId)!;
-      refunds.push({ moveId: list.find((m) => m.priorBilled)!.id, pieceId: last.pieceId!, locationId: was.locationId, customerId: was.customerId,
-        category: item.category, propertyId: was.propertyId, unitId: was.unitId, unitLabel: was.unitLabel, itemId: last.itemId,
-        rmItemId: item.rmItemId!, cents: prior.unitCents + prior.markupCents, unitCents: prior.unitCents, markupCents: prior.markupCents, runId: prior.runId });
-    }
+    if (prior && !refund(ids, list.find((m) => m.priorBilled)!.id, last, prior)) continue;
     entry(ids, last.itemId, w, 1, last.pieceCents ?? 0);
   }
-  return { entries, refunds, blocked };
+  return { entries, refunds, blocked, settled };
 }

@@ -555,7 +555,7 @@ CREATE FUNCTION private.change_log_section(t text) RETURNS text
     when t in ('collections_alloc_groups', 'collections_calls', 'collections_cases', 'collections_court_docs', 'collections_cycles', 'collections_dashboard_runs', 'collections_events', 'collections_mail_log', 'collections_pm_contacts', 'collections_previews', 'collections_reviews', 'collections_rm_writes', 'collections_settings', 'collections_sheet_import') then 'collections'
     when t in ('compliance_accepted_time', 'compliance_inspections', 'compliance_make_readies', 'compliance_move_outs', 'compliance_mr_cards', 'compliance_mr_crews', 'compliance_mr_items', 'compliance_mr_state', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_order_assignments', 'compliance_runs', 'compliance_settings', 'compliance_tech_inspections', 'compliance_vio_cases', 'compliance_vio_docs', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_items', 'compliance_vio_orders', 'compliance_vio_settings', 'compliance_vio_writes', 'compliance_work_orders') then 'compliance'
     when t in ('leasing_agent_properties', 'leasing_agents', 'leasing_autoreplies', 'leasing_calls', 'leasing_events', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_knowledge', 'leasing_lead_rm', 'leasing_leads', 'leasing_listings', 'leasing_offers', 'leasing_places', 'leasing_research_runs', 'leasing_research_threads', 'leasing_settings', 'leasing_showings', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_units') then 'leasing'
-    when t in ('inventory_count_lines', 'inventory_counts', 'inventory_documents', 'inventory_excluded', 'inventory_flags', 'inventory_items', 'inventory_lots', 'inventory_move_costs', 'inventory_moves', 'inventory_piece_costs', 'inventory_pieces', 'inventory_purchase_lines', 'inventory_purchases', 'inventory_rm_customers', 'inventory_rm_map', 'inventory_rm_postings', 'inventory_run_bills', 'inventory_run_lines', 'inventory_runs', 'inventory_settings', 'inventory_units', 'inventory_vendor_lines') then 'inventory'
+    when t in ('inventory_count_lines', 'inventory_counts', 'inventory_documents', 'inventory_excluded', 'inventory_flags', 'inventory_items', 'inventory_lots', 'inventory_move_costs', 'inventory_moves', 'inventory_piece_costs', 'inventory_pieces', 'inventory_purchase_lines', 'inventory_purchases', 'inventory_rm_customers', 'inventory_rm_map', 'inventory_rm_plan', 'inventory_rm_postings', 'inventory_run_bills', 'inventory_run_lines', 'inventory_runs', 'inventory_settings', 'inventory_units', 'inventory_vendor_lines') then 'inventory'
     when t in ('accrual_entries', 'ai_settings', 'broker_contacts', 'broker_emails', 'brokerages', 'carriers', 'cash_events', 'claim_communications', 'claim_documents', 'claims', 'coverage_standards', 'document_readings', 'entities', 'exclusions', 'finance_agreement_policies', 'finance_companies', 'gl_accounts', 'notice_conditions', 'notice_reminders_sent', 'policies', 'policy_actions', 'policy_allocations', 'policy_coverage_terms', 'policy_documents', 'policy_finance_terms', 'policy_links', 'policy_notices', 'policy_types', 'quote_comparisons', 'quote_documents', 'quote_exclusions', 'quote_review_answers', 'quote_revisions', 'quote_standards', 'quote_sublimits', 'rec_events', 'rec_letters', 'rec_settings', 'rec_submission_items', 'rec_submissions', 'recommendation_documents', 'recommendations', 'renewal_briefs', 'renewal_comparisons', 'renewal_cycles', 'renewal_events', 'renewal_learnings', 'renewal_quotes', 'renewal_reminders_sent', 'renewal_runs', 'renewal_settings', 'renewal_side_by_side', 'renewal_tasks', 'sublimits') then 'insurance'
     when t like 'payroll\_%' then 'payroll'
     when t like 'collections\_%' then 'collections'
@@ -1641,6 +1641,40 @@ CREATE FUNCTION private.insurance_unit_counts() RETURNS TABLE(property_id uuid, 
 $$;
 
 ALTER FUNCTION private.insurance_unit_counts() OWNER TO postgres;
+
+--
+-- Name: inventory_serial_first(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.inventory_serial_first() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare pc record;
+begin
+  if auth.uid() is null then return new; end if;
+  if tg_table_name = 'inventory_moves' then
+    if new.kind = 'planned' and not private.can('inventory.bill_planned', 'allow') then
+      raise exception 'Only someone allowed to bill an appliance to its planned unit can.' using errcode = '42501';
+    end if;
+    if new.kind in ('install', 'move') and new.piece_id is not null then
+      select serial into pc from inventory_pieces where id = new.piece_id;
+      if pc.serial is null and not private.can('inventory.bill_planned', 'allow') then
+        raise exception 'Enter its serial number first.' using errcode = '42501';
+      end if;
+    end if;
+  elsif new.intended_unit_id is distinct from old.intended_unit_id then
+    if exists (select 1 from inventory_moves where piece_id = new.id and kind = 'planned' and voided_at is null) then
+      raise exception 'It was billed to its planned unit: install it where it goes, and the next run credits the owner if that is another unit.';
+    end if;
+    if new.serial is null and not private.can('inventory.bill_planned', 'allow') then
+      raise exception 'Enter its serial number first.' using errcode = '42501';
+    end if;
+  end if;
+  return new;
+end $$;
+
+ALTER FUNCTION private.inventory_serial_first() OWNER TO postgres;
 
 --
 -- Name: is_perm_admin(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -4910,6 +4944,35 @@ $$;
 ALTER FUNCTION public.i_can(k text, need text) OWNER TO postgres;
 
 --
+-- Name: inventory_bill_planned(uuid); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.inventory_bill_planned(p_piece uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare pc record; u record; mid uuid;
+begin
+  if not (private.can('inventory.bill_planned', 'allow') and private.can('inventory.appliances.appliances', 'edit')) then
+    raise exception 'You can’t bill an appliance to its planned unit.' using errcode = '42501';
+  end if;
+  select id, item_id, status, intended_unit_id into pc from inventory_pieces where id = p_piece for update;
+  if pc.id is null then raise exception 'That appliance isn’t here.'; end if;
+  if pc.status not in ('ordered', 'in_stock') then raise exception 'Only an appliance not installed yet is billed to its planned unit.'; end if;
+  if pc.intended_unit_id is null then raise exception 'Set its planned unit first.'; end if;
+  if exists (select 1 from inventory_moves where piece_id = p_piece and kind = 'planned' and voided_at is null) then
+    raise exception 'It is billed to its planned unit already.';
+  end if;
+  select id, property_id into u from inventory_units where id = pc.intended_unit_id;
+  insert into inventory_moves (client_id, kind, item_id, piece_id, qty, unit_id, property_id, note)
+  values (gen_random_uuid(), 'planned', pc.item_id, pc.id, 0, u.id, u.property_id, 'Billed to its planned unit before it is installed.')
+  returning id into mid;
+  return mid;
+end $$;
+
+ALTER FUNCTION public.inventory_bill_planned(p_piece uuid) OWNER TO postgres;
+
+--
 -- Name: inventory_close_count(uuid); Type: FUNCTION; Schema: public; Owner: postgres
 --
 
@@ -5131,14 +5194,18 @@ CREATE FUNCTION public.inventory_void_move(p_move uuid, p_reason text) RETURNS v
     AS $$
 declare m record; c record;
 begin
-  if not private.can_any(array['inventory.activity.moves', 'inventory.stock.stock'], 'edit') then
-    raise exception 'You can’t void entries.' using errcode = '42501';
-  end if;
   if coalesce(trim(p_reason), '') = '' then raise exception 'Say why it is voided.'; end if;
   select * into m from inventory_moves where id = p_move for update;
   if m.id is null or m.voided_at is not null then raise exception 'That entry is already voided or gone.'; end if;
+  if m.kind = 'planned' then
+    if not (private.can('inventory.bill_planned', 'allow') and private.can('inventory.appliances.appliances', 'edit')) then
+      raise exception 'You can’t take back an early bill.' using errcode = '42501';
+    end if;
+  elsif not private.can_any(array['inventory.activity.moves', 'inventory.stock.stock'], 'edit') then
+    raise exception 'You can’t void entries.' using errcode = '42501';
+  end if;
   if m.run_id is not null then raise exception 'It was billed already: bring it back instead, and the next run credits it.'; end if;
-  if m.kind not in ('take', 'return') then raise exception 'Only takes and bring-backs are voided here.'; end if;
+  if m.kind not in ('take', 'return', 'planned') then raise exception 'Only takes, bring-backs and early bills are voided here.'; end if;
   for c in select lot_id, qty from inventory_move_costs where move_id = p_move loop
     update inventory_lots set on_hand = on_hand + c.qty where id = c.lot_id;
   end loop;
@@ -5163,10 +5230,13 @@ begin
   end if;
   if p_how not in ('damaged', 'returned') then raise exception 'Damaged or returned to the vendor.'; end if;
   if coalesce(trim(p_reason), '') = '' then raise exception 'Say what happened.'; end if;
-  select id, item_id, status into pc from inventory_pieces where id = p_piece for update;
+  select id, item_id, status, serial into pc from inventory_pieces where id = p_piece for update;
   if pc.id is null then raise exception 'That appliance isn’t here.'; end if;
   if pc.status not in ('ordered', 'in_stock') then
     raise exception 'Only an appliance in the warehouse, or still expected, is written off here.';
+  end if;
+  if pc.status = 'in_stock' and pc.serial is null and not private.can('inventory.bill_planned', 'allow') then
+    raise exception 'Enter its serial number first.' using errcode = '42501';
   end if;
   update inventory_pieces set status = p_how where id = p_piece;
   insert into inventory_moves (client_id, kind, item_id, piece_id, qty, note)
@@ -8012,8 +8082,8 @@ CREATE TABLE public.inventory_moves (
     voided_at timestamp with time zone,
     voided_by uuid,
     void_reason text,
-    CONSTRAINT inventory_moves_check CHECK (((kind = ANY (ARRAY['take'::text, 'return'::text, 'install'::text, 'move'::text])) = ((unit_id IS NOT NULL) OR ((kind = ANY (ARRAY['take'::text, 'return'::text])) AND (property_id IS NOT NULL))))),
-    CONSTRAINT inventory_moves_kind_check CHECK ((kind = ANY (ARRAY['receive'::text, 'take'::text, 'return'::text, 'install'::text, 'move'::text, 'count'::text, 'damage'::text, 'vendor_return'::text, 'opening'::text]))),
+    CONSTRAINT inventory_moves_check CHECK (((kind = ANY (ARRAY['take'::text, 'return'::text, 'install'::text, 'move'::text, 'planned'::text])) = ((unit_id IS NOT NULL) OR ((kind = ANY (ARRAY['take'::text, 'return'::text])) AND (property_id IS NOT NULL))))),
+    CONSTRAINT inventory_moves_kind_check CHECK ((kind = ANY (ARRAY['receive'::text, 'take'::text, 'return'::text, 'install'::text, 'move'::text, 'count'::text, 'damage'::text, 'vendor_return'::text, 'opening'::text, 'planned'::text]))),
     CONSTRAINT inventory_moves_note_check CHECK (((note IS NULL) OR (length(note) <= 1000))),
     CONSTRAINT inventory_moves_note_lang_check CHECK ((note_lang = ANY (ARRAY['en'::text, 'es'::text])))
 );
@@ -8159,6 +8229,21 @@ CREATE TABLE public.inventory_rm_map (
 );
 
 ALTER TABLE public.inventory_rm_map OWNER TO postgres;
+
+--
+-- Name: inventory_rm_plan; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.inventory_rm_plan (
+    id integer DEFAULT 1 NOT NULL,
+    vendor_name text,
+    expense jsonb DEFAULT '{}'::jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT inventory_rm_plan_id_check CHECK ((id = 1))
+);
+
+ALTER TABLE public.inventory_rm_plan OWNER TO postgres;
 
 --
 -- Name: inventory_rm_postings; Type: TABLE; Schema: public; Owner: postgres
@@ -13639,6 +13724,13 @@ ALTER TABLE ONLY public.inventory_rm_map
     ADD CONSTRAINT inventory_rm_map_pkey PRIMARY KEY (location_id);
 
 --
+-- Name: inventory_rm_plan inventory_rm_plan_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.inventory_rm_plan
+    ADD CONSTRAINT inventory_rm_plan_pkey PRIMARY KEY (id);
+
+--
 -- Name: inventory_rm_postings inventory_rm_postings_doc_key_key; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -16440,10 +16532,22 @@ CREATE TRIGGER inventory_items_log AFTER INSERT OR DELETE OR UPDATE ON public.in
 CREATE TRIGGER inventory_moves_log AFTER INSERT OR DELETE OR UPDATE ON public.inventory_moves FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
+-- Name: inventory_moves inventory_moves_serial_first; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER inventory_moves_serial_first BEFORE INSERT ON public.inventory_moves FOR EACH ROW EXECUTE FUNCTION private.inventory_serial_first();
+
+--
 -- Name: inventory_pieces inventory_pieces_log; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
 CREATE TRIGGER inventory_pieces_log AFTER INSERT OR DELETE OR UPDATE ON public.inventory_pieces FOR EACH ROW EXECUTE FUNCTION private.log_changes();
+
+--
+-- Name: inventory_pieces inventory_pieces_serial_first; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER inventory_pieces_serial_first BEFORE UPDATE OF intended_unit_id ON public.inventory_pieces FOR EACH ROW EXECUTE FUNCTION private.inventory_serial_first();
 
 --
 -- Name: inventory_purchase_lines inventory_purchase_lines_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -16468,6 +16572,12 @@ CREATE TRIGGER inventory_rm_customers_log AFTER INSERT OR DELETE OR UPDATE ON pu
 --
 
 CREATE TRIGGER inventory_rm_map_log AFTER INSERT OR DELETE OR UPDATE ON public.inventory_rm_map FOR EACH ROW EXECUTE FUNCTION private.log_changes();
+
+--
+-- Name: inventory_rm_plan inventory_rm_plan_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER inventory_rm_plan_log AFTER INSERT OR DELETE OR UPDATE ON public.inventory_rm_plan FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
 -- Name: inventory_rm_postings inventory_rm_postings_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -18292,6 +18402,13 @@ ALTER TABLE ONLY public.inventory_rm_customers
 
 ALTER TABLE ONLY public.inventory_rm_map
     ADD CONSTRAINT inventory_rm_map_confirmed_by_fkey FOREIGN KEY (confirmed_by) REFERENCES public.profiles(id);
+
+--
+-- Name: inventory_rm_plan inventory_rm_plan_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.inventory_rm_plan
+    ADD CONSTRAINT inventory_rm_plan_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.profiles(id);
 
 --
 -- Name: inventory_rm_postings inventory_rm_postings_bill_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
@@ -22190,6 +22307,30 @@ CREATE POLICY inventory_rm_map_scope ON public.inventory_rm_map AS RESTRICTIVE T
 --
 
 CREATE POLICY inventory_rm_map_update ON public.inventory_rm_map FOR UPDATE TO authenticated USING (( SELECT private.can('inventory.setup.rm'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('inventory.setup.rm'::text, 'edit'::text) AS can));
+
+--
+-- Name: inventory_rm_plan; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.inventory_rm_plan ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_rm_plan inventory_rm_plan_insert; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY inventory_rm_plan_insert ON public.inventory_rm_plan FOR INSERT TO authenticated WITH CHECK (( SELECT private.can('inventory.setup.rm'::text, 'edit'::text) AS can));
+
+--
+-- Name: inventory_rm_plan inventory_rm_plan_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY inventory_rm_plan_read ON public.inventory_rm_plan FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['inventory.setup.rm'::text, 'inventory.billing.runs'::text], 'view'::text) AS can_any));
+
+--
+-- Name: inventory_rm_plan inventory_rm_plan_update; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY inventory_rm_plan_update ON public.inventory_rm_plan FOR UPDATE TO authenticated USING (( SELECT private.can('inventory.setup.rm'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('inventory.setup.rm'::text, 'edit'::text) AS can));
 
 --
 -- Name: inventory_rm_postings; Type: ROW SECURITY; Schema: public; Owner: postgres
@@ -26667,6 +26808,14 @@ GRANT ALL ON FUNCTION private.insurance_unit_counts() TO authenticated;
 GRANT ALL ON FUNCTION private.insurance_unit_counts() TO service_role;
 
 --
+-- Name: FUNCTION inventory_serial_first(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.inventory_serial_first() FROM PUBLIC;
+GRANT ALL ON FUNCTION private.inventory_serial_first() TO authenticated;
+GRANT ALL ON FUNCTION private.inventory_serial_first() TO service_role;
+
+--
 -- Name: FUNCTION is_perm_admin(); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -27555,6 +27704,14 @@ GRANT ALL ON FUNCTION public.generate_payroll_periods(p_run_type text, p_from da
 REVOKE ALL ON FUNCTION public.i_can(k text, need text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.i_can(k text, need text) TO authenticated;
 GRANT ALL ON FUNCTION public.i_can(k text, need text) TO service_role;
+
+--
+-- Name: FUNCTION inventory_bill_planned(p_piece uuid); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.inventory_bill_planned(p_piece uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.inventory_bill_planned(p_piece uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.inventory_bill_planned(p_piece uuid) TO service_role;
 
 --
 -- Name: FUNCTION inventory_close_count(p_count uuid); Type: ACL; Schema: public; Owner: postgres
@@ -29370,6 +29527,13 @@ GRANT ALL ON TABLE public.inventory_rm_customers TO service_role;
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inventory_rm_map TO authenticated;
 GRANT ALL ON TABLE public.inventory_rm_map TO service_role;
+
+--
+-- Name: TABLE inventory_rm_plan; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.inventory_rm_plan TO authenticated;
+GRANT ALL ON TABLE public.inventory_rm_plan TO service_role;
 
 --
 -- Name: TABLE inventory_rm_postings; Type: ACL; Schema: public; Owner: postgres

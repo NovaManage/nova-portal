@@ -297,6 +297,7 @@ change-log triggers, views `security_invoker`.
 | `inventory_counts`, `inventory_count_lines` | monthly counts, differences, reasons | field (lines) / stock (closing) |
 | `inventory_runs`, `inventory_run_lines` | weekly runs, each line's cost, markup, price, customer, location | billing |
 | `inventory_rm_postings` | the Rent Manager ledger (3.5) | billing / purchases |
+| `inventory_rm_plan` | one row: Nova's vendor by name and each category's expense account by number, found in each location (Dec 23 2026) | setup.rm |
 | `inventory_rm_map` | per location: customer account (with per-property overrides), Nova Realty Management vendor, bank, expense account per category; Nova South charge types; confirmed by whom, when | setup.rm |
 | `inventory_settings` | week start, run time, auto-post, reorder emails | setup |
 | `rm_units` | **shared**: every Rent Manager unit (location, unit, property, name), read each morning with the properties | reference |
@@ -313,7 +314,7 @@ counts (a view without cost), pieces (no cost column; cost is in purchase lines)
 
 Pages and parts: `inventory.today`, `inventory.purchases`, `inventory.stock`, `inventory.appliances`,
 `inventory.activity`, `inventory.billing`, `inventory.setup`, and `inventory.field` (all field pages and
-`/inventory/field/find`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`.
+`/inventory/field/find`). Actions: `inventory.post_rm` ("Post to Rent Manager", group rm), `inventory.read_now`, `inventory.bill_planned` ("Bill an appliance to its planned unit", given by name: bills the owner before it is installed or its serial is in; without it, an appliance that has arrived needs its serial before anything else is done with it).
 New built-in role **Field staff**: Field only (Edit), nothing else. Office editor: Edit on the office pages;
 Read only: View. `Access change:` line in the PR.
 

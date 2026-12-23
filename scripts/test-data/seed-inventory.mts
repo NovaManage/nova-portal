@@ -31,7 +31,7 @@ const T = { unit: 0x1a00, doc: 0x1a01, purchase: 0x1a02, line: 0x1a03, lot: 0x1a
 const TABLES = ['inventory_units', 'inventory_documents', 'inventory_purchases', 'inventory_purchase_lines', 'inventory_lots', 'inventory_pieces',
   'inventory_piece_costs', 'inventory_moves', 'inventory_move_costs', 'inventory_flags', 'inventory_counts', 'inventory_count_lines', 'inventory_runs',
   'inventory_run_bills', 'inventory_run_lines', 'inventory_rm_postings', 'inventory_vendor_lines', 'inventory_rm_map', 'inventory_rm_customers',
-  'inventory_settings', 'inventory_excluded'];
+  'inventory_settings', 'inventory_excluded', 'inventory_rm_plan'];
 const FIRST_DAY = '2026-08-24';            // a Monday, twelve weeks before the seeds' week
 const UNIT_BASE = 990_000;
 const CUSTOMER = 9001;                     // the location's customer account in the billing location (invented)
@@ -47,6 +47,9 @@ const LABELS = {
 };
 
 const db = client();
+
+/** Set once (invented): Nova's vendor by name and each type's expense account by number, as LABELS show them. */
+const PLAN = { vendor_name: 'Nova Realty Management', expense: { flooring: '5101', door_locks: '5102', smoke_detectors: '5103', appliances: '5104' } };
 
 async function remove() {
   const out: Record<string, number> = {};
@@ -71,6 +74,7 @@ async function remove() {
   out.inventory_units = await removeWhere(db, 'inventory_units', bySid(T.unit));
   out.inventory_rm_customers = await removeWhere(db, 'inventory_rm_customers', (q) => q.in('customer_id', OWN_CUSTOMERS));
   out.inventory_rm_map = await removeWhere(db, 'inventory_rm_map', (q) => q.eq('location_id', RM_LOCATION));
+  out.inventory_rm_plan = await removeWhere(db, 'inventory_rm_plan', (q) => q.eq('id', 1).eq('vendor_name', PLAN.vendor_name));
   const { error } = await db.from('inventory_settings').update({ billing_location: null }).eq('id', 1).eq('billing_location', RM_LOCATION);
   if (error) throw new Error(`inventory_settings: ${error.message}`);
   out.change_log = await removeChangeLog(db, TABLES);
@@ -111,6 +115,8 @@ async function seed() {
     labels: LABELS,
     confirmed_at: nyAt(FIRST_DAY, 9), confirmed_by: lead }), 'rm map');
   await must(db.from('inventory_settings').update({ billing_location: RM_LOCATION }).eq('id', 1), 'settings');
+  // The accounts set once for every location: the vendor's name and the account numbers behind the map above.
+  await must(db.from('inventory_rm_plan').upsert({ id: 1, ...PLAN, updated_by: lead }), 'rm plan');
   const homes = props.slice(0, 30);
   const own = new Map(homes.slice(0, 3).map((p, i) => [p.id, OWN_CUSTOMERS[i]]));
   await insertAll(db, 'inventory_rm_customers', [...own].map(([property_id, customer_id]) => ({ property_id, customer_id, customer_name: `Portfolio ${customer_id - 9001}`, set_by: lead })));

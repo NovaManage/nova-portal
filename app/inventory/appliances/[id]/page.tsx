@@ -30,7 +30,12 @@ export default async function AppliancePage({ params }: { params: Promise<{ id: 
   const unit = (u: string | null) => (u ? unitLabel(units.get(u)) : '');
   const purchase = (line as any)?.inventory_purchases;
 
-  return <ApplianceView canEdit={holds(p, 'inventory.appliances.appliances', 'edit')}
+  const canEdit = holds(p, 'inventory.appliances.appliances', 'edit');
+  // Billed early to its planned unit (owner, Dec 23 2026): the one such entry not taken back.
+  const early = (moves ?? []).find((m: any) => m.kind === 'planned' && !m.voided_at);
+
+  return <ApplianceView canEdit={canEdit} canBillEarly={canEdit && holds(p, 'inventory.bill_planned', 'allow')}
+    early={early ? { id: early.id, at: early.at, unit: unit(early.unit_id), billedRunId: early.run_id } : null}
     piece={{ id: piece.id, kind: items.find((i) => i.id === piece.item_id)?.name ?? '', serial: piece.serial, brand: piece.brand, model: piece.model,
       status: piece.status, current: unit(piece.current_unit_id), intended: piece.intended_unit_id ? { id: piece.intended_unit_id, name: unit(piece.intended_unit_id) } : null,
       cost: (cost?.cents ?? 0) / 100, received: piece.received_at, installed: piece.installed_at }}

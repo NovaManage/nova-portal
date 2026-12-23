@@ -238,7 +238,8 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
   const personName = new Map((people ?? []).map((x: any) => [x.id, x.full_name ?? 'Someone']));
   const moveById = new Map(moves.map((m) => [m.id, m]));
   const WHAT: Record<string, (q: number) => string> = { take: (q) => `Took ${Math.abs(q)}`, return: (q) => `Brought back ${Math.abs(q)}`,
-    install: () => 'Installed', move: () => 'Moved here' };
+    install: () => 'Installed', move: () => 'Moved here', planned: () => 'Billed to its planned unit before it is installed',
+    damage: () => 'Marked damaged', vendor_return: () => 'Returned to the vendor' };
   const statementLines = (mine: any[]): StatementLine[] => mine.map((l) => ({ unit: l.unit_label, item: String(itemName.get(l.item_id) ?? ''), qty: l.qty,
     unitCents: l.unit_cents, markupCents: l.markup_cents,
     entries: (l.move_ids ?? []).map((id: string) => moveById.get(id)).filter(Boolean).map((m: any) => ({ at: m.at, who: personName.get(m.by) ?? 'Someone',
