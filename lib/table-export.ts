@@ -31,6 +31,8 @@ export type ExportTable = {
   totalsLabel?: string;
   /** Said under the table, as the page says it. */
   footnote?: string;
+  /** The PDF's group headings: each a bold band across the table, above row `at` (in order). */
+  bands?: { at: number; label: string }[];
 };
 
 const cents = (v: unknown) => Math.round(Number(v || 0) * 100);
@@ -79,7 +81,7 @@ export async function tablePdf(t: ExportTable): Promise<Uint8Array> {
   doc.setTitle(t.title);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const ink = rgb(0.11, 0.11, 0.13), muted = rgb(0.42, 0.42, 0.46), rule = rgb(0.8, 0.8, 0.82), band = rgb(0.955, 0.955, 0.96);
+  const ink = rgb(0.11, 0.11, 0.13), muted = rgb(0.42, 0.42, 0.46), rule = rgb(0.8, 0.8, 0.82), band = rgb(0.955, 0.955, 0.96), group = rgb(0.88, 0.88, 0.9);
 
   const W = 792, H = 612, M = 36, SIZE = 7.5, ROW = 12, PAD = 3;
   const inner = W - 2 * M;
@@ -152,7 +154,14 @@ export async function tablePdf(t: ExportTable): Promise<Uint8Array> {
   t.rows.forEach((r, n) => {
     const cl = layout(r, font);
     const h = height(lineCount(cl));
-    if (y - h < bottom) newPage();
+    const heads = (t.bands ?? []).filter((b) => b.at === n);
+    // A heading stays with its first row.
+    if (y - h - heads.length * (ROW + 2) < bottom) newPage();
+    for (const b of heads) {
+      page.drawRectangle({ x: M, y: y - ROW - 2, width: inner, height: ROW + 2, color: group });
+      page.drawText(fit(b.label, inner - 2 * PAD, bold), { x: M + PAD, y: y - 10, size: SIZE, font: bold, color: ink });
+      y -= ROW + 2;
+    }
     if (n % 2) page.drawRectangle({ x: M, y: y - h, width: inner, height: h, color: band });
     draw(cl, font);
     y -= h;

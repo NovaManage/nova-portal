@@ -56,5 +56,9 @@ ok('pdf: titled', pdf.getTitle() === 'Who still owes');
 const empty = await PDFDocument.load(await tablePdf(t([])));
 ok('pdf: an empty list is one page', empty.getPageCount() === 1);
 
+// Group headings: each keeps with its first row, and adds its own height.
+const banded = await PDFDocument.load(await tablePdf(t(many, { bands: Array.from({ length: 125 }, (_, i) => ({ at: i * 2, label: `Group ${i + 1}: 2` })) })));
+ok('pdf: group headings take their own lines', banded.getPageCount() > pdf.getPageCount(), banded.getPageCount());
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');
