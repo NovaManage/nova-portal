@@ -1532,7 +1532,7 @@ inventory.activity	page	inventory	\N	\N	Activity	Every take, bring-back, install
 inventory.activity.moves	part	inventory	inventory.activity	\N	Activity	Each movement, who made it and its photo; voiding one before it is billed.	f	509	\N	f	\N	\N	\N	f	f
 inventory.appliances	page	inventory	\N	\N	Appliances	Every appliance by its serial number: where it is, its history, what it cost and was billed.	f	506	\N	f	\N	\N	\N	f	f
 inventory.appliances.appliances	part	inventory	inventory.appliances	\N	Appliances	Each appliance, its unit, status and cost.	f	507	\N	f	\N	\N	\N	f	f
-inventory.bill_planned	action	inventory	inventory.appliances	\N	Bill an appliance to its planned unit	Bills an appliance to the unit it is set aside for before it is installed, and sets a planned unit before its serial number is in. Everyone else enters the serial number first.	f	521	\N	f	\N	\N	edit	f	f
+inventory.bill_planned	action	inventory	inventory.appliances	\N	Bill an appliance to its planned unit	Bills an appliance to its planned unit before it is installed or its serial number is in.	f	521	\N	f	\N	\N	edit	f	f
 inventory.billing	page	inventory	\N	\N	Billing	The weekly runs: what each portfolio is billed, the Rent Manager invoices and bills, and whether they are paid.	f	510	\N	f	\N	\N	\N	f	f
 inventory.billing.runs	part	inventory	inventory.billing	\N	Weekly runs	Each run’s bills and lines, credits and refunds, and the Rent Manager postings.	f	511	\N	f	\N	\N	\N	f	f
 inventory.field	page	inventory	\N	\N	Field (phone)	The technicians’ phone pages in English or Spanish: take and bring back stock, appliances by their sticker, the count.	f	518	\N	f	\N	\N	\N	f	f
@@ -2142,7 +2142,7 @@ e082c0ec-975b-4221-9180-98921a453d5a	TERR	Terrorism	5352	6003	t	property_extra	5
 
 COPY public.profiles (id, full_name, email, active, created_at, last_sign_in_at, email_confirmed_at, invited_by, perm_template, time_card_reviewer, language) FROM stdin;
 03a2364f-3d06-41fa-b51e-879600ac011d	Test Reviewer	reviewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-16 23:15:58.750979+00	2026-11-15 16:21:41.175628+00	\N	no_access	t	en
-06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-23 16:26:37.915301+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
+06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-23 16:27:21.029137+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
 37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	Session Admin (temporary)	session-admin@test.novaportal.invalid	f	2026-11-18 04:22:06.321021+00	2026-11-18 05:39:39.817646+00	2026-11-18 04:22:06.321021+00	\N	administrator	f	en
 3c0d12d0-f5b2-4a46-89c7-1ebc7a75f8eb	Planned Test	planned@test.novaportal.invalid	f	2026-11-18 04:27:05.569549+00	2026-11-18 04:27:11.101177+00	2026-11-18 04:27:05.569549+00	37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	read_only	f	en
 bb353a63-d1c6-4ff3-b2ec-5ab0d2f7450b	Test Viewer	viewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-15 21:35:10.477766+00	2026-11-15 16:21:41.175628+00	\N	read_only	f	en
