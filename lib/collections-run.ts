@@ -822,6 +822,12 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
   const step = (key: string, error: string, needMs: number, run: MorningStep['run'], optional = false) => {
     errorKeys.set(key, error); steps.push({ key, needMs, run, optional });
   };
+  const readCalls = async (cap: number, until: number) => {
+    const { reread, ...r }: any = await syncDueCalls(db, today, cap, undefined, { until });
+    state.reread = [...(state.reread ?? []), ...(reread ?? [])];
+    state.callsLeft = r.waiting ? Math.max(0, cap - r.tenants) : 0;
+    return r;
+  };
   const weekday = ![0, 6].includes(new Date(today + 'T12:00:00Z').getUTCDay());
 
   /* 1. The review, on its day: the 15th, or the Monday after when the 15th is a weekend (or a
@@ -888,11 +894,8 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
     });
     // Phone calls first, so the case read and its audit see them.
     step('calls', 'callsError', 60_000, async () => {
-      // At most this long, leaving the cases, the payments and the emails theirs: whoever isn't reached is first tomorrow.
-      const until = Math.min(Date.now() + CALLS_MS, endsAt - 30_000);
-      const { reread, ...r }: any = await syncDueCalls(db, today, s.calls_per_run ?? 60, undefined, { until });
-      state.reread = reread ?? [];
-      out.calls = r;
+      // At most this long, leaving the cases, the payments and the emails theirs: the rest of the day's number is read after the emails.
+      out.calls = await readCalls(s.calls_per_run ?? 60, Math.min(Date.now() + CALLS_MS, endsAt - 30_000));
     });
     step('cases', 'casesError', 60_000, async () => { out.cases = await refreshCases(db, today, undefined, endsAt); });
     // Online payments this month, checked against "this month's rent first", then fixed in RM.
@@ -938,7 +941,13 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
     });
   }
 
-  // Last, after everything someone waits for: the AI's reading of the new calls. Unfinished, it is not a failure.
+  // Last, after everything someone waits for: the rest of the day's calls, then the AI's reading of the new ones.
+  // Unfinished, neither is a failure: who isn't reached is first tomorrow.
+  if (!opts.dryRun) step('moreCalls', 'moreCallsError', 30_000, async () => {
+    if (!state.callsLeft) return;
+    out.moreCalls = await readCalls(state.callsLeft, endsAt - 25_000);
+    return !state.callsLeft;
+  }, true);
   if (!opts.dryRun) step('readCalls', 'readCallsError', 30_000, () => readNewCalls(db, today, state, endsAt - 25_000), true);
 
   const left = await runMorning(steps, state, { endsAt, save,

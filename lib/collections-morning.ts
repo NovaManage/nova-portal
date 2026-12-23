@@ -25,6 +25,8 @@ export type MorningState = {
   tries: number;
   /** Review tenants whose new calls are still to be read with their notes. */
   reread?: string[];
+  /** How many of the day's tenants still have their phone calls to read, after the emails. */
+  callsLeft?: number;
 };
 
 export type MorningStep = {
@@ -80,7 +82,7 @@ export async function openMorning(db: Db, today: string): Promise<{ state: Morni
   const { data, error } = await db.from('collections_mail_log').select('detail').eq('key', key).maybeSingle();
   if (error) throw new Error(`The morning's record could not be read (${error.message}).`);
   const was = data?.detail ?? {};
-  const state: MorningState = { done: was.done ?? [], started: was.started ?? [], tries: (was.tries ?? 0) + 1, reread: was.reread ?? [] };
+  const state: MorningState = { done: was.done ?? [], started: was.started ?? [], tries: (was.tries ?? 0) + 1, reread: was.reread ?? [], callsLeft: was.callsLeft ?? 0 };
   const save = async (s: MorningState) => {
     const { error: e } = await db.from('collections_mail_log').upsert({ key, recipients: '', detail: s }, { onConflict: 'key' });
     if (e) throw new Error(`The morning's record could not be kept (${e.message}).`);
