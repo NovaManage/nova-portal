@@ -198,7 +198,8 @@
     "2027-02-08-payroll-office-unit.sql",
     "2027-02-09-inventory-change-log-section.sql",
     "2027-02-10-collections-morning-in-parts.sql",
-    "2027-02-10-inventory-plan-each-bill-now.sql"
+    "2027-02-10-inventory-plan-each-bill-now.sql",
+    "2027-02-11-inventory-paid-check.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
