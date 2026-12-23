@@ -243,7 +243,7 @@ export type WorkOrder = {
   spans?: Span[] | null;
 };
 
-const ts = (v: unknown): string | null => {
+export const ts = (v: unknown): string | null => {
   const s = clean(v);
   if (!s) return null;
   const t = Date.parse(s);
@@ -821,6 +821,17 @@ export function compareWithAppWork(lines: CheckLine[], at: string): AppworkCheck
       && l.portal.open + l.portal.completed + l.portal.cancelled === 0)
       .map((l) => ({ propertyId: l.propertyId, property: l.property })).sort((a, b) => a.property.localeCompare(b.property)),
   };
+}
+
+/** An order as the check compares it: whose it is and its state. */
+export type CheckOrder = { propertyId: number; state: OrderState };
+
+/** The orders AppWork and the portal hold differently: on one side only, or another state or property. */
+export function orderDifferences(appwork: Map<number, CheckOrder>, portal: Map<number, CheckOrder>): number[] {
+  return [...new Set([...appwork.keys(), ...portal.keys()])].filter((id) => {
+    const a = appwork.get(id), p = portal.get(id);
+    return !a || !p || a.state !== p.state || a.propertyId !== p.propertyId;
+  }).sort((a, b) => a - b);
 }
 
 /** One line of a difference, in words: "AppWork 58 completed, the portal 0". */

@@ -1895,4 +1895,76 @@ await (async () => {
   n++; console.log('ok an email is claimed before it is sent, so two runs can never both send it');
 })();
 
+// The morning in parts (Dec 23 2026: cut off at five minutes, the email of what is due never went).
+await (async () => {
+  const { runMorning, leftOver, openMorning, MORNING_CALLS, MORNING_MS } = await import('@/lib/collections-morning');
+  let clock = 0; const ran: string[] = []; const errors: string[] = []; let kept: any = null;
+  const slow = (key: string, takes: number, needMs = takes, more: any = {}) => ({ key, needMs, ...more,
+    run: more.run ?? (async () => { ran.push(key); clock += takes; }) });
+  const go = (steps: any[], state: any) => runMorning(steps, state, { endsAt: clock + 100, now: () => clock,
+    save: async (s) => { kept = structuredClone(s); }, onError: (k) => errors.push(k), outOfTime: (e) => e.message === 'time' });
+  const fresh = () => ({ done: [], started: [], tries: 1 });
+
+  // Too little time for a step: it and what comes after wait, the email included, though the email alone would fit.
+  const day = [slow('calls', 60), slow('cases', 30), slow('payments', 40), slow('email', 5)];
+  assert.deepEqual(await go(day, fresh()), ['payments', 'email']);
+  assert.deepEqual(kept.done, ['calls', 'cases']);
+  // The next call does only the rest; a third does nothing.
+  assert.deepEqual(await go(day, kept), []);
+  assert.deepEqual(ran, ['calls', 'cases', 'payments', 'email']);
+  assert.deepEqual(await go(day, kept), []);
+  assert.equal(ran.length, 4, 'nothing is done twice');
+
+  // A step that fails is told, doesn't stop the rest, and is tried again by the next call.
+  let bad = true; ran.length = 0;
+  const flaky = [slow('stip', 1, 1, { run: async () => { if (bad) throw new Error('down'); ran.push('stip'); } }), slow('email', 5)];
+  assert.deepEqual(await go(flaky, fresh()), []);
+  assert.deepEqual(errors, ['stip']); assert.deepEqual(ran, ['email']);
+  bad = false; await go(flaky, kept);
+  assert.deepEqual(ran, ['email', 'stip'], 'and the email not again');
+
+  // Out of time, or stopped with more to do: left, not failed, and not marked done.
+  for (const run of [async () => { throw new Error('time'); }, async () => false]) {
+    assert.deepEqual(await go([slow('payments', 1, 1, { run }), slow('email', 5)], fresh()), ['payments', 'email']);
+    assert.deepEqual(kept, { done: [], started: ['payments'], tries: 1 }, 'known to have begun, so a review cut off is read again');
+  }
+  assert.deepEqual(errors, ['stip']);
+
+  // Only the last call says work is left, and never for a step that can wait for tomorrow.
+  const s = [slow('email', 5), slow('readCalls', 5, 5, { optional: true })];
+  assert.equal(leftOver(s, ['email'], MORNING_CALLS - 1), null);
+  assert.match(leftOver(s, ['email', 'readCalls'], MORNING_CALLS)!, /email\.$/);
+  assert.equal(leftOver(s, ['readCalls'], MORNING_CALLS), null);
+
+  // The day's record counts the calls, and a read that fails stops the morning rather than do it all again.
+  let row: any = null; let fail: any = null;
+  const db = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: fail }) }) }),
+    upsert: async (r: any) => { row = structuredClone(r); return { error: null }; } }) };
+  await openMorning(db, '2026-12-23'); await openMorning(db, '2026-12-23');
+  assert.equal(row.key, 'morning:2026-12-23'); assert.equal(row.detail.tries, 2);
+  fail = { message: 'down' };
+  await assert.rejects(openMorning(db, '2026-12-23'), /could not be read/);
+
+  // It ends before the scheduler hangs up (290 s), every step fits a fresh call, and the schedule makes the calls counted.
+  assert.ok(MORNING_MS < 290_000);
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  const needs = [...run.matchAll(/\bstep\([^,]+, [^,]+, ([\d_]+),/g)].map((m) => Number(m[1].replaceAll('_', '')));
+  assert.ok(needs.length >= 12 && needs.every((x) => x < MORNING_MS));
+  const times = /schedule := '([\d,]+) 11 \* \* \*'/.exec(readFileSync('scripts/sql/2027-02-10-collections-morning-in-parts.sql', 'utf8'))![1].split(',').map(Number);
+  assert.equal(times.length, MORNING_CALLS);
+  assert.ok(times.every((t, i) => !i || t - times[i - 1] > 5), 'two calls never overlap');
+  n++; console.log('ok the morning carries on where its last call stopped, and nothing is done or sent twice');
+})();
+
+// Telebroad takes minutes: Rent Manager's one login is never held for it (Dec 23 2026: make-ready waited and failed).
+await (async () => {
+  const run = readFileSync('lib/collections-run.ts', 'utf8');
+  const sync = run.slice(run.indexOf('export async function syncDueCalls'), run.indexOf('async function readNewCalls'));
+  const held = /await withRm\(async \(rm\) => \{([\s\S]*?)\n  \}, /.exec(sync)![1];
+  assert.match(held, /tenantPhones/); assert.doesNotMatch(held, /syncCalls/);
+  assert.doesNotMatch(readFileSync('lib/collections-calls.ts', 'utf8'), /syncCalls\([^)]*rm: RmClient/);
+  assert.match(sync, /order\('calls_synced_at', \{ ascending: true, nullsFirst: true \}\)/, 'the cases read longest ago first');
+  n++; console.log('ok the calls are read from Telebroad with Rent Manager’s login handed back, longest unread first');
+})();
+
 console.log(`\n${n} collections checks passed`);

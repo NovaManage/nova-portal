@@ -174,6 +174,54 @@ await check('another action holding the login past this one’s time: it stops a
   assert.equal(row.holder, 'payroll-post', 'the other action keeps it');
 });
 
+/* Rent Manager down (Dec 23 2026: about two minutes, and two morning jobs gave up after 17 seconds). */
+const downFor = (times: number) => {
+  const up = globalThis.fetch; const hits: string[] = [];
+  let left = times;
+  globalThis.fetch = (async (url: string, init: any) => {
+    if (!String(url).endsWith('/AuthorizeUser')) hits.push(`${init?.method ?? 'GET'} ${String(url).split('/').pop()!.split('?')[0]}`);
+    if (!String(url).endsWith('/AuthorizeUser') && left > 0) { left--; if (left % 2) throw new Error('fetch failed'); return new Response('Bad gateway', { status: 502 }); }
+    return up(url, init);
+  }) as any;
+  return hits;
+};
+await check('Rent Manager down for a while: a scheduled read waits it out, moving to a location included', async () => {
+  const { row, store } = memoryStore(); setRmStoreForTests(store);
+  fakeRentManager(); const hits = downFor(4);
+  await withRm((c) => c.request('GET', 'Units', { locationId: 3 }), { outageWaits: [1, 1, 1, 1] });
+  assert.equal(hits.filter((h) => /ChangeLocation/.test(h)).length, 5);
+  assert.equal(row.holder, null);
+});
+await check('still down when the waits are spent: it fails with Rent Manager\'s answer; the waits are shared by every read', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  fakeRentManager();
+  await withRm(async (c) => {
+    await c.request('GET', 'Units', { locationId: 3 });
+    const hits = downFor(99);
+    await assert.rejects(c.request('GET', 'Units', { locationId: 3 }), /HTTP 502|Could not reach/);
+    assert.equal(hits.length, 3);
+    await assert.rejects(c.request('GET', 'Bills', { locationId: 3 }), /HTTP 502|Could not reach/);
+    assert.equal(hits.length, 4, 'no waits left: asked once');
+  }, { outageWaits: [1, 1] });
+});
+await check('a page does not wait out an outage, and a write is never sent twice', async () => {
+  const { store } = memoryStore(); setRmStoreForTests(store);
+  fakeRentManager();
+  await withRm(async (c) => {
+    await c.request('GET', 'Units', { locationId: 3 });
+    const hits = downFor(99);
+    await assert.rejects(c.request('POST', 'Bills', { locationId: 3, body: [{}] }));
+    assert.deepEqual(hits, ['POST Bills'], 'one with no answer may have been saved');
+  }, { outageWaits: [1, 1, 1] });
+  fakeRentManager();
+  await withRm(async (c) => {
+    await c.request('GET', 'Units', { locationId: 3 });
+    const hits = downFor(99);
+    await assert.rejects(c.request('GET', 'Units', { locationId: 3 }));
+    assert.equal(hits.length, 1);
+  });
+});
+
 await check('the management-fee override goes as Rent Manager\'s own app sends it, only for collections', async () => {
   const { store } = memoryStore(); setRmStoreForTests(store);
   fakeRentManager();
