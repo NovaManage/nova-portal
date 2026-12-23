@@ -101,5 +101,39 @@ check('moving the billing location unlinks the catalog’s Rent Manager items (a
   assert.match(fn, /inventory_items'\)\.update\(\{ rm_item_id: null, rm_item_name: null \}\)/);
 });
 
+// Set once, found in each location (owner, Dec 23 2026).
+const plan: S.Plan = { vendorName: 'Nova Realty Management', expense: { flooring: '6055', door_locks: '5202', smoke_detectors: '5202', appliances: '6051' } };
+const chart: S.Account[] = [
+  { id: 406, ref: '6055', name: 'Flooring' }, { id: 300, ref: '6051', name: 'Appliances' }, { id: 574, ref: '5202', name: 'Locks and Detectors' },
+  { id: 9, ref: '1000', name: 'Cash' },
+];
+check('the plan is found in a location by the vendor’s name and the account numbers', () => {
+  const f = S.findPlan(plan, { vendors: [{ id: 133, name: ' nova  realty management ' }], accounts: chart });
+  assert.equal(f.vendorId, 133);
+  assert.deepEqual(f.gl, { flooring: 406, door_locks: 574, smoke_detectors: 574, appliances: 300 });
+  assert.deepEqual(f.missing, []);
+  assert.equal(f.labels['gl:flooring'], '6055 · Flooring');
+});
+check('what a location lacks is named, and nothing is guessed', () => {
+  const f = S.findPlan(plan, { vendors: [{ id: 1, name: 'Nova Realty Management' }, { id: 2, name: 'Nova Realty Management' }], accounts: chart.filter((a) => a.ref !== '6051') });
+  assert.equal(f.vendorId, null);
+  assert.equal(f.gl.appliances, undefined);
+  assert.equal(f.missing.length, 2);
+  assert.match(f.missing.join(';'), /more than one vendor/);
+  assert.match(f.missing.join(';'), /no account 6051/);
+});
+check('an empty plan finds nothing and says so', () => {
+  const f = S.findPlan({ vendorName: null, expense: {} }, { vendors: [{ id: 1, name: 'X' }], accounts: chart });
+  assert.equal(f.vendorId, null);
+  assert.deepEqual(f.gl, {});
+  assert.equal(f.missing.length, 5);
+});
+check('what Rent Manager holds now is compared with what is saved', () => {
+  const f = S.findPlan(plan, { vendors: [{ id: 133, name: 'Nova Realty Management' }], accounts: chart });
+  assert.deepEqual(S.changedSince({ vendorId: 133, gl: { ...f.gl }, labels: { ...f.labels } }, f), []);
+  assert.deepEqual(S.changedSince({ vendorId: null, gl: {}, labels: {} }, f).length, 5);
+  assert.deepEqual(S.changedSince({ vendorId: 133, gl: { ...f.gl, appliances: 301 }, labels: { ...f.labels } }, f), ['appliances account changed']);
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nInventory setup rules: all passed.');

@@ -1373,3 +1373,14 @@ Looked at on the test project at 1440, 2752 and a phone (Step 3, the two pages a
 | Payroll insights `/payroll/insights` | good (g g g g g g g g) | Tubs and unit paints have their own figure, line and column. In the by-property table the Tubs & paints and Commission columns show only when they hold something, so a regular run's table fits its card at 1440. |
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | One more line on the checklist, "Tub and paint accounts", laid out as the others. It shows once every location is confirmed, which the test project's are not, so the line itself was not seen on screen. |
 | Legal cases `/collections/court` | good (g g g g g g g g) | Cases with the attorney gains an Owes column (what the tenant owes now, money right-aligned like the stipulations' Amount) between Status and Follow up, only for those who see balances. One row each at 1440 and 2752; on a phone at 160% text each case card shows Owes beside Status, with no sideways scroll. |
+
+## Inventory: bill an appliance to its planned unit; Rent Manager accounts set once (Dec 23 2026)
+
+Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Appliance `/inventory/appliances/[id]` | good (g g g g g g g g) | The Planned unit card has "Bill the owner now" (with a confirm) for someone given the new switch; once billed it says when and on which weekly run, offers "Take the early bill back" until a run bills it, and Change and Clear go away. Without the switch, an appliance with no serial number says "Enter its serial number first" and has no planned unit or write-off; an Edit user can type the serial from the sticker in The appliance card. |
+| Appliances `/inventory/appliances` | good (g g g g g g g g) | One billed early reads "Billed early to …" in the unit column instead of "Planned: …". No layout change. |
+| Inventory setup `/inventory/setup` | good (g g g g g g g g) | Rent Manager accounts is three short cards and one per location: "The same in every location" (Nova's vendor by name, an expense account number per type, picked from the billing location), "Only in" the billing location (stock accounts, Nova's property, charge types), then each location with its Ready badge, what its Rent Manager lacks, and only its customer account and optional bank to change. On open the page checks every location's Rent Manager and offers "Save what Rent Manager has" when they differ; the test project can't read Rent Manager, so it says each location shows what was saved. |
+| Activity `/inventory/activity` | good (g g g g g g g g) | An early bill reads "Billed to planned unit". No layout change. |

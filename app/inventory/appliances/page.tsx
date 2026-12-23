@@ -18,8 +18,11 @@ export default async function AppliancesPage() {
   const sb = await supabaseServer();
   if (await refusal(sb, 'inventory.appliances', 'view')) notFound();
   // Read together: each is its own round trip. Costs are read whole (Supabase stops at 1,000 rows).
-  const [pieces, items, flags, settings, p, foundation, costs] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions(),
-    loadPropertyFoundation(sb), readAll<{ piece_id: string; cents: number }>(() => sb.from('inventory_piece_costs').select('piece_id, cents').order('piece_id'))]);
+  const [pieces, items, flags, settings, p, foundation, costs, earlyBills] = await Promise.all([loadPieces(sb), loadItems(sb, { all: true }), loadOpenFlags(sb), loadSettings(sb), myPermissions(),
+    loadPropertyFoundation(sb), readAll<{ piece_id: string; cents: number }>(() => sb.from('inventory_piece_costs').select('piece_id, cents').order('piece_id')),
+    // Billed early to their planned unit (owner, Dec 23 2026), so the list says so.
+    readAll<{ piece_id: string }>(() => sb.from('inventory_moves').select('piece_id').eq('kind', 'planned').is('voided_at', null).order('id'))]);
+  const billedEarly = new Set(earlyBills.data.map((m) => m.piece_id));
   const cost = new Map<string, number>(costs.data.map((c) => [c.piece_id, c.cents]));
   const [units, people] = await Promise.all([
     loadUnitsById(sb, [...new Set([...pieces.flatMap((x) => [x.current_unit_id, x.intended_unit_id]), ...flags.map((f) => f.unit_id)]
@@ -35,7 +38,8 @@ export default async function AppliancesPage() {
       id: x.id, kind: name.get(x.item_id) ?? '', serial: x.serial ?? '', model: [x.brand, x.model].filter(Boolean).join(' '), status: x.status,
       // Where it is for the property filter: the unit it is in, else the one it is meant for; one in the warehouse has none.
       property_id: units.get(x.current_unit_id ?? x.intended_unit_id ?? '')?.property_id ?? null,
-      unit: x.current_unit_id ? unitLabel(units.get(x.current_unit_id)) : x.intended_unit_id ? `Planned: ${unitLabel(units.get(x.intended_unit_id))}` : '',
+      unit: x.current_unit_id ? unitLabel(units.get(x.current_unit_id)) : x.intended_unit_id
+        ? `${billedEarly.has(x.id) ? 'Billed early to' : 'Planned:'} ${unitLabel(units.get(x.intended_unit_id))}` : '',
       cost: (cost.get(x.id) ?? 0) / 100,
       waiting: x.status === 'in_stock' ? days(x.received_at) : x.status === 'ordered' ? days(x.created_at) : null,
     }))}
