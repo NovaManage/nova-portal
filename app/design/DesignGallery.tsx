@@ -259,6 +259,16 @@ export default function DesignGallery() {
           <DataTable columns={COLS} rows={BILLS} rowKey={(r) => r.id} stickyKey="design.bills" attention={(r) => !!r.tie}
             totalsLabel={(rs) => `Total, ${rs.length} bills`} />
         </Card>
+        <Card clip>
+          <CardHead title="The whole first, then the first few" sub="totalsTop puts the total over the rows; pageSize with showAll holds the rest behind one button. Sorting and the total cover every row." />
+          <DataTable caption="Bills, total first" columns={COLS} rows={BILLS} rowKey={(r) => r.id} stickyKey="design.bills.top" pageSize={2} showAll="bills" totalsTop
+            totalsLabel={(rs) => `Total, ${rs.length} bills`} />
+        </Card>
+        <Card clip>
+          <CardHead title="A table still being read" sub="loading holds the rows, the total and the button open, so nothing under the table moves." />
+          <DataTable caption="Bills, still being read" columns={COLS} rows={[]} rowKey={(r) => r.id} stickyKey="design.bills.loading" pageSize={2} showAll="bills" loading={BILLS.length} totalsTop
+            totalsLabel={() => 'Total'} />
+        </Card>
         <Footnote>Every column sorts; the order is remembered for the session. Negatives are in brackets. On a phone each row is a card; a column marked <code>phoneWide</code> (a select of long names) takes the card’s whole width.</Footnote>
       </Section>
 

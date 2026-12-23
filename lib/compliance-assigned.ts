@@ -234,6 +234,22 @@ export const keptOf = (f: TechFlow) => f.assigned - f.ofAssigned.cancelled - f.o
 /** Completed of kept, the main share (owner, Dec 23 2026): a job cancelled or given to someone else was not his to finish. */
 export const keptShare = (f: TechFlow) => { const kept = keptOf(f); return kept ? Math.round((f.ofAssigned.completed / kept) * 1000) / 10 : 0; };
 
+/**
+ * The whole team's numbers: each technician's counts added up, so a share of them is worked out from the
+ * summed counts, never an average of percentages (owner, Dec 23 2026). An order moved between two
+ * technicians is in both their counts, so it is in the total twice; the page says so.
+ */
+export function teamTotal<T extends Record<string, number>>(rows: T[], keys: (keyof T)[]): Record<keyof T, number> {
+  const out = Object.fromEntries(keys.map((k) => [k, 0])) as Record<keyof T, number>;
+  for (const r of rows) for (const k of keys) out[k] += r[k];
+  return out;
+}
+
+/** An order cancelled for good before the period: nothing in it can touch the period, so it is not sent to the page.
+ *  Only when its history says so (a cancelled order not read yet is kept: when it was cancelled isn't known). */
+export const closedBefore = (state: string, completedAt: string | null, events: HistEvent[] | null, fromTs: string): boolean =>
+  state === 'cancelled' && (!completedAt || ms(completedAt) < ms(fromTs)) && !!events?.some((e) => e.kind === 'cancelled') && events.every((e) => ms(e.at) < ms(fromTs));
+
 /** Completed of assigned, as a share: 0 of 0 is 0% (the page says why in a footnote, never N/A). */
 export const completedShare = (f: TechFlow) => (f.assigned ? Math.round((f.ofAssigned.completed / f.assigned) * 1000) / 10 : 0);
 

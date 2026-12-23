@@ -679,7 +679,7 @@ await (async () => {
 await (async () => {
   const name = 'assigned vs. completed (Dec 22 2026): handovers, reopens, cancels and the balance, in New York days';
   try {
-    const { assignedVsCompleted, balances, completedShare, keptOf, keptShare, monthsOf, stepsOf } = await import('../lib/compliance-assigned.ts');
+    const { assignedVsCompleted, balances, completedShare, keptOf, keptShare, monthsOf, stepsOf, teamTotal, closedBefore } = await import('../lib/compliance-assigned.ts');
     let id = 1;
     const E = (at: string, kind: any, techId: number | null = null) => ({ id: id++, at, kind, techId });
     const O = (oid: number, state: string, holderId: number | null, events: any[] | null, extra: any = {}) =>
@@ -781,6 +781,26 @@ await (async () => {
     // Completed of kept: out of assigned less cancelled and moved away; nothing kept is 0%, never N/A.
     assert.deepEqual([keptOf(a), keptShare(a)], [5, 60]);
     assert.equal(keptShare({ assigned: 2, ofAssigned: { completed: 0, open: 0, cancelled: 1, movedAway: 1 } } as any), 0);
+    // The team's total: counts summed, the share worked out from the sums, not an average of shares (owner, Dec 23 2026).
+    {
+      const t = teamTotal([{ done: 1, kept: 1 }, { done: 1, kept: 99 }], ['done', 'kept']);
+      assert.deepEqual(t, { done: 2, kept: 100 }, '2 of 100 is 2%; the average of 100% and 1% would be 50.5%');
+      const [x, y] = r.techs.map((f) => ({ assigned: f.assigned, openEnd: f.openEnd }));
+      assert.deepEqual(teamTotal([x, y], ['assigned', 'openEnd']), { assigned: a.assigned + b.assigned, openEnd: a.openEnd + b.openEnd }, 'order 1, moved from Ana to Bo, is in both');
+      assert.deepEqual(teamTotal([] as any[], ['assigned']), { assigned: 0 });
+    }
+    // Cancelled for good before the period: not sent to the page, and leaving it out changes nothing.
+    {
+      const gone = O(60, 'cancelled', null, [E('2026-05-02T14:00:00Z', 'assigned', A), E('2026-05-03T14:00:00Z', 'cancelled')]);
+      const from = '2026-05-31T00:00:00Z';
+      assert.equal(closedBefore('cancelled', null, gone.events, from), true);
+      assert.equal(closedBefore('cancelled', null, null, from), false, 'not read yet: kept');
+      assert.equal(closedBefore('cancelled', null, [E('2026-05-02T14:00:00Z', 'status')], from), false, 'no cancellation in its history: kept');
+      assert.equal(closedBefore('cancelled', '2026-06-04T14:00:00Z', gone.events, from), false, 'a later closing date on the order: kept');
+      assert.equal(closedBefore('open', null, gone.events, from), false);
+      assert.equal(closedBefore('cancelled', null, [...gone.events, E('2026-06-03T14:00:00Z', 'assigned', A)], from), false, 'brought back in the period: kept');
+      assert.deepEqual(assignedVsCompleted([...orders, gone] as any, '2026-06-01', '2026-06-30').techs, assignedVsCompleted(orders as any, '2026-06-01', '2026-06-30').techs);
+    }
     // A cancelled order whose history isn't read has no cancellation date: said, so a past period isn't taken as final.
     {
       const un = [O(50, 'cancelled', A, null, { createdAt: '2026-04-16T12:00:00Z', assignedAt: '2026-04-16T12:00:00Z' }), O(51, 'cancelled', null, null, { createdAt: '2026-02-18T12:00:00Z' }),

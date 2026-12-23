@@ -383,6 +383,8 @@ th.num .n-sort { flex-direction: row-reverse; }
   .n-table.cards tr.attention { background: var(--stop-50); }
   .n-table.cards tr.selected { background: var(--gold-wash); }
   .n-table.cards tr.attention td, .n-table.cards tr.selected td { background: none; }
+  .n-table.cards tr.total { background: var(--gold-wash); }
+  .n-table.cards tr.total > td { background: none; border: 0; }
   .n-table.cards tfoot tr { background: var(--paper-2); }
   .n-table-wrap:has(> .n-table.cards) { overflow-x: visible; }
 }
@@ -515,6 +517,11 @@ th.num .n-sort { flex-direction: row-reverse; }
 .n-skel { display: block; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--line-soft) 25%, var(--paper-2) 37%, var(--line-soft) 63%);
   background-size: 400% 100%; animation: n-shimmer 1.4s ease infinite; }
 .n-skel.line { height: 12px; width: var(--w, 100%); }
+/* A line whose words change once something is read, over a table: on a phone it wraps, so it keeps room for the
+   longest it says and the table under it stays put. */
+@media (max-width: 680px) { .n-hold-lines { min-height: 3lh; } }
+/* In a table's cell while its rows are read: a word's width on the cell's own line, so the row keeps its height. */
+.n-skel.word { display: inline-block; width: min(110px, 80%); height: .8em; vertical-align: baseline; }
 .n-skel.title { height: 26px; width: 40%; }
 .n-skel.block { height: 92px; border-radius: var(--radius-xl); }
 @keyframes n-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
