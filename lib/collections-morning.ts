@@ -57,7 +57,7 @@ export async function runMorning(steps: MorningStep[], state: MorningState, o: {
     if (o.endsAt - now() < st.needMs) return rest();
     if (!state.started.includes(st.key)) { state.started.push(st.key); await o.save(state); }
     try {
-      if (await st.run() === false) return rest();
+      if (await st.run() === false) { await o.save(state); return rest(); }   // keeps how far it got
     } catch (e: any) {
       if (o.outOfTime?.(e)) return rest();
       o.onError(st.key, e);
