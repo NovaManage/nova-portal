@@ -73,6 +73,9 @@ export function issuesOf(s: Summary): string[] {
   return out;
 }
 
+/** Rows whose payments the portal does not move by itself: what they pay is not free for another month. */
+const STAYS = ['written', 'dismissed', 'excluded', 'failed'];
+
 export type GroupPayment = { payment_id: number; date: string; amount: number; type: string;
   current: Line[]; proposed: Line[]; unapplied: number; chosen?: number; free?: number };
 
@@ -170,9 +173,14 @@ export async function scanLocation(rm: RmClient, db: Db, loc: number, locName: s
         month: monthStart(d10(p.TransactionDate)) };
     });
 
-    // Each month on its own, oldest first, spending from the shared pool.
-    const spend = [...pool.values()].map((c) => ({ ...c }));
-    for (const month of [...new Set(read.map((r) => r.month))].sort()) {
+    // What is already recorded for these months: it says whose payments the portal will not move.
+    const months = [...new Set(read.map((r) => r.month))].sort();
+    const { data: rows, error: rowsError } = await db.from('collections_alloc_groups')
+      .select('month, status, note, manager_name, unit, property_short').eq('location_id', loc).eq('tenant_id', tid).in('month', months);
+    if (rowsError) throw new Error(`The recorded payment checks could not be read (${rowsError.message}).`);
+    const hadOf = new Map<string, any>((rows ?? []).map((x: any) => [d10(x.month), x]));
+
+    const seen = months.map((month) => {
       const inMonth = read.filter((r) => r.month === month);
       const kindIn = (type: string, date: string) => kindOf(type, date, month, s8);
       const sum: Summary = { to_current: 0, to_older: 0, to_future: 0, to_other: 0, to_s8: 0, unapplied: 0, open_current: 0, open_older: 0 };
@@ -189,9 +197,22 @@ export async function scanLocation(rm: RmClient, db: Db, loc: number, locName: s
         return { payment_id: Number(r.p.PaymentID), date: d10(r.p.TransactionDate), amount: Number(r.p.Amount),
           type: String(r.p.Reference ?? ''), current, proposed: [], unapplied: r.unapplied, chosen: r.chosen, free: r.free };
       });
-      const issues = issuesOf(sum);
+      return { month, kindIn, sum, group, issues: issuesOf(sum), had: hadOf.get(month) };
+    });
+
+    // Each month on its own, oldest first, spending from the shared pool. Money that will stay where it is
+    // (nothing wrong, already fixed, left, or locked in Rent Manager) is taken out first, so no other month
+    // is given a charge it already pays: Rent Manager refuses that ("No open charge found", Nov 26 2026).
+    const spend = [...pool.values()].map((c) => ({ ...c }));
+    const hold = (group: GroupPayment[], sign: 1 | -1) => {
+      for (const g of group) for (const l of g.current) {
+        const c = l.prealloc_id ? null : spend.find((x) => x.id === l.charge_id);
+        if (c) c.left = cents(c.left - sign * l.amount);
+      }
+    };
+    for (const m of seen) if (!m.issues.length || STAYS.includes(m.had?.status)) hold(m.group, 1);
+    for (const { month, kindIn, sum, group, issues, had } of seen) {
       const key = { month, location_id: loc, tenant_id: tid };
-      const { data: had } = await db.from('collections_alloc_groups').select('status, manager_name, unit, property_short').match(key).maybeSingle();
       // Names follow Rent Manager even on a row that is already fixed or left (e.g. a unit's PM changed).
       if (had && (had.manager_name !== base.manager_name || had.unit !== base.unit || had.property_short !== base.property_short)) {
         await db.from('collections_alloc_groups').update({ manager_name: base.manager_name, unit: base.unit,
@@ -199,14 +220,17 @@ export async function scanLocation(rm: RmClient, db: Db, loc: number, locName: s
       }
       if (!issues.length) {
         if (had && ['proposed', 'failed', 'stale', 'manual', 'excluded'].includes(had.status)) await db.from('collections_alloc_groups').update({ status: 'resolved', note: null }).match(key);
-        // What these payments hold stays where it is.
-        for (const g of group) for (const l of g.current) { const c = spend.find((x) => x.id === l.charge_id); if (c) c.left = cents(c.left - l.amount); }
         continue;
       }
+      if (['written', 'dismissed', 'excluded'].includes(had?.status)) continue;
+      // A failed fix waits for a person: its proposal may use its own money, and nobody else's plan counts on it.
+      const failed = had?.status === 'failed';
+      if (failed) hold(group, -1);
       const pool2 = spend.map((c) => ({ ...c, kind: kindIn(c.type, c.date) }));
       // The tenant's own choices stay; only the rest of each payment is spent by the rule.
       for (const g of group) g.proposed = [...g.current.filter((l) => l.prealloc_id), ...allocate(g.free ?? g.amount, pool2)];
-      for (const c of spend) c.left = pool2.find((x) => x.id === c.id)!.left;
+      if (failed) hold(group, 1);
+      else for (const c of spend) c.left = pool2.find((x) => x.id === c.id)!.left;
       // Nothing the portal may move: the tenant chose where all of it goes.
       const allChosen = group.every((g) => (g.free ?? g.amount) < 0.01);
       if (group.every((g) => sameLines(g.current, g.proposed))) {
@@ -218,11 +242,9 @@ export async function scanLocation(rm: RmClient, db: Db, loc: number, locName: s
         }
         continue;
       }
-      if (had && ['written', 'dismissed', 'excluded'].includes(had.status)) continue;
-
       await db.from('collections_alloc_groups').upsert({ ...key, ...base, payments: group, summary: sum, issues,
-        status: allChosen ? 'excluded' : had?.status === 'failed' ? 'failed' : 'proposed',
-        note: allChosen ? 'The tenant chose where all of this payment goes when paying online (an ePay pre-allocation). The portal does not change a tenant’s own choice.' : null,
+        status: allChosen ? 'excluded' : failed ? 'failed' : 'proposed',
+        note: allChosen ? 'The tenant chose where all of this payment goes when paying online (an ePay pre-allocation). The portal does not change a tenant’s own choice.' : failed ? had.note ?? null : null,
         found_at: new Date().toISOString() }, { onConflict: 'month,location_id,tenant_id' });
       flagged++;
     }
@@ -379,22 +401,33 @@ export async function writeGroup(db: Db, row: any, by: string | null): Promise<s
   });
 }
 
-export type FixOutcome = { id: string; name: string; ok: boolean; text: string };
+export type FixOutcome = { id: string; name: string; ok: boolean; text: string;
+  /** Not tried: it was planned on an earlier month that failed, and is planned again by the next check. */
+  waits?: boolean };
 
 /**
  * Writes each proposed row to Rent Manager, one tenant at a time, recording what happened. Past `until` no
- * further tenant is started; one under way is always finished, never left half re-applied.
+ * further tenant is started; one under way is always finished, never left half re-applied. A tenant's months
+ * go oldest first, and one that fails leaves the later ones as they are: they were planned on its money.
  */
 export async function fixRows(db: Db, rows: any[], by: string | null, until = Infinity): Promise<FixOutcome[]> {
   const results: FixOutcome[] = [];
-  for (const row of rows) {
+  const stopped = new Set<string>();
+  for (const row of [...rows].sort((a, b) => String(a.month).localeCompare(String(b.month)))) {
     if (Date.now() >= until) break;
+    const tenant = `${row.location_id}:${row.tenant_id}`;
+    if (stopped.has(tenant)) {
+      results.push({ id: row.id, name: row.name, ok: false, waits: true,
+        text: 'Not started: an earlier month of this tenant could not be changed. Check again to plan this one without it.' });
+      continue;
+    }
     try {
       const text = await writeGroup(db, row, by);
       await db.from('collections_alloc_groups').update({ status: 'written', decided_by: by, decided_at: new Date().toISOString(),
         note: by ? null : 'Fixed automatically by the daily run.' }).eq('id', row.id);
       results.push({ id: row.id, name: row.name, ok: true, text });
     } catch (e: any) {
+      stopped.add(tenant);
       const msg = String(e?.message ?? e).slice(0, 400);
       const { data: now } = await db.from('collections_alloc_groups').select('status').eq('id', row.id).single();
       if (now?.status === 'proposed') await db.from('collections_alloc_groups').update({ status: 'failed', note: msg }).eq('id', row.id);

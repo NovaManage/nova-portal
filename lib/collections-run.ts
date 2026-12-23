@@ -907,7 +907,8 @@ export async function runDaily(db: Db, opts: { origin: string; dryRun?: boolean;
         const { data: todo } = await db.from('collections_alloc_groups').select('*').eq('status', 'proposed');
         // No tenant's payments are started in the last 30 seconds: one under way is always finished.
         const res = await fixRows(db, todo ?? [], null, endsAt - 30_000);
-        out.allocationsFixed = { fixed: res.filter((r) => r.ok).length, problems: res.filter((r) => !r.ok).length };
+        out.allocationsFixed = { fixed: res.filter((r) => r.ok).length, problems: res.filter((r) => !r.ok && !r.waits).length };
+        // One that waits on an earlier month stays in To fix, and is planned again by the next check.
         return res.length === (todo ?? []).length;
       }
     });
