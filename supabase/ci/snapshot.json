@@ -196,7 +196,8 @@
     "2027-02-08-inventory-bill-planned-rm-plan.sql",
     "2027-02-08-overseer-watch.sql",
     "2027-02-08-payroll-office-unit.sql",
-    "2027-02-09-inventory-change-log-section.sql"
+    "2027-02-09-inventory-change-log-section.sql",
+    "2027-02-10-inventory-plan-each-bill-now.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
