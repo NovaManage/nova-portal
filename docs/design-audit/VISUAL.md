@@ -1372,6 +1372,7 @@ Looked at on the test project at 1440, 2752 and a phone (Step 3, the two pages a
 | A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 3 names the unit paints it waits for; Step 4 has a line for each painter; Step 5 names a painter whose pay is off. The paint invoices are "Unit Paint Invoices" (they said "Commission Invoices"), and a paint bill carries the Back-charge badge as a tub bill does. |
 | Payroll insights `/payroll/insights` | good (g g g g g g g g) | Tubs and unit paints have their own figure, line and column. In the by-property table the Tubs & paints and Commission columns show only when they hold something, so a regular run's table fits its card at 1440. |
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | One more line on the checklist, "Tub and paint accounts", laid out as the others. It shows once every location is confirmed, which the test project's are not, so the line itself was not seen on screen. |
+| Legal cases `/collections/court` | good (g g g g g g g g) | Cases with the attorney gains an Owes column (what the tenant owes now, money right-aligned like the stipulations' Amount) between Status and Follow up, only for those who see balances. One row each at 1440 and 2752; on a phone at 160% text each case card shows Owes beside Status, with no sideways scroll. |
 
 ## Inventory: bill an appliance to its planned unit; Rent Manager accounts set once (Dec 23 2026)
 
