@@ -957,5 +957,130 @@ await (async () => {
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
 
+/* ------------------------------------------------- the monthly move-out report (owner, Dec 23 2026) */
+{
+  const R = await import('../lib/compliance-move-out-report.ts');
+  const { toMoveOuts } = await import('../lib/compliance-data.ts');
+  const { classifyEviction, addDays } = await import('../lib/compliance-core.ts');
+  const { emails } = await import('../lib/mailer.ts');
+  const { tablePdf } = await import('../lib/table-export.ts');
+  const { PDFDocument } = await import('pdf-lib');
+
+  const insp = (id: number, state: string, created: string, done: string | null, assigned: string | null, by: string | null = null) =>
+    ({ id, template: 'Move Out', status: state, state, assigned_to: assigned, created_at: `${created}T12:00:00Z`, completed_at: done && `${done}T12:00:00Z`, completed_by: by });
+  const raw = (lease_id: number, portfolio: string, property: string, unit: string, move_in: string | null, move_out: string, inspection: any, more: any = {}) =>
+    ({ location_id: 90, lease_id, loc: 'Test', tenant_id: lease_id, tenant: `Private Person ${lease_id}`, portfolio, property, property_id: null, unit, unit_type: '1/1', manager: null,
+      move_in, move_out, notice_date: null, eviction: 'no', eviction_detail: null, transfer: false, reason_auto: 'unknown', reason_set: null, notes: [], inspection, unit_inspections: [], inspection_id: null, ...more });
+  const paid = classifyEviction('2026-12-20', [{ id: 1, start: '2026-10-01', close: '2026-12-15', closed: true, outcomeType: 'Not Evicted', outcome: 'Tenant Paid in full' }]);
+  const vacated = classifyEviction('2026-12-20', [{ id: 2, start: '2026-10-01', close: '2026-12-15', closed: true, outcomeType: 'Not Evicted', outcome: 'Tenant Vacated' }]);
+  const paidAfter = classifyEviction('2026-12-20', [{ id: 3, start: '2026-10-01', close: '2026-12-28', closed: true, outcomeType: 'Not Evicted', outcome: 'Tenant Paid in full' }]);
+  const ev = (c: any) => ({ eviction: c.call, eviction_detail: c.detail });
+  const rows = [
+    raw(1, 'Birch Group', 'Birch Court', '1A', '2024-12-01', '2026-12-03', insp(11, 'completed', '2026-12-04', '2026-12-08', 'Tess Tech')),
+    raw(2, 'Birch Group', 'Birch Court', '2A', '2026-02-01', '2026-12-20', insp(12, 'open', '2026-12-21', null, 'Tess Tech'), ev(vacated)),
+    raw(3, 'Birch Group', 'Birch Court', '3A', null, '2026-12-20', insp(13, 'completed', '2026-12-21', '2026-12-22', null, 'Moe Manager'), ev(paid)),
+    raw(4, 'Cedar Group', 'Cedar Hall', '10', '2020-01-01', '2026-12-31', null, { eviction: 'eviction', eviction_detail: 'Case started 9/1/2026, closed 12/31/2026 as Evicted' }),
+    raw(5, 'Cedar Group', 'Cedar Hall', '9', '2025-12-31', '2026-12-05', insp(15, 'open', '2026-12-07', null, null), { transfer: true }),
+    raw(6, 'Cedar Group', 'Cedar Hall', '8', '2025-12-31', '2027-01-02', null),
+  ];
+
+  check('the report goes on the 5th, or the Monday after a weekend, and only ever on a weekday', () => {
+    assert.equal(R.sendDay('2026-12'), '2027-01-05', 'a Tuesday');
+    assert.equal(R.sendDay('2027-05'), '2027-06-07', 'the 5th is a Saturday');
+    assert.equal(R.sendDay('2027-08'), '2027-09-06', 'the 5th is a Sunday');
+    for (let i = 0, d = '2026-12-01'; i < 1200; i++, d = addDays(d, 1)) {
+      const wd = new Date(`${d}T12:00:00Z`).getUTCDay(), m = R.monthDue(d);
+      if (m) { assert.ok(wd >= 1 && wd <= 5, d); assert.ok(d >= R.sendDay(m) && Number(d.slice(8)) <= 11, d); assert.equal(m, R.monthBefore(d)); }
+      if (Number(d.slice(8)) === 5) assert.equal(R.monthDue(R.sendDay(R.monthBefore(d))), R.monthBefore(d), `due on its day: ${d}`);
+    }
+    assert.equal(R.monthDue('2027-01-04'), null);
+    assert.equal(R.monthDue('2027-01-05'), '2026-12');
+    assert.equal(R.monthDue('2027-01-12'), null, 'not tried for ever');
+  });
+
+  const report = R.moveOutReport('2026-12', toMoveOuts({ rows, insps: new Map() }, '2027-01-05', 3), { asOf: '2027-01-05T11:47:00Z', cancelled: new Map([['90-4', '2026-12-31T12:00:00Z']]) });
+
+  check('the report counts one month, each move-out once under evictions and once under inspections', () => {
+    const c = report.counts;
+    assert.deepEqual(c, { total: 5, evicted: 1, openCase: 1, no: 2, transfer: 1, done: 2, open: 1, unassigned: 1, missing: 1 });
+    assert.equal(c.evicted + c.openCase + c.no + c.transfer, c.total);
+    assert.equal(c.done + c.open + c.unassigned + c.missing, c.total);
+    assert.equal(report.subject, 'Move-out report, December 2026: 5 move-outs');
+    assert.equal(report.summary[0].text, '5 (3 Birch Group, 2 Cedar Group)');
+    assert.deepEqual(report.table.bands, [{ at: 0, label: 'Birch Group: 3' }, { at: 3, label: 'Cedar Group: 2' }]);
+  });
+
+  check('a case paid in full before the tenant left is not an open case; one that ended with them leaving, or paid after, is', () => {
+    const how = (c: any) => R.leftHow({ ...ev(c), transfer: false, move_out: '2026-12-20' } as any);
+    assert.deepEqual(how(paid), { kind: 'no', words: 'No, case paid in full Dec 15' });
+    assert.equal(how(vacated).kind, 'open_case');
+    assert.equal(how(paidAfter).kind, 'open_case');
+  });
+
+  check('each row says the stay, the eviction, the inspection and who has it, with nothing left blank and no tenant', () => {
+    const line = (unit: string) => report.table.rows.find((r) => r[1] === unit)!;
+    assert.deepEqual(line('1A'), ['Birch Court', '1A', '1/1', 'Dec 3', '2 yr', 'No', 'Made Dec 4, done Dec 8', 'Tess Tech']);
+    assert.deepEqual(line('3A').slice(4), ['No move-in date', 'No, case paid in full Dec 15', 'Made Dec 21, done Dec 22', 'No one (done by Moe Manager)']);
+    assert.deepEqual(line('10').slice(5), ['Yes, evicted', 'None (one made Dec 31 was cancelled)', 'No one']);
+    assert.deepEqual(line('9').slice(5), ['No, moved to another unit', 'Made Dec 7, still open', 'No one']);
+    assert.ok(report.table.rows.every((r) => r.length === report.table.columns.length && r.every((c) => String(c ?? '').trim())));
+    assert.deepEqual(report.needs.map((x) => x.place), ['2A, Birch Court', '9, Cedar Hall', '10, Cedar Hall']);
+    assert.equal(report.needs[2].text, 'Moved out Dec 31. The inspection made Dec 31 was cancelled, and there is no other.');
+    assert.equal(report.needs[1].text, 'Moved out Dec 5. Inspection made Dec 7, still open, assigned to no one.');
+    const mail = emails.moveOutReport(report, 'https://portal.example/compliance/move-outs');
+    assert.doesNotMatch(JSON.stringify(report) + mail.html, /Private Person/);
+    assert.match(mail.html, /Inspections not done \(3\)/);
+  });
+
+  await (async () => {
+    const name = 'the report goes once, to whoever holds the job; with nobody, an old read or a failed email it does not count as sent';
+    try {
+      const db = (o: { holder?: string | null; good?: string | null }, sent: any[]) => ({ from: (t: string) => {
+        const answer = (): any => t === 'job_assignments' ? { data: o.holder ? [{ external_email: o.holder, profiles: null }] : [], error: null }
+          : t === 'compliance_runs' ? { data: o.good ? { finished_at: o.good } : null, error: null }
+          : t === 'compliance_settings' ? { data: null, error: null }
+          : t === 'compliance_move_outs' ? { data: rows, error: null }
+          : { data: [{ inspection_id: 9, property_name: 'Cedar Hall', unit_number: '10', created_at_aw: '2026-12-31T12:00:00Z' }], error: null };
+        const b: any = { insert: async (r: any) => { if (sent.some((s) => s.key === r.key && s.address === r.address)) return { error: { code: '23505' } }; sent.push(r); return { error: null }; },
+          delete: () => ({ eq: () => ({ eq: async () => { sent.pop(); return { error: null }; } }) }),
+          maybeSingle: async () => answer(), then: (ok: any, no: any) => Promise.resolve(answer()).then(ok, no) };
+        for (const k of ['select', 'eq', 'gte', 'order', 'limit', 'range', 'in']) b[k] = () => b;
+        return b;
+      } });
+      const now = new Date('2027-01-05T13:25:00Z'), good = '2027-01-05T11:47:00Z', holder = 'owner@example.com';
+      const mailed: any[] = [], sent: any[] = [];
+      const mail = async (to: string, r: any, pdf: Uint8Array) => { mailed.push([to, r.subject, r.table.rows.find((x: any) => x[1] === '10')[6], pdf.length > 1000]); };
+      const go = (o: any, more: any = {}) => R.sendMoveOutReport(db(o, sent), { month: '2026-12', send: true, mail, now, ...more });
+
+      assert.match((await go({ holder: null, good })).skipped!, /Nobody holds/);
+      assert.match((await go({ holder, good: '2027-01-03T11:47:00Z' })).error!, /^Held: Compliance was last read/);
+      assert.match((await go({ holder, good: null })).error!, /never/);
+      assert.deepEqual((await go({ holder, good }, { send: false })).to, [holder]);
+      assert.equal(mailed.length + sent.length, 0, 'none of those sent or claimed anything');
+      assert.equal((await go({ holder, good }, { mail: async () => { throw new Error('SMTP down'); } })).failed!.length, 1);
+      assert.equal(sent.length, 0, 'a failed email is tried again');
+      assert.deepEqual((await go({ holder, good })).sent, [holder]);
+      assert.deepEqual((await go({ holder, good })).already, [holder]);
+      assert.deepEqual(mailed, [[holder, 'Move-out report, December 2026: 5 move-outs', 'None (one made Dec 31 was cancelled)', true]]);
+      assert.deepEqual(sent.map((s) => s.key), ['move-out-report:2026-12']);
+
+      const none = R.moveOutReport('2026-12', [], { asOf: good });
+      assert.equal(none.subject, 'Move-out report, December 2026: 0 move-outs');
+      assert.equal((await PDFDocument.load(await tablePdf(none.table))).getPageCount(), 1);
+      console.log('ok  ', name);
+    } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+  })();
+
+  check('the report is on cron_call\'s list with every other job, and its job can be given to someone', () => {
+    const paths = (f: string) => [...readFileSync(f, 'utf8').matchAll(/^\s+'(\/api\/cron\/[a-z-]+)',?$/gm)].map((m) => m[1]);
+    const sql = 'scripts/sql/2027-02-12-compliance-move-out-report.sql';
+    assert.deepEqual(paths(sql), [...paths('scripts/sql/2027-02-08-overseer-watch.sql'), '/api/cron/move-out-report']);
+    const text = readFileSync(sql, 'utf8');
+    assert.match(text, /'inventory_lead', 'move_out_report'\)\)/);
+    assert.match(text, /cron\.schedule\('move-out-report', '25 12-15 5-11 \* \*'/);
+    assert.match(readFileSync('app/api/cron/move-out-report/route.ts', 'utf8'), /cronRefusal\(req\)/);
+  });
+}
+
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
 console.log('\nall passed');
