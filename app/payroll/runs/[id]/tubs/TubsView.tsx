@@ -39,7 +39,6 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 type Act = () => Promise<{ ok: boolean; message?: string; error?: string }>;
 type Step = ReturnType<typeof tubStep>;
-type Nav = { n: number; of: number; phase: string; next: { n: number; title: string; href: string } };
 type Pile = 'decide' | 'billed' | 'included' | 'other' | 'declined' | 'earlier';
 
 const isBilled = (j: TubJob) => j.flags.some((f) => f.key.startsWith('billed:'));
@@ -47,7 +46,7 @@ const pileOf = (j: TubJob): Pile => j.status === 'open' ? (isBilled(j) ? 'billed
   : j.status === 'included' ? 'included' : j.status === 'excluded' || j.status === 'elsewhere_run' ? 'other'
   : j.status === 'declined' ? 'declined' : 'earlier';
 
-export default function TubsView({ view, step, nav, canEdit, inStep = false }: { view: View; step: Step; nav: Nav; canEdit: boolean; inStep?: boolean }) {
+export default function TubsView({ view, step, canEdit, inStep = false }: { view: View; step: Step; canEdit: boolean; inStep?: boolean }) {
   const router = useRouter();
   // The step's line without its "Done:" prefix (the badge says that), and the reasons it doesn't already say.
   const stepLead = step.text.replace(/^(Done|Needs you|Up to date): /, '');
@@ -126,8 +125,12 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
           </div>
         </CardBody>
         {!inStep && step.done && (
-          <CardFoot><span className="n-sub">Every job is decided.</span>
-            <LinkButton variant="primary" href={nav.next.href}>Continue to Step {nav.next.n}: {nav.next.title} &rarr;</LinkButton></CardFoot>
+          /* The unit paints are the other half of the step, so the way on is the step itself, where both are summed up. */
+          <CardFoot><span className="n-sub">Every tub job is decided.</span>
+            <div className="n-row">
+              <LinkButton href={`/payroll/runs/${view.runId}/paint`}>Open the unit paints</LinkButton>
+              <LinkButton variant="primary" href={`/payroll/runs/${view.runId}?step=tubs`}>&larr; Back to Step 3 of the run</LinkButton>
+            </div></CardFoot>
         )}
       </Card>
 
@@ -163,8 +166,8 @@ export default function TubsView({ view, step, nav, canEdit, inStep = false }: {
         { label: 'Jobs in this run', value: t.included, sub: piles.other.length ? `${piles.other.length} left out` : undefined },
         { label: 'The technician is paid', value: payOf(view, t.pay), sub: 'typed in at Payroll Entry' },
         { label: 'Owners are billed', value: money(t.bill), sub: (t as any).payOnly
-          ? `bills to 6052 and a TUBS charge each; ${plural((t as any).payOnly, 'job')} paid only, billed by hand already`
-          : 'bills to 6052, and a TUBS charge each' },
+          ? `with a TUBS charge each; ${plural((t as any).payOnly, 'job')} paid only, billed by hand already`
+          : 'with a TUBS charge each' },
       ]} />
 
       <Pills label="Jobs by what is left to do" value={pile} onChange={setPile}
@@ -239,7 +242,7 @@ function Rows({ jobs, pile, view, canEdit, busy, run }: {
   const opened = openId == null ? null : jobs.find((j) => j.orderId === openId) ?? null;
   const cols: Column<TubJob>[] = [
     { key: 'unitNumber', label: 'Unit', render: (j) => <><strong className="n-strong">{j.unitNumber}</strong><div className="n-sub">{j.propertyName}</div></> },
-    { key: 'orderId', label: 'Order', kind: 'num' },
+    { key: 'orderId', label: 'Job in AppWork', render: (j) => TubRef(j.orderId) },
     { key: 'completedDay', label: 'Finished', kind: 'date', render: (j) => usDay(j.completedDay) },
     { key: 'why', label: included ? 'Scope' : 'Why', sortValue: (j) => (included ? j.scope ?? '' : j.statusText), render: (j) => <>
       {included ? <>{`${j.count > 1 ? `${j.count} × ` : ''}${j.scope ? SCOPE_LABEL[j.scope] : '—'}${j.tile ? ' + tile' : ''}`}

@@ -506,6 +506,11 @@ const INPUTS: Record<string, InputSpec> = {
     show: ['orderId', 'unitCode', 'rmUnit', 'shortName', 'location', 'scope', 'tile', 'count', 'bill', 'comment', 'problem'],
     cols: { pay: ['contractor'] },
   },
+  // The unit paints, the same way.
+  paint: {
+    show: ['orderId', 'unitCode', 'rmUnit', 'shortName', 'location', 'type', 'coats', 'painter', 'painterId', 'bill', 'comment', 'problem'],
+    cols: { pay: ['contractor'] },
+  },
 };
 const specOf = (source: string): InputSpec => INPUTS[source] ?? { show: KEYS, cols: {} };
 /** The fields each column of an imported source carries, for the server to check an edit. */
@@ -1167,8 +1172,8 @@ export function guideWithoutTubs(guide: any) {
     const word = String(s.statusText ?? '').match(/^(Done|Up to date|Needs you|Skipped|Not started)/)?.[1];
     return { ...s, did: [], todo: [], cta: null, data: null, groups: undefined, details: [],
       override: s.override ? { ...s.override, reason: NOTE_HIDDEN } : s.override,
-      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The tubs are not decided yet'] }, issues: [],
-      statusText: `${word ?? 'Not done'}: the tubs are not shared with you` };
+      gate: { ...s.gate, reasons: s.gate?.ok ? [] : ['The tubs and unit paints are not decided yet'] }, issues: [],
+      statusText: `${word ?? 'Not done'}: the tubs and unit paints are not shared with you` };
   });
   const history = Array.isArray(guide.history) ? guide.history.filter((h: any) => h?.step !== 'tubs') : guide.history;
   return { ...guide, steps: closeTodosFor(steps, 'tubs'), ...(guide.history !== undefined ? { history } : {}) };

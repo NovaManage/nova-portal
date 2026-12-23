@@ -2,9 +2,11 @@ import { downloadRefused } from '@/lib/download-refused';
 import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase/server';
 import { loadReference, computeRun } from '@/lib/payroll-load';
+import { withWorkLines } from '@/lib/payroll-work-lines';
 import { loadRunInputs } from '@/lib/payroll-run-inputs';
 import { mayFinalise } from '@/lib/fingercheck-classify';
 import { usDate } from '@/lib/payroll-engine';
+import { invoiceFileName } from '@/lib/payroll';
 import { activeOverrides, withOverriddenAccounts } from '@/lib/rm-overrides';
 import { payReader } from '@/lib/permissions/pay-reader';
 import { redactResult } from '@/lib/permissions/redact';
@@ -68,6 +70,7 @@ export async function GET(
   const { data: adjustments } = await sb.from('payroll_run_adjustments')
     .select('kind, key, value').eq('run_id', id);
   const { bySource, fc } = await loadRunInputs(sb, run, ref);
+  await withWorkLines(sb, run, ref.rates, bySource);
 
   /* Rent Manager gets what was paid: on Fingercheck that means processed
      checks. A preview is exact but can still change before Process. */
@@ -107,7 +110,7 @@ export async function GET(
         ? line([i.account, usDate(i.date), i.chargeType, i.comment, i.amount.toFixed(2)])
         : line([i.account, usDate(i.date), i.chargeType, i.amount.toFixed(2), i.comment]));
     }
-    name = `${kind === 'contractor' ? 'Contractors' : kind === 'payroll' ? 'Payroll' : kind === 'tubs' ? 'Tub' : 'Commission'} Invoices`;
+    name = invoiceFileName(kind);
   } else {
     const group = (ref.groups as any[]).find((g) => g.key === which);
     if (!group) return downloadRefused(req, id, 404, 'No such bill', 'figures');

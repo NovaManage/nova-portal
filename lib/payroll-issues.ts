@@ -54,7 +54,8 @@ export function problemFix(text: string, base: string): { label: string; href: s
   if (/Setup, Invoices|invoice target|The invoice .* (cover|account number)/i.test(t)) return { label: 'Fix the invoice', href: '/payroll/setup#billing' };
   if (/department of any property|is on no property that is being billed|covered by properties/i.test(t)) return { label: 'Fix the property’s department', href: '/payroll/setup#properties' };
   if (/no property to bill it to|gas/i.test(t)) return { label: 'Check the gas', href: `${base}?step=review` };
-  if (/tub|unit paint|no matched unit|no rate/i.test(t)) return { label: 'Open the tub jobs', href: `${base}/tubs` };
+  if (/^(?:unit )?paint\b|unit paint|paint bill/i.test(t)) return { label: 'Open the unit paints', href: `${base}/paint` };
+  if (/tub|no matched unit|no rate/i.test(t)) return { label: 'Open the tub jobs', href: `${base}/tubs` };
   return { label: 'See the row', href: `${base}?details=import&step=post` };
 }
 

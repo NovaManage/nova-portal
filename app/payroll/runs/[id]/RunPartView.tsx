@@ -44,7 +44,7 @@ export default function RunPartView({ part }: { part: RunPart }) {
         const rows = lines.filter((l) => l.group === g.key && l.kind === 'D');
         return (
           <Card clip key={g.key} aria-labelledby={`bill-${g.key}`}>
-            <CardHead id={`bill-${g.key}`} title={<>{g.label} {g.kind === 'tubs' && <Badge tone="warn">Back-charge</Badge>}</>}
+            <CardHead id={`bill-${g.key}`} title={<>{g.label} {(g.kind === 'tubs' || g.kind === 'paint') && <Badge tone="warn">Back-charge</Badge>}</>}
               sub={`${plural(rows.length, 'line')} to your properties`} />
             <DataTable columns={cols} rows={rows} rowKey={(l) => l.id} caption={`${g.label}, your properties`}
               defaultSort={{ key: 'shortName', dir: 'asc' }} totalsLabel={(rs) => `Total, ${plural(rs.length, 'line')}`} />

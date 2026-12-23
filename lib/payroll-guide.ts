@@ -17,6 +17,7 @@ import { computeRunFull } from '@/lib/payroll-run-compute';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
 import { NOT_DONE, openLine, reviewCounts, timeCardRules } from '@/lib/payroll-review-counts';
 import { setupChecks } from '@/lib/payroll-setup-checks';
+import { painterEntries, painterNumbers } from '@/lib/payroll-work-entry';
 import { figures } from '@/lib/payroll-packet';
 import { buildDocuments, postingGate } from '@/lib/rm-post';
 import { pullSummary, mayFinalise } from '@/lib/fingercheck-classify';
@@ -87,7 +88,7 @@ function startCta(missing: { key: string; title: string; href: string; people?: 
   if (!m) return null;
   if (m.key === 'gas') return { label: `Set gas eligibility (${m.people?.length ?? 0})`, href: `${base}?step=start` };
   if (m.key === 'reviewer') return { label: 'Choose the exception reviewer', href: m.href };
-  if (m.key === 'rm_mapping') return { label: 'Confirm the Rent Manager mapping', href: '/payroll/setup#rent-manager' };
+  if (m.key === 'rm_mapping' || m.key === 'rm_job_accounts') return { label: 'Confirm the Rent Manager mapping', href: '/payroll/setup#rent-manager' };
   if (m.key === 'bill_as') return { label: 'Fix an “Always bill as” setting', href: '/payroll/setup#employees' };
   return { label: m.title, href: m.href };
 }
@@ -414,6 +415,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
      register is held to it after. */
   const { loadTubs, tubStep } = await import('@/lib/appwork-tubs');
   const { tubRef } = await import('@/lib/appwork-tubs-core');
+  const { paintRef } = await import('@/lib/appwork-paint-core');
   const regular = run.run_type === 'regular';
   const tubs = regular ? await timed('guide.tubs', loadTubs(sb, runId).catch(() => null)) : null;
   const ts0 = tubs ? tubStep(tubs) : null;
@@ -424,7 +426,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     const { loadPaint, paintStep } = await import('@/lib/appwork-paint');
     const { supabaseAdmin } = await import('@/lib/supabase/admin');
     const v = await loadPaint(supabaseAdmin() ?? sb, runId);
-    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length,
+    return v ? { step: paintStep(v), waiting: v.totals.waiting, included: v.totals.included, bill: v.totals.bill, painters: v.painters.length, entries: painterEntries(v), numbers: painterNumbers(v.painters),
+      units: v.jobs.filter((j) => j.status === 'included').map((j) => `${j.unitNumber} (${paintRef(j.itemId)})`),
       outside: v.jobs.filter((j) => j.status === 'elsewhere').length } : null;
   })().catch(() => null)) : null;
   const paintReasons = paintNow && !paintNow.step.done
@@ -433,13 +436,22 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     ...ts0, done: false, reasons: [...ts0.reasons, ...paintReasons],
     status: ts0.status === 'needs_you' || paintNow!.step.status === 'needs_you' ? 'needs_you' as const : 'working' as const,
     text: ts0.done ? (paintNow!.waiting ? `Needs you: ${paintNow!.waiting} unit paint${paintNow!.waiting === 1 ? '' : 's'} to decide`
-      : 'Up to date: the unit paints settle on the board’s next read') : ts0.text,
+      : 'Up to date: the unit paints settle on the board’s next read')
+      : ts0.status !== 'needs_you' && paintNow!.waiting ? `Needs you: ${paintNow!.waiting} unit paint${paintNow!.waiting === 1 ? '' : 's'} to decide`
+      : ts0.status === 'needs_you' && paintNow!.waiting ? `${ts0.text}, and ${paintNow!.waiting} unit paint${paintNow!.waiting === 1 ? '' : 's'}${/to decide/.test(ts0.text) ? '' : ' to decide'}` : ts0.text,
+  } : ts0 && ts0.done && paintNow?.included ? {
+    ...ts0, text: `${ts0.text}; ${paintNow.included} unit paint${paintNow.included === 1 ? '' : 's'} included, ${money(paintNow.bill)} to bill`,
   } : ts0;
   const tubsOk = !regular || Boolean(ts?.done);
   /* No name is made up when the tubs cannot be read: the words go neutral instead. */
   const techFirst = tubs?.tech.name.split(' ')[0] || null;
   const tech = techFirst ?? 'the tub technician', Tech = techFirst ?? 'The tub technician';
   const tubsOf = techFirst ? `${techFirst}’s tubs` : 'the tubs', TubsOf = techFirst ? `${techFirst}’s tubs` : 'The tubs';
+  /* What Step 3 still waits for, by name: the tubs, the unit paints, or both. */
+  const paintOpen = paintReasons.length > 0, tubsOpen = !ts0?.done;
+  const waitsOf = paintOpen && !tubsOpen ? 'the unit paints' : paintOpen ? `${tubsOf} and the unit paints` : tubsOf;
+  const WaitsOf = waitsOf.replace(/^./, (c) => c.toUpperCase());
+  const waitsPay = paintOpen && !tubsOpen ? 'the painters’ pay' : paintOpen ? 'their pay' : 'his pay';
   const tubsIn = tubs ? tubs.cards.flatMap((c) => c.jobs).filter((j) => j.status === 'included') : [];
   add({
     key: 'tubs', n: stepN('tubs'), title: 'Decide the tub jobs and unit paints',
@@ -459,9 +471,11 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         text: `Included ${tubs.totals.included}: ${money(tubs.totals.pay)} to pay, ${money(tubs.totals.bill)} to bill`,
         plain: `Included ${tubs.totals.included}: ${money(tubs.totals.bill)} to bill`,
         more: tubsIn.map((j) => `${j.unitNumber} (${tubRef(j.orderId)})`).join(', ') }] : []),
+      ...(paintNow?.included ? [{ text: `Included ${paintNow.included} unit paint${paintNow.included === 1 ? '' : 's'}: ${money(paintNow.bill)} to bill`,
+        more: paintNow.units.join(', ') }] : []),
     ],
     todo: [],
-    next: 'Payroll Entry in Fingercheck: his pay goes in there.',
+    next: 'Payroll Entry in Fingercheck: his pay and the painters’ go in there.',
     details: [],
     gate: { ok: tubsOk, reasons: !regular ? [] : ts ? ts.reasons : ['The tubs could not be read'] },
     cta: tubsOk ? null : ts0?.done && paintReasons.length ? { label: 'Go through the unit paints', href: `${base}/paint` }
@@ -565,6 +579,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   for (const d of standing ? lastLines : []) {
     if (!byHand(d) || standing.has(standingKey(d))) continue;
     if (tubNumber && digits(d.EmployeeNumber) === tubNumber) continue;
+    // The painters' too (owner, Dec 22 2026: their pay of the run before was listed to enter again).
+    if (paintNow?.numbers.includes(digits(d.EmployeeNumber))) continue;
     const k = `${d.EmployeeID}|${d.Code}`;
     const cur = handBy.get(k) ?? { who: personName(d.LastFirst), code: String(d.Code), amount: 0, jobs: new Set<string>() };
     cur.amount += Number(d.Amount ?? 0);
@@ -595,6 +611,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
       plain: `Enter ${tubs.tech.name}’s tubs as a flat 1099 payment for ${t.included} job${t.included === 1 ? '' : 's'} `
         + `${units}. Step 5 checks the register against it.` });
   }
+  /* Each painter's pay for the paints included, the same way. */
+  if (tubsOk) inFc.push(...(paintNow?.entries ?? []));
   const pmLines = new Map<string, number>();
   for (const f of rules.find((r) => r.key === 'department_changed')?.flags ?? []) {
     if (/Billed as PM \(setting\)/.test(f.detail)) pmLines.set(f.who, (pmLines.get(f.who) ?? 0) + 1);
@@ -671,7 +689,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     ...withOverride('entry', !ex?.snap ? 'not_started' : processedAlready && !entryOk ? 'skipped' : !entryOk ? 'needs_you' : 'done',
       !ex?.snap ? 'Not started: the list is built from the first pull'
         : processedAlready && !entryOk ? 'Skipped: the payroll is already processed'
-        : !entryOk ? `Needs you: ${[!tubsOk ? `${tubsOf} first (Step 3)` : '', !ctsUpload ? 'the MyCTSavings export' : '',
+        : !entryOk ? `Needs you: ${[!tubsOk ? `${waitsOf} first (Step 3)` : '', !ctsUpload ? 'the MyCTSavings export' : '',
             ...entryGroups.filter((g) => g.left).map((g) => `${g.left} ${g.key === 'fingercheck' ? 'in Fingercheck' : g.key === 'ctsavings' ? 'in MyCTSavings' : g.key === 'reminders' ? `reminder${g.left === 1 ? '' : 's'}` : 'in the portal'}`)]
             .filter(Boolean).join(', ')}`
         : 'Done',
@@ -694,14 +712,14 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     next: 'Go Next to Preview Payroll, and load the register here.',
     details: [{ label: 'Open Fingercheck (Payroll → Run Payroll)', href: 'https://app.fingercheck.com' },
       { label: 'MyCTSavings matches and roster', href: '/payroll/setup#myctsavings' }],
-    gate: { ok: entryOk, reasons: [!tubsOk ? `${TubsOf} are not decided yet (Step 3), so his pay is not known` : '',
+    gate: { ok: entryOk, reasons: [!tubsOk ? `${WaitsOf} are not decided yet (Step 3), so ${waitsPay} is not known` : '',
       !ctsUpload ? 'No MyCTSavings export uploaded for this run' : '',
       adds.length ? `${adds.length} employee${adds.length === 1 ? '' : 's'} to add to MyCTSavings, until they appear in an upload` : '',
       leftCount ? `${leftCount} to do` : ''].filter(Boolean) },
     issues: entryOk || processedAlready ? [] : !ex?.snap ? [{ key: 'entry:wait', tone: 'wait' as const,
         text: 'The list is built from the first pull from Fingercheck', detail: 'The time cards come in on the 7:00 AM weekday pull.', fix: null }] : [
-      ...(!tubsOk ? [{ key: 'entry:tubs', tone: 'stop' as const, text: `${TubsOf} are not decided yet`,
-        detail: 'His pay is typed in here, so it waits for Step 3.', fix: { label: `Go to Step ${stepN('tubs')}`, href: `${base}?step=tubs` } }] : []),
+      ...(!tubsOk ? [{ key: 'entry:tubs', tone: 'stop' as const, text: `${WaitsOf} are not decided yet`,
+        detail: `${waitsPay.replace(/^./, (c) => c.toUpperCase())} is typed in here, so it waits for Step 3.`, fix: { label: `Go to Step ${stepN('tubs')}`, href: `${base}?step=tubs` } }] : []),
       ...(!ctsUpload ? [{ key: 'entry:cts', tone: 'stop' as const, text: 'No MyCTSavings export uploaded for this run',
         detail: 'Download the participants export from the MyCTSavings employer portal and drop it here.',
         fix: { label: 'Upload the export', href: '#cts-upload' } }] : []),
@@ -717,7 +735,7 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         text: `${plural(entryGroups.find((g) => g.key === 'ctsavings')!.items.filter((i) => i.tick && !i.done).length, 'change')} to make in MyCTSavings`,
         detail: 'Make each on the MyCTSavings employer portal, then tick it here.', fix: { label: 'Open the list', href: '#group-ctsavings' }, skip: 'item' as const }] : []),
     ],
-    cta: !entryOk ? (!tubsOk ? { label: `${TubsOf} first (Step 3)`, href: `${base}?step=tubs` }
+    cta: !entryOk ? (!tubsOk ? { label: `${WaitsOf} first (Step 3)`, href: `${base}?step=tubs` }
       : { label: !ctsUpload ? 'Upload the MyCTSavings export' : `Go through Payroll Entry (${leftCount} left)`, href: `${base}?step=entry` }) : null,
     data: { ctsUpload, canUpload: !closed, ctsAdds: adds, ctsInfo: (cross?.lines ?? []).filter((l: any) => l.info),
       ctsSummary: cross?.summary ?? null, ctsConfirm: toConfirm },
@@ -736,9 +754,13 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
   /* Rowan's register gross against the tubs included at Step 3, to the cent. */
   const tubCheck = ((result.checks ?? []) as any[]).find((c) => /against the tubs included/.test(c.label)) ?? null;
   const tubsOff = Boolean(r && tubCheck && !tubCheck.ok);
+  /* Each painter's register gross against the unit paints included, held the same way. */
+  const paintChecks = ((result.checks ?? []) as any[]).filter((c) => /against the unit paints included/.test(c.label))
+    .map((c) => ({ ...c, who: String(c.label).replace(/: Fingercheck pay against .*$/, '') }));
+  const paintOff = r ? paintChecks.filter((c) => !c.ok) : [];
   /* Sign-off changes made after this register was loaded: it is from before them, so it is asked for again. */
   const fixedSince = reg && !processedAlready ? signOffFixedAfter(ex, reg.imported_at) : 0;
-  const regOk = Boolean(r && r.ties.ok && !r.unmatchedNumbers.length && !contractorOff.length && !tubsOff && !fixedSince);
+  const regOk = Boolean(r && r.ties.ok && !r.unmatchedNumbers.length && !contractorOff.length && !tubsOff && !paintOff.length && !fixedSince);
   add({
     key: 'register', n: stepN('register'), title: stepTitle('register'),
     ...withOverride('register', processedAlready && !reg ? 'skipped' : !reg && !periodEnded ? 'not_started' : !reg ? 'needs_you' : regOk ? 'done' : 'needs_you',
@@ -746,7 +768,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         : !reg && !periodEnded ? `Locked until the period ends (${usDay(per.ends_on)}) and Step 4 is done: the register comes at Preview`
         : !reg ? 'Needs you: no register loaded' : regOk ? 'Done: the register checks out'
         : fixedSince ? `Needs you: load a new register; ${fixedSince} sign-off change${fixedSince === 1 ? ' was' : 's were'} made after this one`
-        : tubsOff ? `Needs you: ${tech}’s pay on the register is not the tubs included` : 'Needs you: the register does not check out',
+        : tubsOff ? `Needs you: ${tech}’s pay on the register is not the tubs included`
+        : paintOff.length ? `Needs you: ${paintOff.map((c) => c.who).join(' and ')}’s pay on the register is not the unit paints included` : 'Needs you: the register does not check out',
       regOk || (processedAlready && !reg)),
     purpose: 'Fingercheck’s API only returns checks after processing, so the register is how we get exact figures before you process.',
     why: 'At the Preview step Fingercheck has worked out every check, including the pay typed in at Payroll Entry, but it only hands '
@@ -772,6 +795,10 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
         : `${Tech}’s pay on the register is ${money(tubCheck.billed)}; the tubs included come to ${money(tubCheck.expected)}`,
         plain: tubCheck.ok ? `${Tech}’s pay on the register matches the tubs included`
           : `${Tech}’s pay on the register does not match the tubs included` }] : []),
+      ...(r?.used ? paintChecks.map((c) => ({ pay: ['contractor'], text: c.ok
+        ? `${c.who}’s pay on the register is the ${money(c.expected)} of unit paints included`
+        : `${c.who}’s pay on the register is ${money(c.billed)}; the unit paints included come to ${money(c.expected)}`,
+        plain: `${c.who}’s pay on the register ${c.ok ? 'matches' : 'does not match'} the unit paints included` })) : []),
     ] : [],
     todo: reg ? [] : [
       { key: 'r1', text: 'In Fingercheck, at Payroll Entry, click Next to go to Preview Payroll.' },
@@ -783,6 +810,8 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
     gate: { ok: regOk, reasons: !reg ? ['No register loaded'] : regOk ? []
       : [tubsOff ? `${Tech}’s pay on the register (${money(tubCheck.billed)}) is not the tubs included at Step 3 (${money(tubCheck.expected)}): `
           + 'correct it at Payroll Entry and load the register again, or change what is included' : '',
+        ...paintOff.map((c) => `${c.who}’s pay on the register (${money(c.billed)}) is not the unit paints included at Step 3 (${money(c.expected)}): `
+          + 'correct it at Payroll Entry and load the register again, or change what is included'),
         r && (!r.ties.ok || r.unmatchedNumbers.length || contractorOff.length) ? 'The register does not check out' : '',
         fixedSince ? `${fixedSince} sign-off change${fixedSince === 1 ? ' was' : 's were'} made after this register: load a new one` : ''].filter(Boolean) },
     /* "The register does not check out" said as what does not: its own totals, a number Fingercheck does not know,
@@ -820,6 +849,13 @@ export async function loadGuide(sb: any, runId: string, given?: Awaited<ReturnTy
           plainDetail: `Correct it at Payroll Entry and load the register again, or change what is included at Step ${stepN('tubs')}.`,
           figures: [`On the register ${money(tubCheck.billed)}`, `Tubs included ${money(tubCheck.expected)}`],
           fix: { label: 'Load the register again', href: '#register-drop' } }] : []),
+        ...paintOff.map((c, n) => ({ key: `register:paint:${n}`, tone: 'stop' as const, pay: ['contractor'],
+          text: `${c.who}’s pay on the register is not the unit paints included`,
+          plain: `${c.who}’s pay on the register is not the unit paints included`,
+          detail: `Differs by ${money(Math.abs(Number(c.billed) - Number(c.expected)))}. Correct it at Payroll Entry and load the register again, or change what is included at Step ${stepN('tubs')}.`,
+          plainDetail: `Correct it at Payroll Entry and load the register again, or change what is included at Step ${stepN('tubs')}.`,
+          figures: [`On the register ${money(c.billed)}`, `Unit paints included ${money(c.expected)}`],
+          fix: { label: 'Load the register again', href: '#register-drop' } })),
       ],
     data: { canUpload: !processedAlready && !closed, register: reg ? { fileName: reg.file_name, hasFile: Boolean(reg.file_b64) } : null,
       /* Each contractor who does not match, with the working behind both figures and what the gap

@@ -280,3 +280,9 @@ export function phaseStatus(steps: { key: string; status: string }[], inPhase: s
   }
   return 'not_started';
 }
+
+/** What a kind of invoice is called on its download button and its file. */
+const INVOICE_NAMES: Record<string, string> = {
+  contractor: 'Contractors Invoices', payroll: 'Payroll Invoices', tubs: 'Tub Invoices', paint: 'Unit Paint Invoices', commission: 'Commission Invoices',
+};
+export const invoiceFileName = (kind: string) => INVOICE_NAMES[kind] ?? 'Invoices';

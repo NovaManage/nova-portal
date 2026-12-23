@@ -3,7 +3,7 @@ import { Card, CardBody, Skeleton } from '@/components/ui';
 /** What each step's own work is called while it loads. */
 const WHAT: Record<string, string> = {
   review: 'the time-card review',
-  tubs: 'the tub jobs',
+  tubs: 'the tub jobs and unit paints',
   tovi: 'the approval packet',
   post: 'the documents to post',
 };

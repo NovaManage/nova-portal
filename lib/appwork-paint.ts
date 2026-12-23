@@ -15,7 +15,7 @@ import {
   decidePaint, paintRatesFrom, samePaintUnitFlag, unitTypesIn, unitTypeIn, rmUnitTypeOf, withPaintAcceptances, paintBlocker, paintComment,
   isPaintCategory, woPaintItem, paintRef, type UnitType, type Coats, type PaintFlag, type PaintRates,
 } from '@/lib/appwork-paint-core';
-import { unitKey, nyWhen } from '@/lib/appwork-tubs-core';
+import { unitKey, nyDay, nyWhen } from '@/lib/appwork-tubs-core';
 import { periodLabel } from '@/lib/payroll';
 import { readAll } from '@/lib/supabase/read-all';
 import { cachedTranslations, translateAll, type Translation } from '@/lib/translate';
@@ -288,7 +288,7 @@ export type PaintView = NonNullable<Awaited<ReturnType<typeof loadPaint>>>;
 export function paintStep(view: PaintView) {
   const t = view.totals;
   const end = usd(view.period.endsOn);
-  const readAfter = Boolean(view.readOk && view.readAt && view.readAt.slice(0, 10) > view.period.endsOn);
+  const readAfter = Boolean(view.readOk && view.readAt && nyDay(view.readAt) > view.period.endsOn);
   if (!view.painters.length) return { status: 'done' as const, done: true, text: 'No painters chosen: no unit paints to pay', reasons: [] as string[] };
   const unbillable = view.jobs.filter((j) => j.status === 'included' && j.blocker);
   const reasons: string[] = [];

@@ -17,6 +17,8 @@
  *  7. From the live runs' history (read Dec 8 2026): the general ledger's ACH journal without the tax service
  *     (Oct 25 – Nov 7, looked at eight times), and Step 8 skipped with its checks still failing (Nov 22 – Dec 5),
  *     after posting was refused seven times on a row needing a decision and the two pay checks.
+ *  8. A painter's pay: what was typed in for them on the run before listed to enter again, and a register that
+ *     does not pay them the paints included passed at Step 5 (Dec 6 – 19, found Dec 22 2026).
  *
  * It builds its own run (a fortnight no other run uses) from a copy of the seed's time cards, with invented
  * processed checks so Steps 8 and 9 can be reached, plays each block on it, works the guide out (read only,
@@ -43,6 +45,8 @@ const PERIOD = 'b10c0000-0000-4000-8000-000000000001';
 const RUN = 'b10c0000-0000-4000-8000-000000000002';
 const SNAP_EST = 'b10c0000-0000-4000-8000-000000000003';
 const SNAP_ACT = 'b10c0000-0000-4000-8000-000000000004';
+/** The two payrolls before it, for what is carried forward to Payroll Entry (block 8 only). */
+const EARLIER = ['b10c0000-0000-4000-8000-000000000011', 'b10c0000-0000-4000-8000-000000000012'];
 const SEED_SNAP = '5eed0000-0000-4000-8000-000000000003';
 const START = '2026-09-13', END = '2026-09-26', PROCESS = '2026-09-28';
 const SHIFT = 14;   // the seed's fortnight is Sep 27 – Oct 10: its days move back two weeks
@@ -54,7 +58,16 @@ const check = async (name: string, fn: () => Promise<void>) => {
 };
 const must = async (p: PromiseLike<{ error: any }>, what: string) => { const { error } = await p; if (error) throw new Error(`${what}: ${error.message}`); };
 
+async function removeEarlier() {
+  for (const id of EARLIER) {
+    await db.from('payroll_fc_snapshots').delete().eq('run_id', id);
+    await db.from('payroll_runs').delete().eq('id', id);
+    await db.from('payroll_periods').delete().eq('id', id);
+  }
+}
+
 async function remove() {
+  await removeEarlier();
   for (const t of ['payroll_run_events', 'payroll_rm_jobs', 'payroll_fc_pull_log', 'payroll_punch_edits', 'payroll_run_inputs', 'payroll_gl',
     'payroll_run_cache', 'payroll_run_guide', 'payroll_notifications_sent']) {
     await db.from(t).delete().eq('run_id', RUN);
@@ -316,6 +329,53 @@ try {
     const failing = (step(g, 'figures').data?.tieFail ?? []).length;
     if (failing) assert.ok(post.issues.some((i: RunIssue) => i.key === 'ties' || i.key.startsWith('tie:')), 'posting still says the checks');
     await db.from('payroll_run_guide').update({ state: gs!.state }).eq('run_id', RUN);
+  });
+
+  await check('block 8: a painter paid what no included paint owes holds Step 5, and last run\'s painter pay is never listed to enter again', async () => {
+    const { data: set } = await db.from('payroll_settings').select('value').eq('key', 'appwork_paint_painters').maybeSingle();
+    const painter = JSON.parse(String(set?.value ?? '[]'))[0];
+    assert.ok(painter?.fcNumber, 'the paint seed\'s painters are on the test project (scripts/test-data/seed-paint.mts)');
+    // Before processing, with this run's own register: the painter on it at a flat amount, no paints included.
+    const { data: act } = await db.from('payroll_fc_snapshots').select('data, counts').eq('id', SNAP_ACT).maybeSingle();
+    const { data: est } = await db.from('payroll_fc_snapshots').select('data').eq('id', SNAP_EST).maybeSingle();
+    const { data: reg } = await db.from('payroll_run_inputs').select('rows, control').eq('run_id', RUN).eq('source', 'preview_register').maybeSingle();
+    const person = (number: string, id: string, name: string) => ({ ...est!.data.employees[0], EmployeeID: id, EmployeeNumber: number, LastFirst: name,
+      EETaxType: 'NEC1099', CostCenter2: 'Contractor' });
+    const people = [person(painter.fcNumber, '990471', 'PAINTER, INVENTED'), person('9907', '990007', 'HELPER, INVENTED')];
+    const flat = (p: any, amount: number) => ({ CheckHeaderID: 1, EmployeeID: p.EmployeeID, EmployeeNumber: p.EmployeeNumber, LastFirst: p.LastFirst,
+      RecordType: 'E', CodeType: 'GROSS', Code: 'RG1', Amount: amount, Hours: 0, ProcessedDate: '2026-09-14T00:00:00' });
+    const row = (p: any, gross: number) => ({ name: p.LastFirst, number: p.EmployeeNumber, type: 'NEC1099', hours: 0, gross, deductions: 0, eeTax: 0, erTax: 0, directDeposit: gross, net: gross });
+    const c = reg!.control, add = 1400;
+    try {
+      await must(db.from('payroll_fc_snapshots').delete().eq('id', SNAP_ACT), 'processed pull off');
+      await must(db.from('payroll_fc_snapshots').update({ data: { ...est!.data, employees: [...est!.data.employees, ...people] } }).eq('id', SNAP_EST), 'people');
+      await must(db.from('payroll_run_inputs').update({ rows: [...reg!.rows, row(people[0], add)], control: { ...c, checks: c.checks + 1, gross: c.gross + add,
+        directDeposit: c.directDeposit + add, net: c.net + add } }).eq('run_id', RUN).eq('source', 'preview_register'), 'register');
+      // The two payrolls before: the painter and someone else each paid a flat amount on the last one only.
+      for (const [n, start, end, lines] of [[1, '2026-08-30', '2026-09-12', [flat(people[0], 3500), flat(people[1], 125)]], [2, '2026-08-16', '2026-08-29', [{ ...flat(people[1], 60), Code: 'BO' }]]] as any[]) {
+        const id = EARLIER[n - 1];
+        await must(db.from('payroll_periods').insert({ id, run_type: 'regular', starts_on: start, ends_on: end, process_on: end }), 'earlier period');
+        await must(db.from('payroll_runs').insert({ id, period_id: id, status: 'closed', run_type: 'regular', input_source: 'api' }), 'earlier run');
+        await must(db.from('payroll_fc_snapshots').insert({ id, run_id: id, pulled_at: `${end}T15:00:00Z`, trigger: 'cron', period_start: start, period_end: end, mode: 'actual',
+          counts: {}, errors: [], data: { checks: [{ CheckHeaderID: 1, CheckDate: `${end}T00:00:00` }], check_details: lines } }), 'earlier pull');
+      }
+      const g = await guideNow();
+      const s5 = step(g, 'register');
+      assert.notEqual(s5.status, 'done', 'Step 5 does not pass a painter paid for nothing');
+      assert.match(s5.statusText, new RegExp(painter.name));
+      const i = s5.issues.find((x: RunIssue) => x.key === 'register:paint:0');
+      assert.ok(i, keys(s5.issues).join(', '));
+      assert.ok(!/1,400/.test(`${(i as any).plain} ${(i as any).plainDetail}`), 'the words without pay do not say it');
+      const todo = step(g, 'entry').todo.map((t: any) => t.text);
+      assert.ok(todo.some((t: string) => /\$125\.00/.test(t)), `other hand-entered pay is still listed: ${todo.join(' | ')}`);
+      assert.ok(!todo.some((t: string) => /3,500/.test(t)), 'the painter\'s is not');
+    } finally {
+      await removeEarlier();
+      await db.from('payroll_fc_snapshots').update({ data: est!.data }).eq('id', SNAP_EST);
+      await db.from('payroll_run_inputs').update({ rows: reg!.rows, control: reg!.control }).eq('run_id', RUN).eq('source', 'preview_register');
+      await must(db.from('payroll_fc_snapshots').insert({ id: SNAP_ACT, run_id: RUN, pulled_at: '2026-09-28T15:00:00Z', trigger: 'cron',
+        period_start: START, period_end: END, check_date: PROCESS, mode: 'actual', counts: act!.counts, errors: [], data: act!.data }), 'processed pull back');
+    }
   });
 
   await check('block 4: unit paints not decided hold Step 3, with the way to them (the seed\'s open run, read only)', async () => {

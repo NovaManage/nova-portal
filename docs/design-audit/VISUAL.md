@@ -1360,3 +1360,15 @@ Looked at on the test project at 1440, 2752 and a phone at 160% text, on the see
 | Page | Score | What changed |
 |---|---|---|
 | Approval packet `/payroll/runs/[id]/packet` | good (g g g g g g g g) | "Tub back-charge" and "Unit paint back-charge" sit under the payroll back-charge, each with its bills, laid out as the others are; Total back-charged and Nova's remainder count them. The approver's email and link carry the same lines. |
+
+### Dec 22 2026: tubs and unit paints, wired in everywhere
+
+Looked at on the test project at 1440, 2752 and a phone (Step 3, the two pages and Setup at 160% text too), on the seed's November run with two paints billed, with a pull lent to it for the look (removed after). The tubs page was looked at without AppWork connected, so with no jobs in it.
+
+| Page | Score | What changed |
+|---|---|---|
+| Unit paints `/payroll/runs/[id]/paint` | good (g g g g g g g g) | The last card was a footer with no card above it, with a second line across its top; it is now a plain card. "Owners are billed" no longer names an account number, which Setup can change. |
+| The tubs `/payroll/runs/[id]/tubs` | good (g g g g g g g g) | When every job is decided the way on is "Open the unit paints" and "Back to Step 3", as the paints page has; it used to go on to Step 4 with paints still waiting. The decided jobs' number says "Order N" or "Make-ready task N", not a minus number. |
+| A pay run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 3 names the unit paints it waits for; Step 4 has a line for each painter; Step 5 names a painter whose pay is off. The paint invoices are "Unit Paint Invoices" (they said "Commission Invoices"), and a paint bill carries the Back-charge badge as a tub bill does. |
+| Payroll insights `/payroll/insights` | good (g g g g g g g g) | Tubs and unit paints have their own figure, line and column. In the by-property table the Tubs & paints and Commission columns show only when they hold something, so a regular run's table fits its card at 1440. |
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | One more line on the checklist, "Tub and paint accounts", laid out as the others. It shows once every location is confirmed, which the test project's are not, so the line itself was not seen on screen. |

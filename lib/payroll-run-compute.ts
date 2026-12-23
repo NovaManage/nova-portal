@@ -7,6 +7,7 @@
 
 import { loadReference, computeRun } from '@/lib/payroll-load';
 import { loadRunInputs, type FcState } from '@/lib/payroll-run-inputs';
+import { withWorkLines } from '@/lib/payroll-work-lines';
 import { timed, timedSync } from '@/lib/perf';
 import { hasChecks } from '@/lib/fingercheck-classify';
 import { onCallAgainstChecks, parseAccept, parseOnCall, withOnCall, type AcceptMark, type OnCallMark } from '@/lib/preview-register';
@@ -30,20 +31,7 @@ export async function computeRunFull(sb: any, runId: string) {
   const ref = await timed('full.reference', loadReference(period.endsOn, sb));
 
   const { bySource, forView, fc } = await timed('full.inputs', loadRunInputs(sb, run, ref));
-  /* Rowan's tubs come from AppWork, decided on the run, not from Fingercheck: they are
-     what the bills charge the owners, and what his pay is held to below. */
-  if (run.run_type === 'regular') {
-    const { tubLinesForRun } = await import('@/lib/appwork-tubs');
-    const tubs = await timed('full.tubs', tubLinesForRun(sb, runId, ref.rates));
-    if (tubs.length) bySource.tubs = tubs;
-    /* The unit paints (owner, Dec 8 2026) come from the make-ready board's Paint tasks, decided on the
-       run like the tubs. The board's tables are Compliance's, so they are read with the server's own
-       client: whoever reaches this has already been checked for the run (computeRunFull's callers). */
-    const { paintLinesForRun } = await import('@/lib/appwork-paint');
-    const { supabaseAdmin } = await import('@/lib/supabase/admin');
-    const paint = await timed('full.paint', paintLinesForRun(supabaseAdmin() ?? sb, runId, ref.rates));
-    if (paint.length) bySource.paint = paint;
-  }
+  await withWorkLines(sb, run, ref.rates, bySource);
   const result: any = timedSync('full.compute', () => computeRun(ref, run.run_type, period, bySource, adjustments ?? []));
   /* An actual run is held to what the checks say was paid; those checks join
      the run's own, so a difference blocks the export like any other. */

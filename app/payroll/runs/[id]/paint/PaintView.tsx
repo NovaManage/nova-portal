@@ -18,7 +18,7 @@ import {
   includePaint, includeReadyPaints, leavePaint, acceptPaintFlag, reopenPaint, setPaintType, confirmPaintUnit, setPainters,
 } from '@/lib/appwork-paint-actions';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, Icon, LinkButton, Seg, Pills, TextButton, Thumbs,
+  Alert, Badge, Button, Card, CardBody, CardHead, DataTable, DL, Drawer, Empty, Field, Figures, Icon, LinkButton, Seg, Pills, TextButton, Thumbs,
   fmtDate, fmtDateTime, fmtMoney, type Column, type Tone,
 } from '@/components/ui';
 
@@ -121,7 +121,7 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
           { label: 'To decide', value: t.waiting, tone: t.waiting > 0 ? 'warn' : undefined, sub: t.waiting ? `${t.ready} ready · ${t.flagged} to look at` : 'Nothing left' },
           { label: 'Paints in this run', value: t.included, sub: piles.other.length ? `${piles.other.length} left out` : undefined },
           { label: 'The painters are paid', value: pay(t.pay), sub: 'typed in at Payroll Entry' },
-          { label: 'Owners are billed', value: money(t.bill), sub: `pay plus ${money(view.rates.upcharge)} a unit, to 5203 with a PAINT charge` },
+          { label: 'Owners are billed', value: money(t.bill), sub: `pay plus ${money(view.rates.upcharge)} a unit, with a PAINT charge each` },
         ]} />
 
         {t.included > 0 && !view.hidden?.pay && (
@@ -160,11 +160,11 @@ export default function PaintView({ view, step, canEdit, canSetup, people, back 
         onSave={(list) => { setPaintersOpen(false); run(() => setPainters(view.runId, list)); }} />}
 
       {/* The way on: the tubs are the other half of the step, and the step itself is where both are summed up. */}
-      <Card><CardFoot><span className="n-sub">{step.done ? 'Every paint is decided.' : 'Done with the paints?'}</span>
+      <Card><CardBody><div className="n-row between"><span className="n-sub">{step.done ? 'Every paint is decided.' : 'Done with the paints?'}</span>
         <div className="n-row">
           <LinkButton href={`/payroll/runs/${view.runId}/tubs`}>Open the tub jobs</LinkButton>
           <LinkButton variant={step.done ? 'primary' : undefined} href={back}>&larr; Back to Step 3 of the run</LinkButton>
-        </div></CardFoot></Card>
+        </div></div></CardBody></Card>
     </div>
   );
 }

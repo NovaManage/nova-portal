@@ -87,13 +87,16 @@
 //     like any typed note (owner, Dec 22 2026).
 // 69: tub and unit paint bills are counted as back-charged on Step 6, the packet and the final figures;
 //     they sat in Nova's remainder (owner, Dec 22 2026).
-export const CODE = 69;
+// 70: each painter has their own line at Payroll Entry and their last run's pay is no longer listed to enter again;
+//     their pay on the register holds Step 5; Step 3 names the unit paints it waits for; the setup checklist names a
+//     tub or paint account missing from a location's mapping (owner, Dec 22 2026).
+export const CODE = 70;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = '97e307ff42c7559ffc76042475031c665541c3dac4731faf5edcd8fff512e48f';
+export const REDACT_HASH = '9e10e7f6cbb5a8d9bac403806b9fb67ba74246d6f9e57087c7e9103ef7f3266c';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);

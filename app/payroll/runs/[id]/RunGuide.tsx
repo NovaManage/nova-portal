@@ -292,7 +292,7 @@ export default function RunGuide({ guide, scheduler = null, startStep = null, de
     if (!href) return null;
     const [path, hash] = href.split('#');
     const h = hash ? `#${hash}` : '';
-    if (demo && [`${base}/exceptions`, `${base}/tubs`].includes(path)) return href;
+    if (demo && [`${base}/exceptions`, `${base}/tubs`, `${base}/paint`].includes(path)) return href;
     /* The time-card review is worked on its own page: Step 2 only sums it up, so a link to it opening
        Step 2 again went nowhere (owner, Nov 23 2026). It goes to the page, with the way back here. */
     if (path === `${base}/packet`) return hrefOf('tovi', 'packet');
@@ -931,7 +931,7 @@ function StepWork({ step, guide, act, busy, canEdit, can, base, demo, inRun, hre
         ? <a className="n-btn primary" href="https://app.fingercheck.com" target="_blank" rel="noreferrer">Open Fingercheck: Payroll → Run Payroll ↗</a>
         : next;
       reason = canEdit && !d.ctsUpload ? 'The MyCTSavings export is still needed.' : null;
-      if (cta && /^Tubs|tubs first/i.test(cta.label)) { action = ctaLink; reason = null; }
+      if (cta && / first \(Step \d+\)$/.test(cta.label)) { action = ctaLink; reason = null; }
       break;
 
     case 'register':
