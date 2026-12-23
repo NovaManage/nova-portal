@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { buildFoundation } from '../lib/property-foundation.ts';
 import {
   classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
-  rankBy, toInspection, compareWithAppWork, checkText, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
+  rankBy, toInspection, compareWithAppWork, orderDifferences, checkText, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
   moveOutPlaces, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
 
@@ -574,6 +574,23 @@ check('the daily check against AppWork: any difference is a problem, and so is a
   assert.deepEqual(r.noOrders.map((p) => p.property), ['Cedar Hall']);
   assert.equal(checkText(r.mismatches[0]), 'open: AppWork 2, the portal 0; completed: AppWork 58, the portal 0; cancelled: AppWork 1, the portal 0');
 });
+
+await (async () => {
+  const name = 'the check against AppWork: an order opened, done or cancelled since the read began is not a difference; anything older is';
+  try {
+    const { orderMovedSince } = await import('../lib/compliance-run.ts');
+    const since = '2026-12-22T17:20:00Z';
+    const old = { created_at: '2026-12-01T12:00:00Z' };
+    assert.equal(orderMovedSince({ created_at: '2026-12-22T17:20:23Z' }, since), true, 'opened during the read');
+    assert.equal(orderMovedSince({ ...old, completed_at: '2026-12-22T17:21:41Z' }, since), true, 'completed during the read');
+    assert.equal(orderMovedSince({ ...old, events: [{ event_name: 'withdrawn', datetime: '2026-12-22T17:22:00Z' }] }, since), true, 'cancelled: only its events say when');
+    assert.equal(orderMovedSince({ ...old, completed_at: '2026-12-22T09:00:00Z' }, since), false, 'done before the read: the portal should have had it');
+    assert.equal(orderMovedSince({ ...old, updated_at: '2026-12-22T17:22:00Z', events: [{ event_name: 'comment', datetime: '2026-12-22T17:22:00Z' }, { event_name: 'start_timer', datetime: '2026-12-22T17:22:00Z' }] }, since), false, 'an edit, a note or a timer explains nothing');
+    const m = (...x: [number, number, any][]) => new Map(x.map(([id, propertyId, state]) => [id, { propertyId, state }]));
+    assert.deepEqual(orderDifferences(m([1, 7, 'open'], [2, 7, 'completed'], [3, 7, 'open'], [5, 7, 'open']), m([1, 7, 'open'], [2, 7, 'open'], [4, 7, 'open'], [5, 8, 'open'])), [2, 3, 4, 5]);
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
 
 await (async () => {
   const name = 'an order keeps its history (Dec 22 2026): status events kept, reopens and handovers as they come, notes and timers left out';

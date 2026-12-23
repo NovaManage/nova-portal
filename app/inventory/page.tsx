@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
+import { runName } from './billing/words';
 import { inventoryNeeds, CATEGORY_LABEL } from '@/lib/inventory-data';
 import { weekToBill } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
@@ -29,7 +30,7 @@ export default async function InventoryToday() {
   const { docs, flags, items, onHand, settings, runs, count, posts, waiting, low, stale, toPost, total } = await inventoryNeeds(sb, sees);
   const name = new Map(items.map((i) => [i.id, i.name]));
   const due = weekToBill(today);
-  const run = runs.find((r) => r.week_start === due.start);
+  const run = runs.find((r) => r.week_start === due.start && r.kind !== 'now');
   const value = [...onHand.values()].reduce((s, v) => s + v.value_cents, 0);
 
   return (
@@ -46,7 +47,7 @@ export default async function InventoryToday() {
             {toPost.length > 0 && sees('inventory.billing.runs') && <>
               <Band>Billing</Band>
               {toPost.map((r) => <QueueRow key={r.id} state={r.status === 'stopped' ? 'blocked' : 'now'}
-                title={`Week of ${fmtDate(r.week_start)}`} line={r.status === 'stopped' ? 'It stopped part way. Open it to see why, then post again.' : 'Ready. Check the checks, then press Post.'}
+                title={runName(r)} line={r.status === 'stopped' ? 'It stopped part way. Open it to see why, then post again.' : 'Ready. Check the checks, then press Post.'}
                 badge={<Badge tone={r.status === 'stopped' ? 'stop' : 'info'}>{fmtMoney((r.summary?.total_cents ?? 0) / 100)}</Badge>}
                 href={`/inventory/billing/${r.id}`} go="Open" />)}
             </>}

@@ -13,7 +13,7 @@
  * that too. Every finished day is kept, so any earlier day or month-end can
  * be looked at again.
  */
-import { withRm } from '@/lib/rm-client';
+import { RM_OUTAGE_WAITS, withRm } from '@/lib/rm-client';
 import { addDays, todayNY } from '@/lib/collections';
 import { NoOwesReport, buildDashboard, dashboardLocations, dashboardPlaces, pullLocation, type RawLocation } from '@/lib/collections-dashboard';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
@@ -55,7 +55,8 @@ export async function runDashboard(db: Db, opts: { asOf?: string; trigger: 'sche
         catch (e) { if (e instanceof NoOwesReport) notRead.push(e.message); else throw e; }
       }
       return out;
-    }, { patient: opts.trigger === 'schedule' });
+    // The morning waits out a minute or two of Rent Manager being down (Dec 23 2026); a person pressing Refresh is told at once.
+    }, opts.trigger === 'schedule' ? { patient: true, outageWaits: RM_OUTAGE_WAITS, until: Date.now() + 270_000 } : {});
     if (!raws.length) throw new Error(`No location could be read: ${notRead.join('; ') || 'none holds a managed property'}`);
     // Properties left out in Setup (owner, Dec 14 2026). Read with the column named, so a database
     // without it yet (before its migration) fails loudly rather than quietly counting everything.

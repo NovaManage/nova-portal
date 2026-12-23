@@ -5095,7 +5095,8 @@ begin
         begin
           insert into inventory_pieces (item_id, purchase_line_id, serial, serial_folded, brand, model, status, intended_unit_id)
           values (it.id, lid, serial, case when serial is null then null else translate(serial, 'OQDILSBZ', '00011582') end,
-                  nullif(ln->>'brand', ''), nullif(ln->>'model', ''), 'ordered', (ln->>'intended_unit_id')::uuid)
+                  nullif(ln->>'brand', ''), nullif(ln->>'model', ''), 'ordered',
+                  coalesce(nullif(ln->'intended_unit_ids'->>i, '')::uuid, (ln->>'intended_unit_id')::uuid))
           returning id into pc;
         exception when unique_violation then
           raise exception 'Serial % is already on another appliance.', serial using errcode = 'P0001', hint = 'serial';
@@ -8334,7 +8335,9 @@ CREATE TABLE public.inventory_runs (
     posted_at timestamp with time zone,
     posted_by uuid,
     summary jsonb DEFAULT '{}'::jsonb NOT NULL,
-    CONSTRAINT inventory_runs_check CHECK ((week_end = (week_start + 6))),
+    kind text DEFAULT 'weekly'::text NOT NULL,
+    CONSTRAINT inventory_runs_check CHECK ((((kind = 'weekly'::text) AND (week_end = (week_start + 6))) OR ((kind = 'now'::text) AND ((week_end >= week_start) AND (week_end <= (week_start + 6)))))),
+    CONSTRAINT inventory_runs_kind_check CHECK ((kind = ANY (ARRAY['weekly'::text, 'now'::text]))),
     CONSTRAINT inventory_runs_status_check CHECK ((status = ANY (ARRAY['prepared'::text, 'posting'::text, 'posted'::text, 'stopped'::text, 'empty'::text]))),
     CONSTRAINT inventory_runs_week_start_check CHECK ((EXTRACT(isodow FROM week_start) = (1)::numeric))
 );
@@ -13766,13 +13769,6 @@ ALTER TABLE ONLY public.inventory_runs
     ADD CONSTRAINT inventory_runs_pkey PRIMARY KEY (id);
 
 --
--- Name: inventory_runs inventory_runs_week_start_key; Type: CONSTRAINT; Schema: public; Owner: postgres
---
-
-ALTER TABLE ONLY public.inventory_runs
-    ADD CONSTRAINT inventory_runs_week_start_key UNIQUE (week_start);
-
---
 -- Name: inventory_settings inventory_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -15561,6 +15557,12 @@ CREATE INDEX inventory_run_bills_run ON public.inventory_run_bills USING btree (
 --
 
 CREATE INDEX inventory_run_lines_bill ON public.inventory_run_lines USING btree (bill_id);
+
+--
+-- Name: inventory_runs_weekly_once; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE UNIQUE INDEX inventory_runs_weekly_once ON public.inventory_runs USING btree (week_start) WHERE (kind = 'weekly'::text);
 
 --
 -- Name: inventory_units_property; Type: INDEX; Schema: public; Owner: postgres

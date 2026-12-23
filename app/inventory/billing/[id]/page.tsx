@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, myPermissions, holds } from '@/lib/permissions/server';
 import { loadItems, loadRmMap, loadRun, CATEGORY_LABEL } from '@/lib/inventory-data';
 import RunView from './RunView';
+import { runName } from '../words';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,8 +28,10 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   ]);
 
   return <RunView canPost={holds(p, 'inventory.billing.runs', 'edit') && holds(p, 'inventory.post_rm', 'allow')}
-    run={{ id: run.id, weekStart: run.week_start, weekEnd: run.week_end, status: run.status, postedAt: run.posted_at,
-      blocked: (run.summary?.blocked ?? []).map((b: any) => ({ moves: b.moves ?? 0, why: String(b.why ?? '') })) }}
+    run={{ id: run.id, name: runName(run), now: run.kind === 'now', weekStart: run.week_start, weekEnd: run.week_end, status: run.status, postedAt: run.posted_at,
+      // One line a reason: the same missing setup on several entries is said once, with their count.
+      blocked: [...(run.summary?.blocked ?? []).reduce((m: Map<string, number>, b: any) => m.set(String(b.why ?? ''), (m.get(String(b.why ?? '')) ?? 0) + (b.moves ?? 0)), new Map<string, number>())]
+        .map(([why, moves]) => ({ moves, why })) }}
     bills={bills.map((b) => ({
       id: b.id, kind: b.kind, place: place.get(b.location_id) ?? `Location ${b.location_id}`, owner: b.customer_id ? owner.get(b.customer_id) ?? `Customer ${b.customer_id}` : '',
       category: CATEGORY_LABEL[b.category] ?? b.category, part: b.part, parts: b.parts, total: b.total_cents / 100, doneRef: b.done_ref, doneAt: b.done_at,

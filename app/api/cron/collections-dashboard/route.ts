@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const out = await runDashboardMorning(db);
+  // A later good run replaces the failed one with its reason, so the reason is kept in the server's log too.
+  if (!out.ok && !('skipped' in out && out.skipped)) console.error('collections-dashboard failed:', 'error' in out ? out.error : '');
   const status = out.ok || ('skipped' in out && out.skipped) ? 200 : 500;
   if ('skipped' in out && out.skipped) return NextResponse.json(out, { status });
 

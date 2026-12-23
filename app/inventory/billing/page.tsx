@@ -5,6 +5,7 @@ import { loadRuns, loadRmMap } from '@/lib/inventory-data';
 import { weekToBill } from '@/lib/inventory-money';
 import { todayNY } from '@/lib/dates';
 import BillingView from './BillingView';
+import { runName } from './words';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,15 +28,17 @@ export default async function BillingPage() {
   const canPost = holds(p, 'inventory.billing.runs', 'edit') && holds(p, 'inventory.post_rm', 'allow');
   // Weeks between the first run and the one due now that were never prepared (the Monday job didn't run).
   // Nothing is lost: each run takes every earlier entry not yet billed, but the page says so.
-  const had = new Set(runs.map((r) => r.week_start));
+  // Only Monday runs count here: a run made now doesn't stand for its week (owner, Dec 23 2026).
+  const weekly = runs.filter((r) => r.kind !== 'now');
+  const had = new Set(weekly.map((r) => r.week_start));
   const missing: string[] = [];
-  const first = runs.map((r) => r.week_start).sort()[0];
+  const first = weekly.map((r) => r.week_start).sort()[0];
   for (let w = first; w && w < due.start; w = nextWeek(w)) if (!had.has(w)) missing.push(w);
 
   return <BillingView missing={missing} canPrepare={holds(p, 'inventory.billing.runs', 'edit')} canPost={canPost}
-    due={runs.some((r) => r.week_start === due.start) ? null : due}
+    due={weekly.some((r) => r.week_start === due.start) ? null : due}
     runs={runs.map((r) => ({
-      id: r.id, weekStart: r.week_start, weekEnd: r.week_end, status: r.status, postedAt: r.posted_at,
+      id: r.id, name: runName(r), now: r.kind === 'now', weekStart: r.week_start, weekEnd: r.week_end, status: r.status, postedAt: r.posted_at,
       bills: r.summary?.bills ?? 0, total: (r.summary?.total_cents ?? 0) / 100, blocked: (r.summary?.blocked ?? []).reduce((s: number, b: any) => s + (b.moves ?? 0), 0),
       byHand: (r.summary?.credits ?? 0) + (r.summary?.refunds ?? 0) + (r.summary?.over_cap ?? 0),
     }))}

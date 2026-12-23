@@ -62,5 +62,5 @@ export default async function ReviewPage({ params }: { params: Promise<{ doc: st
   return <ReviewForm draft={draft} fileName={doc.file_name} fileUrl={link?.signedUrl ?? null} doubts={r?.doubts ?? []}
     problem={doc.status === 'failed' ? doc.problem : null} paidWith={r?.paid_with ?? null} banks={banks}
     items={items.map((i) => ({ id: i.id, name: i.name, tracked: i.tracked, category: i.category }))}
-    canEdit={holds(p, 'inventory.purchases.purchases', 'edit')} />;
+    canEdit={holds(p, 'inventory.purchases.purchases', 'edit')} canPlanNoSerial={holds(p, 'inventory.bill_planned', 'allow')} />;
 }

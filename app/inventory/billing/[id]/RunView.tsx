@@ -19,7 +19,7 @@ const BY_HAND: Record<string, { title: string; line: string }> = {
 };
 
 export default function RunView({ run, bills, canPost }: {
-  run: { id: string; weekStart: string; weekEnd: string; status: string; postedAt: string | null; blocked: { moves: number; why: string }[] };
+  run: { id: string; name: string; now: boolean; weekStart: string; weekEnd: string; status: string; postedAt: string | null; blocked: { moves: number; why: string }[] };
   bills: Bill[]; canPost: boolean;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -60,9 +60,9 @@ export default function RunView({ run, bills, canPost }: {
 
   return (
     <Page template="detail">
-      <PageHead crumbs={[{ label: 'Weekly runs', href: '/inventory/billing' }]} title={`Week of ${fmtDate(run.weekStart)}`}
+      <PageHead crumbs={[{ label: 'Weekly runs', href: '/inventory/billing' }]} title={run.name}
         badge={<Badge tone={status.tone}>{status.label}</Badge>}
-        lede={`${fmtDate(run.weekStart)} to ${fmtDate(run.weekEnd)}${run.postedAt ? `. Posted ${fmtDateTime(run.postedAt)}.` : '.'}`}
+        lede={`${run.now ? `Everything not billed yet, up to ${fmtDate(run.weekEnd)}` : `${fmtDate(run.weekStart)} to ${fmtDate(run.weekEnd)}`}${run.postedAt ? `. Posted ${fmtDateTime(run.postedAt)}.` : '.'}`}
         actions={postable ? <Button variant="primary" busy={busy === 'post'}
           onClick={() => act('post', () => postRunNow(run.id), (r) => r.message)}>Post to Rent Manager</Button> : undefined} />
       {error && <Alert tone="stop" slim title={error} />}

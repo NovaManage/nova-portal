@@ -88,7 +88,7 @@ export default function ApplianceView({ piece, purchase, history, canEdit, canBi
           <CardBody>
             {piece.intended && !picking && <p><strong>{piece.intended.name}</strong></p>}
             {early && <p className="n-sub">Billed early on {fmtDate(early.at)}{early.billedRunId
-              ? <>&nbsp;· <a className="n-link" href={`/inventory/billing/${early.billedRunId}`}>on its weekly run</a></> : ': it goes on the next weekly run.'}</p>}
+              ? <>&nbsp;· <a className="n-link" href={`/inventory/billing/${early.billedRunId}`}>on its weekly run</a></> : ': it goes on the next run (Weekly runs › Bill now, or Monday’s).'}</p>}
             {needsSerial && canEdit && !early && <p className="n-sub">Enter its serial number first{piece.status === 'ordered' ? ': it is read from the box sticker when it arrives.' : '.'}</p>}
             {canBillEarly && waiting && piece.intended && !early && !picking && (
               <span className="n-row"><Button size="sm" variant="primary" onClick={() => setBilling('bill')}>Bill the owner now</Button></span>
