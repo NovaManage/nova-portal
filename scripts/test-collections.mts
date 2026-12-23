@@ -1711,6 +1711,14 @@ t('a unit left out of Collections is not listed on the review; its neighbours an
   assert.match(readFileSync('app/collections/setup/LeftOut.tsx', 'utf8'), /setModuleExclusion\('collections', r\.propertyId, false/, 'Setup can bring it back');
 });
 
+// The legal cases register shows what each tenant owes (owner, Dec 23 2026), only to those who see balances.
+t('the legal cases register has an Owes column from owed_now, hidden without balances', () => {
+  const sheet = readFileSync('app/collections/court/CourtSheet.tsx', 'utf8');
+  assert.match(sheet, /\.\.\.\(owedHidden \? \[\] : \[\{ key: 'owed_now', label: 'Owes', kind: 'money'/);
+  assert.match(readFileSync('lib/collections-registers.ts', 'utf8'), /LEGAL_COLUMNS = '[^']*owed_now/);
+  assert.match(readFileSync('app/collections/court/page.tsx', 'utf8'), /owedHidden=\{!seesBalances\(p\)\}/);
+});
+
 // Who still owes, the 11th and the 14th (owner, Dec 15 2026): to the supervisor, the Monday after on a weekend.
 t('the who-still-owes email goes on the 11th and the 14th, the Monday after a weekend, to the supervisor, once', () => {
   const { owesCheckFor } = collectionsLib;

@@ -244,10 +244,14 @@ await check('a list shows hidden amounts nowhere: no panel beside it, and its ow
   assert.match(src('app/policies/PolicyTable.tsx'), /\.\.\.\(seesMoney \? \[\{ key: 'total_premium', label: 'Premium'/);
   // A claim's reserve and paid columns only with Amounts.
   assert.match(src('app/claims/ClaimsView.tsx'), /\.\.\.\(seesAmounts \? \[\n\s*\{ key: 'reserve_amount', label: 'Reserve'/);
-  // A case's balance column only with Balances and ledger; the court sheet shows no balance at all.
+  // A case's balance column only with Balances and ledger, on the NTQ cases and (owner, Dec 23 2026) the legal cases register.
   assert.match(src('app/collections/cases/CasesTable.tsx'), /\.\.\.\(owedHidden \? \[\] : \[\{ key: 'owed', label: 'Owes'/);
   assert.match(src('app/collections/cases/page.tsx'), /owedHidden=\{!seesBalances\(p\)\}/);
-  assert.doesNotMatch(src('app/collections/court/CourtSheet.tsx'), /owed_now/);
+  const court = src('app/collections/court/CourtSheet.tsx');
+  assert.match(court, /\.\.\.\(owedHidden \? \[\] : \[\{ key: 'owed_now', label: 'Owes'/);
+  assert.equal(court.match(/owed_now/g)?.length, court.slice(court.indexOf('...(owedHidden ? [] : [{ key: \'owed_now\'')).slice(0, 400).match(/owed_now/g)?.length,
+    'the court sheet reads owed_now only inside its guarded column');
+  assert.match(src('app/collections/court/page.tsx'), /owedHidden=\{!seesBalances\(p\)\}/);
 });
 
 await check('a served NTQ upload never writes back a case\'s hidden flags, nor keeps them in an undo anyone can read', () => {
