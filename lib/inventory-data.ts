@@ -248,7 +248,7 @@ export async function loadRun(sb: any, id: string) {
   const [{ data: bills }, { data: lines }, { data: posts }] = await Promise.all([
     sb.from('inventory_run_bills').select('*').eq('run_id', id).order('location_id').order('category').order('part'),
     sb.from('inventory_run_lines').select('*').eq('run_id', id).order('sort'),
-    sb.from('inventory_rm_postings').select('id, doc_key, kind, bill_id, location_id, state, rm_id, rm_ref, amount_cents, error, posted_at, paid_at').eq('run_id', id),
+    sb.from('inventory_rm_postings').select('id, doc_key, kind, bill_id, location_id, state, rm_id, rm_ref, amount_cents, error, posted_at, paid_at, paid_ref').eq('run_id', id),
   ]);
   return { run: run as Run, bills: (bills ?? []) as RunBill[], lines: (lines ?? []) as RunLine[], posts: (posts ?? []) as any[] };
 }

@@ -8270,11 +8270,18 @@ CREATE TABLE public.inventory_rm_postings (
     checked_by uuid,
     checked_at timestamp with time zone,
     paid_at timestamp with time zone,
+    paid_ref text,
     CONSTRAINT inventory_rm_postings_kind_check CHECK ((kind = ANY (ARRAY['purchase_order'::text, 'vendor_bill'::text, 'invoice'::text, 'location_bill'::text, 'attachment'::text]))),
     CONSTRAINT inventory_rm_postings_state_check CHECK ((state = ANY (ARRAY['posting'::text, 'posted'::text, 'unknown'::text, 'failed'::text, 'closed_period'::text, 'waiting_check'::text])))
 );
 
 ALTER TABLE public.inventory_rm_postings OWNER TO postgres;
+
+--
+-- Name: COLUMN inventory_rm_postings.paid_ref; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.inventory_rm_postings.paid_ref IS 'The Rent Manager reference (check number) of the check or checks that paid this bill, read with paid_at.';
 
 --
 -- Name: inventory_run_bills; Type: TABLE; Schema: public; Owner: postgres
