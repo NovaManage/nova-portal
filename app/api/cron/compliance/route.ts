@@ -1,7 +1,7 @@
 import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { runComplianceMorning } from '@/lib/compliance-run';
+import { recordJobTime, runComplianceMorning } from '@/lib/compliance-run';
 import { readBoard } from '@/lib/compliance-make-ready-run';
 import { boardConfigured } from '@/lib/appwork-board';
 import { runViolationsMorning } from '@/lib/compliance-violations-run';
@@ -14,6 +14,7 @@ export const maxDuration = 300;
  * twice; the second call finds the day done and does nothing. Guarded by CRON_SECRET.
  */
 export async function GET(req: NextRequest) {
+  const began = Date.now();
   const refused = cronRefusal(req);
   if (refused) return refused;
   const db = supabaseAdmin();
@@ -27,5 +28,6 @@ export async function GET(req: NextRequest) {
      payment from Rent Manager, and the morning email when Setup has it on (once a day: the second call
      finds it sent). Its own trouble is reported, never thrown, so the rest of the morning stands. */
   const violations = await runViolationsMorning(db);
+  await recordJobTime(db, out, began);
   return NextResponse.json({ ...out, board, violations }, { status: out.ok || ('skipped' in out && out.skipped) ? 200 : 500 });
 }

@@ -622,42 +622,119 @@ await (async () => {
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
 
-await (async () => {
-  const name = 'an open order older than the list is kept from AppWork and is no difference in the check; a real one still is (Dec 24 2026)';
+/** A made-up AppWork for the reads below: its orders, the from_date of every list asked for, and ids it won't answer for. */
+const madeUpAppWork = async (all: any[], fn: (aw: { asked: { from: string; status: string | null }[]; refuse: Set<number> }) => Promise<void>) => {
   const was = { fetch: globalThis.fetch, api: process.env.APPWORK_API_TOKEN, client: process.env.APPWORK_CLIENT_TOKEN };
+  const aw = { asked: [] as { from: string; status: string | null }[], refuse: new Set<number>() };
   try {
-    const { readOrders, checkAgainstAppWork } = await import('../lib/compliance-run.ts');
     process.env.APPWORK_API_TOKEN = 'made-up'; process.env.APPWORK_CLIENT_TOKEN = 'made-up';
-    // A made-up AppWork: 1 is open since long before the 400 days, 2 is done in them, 3 is open in them.
-    const o = (id: number, status: string, created: string, done: string | null = null) => ({ id, status, property_id: 7, property_name: 'Sample House', created_at: created, completed_at: done, events: [] });
-    const all = [o(1, 'unassigned', '2025-09-01T12:00:00Z'), o(2, 'completed', '2026-11-01T12:00:00Z', '2026-11-02T12:00:00Z'), o(3, 'unassigned', '2026-11-05T12:00:00Z')];
     globalThis.fetch = (async (u: any) => {
       const url = new URL(String(u)); const one = url.pathname.match(/\/orders\/(\d+)$/);
-      if (one) return Response.json(all.find((x) => x.id === Number(one[1])));
-      const [m, d, y] = url.searchParams.get('from_date')!.split('-'); const st = url.searchParams.get('status');
-      return Response.json({ entries: Number(url.searchParams.get('page_number')) ? [] : all.filter((x) => x.created_at.slice(0, 10) >= `${y}-${m}-${d}` && (!st || x.status === st)) });
+      if (one) return aw.refuse.has(Number(one[1])) ? new Response('no', { status: 400 }) : Response.json(all.find((x) => x.id === Number(one[1])));
+      const [m, d, y] = url.searchParams.get('from_date')!.split('-'); const from = `${y}-${m}-${d}`, status = url.searchParams.get('status');
+      aw.asked.push({ from, status });
+      return Response.json({ entries: Number(url.searchParams.get('page_number')) ? [] : all.filter((x) => String(x.property_id) === url.searchParams.get('property_id')
+        && x.created_at.slice(0, 10) >= from && (!status || x.status === status)).map(({ events, ...x }) => x) });
     }) as any;
-    const kept = (x: any) => ({ order_id: x.id, property_id: 7, state: x.status === 'completed' ? 'completed' : 'open', status: x.status, created_at_aw: x.created_at, completed_at: x.completed_at, detail: x.status === 'completed' });
-    // An old closed one, read in full: the list is back on its 400 days.
-    const t = ordersDb([...all.map(kept), kept(o(4, 'completed', '2025-08-18T12:00:00Z', '2025-08-20T12:00:00Z'))]);
-    const none: any = { select: () => none, eq: () => none, order: () => none, limit: () => none, maybeSingle: async () => ({ data: null, error: null }), range: async () => ({ data: [], error: null }), upsert: async () => ({ error: null }) };
-    const db = { from: (name: string) => { if (name !== 'compliance_work_orders') return none; const q = t.db.from(); q.range = async (a: number, b: number) => { const r = await q; return { ...r, data: r.data.slice(a, b + 1) }; }; return q; } };
-    const read = await readOrders(db, [{ id: 7 }], '2026-12-24', []);
-    assert.equal(read.from, '2025-11-19');
-    assert.deepEqual(read.orders.map((x) => x.orderId).sort(), [1, 2, 3], 'the old open order is read and kept');
-    assert.deepEqual([...read.inList].sort(), [2, 3]);
-    const props = [{ id: 7, name: 'Sample House' }], since = '2026-12-24T10:45:00Z';
-    const run = () => checkAgainstAppWork(db, props, read.from, '2026-12-24', read.inList, [], '2026-01-01', '2026-12-24', since);
-    const ok = await run();
-    assert.equal(ok.error, undefined); assert.deepEqual(ok.mismatches, []);
-    t.table.get(3).state = 'completed';
-    assert.equal((await run()).mismatches.length, 1, 'a real difference is still found');
-    console.log('ok  ', name);
-  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
-  finally {
+    await fn(aw);
+  } finally {
     globalThis.fetch = was.fetch;
     for (const [k, v] of [['APPWORK_API_TOKEN', was.api], ['APPWORK_CLIENT_TOKEN', was.client]] as const) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
+};
+
+await (async () => {
+  const name = 'both kinds of read check the same dates on both sides, and an older order never changes or drops out because a daytime read did not list it (Dec 24 2026)';
+  try {
+    const { readOrders, checkAgainstAppWork } = await import('../lib/compliance-run.ts');
+    const worked = (id: number, day: string) => [
+      { id: id * 10 + 1, event_name: 'assigned', datetime: `${day}T12:00:00Z`, assigned_to: 'Sam Sample', assigned_to_id: 901, assigned_to_type: 'Technician' },
+      { id: id * 10 + 2, event_name: 'start_timer', from: `${day}T13:00:00Z`, datetime: `${day}T13:00:00Z` },
+      { id: id * 10 + 3, event_name: 'stop_timer', from: `${day}T13:00:00Z`, to: `${day}T15:00:00Z`, datetime: `${day}T15:00:00Z` },
+      { id: id * 10 + 4, event_name: 'completed', datetime: `${day}T16:00:00Z`, completed_by: 'Sam Sample' }];
+    const o = (id: number, status: string, day: string, property = 7) => ({ id, status, property_id: property, property_name: 'Sample House', created_at: `${day}T10:00:00Z`,
+      assigned_to: 'Sam Sample', assigned_to_id: 901, assigned_to_type: 'Technician',
+      completed_at: status === 'completed' ? `${day}T16:00:00Z` : null, events: status === 'completed' ? worked(id, day) : [] });
+    /* 1 is open since long before the 400 days, 2 is done in them, 3 is open in them, 4 is done and 5 cancelled
+       before them, and 6, done before them, is the only order at its property. */
+    const all: any[] = [o(1, 'assigned', '2025-09-01'), o(2, 'completed', '2026-11-01'), o(3, 'assigned', '2026-11-05'),
+      o(4, 'completed', '2025-08-18'), o(5, 'cancelled', '2025-08-20'), o(6, 'completed', '2025-08-21', 8)];
+    const props = [{ id: 7, name: 'Sample House' }, { id: 8, name: 'Old House' }, { id: 9, name: 'New House' }];
+    const t = ordersDb([]);
+    const none: any = { select: () => none, eq: () => none, order: () => none, limit: () => none, maybeSingle: async () => ({ data: null, error: null }), range: async () => ({ data: [], error: null }), upsert: async () => ({ error: null }) };
+    const db = { from: (table: string) => { if (table !== 'compliance_work_orders') return none; const q = t.db.from();
+      q.range = async (a: number, b: number) => { const r = await q; return { ...r, data: r.data.slice(a, b + 1) }; };
+      q.update = (patch: any) => ({ in: async (_: string, ids: number[]) => { for (const id of ids) t.table.set(id, { ...t.table.get(id), ...patch }); return { error: null }; } });
+      return q; } };
+    const saved = (id: number) => structuredClone(t.table.get(id));
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    await madeUpAppWork(all, async (aw) => {
+      const read = async (trigger: 'schedule' | 'daytime') => {
+        await tick(); aw.asked.length = 0;
+        const since = new Date().toISOString(), issues: string[] = [];
+        const r = await readOrders(db, props, '2026-12-24', issues, trigger);
+        const check = await checkAgainstAppWork(db, props, r.from, '2026-12-24', r.inList, [], '2026-01-01', '2026-12-24', since);
+        // Every list, the read's own and the check's four, starts on the same day.
+        const from = trigger === 'schedule' ? '2025-08-17' : '2025-11-19';
+        assert.deepEqual([...new Set(aw.asked.map((a) => a.from))], [from], `${trigger}: one start date everywhere`);
+        assert.deepEqual([...new Set(aw.asked.map((a) => a.status))].sort(), ['assigned', 'cancelled', 'completed', 'unassigned', null].sort());
+        assert.equal(check.error, undefined);
+        return { ...r, check, since, issues };
+      };
+
+      const morning = await read('schedule');
+      assert.deepEqual([...morning.inList].sort(), [1, 2, 3, 4, 5, 6], 'the morning lists every order');
+      assert.deepEqual(morning.check.mismatches, []);
+      assert.deepEqual(morning.check.noOrders.map((p) => p.property), ['New House']);
+      const four = saved(4), five = saved(5), six = saved(6);
+      assert.equal(four.work_minutes, 180); assert.equal(four.timing_raw.length, 4);
+
+      const day = await read('daytime');
+      assert.deepEqual([...day.inList].sort(), [2, 3]);
+      assert.deepEqual(day.check.mismatches, [], 'the old open order is no difference');
+      assert.deepEqual(day.check.noOrders.map((p) => p.property), ['New House'], 'a property whose orders are all old has orders');
+      assert.deepEqual([saved(4), saved(5), saved(6)], [four, five, six], 'older closed orders are not touched at all');
+      assert.equal(saved(1).state, 'open'); assert.ok(saved(1).seen_at >= day.since, 'the old open one was looked up, so the pages count it');
+
+      // AppWork doesn't answer for the old open one: it stays exactly as it was, and still counts.
+      const one = saved(1); aw.refuse.add(1);
+      const quiet = await read('daytime');
+      assert.deepEqual({ ...saved(1), seen_at: null }, { ...one, seen_at: null }); assert.ok(saved(1).seen_at >= quiet.since, 'still counted on the pages');
+      assert.deepEqual(quiet.check.mismatches, []); assert.ok(quiet.issues.some((i) => /1 could not be looked up/.test(i)));
+      aw.refuse.clear();
+
+      // An old closed order reopened in AppWork: the daytime read leaves it, the morning finds it, and the next daytime read keeps it open.
+      Object.assign(all[3], { status: 'assigned', completed_at: null });
+      const before = await read('daytime');
+      assert.deepEqual(saved(4), four); assert.deepEqual(before.check.mismatches, []);
+      const found = await read('schedule');
+      assert.equal(saved(4).state, 'open'); assert.equal(saved(4).completed_at, null); assert.deepEqual(found.check.mismatches, []);
+      const after = await read('daytime');
+      assert.equal(saved(4).state, 'open'); assert.ok(saved(4).seen_at >= after.since); assert.deepEqual(after.check.mismatches, []);
+
+      // A real difference is still found by both: an order AppWork lists as open and the portal holds as done.
+      for (const [trigger, id] of [['daytime', 3], ['schedule', 5]] as const) {
+        const r = await read(trigger); t.table.get(id).state = id === 3 ? 'completed' : 'open';
+        const again = await checkAgainstAppWork(db, props, r.from, '2026-12-24', r.inList, [], '2026-01-01', '2026-12-24', new Date().toISOString());
+        assert.equal(again.mismatches.length, 1, trigger);
+      }
+    });
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
+})();
+
+await (async () => {
+  const name = 'how long the whole job took is kept on its read; a read that failed or was skipped has none to keep (Dec 24 2026)';
+  try {
+    const { recordJobTime } = await import('../lib/compliance-run.ts');
+    const wrote: any[] = [];
+    const db = { from: (table: string) => ({ update: (p: any) => ({ eq: async (_: string, id: string) => { wrote.push([table, id, p]); return { error: null }; } }) }) };
+    await recordJobTime(db, { ok: true, id: 'r1', asOf: '2026-12-23', counts: { aw_orders: 5, seconds: 130 }, problems: 0 }, Date.now() - 200_000);
+    assert.deepEqual(wrote, [['compliance_runs', 'r1', { counts: { aw_orders: 5, seconds: 130, job_seconds: 200 } }]], 'beside what the read found');
+    await recordJobTime(db, { ok: false, error: 'x' }, 0);
+    assert.equal(wrote.length, 1);
+    console.log('ok  ', name);
+  } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();
 
 {
@@ -797,17 +874,13 @@ await (async () => {
 })();
 
 await (async () => {
-  const name = 'the orders are listed back to where AppWork starts once, until the older ones are read in full (Dec 22 2026)';
+  const name = 'the 5:45 AM read lists back to where AppWork starts every day; the daytime reads and Refresh list 400 days (Dec 24 2026)';
   try {
     const { orderListFrom, AW_DATA_START } = await import('../lib/compliance-run.ts');
-    const today = '2026-12-22';
-    const recent = '2025-11-17';
-    assert.equal(orderListFrom(today, []), AW_DATA_START, 'nothing kept');
-    assert.equal(orderListFrom(today, [{ created_at_aw: '2025-10-14T00:00:00Z', state: 'completed', detail: true }]), AW_DATA_START, 'never listed back yet');
-    const back = { created_at_aw: '2025-08-18T00:00:00Z', state: 'completed', detail: true };
-    assert.equal(orderListFrom(today, [back, { created_at_aw: '2025-09-01T00:00:00Z', state: 'cancelled', detail: false }]), AW_DATA_START, 'an older one still to read');
-    assert.equal(orderListFrom(today, [back, { created_at_aw: '2025-09-01T00:00:00Z', state: 'open', detail: false }]), recent, 'an open one is looked up by its id instead');
-    assert.equal(orderListFrom(today, [back, { created_at_aw: '2026-06-01T00:00:00Z', state: 'completed', detail: false }]), recent, 'only the recent ones left: they are listed anyway');
+    assert.equal(AW_DATA_START, '2025-08-17');
+    for (const today of ['2026-12-24', '2028-03-01']) assert.equal(orderListFrom(today, 'schedule'), AW_DATA_START);
+    assert.equal(orderListFrom('2026-12-24', 'daytime'), '2025-11-19');
+    assert.equal(orderListFrom('2026-12-24', 'refresh'), '2025-11-19');
     console.log('ok  ', name);
   } catch (e) { failures++; console.log('FAIL', name); console.log(e); }
 })();

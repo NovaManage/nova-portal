@@ -153,6 +153,17 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
     assert.notEqual(moved[0].key, t[2].key, 'a difference that changes is told again');
   });
 
+  check('a Compliance read over four minutes is told once, the whole job counted; one of four minutes or less is not (owner, Dec 24 2026)', () => {
+    const t = troubleFrom([], [
+      run(1, 'done', { counts: { seconds: 240, job_seconds: 240 } }),
+      run(2, 'done', { trigger: 'schedule', counts: { seconds: 180, job_seconds: 252 } }),
+      run(3, 'done', { counts: { seconds: 241 } }),
+      run(4, 'done', { counts: {} }),
+    ]);
+    assert.deepEqual(t.map((x) => x.key), ['slow-read:2', 'slow-read:3']);
+    assert.match(t[0].what, /^The Compliance morning read \(.*\) finished, but took 4 min 12 sec\. The server stops it at 5 minutes/);
+  });
+
   check('the email groups what went wrong by part of the portal', () => {
     const n = describeTrouble(troubleFrom([call(4, '/api/cron/compliance', 500), call(6, '/api/cron/leasing-sync', 500)], [run(1, 'failed', { error: 'x' })]));
     assert.equal(n.subject, 'Portal: 3 things went wrong (Compliance, Leasing)');
