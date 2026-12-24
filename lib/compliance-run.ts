@@ -497,7 +497,7 @@ export async function saveOrders(db: Db, rows: any[]): Promise<void> {
 }
 
 /** Every AppWork work order of the last 400 days (back to AW_DATA_START until that is read once): the technicians' work. */
-async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; counts: Record<string, number> }> {
+export async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; inList: Set<number>; counts: Record<string, number> }> {
   // What was read in full before is kept: a closed order does not change (unless it is reopened; see wantsFullRead).
   const kept = await keptOrders(db);
   const from = orderListFrom(today, [...kept.values()]);
@@ -505,6 +505,10 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
   const lists = await inBatches(props, 6, (p) => awOrders(p.id, from, today));
   const listed = new Map<number, any>();
   for (const rows of lists) for (const o of rows) if (o?.id != null) listed.set(Number(o.id), o);
+  /* What AppWork's list gave, before the orders looked up below join it: the daily check asks for the same days,
+     so it compares these only. On Dec 24 2026, the first read back on 400 days, 40 open orders older than that
+     were counted here and not in AppWork's list, and were emailed as differences at 8 properties. */
+  const inList = new Set(listed.keys());
 
   /* An order kept open that the list no longer returns (opened more than 400 days ago, or at a property
      no longer listed) stayed open here for good until Dec 2026 (33 such). Each is asked for by its id and
@@ -568,7 +572,7 @@ async function readOrders(db: Db, props: { id: number }[], today: string, issues
     aw_read_in_full: details.size, aw_timed: orders.filter((o) => o.workMinutes != null).length, timing_rules: TIMING_RULES,
   };
   issues.push(`AppWork statuses seen: ${Object.entries(statuses).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
-  return { orders, from, counts };
+  return { orders, from, inList, counts };
 }
 
 /* ================================================================= a run */
@@ -599,7 +603,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const side = await readMoveOutSide(db, props.map((p) => p.id), settings, today, issues);
       const readSince = new Date().toISOString();
       const ord = await readOrders(db, props, today, issues);
-      const check = await checkAgainstAppWork(db, props, ord.from, today, new Set(ord.orders.map((o) => o.orderId)), side.inspections, side.from, side.to, readSince);
+      const check = await checkAgainstAppWork(db, props, ord.from, today, ord.inList, side.inspections, side.from, side.to, readSince);
       if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
       /* A property with no orders in AppWork either is not a difference: a new property of one unit can have
          none (owner, Dec 22 2026). It is listed on Setup as a note, not as something wrong. */
