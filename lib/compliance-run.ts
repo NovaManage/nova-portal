@@ -25,10 +25,13 @@ type Db = any;
 
 const STALE_MS = 6 * 60_000;
 const KEEP_FAILED_DAYS = 14;
-/** How far back the work orders are listed. An order open longer than this is not seen. */
+/** Every finished read is kept this long, with how long it took (owner, Dec 24 2026). Until then only a day's last one was. */
+const KEEP_DONE_DAYS = 60;
+/** What started a read: the 5:45 AM one, a daytime one, or a person pressing Refresh. */
+type ReadTrigger = 'schedule' | 'daytime' | 'refresh';
+/** How far back the daytime reads and Refresh list the work orders; an older open one is looked up by its id. */
 const ORDER_DAYS = 400;
-/** Where Nova's AppWork data starts (owner, Dec 22 2026). Listed back to here once, so every order is
-    kept and read in full (orders open on June 1 2026 were opened before the 400 days); see readOrders. */
+/** Where Nova's AppWork data starts (owner, Dec 22 2026). The 5:45 AM read lists back to here every day; see orderListFrom. */
 export const AW_DATA_START = '2025-08-17';
 /** Orders read in full per run (for their timers and status events); the rest next run. Five at a time and
     2,000 a run (Dec 22 2026: the morning read was refused with 429 reading 2,500 eight at a time), so a run stays
@@ -394,7 +397,10 @@ export async function checkAgainstAppWork(db: Db, props: { id: number; name: str
         .filter((r: any) => inInspectionWindow(r, inspFrom, inspTo)).map((r: any) => r.state)));
       if (a.open + a.completed + k.open + k.completed) lines.push({ propertyId: p.id, property: p.name, kind: 'move-out inspections', appwork: a, portal: k });
     }
-    return compareWithAppWork(lines, at);
+    const r = compareWithAppWork(lines, at);
+    // "No orders at all" is for a property with none kept either: a daytime read's 400 days can miss a small one's old orders.
+    const has = new Set(kept.map((k: any) => Number(k.property_id)));
+    return { ...r, noOrders: r.noOrders.filter((p) => !has.has(p.propertyId)) };
   } catch (e: any) {
     return { at, properties: props.length, mismatches: [], noOrders: [], error: String(e?.message ?? e) };
   }
@@ -405,19 +411,11 @@ export async function checkAgainstAppWork(db: Db, props: { id: number; name: str
 export const timingEvents = (events: any[]) => events.filter((e: any) => /timer|time|start|progress|assign|complet/i.test(String(e?.event_name ?? '')));
 
 /**
- * How far back the work orders are listed: 400 days, or back to where AppWork's data starts while the
- * older orders are not all kept and read in full yet (owner, Dec 22 2026: "read back to there once").
- * Back to the start until the oldest kept order is from its first two weeks (it has been listed back),
- * and then until every closed order before the 400 days is read in full.
+ * How far back a read lists the work orders. The 5:45 AM read always lists back to where AppWork's data
+ * starts, so an old closed order reopened in AppWork is seen; the daytime reads and Refresh list the last
+ * 400 days (owner, Dec 24 2026).
  */
-export function orderListFrom(today: string, kept: { created_at_aw?: string | null; state?: string; detail?: boolean }[]): string {
-  const recent = addDays(today, -ORDER_DAYS);
-  if (recent <= AW_DATA_START) return recent;
-  const oldest = kept.map((k) => d10(k.created_at_aw)).filter(Boolean).sort()[0] ?? null;
-  if (!oldest || oldest > addDays(AW_DATA_START, 14)) return AW_DATA_START;
-  const left = kept.some((k) => (k.state === 'completed' || k.state === 'cancelled') && !k.detail && (d10(k.created_at_aw) ?? recent) < recent);
-  return left ? AW_DATA_START : recent;
-}
+export const orderListFrom = (today: string, trigger: ReadTrigger): string => (trigger === 'schedule' ? AW_DATA_START : addDays(today, -ORDER_DAYS));
 
 /**
  * A closed order (completed or cancelled) is read in full once, for its events; again when it closed
@@ -496,12 +494,15 @@ export async function saveOrders(db: Db, rows: any[]): Promise<void> {
   }
 }
 
-/** Every AppWork work order of the last 400 days (back to AW_DATA_START until that is read once): the technicians' work. */
-export async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[]): Promise<{ orders: WorkOrder[]; from: string; inList: Set<number>; counts: Record<string, number> }> {
+/**
+ * Every AppWork work order since orderListFrom: the technicians' work. An older one a daytime read does not
+ * list is not written at all, so it stays as saved; one still open is looked up by its id. Listing fewer
+ * never closes an order, changes it or drops it (owner, Dec 24 2026).
+ */
+export async function readOrders(db: Db, props: { id: number }[], today: string, issues: string[], trigger: ReadTrigger): Promise<{ orders: WorkOrder[]; from: string; inList: Set<number>; counts: Record<string, number> }> {
   // What was read in full before is kept: a closed order does not change (unless it is reopened; see wantsFullRead).
   const kept = await keptOrders(db);
-  const from = orderListFrom(today, [...kept.values()]);
-  if (from === AW_DATA_START) issues.push(`AppWork orders are listed back to ${AW_DATA_START}, where Nova's AppWork data starts, until the older ones are all read in full.`);
+  const from = orderListFrom(today, trigger);
   const lists = await inBatches(props, 6, (p) => awOrders(p.id, from, today));
   const listed = new Map<number, any>();
   for (const rows of lists) for (const o of rows) if (o?.id != null) listed.set(Number(o.id), o);
@@ -520,7 +521,11 @@ export async function readOrders(db: Db, props: { id: number }[], today: string,
   for (const [id, d] of settledFull) listed.set(id, d);
   const gone = look.gone;
   const staleFailed = look.failed + (look.found.size - settledFull.size);
-  if (stale.length) issues.push(`Orders kept open that AppWork no longer lists: ${stale.length}; ${settledFull.size + gone.length} looked up and kept as AppWork has them now`
+  /* An open one from before the list starts that could not be looked up this time (AppWork did not answer) is
+     still open as far as anyone knows: it counts as seen, or the pages would drop it until the next read. */
+  const answered = new Set([...settledFull.keys(), ...gone]);
+  const stillOpen = stale.filter((id) => !answered.has(id) && (d10(kept.get(id)?.created_at_aw) ?? from) <= from);
+  if (stale.length) issues.push(`Open orders not in AppWork's list from ${from}: ${stale.length}; ${settledFull.size + gone.length} looked up and kept as AppWork has them now`
     + `${staleFailed ? `, ${staleFailed} could not be looked up` : ''}${look.left ? `, ${look.left} left for the next run` : ''}.`);
 
   // Read in full once it is completed or cancelled (for its timers and who held it); again if it changed (wantsFullRead).
@@ -543,7 +548,10 @@ export async function readOrders(db: Db, props: { id: number }[], today: string,
 
   // Every order as AppWork has it now, then the kept events of those that need them (needsKeptEvents).
   const now = [...listed.values()].map((o) => { const d = details.get(Number(o.id)); return { d, n: normalizeOrder(o, d) }; });
-  const { data: last, error: lastError } = await db.from('compliance_runs').select('counts').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle();
+  /* The 5:45 AM read compares with the last 5:45 AM one: a daytime read under new timing rules works out only
+     the orders it lists, and must not make the older ones look done. */
+  const doneRuns = db.from('compliance_runs').select('counts').eq('status', 'done');
+  const { data: last, error: lastError } = await (trigger === 'schedule' ? doneRuns.eq('trigger', 'schedule') : doneRuns).order('finished_at', { ascending: false }).limit(1).maybeSingle();
   if (lastError) throw new Error(`The last read could not be looked up: ${lastError.message}`);
   const rulesChanged = Number(last?.counts?.timing_rules ?? 1) !== TIMING_RULES;
   await loadKeptEvents(db, kept, now.filter(({ d, n }) => !d && kept.has(n.orderId) && needsKeptEvents(n, kept.get(n.orderId), rulesChanged)).map(({ n }) => n.orderId));
@@ -565,6 +573,10 @@ export async function readOrders(db: Db, props: { id: number }[], today: string,
     const { error } = await db.from('compliance_work_orders').update({ status: 'not in AppWork', state: 'cancelled', seen_at: seen }).in('order_id', part);
     if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
   }
+  for (const part of chunks(stillOpen, 200)) {
+    const { error } = await db.from('compliance_work_orders').update({ seen_at: seen }).in('order_id', part);
+    if (error) throw new Error(`AppWork orders could not be kept: ${error.message}`);
+  }
   const statuses: Record<string, number> = {};
   for (const o of orders) statuses[o.status || '(none)'] = (statuses[o.status || '(none)'] ?? 0) + 1;
   const counts = {
@@ -577,7 +589,8 @@ export async function readOrders(db: Db, props: { id: number }[], today: string,
 
 /* ================================================================= a run */
 
-export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'schedule' | 'daytime' | 'refresh'; by?: string | null }): Promise<RunResult> {
+export async function runCompliance(db: Db, opts: { asOf?: string; trigger: ReadTrigger; by?: string | null }): Promise<RunResult> {
+  const began = Date.now();
   const today = todayNY();
   const asOf = opts.asOf ?? addDays(today, -1);
   // A run still "running" after STALE_MS died without finishing (the function timed out): close it, so it
@@ -602,7 +615,7 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
       const props = await awProperties();
       const side = await readMoveOutSide(db, props.map((p) => p.id), settings, today, issues);
       const readSince = new Date().toISOString();
-      const ord = await readOrders(db, props, today, issues);
+      const ord = await readOrders(db, props, today, issues, opts.trigger);
       const check = await checkAgainstAppWork(db, props, ord.from, today, ord.inList, side.inspections, side.from, side.to, readSince);
       if (check.error) issues.push(`The check against AppWork could not run: ${check.error}`);
       /* A property with no orders in AppWork either is not a difference: a new property of one unit can have
@@ -701,9 +714,10 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     // Said, never dropped silently: move-outs at a Rent Manager property that isn't a managed one on Administration › Properties.
     if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (left out on Setup, no longer managed, or not tied yet) and were left out.`);
     const counts = { ...aw.counts, move_outs: rows.length, skipped, not_managed: notManaged, from_day: Number(from.replaceAll('-', '')),
-      with_inspection: rows.filter((r) => r.inspection).length };
+      with_inspection: rows.filter((r) => r.inspection).length, seconds: secondsSince(began) };
     await db.from('compliance_runs').update({ status: 'done', finished_at: new Date().toISOString(), counts, issues }).eq('id', run.id);
-    await db.from('compliance_runs').delete().eq('status', 'done').eq('as_of', asOf).neq('id', run.id);
+    await db.from('compliance_runs').delete().eq('status', 'done')
+      .lt('started_at', new Date(Date.now() - KEEP_DONE_DAYS * 86_400_000).toISOString());
     await db.from('compliance_runs').delete().eq('status', 'failed')
       .lt('started_at', new Date(Date.now() - KEEP_FAILED_DAYS * 86_400_000).toISOString());
     return { ok: true, id: run.id, asOf, counts, problems: issues.length };
@@ -712,6 +726,19 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: 'sch
     await db.from('compliance_runs').update({ status: 'failed', finished_at: new Date().toISOString(), error: msg, issues }).eq('id', run.id);
     return { ok: false, error: msg };
   }
+}
+
+const secondsSince = (began: number) => Math.round((Date.now() - began) / 1000);
+
+/**
+ * How long the whole scheduled job took, kept on its read (counts.job_seconds): the server's five-minute limit
+ * is on the job, and the morning's goes on to the make-ready board and Violations after the read (counts.seconds).
+ * The Overseer is warned past four minutes (lib/notify/overseer-watch.ts; owner, Dec 24 2026).
+ */
+export async function recordJobTime(db: Db, run: RunResult, began: number): Promise<void> {
+  if (!run.ok) return;
+  const { error } = await db.from('compliance_runs').update({ counts: { ...run.counts, job_seconds: secondsSince(began) } }).eq('id', run.id);
+  if (error) console.error(`Compliance: how long the read took could not be kept: ${error.message}`);
 }
 
 /** What a move-out keeps of an inspection. */

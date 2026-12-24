@@ -7,7 +7,9 @@
  *   - every scheduled job that failed, in any module: its call answered with an error, was refused, or
  *     gave no answer (public.cron_calls, kept by cron_call for every job on its list);
  *   - every Compliance read that failed, every difference from AppWork its check found, and the check
- *     itself not running (compliance_runs): a read can finish and still find the portal off AppWork.
+ *     itself not running (compliance_runs): a read can finish and still find the portal off AppWork;
+ *   - every Compliance read that took over four minutes, before one reaches the server's five-minute limit
+ *     (owner, Dec 24 2026).
  * and emails the Overseer (recipients('overseer'), Permissions › Jobs; never a fixed address) one email
  * listing what is new. Each thing is told once: its key is claimed in notify_sent before the email goes,
  * and given back if the email fails, so the next look sends it. The same difference from AppWork, still
@@ -67,6 +69,10 @@ export function callFailure(c: CronCallRow): string | null {
 
 const counts = (c: any) => `${c?.open ?? 0} open, ${c?.completed ?? 0} completed, ${c?.cancelled ?? 0} cancelled`;
 
+/** A Compliance read longer than this is told: the server stops one at five minutes. */
+export const SLOW_READ_SECONDS = 4 * 60;
+const minSec = (s: number) => `${Math.floor(s / 60)} min ${s % 60} sec`;
+
 /** Everything wrong in these rows, each with its key. Pure. */
 export function troubleFrom(calls: CronCallRow[], runs: ComplianceRunRow[]): Trouble[] {
   const out: Trouble[] = [];
@@ -84,6 +90,12 @@ export function troubleFrom(calls: CronCallRow[], runs: ComplianceRunRow[]): Tro
       continue;
     }
     if (r.status !== 'done') continue;
+    // The whole job where it was timed (the morning's goes on to the make-ready board and Violations), else the read.
+    const took = Math.max(Number(r.counts?.seconds) || 0, Number(r.counts?.job_seconds) || 0);
+    if (took > SLOW_READ_SECONDS) {
+      out.push({ key: `slow-read:${r.id}`, area: 'Compliance', at: r.started_at,
+        what: `${read} (${fmtDateTime(r.started_at)}) finished, but took ${minSec(took)}. The server stops it at 5 minutes, so it needs to be made faster before it gets there.` });
+    }
     const check = r.counts?.aw_check;
     if (!check) continue;
     if (check.error) {
