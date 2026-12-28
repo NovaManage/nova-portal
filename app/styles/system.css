@@ -248,6 +248,8 @@
 /* Nothing in a card's head is wider than the head: a search field in its row shrinks with the card. */
 .n-card-head > * { min-width: 0; max-width: 100%; }
 .n-card-head.plain { border-bottom: 0; padding-bottom: var(--space-2); }
+/* A card folded to its head alone: the card's own edge closes it. */
+.n-card > .n-card-head:last-child { border-bottom: 0; }
 .n-card-head h2, .n-card-head h3, .n-card-head .n-card-title { margin: 0; font-family: var(--font-body); font-size: var(--text-h3);
   font-weight: 600; letter-spacing: 0; color: var(--ink-900); }
 .n-card-head .n-sub { margin-top: var(--space-1); }

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { buildFoundation } from '../lib/property-foundation.ts';
 import {
-  classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, techTable,
+  classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, lastWorkedDay, techTable,
   rankBy, toInspection, compareWithAppWork, orderDifferences, checkText, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
   moveOutPlaces, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
@@ -226,6 +226,20 @@ check('only technicians are ranked: vendors and admins are left out; an inspecti
   // No timer on an inspection: it counts as done with no hours, never as hours of zero.
   const [b] = techTable([c(1, 'Tech A', 'tech', 'inspection')], periodFor('day', '2026-11-03'), '2026-11-12');
   assert.deepEqual([b.completed, b.workKnown], [1, 0]);
+});
+
+check('a quiet period points to the last day a technician completed a job before it (owner, 12/28/2026)', () => {
+  const c = (id: number, who: string, type: string | null, at: string, state: 'completed' | 'open' = 'completed') => wo({ orderId: id, assignedTo: who, assignedToType: type,
+    state, createdAt: '2026-11-01T12:00:00Z', completedAt: state === 'completed' ? at : null });
+  const orders = [
+    c(1, 'Tech A', 'tech', '2026-11-25T15:00:00Z'), c(2, 'Tech B', 'tech', '2026-11-26T03:30:00Z'), // 10:30 PM on the 25th in New York
+    c(3, 'Tech A', 'tech', '2026-11-20T15:00:00Z'), c(4, 'ACME Plumbing', 'vendor', '2026-11-26T15:00:00Z'), c(5, 'Tech Out', 'tech', '2026-11-27T15:00:00Z'),
+    c(6, 'Tech A', 'tech', '', 'open'), c(7, 'Tech A', 'tech', '2026-11-30T15:00:00Z'), // after the period
+  ];
+  const s = { openLimit: 10, staleDays: 7, minToRank: 3, exclude: ['Tech Out'] };
+  assert.deepEqual(lastWorkedDay(orders, '2026-11-28', s), { day: '2026-11-25', done: 2 }, 'not the vendor’s day, nor one left out of the ranking');
+  assert.deepEqual(lastWorkedDay(orders, '2026-11-25', s), { day: '2026-11-20', done: 1 }, 'the period’s own first day is not before it');
+  assert.equal(lastWorkedDay(orders, '2026-11-20', s), null, 'nothing earlier');
 });
 
 check('hours worked are counted day by day from when the timers ran, on any job (owner, 12/3/2026)', () => {

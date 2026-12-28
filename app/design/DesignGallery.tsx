@@ -265,6 +265,10 @@ export default function DesignGallery() {
             totalsLabel={(rs) => `Total, ${rs.length} bills`} />
         </Card>
         <Card clip>
+          <CardHead title="A table with no rows" sub="It always says so, never headings over nothing. Give empty an Empty with the reason and the next step; this is what shows without one." />
+          <DataTable caption="Bills, none and no reason given" columns={COLS} rows={[]} rowKey={(r) => r.id} stickyKey="design.bills.none" />
+        </Card>
+        <Card clip>
           <CardHead title="A table still being read" sub="loading holds the rows, the total and the button open, so nothing under the table moves." />
           <DataTable caption="Bills, still being read" columns={COLS} rows={[]} rowKey={(r) => r.id} stickyKey="design.bills.loading" pageSize={2} showAll="bills" loading={BILLS.length} totalsTop
             totalsLabel={() => 'Total'} />

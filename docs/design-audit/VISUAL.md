@@ -1425,3 +1425,12 @@ Screens at 1440, 2752 and a phone at 160% text, signed in as the admin on the te
 | Page | Score | What changed |
 |---|---|---|
 | Run `/inventory/billing/[id]` | good (g g g g g g g g) | A paid bill in a location reads "Paid · Bill in a location · paid by check 1043". A refund that came with one of the run's bills says the check that pays that property's bill is the refund and that its number fills in once Rent Manager shows the bill paid (it can still be typed); once filled it reads "Done · 1043". A write-off's refund keeps its old wording. No layout change. |
+
+## Technicians: nothing left empty; Assigned and completed closed until opened (Dec 28 2026)
+
+Read at 1440, 2752 and a phone at 160% text, on a day with work and on a day with none.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed is one closed card with "Show assigned and completed"; it opens in place and stays open from period to period. A day on which nobody completed a job says "No jobs were completed yesterday", names the last day with completed jobs and has a button that goes to it. The technicians with nothing completed have their own list under the ranking, with Hours worked (when anyone was timed), Open now, Oldest open and Last 12 weeks, so no column is blank row after row. On the phone the rows stack and nothing runs sideways. |
+| Gallery `/design` | good (g g g g g g g g) | A table given no rows and no message says "Nothing to show here" in place of headings over nothing. |
