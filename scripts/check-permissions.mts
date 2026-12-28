@@ -82,11 +82,21 @@ export const OPEN_ROUTES: Array<[string, string]> = [
   ['/api/reports/send', 'the report sender: REPORT_SEND_SECRET'],
   ['/api/webhooks/telebroad', 'Telebroad’s webhooks: TELEBROAD_WEBHOOK_SECRET'],
   ['/api/webhooks/appwork', 'AppWork’s order webhook: APPWORK_WEBHOOK_SECRET'],
+  ['/api/website/availability', 'public: unit numbers held back or pending, for the company website (no names, rents or notes)'],
   ['/account', 'personal: a person’s own account'],
   ['/home', 'personal: each module’s items from the pages the person can see'],
   ['/design', 'the design gallery: invented data only'],
   ['/design/templates/*', 'the design gallery’s page templates: invented data only'],
 ];
+
+/**
+ * The one kind of file that uses the service-role client and checks no one: a route public on purpose,
+ * that takes nothing from the caller and answers through a function that decides what may go out, with
+ * a test pinning it. Named one by one, with who approved it.
+ */
+export const PUBLIC_READS: Record<string, string> = {
+  'app/api/website/availability/route.ts': 'the company website’s unit numbers (owner, Dec 28 2026); lib/leasing-website-core.ts decides what goes out, scripts/test-leasing-website.mts pins it',
+};
 
 type Finding = { rule: string; file: string; line: number; what: string };
 const findings: Finding[] = [];
@@ -290,7 +300,7 @@ for (const f of FILES) {
 /* --------------------------------------------------- the service-role client */
 
 for (const f of FILES) {
-  if (f === 'lib/supabase/admin.ts') continue;
+  if (f === 'lib/supabase/admin.ts' || PUBLIC_READS[f]) continue;
   const imp = IMPORTS.get(f)!;
   const usesAdmin = [...imp.values()].some((t) => t === 'lib/supabase/admin.ts#supabaseAdmin');
   if (!usesAdmin) continue;
