@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from './Icon';
+import { Empty } from './core';
 import { fmtMoney } from './format';
 import { useSticky } from './useSticky';
 
@@ -67,6 +68,7 @@ export default function DataTable<R extends Record<string, any>>({
   /** Remember the sort for the session under this name (usually the page). */
   stickyKey?: string;
   caption?: string;
+  /** What shows with no rows: an <Empty> saying why and what to do next. Left out, it says "Nothing to show here". */
   empty?: React.ReactNode;
   /** Show a totals row: the first column's text, e.g. "Total, 12 claims". */
   totalsLabel?: (rows: R[]) => React.ReactNode;
@@ -131,7 +133,9 @@ export default function DataTable<R extends Record<string, any>>({
     return m;
   }, [rows, groupBy, groupBand]);
 
-  if (!rows.length && empty && loading == null) return <>{empty}</>;
+  /* A table with nothing in it always says so: headings over nothing look like a page that isn't working
+     (owner, Dec 28 2026). `empty` says it better, with the reason and the next step; null shows nothing. */
+  if (!rows.length && loading == null) return <>{empty === undefined ? <Empty title="Nothing to show here" /> : empty}</>;
 
   const totalsRow = showTotals && (
     <tr className={totalsTop ? 'total' : undefined}>

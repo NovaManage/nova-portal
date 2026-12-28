@@ -721,6 +721,21 @@ export function techTable(orders: WorkOrder[], period: Period, today: string, s:
     || (a.leadHours ?? 1e9) - (b.leadHours ?? 1e9) || b.open - a.open || a.name.localeCompare(b.name));
 }
 
+/** The last day before the period on which a technician completed a job, and how many were completed that day:
+    where a quiet period (a weekend, a holiday) points to. Counts the same jobs as techTable. */
+export function lastWorkedDay(orders: WorkOrder[], before: string, s: TechSettings = DEFAULT_TECH_SETTINGS): { day: string; done: number } | null {
+  const excluded = new Set(s.exclude.map((x) => fold(x).trim()));
+  let day: string | null = null, done = 0;
+  for (const o of orders) {
+    if (o.state !== 'completed' || !o.assignedTo || excluded.has(fold(o.assignedTo).trim())) continue;
+    if (o.assignedToType && !/tech/i.test(o.assignedToType)) continue;
+    const d = nyDay(o.completedAt);
+    if (!d || d >= before || (day && d < day)) continue;
+    if (d === day) done++; else { day = d; done = 1; }
+  }
+  return day ? { day, done } : null;
+}
+
 /** The chip tone for a technician's open count, the same on every page: over the open limit is brick
     (that is the flag), any order open past the stale days is amber, otherwise quiet. */
 export function openTone(r: Pick<TechRow, 'open' | 'openOver'>, openLimit: number): 'stop' | 'warn' | 'neutral' {

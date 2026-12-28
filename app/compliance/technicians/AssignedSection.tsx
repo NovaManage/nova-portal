@@ -17,6 +17,7 @@ import {
  * out in the browser from each work order's history (lib/compliance-assigned); the ranking under it is not
  * touched by it. It sits over the ranking, the team's total first and ten technicians showing, and holds its
  * space while it is read, so the ranking stays near and nothing moves (owner, Dec 23 2026). These are job counts, not effort, and the card says so.
+ * Closed until it is asked for, and not read until then (owner, Dec 28 2026).
  */
 
 type Kind = 'orders' | 'inspections' | 'both';
@@ -51,13 +52,15 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
 }) {
   const [cache, setCache] = useState<Record<string, AssignedRead | { error: string }>>({});
   const [kind, setKind] = useSticky<Kind>('cm.tech.assigned.kind', 'orders');
+  // Closed each time the page opens; once opened it stays open from period to period.
+  const [shown, setShown] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const [why, setWhy] = useState(false);
   const pkey = `${period.from}|${period.to}`;
   useEffect(() => {
-    if (cache[pkey]) return;
+    if (!shown || cache[pkey]) return;
     /* Asked for once the period has settled: the browser sends these reads one after another, so stepping
        through months quickly would wait for every month passed on the way (owner, Dec 23 2026). */
     const t = setTimeout(() => {
@@ -67,7 +70,7 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
     }, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pkey]);
+  }, [pkey, shown]);
   const data = cache[pkey];
   const read = data && 'orders' in data ? data : null;
 
@@ -124,14 +127,17 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
   return (
     <Card>
       <CardHead title={`Assigned and completed\u00a0· ${periodLabel}`}
-        sub="How many jobs each technician was given in the period, how many of those were completed, and the open work held from the start of the period to its end. These are job counts, not effort: a five-minute job and a two-day job count the same."
-        actions={(!work || rows.length > 1) && (
-          <div className="n-row">
+        sub={shown ? 'How many jobs each technician was given in the period, how many of those were completed, and the open work held from the start of the period to its end. These are job counts, not effort: a five-minute job and a two-day job count the same.'
+          : 'How many jobs each technician was given, and how many of those were completed. These are job counts, not effort.'}
+        actions={<>
+          {shown && (!work || rows.length > 1) && <>
             <MultiSelect label="Technicians to compare" all="Pick technicians to compare" noun="technicians" noAll value={picked} onChange={setPicked}
               items={rows.map((r) => ({ key: String(r.techId), label: r.name }))} />
             <Button size="sm" disabled={compareRows.length < 2} onClick={() => setComparing(true)}>Compare {compareRows.length >= 2 ? compareRows.length : ''}</Button>
-          </div>
-        )} />
+          </>}
+          <Button size="sm" variant={shown ? 'ghost' : undefined} aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide assigned and completed' : 'Show assigned and completed'}</Button>
+        </>} />
+      {shown && <>
       <Toolbar>
         <Seg label="Count" value={kind} onChange={setKind}
           items={[{ key: 'orders', label: 'Work orders' }, { key: 'inspections', label: 'Inspections' }, { key: 'both', label: 'Both' }]} />
@@ -183,6 +189,7 @@ export default function AssignedSection({ period, periodLabel, when, today, excl
             {kind !== 'inspections' && ' A past period can change: both shares are as of now, so an order finished, reopened, cancelled or given to someone else later changes them, and history that reaches the portal late changes any number here.'}
           </Footnote>
         </CardBody>
+      </>}
       </>}
       {openRow && work && read && (
         <AssignedRecord r={openRow} kind={kind} total={total} read={read} months={work.months} period={period} periodLabel={periodLabel} when={when}
@@ -302,9 +309,11 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
         {chosen?.inspections ? `Inspection #${j.id}` : `Work order #${j.id}`}</a></span></> },
     { key: 'what', label: 'What', render: (j) => j.what || 'No category' },
     { key: 'created', label: 'Created', sortValue: (j) => j.created ?? '', render: (j) => fmtDate(j.created) },
-    { key: 'completed', label: 'Completed', sortValue: (j) => j.completed ?? '', render: (j) => (j.completed ? fmtDate(j.completed) : null) },
+    { key: 'completed', label: 'Completed', sortValue: (j) => j.completed ?? '', render: (j) => (j.completed ? fmtDate(j.completed) : 'Not completed') },
   ];
   const jobs = chosen ? chosen.ids.map((id) => (chosen.inspections ? read.inspJobs[id] : read.jobs[id])).filter(Boolean) : [];
+  // A list in which nothing is completed (still open, cancelled) has no such column, rather than an empty one.
+  const shownJobCols = jobs.some((j) => j.completed) ? jobCols : jobCols.filter((c) => c.key !== 'completed');
   return (
     <Drawer wide onClose={onClose} title={r.name} context={`Assigned and completed\u00a0· ${periodLabel}`} footer={<Button onClick={onClose}>Close</Button>}>
       {o && !balances(o) && kind !== 'inspections' && <Alert tone="stop" title="These numbers don’t add up">Open at the start, plus assigned and reopened, less completed, cancelled and moved away, is not what was held open at the end.</Alert>}
@@ -345,7 +354,7 @@ function AssignedRecord({ r, kind, total, read, months, period, periodLabel, whe
       {chosen && (
         <section className="n-stack tight" aria-labelledby="a-jobs">
           <h3 id="a-jobs" className="n-h3">{chosen.label}&nbsp;· {jobs.length}</h3>
-          <DataTable caption={chosen.label} rows={jobs} rowKey={(j) => String(j.id)} columns={jobCols} compact defaultSort={{ key: 'created', dir: 'desc' }}
+          <DataTable caption={chosen.label} rows={jobs} rowKey={(j) => String(j.id)} columns={shownJobCols} compact defaultSort={{ key: 'created', dir: 'desc' }}
             empty={<Empty title="None" />} />
         </section>
       )}

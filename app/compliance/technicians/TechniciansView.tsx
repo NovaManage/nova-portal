@@ -6,13 +6,13 @@ import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/complia
 import { acceptTypedTime, periodOrders } from '@/lib/compliance-actions';
 import { useRun } from '@/lib/useRun';
 import {
-  JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
+  JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, lastWorkedDay, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
 import type { TechOrder } from '@/lib/compliance-data';
 import AssignedSection from './AssignedSection';
 import {
-  Alert, Badge, Button, Card, CardBody, CardFoot, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
+  Alert, Badge, Button, Card, CardBody, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
   CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
 } from '@/components/ui';
 import { dtf } from '@/lib/dates';
@@ -29,6 +29,7 @@ type Mode = Grain | 'range';
 
 const wd = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 const mon = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const hoursOf = (rows: TechRow[]) => rows.reduce((a, r) => a + (r.hours ?? 0), 0);
 const isDay = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const nyDay = (ms: number) => dtf('en-CA', { timeZone: 'America/New_York' }).format(new Date(ms));
 
@@ -65,7 +66,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
   const mode = (opening && asked?.mode) || keptMode, anchor = (opening && asked?.anchor) || keptAnchor, range = (opening && asked?.range) || keptRange;
   // The days the calendars offer: the last three years, to today.
   const pickable = useMemo(() => { const out: string[] = []; for (let d = addDays(today, -1096); d <= today; d = addDays(d, 1)) out.push(d); return out; }, [today]);
-  // Everyone is listed by default, those with nothing done in the period too (owner, Nov 26 2026): a
+  // Everyone is listed by default, those with nothing done in the period too, in a list of their own (owner, Nov 26 2026): a
   // technician with no finished jobs still has open work worth seeing. The button hides them.
   const [showIdle, setShowIdle] = useState(true);
   const [help, setHelp] = useState(false);
@@ -142,7 +143,11 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       leftOut: rows.reduce((a, r) => a + r.hoursLeftOut, 0), open: rows.reduce((a, r) => a + r.open, 0) };
   })();
 
-  const list: Row[] = [...active, ...(showIdle ? idle : [])].map((r) => ({ ...r, trend: trend[r.name] ?? null }));
+  const withTrend = (r: TechRow): Row => ({ ...r, trend: trend[r.name] ?? null });
+  const list = active.map(withTrend), idleList = idle.map(withTrend);
+  /* A quiet period (a weekend, a holiday) says so and offers the last day somebody completed a job, rather than
+     a table of blanks that looks broken (owner, Dec 28 2026). */
+  const lastWorked = active.length ? null : lastWorkedDay(orders, period.from, settings);
   const step = (n: number) => {
     if (mode === 'range') { const len = daysBetween(period.from, period.to) + 1; setRange({ from: addDays(period.from, n * len), to: addDays(period.to, n * len) }); }
     else setAnchor(shiftPeriod(mode, period, n).from);
@@ -168,25 +173,29 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       {r.completed > 0 && r.workKnown < r.completed && <span className="n-sub">{r.workKnown} of {r.completed} jobs started in the app</span>}
     </> },
     { key: 'completed', label: 'Jobs done', kind: 'num', total: 'sum',
-      // Nothing done is blank, not "0": on the 1st of a month every technician has none yet, and a column of
-      // zeros says nothing (DESIGN.md, empty values; check:layout's repeated-placeholder rule, Dec 1 2026).
-      render: (r) => (r.completed > 0
-        ? <><span className="n-share" aria-hidden="true"><span style={{ '--w': `${(r.completed / maxDone) * 100}%` } as React.CSSProperties} /></span>{r.completed}</>
-        : null) },
-    // With no finished job there is no wait or job time to show: blank, like Jobs done (the summary above says why).
-    { key: 'leadHours', label: 'Tenant waited', kind: 'num', render: (r) => (r.leadHours != null ? hoursText(r.leadHours) : r.completed === 0 ? null : 'Not known') },
-    { key: 'workMinutes', label: 'Job took', kind: 'num', render: (r) => (r.workMinutes != null ? minutesText(r.workMinutes) : r.completed === 0 ? null : noTime(r.completed)) },
+      render: (r) => <><span className="n-share" aria-hidden="true"><span style={{ '--w': `${(r.completed / maxDone) * 100}%` } as React.CSSProperties} /></span>{r.completed}</> },
+    { key: 'leadHours', label: 'Tenant waited', kind: 'num', render: (r) => (r.leadHours != null ? hoursText(r.leadHours) : 'Not known') },
+    { key: 'workMinutes', label: 'Job took', kind: 'num', render: (r) => (r.workMinutes != null ? minutesText(r.workMinutes) : noTime(r.completed)) },
     /* Time on jobs not finished yet is in the hours, and said under them (owner, Dec 3 2026: technicians were
        held to account for days they worked on jobs they had not finished). */
-    { key: 'hours', label: 'Hours worked', kind: 'num', total: `${totals.hours.toFixed(1)} h`, sortValue: (r) => r.hours ?? 0, render: (r) => ((r.hours ?? 0) > 0
-      ? <div className="n-stack tight"><span>{`${r.hours!.toFixed(1)} h`}</span>{r.openHours > 0 && <span className="n-sub">{`${r.openHours.toFixed(1)} h on jobs not finished`}</span>}</div>
-      : null) },
+    { key: 'hours', label: 'Hours worked', kind: 'num', total: `${hoursOf(active).toFixed(1)} h`, sortValue: (r) => r.hours ?? 0, render: (r) => (
+      <div className="n-stack tight"><span>{`${(r.hours ?? 0).toFixed(1)} h`}</span>{r.openHours > 0 && <span className="n-sub">{`${r.openHours.toFixed(1)} h on jobs not finished`}</span>}</div>) },
     { key: 'open', label: 'Open now', kind: 'num', total: 'sum', render: (r) => {
       const t = openTone(r, settings.openLimit);
       return <Badge tone={t}>{r.open}</Badge>;
     } },
     { key: 'oldestOpenDays', label: 'Oldest open', kind: 'num', render: (r) => (r.oldestOpenDays != null ? plural(r.oldestOpenDays, 'day') : 'none') },
     { key: 'trend', label: 'Last 12 weeks', sortValue: (r) => (r.trend ? r.trend.reduce((a, b) => a + b, 0) : 0), render: (r) => (r.trend ? <CountSpark values={r.trend} label="Jobs done per week, last 12 weeks" /> : 'none') },
+  ];
+  /* Those with nothing completed in the period have their own list, with only the columns that say something of
+     them: in the one table their jobs, wait and job time were blank, row after row (owner, Dec 28 2026). */
+  const idleHours = hoursOf(idle);
+  const idleWidths: Record<string, number> = { open: 200, oldestOpenDays: 220, trend: 260 };
+  const idleColumns: Column<Row>[] = [
+    { key: 'name', label: 'Technician', width: 520, render: (r) => <><span className="n-strong">{r.name}</span>{r.flags.length > 0 && <> <Badge tone="stop">Flagged</Badge></>}</> },
+    ...(idleHours > 0 ? [{ key: 'hours', label: 'Hours worked', kind: 'num', total: `${idleHours.toFixed(1)} h`, sortValue: (r: Row) => r.hours ?? 0, render: (r: Row) => `${(r.hours ?? 0).toFixed(1)} h` } as Column<Row>] : []),
+    // The room goes to the name: a column of two-digit counts is narrow.
+    ...columns.filter((c) => idleWidths[c.key]).map((c) => ({ ...c, width: idleWidths[c.key] })),
   ];
 
   return (
@@ -231,7 +240,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
 
       <Card>
         <CardHead title={`${ranked ? 'Ranking' : 'Technicians'}\u00a0· ${label(mode, period, yesterday)}`}
-          sub={ranked ? 'Ranked on jobs done, how long tenants waited and how long jobs took. Click a technician to see their work orders and inspections.'
+          sub={!active.length ? undefined : ranked ? 'Ranked on jobs done, how long tenants waited and how long jobs took. Click a technician to see their work orders and inspections.'
             : `Nobody is ranked: nobody completed ${plural(settings.minToRank, 'job')} or more ${when}, the fewest to be ranked. Most jobs done first; click a technician to see their work orders and inspections.`}
           actions={<Button size="sm" variant="ghost" onClick={() => setHelp(!help)} aria-expanded={help}>{help ? 'Hide how the ranking works' : 'How the ranking works'}</Button>} />
         {help && (
@@ -262,18 +271,30 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
           rows={list} rowKey={(r) => r.name} columns={columns}
           defaultSort={ranked ? { key: 'rank', dir: 'asc' } : { key: 'completed', dir: 'desc' }} onRowClick={(r) => setOpen(r.name)} selected={(r) => r.name === open}
           totalsLabel={(rs) => `Total, ${plural(rs.length, 'technician')}`}
-          empty={<Empty title={`No technician completed a work order or inspection ${when}`}>{idle.length ? 'Show the technicians with nothing done (below) to see their open work.' : 'Try another period.'}</Empty>} />
-        {idle.length > 0 && (
-          <CardFoot>
-            <Button size="sm" variant="ghost" aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)}>
-              {showIdle ? `Hide the ${plural(idle.length, 'technician')} with nothing done ${when}` : `Show ${idle.length} more with nothing done ${when}`}</Button>
-          </CardFoot>
+          empty={<Empty title={`No jobs were completed ${when}`}
+            action={lastWorked && <Button size="sm" onClick={() => { setMode('day'); setAnchor(lastWorked.day); }}>Go to {wd(lastWorked.day)} {fmtDate(lastWorked.day)}</Button>}>
+            {lastWorked ? `The last day before that with completed jobs was ${wd(lastWorked.day)} ${fmtDate(lastWorked.day)}, with ${plural(lastWorked.done, 'job')}.` : 'The portal has no completed jobs from before that either.'}
+            {idle.length > 0 && ' The open work each technician has is in the list below.'}</Empty>} />
+        {active.length > 0 && (
+          <CardBody>
+            <Footnote>Tenant waited and Job took are the typical job of the period. Hours worked is the period’s total. Open now and Oldest open are as of today.
+              The 12 weeks line is jobs done per week up to the end of the period.</Footnote>
+          </CardBody>
         )}
-        <CardBody>
-          <Footnote>Tenant waited and Job took are the typical job of the period. Hours worked is the period’s total. Open now and Oldest open are as of today.
-            The 12 weeks line is jobs done per week up to the end of the period.</Footnote>
-        </CardBody>
       </Card>
+
+      {idle.length > 0 && (
+        <Card clip>
+          <CardHead title={`Nothing completed ${when}\u00a0· ${plural(idle.length, 'technician')}`}
+            sub={`${idleHours > 0 ? 'Hours worked are on jobs not finished in the period.' : `No timer ran in AppWork ${when} either.`} Open now and Oldest open are as of today. Click a technician to see their open work.`}
+            actions={<Button size="sm" variant="ghost" aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)}>{showIdle ? 'Hide these' : 'Show these'}</Button>} />
+          {showIdle && (
+            <DataTable caption="Technicians with nothing completed" stickyKey="cm.tech.idle" rows={idleList} rowKey={(r) => r.name} columns={idleColumns}
+              defaultSort={{ key: 'open', dir: 'desc' }} onRowClick={(r) => setOpen(r.name)} selected={(r) => r.name === open}
+              totalsLabel={(rs) => `Total, ${plural(rs.length, 'technician')}`} />
+          )}
+        </Card>
+      )}
 
       {openRow && (
         <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)} period={period}
@@ -317,7 +338,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
     // No status: everything listed here is open and assigned to him.
     { key: 'category', label: 'What', render: (o) => <>{o.category || 'No category'}{o.description && <span className="n-sub">{o.description}</span>}</> },
     { key: 'created_at', label: 'Created', render: (o) => fmtDate(o.created_at) },
-    { key: 'timed', label: `Worked ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
+    { key: 'timed', label: `Worked ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : '0 min') },
     { key: 'waiting', label: 'Waiting', kind: 'num', sortValue: (o) => age(o.created_at), render: (o) => {
       const a = age(o.created_at);
       return a != null && a > settings.staleDays ? <Badge tone="warn">{plural(a, 'day')}</Badge> : a != null ? plural(a, 'day') : 'not known';
@@ -329,13 +350,15 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
     { key: 'completed_at', label: 'Completed', render: (o) => fmtDate(o.completed_at) },
     { key: 'wait', label: 'Tenant waited', kind: 'num', sortValue: (o) => (o.created_at && o.completed_at ? Date.parse(o.completed_at) - Date.parse(o.created_at) : null),
       render: (o) => { const h = o.created_at && o.completed_at ? (Date.parse(o.completed_at) - Date.parse(o.created_at)) / 3_600_000 : null; return hoursText(h == null ? null : Math.round(h * 10) / 10); } },
-    { key: 'timed', label: `Timed ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : null) },
+    { key: 'timed', label: `Timed ${when}`, kind: 'num', sortValue: timed, render: (o) => (timed(o) > 0 ? minutesText(timed(o)) : '0 min') },
     // How long the job took, start to complete: shown beside its hours, not added into them (owner, Dec 3 2026).
     /* A job with no start time says so in two words: a long phrase here, in a number column that never wraps, pushed
        the column past the drawer's right edge (owner, Dec 22 2026). The footnote under the table says why. */
     { key: 'work_minutes', label: 'Start to complete', kind: 'num', render: (o) => (o.work_minutes != null ? minutesText(o.work_minutes)
       : <span className="n-muted">Not timed</span>) },
   ];
+  // With nothing timed on any open job in the period, no column of noughts.
+  const shownOpenCols = data?.open.some((o) => timed(o) > 0) ? openCols : openCols.filter((c) => c.key !== 'timed');
   /* Every day of the period up to today, a day with nothing timed included: that is the day someone asks about. */
   const last = period.to < today ? period.to : today;
   const days = daysBetween(period.from, last) >= 1
@@ -394,7 +417,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
         </section>
         <section className="n-stack tight" aria-labelledby="t-open">
           <h3 id="t-open" className="n-h3">Open now&nbsp;· {data.open.length}</h3>
-          <DataTable caption="Open work orders and inspections" stickyKey="cm.tech.open" rows={data.open} rowKey={key} columns={openCols} compact
+          <DataTable caption="Open work orders and inspections" stickyKey="cm.tech.open" rows={data.open} rowKey={key} columns={shownOpenCols} compact
             defaultSort={{ key: 'waiting', dir: 'desc' }} attention={(o) => (age(o.created_at) ?? 0) > settings.staleDays}
             empty={<Empty ok title="Nothing open" />} />
         </section>
