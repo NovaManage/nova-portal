@@ -21,6 +21,10 @@ export async function middleware(req: NextRequest) {
   /* AppWork's order webhook (Compliance › Violations and Section 8) likewise: its key is APPWORK_WEBHOOK_SECRET. */
   if (req.nextUrl.pathname === '/api/webhooks/appwork') return NextResponse.next();
 
+  /* The company website reads unit numbers held back or pending from here, with no session: public on
+     purpose, and it answers only what lib/leasing-website-core.ts lets out. */
+  if (req.nextUrl.pathname === '/api/website/availability') return NextResponse.next();
+
   const res = NextResponse.next({ request: { headers: req.headers } });
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
