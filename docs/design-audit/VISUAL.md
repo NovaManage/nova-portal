@@ -1502,4 +1502,5 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Setup `/leasing/setup` | good (g g g g g g g g) | Outside brokers: each broker, firm, sign-in and whether active, with Add and Change in a drawer. |
 | Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | The unit's record has a Leasing section (listing and brokers, the reservation's move-in as a deadline); a reserved unit's move-in is a badge in the list. A unit Leasing hasn't read says why it can't be listed yet. |
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A vacated unit's record has the same Leasing section. |
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | No layout change: units on notice no longer count as open, so "units to offer" counts vacant units only. |
 
