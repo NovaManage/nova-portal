@@ -278,6 +278,9 @@ async function seed() {
   const live = policies.filter((p) => !p.draft);
   const toCancel = live.filter((p) => p.row.status === 'active' && p.row.pay_type !== 'financed' && p.row.effective_date <= addDays(TODAY, -90)).slice(0, 2);
   const rewritten = live.filter((p) => p.row.status === 'active' && !toCancel.includes(p))[3];
+  // One live policy with a property taken off part-way through its term.
+  const tookOff = live.find((p) => p !== rewritten && !toCancel.includes(p) && p.row.status === 'active'
+    && p.allocs.length >= 3 && p.row.effective_date <= addDays(TODAY, -50));
 
   counts.policies = await insertAll(db, 'policies', policies.map((p) => p.row));
   counts.policy_allocations = await insertAll(db, 'policy_allocations', policies.flatMap((p) => p.allocs));
@@ -374,6 +377,36 @@ async function seed() {
         performed_at: nyAt(p.row.cancellation_date, 14) });
     }
   }
+  /* The rewrite and the removal write off what they end, as the portal's actions do (lib/actions
+     rewritePolicy, removePropertyMidTerm). Worked out after the loop, so every other row keeps its id. */
+  const writeOff = (p: P, on: string, refund: number | undefined, memo: string, only?: string) => {
+    const rows = accruals.filter((a) => a.policy_id === p.row.id && a.source === 'schedule' && a.category === 'premium' && (!only || a.allocation_id === only));
+    const pol: Policy = { id: p.row.id, policyNumber: p.row.policy_number, policyTypeId: p.row.policy_type_id, effectiveDate: p.row.effective_date,
+      expirationDate: p.row.expiration_date, totalPremium: rows.reduce((t, a) => t + cents(a.amount), 0) / 100, payType: p.row.pay_type };
+    const res = generateCancellation(pol, rows.map((a) => ({ policyId: a.policy_id, allocationId: a.allocation_id, entityId: a.entity_id,
+      propertyId: a.property_id, policyTypeId: a.policy_type_id, periodMonth: a.period_month, category: a.category, source: a.source,
+      amount: Number(a.amount) })) as any, on, 'pro_rata', refund === undefined ? undefined : { actualRefund: refund });
+    const made = res.writeOffs.map((e) => ({ ...accRow({ ...e, memo }), generated_at: nyAt(on, 14) }));
+    accruals.push(...made);
+    return { ids: made.map((m) => m.id), off: res.refundApplied };
+  };
+  if (rewritten) {
+    const on = addDays(rewritten.row.effective_date, 60);
+    const w = writeOff(rewritten, on, 0, `Rewritten ${on} with a new carrier; coverage continuous. No return premium.`);
+    Object.assign(rewritten.row, { cancellation_date: on });
+    actions.push({ id: sid(T.action, actions.length + 1), policy_id: rewritten.row.id, kind: 'rewrite', summary: `Rewritten ${on} with a new carrier`,
+      accrual_ids: w.ids, cash_ids: [], allocation_ids: [], prior: { status: 'active' }, performed_at: nyAt(on, 14) });
+  }
+  if (tookOff) {
+    const on = addDays(tookOff.row.effective_date, 40);
+    const gone = tookOff.allocs[tookOff.allocs.length - 1];
+    const w = writeOff(tookOff, on, undefined, `Removed from the policy ${on} by endorsement; unearned premium written off.`, gone.id);
+    const { error } = await db.from('policy_allocations').update({ ended_date: on, endorsement_note: 'Sold; the carrier took it off by endorsement.' }).eq('id', gone.id);
+    if (error) throw new Error(`property off ${tookOff.row.policy_number}: ${error.message}`);
+    actions.push({ id: sid(T.action, actions.length + 1), policy_id: tookOff.row.id, kind: 'remove_property',
+      summary: `Property removed ${on}, $${w.off.toFixed(2)} written off`, accrual_ids: w.ids, cash_ids: [], allocation_ids: [],
+      prior: { ended_allocation_id: gone.id }, performed_at: nyAt(on, 14) });
+  }
   counts.cash_events = await insertAll(db, 'cash_events', cash);
   counts.accrual_entries = await insertAll(db, 'accrual_entries', accruals);
   counts.policy_actions = await insertAll(db, 'policy_actions', actions);
@@ -383,7 +416,8 @@ async function seed() {
     if (error) throw new Error(`cancel ${p.row.policy_number}: ${error.message}`);
   }
   if (rewritten) {
-    const { error } = await db.from('policies').update({ status: 'rewritten', notes: 'Rewritten mid-term with another carrier after the incumbent added a vacancy exclusion; unearned premium credited against the replacement.' }).eq('id', rewritten.row.id);
+    const { error } = await db.from('policies').update({ status: 'rewritten', cancellation_date: rewritten.row.cancellation_date, cancellation_basis: 'rewritten',
+      expected_refund: 0, actual_refund_amount: 0, refund_received_date: rewritten.row.cancellation_date, notes: 'Rewritten mid-term with another carrier after the incumbent added a vacancy exclusion; no return premium.' }).eq('id', rewritten.row.id);
     if (error) throw new Error(error.message);
   }
 

@@ -23,7 +23,7 @@ const addMonths = (iso: string, n: number) => {
 export function Allocations({ policyId, rows, totalPremium, editing, onDone }: {
   editing: boolean; onDone: () => void;
   policyId: string;
-  rows: { id: string; premium: string | null;
+  rows: { id: string; premium: string | null; ended_date?: string | null;
     properties: { name: string; unit_count: number | null } | null;
     entities: { name: string } | null }[];
   totalPremium: number;
@@ -59,7 +59,8 @@ export function Allocations({ policyId, rows, totalPremium, editing, onDone }: {
         totalsLabel={() => 'Total allocated'}
         columns={[
           { key: 'property', label: 'Property', sortValue: (r) => r.properties?.name ?? null,
-            render: (r) => r.properties?.name ?? <em className="n-sub">entity level</em> },
+            render: (r) => <>{r.properties?.name ?? <em className="n-sub">entity level</em>}
+              {r.ended_date && <> <Badge tone="stop">Removed {fmtDate(r.ended_date)}</Badge></>}</> },
           { key: 'entity', label: 'Entity', className: 'n-small', sortValue: (r) => r.entities?.name ?? null, render: (r) => r.entities?.name },
           { key: 'units', label: 'Units', kind: 'num', sortValue: (r) => r.properties?.unit_count ?? null, render: (r) => r.properties?.unit_count ?? '—' },
           // The figure sits in the cell itself, on the row's baseline: wrapped in a padded
