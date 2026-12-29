@@ -11,10 +11,10 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, refusalAny, type Need } from '@/lib/permissions/server';
 import { todayNY } from '@/lib/dates';
-import { toCents } from '@/lib/inventory-classify';
+import { applianceNames, toCents } from '@/lib/inventory-classify';
 import { loadExcluded, placeLeftOut } from '@/lib/inventory-scope';
 import { cleanSerial, foldSerial } from '@/lib/inventory-serial';
-import { rmConfigured, withRm } from '@/lib/rm-client';
+import { rmConfigured, rmPostingEnabled, withRm } from '@/lib/rm-client';
 import { CATEGORIES, accountLabel, changedSince, findPlan, itemChoices, labelsFor, notInLocation, stillNeeds, type Account, type Choice, type Choices,
   type Found, type Plan, type RmSetup } from '@/lib/inventory-rm-setup';
 import type { Result as Done } from '@/lib/actions';
@@ -242,6 +242,70 @@ export async function saveItem(x: ItemInput): Promise<Result<{ id: string }>> {
   return { ok: true, id: data[0].id };
 }
 
+/**
+ * A new appliance size, added from a purchase's review when the document has one the catalog doesn't (owner,
+ * Dec 29 2026: "create one from the portal if it doesn't exist"). Its inventory item is made in the billing
+ * location first, set up like the catalog's other appliances of that type there (charge type, expense account,
+ * markup), or adopted if one of that name is there already; then the catalog item, priced like them.
+ */
+export async function addApplianceItem(x: { kind: string; size: string }): Promise<Result<{ id: string; name: string; message: string }>> {
+  const me = await who([['inventory.setup.catalog', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const names = applianceNames(x?.kind, x?.size);
+  if (!names) return { ok: false, error: x?.kind === 'fridge' ? 'Type the fridge’s size in cubic feet, like 8.6.' : 'Type the range’s width in inches, like 24.' };
+  const size = String(x.size).trim();
+  const { data: all } = await me.sb.from('inventory_items').select('id, name, appliance_kind, size, rm_item_id, price_rule, price_bp, price_cents, photo_required, sort')
+    .eq('category', 'appliances');
+  const had = (all ?? []).find((i: any) => i.appliance_kind === x.kind && i.size === size);
+  if (had) return { ok: true, id: had.id, name: had.name, message: `${had.name} is in the catalog already.` };
+  // Set up like its own type if the catalog has one, else like any appliance.
+  const like = (all ?? []).filter((i: any) => i.rm_item_id != null).sort((a: any, b: any) => Number(b.appliance_kind === x.kind) - Number(a.appliance_kind === x.kind))[0]
+    ?? (all ?? [])[0] ?? null;
+
+  let rm: { rm_item_id: number; rm_item_name: string } | null = null;
+  let note = '';
+  if (rmConfigured()) {
+    if (!rmPostingEnabled()) return { ok: false, error: 'Writing to Rent Manager is switched off (RM_ENABLE_POSTING), so the item wasn’t added.' };
+    const billing = await billingLocation(me.sb);
+    if (billing == null) return { ok: false, error: 'Pick the billing location first: the Rent Manager items are in it.' };
+    if (!like?.rm_item_id) return { ok: false, error: 'Link one appliance in the catalog to its Rent Manager item first: a new one is set up like it.' };
+    try {
+      rm = await withRm(async (c) => {
+        const same = await c.getAll('InventoryItems', billing, { fields: 'InventoryItemID,Name,IsActive', filters: `Name,eq,${names.rmName.replace(/[,;]/g, ' ')}` });
+        const found = same.find((r: any) => String(r.Name).trim() === names.rmName && r.IsActive !== false);
+        if (found) return { rm_item_id: Number(found.InventoryItemID), rm_item_name: names.rmName };
+        const tmpl = (await c.request('GET', `InventoryItems/${like.rm_item_id}`, { locationId: billing })).data;
+        const t = Array.isArray(tmpl) ? tmpl[0] : tmpl;
+        if (!t?.InventoryItemID) throw new Error(`Rent Manager item ${like.rm_item_id} isn’t in the billing location.`);
+        const made = (await c.request('POST', 'InventoryItems', { locationId: billing, scope: 'inventory', body: [{
+          Name: names.rmName, Description: names.rmDescription, IsInventory: true, IsActive: true,
+          ...(t.IncomeChargeTypeID != null ? { IncomeChargeTypeID: t.IncomeChargeTypeID } : {}),
+          ...(t.ExpenseGLAccountID != null ? { ExpenseGLAccountID: t.ExpenseGLAccountID } : {}),
+          ...(t.Markup != null ? { Markup: t.Markup } : {}),
+        }] })).data;
+        const id = Number((Array.isArray(made) ? made[0] : made)?.InventoryItemID);
+        if (!Number.isInteger(id) || id <= 0) throw new Error('Rent Manager answered without the new item’s number.');
+        return { rm_item_id: id, rm_item_name: names.rmName };
+      });
+    } catch (e: any) {
+      return { ok: false, error: `Rent Manager didn’t take the new item, so nothing was added: ${String(e?.message ?? e)}` };
+    }
+  } else note = ' Rent Manager can’t be reached from here: link its Rent Manager item in Setup › Catalog.';
+
+  const sort = Math.max(0, ...(all ?? []).filter((i: any) => i.appliance_kind === x.kind).map((i: any) => i.sort ?? 0)) + 1;
+  const { data, error } = await me.sb.from('inventory_items').insert({
+    category: 'appliances', tracked: true, name: names.name, name_es: names.nameEs, unit_word: 'piece', appliance_kind: x.kind, size,
+    rm_item_id: rm?.rm_item_id ?? null, rm_item_name: rm?.rm_item_name ?? null,
+    price_rule: like?.price_rule ?? 'none', price_bp: like?.price_rule === 'percent' ? like.price_bp : null,
+    price_cents: like && ['add', 'flat'].includes(like.price_rule) ? like.price_cents : null,
+    photo_required: like?.photo_required ?? true, active: true, sort,
+  }).select('id');
+  if (error) return { ok: false, error: /kind_size/.test(error.message) ? 'There is an item of that type and size already.' : error.message };
+  touch();
+  return { ok: true, id: data[0].id, name: names.name,
+    message: `${names.name} added to the catalog${rm ? ` and to Rent Manager as “${rm.rm_item_name}”` : ''}, priced like the other appliances.${note}` };
+}
+
 /** The cap per check, posting by itself, when an appliance waits too long, and the billing location. */
 export async function saveSettings(x: { cap: string; autoPost: boolean; staleDays: number; billingLocation: number | null }): Promise<Result> {
   const me = await who([['inventory.setup.general', 'edit']]);
@@ -297,12 +361,13 @@ async function readChoices(locationId: number, isBilling: boolean): Promise<Choi
     .map((r) => ({ id: Number(r[id]), name: name(r).trim() })).filter((c) => Number.isInteger(c.id) && c.name)
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
   return withRm(async (rm) => {
-    const [vendors, banks, accounts, chargeTypes, properties] = [
+    const [vendors, banks, accounts, chargeTypes, properties, users] = [
       await rm.getAll('Vendors', locationId, { fields: 'VendorID,Name' }),
       await rm.getAll('Banks', locationId, { fields: 'BankID,Name' }),
       await rm.getAll('GLAccounts', locationId, { fields: 'GLAccountID,Reference,Name' }),
       isBilling ? await rm.getAll('ChargeTypes', locationId, { fields: 'ChargeTypeID,Name,Description' }) : [],
       isBilling ? await rm.getAll('Properties', locationId, { fields: 'PropertyID,Name' }) : [],
+      isBilling ? await rm.getAll('Users', locationId, { fields: 'UserID,Name,IsActive', filters: 'IsActive,eq,true' }) : [],
     ];
     return {
       vendors: pick(vendors, 'VendorID', (r) => String(r.Name ?? '')),
@@ -310,6 +375,7 @@ async function readChoices(locationId: number, isBilling: boolean): Promise<Choi
       accounts: pick(accounts, 'GLAccountID', (r) => [r.Reference, r.Name].filter(Boolean).join(' · ')),
       chargeTypes: pick(chargeTypes, 'ChargeTypeID', (r) => [r.Name, r.Description && r.Description !== r.Name ? r.Description : null].filter(Boolean).join(' · ')),
       properties: pick(properties, 'PropertyID', (r) => String(r.Name ?? '')),
+      ...(isBilling ? { users: pick(users, 'UserID', (r) => String(r.Name ?? '')) } : {}),
     };
   });
 }
@@ -402,7 +468,9 @@ export async function saveRmMap(x: RmSetup & { locationId: number }): Promise<Re
   const billing = await billingLocation(me.sb);
   const isBilling = billing === x.locationId;
   const setup: RmSetup = { customerId: n(x.customerId), vendorId: n(x.vendorId), bankId: n(x.bankId), gl: ints(x.gl),
-    chargeTypes: isBilling ? ints(x.chargeTypes) : {} };
+    chargeTypes: isBilling ? ints(x.chargeTypes) : {},
+    // Only the billing card sends it; any other save leaves it as it was.
+    ...(isBilling && 'poUserId' in x ? { poUserId: n(x.poUserId) } : {}) };
   if (!isBilling) for (const k of Object.keys(setup.gl)) if (k.startsWith('stock_') || k === 'nova_property') delete setup.gl[k];
 
   let labels: Record<string, string> = {};
@@ -426,7 +494,8 @@ export async function saveRmMap(x: RmSetup & { locationId: number }): Promise<Re
   const needs = stillNeeds(setup, isBilling);
   const done = needs.length === 0;
   const { data, error } = await me.sb.from('inventory_rm_map').update({
-    customer_id: setup.customerId, vendor_id: setup.vendorId, bank_id: setup.bankId, gl: setup.gl, charge_types: setup.chargeTypes, labels,
+    customer_id: setup.customerId, vendor_id: setup.vendorId, bank_id: setup.bankId, gl: setup.gl, charge_types: setup.chargeTypes,
+    ...('poUserId' in setup ? { po_user_id: setup.poUserId } : {}), labels,
     confirmed_at: done ? new Date().toISOString() : null, confirmed_by: done ? me.id : null, updated_at: new Date().toISOString(),
   }).eq('location_id', x.locationId).select('location_id');
   if (error) return { ok: false, error: error.message };

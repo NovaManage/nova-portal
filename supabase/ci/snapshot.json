@@ -202,6 +202,7 @@
     "2027-02-11-inventory-paid-check.sql",
     "2027-02-12-compliance-daytime-own-minute.sql",
     "2027-02-12-compliance-move-out-report.sql",
+    "2027-02-12-inventory-edit-delete-purchase.sql",
     "2027-02-13-compliance-violation-unit-accepted.sql"
   ],
   "setupTables": [

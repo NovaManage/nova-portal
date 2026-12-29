@@ -37,7 +37,7 @@ export default async function SetupPage() {
     plan={{ vendorName: plan?.vendor_name ?? null, expense: plan?.expense ?? {} }}
     settings={{ cap: (settings.cap_cents / 100).toFixed(2), autoPost: settings.auto_post, staleDays: settings.stale_days, billingLocation: settings.billing_location }}
     locations={map.map((m) => ({ id: m.location_id, name: m.location_name, customerId: m.customer_id, vendorId: m.vendor_id, bankId: m.bank_id,
-      gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, labels: m.labels ?? {}, confirmedAt: m.confirmed_at }))}
+      gl: m.gl ?? {}, chargeTypes: m.charge_types ?? {}, labels: m.labels ?? {}, confirmedAt: m.confirmed_at, poUserId: m.po_user_id ?? null }))}
     properties={foundation.properties.filter((n) => n.rmPropertyId != null).map((n) => ({ id: n.id, name: n.name, rm_location_id: n.locationId!, active: n.active }))
       .sort((a, b) => a.name.localeCompare(b.name))}
     customers={(customers ?? []).map((c: any) => ({ propertyId: c.property_id as string, id: c.customer_id as number, name: (c.customer_name ?? null) as string | null }))}

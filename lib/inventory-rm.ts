@@ -145,6 +145,9 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
   const { data: lines } = await db.from('inventory_purchase_lines').select('*, inventory_items(name, category, rm_item_id)').eq('purchase_id', purchaseId).eq('stock', true).order('sort');
   const property = Number(home.gl?.nova_property);
   if (!Number.isInteger(property)) return { ...out, stopped: ['Set Nova’s own property in the billing location (Inventory setup).'] };
+  // Rent Manager refuses a purchase order that names no requester ("Unable to find the specified request
+  // user", Dec 23 2026): the billing location's own user, picked in Setup.
+  if (!Number.isInteger(home.po_user_id)) return { ...out, stopped: ['Pick who purchase orders are requested by (Inventory setup › the billing location).'] };
   const missing = (lines ?? []).filter((l: any) => !l.inventory_items?.rm_item_id || !Number.isInteger(home.gl?.[`stock_${l.inventory_items.category}`]));
   if (missing.length) return { ...out, stopped: [`Set the Rent Manager item and stock account for: ${missing.map((l: any) => l.inventory_items?.name).join(', ')}.`] };
 
@@ -164,7 +167,7 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
     if ('stop' in po) return { ...out, stopped: [po.stop] };
     let poRow: { id: number; ref: string | null } | null = 'done' in po ? { id: po.done.rm_id!, ref: po.done.rm_ref } : null;
     if ('go' in po) {
-      const body = { VendorID: vendor, Description: `${p.doc_number ?? ''} ${tag}`.trim(), PurchaseOrderDetails: details };
+      const body = { VendorID: vendor, RequestUserID: home.po_user_id, Description: `${p.doc_number ?? ''} ${tag}`.trim(), PurchaseOrderDetails: details };
       poRow = await write(db, rm, po.go, { path: 'PurchaseOrders', body, payload: body, idField: 'PurchaseOrderID', refField: 'PurchaseOrderNumber',
         find: async () => ((await rm.request('GET', 'PurchaseOrders', { locationId: billing, query: { filters: `VendorID,eq,${vendor};Description,ct,${tag}` } })).data ?? [])[0] ?? null });
       if (!poRow) return { ...out, stopped: ['The purchase order wasn’t posted: see Purchases.'] };
@@ -330,4 +333,21 @@ export async function checkPosting(db: any, postingId: string): Promise<{ found:
   }
   await db.from('inventory_rm_postings').update({ state: 'failed', error: 'Not found in Rent Manager: it can be posted again.' }).eq('id', postingId);
   return { found: false };
+}
+
+/**
+ * Before a purchase is edited or deleted: each of its postings whose answer was lost is looked for in Rent
+ * Manager (read only). Found, it is adopted and the purchase stays as it is; not found, it can go. Null when
+ * every one was settled, else why the purchase can't change yet.
+ */
+export async function settleLostPostings(db: any, purchaseId: string): Promise<string | null> {
+  const { data: lost } = await db.from('inventory_rm_postings').select('id').eq('purchase_id', purchaseId).in('state', ['posting', 'unknown']);
+  if (!lost?.length) return null;
+  if (!rmConfigured()) return 'It may be in Rent Manager, and Rent Manager can’t be read from here to check.';
+  for (const p of lost) {
+    const r = await checkPosting(db, p.id);
+    if (r.error) return r.error;
+    if (r.found) return 'It is in Rent Manager after all (found just now). Change it there, or void it there and then here.';
+  }
+  return null;
 }

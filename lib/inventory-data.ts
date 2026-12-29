@@ -257,7 +257,7 @@ export async function loadRmMap(sb: any) {
   const { data } = await sb.from('inventory_rm_map').select('*').order('location_id');
   return (data ?? []) as {
     location_id: number; location_name: string; customer_id: number | null; vendor_id: number | null; bank_id: number | null;
-    gl: Record<string, number>; charge_types: Record<string, number>; pay_banks: { id: number; name: string }[];
+    gl: Record<string, number>; charge_types: Record<string, number>; pay_banks: { id: number; name: string }[]; po_user_id?: number | null;
     labels?: Record<string, string>; confirmed_at: string | null; confirmed_by: string | null;
   }[];
 }

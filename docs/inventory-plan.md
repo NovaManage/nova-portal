@@ -217,10 +217,15 @@ The catalog in Setup, seeded from Rent Manager's active generic items:
 |---|---|---|
 | Range, electric | 20", 24", 30" | width in inches; "electric", "elements", "coil", "glass top" |
 | Range, gas | 20", 24", 30" | width; "gas", "burners", "natural gas", "LP" |
-| Fridge | 9.8 CF, 14 CF, 16.6 CF, 18 CF | cubic feet to the nearest size class: up to 11.9 → 9.8; 12-15.9 → 14; 16-17.4 → 16.6; 17.5 and up → 18 |
+| Fridge | 9.8 CF, 14 CF, 16.6 CF, 18 CF | cubic feet to its size class: up to 11.9 → 9.8; 12-15.9 → 14; 16-17.4 → 16.6; 17.5 and up → 18; but never a class more than half a cubic foot bigger than the fridge (an 8.6 or a 13 is a size of its own) |
 
-A new size is added in Setup (with its Rent Manager item). A line that can't be classed is left for the
-reviewer to pick, never guessed.
+A line that can't be classed is left for the reviewer to pick, never guessed. An appliance whose type is
+clear but whose size the catalog doesn't have (an 8.6 cu ft fridge, a 36" range) is flagged on the review
+with what it is, and someone who can edit the catalog adds it from there in one click (owner, Dec 29 2026:
+an 8.6 cu ft fridge was taken for the 9.8). Adding it makes the inventory item in the billing location
+first ("8.6 CF Fridge", set up like the catalog's other appliances of that type there: charge type,
+expense account, markup; one of that name already there is used instead), then the catalog item ("Fridge
+8.6 CF", priced like them). A size can also be added this way on a line the reader didn't class.
 
 ### 3.7 Enforcement
 
@@ -442,3 +447,13 @@ a location with everything it needs is the person's confirmation (3.5); one stil
 unconfirmed and nothing posts for it. Moving the billing location unconfirms every location, since their
 customer accounts are in it. Places also shows inactive properties and the Rent Manager entries marked "not
 a real building" in Administration › Properties, which are not in the portal and so not in Inventory.
+
+**Dec 29 2026 (owner, the first real invoice):** Rent Manager refused the first purchase order ("Unable to
+find the specified request user"): a purchase order names the user who requested it. The billing location's
+card in Setup now has "Requested by", picked from that location's active users, and a purchase doesn't post
+without it. A saved purchase can be edited (the review form again, filled with what was saved; saving
+replaces it in one transaction) or deleted, with its lines, appliances, counted stock and document, while
+nothing from it has gone anywhere: none of it in Rent Manager (a posting whose answer was lost is looked for
+there first), no appliance received, placed or billed, none of its stock used. Once something has, the
+purchase page says what, and it is changed in Rent Manager or voided. The database decides
+(`inventory_purchase_lock`, `inventory_delete_purchase`, `inventory_save_purchase` with `replace_id`).

@@ -8,6 +8,8 @@ import { fmtMoney } from '@/components/ui/format';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { toCents } from '@/lib/inventory-classify';
 import { discardDocument, findUnits, savePurchase } from '@/lib/inventory-actions';
+import { addApplianceItem } from '@/lib/inventory-office';
+import { applianceNames } from '@/lib/inventory-classify';
 import { plainError } from '@/lib/plain-error';
 
 type Line = { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
@@ -15,10 +17,14 @@ type Line = { description: string; model: string | null; sku: string | null; qty
   /** Each appliance's own planned unit, in order (owner, Dec 23 2026); a gap takes the delivery unit, null is none. */
   planned?: (PickUnit | null | undefined)[];
   /** Typed in on this page (the reader found nothing, or missed it): its words can be edited and it can be taken out. */
-  hand?: boolean };
+  hand?: boolean;
+  /** An appliance of a size the catalog doesn't have (owner, Dec 29 2026): flagged, never matched to another size. */
+  missing?: { kind: string; size: string } };
 type Extra = { kind: ExtraKind; label: string; cents: number };
 export type Draft = {
-  documentId: string; vendor: string; docKind: string; docNumber: string; docDate: string; total: number; payBankId: number | null;
+  documentId: string | null; vendor: string;
+  /** An edit keeps the Rent Manager vendor the purchase had. */
+  rmVendorId?: number | null; docKind: string; docNumber: string; docDate: string; total: number; payBankId: number | null;
   /** The unit the document says it was delivered to: every appliance's planned unit until changed. */
   extras: Extra[]; lines: Line[]; intendedUnit: PickUnit | null;
 };
@@ -38,14 +44,36 @@ function MoneyInput({ cents, onChange, label, id }: { cents: number; onChange: (
     onBlur={() => { const c = toCents(text); setBad(c === null); if (c !== null) { onChange(c); setText((c / 100).toFixed(2)); } }} />;
 }
 
-export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items, canEdit, canPlanNoSerial }: {
+const KIND_WORD: Record<string, string> = { fridge: 'fridge', range_electric: 'electric range', range_gas: 'gas range' };
+const sizeWords = (m: { kind: string; size: string }) => (m.kind === 'fridge' ? `${m.size} cu ft fridge` : `${m.size}" ${KIND_WORD[m.kind] ?? m.kind}`);
+
+export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items: startItems, canEdit, canPlanNoSerial, canCatalog = false,
+  replaceId = null }: {
   draft: Draft; fileName: string; fileUrl: string | null; doubts: string[]; problem: string | null; paidWith: string | null;
   banks: { id: number; name: string }[]; items: { id: string; name: string; tracked: boolean; category: string }[]; canEdit: boolean;
   /** Given "Bill an appliance to its planned unit": may plan an appliance whose serial isn't in yet. */
   canPlanNoSerial: boolean;
+  /** May add a new appliance size to the catalog (and Rent Manager) from here. */
+  canCatalog?: boolean;
+  /** Editing a saved purchase: saving replaces it (owner, Dec 29 2026). */
+  replaceId?: string | null;
 }) {
   const router = useRouter();
   const [d, setD] = useState(draft);
+  const [items, setItems] = useState(startItems);
+  const [adding, setAdding] = useState<number | null>(null);
+  const [newSize, setNewSize] = useState<{ kind: string; size: string }>({ kind: 'fridge', size: '' });
+  const [note, setNote] = useState<string | null>(null);
+  // A new appliance size, made in the catalog and Rent Manager, then picked on the line it was made for.
+  async function addSize(i: number, m: { kind: string; size: string }) {
+    setBusy(true); setError(null); setNote(null);
+    const r = await addApplianceItem(m);
+    setBusy(false);
+    if (!r.ok) { setError(plainError(r.error)); return; }
+    setItems((xs) => (xs.some((x) => x.id === r.id) ? xs : [...xs, { id: r.id, name: r.name, tracked: true, category: 'appliances' }]));
+    setLine(i, { stock: true, itemId: r.id, missing: undefined });
+    setAdding(null); setNote(r.message);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState(false);
@@ -88,7 +116,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
     setBusy(true); setError(null);
     const r = await savePurchase({
       documentId: d.documentId, vendor: d.vendor, docKind: d.docKind, docNumber: d.docNumber || null, docDate: d.docDate,
-      totalCents: d.total, payBankId: d.payBankId, rmVendorId: null, extras: d.extras,
+      totalCents: d.total, payBankId: d.payBankId, rmVendorId: d.rmVendorId ?? null, extras: d.extras, replaceId,
       lines: d.lines.map((l) => ({ ...l, itemId: l.stock ? l.itemId : null, serials: tracked(l.itemId) ? l.serials : [],
         intendedUnitIds: tracked(l.itemId) ? Array.from({ length: Math.min(l.qty, 500) }, (_, k) => plannedAt(l, k)?.id ?? null) : [] })),
     });
@@ -112,8 +140,10 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
             ? <Alert tone="ok" slim title={<>It adds up to the penny. Extras of {money(costed.extrasCents)} are spread over the stock lines.</>} />
             : <Alert tone="warn" slim title={costed.problem} />}
           {unmatched > 0 && <Alert tone="warn" slim title={<>{unmatched === 1 ? 'One line needs' : `${unmatched} lines need`} an item, or “Not inventory”.</>} />}
+          {note && <Alert tone="ok" slim title={note} />}
           {error && <Alert tone="stop" title="Not saved">{error}</Alert>}
-          {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>Save the purchase</Button>}
+          {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>
+            {replaceId ? 'Save the changes' : 'Save the purchase'}</Button>}
         </CardBody>
       </Card>
       <Card>
@@ -122,7 +152,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           <p>{fileName}</p>
           {fileUrl && <LinkButton href={fileUrl} target="_blank" rel="noreferrer">Open it</LinkButton>}
           {paidWith && <p className="n-muted">Paid with: {paidWith}</p>}
-          {canEdit && <TextButton onClick={() => setDiscard(true)}>It isn’t a purchase: set it aside</TextButton>}
+          {canEdit && !replaceId && d.documentId && <TextButton onClick={() => setDiscard(true)}>It isn’t a purchase: set it aside</TextButton>}
         </CardBody>
       </Card>
     </>
@@ -160,6 +190,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
               actions={l.hand ? (canEdit ? <TextButton onClick={() => set({ lines: d.lines.filter((_, j) => j !== i) })}>Take it out</TextButton> : undefined)
                 : HOW[l.how] ? <Badge tone="neutral">{HOW[l.how]}</Badge> : undefined} />
             <CardBody>
+              <div className="n-stack tight">
               <div className="n-form-grid">
                 {l.hand && <Field className="span-2" label="Description" htmlFor={`d${i}`} hint="As it is written on the document.">
                   <input id={`d${i}`} className="n-input" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
@@ -185,9 +216,31 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
                     onChange={(e) => setLine(i, { serials: e.target.value.split(/\n/).map((s) => s.trim()).filter(Boolean) })} />
                 </Field>}
               </div>
+              {l.stock && !l.itemId && l.missing && (() => {
+                const names = applianceNames(l.missing.kind, l.missing.size);
+                return <Alert tone="warn" slim title={<>The catalog has no {sizeWords(l.missing)}, so nothing was picked.</>}
+                  tools={canCatalog && canEdit && names ? <Button size="sm" busy={busy} onClick={() => addSize(i, l.missing!)}>Add “{names.name}”</Button> : undefined}>
+                  {canCatalog ? 'Adding it puts it in the catalog and in Rent Manager, set up like the other appliances. Or pick another item if it is one.'
+                    : 'Ask someone who looks after the catalog to add it, or pick another item if it is one.'}
+                </Alert>;
+              })()}
+              {l.stock && !l.itemId && !l.missing && canCatalog && canEdit && (adding === i ? (
+                <div className="n-form-grid">
+                  <Field label="Type" htmlFor={`nk${i}`}><select id={`nk${i}`} className="n-select" value={newSize.kind} onChange={(e) => setNewSize({ ...newSize, kind: e.target.value })}>
+                    <option value="fridge">Fridge</option><option value="range_electric">Electric range</option><option value="range_gas">Gas range</option></select></Field>
+                  <Field label={newSize.kind === 'fridge' ? 'Size (cubic feet)' : 'Width (inches)'} htmlFor={`ns${i}`}>
+                    <input id={`ns${i}`} className="n-input n-tabular" inputMode="decimal" value={newSize.size} onChange={(e) => setNewSize({ ...newSize, size: e.target.value })} /></Field>
+                  <div className="span-2 n-row">
+                    <Button size="sm" busy={busy} disabled={!applianceNames(newSize.kind, newSize.size)} onClick={() => addSize(i, newSize)}>
+                      Add {applianceNames(newSize.kind, newSize.size) ? `“${applianceNames(newSize.kind, newSize.size)!.name}”` : 'it'}</Button>
+                    <TextButton onClick={() => setAdding(null)}>Cancel</TextButton>
+                  </div>
+                </div>
+              ) : <div><TextButton onClick={() => { setAdding(i); setNewSize({ kind: 'fridge', size: '' }); }}>It’s an appliance size the catalog doesn’t have: add it</TextButton></div>)}
               {c && <p className="n-muted">
                 With {money(c.shareCents)} of the extras: {money(c.totalCents)}, so {c.pieces.map((p) => `${p.qty} × ${money(p.cents)}`).join(' + ')}.
               </p>}
+              </div>
             </CardBody>
           </Card>
         );
@@ -252,12 +305,14 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
 
   return (
     <Page template="detail">
-      <PageHead crumbs={[{ label: 'Purchases', href: '/inventory/purchases' }]} title={d.vendor || fileName}
-        lede="Check what was read against the document, then save it. Nothing is stock until it’s saved." />
+      <PageHead crumbs={[{ label: 'Purchases', href: '/inventory/purchases' }, ...(replaceId ? [{ label: d.vendor || fileName, href: `/inventory/purchases/${replaceId}` }] : [])]}
+        title={replaceId ? `Edit ${d.vendor || fileName}${d.docNumber ? ` ${d.docNumber}` : ''}` : d.vendor || fileName}
+        lede={replaceId ? 'Change anything, then save. The purchase is replaced by what is saved here; nothing from it has gone anywhere yet.'
+          : 'Check what was read against the document, then save it. Nothing is stock until it’s saved.'} />
       <Detail main={main} side={side} />
       {discard && <Confirm title="Set this document aside?" confirmLabel="Set it aside"
         onClose={() => setDiscard(false)} onConfirm={async () => {
-          const r = await discardDocument(d.documentId);
+          const r = await discardDocument(d.documentId!);
           setDiscard(false);
           if (!r.ok) setError(plainError(r.error)); else router.push('/inventory/purchases');
         }} />}

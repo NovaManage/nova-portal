@@ -93,7 +93,8 @@ const COLLECTIONS_WRITABLE: { method: 'POST' | 'DELETE'; path: RegExp }[] = [
 /**
  * What Inventory may write (docs/inventory-plan.md 3.5): a new purchase order and its bill for what Nova
  * bought, and each week a new invoice to a portfolio's customer account and a new bill in the property's own
- * location. Never a payment (ePay makes the deposits), never an edit or a delete.
+ * location, and a new inventory item for an appliance size the catalog didn't have. Never a payment (ePay makes the
+ * deposits), never an edit or a delete.
  */
 const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^PurchaseOrders$/ },
@@ -102,6 +103,9 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   // The vendor's document on its bill, and the week's statement on each location bill: Rent Manager's form
   // upload, the same route collections uses on a history note. Never on an invoice or anything else.
   { method: 'POST', path: /^Bills\/\d+\/UploadAttachment$/ },
+  // A new appliance size added to the catalog from a purchase's review (owner, Dec 29 2026): its inventory
+  // item in the billing location, set up like the catalog's other appliances there. Never an edit.
+  { method: 'POST', path: /^InventoryItems$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

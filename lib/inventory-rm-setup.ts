@@ -13,11 +13,15 @@ export const CATEGORY_WORDS: Record<Category, string> = {
 
 /** One choice read from Rent Manager: its number there, and how it reads. */
 export type Choice = { id: number; name: string };
-export type Choices = { vendors: Choice[]; banks: Choice[]; accounts: Choice[]; chargeTypes: Choice[]; properties: Choice[] };
+export type Choices = { vendors: Choice[]; banks: Choice[]; accounts: Choice[]; chargeTypes: Choice[]; properties: Choice[];
+  /** Billing location only: its active users, for the one a purchase order names as its requester. */
+  users?: Choice[] };
 
 /** A location's setup as saved: the numbers that are posted. */
 export type RmSetup = { customerId: number | null; vendorId: number | null; bankId: number | null;
-  gl: Record<string, number>; chargeTypes: Record<string, number> };
+  gl: Record<string, number>; chargeTypes: Record<string, number>;
+  /** Billing location only: the Rent Manager user its purchase orders name as requester (owner, Dec 29 2026). */
+  poUserId?: number | null };
 
 /**
  * What a location still needs before anything posts for it, in words. Every location: the customer account
@@ -85,6 +89,7 @@ export function labelsFor(x: RmSetup, c: Choices, customerName: string | null): 
   put('bank', name(c.banks, x.bankId));
   for (const [k, id] of Object.entries(x.gl ?? {})) put(`gl:${k}`, k === 'nova_property' ? name(c.properties, id) : name(c.accounts, id));
   for (const [k, id] of Object.entries(x.chargeTypes ?? {})) put(`ct:${k}`, name(c.chargeTypes, id));
+  put('po_user', name(c.users ?? [], x.poUserId));
   return out;
 }
 
@@ -94,6 +99,7 @@ export function notInLocation(x: RmSetup, c: Choices): string[] {
   const has = (l: Choice[], id: number | null | undefined) => id == null || l.some((v) => v.id === id);
   if (!has(c.vendors, x.vendorId)) bad.push('the vendor');
   if (!has(c.banks, x.bankId)) bad.push('the bank');
+  if (c.users && !has(c.users, x.poUserId)) bad.push('the user on purchase orders');
   for (const [k, id] of Object.entries(x.gl ?? {})) {
     if (!has(k === 'nova_property' ? c.properties : c.accounts, id)) bad.push(k === 'nova_property' ? 'Nova’s own property' : `the account for ${k.replace(/^stock_/, 'stock of ').replace(/_/g, ' ')}`);
   }

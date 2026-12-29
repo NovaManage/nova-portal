@@ -85,6 +85,19 @@ check('what cannot be classed with certainty is left for the reviewer', () => {
   assert.equal(C.classify('30" range'), null); // no fuel
   assert.equal(C.classify('36" gas range'), null); // a width the catalog does not have
   assert.equal(C.classify('Haul away fee'), null);
+  // Never a size much bigger than the fridge (owner, Dec 29 2026): an 8.6 cu ft fridge is not the 9.8.
+  assert.equal(C.classify('LG 8.6-cu ft Counter-Depth Top-Freezer Refrigerator ( White )'), null);
+  assert.deepEqual(C.newSize('LG 8.6-cu ft Counter-Depth Top-Freezer Refrigerator ( White )'), { kind: 'fridge', size: '8.6' });
+  assert.equal(C.classify('Refrigerator 13 cu ft'), null);
+  assert.deepEqual(C.classify('Refrigerator 9.4 cu ft'), { kind: 'fridge', size: '9.8' });
+  assert.deepEqual(C.newSize('36" gas range'), { kind: 'range_gas', size: '36' });
+  assert.equal(C.newSize('Midea 14.2-cu ft Top-Freezer Refrigerator (White)'), null); // classed already
+  assert.equal(C.newSize('Haul away fee'), null);
+  // A new size is named like the catalog's and the billing location's own.
+  assert.deepEqual(C.applianceNames('fridge', '8.6'), { name: 'Fridge 8.6 CF', nameEs: 'Refrigerador 8.6 pies', rmName: '8.6 CF Fridge', rmDescription: '8.6 Cubic Feet Refrigerator' });
+  assert.deepEqual(C.applianceNames('range_gas', '36'), { name: 'Range 36" gas', nameEs: 'Estufa de gas 36"', rmName: 'Stove 36" G', rmDescription: '36" Gas Stoves' });
+  assert.equal(C.applianceNames('fridge', 'big'), null);
+  assert.equal(C.applianceNames('range_electric', '8.6'), null);
 });
 check('a vendor line is remembered by its model, else by its wording', () => {
   assert.equal(C.lineKey({ model: 'mrt-14 2ab', description: 'x' }), 'id:MRT142AB');
@@ -135,7 +148,11 @@ check('a fee or service line is proposed as not inventory', () => {
 check('anything else waits for the reviewer to pick', () => {
   assert.deepEqual(C.proposeItem({ description: 'Vinyl plank, oak' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
   // a class the catalog has no item for is not guessed into a neighbour
-  assert.deepEqual(C.proposeItem({ description: '24" electric range' }, items, new Map()), { itemId: null, stock: true, how: 'none' });
+  assert.deepEqual(C.proposeItem({ description: '24" electric range' }, items, new Map()),
+    { itemId: null, stock: true, how: 'none', missing: { kind: 'range_electric', size: '24' } });
+  // A size the catalog doesn't have is flagged with what to add, never matched to the nearest (Dec 29 2026).
+  assert.deepEqual(C.proposeItem({ description: 'LG 8.6-cu ft Top-Freezer Refrigerator' }, items, new Map()),
+    { itemId: null, stock: true, how: 'none', missing: { kind: 'fridge', size: '8.6' } });
 });
 
 /* ------------------------------------------------------------ the AI's answer shape */

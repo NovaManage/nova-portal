@@ -69,6 +69,18 @@ check('the names kept are the ones from the lists the numbers were checked again
   const l = S.labelsFor({ customerId: 5, vendorId: 7, bankId: null, gl: { door_locks: 2, nova_property: 9 }, chargeTypes: { flooring: 40 } }, choices, 'Portfolio A');
   assert.deepEqual(l, { customer: 'Portfolio A', vendor: 'Nova Realty Management', 'gl:door_locks': '5110 · Locks & Keys', 'gl:nova_property': 'Nova Office', 'ct:flooring': 'Flooring' });
 });
+check('the user named on purchase orders is checked against the billing location’s own users, and its name kept (Dec 29 2026)', () => {
+  const billing: S.Choices = { ...choices, users: [{ id: 92, name: 'Portal user' }] };
+  assert.deepEqual(S.notInLocation({ customerId: 5, vendorId: 7, bankId: 3, gl: {}, chargeTypes: {}, poUserId: 92 }, billing), []);
+  assert.deepEqual(S.notInLocation({ customerId: 5, vendorId: 7, bankId: 3, gl: {}, chargeTypes: {}, poUserId: 35 }, billing), ['the user on purchase orders']);
+  assert.deepEqual(S.notInLocation({ customerId: 5, vendorId: 7, bankId: 3, gl: {}, chargeTypes: {} }, choices), [], 'another location has no users to check');
+  assert.equal(S.labelsFor({ customerId: 5, vendorId: 7, bankId: 3, gl: {}, chargeTypes: {}, poUserId: 92 }, billing, 'Portfolio A').po_user, 'Portal user');
+});
+check('a purchase order names its requester, and posting stops in words without one (Rent Manager refused it, Dec 23 2026)', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  assert.match(src, /RequestUserID: home\.po_user_id/);
+  assert.match(src, /Number\.isInteger\(home\.po_user_id\)/);
+});
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));
