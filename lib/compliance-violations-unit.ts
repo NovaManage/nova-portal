@@ -37,13 +37,14 @@ export async function resolveUnit(db: Db, place: Place, units: UnitPick[], opts:
  */
 export async function settleUnits(db: Db, caseIds: string[] | null, opts: { ai: boolean }): Promise<{ set: number; named: number; open: number; errors: string[] }> {
   const out = { set: 0, named: 0, open: 0, errors: [] as string[] };
-  let q = db.from('compliance_vio_cases').select('id, address, unit_name, property_id, rm_location_id, rm_unit_id').is('closed_on', null).order('id').limit(1000);
+  let q = db.from('compliance_vio_cases').select('id, address, unit_name, property_id, rm_location_id, rm_unit_id, unit_ok_at').is('closed_on', null).order('id').limit(1000);
   if (caseIds) q = q.in('id', caseIds);
   const { data: cases, error } = await q;
   if (error) throw new Error(error.message);
   if (!cases?.length) return out;
   const units = await loadUnits(db as any);
   for (const c of cases as any[]) {
+    if (c.unit_ok_at) continue; // a person accepted it as it is
     const place = { address: c.address, unit: c.unit_name };
     if (c.rm_unit_id != null) {
       const u = units.find((x) => x.rm_unit_id === c.rm_unit_id && x.rm_location_id === c.rm_location_id);

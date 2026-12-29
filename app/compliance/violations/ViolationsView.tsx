@@ -1,19 +1,22 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { CaseRow } from '@/lib/compliance-violations-data';
+import type { CaseRow, PropertyPick, UnitPick } from '@/lib/compliance-violations-data';
 import { matchesPick, NO_PICK, pickIsEmpty, type Foundation } from '@/lib/property-foundation';
-import { stageLabel, type Kind } from '@/lib/compliance-violations-core';
+import { acceptUnit, updateCase } from '@/lib/compliance-violations-actions';
+import { stageLabel, type Kind, type UnitFlag } from '@/lib/compliance-violations-core';
 import { STAGE_TONE } from '@/components/compliance/ViolationParts';
+import { useRun } from '@/lib/useRun';
+import { UnitDialog } from '@/components/compliance/UnitDialog';
 import {
   Alert, Badge, Card, CardHead, Chip, DataTable, Empty, Figures, Footnote, Icon, LinkButton, Money, Page, PageHead, PropertyFilter, Pills, TextButton, Toolbar,
   fmtDate, fmtMoney, plural, usePropertyPick, useSticky, type Column,
 } from '@/components/ui';
 
-type Show = 'open' | 'late' | 'soon' | 'order' | 'tocall' | 'appeal' | 'toset' | 'abated' | 'closed' | 'all';
+type Show = 'open' | 'late' | 'soon' | 'order' | 'tocall' | 'appeal' | 'toset' | 'unit' | 'abated' | 'closed' | 'all';
 const SHOW_LABEL: Record<Show, string> = {
-  open: 'Open', late: 'Late', soon: 'Due soon', order: 'Needs a work order', toset: 'Repairs to set after the work order', abated: 'Payment abated',
+  open: 'Open', late: 'Late', soon: 'Due soon', order: 'Needs a work order', toset: 'Repairs to set after the work order', abated: 'Payment abated', unit: 'Unit to check',
   tocall: 'To call for the re-inspection', appeal: 'Citations to appeal', closed: 'Closed', all: 'Every case',
 };
 
@@ -25,12 +28,14 @@ const SHOW_LABEL: Record<Show, string> = {
  * and a Section 8 case what the abated payment has cost so far. Open cases show first, the latest due on
  * top; a click opens the case.
  */
-export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, foundation, canEdit, initialKind, initialShow }: {
+export default function ViolationsView({ cases, today, dueSoonDays, waiting, reading, people, foundation, canEdit, flags, fix, initialKind, initialShow }: {
   cases: CaseRow[]; today: string; dueSoonDays: number; waiting: number; reading: number; people: { id: string; name: string }[]; foundation: Foundation;
-  canEdit: boolean; initialKind: Kind; initialShow: Show;
+  canEdit: boolean; flags: Record<string, UnitFlag>; fix: { units: UnitPick[]; properties: PropertyPick[] } | null; initialKind: Kind; initialShow: Show;
 }) {
   const [kind, setKind] = useSticky<Kind>('cm.vio.kind', initialKind);
   const [show, setShow] = useSticky<Show>('cm.vio.show', initialShow);
+  const { run, busy } = useRun();
+  const [unitOf, setUnitOf] = useState<string | null>(null);
   const [q, setQ] = useSticky('cm.vio.q', '');
   const [follow, setFollow] = useSticky('cm.vio.follow', '');
   // The property filter every module shares (location, portfolio, group, property; owner, Dec 15 2026).
@@ -58,13 +63,15 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
   const needsOrder = open.filter((c) => c.stage === 'needs_order');
   const abated = open.filter((c) => c.kind === 'section8' && c.abated_from);
   const toSet = open.filter((c) => c.toSet > 0);
+  const toCheck = open.filter((c) => flags[c.id]);
   const toCall = open.filter((c) => c.call);
   const toAppeal = scoped.filter((c) => c.appeal?.state === 'to_file');
   const lost = scoped.reduce((s, c) => s + c.hap_lost_cents, 0);
   const pick: Record<Show, CaseRow[]> = {
-    open, late, soon, order: needsOrder, tocall: toCall, appeal: toAppeal, toset: toSet, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
+    open, late, soon, order: needsOrder, tocall: toCall, appeal: toAppeal, toset: toSet, unit: toCheck, abated, closed: scoped.filter((c) => c.closed_on), all: scoped,
   };
   const rows = [...(pick[show] ?? open)].sort((a, b) => rank(a).localeCompare(rank(b)));
+  const fixing = cases.find((c) => c.id === unitOf) ?? null;
   const toggle = (s: Show) => setShow(show === s ? 'open' : s);
   const openOf = (k: Kind) => cases.filter((c) => c.kind === k && !c.closed_on).length;
   const filtering = Boolean(q.trim() || follow || insp || !pickIsEmpty(place));
@@ -124,6 +131,13 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
           </Alert>
         )}
 
+        {toCheck.length > 0 && show !== 'unit' && (
+          <Alert tone="warn" title={`${plural(toCheck.length, 'case needs its', 'cases need their')} unit checked`}
+            action={{ onClick: () => setShow('unit'), label: 'Show those cases' }}>
+            The case has no Rent Manager unit, or not the one its letter names. Fix it, or accept it with a reason.
+          </Alert>
+        )}
+
         <Figures label="Cases" items={[
           { label: 'Open', value: open.length, onClick: () => setShow('open'), pressed: show === 'open',
             sub: `${plural(open.reduce((s, c) => s + c.openItems, 0), 'item')} of ours to fix` },
@@ -147,19 +161,22 @@ export default function ViolationsView({ cases, today, dueSoonDays, waiting, rea
             actions={show !== 'open' ? <Chip onRemove={() => setShow('open')} removeLabel="Show the open cases">{SHOW_LABEL[show]}</Chip> : null} />
           <DataTable caption={kind === 'city' ? 'City violations' : 'Section 8 failed inspections'} stickyKey={`cm.vio.${kind}`}
             rows={rows} rowKey={(r) => r.id} rowHref={(r) => `/compliance/violations/${r.id}`} pageSize={50}
-            columns={columns(kind, today, rows.some((r) => r.hap_lost_cents > 0))}
+            columns={columns(kind, today, rows.some((r) => r.hap_lost_cents > 0), flags, fix ? setUnitOf : null)}
             defaultSort={null}
             attention={(r) => r.late} rowClass={(r) => (r.closed_on ? 'dim' : undefined)}
             empty={cases.length === 0
               ? <Empty title="No cases yet" action={canEdit ? <LinkButton href="/compliance/violations/letters">Add letters</LinkButton> : undefined}>
                   Upload a letter from the city or the housing authority; the portal reads it and fills in the case for you to check.</Empty>
-              : <Empty ok={show === 'late' || show === 'order' || show === 'tocall' || show === 'appeal'} title={show === 'late' ? 'Nothing is late' : show === 'order' ? 'Every repair has a work order'
-                : show === 'tocall' ? 'Nobody to call' : show === 'appeal' ? 'No citation to appeal' : 'No cases here'}>
+              : <Empty ok={show === 'late' || show === 'order' || show === 'tocall' || show === 'appeal' || show === 'unit'} title={show === 'late' ? 'Nothing is late' : show === 'order' ? 'Every repair has a work order'
+                : show === 'tocall' ? 'Nobody to call' : show === 'appeal' ? 'No citation to appeal' : show === 'unit' ? 'Every unit is right' : 'No cases here'}>
                   {filtering ? 'Nothing matches the search or filters.' : show === 'open' ? 'Every case is closed.' : 'Try another figure above.'}</Empty>} />
         </Card>
         <Footnote>Due By is the earliest day an item of ours is due; a tenant’s items are tracked, never late against us.
           {kind === 'section8' ? ' Payment lost counts each abated day at the monthly housing payment Rent Manager shows for the unit.' : ' A fine is recorded as the letter assesses it; a threatened daily fine is not a fine.'}</Footnote>
       </div>
+      {fix && fixing && flags[fixing.id] && <UnitDialog key={fixing.id} r={fixing} flag={flags[fixing.id]} units={fix.units} properties={fix.properties} busy={busy} onClose={() => setUnitOf(null)}
+        onSave={(f) => run(() => updateCase(fixing.id, f)).then(({ ok }) => { if (ok) setUnitOf(null); })}
+        onAccept={(why) => run(() => acceptUnit(fixing.id, why)).then(({ ok }) => { if (ok) setUnitOf(null); })} />}
     </Page>
   );
 }
@@ -171,7 +188,7 @@ const inspectorOf = (c: CaseRow) => (c.kind === 'city' ? c.inspector_name ?? c.c
 const rank = (r: CaseRow) => (r.closed_on ? `9${String(99999999 - Number(r.closed_on.replaceAll('-', ''))).padStart(8, '0')}`
   : r.late ? `0${String(99999 - r.daysLate).padStart(5, '0')}` : `1${r.due ?? '9999-99-99'}`);
 
-function columns(kind: Kind, today: string, anyLost: boolean): Column<CaseRow>[] {
+function columns(kind: Kind, today: string, anyLost: boolean, flags: Record<string, UnitFlag>, onUnit: ((id: string) => void) | null): Column<CaseRow>[] {
   const cols: Column<CaseRow>[] = [
     { key: 'stage', label: 'Where it stands', sortValue: rank,
       render: (r) => <>
@@ -191,7 +208,9 @@ function columns(kind: Kind, today: string, anyLost: boolean): Column<CaseRow>[]
       render: (r) => (r.closed_on ? <span className="n-sub">Closed {fmtDate(r.closed_on)}</span>
         : r.due ? <>{fmtDate(r.due)}{r.reinspect_on && r.reinspect_on >= today && <span className="n-sub">Re-inspection {fmtDate(r.reinspect_on)}</span>}</> : '') },
     { key: 'address', label: 'Address', sortValue: (r) => r.place,
-      render: (r) => <><Link href={`/compliance/violations/${r.id}`}>{r.place}</Link><span className="n-sub">{r.property}</span></> },
+      render: (r) => <><Link href={`/compliance/violations/${r.id}`}>{r.place}</Link><span className="n-sub">{r.property}</span>
+        {flags[r.id] && <div className="n-row"><Badge tone="warn">{flags[r.id].title}</Badge>{onUnit && <TextButton onClick={() => onUnit(r.id)}>Fix or accept</TextButton>}</div>}
+        {!r.closed_on && r.unit_ok_at && <span className="n-sub">Unit accepted: {r.unit_ok_why}</span>}</> },
     { key: 'assigned', label: 'Assigned to', sortValue: (r) => r.assigned ?? '',
       render: (r) => <>{r.assigned ?? (r.tickets.length ? 'Nobody yet' : '')}
         {(r.tickets.length > 0 || r.follow_name) && <span className="n-sub">{[r.tickets.join(', '), r.follow_name && `Followed by ${r.follow_name}`].filter(Boolean).join(' · ')}</span>}</> },

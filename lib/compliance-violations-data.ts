@@ -38,9 +38,11 @@ export async function loadIssuers(sb: Db): Promise<Issuer[]> {
 const CASE_COLS = 'id, kind, category, issuer_id, ref_no, property_id, rm_location_id, rm_unit_id, unit_name, address, contact_name, contact_email, contact_phone, '
   + 'inspector_name, letter_date, inspection_date, received_on, reinspect_requested_on, reinspect_on, reinspect_window, cited_on, closed_on, closed_how, '
   + 'fine_assessed, fine_cents, fine_paid_on, fine_threat, rm_tenant_id, tenant_name, tenant_phone, tenant_email, hap_cents, hap_read_at, abated_from, contract_ends, follow_by, '
-  + 'summary, notes, created_at, created_by, updated_at, appeal_filed_on, appeal_hearing_on, appeal_result, appeal_decided_on, appeal_fine_cents, appeal_note';
+  + 'summary, notes, created_at, created_by, updated_at, appeal_filed_on, appeal_hearing_on, appeal_result, appeal_decided_on, appeal_fine_cents, appeal_note, unit_ok_why, unit_ok_at';
 
 export type CaseRecord = {
+  /** Why a person accepted a flagged unit as it is, and when. */
+  unit_ok_why: string | null; unit_ok_at: string | null;
   id: string; kind: Kind; category: string; issuer_id: string | null; ref_no: string | null; property_id: string; rm_location_id: number | null;
   rm_unit_id: number | null; unit_name: string | null; address: string | null; contact_name: string | null; contact_email: string | null;
   contact_phone: string | null; inspector_name: string | null; letter_date: string | null; inspection_date: string | null; received_on: string;

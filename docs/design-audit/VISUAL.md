@@ -1454,6 +1454,15 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | A case `/compliance/violations/[id]` | good (g g g g g g g g) | Choose the unit says it is looking, then opens on the unit AI suggests, with why under the box. The unit as written is asked for only while no Rent Manager unit is chosen. A saved unit that is not the one the case names is under Needs attention. |
 | Check a letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | The Rent Manager unit AI found is already chosen, and Where says why; one it is not certain of is under Needs attention to check off. |
 
+## Violations: units to check, in the register (Dec 29 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with temporary cases (removed after).
+
+| Page | Score | What changed |
+|---|---|---|
+| Register `/compliance/violations` | good (g g g g g g g g) | A notice counts the cases whose unit needs checking and shows only those. Each has a badge under its address with Fix or accept beside it, which opens the same box as on the case; an accepted one keeps its reason there. |
+| A case `/compliance/violations/[id]` | good (g g g g g g g g) | Details says when the unit was accepted and why, with Fix or accept the unit while it is flagged. |
+
 ## Inventory: edit or delete a purchase, a size the catalog lacks, who requests purchase orders (Dec 29 2026)
 
 Screenshots at 1440, 2752 and a phone at 160% text on the test project, scored against the rubric.
