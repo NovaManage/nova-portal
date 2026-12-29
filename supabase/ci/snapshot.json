@@ -203,7 +203,8 @@
     "2027-02-12-compliance-daytime-own-minute.sql",
     "2027-02-12-compliance-move-out-report.sql",
     "2027-02-12-inventory-edit-delete-purchase.sql",
-    "2027-02-13-compliance-violation-unit-accepted.sql"
+    "2027-02-13-compliance-violation-unit-accepted.sql",
+    "2027-02-14-insurance-rewrite-and-combine.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

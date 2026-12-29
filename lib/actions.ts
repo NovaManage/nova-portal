@@ -735,7 +735,7 @@ async function planCancellation(sb: any, policyId: string, fd: FormData): Promis
   const { data: pol, error: e1 } = await sb.from('policies_seen').select('*').eq('id', policyId).single();
   if (e1) return fail(e1) as WriteOffPlan;
   if (pol.is_draft) return { ok: false, error: 'A draft has no schedule to write off.' };
-  if (pol.status === 'cancelled') return { ok: false, error: 'Already cancelled.' };
+  if (['cancelled', 'rewritten'].includes(pol.status)) return { ok: false, error: `Already ${pol.status}.` };
 
   const cancellationDate = str(fd.get('cancellation_date'));
   const basis = str(fd.get('cancellation_basis')) as any;
@@ -797,11 +797,16 @@ async function planRewrite(sb: any, policyId: string, fd: FormData): Promise<Wri
   const { data: pol, error } = await sb.from('policies_seen').select('*').eq('id', policyId).single();
   if (error) return fail(error) as WriteOffPlan;
   if (pol.is_draft) return { ok: false, error: 'A draft has no schedule to write off.' };
-  if (pol.status === 'cancelled') return { ok: false, error: 'Already ended.' };
+  if (['cancelled', 'rewritten'].includes(pol.status)) return { ok: false, error: `Already ${pol.status}.` };
 
   const endDate = str(fd.get('cancellation_date'));
   const credit = num(fd.get('credit_amount')) ?? 0;
   if (!endDate) return { ok: false, error: 'Give the date coverage moved to the new policy.' };
+  // The day the policy started is inside its term: a policy can be rewritten the day it was bound.
+  if (endDate < pol.effective_date || endDate > pol.expiration_date) {
+    return { ok: false, error: 'The date coverage moved must fall inside the policy term.' };
+  }
+  if (credit < 0) return { ok: false, error: 'A credit cannot be negative.' };
 
   const { data: rows } = await sb.from('accrual_entries')
     .select('*').eq('policy_id', policyId).eq('source', 'schedule');
@@ -1042,11 +1047,11 @@ export async function rewritePolicy(policyId: string, fd: FormData): Promise<Res
     }))).select('id');   // the ids are the manifest: without them an undo removed nothing
   if (e3) return fail(e3);
 
-  await recordAction(sb, policyId, 'rewrite',
-    `Rewritten ${endDate} with a new carrier`,
-    { accrual_ids: (made ?? []).map((r: any) => r.id) }, prior);
-
-  const { error: e4 } = await sb.from('policies').update({
+  /* As a cancellation: marked only if it is not already ended, the write-offs taken back when that does
+     not take, and the manifest recorded once both have happened. Recorded first, each refused try left
+     its write-offs and an action behind, and the journals drifted (Dec 29 2026). */
+  const madeIds = (made ?? []).map((r: any) => r.id);
+  const { data: marked, error: e4 } = await sb.from('policies').update({
     status: 'rewritten',
     cancellation_date: endDate,
     cancellation_basis: 'rewritten',
@@ -1054,23 +1059,33 @@ export async function rewritePolicy(policyId: string, fd: FormData): Promise<Res
     actual_refund_amount: credit,
     refund_received_date: endDate,
     updated_at: new Date().toISOString(),
-  }).eq('id', policyId);
-  if (e4) return fail(e4);
+  }).eq('id', policyId).not('status', 'in', '(cancelled,rewritten)').select('id');
+  if (e4 || !marked?.length) {
+    const left = madeIds.length ? await removeRows(sb, 'accrual_entries', madeIds) : null;
+    return { ok: false, error: `${e4?.message ?? 'This policy has already ended.'} Nothing was changed.`
+      + (left ? ` But the write-offs could not be taken back: ${left}` : '') };
+  }
+  await recordAction(sb, policyId, 'rewrite',
+    `Rewritten ${endDate} with a new carrier`, { accrual_ids: madeIds }, prior);
 
-  // The replacement is recorded as a link, not a column — a rewrite can also be
-  // a consolidation of several policies into one.
+  /* The replacement is recorded as a link, not a column — a rewrite can also be a consolidation of
+     several policies into one. The two may be linked already, by a property that moved: the rewrite
+     says more, so it takes that link's place, keeping its note so an undo can put it back. */
+  let unlinked = '';
   if (replacedBy) {
-    await sb.from('policy_links').insert({
+    const { error: eLink } = await sb.from('policy_links').upsert({
       predecessor_id: policyId, successor_id: replacedBy,
       kind: 'rewrite', effective_date: endDate,
-    });
+    }, { onConflict: 'predecessor_id,successor_id' });
+    if (eLink) unlinked = ` But it was not linked to the new policy: ${eLink.message}`;
+    revalidatePath(`/policies/${replacedBy}`);
   }
 
   revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance');
   return { ok: true,
-    message: credit
+    message: (credit
       ? `Rewritten. $${credit.toFixed(2)} credited and written off.`
-      : 'Rewritten. Remaining months written off, no refund expected.' };
+      : 'Rewritten. Remaining months written off, no refund expected.') + unlinked };
 }
 
 /* ------------------------------------------------- reference list management */
@@ -2037,6 +2052,28 @@ async function recordAction(
 }
 
 /**
+ * A rewrite taken back: the policy no longer continues as the one it was rewritten to. Only the links a
+ * rewrite made (they carry its day; one a person linked by hand does not). One that stood in for a property
+ * move goes back to being that.
+ */
+async function unlinkRewrite(sb: any, policyId: string): Promise<string | null> {
+  const made = () => sb.from('policy_links').select('successor_id, note')
+    .eq('predecessor_id', policyId).eq('kind', 'rewrite').not('effective_date', 'is', null);
+  const { data: links, error } = await made();
+  if (error) return error.message;
+  for (const l of (links ?? []) as any[]) {
+    const q = String(l.note ?? '').endsWith(' moved onto this policy')
+      ? sb.from('policy_links').update({ kind: 'property_move' }) : sb.from('policy_links').delete();
+    const { error: e } = await q.eq('predecessor_id', policyId).eq('successor_id', l.successor_id);
+    if (e) return e.message;
+    revalidatePath(`/policies/${l.successor_id}`);
+  }
+  // A change refused by row level security returns no error: look again.
+  const { data: still } = await made();
+  return still?.length ? 'The link to the policy it was rewritten to could not be taken off.' : null;
+}
+
+/**
  * Reverses one recorded action: deletes exactly the rows it created and puts
  * back exactly the fields it changed. Anything done afterwards stays.
  */
@@ -2090,6 +2127,11 @@ export async function undoAction(actionId: string): Promise<Result> {
     const { error: e } = await sb.from('policies')
       .update({ ...act.prior, updated_at: new Date().toISOString() }).eq('id', act.policy_id);
     if (e) return fail(e);
+  }
+
+  if (act.kind === 'rewrite') {
+    const left = await unlinkRewrite(sb, act.policy_id);
+    if (left) return { ok: false, error: left };
   }
 
   const { error: e2 } = await sb.from('policy_actions')
@@ -2147,6 +2189,11 @@ export async function reopenPolicy(policyId: string): Promise<Result> {
     updated_at: new Date().toISOString(),
   }).eq('id', policyId);
   if (e2) return fail(e2);
+
+  if (pol.status === 'rewritten') {
+    const left = await unlinkRewrite(sb, policyId);
+    if (left) return { ok: false, error: left };
+  }
 
   await sb.from('policy_actions')
     .update({ undone_at: new Date().toISOString() })

@@ -10,12 +10,15 @@ import { reviewPoints, toReview, reviewed, pastKey, pastLine, answeredKeys, type
 import { answersFromRaw, askable, scrubMoney, learningText, suggestionsFromRaw } from '@/lib/renewal-ai-prompts';
 import { pastAnswers, learnFacts, ruleSuggestions, mergeSuggestions, type LearnCycle } from '@/lib/renewal-learning';
 import { comparablePremium, partsTotal, structureNote, quoteCarriers, quoteCarrierLabel, checkParts, partKind, MAX_PARTS,
-  checkCombine, combineOf, takenCost, combineCandidates, type OtherPolicy } from '@/lib/renewal-package';
+  checkCombine, combineOf, takenCost, combineCandidates, MAX_COMBINE, type OtherPolicy } from '@/lib/renewal-package';
 import { quoteTitle } from '@/lib/renewal-flow';
 import { assess, DEFAULTS, exclusionQuestions, exclusionsWarning, type QuoteInput } from '@/lib/renewal';
 import { compareBound, bindProblems, manualItems, sameCarrier, partFor, type QuotedTerms } from '@/lib/renewal-bind-check';
 import { canTakeOn, sameCover, ontoPlan, ontoSources, ontoTargets, yearlyRate } from '@/lib/renewal-onto';
 import { spreadCents, planLines, packagePartners, combinePartners, combinedKinds, isPackage, isPropertyOrLiability } from '@/lib/renewal-package';
+
+import { readFileSync } from 'node:fs';
+import { removedProperties, moveNote } from '@/lib/policy-removed';
 
 let n = 0;
 const t = (name: string, fn: () => void) => {
@@ -429,7 +432,12 @@ t('the policies a combined offer takes in are checked', () => {
   assert.ok('entries' in all && all.entries[0].property_ids === null);      // every property ticked is the whole policy
   const some = checkCombine([{ policy_id: 'gl-b', property_ids: ['p4', 'p4', 'zz'] }], 'me', props);
   assert.ok('entries' in some && some.entries[0].property_ids!.join() === 'p4');   // once each, only its own
-  assert.ok('error' in checkCombine(['a', 'b', 'c', 'd'].map((id) => ({ policy_id: id, property_ids: null })), 'me', props));
+  // A master policy takes in one for each location: six was refused when three was the limit (owner, Dec 29 2026).
+  const many = (k: number) => checkCombine(Array.from({ length: k }, (_, i) => ({ policy_id: `o${i}`, property_ids: null })), 'me', props);
+  const six = many(6);
+  assert.ok('entries' in six && six.entries.length === 6);
+  assert.ok('entries' in many(MAX_COMBINE));
+  assert.ok('error' in many(MAX_COMBINE + 1));
 });
 
 t('a policy divided by its properties: one kind, properties apart, every property somewhere', () => {
@@ -815,6 +823,58 @@ t('the added premium is set beside a year as a quote would be', () => {
   assert.equal(yearlyRate(4200, '2026-11-01', '2027-04-20'), 9017.65);
   assert.equal(yearlyRate(1000, '2026-01-01', '2027-01-01'), 1000);
   assert.equal(yearlyRate(1000, '2027-04-20', '2027-04-20'), null);
+});
+
+/* ------------------------------------------ ended, moved and removed (owner, Dec 29 2026) */
+const src = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const between = (s: string, a: string, b: string) => { const i = s.indexOf(a); assert.ok(i >= 0, a); const j = s.indexOf(b, i); return s.slice(i, j < 0 ? undefined : j); };
+
+t('the database takes what the portal saves: a rewritten policy with its day, and as many policies as MAX_COMBINE', () => {
+  const sql = src('scripts/sql/2027-02-14-insurance-rewrite-and-combine.sql');
+  assert.match(sql, /status in \('cancelled', 'rewritten'\) and cancellation_date is not null/);
+  assert.equal(Number(/jsonb_array_length\(combine_with\) between 1 and (\d+)/.exec(sql)?.[1]), MAX_COMBINE);
+  assert.match(between(src('lib/renewal-actions.ts'), 'export async function renewAsPackage', 'export async function renewAsSeparate'), /length: MAX_COMBINE/);
+});
+
+t('a rewrite that does not take leaves nothing behind', () => {
+  const fn = between(src('lib/actions.ts'), 'export async function rewritePolicy', '/* ---');
+  assert.ok(fn.indexOf("removeRows(sb, 'accrual_entries', madeIds)") > 0);
+  assert.ok(fn.indexOf("status: 'rewritten'") < fn.indexOf('recordAction('), 'the action is recorded only once the policy is marked');
+});
+
+t('a rewrite undone or reopened takes its link off, or puts back the property move it stood in for', () => {
+  const s = src('lib/actions.ts');
+  const undo = between(s, 'async function unlinkRewrite', 'export async function undoAction');
+  assert.match(undo, /kind: 'property_move'/);
+  assert.match(undo, /not\('effective_date', 'is', null\)/, 'a link made by hand stays');
+  assert.match(between(s, 'export async function undoAction', 'export async function reopenPolicy'), /unlinkRewrite\(/);
+  assert.match(between(s, 'export async function reopenPolicy', '/* ---'), /unlinkRewrite\(/);
+});
+
+t('a property move never takes the place of a renewal link', () => {
+  const fn = between(src('lib/renewal-actions.ts'), 'export async function linkPropertyMove', '/* ---');
+  assert.match(fn, /ignoreDuplicates: true/);
+  assert.match(fn, /\.eq\('kind', 'property_move'\)/);
+  assert.equal(moveNote(null, '12 Elm Street'), '12 Elm Street moved onto this policy');
+  assert.equal(moveNote('12 Elm Street moved onto this policy', '9 Oak Avenue'), '12 Elm Street, 9 Oak Avenue moved onto this policy');
+  assert.equal(moveNote('12 Elm Street moved onto this policy', '12 Elm Street'), null);
+});
+
+t('a property removed mid-term shows what its own removal wrote off, and where it went', () => {
+  const allocs = [{ id: 'a', premium: '900.00', properties: { name: '9 Oak Avenue' } },
+    { id: 'b', premium: '1200.00', ended_date: '2026-09-25', endorsement_note: 'Sold', properties: { name: '12 Elm Street' } }];
+  const acts = [{ kind: 'remove_property', accrual_ids: ['e1', 'e2'], prior: { ended_allocation_id: 'b' } },
+    { kind: 'return_premium', accrual_ids: ['e3', 'e5'], prior: { return_for: ['b', 'c'] } },
+    { kind: 'cancel', accrual_ids: ['e4'], prior: {} },
+    { kind: 'remove_property', undone_at: '2026-09-26', accrual_ids: ['e6'], prior: { ended_allocation_id: 'b' } }];
+  const e = (id: string, amount: number, allocation_id = 'b') => ({ id, allocation_id, source: 'refund_writeoff', amount });
+  const entries = [e('e1', -100.10), e('e2', -200.20), e('e3', 0.30), e('e4', -50), e('e5', -7, 'c'), e('e6', -9)];
+  const next = [{ successor_id: 'z', kind: 'property_move', policy_number: 'BP-NEXT', note: '112 Elm Street, 12 Elm Street moved onto this policy' }];
+  const [r, ...rest] = removedProperties(allocs, acts, entries, next, true);
+  assert.equal(rest.length, 0);
+  assert.deepEqual([r.name, r.on, r.premium, r.returned, r.note, r.movedTo?.id], ['12 Elm Street', '2026-09-25', 1200, 300, 'Sold', 'z']);
+  assert.deepEqual([removedProperties(allocs, acts, entries, [], false)[0]].map((x) => [x.premium, x.returned, x.movedTo]), [[null, null, null]]);
+  assert.equal(removedProperties(allocs, acts, entries, [{ ...next[0], note: '112 Elm Street moved onto this policy' }], true)[0].movedTo, null);
 });
 
 console.log(`renewal: ${n} checks passed`);
