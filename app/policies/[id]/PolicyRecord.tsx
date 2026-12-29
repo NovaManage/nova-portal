@@ -32,6 +32,7 @@ import {
   removeFinanceAgreement, saveNoteSchedules, openRenewalCycle,
 } from '@/lib/actions';
 import { noteSchedule, noteShareOf, type NotePayment, type NoteMember } from '@/lib/accrual';
+import type { RemovedProperty as Removed } from '@/lib/policy-removed';
 import { draftRewrite, linkPropertyMove } from '@/lib/renewal-actions';
 import ReturnPremiumDrawer, { PaymentsChoice, type OpenReturn } from './ReturnPremium';
 import { recordReturnPremium } from '@/lib/return-premium-actions';
@@ -54,7 +55,7 @@ const none = (t = 'not set') => <span className="n-muted">{t}</span>;
 export default function PolicyRecord(props: any) {
   const toast = useToast();
   const {
-    policy, agreements, allocRows, cash, noteCash, memberTerms, docs, journal, projected,
+    policy, agreements, allocRows, removed = [], cash, noteCash, memberTerms, docs, journal, projected,
     carriers, ptypes, brokerages, contacts, finCos, ties, anyMissing, allocSum, siblings, chain, predecessors, allProperties, financeableOptions,
   actions, renewalCycles, notices = [], claims = [], recs = [],
   noticeConditions = [], renewalBlocks = [], head, figures,
@@ -478,6 +479,33 @@ export default function PolicyRecord(props: any) {
                 </dl>
               </div>
 
+              {/* Seen on the record itself, not only in Activity (owner, Dec 29 2026). */}
+              {removed.length > 0 && (
+                <Card clip aria-labelledby="premoved-h">
+                  <CardHead id="premoved-h" title="Removed mid-term" level={2}
+                    sub="No longer covered by this policy. The share stays in the breakdown, since the premium was written for it." />
+                  <DataTable<Removed> caption="Properties removed from this policy" stickyKey="ins.policy.removed"
+                    rows={removed} rowKey={(r) => r.id}
+                    columns={[
+                      { key: 'name', label: 'Property', render: (r) => <span className="n-strong">{r.name}</span> },
+                      { key: 'on', label: 'Removed', kind: 'date', render: (r) => <span className="n-nowrap">{fmtDate(r.on)}</span> },
+                      ...(seesMoney ? [
+                        { key: 'premium', label: 'Share of premium', kind: 'money' as const,
+                          render: (r: Removed) => (r.premium == null ? <Badge tone="warn">Not set</Badge> : fmtMoney(r.premium)) },
+                        { key: 'returned', label: 'Written off', kind: 'money' as const, render: (r: Removed) => fmtMoney(r.returned ?? 0) },
+                      ] : []),
+                      { key: 'what', label: 'What happened', noSort: true, render: (r) => (
+                        <>
+                          {r.movedTo && <div>Moved to <Link href={`/policies/${r.movedTo.id}`}>{r.movedTo.number}</Link></div>}
+                          {r.note && <div>{r.note}</div>}
+                          {seesMoney && <div className="n-sub">{decidedBy.get(r.id)
+                            ?? (policy.pay_type === 'escrow' ? 'Paid from escrow' : 'How the payments change is not decided yet')}</div>}
+                          {!seesMoney && !r.movedTo && !r.note && <span className="n-muted">No reason was given</span>}
+                        </>) },
+                    ]} />
+                </Card>
+              )}
+
               {(allocRows.length > 1 || policy.is_draft) && (
                 <div className="n-card">
                   <div className="n-card-head">
@@ -495,7 +523,8 @@ export default function PolicyRecord(props: any) {
                   </div>
                   <div className="n-card-body">
                     {/* Without Money and accruals: which properties, not their shares. */}
-                    {!seesMoney ? <ul className="n-bullets">{allocRows.map((a: any) => <li key={a.id}>{a.properties?.name ?? a.entities?.name ?? 'A property'}</li>)}</ul> : <Allocations
+                    {!seesMoney ? <ul className="n-bullets">{allocRows.map((a: any) => <li key={a.id}>{a.properties?.name ?? a.entities?.name ?? 'A property'}
+                      {a.ended_date && <> <Badge tone="stop">Removed {fmtDate(a.ended_date)}</Badge></>}</li>)}</ul> : <Allocations
                       key={allocRows.map((a: any) =>
                         `${a.id}:${a.premium}:${a.property_id}`).join('|')}
                       policyId={policy.id} rows={allocRows}
@@ -1777,7 +1806,8 @@ export default function PolicyRecord(props: any) {
             // Its properties went onto another policy: the two are linked, so each leads to the other.
             const to = String(fd.get('moved_to_policy_id') ?? '');
             if (to) await run(() => linkPropertyMove(policy.id, to,
-              allocRows.map((a: any) => a.properties?.name).filter(Boolean).join(', ') || 'Its properties',
+              // Not one that came off before: it had already gone elsewhere.
+              allocRows.filter((a: any) => !a.ended_date).map((a: any) => a.properties?.name).filter(Boolean).join(', ') || 'Its properties',
               String(fd.get('cancellation_date') ?? '')));
             setDlg(null);
           }}>
@@ -2362,6 +2392,11 @@ export default function PolicyRecord(props: any) {
                 <input id="prec-return-premium" className="n-input money" name="return_premium" placeholder="unearned" />
                 <div className="n-hint">Leave blank to write off the unearned balance.</div>
               </div>
+            </div>
+            <div className="n-field">
+              <label htmlFor="prec-removed-reason">Why it came off</label>
+              <input id="prec-removed-reason" name="reason" placeholder="Optional: sold, moved to another policy" />
+              <div className="n-hint">Shown on the policy’s record, under Removed mid-term.</div>
             </div>
             {policy.pay_type !== 'escrow' && (
               <fieldset className="n-fieldset n-stack tight">

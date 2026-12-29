@@ -13,7 +13,8 @@
 import { revalidatePath } from 'next/cache';
 import { supabaseServer } from '@/lib/supabase/server';
 import { refusal, refusalAll } from '@/lib/permissions/server';
-import { planLines, checkParts, MAX_PARTS, type Line } from '@/lib/renewal-package';
+import { planLines, checkParts, MAX_PARTS, MAX_COMBINE, type Line } from '@/lib/renewal-package';
+import { moveNote } from '@/lib/policy-removed';
 import type { BindItem } from '@/lib/renewal-bind-check';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
 import { savePlanFromForm, addPropertyMidTerm } from '@/lib/actions';
@@ -139,7 +140,7 @@ async function draftPolicy(sb: any, d: Draft, lines: Line[]): Promise<{ id: stri
 
 async function oldPolicies(sb: any, ids: string[]) {
   const { data, error } = await sb.from('policies_seen')
-    .select('*, policy_types(code, name), policy_allocations:policy_allocations_seen(entity_id, property_id, premium, ended_date)')
+    .select('*, policy_types(code, name), policy_allocations:policy_allocations_seen(entity_id, property_id, premium, ended_date, properties(name))')
     .in('id', ids);
   if (error) throw new Error(error.message);
   return (data ?? []) as any[];
@@ -193,7 +194,7 @@ export async function renewAsPackage(cycleId: string | null, policyIds: string[]
   if (refused) return { ok: false, error: refused };
   const selfId = policyIds[0];
   const typed: { policy_id: string; property_ids: string[] | null }[] = fd.has('with_0_policy')
-    ? Array.from({ length: 5 }, (_, i) => ({ policy_id: str(fd.get(`with_${i}_policy`)) ?? '',
+    ? Array.from({ length: MAX_COMBINE }, (_, i) => ({ policy_id: str(fd.get(`with_${i}_policy`)) ?? '',
       property_ids: fd.getAll(`with_${i}_props`).map(String).filter(Boolean) })).filter((e) => e.policy_id)
       .map((e) => ({ ...e, property_ids: e.property_ids.length ? e.property_ids : null }))
     : policyIds.slice(1).filter(Boolean).map((id) => ({ policy_id: id, property_ids: null }));
@@ -270,6 +271,11 @@ export async function renewAsPackage(cycleId: string | null, policyIds: string[]
         body: `${movedWords(p)} renewed on ${number} from ${fmtDate(eff)}, together with ${lead.policy_number}; this renewal goes on for the other properties.` });
     }
     if (p.expiration_date > eff) overlap.push(`${p.policy_number} runs to ${fmtDate(p.expiration_date)}: take ${movedWords(p)} off it from ${fmtDate(eff)} on its page, so they are not insured twice.`);
+  }
+
+  // The same for one taken in whole before its own end, as a master policy does mid-term.
+  for (const p of whole) {
+    if (p.expiration_date > eff) overlap.push(`${p.policy_number} runs to ${fmtDate(p.expiration_date)}: cancel it from ${fmtDate(eff)} on its page, so nothing is insured twice.`);
   }
 
   for (const p of olds) revalidatePath(`/policies/${p.id}`);
@@ -388,6 +394,10 @@ export async function draftRewrite(policyId: string, fd: FormData): Promise<Resu
 /**
  * A property moved from one policy onto another mid-term: the two are linked, so each leads to
  * the other, and both histories show it. Not a renewal (v_policy_chain leaves it out).
+ *
+ * Two policies have one link. When one already renews, rewrites or replaces the other, that link
+ * stays: a property added to a renewal from the policy it renews used to turn "renewed as" into
+ * "a property moved", so the renewal read as having no new policy and could not close (Dec 29 2026).
  */
 export async function linkPropertyMove(fromPolicyId: string, toPolicyId: string, propertyName: string,
   on: string): Promise<Result> {
@@ -395,11 +405,23 @@ export async function linkPropertyMove(fromPolicyId: string, toPolicyId: string,
   const refused = await refusal(sb, 'insurance.policies.details', 'edit');
   if (refused) return { ok: false, error: refused };
   if (!fromPolicyId || fromPolicyId === toPolicyId) return { ok: true };
-  const { error } = await sb.from('policy_links').upsert({
+  const { data: made, error } = await sb.from('policy_links').upsert({
     predecessor_id: fromPolicyId, successor_id: toPolicyId, kind: 'property_move', effective_date: on,
-    note: `${propertyName} moved onto this policy`, created_by: await me(sb),
-  }, { onConflict: 'predecessor_id,successor_id' });
+    note: moveNote(null, propertyName), created_by: await me(sb),
+  }, { onConflict: 'predecessor_id,successor_id', ignoreDuplicates: true }).select('kind');
   if (error) return fail(error);
+  if (!made?.length) {
+    const { data: was, error: e2 } = await sb.from('policy_links').select('kind, note')
+      .eq('predecessor_id', fromPolicyId).eq('successor_id', toPolicyId).maybeSingle();
+    if (e2) return fail(e2);
+    // A second property moved between the same two: named on the same link, beside the first.
+    const note = was?.kind === 'property_move' ? moveNote(was.note, propertyName) : null;
+    if (note) {
+      const { error: e3 } = await sb.from('policy_links').update({ note })
+        .eq('predecessor_id', fromPolicyId).eq('successor_id', toPolicyId).eq('kind', 'property_move');
+      if (e3) return fail(e3);
+    }
+  }
   revalidatePath(`/policies/${fromPolicyId}`); revalidatePath(`/policies/${toPolicyId}`);
   return { ok: true, message: 'The two policies are linked.' };
 }
