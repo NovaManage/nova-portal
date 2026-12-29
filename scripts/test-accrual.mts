@@ -150,6 +150,102 @@ check('one property taken off mid-term follows the same rule on its own line', (
   assert.equal(june.reduce((t: number, w: any) => t + c(w.amount), 0), 15000);     // June keeps $150
 });
 
+/* ------------------------------------- ending a policy after a property came off */
+
+/* $12,000 for 2026: "kept" $4,800 ($400 a month) and "gone" $7,200 ($600 a month), off on 3/31 with
+   $5,400 returned (Apr–Dec), so $1,800 of it was earned. Its schedule rows stay in the ledger. */
+const PR = pol({ totalPremium: 12000, payType: 'paid_in_full' });
+const withIds = (rows: any[], tag: string) => rows.map((r, i) => ({ ...r, id: `${tag}${i}` }));
+const sched = withIds(A.generatePremiumAccrual(PR, [al('kept', 4800), al('gone', 7200)]), 's');
+const offRows = withIds(A.generateCancellation(pol({ totalPremium: 7200 }), sched.filter((r) => r.allocationId === 'gone'),
+  '2026-03-31', 'pro_rata', { actualRefund: 5400 }).writeOffs, 'w');
+const removals = { ended: new Map([['gone', '2026-03-31']]), entryIds: new Set(offRows.map((r) => r.id)) };
+const none = { ended: new Map<string, string>(), entryIds: new Set<string>() };
+const books = [...sched, ...offRows];
+const lineNet = (rows: any[], id: string) => sum(rows.filter((r) => r.allocationId === id).map((r) => r.amount));
+/** The removed property is untouched: $1,800 earned Jan–Mar, nothing after, no entry of the cancellation's. */
+const goneStands = (r: any) => {
+  assert.ok(r.writeOffs.every((w: any) => w.allocationId === 'kept'));
+  const all = [...books, ...r.writeOffs].filter((x: any) => x.allocationId === 'gone');
+  assert.equal(lineNet(all, 'gone'), 180000);
+  assert.equal(lineNet(all.filter((x: any) => x.periodMonth > '2026-03-01'), 'gone'), 0);
+};
+
+check('cancelled pro rata after a removal: the refund is on what is still covered, and the removed property stands', () => {
+  const r = A.planEnding(PR, books, removals, '2026-06-30', 'pro_rata');
+  // $4,800 × 185 / 365 = $2,432.88, not the $6,082.19 the whole premium would give
+  assert.equal(c(r.expectedRefund), 243288);
+  assert.equal(netOf(r), -243288);
+  goneStands(r);
+  assert.equal(lineNet([...books, ...r.writeOffs], 'kept'), 480000 - 243288);
+  // Jul–Dec come off at $400, once
+  for (const m of ['07', '08', '09', '10', '11', '12']) {
+    assert.equal(sum(r.writeOffs.filter((w: any) => w.periodMonth === `2026-${m}-01`).map((w: any) => w.amount)), -40000);
+  }
+});
+check('cancelled flat after a removal: only what is still covered comes back; the earned part of the other stays', () => {
+  const r = A.planEnding(PR, books, removals, '2026-01-01', 'flat');
+  assert.equal(c(r.expectedRefund), 480000);
+  assert.equal(netOf(r), -480000);
+  goneStands(r);
+  assert.equal(lineNet([...books, ...r.writeOffs], 'kept'), 0);
+});
+check('cancelled short rate after a removal: the carrier earned it on the whole policy, less what the removal returned', () => {
+  // $12,000 − $5,400 returned − $4,500 earned ($1,800 of it on the removed property) = $2,100
+  const r = A.planEnding(PR, books, removals, '2026-06-30', 'short_rate', { carrierEarnedPremium: 4500 });
+  assert.equal(c(r.expectedRefund), 210000);
+  assert.equal(netOf(r), -210000);
+  goneStands(r);
+  // The removal was trued up to $5,300: $100 less came back then, so $100 more is due now
+  const up = { ...offRows[0], id: 'u', amount: 100, source: 'cancellation_adjustment' };
+  const trued = { ...removals, entryIds: new Set([...removals.entryIds, 'u']) };
+  assert.equal(c(A.planEnding(PR, [...books, up] as any, trued, '2026-06-30', 'short_rate',
+    { carrierEarnedPremium: 4500 }).expectedRefund), 220000);
+});
+check('rewritten after a removal: no credit, or a credit, lands only on what is still covered', () => {
+  for (const credit of [0, 1000]) {
+    const r = A.planEnding(PR, books, removals, '2026-06-30', 'pro_rata', { actualRefund: credit });
+    assert.equal(netOf(r), 0 - c(credit));
+    goneStands(r);
+  }
+});
+check('after a removal only the covered share of the taxes is kept out of the refund', () => {
+  // $600 of taxes, 40% on what is still covered: ($4,800 − $240) × 185 / 365 = $2,311.23
+  assert.equal(c(A.planEnding(PR, books, removals, '2026-06-30', 'pro_rata', { nonRefundable: 600 }).expectedRefund), 231123);
+});
+check('a policy cannot end before a removal already on record, except flat', () => {
+  assert.throws(() => A.planEnding(PR, books, removals, '2026-03-30', 'pro_rata'), /Undo that removal/);
+  assert.doesNotThrow(() => A.planEnding(PR, books, removals, '2026-03-31', 'pro_rata'));
+});
+check('with nothing removed, ending a policy is the cancellation it always was', () => {
+  for (const basis of ['pro_rata', 'flat', 'short_rate'] as const) {
+    const o = { carrierEarnedPremium: 6000, nonRefundable: 600 };
+    assert.deepEqual(A.planEnding(PR, sched, none, '2026-06-30', basis, o), A.generateCancellation(PR, sched, '2026-06-30', basis, o));
+  }
+});
+check('the refund that arrives is measured against the cancellation alone and split over the covered lines', () => {
+  const PT = pol({ totalPremium: 13000.01 });
+  const s3 = withIds(A.generatePremiumAccrual(PT, [al('kept', 4800), al('kept2', 1000.01), al('gone', 7200)]), 's');
+  const up = { ...offRows[0], id: 'u', amount: -50 };            // the removal, trued up when its check came
+  const rem = { ...removals, entryIds: new Set([...removals.entryIds, 'u']) };
+  const before = [...s3, ...offRows, up];
+  const r = A.planEnding(PT, before, rem, '2026-06-30', 'pro_rata');
+  const after = [...before, ...withIds(r.writeOffs, 'c')];
+  assert.equal(A.planRefundDifference(after, rem, r.expectedRefund).diffCents, 0);
+  const d = A.planRefundDifference(after, rem, r.expectedRefund - 100.01);
+  assert.equal(d.diffCents, -10001);
+  assert.deepEqual(d.lines.map((l) => l.row.allocationId), ['kept', 'kept2']);
+  assert.equal(d.lines.reduce((t, l) => t + l.shareCents, 0), -10001);
+});
+check('a refund on a policy cancelled before the fix still ties for the whole policy', () => {
+  // The old way: the removed line was written off again with the rest.
+  const old = withIds(A.generateCancellation(PR, sched, '2026-06-30', 'pro_rata').writeOffs, 'c');
+  const d = A.planRefundDifference([...books, ...old], removals, 2432.88);
+  assert.equal(d.appliedCents, 608219);
+  assert.equal(d.diffCents, 243288 - 608219);
+  assert.deepEqual(d.lines.map((l) => l.row.allocationId), ['kept']);
+});
+
 /* ----------------------------------------------------------- endorsement */
 
 check('an endorsement spreads over the months left, and a return premium spreads the same way', () => {
