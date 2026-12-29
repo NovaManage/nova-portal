@@ -37,6 +37,10 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
   - `PurchaseOrders/{id}/Receive`
   - `PurchaseOrders/{id}/Close`
   - Their bodies are **not known yet**. Don't guess on live books; get the help page first.
+  - **`POST PurchaseOrders/{id}/Receive` with an empty body `{}` receives every line in full.** It set each detail's `QuantityReceived` to its `Quantity` and the PO to "Fulfilled" (NS69, Dec 29 2026, sent as a probe; the appliances hadn't arrived). Never send it to find out what it expects.
+  - `PurchaseOrders/{id}/Reopen` also exists (GET answers 405); its body is unknown.
+  - These don't exist (404): `Unreceive`, `UndoReceive`, `ReverseReceive`, `Unapprove`, `Cancel`, `Fulfill`, `LinkBill`, `ConvertToBill`, `CreateBills`, `ReceiveAndBill`.
+- **`PurchaseOrders/{id}/Bills`** (GET) lists the PO's bills (it answers 500 "Input string was not in a correct format" when there is none). POST to it is refused (405); so is POST to `Bills/{id}/PurchaseOrder`.
 - `PurchaseOrders/{id}/Bill` (GET) lists the PO's bill; it is empty when there is none. `PurchaseOrders/{id}/CreateBill` doesn't exist.
 
 ### Bills
@@ -46,9 +50,13 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
   - Also: `AccountID`, `TransactionDate`, `PostDate`, `DueDate`, `Comment`, optional `BankID`, and `BillDetails` (`PropertyID`, `GLAccountID`, `Amount`, `Comment`, `SortOrder`).
 - **Linking to a PO:**
   - A bill the office makes from a PO shows `PurchaseOrderID` on the bill and `BillID` on the PO (Bill 13836 ↔ PO 73).
-  - **`PurchaseOrderID` sent when the bill is created is ignored** (Bill 13940, Dec 29 2026: it saved as -1). How to link through the API is still open.
+  - **`PurchaseOrderID` sent when the bill is created is ignored** (Bill 13940, Dec 29 2026: it saved as -1). It is also ignored on a full save of the bill, and the PO's `BillID` is ignored on a full save of the PO: both are read-only.
+  - The office's link was made from the PO: bill 13836 was entered on Dec 3, before its PO, and was not touched again, while PO 73 was approved, received and given its `BillID` together on Dec 24. So the link is most likely set by the PO's receive step in Rent Manager, with the bill chosen there. How the API does it is still open.
 - **`GET Bills/{id}` can answer 404** for a bill that exists (13940). Read a single bill with `GET Bills?filters=ID,eq,{id}`.
-- A **collection POST with an ID** (`POST Bills` with `[{ID, ...}]`) is a full save, not a partial one. It refused "A valid bill date must be set", and it would replace whatever fields you leave out. Don't use it to change one field.
+- **Changing one field of a bill:** a collection POST with an ID (`POST Bills` with `[{ID, ...}]`) is a full save, not a partial one.
+  - It refused "A valid bill date must be set" when sent with only a few fields, and it would replace whatever you leave out.
+  - It worked when sent with the whole record as read (every field, each detail with its `BillDetailID`) plus the record's `ConcurrencyID`. Without `ConcurrencyID` it answers "Unable to update the record. Reload the data". This is how bill 13940's `Reference` was set (Dec 29 2026).
+- **Reading a whole record:** a plain GET leaves out fields holding their default (-1, empty, false). Name them in `fields` to see them, for example `PurchaseOrderID` on a bill or `BillID` on a PO. A name Rent Manager doesn't know is dropped without an error, which makes `fields` a safe way to test whether a field exists. An unknown `embeds` name answers 404 "The given key was not present in the dictionary".
 - **Files:**
   - `POST Bills/{id}/UploadAttachment` (multipart, field `file`) attaches a file; the uploaded file name becomes its name in Rent Manager.
   - `GET Bills/{id}/Attachments` lists them, each with a `File.DownloadURL`.
