@@ -498,6 +498,49 @@ export function unitAgrees<U extends { rm_location_id: number; rm_unit_id: numbe
   return named.length === 1 && named[0].rm_unit_id === u.rm_unit_id;
 }
 
+const STREET_KIND = /^(?:st|stre\w*|ave|rd|blvd|pl|ct|dr|ln|ter|pkwy|cir|hwy|n|s|e|w)$/;
+/** How many letters two words differ by. */
+function lettersApart(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+/** Whether an address is on a unit's street: the same house number, and the street's name but for a letter or two. */
+function sameStreet(address: string | null, street: string | null): boolean {
+  const a = splitAddress(address), u = splitAddress(street);
+  if (!a.numbers.length || !u.numbers.length) return true; // nothing to compare
+  const name = (s: string) => s.split(' ').slice(1).filter((w) => !STREET_KIND.test(w));
+  if (!a.numbers.some((n) => n.split(' ')[0] === u.numbers[0].split(' ')[0])) return false;
+  const want = name(u.numbers[0]), key = want.join('');
+  return lettersApart(name(a.numbers[0]).slice(0, want.length).join(''), key) <= Math.min(2, Math.max(1, Math.floor(key.length / 4)));
+}
+
+export type UnitFlag = { kind: 'none' | 'unit' | 'street'; title: string; line: string };
+/**
+ * What is wrong with an open case's Rent Manager unit: none chosen, a different unit from the one the case
+ * names, or a unit on another street than the letter's. Shown on the case and in the register until a person
+ * fixes it or accepts it with a reason (owner, Dec 29 2026).
+ */
+export function unitFlag<U extends { rm_location_id: number; rm_unit_id: number; name: string; street: string | null }>(
+  c: { closed_on: string | null; address: string | null; unit_name: string | null; rm_location_id: number | null; rm_unit_id: number | null; unit_ok_at: string | null },
+  units: U[]): UnitFlag | null {
+  if (c.closed_on || c.unit_ok_at) return null;
+  if (c.rm_unit_id == null) return { kind: 'none', title: 'No Rent Manager unit',
+    line: `${c.unit_name ? `The case says “${c.unit_name}”, which is not tied to a Rent Manager unit. ` : ''}A work order needs one.` };
+  const u = units.find((x) => x.rm_unit_id === c.rm_unit_id && x.rm_location_id === c.rm_location_id);
+  if (!u) return null;
+  const name = u.name.trim();
+  if (c.unit_name && c.unit_name !== name && !unitAgrees({ address: c.address, unit: c.unit_name }, u, units)) return { kind: 'unit', title: 'Check the unit',
+    line: `The case says “${c.unit_name}”, but its Rent Manager unit is ${name}.` };
+  if (!sameStreet(c.address, u.street)) return { kind: 'street', title: 'Check the unit',
+    line: `The letter’s address is “${c.address}”, but the case’s Rent Manager unit is ${name} at ${u.street}.` };
+  return null;
+}
+
 export type UnitRow = { rm_location_id: number; rm_unit_id: number; property_id: string | null; name: string; street: string | null };
 export type UnitMatch = { how: 'unit' | 'building' | 'none'; unit: UnitRow | null; candidates: UnitRow[]; property_id: string | null };
 

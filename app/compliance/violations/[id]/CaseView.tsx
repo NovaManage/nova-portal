@@ -6,13 +6,14 @@ import type { CaseDetail, CaseItem, Issuer, PropertyPick, UnitPick } from '@/lib
 import type { CallRow, ItemInput } from '@/lib/compliance-violations-actions';
 import {
   addCaseNote, attachLettersAgain, calledForReinspection, callsWith, closeCase, saveAppeal, createWorkOrder, deleteCase, letterLink, linkOrder, recordReinspection, refreshCase,
-  removeItem, reopenCase, saveItem, setItemStates, suggestUnit, unlinkOrder, updateCase,
+  acceptUnit, removeItem, reopenCase, saveItem, setItemStates, unlinkOrder, updateCase,
 } from '@/lib/compliance-violations-actions';
 import {
-  categoriesOf, docTypeLabel, forTechnician, isOpen, matchUnit, needsSetting, orderText, phoneDigits, stageLabel, stageNext, unitAgrees, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
-  ORDER_WORD_LABEL, SEP, type AppealResult, type ItemState,
+  categoriesOf, docTypeLabel, forTechnician, isOpen, needsSetting, orderText, phoneDigits, stageLabel, stageNext, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
+  ORDER_WORD_LABEL, SEP, type AppealResult, type ItemState, type UnitFlag,
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
+import { UnitDialog, unitKey, unitLine, unitsAt } from '@/components/compliance/UnitDialog';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardHead, Confirm, DL, Detail, Dialog, Field, Footnote, LinkButton, Money, Page, PageHead, PropertySelect,
   Seg, TextButton, Timeline, fmtDate, fmtDateTime, fmtMoney, plural,
@@ -35,9 +36,9 @@ type Ask = null | 'order' | 'link' | 'close' | 'result' | 'called' | 'appeal' | 
  * letters and the case's details. The stage is never picked by hand: it follows the dates, the items and
  * the AppWork orders (lib/compliance-violations-core.ts stageOf).
  */
-export default function CaseView({ c, today, dueSoonDays, people, issuers, properties, units, canEdit, canOrder, ordersOn }: {
+export default function CaseView({ c, today, dueSoonDays, people, issuers, properties, units, flag, canEdit, canOrder, ordersOn }: {
   c: CaseDetail; today: string; dueSoonDays: number; people: { id: string; name: string }[]; issuers: Issuer[]; properties: PropertyPick[]; units: UnitPick[];
-  canEdit: boolean; canOrder: boolean; ordersOn: boolean;
+  flag: UnitFlag | null; canEdit: boolean; canOrder: boolean; ordersOn: boolean;
 }) {
   const r = c.row;
   const { run, busy } = useRun();
@@ -55,7 +56,6 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   const callWho = s8 ? 'the agency' : 'the inspector';
   const callPhone = r.contact_phone ?? r.issuer_phone;
   const ap = r.appeal;
-  const saved = units.find((u) => u.rm_unit_id === r.rm_unit_id && u.rm_location_id === r.rm_location_id) ?? null;
 
   const attention = [
     ap?.state === 'to_file' && { title: ap.late ? `The appeal was due ${fmtDate(ap.due)}` : `File the appeal by ${fmtDate(ap.due)}`,
@@ -69,10 +69,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       line: `Work order #${toSet[0].order_id} is done, and the technician’s notes did not say whether ${toSet.length === 1 ? 'it was' : 'these were'} fixed. Set ${toSet.length === 1 ? 'it' : 'each'} under Items.`, tone: 'warn' as const },
     !r.closed_on && r.stage === 'needs_order' && repairs.length > 0 && { title: 'No work order for the repairs', line: `${plural(repairs.length, 'repair')} with no technician on it.`, tone: 'warn' as const },
     s8 && r.abated_from && !r.closed_on && { title: 'Payment abated', line: `Since ${fmtDate(r.abated_from)}: ${fmtMoney(r.hap_lost_cents / 100)} not paid so far.${r.contract_ends ? ` The contract ends ${fmtDate(r.contract_ends)} if it still fails.` : ''}`, tone: 'stop' as const },
-    // The unit as written and the Rent Manager unit saved are two different units: one of them is wrong.
-    !r.closed_on && saved && r.unit_name && !unitAgrees({ address: r.address, unit: r.unit_name }, saved, units) && saved.name.trim() !== r.unit_name && { title: 'Check the unit',
-      line: `The case says “${r.unit_name}”, but its Rent Manager unit is ${saved.name.trim()}. Choose the right one under Details.`, tone: 'warn' as const },
-    !r.rm_unit_id && !r.closed_on && { title: 'No Rent Manager unit chosen', line: `${r.unit_name ? `The case says “${r.unit_name}”, which is not tied to a Rent Manager unit. ` : ''}A work order needs one.`, tone: 'warn' as const },
+    flag && { title: flag.title, line: `${flag.line}${canEdit ? ' Fix it, or accept it with a reason, under Details.' : ''}`, tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
   const openLetter = async (id: string) => {
@@ -228,7 +225,9 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 { label: 'Their number', value: r.ref_no ?? '', mono: true },
                 r.lookup && { label: 'Their records', value: <a className="n-link" href={r.lookup} target="_blank" rel="noreferrer">Look this address up</a> },
                 { label: 'Property', value: r.property },
-                { label: 'Unit', value: r.unit_name ?? (r.rm_unit_id ? 'Chosen' : 'Not chosen') },
+                { label: 'Unit', value: <>{r.unit_name ?? (r.rm_unit_id ? 'Chosen' : 'Not chosen')}
+                  {r.unit_ok_at && <div className="n-sub">Accepted {fmtDate(r.unit_ok_at.slice(0, 10))}: {r.unit_ok_why}</div>}
+                  {flag && canEdit && <div><TextButton onClick={() => setAsk('unit')}>Fix or accept the unit</TextButton></div>}</> },
                 r.letter_date && { label: 'Letter dated', value: fmtDate(r.letter_date) },
                 r.inspection_date && { label: 'Inspected', value: fmtDate(r.inspection_date) },
                 { label: 'Received', value: fmtDate(r.received_on) },
@@ -264,7 +263,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       {ask === 'result' && <ResultDialog s8={s8} items={openItems} today={today} initial={r.reinspect_on} busy={busy} onClose={close}
         onSave={(input) => run(() => recordReinspection(r.id, input)).then(({ ok }) => done(ok))} />}
       {ask === 'close' && <CloseDialog s8={s8} today={today} busy={busy} onClose={close} onSave={(input) => run(() => closeCase(r.id, input)).then(({ ok }) => done(ok))} />}
-      {ask === 'unit' && <UnitDialog r={r} properties={properties} units={units} busy={busy} onClose={close}
+      {ask === 'unit' && <UnitDialog r={r} flag={flag} onAccept={(why) => run(() => acceptUnit(r.id, why)).then(({ ok }) => done(ok))} properties={properties} units={units} busy={busy} onClose={close}
         onSave={(f) => run(() => updateCase(r.id, f)).then(({ ok }) => done(ok))} />}
       {ask === 'details' && <DetailsDialog c={c} people={people} issuers={issuers} properties={properties} units={units} busy={busy} onClose={close}
         onSave={(f) => run(() => updateCase(r.id, f)).then(({ ok }) => done(ok))} />}
@@ -576,57 +575,6 @@ function ItemDialog({ item, busy, onClose, onSave }: { item: CaseItem | null; bu
   return <Dialog wide title={item ? `Item ${item.seq}` : 'Add an item'} onClose={onClose}
     footer={<Foot busy={busy} label={item ? 'Save the item' : 'Add the item'} disabled={!i.description.trim()} onClose={onClose} onSave={() => onSave(i)} />}>
     <ItemFields i={i} set={set} idPrefix="it" />
-  </Dialog>;
-}
-
-const unitKey = (u: { rm_location_id: number | null; rm_unit_id: number | null }) => (u.rm_unit_id != null ? `${u.rm_location_id}-${u.rm_unit_id}` : '');
-const unitLine = (u: UnitPick) => `${u.name}${u.street ? `${SEP}${u.street}` : ''}`;
-/** The units of a property and of every part under it (the property foundation's rule). */
-const unitsAt = (units: UnitPick[], properties: PropertyPick[], propertyId: string) => {
-  const within = new Set(properties.find((p) => p.id === propertyId)?.within ?? [propertyId]);
-  return units.filter((u) => u.property_id && within.has(u.property_id));
-};
-/** What a chosen unit saves: its id and its location together, since a unit's id means nothing in another location. */
-const unitFields = (u: UnitPick) => ({ rm_location_id: u.rm_location_id, rm_unit_id: u.rm_unit_id, unit_name: u.name.trim(), ...(u.property_id ? { property_id: u.property_id } : {}) });
-
-/** Choose the case's Rent Manager unit, with the one at the case's address offered when only one fits. */
-function UnitDialog({ r, properties, units, busy, onClose, onSave }: { r: CaseDetail['row']; properties: PropertyPick[]; units: UnitPick[]; busy: boolean;
-  onClose: () => void; onSave: (f: Record<string, any>) => void }) {
-  const here = useMemo(() => unitsAt(units, properties, r.property_id), [units, properties, r.property_id]);
-  const found = useMemo(() => matchUnit(r.address, r.unit_name, units).unit as UnitPick | null, [units, r.address, r.unit_name]);
-  const [key, setKey] = useState(found ? unitKey(found) : '');
-  const [ai, setAi] = useState<{ looking: boolean; key: string | null; why: string }>({ looking: !found, key: null, why: '' });
-  // The address alone does not say: AI looks through Rent Manager's list. The person still saves it.
-  useEffect(() => {
-    if (found) return;
-    let live = true;
-    suggestUnit(r.id).then((s) => {
-      if (!live) return;
-      setAi('error' in s ? { looking: false, key: null, why: '' } : { looking: false, key: s.key, why: s.why });
-      if (!('error' in s) && s.key) setKey((k) => k || s.key!);
-    }).catch(() => live && setAi({ looking: false, key: null, why: '' }));
-    return () => { live = false; };
-  }, [found, r.id]);
-  const unit = units.find((u) => unitKey(u) === key) ?? null;
-  // A likely unit at another property is offered too: the case may be filed under the wrong one.
-  const elsewhere = units.filter((u) => (unitKey(u) === ai.key || (found && unitKey(u) === unitKey(found))) && !here.includes(u));
-  const hint = found && key === unitKey(found) ? 'Found by the case’s address. Check that it is the right one.'
-    : ai.looking ? 'AI is looking for it in Rent Manager…'
-    : ai.key && key === ai.key ? `Suggested by AI. ${ai.why} Check that it is the right one.`
-    : `${!ai.key && ai.why ? `AI found no single unit: ${ai.why} ` : ''}For a whole building, choose the unit the work is in, or make the order in AppWork and link it.`;
-  return <Dialog title="Choose the unit" onClose={onClose}
-    footer={<Foot busy={busy} label="Save the unit" disabled={!unit} onClose={onClose} onSave={() => unit && onSave(unitFields(unit))} />}>
-    <div className="n-stack">
-      <p>The case is at {r.address || r.property}{r.unit_name ? <>, and names the unit “{r.unit_name}”</> : null}.</p>
-      {here.length + elsewhere.length === 0 && !ai.looking ? <p className="n-sub">Rent Manager has no units at {r.property}. Check the property in the case’s details, or make the order in AppWork and link it.</p>
-        : <Field label="Unit in Rent Manager" htmlFor="cu-unit" hint={hint}>
-          <select id="cu-unit" className="n-select" value={key} onChange={(e) => setKey(e.target.value)}>
-            <option value="">Not chosen</option>
-            {elsewhere.length > 0 && <optgroup label="At another property (the case moves there)">{elsewhere.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}</optgroup>}
-            {here.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}
-          </select>
-        </Field>}
-    </div>
   </Dialog>;
 }
 

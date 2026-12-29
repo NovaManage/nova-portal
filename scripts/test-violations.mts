@@ -8,7 +8,7 @@ import {
   addDays, awDate, awUnitFor, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
-  appealOf, callFor, lookupUrl, phoneDigits, letterFileProblem, movedLetters, theLetterItself, unitAgrees, unitsNamed, LETTER_MAX_BYTES, UNIT_SCHEMA,
+  appealOf, callFor, lookupUrl, phoneDigits, letterFileProblem, movedLetters, theLetterItself, unitAgrees, unitFlag, unitsNamed, LETTER_MAX_BYTES, UNIT_SCHEMA,
 } from '@/lib/compliance-violations-core';
 
 let n = 0;
@@ -547,6 +547,29 @@ t('units are settled on filing and every morning, and never over a person’s ch
   assert.ok(/sure: a\.sure && unitAgrees\(/.test(src), 'AI being sure is not enough');
   const run = readFileSync('lib/compliance-violations-run.ts', 'utf8');
   assert.ok(run.indexOf('settleUnits(db, null') > 0 && run.indexOf('settleUnits(db, null') < run.indexOf('out.hap = await'), 'before the payments, read by unit');
+});
+
+t('a case is flagged for a missing or wrong unit until it is fixed or accepted', () => {
+  let id = 1;
+  const at = (street: string, names: string[]) => names.map((n) => ({ rm_location_id: 1, rm_unit_id: id++, property_id: street, name: `${/^\d+/.exec(street)![0]}-${n}`, street: `${street} Unit ${n}` }));
+  const units = [...at('48 Example Street', ['A11', 'B4']), ...at('46 Oak Street', ['101']), ...at('9 Hawthorne Street', ['5']), ...at('554 Upper Sample Hwy', ['B2'])];
+  const flag = (address: string | null, unit_name: string | null, on: string | null, more = {}) => {
+    const u = units.find((x) => x.name === on);
+    return unitFlag({ closed_on: null, address, unit_name, rm_location_id: u?.rm_location_id ?? null, rm_unit_id: u?.rm_unit_id ?? null, unit_ok_at: null, ...more }, units)?.kind ?? null;
+  };
+  assert.equal(flag('48 Example St', '#ENTIRE BLD', null), 'none');
+  assert.equal(flag('48 Example Street B4', '48-b4', '48-A11'), 'unit', 'the case names another unit');
+  assert.equal(flag('48 Example Street B4', '48-B4', '48-B4'), null);
+  assert.equal(flag('46 Elder Street Unit 101, Hartford, CT 06106', '46-101', '46-101'), 'street', 'another street with the same number');
+  assert.equal(flag('48 Oak St', '46-101', '46-101'), 'street', 'another house number');
+  assert.equal(flag('9 HAWTHORN', '9-5', '9-5'), null, 'a street misspelled by a letter is the same street');
+  assert.equal(flag('554 Uper Sample Highway Apt B-2, Hartford, CT 06109', '554-B2', '554-B2'), null);
+  assert.equal(flag(null, '9-5', '9-5'), null, 'no address, nothing to compare');
+  assert.equal(flag('48 Example St', '#ENTIRE BLD', null, { unit_ok_at: '2026-12-29T00:00:00Z' }), null, 'accepted');
+  assert.equal(flag('48 Example St', null, null, { closed_on: '2026-12-29' }), null, 'closed');
+  const act = readFileSync('lib/compliance-violations-actions.ts', 'utf8');
+  assert.ok(/if \(!reason\) return \{ ok: false, error: 'Say why the unit is right\.' \}/.test(act), 'a reason is required on the server');
+  assert.ok(/unit_ok_why: null, unit_ok_at: null, unit_ok_by: null/.test(act), 'a changed unit or address is looked at again');
 });
 
 t('a work order waits for the Rent Manager unit, on the page and on the server', () => {
