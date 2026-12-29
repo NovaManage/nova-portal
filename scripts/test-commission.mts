@@ -10,6 +10,9 @@ import {
   analyseCommission, billType, isRentType, monthsBetween, moveInRent, type LineTarget, type RmLocationRead,
 } from '../lib/payroll-commission-rm.ts';
 import * as E from '../lib/payroll-engine.ts';
+import {
+  agentPayments, codesIn, judgeAgentList, listTotalsAgree, oneApart, parseAgentList, readAgentSetting,
+} from '../lib/payroll-commission-agent.ts';
 import { commissionChecks, checksTie } from '../lib/payroll-commission-fc.ts';
 import { commissionSummary } from '../lib/payroll-commission-summary.ts';
 import { proposeLocation } from '../lib/rm-mapping-propose.ts';
@@ -453,6 +456,123 @@ check('the Rent Manager mapping reads 5003 from each location’s own chart of a
   const lines = proposeLocation({ locationId: 12, name: 'Carriage - Regency', portal: 'CRA', rows, properties: [],
     glRoles: [{ role: 'commission', number: '5003' }, { role: 'payroll_wages', number: '5051' }] });
   assert.deepEqual(lines.filter((l) => l.kind === 'gl_account').map((l) => [l.portal_key, l.rm_id]), [['5003', '602'], ['5051', '458']]);
+});
+
+/* ------------------------------------- the agent paid by check, from his list */
+
+const agentUnits = new Map(['50-N415', '100-209', '73-C05', '9V-107', '25-Rear', '11-C9', '34-A8', '44-D4', '65-208', '17-202']
+  .map((code) => [code.toLowerCase(), { code, rmUnit: code, shortName: 'CRA' }]));
+const agentPeriod = { startsOn: '2026-11-15', endsOn: '2026-12-14' };
+const mi = (code: string, x: any = {}) => ({ code, typeCode: 'MI', charge: 450, noBill: false, ...x });
+const found = (code: string, moveIn: string | null, x: any = {}): any => ({ key: `${code}|MI`, code, typeCode: 'MI',
+  place: { locationId: 4, locationName: 'Carriage - Regency', unitId: 1, unit: code },
+  tenant: moveIn ? { tenantId: 1, name: 'Tess Tenant', moveIn, moveOut: null } : null, rent: { amount: 1000, from: null, types: [] },
+  term: null, transfer: null, backBilled: [], suggest: null, flags: [], facts: [], ...x });
+const rmCheck = (Reference: string, TransactionDate: string, lines: string[], x: any = {}) => ({ ID: Number(Reference), Reference, TransactionDate, IsReversed: false,
+  CheckDetails: lines.map((Comment) => ({ GLAccountID: 248, Amount: 50, Comment })), ...x });
+const judge = (codes: string[], x: any = {}) => judgeAgentList({ lines: codes.map((code) => ({ raw: code, code })), units: agentUnits,
+  review: [], period: agentPeriod, findings: {}, payments: [], decisions: {}, amountCents: 5000, moveInShare: 0.45, ...x });
+
+check('one total of twice the units read means half were not read, not that the list agrees', () => {
+  const l = (n: number, totals: number[]) => ({ lines: Array.from({ length: n }, () => ({ raw: 'x', code: 'x' })), totals });
+  assert.equal(listTotalsAgree(l(1, [10000]), 5000), false);
+  assert.equal(listTotalsAgree(l(3, [10000, 5000, 15000]), 5000), true);
+  assert.equal(listTotalsAgree(l(3, [10000, 5000]), 5000), true);
+  assert.equal(listTotalsAgree(l(3, [20000, 15000]), 5000), false);
+});
+
+check('his list: codes of every shape, headings and totals told apart, nothing dropped in silence', () => {
+  const l = parseAgentList('Carriage\n50-N415\n25-Rear\n1. 73 – C05 Tess Tenant $50\nTotal: $150\n\nSBM\n9V-107, 100-209\nTotal $100\ncall me 5pm', agentUnits);
+  assert.deepEqual(l.lines.map((x) => x.code), ['50-N415', '25-Rear', '73-C05', '9V-107', '100-209']);
+  assert.deepEqual(l.other, ['Carriage', 'SBM', 'call me 5pm']);
+  assert.deepEqual(l.totals, [15000, 10000]);
+  assert.equal(listTotalsAgree(l, 5000), true);
+  assert.equal(listTotalsAgree({ ...l, totals: [30000] }, 5000), false);
+  assert.equal(listTotalsAgree({ ...l, totals: [] }, 5000), null);
+  assert.deepEqual(codesIn('1 - 50-N415'), ['50-N415']);
+  assert.deepEqual(codesIn('50 N415 and 60 N415', agentUnits), ['50-N415']);     // no dash: only a unit on the listing
+});
+
+check('a move-in on this payroll and charged to the owner is paid; nothing else is without a person', () => {
+  const v = judge(['50-N415', '34-A8', '44-D4', '50-N415'], {
+    review: [mi('50-N415'), mi('34-A8', { charge: 0 }), { code: '44-D4', typeCode: 'T', charge: 50 }],
+    findings: { '50-n415': found('50-N415', '2026-12-01'), '34-a8': found('34-A8', '2026-12-01'), '44-d4': found('44-D4', '2026-12-01') } });
+  assert.deepEqual(v.rows.map((r) => [r.status, r.pay, r.needs]), [['ok', true, false], ['not_charged', false, true], ['transfer', false, true], ['repeat', false, false]]);
+  assert.equal(v.payCents, 5000);
+  assert.equal(v.needs, 2);
+});
+
+check('his own row in the file charges nobody, so it proves nothing', () => {
+  assert.equal(judge(['50-N415'], { review: [mi('50-N415', { noBill: true, charge: 0 })], findings: { '50-n415': found('50-N415', '2026-12-01') } }).rows[0].status, 'late');
+});
+
+check('a move-in that missed the payroll waits for its back-charge, and is paid once Rent Manager shows it', () => {
+  const late = judge(['65-208'], { findings: { '65-208': found('65-208', '2026-12-13') } }).rows[0];
+  assert.equal(late.status, 'late'); assert.equal(late.pay, false);
+  assert.deepEqual(late.backCharge, { location: 'Carriage - Regency', property: 'CRA', unit: '65-208', rent: 1000, charge: 450 });
+  const billed = [{ date: '2026-12-17', amount: 450, type: 'Move In', bill: '', sameType: true }];
+  const now = judge(['65-208'], { findings: { '65-208': found('65-208', '2026-12-13', { backBilled: billed, flags: [{ kind: 'back_billed', text: '' }] }) } }).rows[0];
+  assert.equal(now.status, 'ok'); assert.equal(now.pay, true);
+});
+
+check('no move-in, a unit Rent Manager could not place, and a code not on the listing all wait', () => {
+  const v = judge(['65-208', '17-202', '200-209'], { review: [mi('100-209')], findings: {
+    '65-208': found('65-208', '2025-03-01', { flags: [{ kind: 'no_move_in', text: '' }] }),
+    '17-202': found('17-202', null, { place: null, flags: [{ kind: 'not_found', text: 'There is no unit.' }] }) } });
+  assert.deepEqual(v.rows.map((r) => r.status), ['no_move_in', 'not_read', 'unknown']);
+  assert.ok(v.rows.every((r) => r.needs && !r.pay));
+  assert.deepEqual(v.rows[2].suggest, ['100-209']);                               // Dec 2026: one digit out
+});
+
+check('paid before for this tenancy is never paid again; the tenant before does not count', () => {
+  const payments = agentPayments([rmCheck('413', '2026-11-16', ['11-C9', '34-A8 Old Tenant'])], [], 248);
+  const v = judge(['11-C9', '34-A8'], { payments, review: [mi('11-C9'), mi('34-A8')], findings: {
+    '11-c9': found('11-C9', '2026-11-10'), '34-a8': found('34-A8', '2027-01-05') } });
+  assert.deepEqual(v.rows.map((r) => [r.status, r.pay]), [['paid', false], ['ok', true]]);
+  assert.match(v.rows[0].words, /check 413/);
+});
+
+check('a voided check paid nothing, and a bill with its check is one payment', () => {
+  const bill = { ID: 9, TransactionDate: '2026-10-15', Amount: 50, AmountAllocated: 50, BillDetails: [{ GLAccountID: 248, Amount: 50, Comment: '11-C9' }] };
+  assert.equal(agentPayments([rmCheck('402', '2026-10-15', ['11-C9'], { IsReversed: true })], [], 248).length, 0);
+  assert.equal(agentPayments([rmCheck('405', '2026-10-26', ['11-C9'])], [bill], 248).length, 1);
+  assert.equal(agentPayments([], [{ ...bill, AmountAllocated: 0 }], 248)[0].kind, 'bill');     // entered, no check yet
+  // His other work (another account) is not commission.
+  assert.equal(agentPayments([{ ...rmCheck('407', '2026-11-02', []), CheckDetails: [{ GLAccountID: 403, Amount: 2125, Comment: '11-C9' }] }], [], 248).length, 0);
+});
+
+check('the check is read back: missing, extra, twice and a wrong amount each hold the step', () => {
+  const base = { review: [mi('50-N415'), mi('11-C9')], findings: { '50-n415': found('50-N415', '2026-12-01'), '11-c9': found('11-C9', '2026-12-02') } };
+  const at = (...checks: any[]) => judge(['50-N415', '11-C9'], { ...base, payments: agentPayments(checks, [], 248) });
+  const none = at();
+  assert.equal(none.leftCents, 10000); assert.equal(none.done, false);
+  assert.equal(at(rmCheck('431', '2026-12-16', ['50-N415', '11-C9 Tess Tenant'])).done, true);
+  const short = at(rmCheck('431', '2026-12-16', ['50-N415']));
+  assert.equal(short.leftCents, 5000); assert.equal(short.done, false);
+  const extra = at(rmCheck('431', '2026-12-16', ['50-N415', '11-C9', '200-209']));
+  assert.equal(extra.done, false); assert.match(extra.wrong[0], /200-209/);
+  const twice = at(rmCheck('431', '2026-12-16', ['50-N415', '11-C9']), rmCheck('440', '2026-12-20', ['11-C9']));
+  assert.match(twice.wrong[0], /11-C9 is paid 2 times/);
+  const off = rmCheck('431', '2026-12-16', ['50-N415', '11-C9']); off.CheckDetails[0].Amount = 75;
+  assert.match(at(off).wrong[0], /different amount/);
+});
+
+check('a person’s decision stands either way, and a list with nothing to pay can be done', () => {
+  const f = { findings: { '65-208': found('65-208', null) } };
+  assert.equal(judge(['65-208'], { ...f, decisions: { '65-208': { pay: true, reason: 'Checked by phone' } } }).payCents, 5000);
+  const skip = judge(['65-208'], { ...f, decisions: { '65-208': { pay: false, reason: null } } });
+  assert.equal(skip.done, true); assert.equal(skip.payCents, 0);
+  assert.equal(judge(['65-208'], { findings: null }).done, false);
+});
+
+check('one letter or digit apart', () => {
+  assert.ok(oneApart('200-209', '100-209')); assert.ok(oneApart('50-n41', '50-n415')); assert.ok(!oneApart('50-n415', '50-n415'));
+  assert.ok(!oneApart('200-209', '100-208'));
+});
+
+check('who is paid by check is a setting: a vendor in one location and an amount', () => {
+  assert.equal(readAgentSetting(null), null); assert.equal(readAgentSetting('{"vendorId":1}'), null);
+  assert.equal(readAgentSetting('{"locationId":900,"vendorId":1,"amountCents":5000,"vendorName":"Ivan Varga"}')?.vendorName, 'Ivan Varga');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }

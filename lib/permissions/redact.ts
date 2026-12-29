@@ -704,6 +704,23 @@ const reviewNote = (r0: any, perms: Perms) => {
   return r && typeof r.note === 'string' && r.note !== NO_BILL_NOTE ? { ...r, note: hideTyped(r.note, perms) } : r;
 };
 
+/**
+ * The list of the commission agent paid by check (lib/payroll-commission-agent): what the agent is paid goes for
+ * anyone without commission amounts, the reasons a person typed for anyone without every pay figure. What an
+ * owner is back-charged is a bill's figure and stays.
+ */
+export function redactAgentView<T extends Record<string, any> | null>(view: T, perms: Perms): T {
+  if (!view) return view;
+  const sees = can(perms, 'commissions');
+  const say = (t: string) => (sees ? t : maskMoney(t));
+  const judged = view.judged && { ...view.judged,
+    ...(sees ? {} : { payCents: null, leftCents: null }), wrong: view.judged.wrong.map(say),
+    rows: view.judged.rows.map((r: any) => ({ ...r, raw: say(r.raw), ...(sees ? {} : { cents: null }),
+      decision: r.decision && { ...r.decision, reason: hideTyped(r.decision.reason, perms) } })) };
+  return { ...view, judged, who: view.who && { ...view.who, ...(sees ? {} : { amountCents: null }) },
+    list: view.list && { ...view.list, other: view.list.other.map(say) } };
+}
+
 /** The result of computeRun (lib/payroll-load), bills and totals untouched. */
 export function redactResult(result: any, perms: Perms) {
   if (!result) return result;

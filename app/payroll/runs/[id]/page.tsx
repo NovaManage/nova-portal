@@ -1,10 +1,11 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { computeRunFull } from '@/lib/payroll-run-compute';
 import { loadGuide } from '@/lib/payroll-guide';
 import { audienceOf, cached } from '@/lib/payroll-cache';
 import { payReader, tableReader } from '@/lib/permissions/pay-reader';
-import { guideWithoutParts, guideWithoutReview, guideWithoutTubs, hideTyped, redactFull, redactGuide, stripExceptions, stripServerOnly } from '@/lib/permissions/redact';
+import { guideWithoutParts, guideWithoutReview, guideWithoutTubs, hideTyped, redactAgentView, redactFull, redactGuide, stripExceptions, stripServerOnly } from '@/lib/permissions/redact';
 import { holds } from '@/lib/permissions/server';
 import { withRowIds } from '@/lib/permissions/row-id';
 import { loadRunExceptions } from '@/lib/payroll-exceptions-load';
@@ -207,7 +208,40 @@ async function commissionAfter(sb: any, id: string, perms: any, whole: any) {
       achOk: tie?.ach?.ok ?? null } : null,
     payments, paymentsCheckedAt: st.paymentsCheckedAt ?? null,
     wire: await commissionWire(sb, whole, st),
+    agent: await commissionAgent(sb, whole, st, perms),
   };
+}
+
+/**
+ * The agent paid by check (owner, Dec 29 2026): their list judged against this run's lines and what Rent
+ * Manager said (lib/payroll-commission-agent), stripped of what this person may not see.
+ */
+async function commissionAgent(sb: any, whole: any, st: any, perms: any) {
+  const { AGENT_SETTING, codeKey, judgeAgentList, listTotalsAgree, readAgentSetting } = await import('@/lib/payroll-commission-agent');
+  const { data: setting } = await sb.from('payroll_settings').select('value').eq('key', AGENT_SETTING).maybeSingle();
+  const who = readAgentSetting((setting as any)?.value);
+  const kept = st.commission?.agent ?? {};
+  const canSet = holds(perms, 'payroll.setup.emails', 'edit') && holds(perms, 'payroll.runs', 'edit');
+  // Rent Manager's location names, for choosing where the vendor is: read only for whoever may choose.
+  const { data: locs } = canSet
+    ? await supabaseAdmin().from('rm_properties').select('location_id, location_name').is('gone_at', null) : { data: [] };
+  const list = kept.list ?? null;
+  // A list changed after the check was not checked.
+  const rm = kept.rm && list && String(kept.rm.at) >= String(list.at) ? kept.rm : null;
+  const judged = list && who ? judgeAgentList({
+    lines: list.lines, units: whole.ref.units, review: whole.result.review ?? [],
+    period: { startsOn: whole.period.startsOn, endsOn: whole.period.endsOn },
+    findings: rm?.findings ?? null, payments: rm?.payments ?? [], decisions: kept.decisions ?? {}, amountCents: who.amountCents,
+    moveInShare: Number(whole.ref.commissionTypes.get('MI')?.percentOfRent ?? 0.45),
+  }) : null;
+  return redactAgentView({
+    who, canSet, locations: [...new Map(((locs ?? []) as any[]).map((l) => [Number(l.location_id), String(l.location_name)])).entries()]
+      .map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    none: kept.none?.at ?? null, checkedAt: rm?.at ?? null,
+    list: list ? { at: list.at, fileName: list.fileName ?? null, other: list.other ?? [], count: list.lines.length,
+      totalsAgree: who ? listTotalsAgree({ lines: list.lines, totals: list.totals ?? [] }, who.amountCents) : null } : null,
+    judged: judged && { ...judged, distinct: new Set(list.lines.map((l: any) => codeKey(l.code))).size },
+  }, perms);
 }
 
 /**
