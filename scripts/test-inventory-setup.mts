@@ -81,6 +81,13 @@ check('a purchase order names its requester, and posting stops in words without 
   assert.match(src, /RequestUserID: home\.po_user_id/);
   assert.match(src, /Number\.isInteger\(home\.po_user_id\)/);
 });
+check('every bill names its account a vendor (Rent Manager refused one without: "Can\'t post to this account type", Dec 29 2026)', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  // Each bill's body is the last one built before its write.
+  const writes = [...src.matchAll(/path: 'Bills'/g)].map((m) => src.slice(0, m.index).split('const body = {').pop()!.split('\n')[0]);
+  assert.equal(writes.length, 2, 'the vendor bill and the location bill');
+  for (const b of writes) assert.match(b, /AccountType: 'Vendor'/);
+});
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));

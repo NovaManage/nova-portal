@@ -1473,3 +1473,11 @@ Screenshots at 1440, 2752 and a phone at 160% text on the test project, scored a
 | Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | New: the review form filled with the saved purchase (its lines, extras, serials and each appliance's planned unit), titled "Edit …" with the purchase in the crumbs; "Save the changes" replaces it. No "set it aside", since it is a purchase already. |
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | An appliance of a size the catalog lacks is flagged in its line ("The catalog has no 8.6 cu ft fridge, so nothing was picked") with "Add “Fridge 8.6 CF”" in the alert for whoever edits the catalog; a line with no item offers "It’s an appliance size the catalog doesn’t have: add it" (type and size, then Add). The line's fields now stack with the system's tight gap. |
 | Setup `/inventory/setup` | good (g g g g g g g g) | The billing location's card has "Requested by (purchase orders)", picked from that location's active Rent Manager users, beside Nova's own property. |
+
+## Inventory: confirm before posting a purchase, cancel an edit, add a size on any appliance line (Dec 29 2026)
+
+| Page | Score | What changed |
+|---|---|---|
+| Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Post to Rent Manager asks first while the purchase can still be edited or deleted ("Once it is in Rent Manager, it can’t be edited or deleted here"), with Cancel and Post it. No layout change. |
+| Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | "Cancel, keep it as it was" under Save the changes, full width like it, back to the purchase. A line matched to an appliance offers "Wrong size? Add an appliance size the catalog doesn’t have". |
+| Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | The same "Wrong size?" link on a line matched to an appliance, for whoever edits the catalog. |

@@ -96,7 +96,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
             label: POSTING[r.kind] ?? r.kind,
             value: `${STATE[r.state] ?? r.state}${r.rm_ref ? `\u00a0· ${r.rm_ref}` : ''}${r.error ? `\u00a0· ${r.error}` : ''}`,
           }))} /> : <p className="n-muted">Not posted yet.</p>}
-          {canPost && p.status !== 'void' && !allPosted && lost.length === 0 && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} />}
+          {canPost && p.status !== 'void' && !allPosted && lost.length === 0 && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} editable={!lock} />}
           {canPost && lost.length > 0 && <p className="n-muted">Rent Manager’s answer was lost: look for it there before anything posts again.</p>}
         </CardBody>
       </Card>
