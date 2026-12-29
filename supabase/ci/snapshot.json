@@ -1,7 +1,7 @@
 {
   "note": "Taken by scripts/ci-db/snapshot.mjs from the test project. CI fails when scripts/sql/ has a dated change not listed here.",
   "project": "xyuivzejlpybxxnwtxic",
-  "taken": "2026-12-23",
+  "taken": "2026-12-29",
   "changes": [
     "2026-11-03-cron-call-log.sql",
     "2026-11-03-cron-canonical-host.sql",
@@ -201,7 +201,8 @@
     "2027-02-10-inventory-plan-each-bill-now.sql",
     "2027-02-11-inventory-paid-check.sql",
     "2027-02-12-compliance-daytime-own-minute.sql",
-    "2027-02-12-compliance-move-out-report.sql"
+    "2027-02-12-compliance-move-out-report.sql",
+    "2027-02-13-compliance-violation-unit-accepted.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
