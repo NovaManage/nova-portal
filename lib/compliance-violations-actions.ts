@@ -26,7 +26,8 @@ import {
   addDays, awUnitFor, categoriesOf, docTypeLabel, emailList, isDay, letterFileProblem, movedLetters, theLetterItself, LETTER_MAX_BYTES, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
   type AppealResult, type Item, type Kind, type LetterDoc, type SameFile,
 } from '@/lib/compliance-violations-core';
-import { placeOf } from '@/lib/compliance-violations-data';
+import { loadUnits, placeOf } from '@/lib/compliance-violations-data';
+import { resolveUnit, settleUnits } from '@/lib/compliance-violations-unit';
 import { callsForNumber, telebroadConfigured, TelebroadError } from '@/lib/telebroad';
 import { readLetterFile, sniff } from '@/lib/compliance-violations-ai';
 import { readHap, refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
@@ -64,6 +65,12 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{
 
 async function event(sb: any, caseId: string, by: string, kind: string, text: string) {
   await sb.from('compliance_vio_events').insert({ case_id: caseId, by, kind, text: text.slice(0, 2000) });
+}
+
+/** The case's Rent Manager unit, found after it is filed or its address changes. AI only for someone who may
+ *  have letters read with it; a case left without one is tried again in the morning, so this never fails the save. */
+async function settle(sb: any, caseId: string) {
+  try { await settleUnits(sb, [caseId], { ai: !(await refusalAll(sb, READ_LETTERS)) }); } catch { /* the morning tries again */ }
 }
 
 async function nameOf(sb: any, id: string) {
@@ -149,6 +156,12 @@ export async function readLetter(docId: string): Promise<Result<{ copyOf?: CopyO
       touch();
       return { ok: false, error: `${msg} You can still fill it in by hand.` };
     }
+    // Each letter's Rent Manager unit, where its address alone does not find it: read here so the form opens with it.
+    const units = await loadUnits(me.sb).catch(() => []);
+    if (units.length) await Promise.all(documents.slice(0, 12).filter((d) => d.kind && d.address).map(async (d) => {
+      const { found } = await resolveUnit(me.sb, d, units, { ai: true, ref: { table: 'compliance_vio_docs', id: docId } });
+      if (found?.how === 'ai') d.rm_unit = { rm_location_id: found.unit.rm_location_id, rm_unit_id: found.unit.rm_unit_id, name: found.unit.name.trim(), sure: found.sure, why: found.why };
+    }));
     if (!documents.length) {
       await me.sb.from('compliance_vio_docs').update({ read_error: 'The reader found no letter in this file.' }).eq('id', docId);
       return { ok: false, error: 'The reader found no letter in this file. Check the scan, or fill it in by hand.' };
@@ -373,6 +386,7 @@ export async function fileLetter(input: { docId: string | null; index: number | 
       }).eq('id', doc.id);
       if (error) return { ok: false, error: error.message };
     }
+    await settle(me.sb, caseId!);
     touch(caseId);
     return { ok: true, message: input.caseId ? 'Added to the case.' : 'Case opened.', caseId: caseId! };
   } catch (e) { return fail(e); }
@@ -442,8 +456,25 @@ export async function updateCase(caseId: string, fields: Partial<CaseInput>): Pr
   if (error) return { ok: false, error: error.message };
   if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
   await event(me.sb, caseId, me.id, 'edit', `Changed ${said.map((k) => FIELD_WORDS[k] ?? k.replace(/_/g, ' ')).join(', ')}`);
+  // Taken off by a person: it stays off (this line is newer than the edit, so nothing puts one back).
+  if (changed.includes('rm_unit_id') && patch.rm_unit_id == null) await event(me.sb, caseId, me.id, 'unit', 'Rent Manager unit taken off: the case is left without one');
+  else if (changed.some((k) => ['address', 'unit_name', 'rm_unit_id'].includes(k))) await settle(me.sb, caseId);
   touch(caseId);
   return { ok: true, message: 'Saved.' };
+}
+
+/** The Rent Manager unit a case most likely means, for the person choosing it: a suggestion, nothing is saved. */
+export async function suggestUnit(caseId: string): Promise<Result<{ key: string | null; why: string }>> {
+  const me = await who(READ_LETTERS);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  try {
+    const { data: c } = await me.sb.from('compliance_vio_cases').select('address, unit_name').eq('id', caseId).maybeSingle();
+    if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
+    const r = await resolveUnit(me.sb, { address: c.address, unit: c.unit_name }, await loadUnits(me.sb), { ai: true, ref: { table: 'compliance_vio_cases', id: caseId } });
+    if (r.error) return { ok: false, error: r.error };
+    return { ok: true, message: '', key: r.found ? `${r.found.unit.rm_location_id}-${r.found.unit.rm_unit_id}` : null, why: r.found?.why ?? r.why };
+  } catch (e) { return fail(e); }
 }
 
 /** Add or change one item. */
