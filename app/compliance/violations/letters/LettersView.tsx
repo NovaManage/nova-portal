@@ -5,14 +5,18 @@ import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { useRun } from '@/lib/useRun';
 import type { InboxDoc } from '@/lib/compliance-violations-data';
-import { discardLetter, letterLink, readLetter, setAsideLetter, startLetters } from '@/lib/compliance-violations-actions';
-import { docTypeLabel, setAsideType, KIND_SHORT, SEP, type LetterDoc } from '@/lib/compliance-violations-core';
+import { discardLetter, letterLink, moveLetter, readLetter, setAsideLetter, startLetters, type CopyOf } from '@/lib/compliance-violations-actions';
+import { docTypeLabel, setAsideType, KIND_SHORT, SEP, type Kind, type LetterDoc } from '@/lib/compliance-violations-core';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, Confirm, Dialog, Empty, Field, FileDrop, Footnote, LinkButton, Page, PageHead,
   fmtDateTime, plural,
 } from '@/components/ui';
 
-type Progress = { name: string; state: 'uploading' | 'reading' | 'done' | 'failed'; note?: string };
+type Progress = { name: string; state: 'uploading' | 'reading' | 'done' | 'copy' | 'failed'; note?: string; copy?: CopyOf };
+const STATE = {
+  uploading: { label: 'Uploading', tone: 'info' }, reading: { label: 'Reading', tone: 'info' }, done: { label: 'Done', tone: 'ok' },
+  copy: { label: 'Uploaded before', tone: 'warn' }, failed: { label: 'Did not work', tone: 'stop' },
+} as const;
 
 /**
  * Upload, read, check. Files go straight from the browser to storage (a letter can be 20 MB, past what a
@@ -21,13 +25,14 @@ type Progress = { name: string; state: 'uploading' | 'reading' | 'done' | 'faile
  * together), each checked and filed on its own. Nothing is filed until a person checks it.
  */
 export default function LettersView({ inbox, canRead, forCase }: {
-  inbox: InboxDoc[]; canRead: boolean; forCase: { id: string; place: string; title: string } | null;
+  inbox: InboxDoc[]; canRead: boolean; forCase: { id: string; kind: Kind; place: string; title: string } | null;
 }) {
   const router = useRouter();
   const { run, busy } = useRun();
   const [progress, setProgress] = useState<Progress[]>([]);
   const [working, setWorking] = useState(false);
   const [aside, setAside] = useState<{ doc: InboxDoc; index: number | null; why: string } | null>(null);
+  const [move, setMove] = useState<{ row: number; name: string; copy: CopyOf } | null>(null);
   const [discard, setDiscard] = useState<InboxDoc | null>(null);
   const caseQ = forCase ? `&case=${forCase.id}` : '';
 
@@ -45,21 +50,24 @@ export default function LettersView({ inbox, canRead, forCase }: {
       const sb = supabaseBrowser();
       for (let i = 0; i < files.length; i++) {
         const d = made.docs[i];
+        if ('refused' in d) { list[i].state = 'failed'; list[i].note = d.refused; show(); continue; }
         const { error } = await sb.storage.from('compliance-docs').upload(d.path, files[i], { contentType: files[i].type, upsert: false });
         if (error) { list[i].state = 'failed'; list[i].note = `Not uploaded: ${error.message}`; show(); continue; }
         if (!canRead) { list[i].state = 'done'; list[i].note = 'Uploaded. Someone who may read letters with AI reads it next.'; show(); continue; }
         list[i].state = 'reading'; show();
         const r = await readLetter(d.id);
-        list[i].state = r.ok ? 'done' : 'failed';
-        list[i].note = 'error' in r ? r.error : r.copyOf ? 'The same file was uploaded before: set aside as a copy.' : r.message;
+        if ('error' in r) { list[i].state = 'failed'; list[i].note = r.error; }
+        else if (r.copyOf) { list[i].state = 'copy'; list[i].copy = r.copyOf; }
+        else { list[i].state = 'done'; list[i].note = r.message; }
         if (!first && !('error' in r) && !r.copyOf && (r.documents ?? 0) > 0) first = d.id;
         show();
       }
     } catch (e: any) {
-      list.forEach((p) => { if (p.state !== 'done') { p.state = 'failed'; p.note = String(e?.message ?? e); } }); show();
+      list.forEach((p) => { if (p.state === 'uploading' || p.state === 'reading') { p.state = 'failed'; p.note = String(e?.message ?? e); } }); show();
     } finally {
       setWorking(false);
-      if (first) router.push(`/compliance/violations/letters/${first}?n=0${caseQ}`); else router.refresh();
+      // Only when every file was read: one that was refused or uploaded before has something to say here first.
+      if (first && list.every((p) => p.state === 'done')) router.push(`/compliance/violations/letters/${first}?n=0${caseQ}`); else router.refresh();
     }
   };
 
@@ -92,8 +100,9 @@ export default function LettersView({ inbox, canRead, forCase }: {
             {progress.length > 0 && <ul className="n-list">{progress.map((p, i) => (
               <li key={i}>
                 <div className="n-row"><span className="n-strong">{p.name}</span>
-                  <Badge tone={p.state === 'failed' ? 'stop' : p.state === 'done' ? 'ok' : 'info'}>{p.state === 'uploading' ? 'Uploading' : p.state === 'reading' ? 'Reading' : p.state === 'done' ? 'Done' : 'Did not work'}</Badge></div>
+                  <Badge tone={STATE[p.state].tone}>{STATE[p.state].label}</Badge></div>
                 {p.note && <div className="n-sub">{p.note}</div>}
+                {p.copy && <CopyNote copy={p.copy} forCase={forCase} caseQ={caseQ} onMove={() => setMove({ row: i, name: p.name, copy: p.copy! })} />}
               </li>))}
             </ul>}
           </div>
@@ -124,6 +133,17 @@ export default function LettersView({ inbox, canRead, forCase }: {
 
       <Footnote>Reading a letter uses the month’s AI budget; the same file uploaded twice is noticed and read once. A rental license is set aside here for the licenses and inspections tracker, built later.</Footnote>
 
+      {move && forCase && (
+        <Confirm title={`Move the letter to ${forCase.place}?`} confirmLabel="Move the letter" busy={busy} onClose={() => setMove(null)}
+          onConfirm={() => run(() => moveLetter(move.copy.docId, move.copy.caseId!, forCase.id)).then(({ ok }) => {
+            if (!ok) return;
+            setProgress((all) => all.map((p, i) => (i === move.row ? { ...p, copy: { ...p.copy!, caseId: forCase.id, place: forCase.place } } : p)));
+            setMove(null);
+          })}>
+          <p>{move.name} comes off the case at {move.copy.place ?? 'another address'} and goes on this one. Only the letter moves: the other case keeps its items, dates and work orders, and nothing is added to this case’s items.</p>
+          <p className="n-sub">If the other case was opened by mistake, open it afterwards and delete or close it.</p>
+        </Confirm>
+      )}
       {aside && (
         <Dialog title="Set this letter aside" onClose={() => setAside(null)}
           footer={<div className="n-row">
@@ -143,6 +163,28 @@ export default function LettersView({ inbox, canRead, forCase }: {
       )}
     </Page>
   );
+}
+
+/** A file uploaded before: where the letter is, a way to it, and (when adding to another case) a way to move it here. */
+function CopyNote({ copy, forCase, caseQ, onMove }: { copy: CopyOf; forCase: { id: string; kind: Kind; place: string } | null; caseQ: string; onMove: () => void }) {
+  if (copy.caseId) {
+    const here = copy.caseId === forCase?.id;
+    const otherKind = !!forCase && !!copy.kind && copy.kind !== forCase.kind;
+    return <>
+      <div className="n-sub">{here ? 'This letter is on this case.' : `This letter is on the case at ${copy.place ?? 'another address'}, so it was not read again.`}
+        {!here && otherKind ? ` That is a ${KIND_SHORT[copy.kind!]} case, so the letter can’t move to this ${KIND_SHORT[forCase!.kind]} one.` : ''}</div>
+      <div className="n-row">
+        {forCase && !here && !otherKind && <Button size="sm" onClick={onMove}>Move it to this case</Button>}
+        <LinkButton size="sm" variant="ghost" href={`/compliance/violations/${copy.caseId}`}>{here ? 'Back to the case' : 'Open that case'}</LinkButton>
+      </div>
+    </>;
+  }
+  if (copy.status === 'read') return <>
+    <div className="n-sub">This letter was read before and is still waiting to be checked.</div>
+    <div className="n-row"><LinkButton size="sm" href={`/compliance/violations/letters/${copy.docId}?n=0${caseQ}`}>Check and file</LinkButton></div>
+  </>;
+  return <div className="n-sub">{copy.status === 'uploading' ? 'This file was uploaded before and has not been read yet. It is in the list below.'
+    : copy.status === 'filed' ? 'This letter is on a case at a property you don’t have.' : 'This letter was uploaded before and set aside, on no case.'}</div>;
 }
 
 /**

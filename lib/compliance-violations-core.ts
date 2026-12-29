@@ -418,7 +418,9 @@ export function splitAddress(addr: string | null | undefined, unitHint?: string 
   let s = String(addr ?? '').replace(/^\s*re\s*:\s*/i, '').trim();
   // Town, state and zip come after the first comma that follows the street ("…, Hartford, CT 06106").
   const parts = s.split(',').map((x) => x.trim()).filter(Boolean);
-  let unit: string | null = unitHint?.trim() || null;
+  // The unit given apart can carry its own word ("Unit 13", "Apt 1A"), which no Rent Manager unit has in it:
+  // kept, it matched nothing and the case was left with no unit (Dec 29 2026).
+  let unit: string | null = unitHint?.replace(UNIT_WORD, '').trim() || null;
   if (parts.length > 1) {
     const second = parts[1];
     if (!unit && (UNIT_WORD.test(second) || /^#?\s*[0-9]{1,4}[a-z]?$/i.test(second) || /^[a-z]$/i.test(second))) unit = second.replace(UNIT_WORD, '').trim();
@@ -789,3 +791,37 @@ export function cleanDocument(raw: any): LetterDoc {
     unsure: (Array.isArray(raw?.unsure) ? raw.unsure : []).map((u: unknown) => str(u, 300)).filter(Boolean) as string[],
   };
 }
+
+/* ------------------------------------------------------------------ uploading a file, and the same file twice */
+
+export const LETTER_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Why a chosen file can't be uploaded, or null. Each file is judged on its own (Dec 29 2026: one scan over
+ * the limit refused every file chosen with it, each under the big one's name).
+ */
+export function letterFileProblem(f: { name: string; size: number; type: string }): string | null {
+  if (Number(f.size) > LETTER_MAX_BYTES) {
+    // Rounded up, so a file just over the limit never reads "20.0 MB, over the 20 MB limit".
+    return `This file is ${(Math.ceil(Number(f.size) / 1024 / 1024 * 10) / 10).toFixed(1)} MB, over the 20 MB limit. Scan it in black and white at a lower quality, or split it, and upload it again.`;
+  }
+  if (!/^(application\/pdf|image\/(jpeg|png|webp))$/.test(String(f.type))) {
+    return 'Only PDFs and JPEG, PNG or WebP pictures can be read. A phone’s HEIC photo can be saved as JPEG first.';
+  }
+  return null;
+}
+
+export type SameFile = { id: string; file_name: string; created_at: string; case_id: string | null; status: string };
+
+/**
+ * Of the earlier uploads of one file, the letter itself: the one filed on a case, else one still waiting to
+ * be checked, else the oldest. A copy set aside before is never taken for the letter while the letter is there.
+ */
+export function theLetterItself<T extends SameFile>(same: T[]): T | null {
+  const rank = (d: T) => (d.status === 'filed' && d.case_id ? 0 : d.status === 'read' ? 1 : d.status === 'uploading' ? 2 : 3);
+  return [...same].sort((a, b) => rank(a) - rank(b) || a.created_at.localeCompare(b.created_at))[0] ?? null;
+}
+
+/** A file's letters after it moves from one case to another: only those filed on the first change. */
+export const movedLetters = (docs: LetterDoc[], from: string, to: string): LetterDoc[] =>
+  docs.map((d) => (d.filed_case_id === from ? { ...d, filed_case_id: to } : d));

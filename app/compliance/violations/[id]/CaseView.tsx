@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRun } from '@/lib/useRun';
-import type { CaseDetail, CaseItem, Issuer, PropertyPick } from '@/lib/compliance-violations-data';
+import type { CaseDetail, CaseItem, Issuer, PropertyPick, UnitPick } from '@/lib/compliance-violations-data';
 import type { CallRow, ItemInput } from '@/lib/compliance-violations-actions';
 import {
   addCaseNote, attachLettersAgain, calledForReinspection, callsWith, closeCase, saveAppeal, createWorkOrder, deleteCase, letterLink, linkOrder, recordReinspection, refreshCase,
   removeItem, reopenCase, saveItem, setItemStates, unlinkOrder, updateCase,
 } from '@/lib/compliance-violations-actions';
 import {
-  categoriesOf, docTypeLabel, forTechnician, isOpen, needsSetting, orderText, phoneDigits, stageLabel, stageNext, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
+  categoriesOf, docTypeLabel, forTechnician, isOpen, matchUnit, needsSetting, orderText, phoneDigits, stageLabel, stageNext, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
   ORDER_WORD_LABEL, SEP, type AppealResult, type ItemState,
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
@@ -25,7 +25,7 @@ const STATE_HINT: Record<ItemState, string> = { open: 'Still to do', fixed: 'We 
 const bare = (t: string) => t.replace(/[.\s]+$/, '');
 const WHO_LABEL = { owner: 'Ours', tenant: 'Tenant’s', both: 'Ours and the tenant’s' } as const;
 
-type Ask = null | 'order' | 'link' | 'close' | 'result' | 'called' | 'appeal' | { calls: 'contact' | 'issuer' } | 'date' | 'details' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
+type Ask = null | 'order' | 'link' | 'close' | 'result' | 'called' | 'appeal' | { calls: 'contact' | 'issuer' } | 'date' | 'details' | 'unit' | 'delete' | { item: CaseItem | 'new' } | { remove: CaseItem }
   | { state: CaseItem }
   | { unlink: number } | { attach: number };
 
@@ -35,8 +35,8 @@ type Ask = null | 'order' | 'link' | 'close' | 'result' | 'called' | 'appeal' | 
  * letters and the case's details. The stage is never picked by hand: it follows the dates, the items and
  * the AppWork orders (lib/compliance-violations-core.ts stageOf).
  */
-export default function CaseView({ c, today, dueSoonDays, people, issuers, properties, canEdit, canOrder, ordersOn }: {
-  c: CaseDetail; today: string; dueSoonDays: number; people: { id: string; name: string }[]; issuers: Issuer[]; properties: PropertyPick[];
+export default function CaseView({ c, today, dueSoonDays, people, issuers, properties, units, canEdit, canOrder, ordersOn }: {
+  c: CaseDetail; today: string; dueSoonDays: number; people: { id: string; name: string }[]; issuers: Issuer[]; properties: PropertyPick[]; units: UnitPick[];
   canEdit: boolean; canOrder: boolean; ordersOn: boolean;
 }) {
   const r = c.row;
@@ -68,7 +68,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       line: `Work order #${toSet[0].order_id} is done, and the technician’s notes did not say whether ${toSet.length === 1 ? 'it was' : 'these were'} fixed. Set ${toSet.length === 1 ? 'it' : 'each'} under Items.`, tone: 'warn' as const },
     !r.closed_on && r.stage === 'needs_order' && repairs.length > 0 && { title: 'No work order for the repairs', line: `${plural(repairs.length, 'repair')} with no technician on it.`, tone: 'warn' as const },
     s8 && r.abated_from && !r.closed_on && { title: 'Payment abated', line: `Since ${fmtDate(r.abated_from)}: ${fmtMoney(r.hap_lost_cents / 100)} not paid so far.${r.contract_ends ? ` The contract ends ${fmtDate(r.contract_ends)} if it still fails.` : ''}`, tone: 'stop' as const },
-    !r.rm_unit_id && !r.closed_on && { title: 'No unit chosen', line: 'A work order needs the unit: choose it in the details.', tone: 'warn' as const },
+    !r.rm_unit_id && !r.closed_on && { title: 'No Rent Manager unit chosen', line: `${r.unit_name ? `The case says “${r.unit_name}”, which is not tied to a Rent Manager unit. ` : ''}A work order needs one.`, tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
   const openLetter = async (id: string) => {
@@ -94,7 +94,10 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
             {canEdit && <CardBody>
               <div className="n-row">
                 {r.closed_on ? <Button busy={busy} onClick={() => run(() => reopenCase(r.id))}>Open it again</Button> : <>
-                  {r.stage === 'needs_order' && canOrder && <Button variant="primary" disabled={!ordersOn} onClick={() => setAsk('order')}>Make the work order</Button>}
+                  {/* The order is made on the Rent Manager unit, so that is chosen first (Dec 29 2026: a unit
+                      typed as the letter wrote it often can’t be found in AppWork). */}
+                  {r.stage === 'needs_order' && !r.rm_unit_id && <Button variant="primary" onClick={() => setAsk('unit')}>Choose the unit</Button>}
+                  {r.stage === 'needs_order' && canOrder && <Button variant={r.rm_unit_id ? 'primary' : undefined} disabled={!ordersOn || !r.rm_unit_id} onClick={() => setAsk('order')}>Make the work order</Button>}
                   {r.stage === 'needs_order' && <Button onClick={() => setAsk('link')}>Link an order made in AppWork</Button>}
                   {r.stage === 'work_ordered' && <Button busy={busy} onClick={() => run(() => refreshCase(r.id))}>Check AppWork now</Button>}
                   {r.call && <Button variant="primary" onClick={() => setAsk('called')}>{r.call.why === 'again' ? 'Called again' : `Called ${callWho}`}</Button>}
@@ -106,6 +109,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
                 </>}
               </div>
               {r.call && callPhone && <p className="n-sub">{s8 ? 'The agency' : 'The inspector'}: <a className="n-link" href={`tel:${phoneDigits(callPhone) ?? callPhone}`}>{callPhone}</a>{phoneDigits(callPhone) && <>{SEP}<TextButton onClick={() => setAsk({ calls: r.contact_phone ? 'contact' : 'issuer' })}>Calls with this number</TextButton></>}</p>}
+              {r.stage === 'needs_order' && canOrder && ordersOn && !r.rm_unit_id && <p className="n-sub">Choose the Rent Manager unit, and then the work order can be made.</p>}
               {r.stage === 'needs_order' && canOrder && !ordersOn && <p className="n-sub">Making work orders from the portal is switched off. Make it in AppWork, then link it here by its number.</p>}
             </CardBody>}
           </Card>
@@ -256,7 +260,9 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       {ask === 'result' && <ResultDialog s8={s8} items={openItems} today={today} initial={r.reinspect_on} busy={busy} onClose={close}
         onSave={(input) => run(() => recordReinspection(r.id, input)).then(({ ok }) => done(ok))} />}
       {ask === 'close' && <CloseDialog s8={s8} today={today} busy={busy} onClose={close} onSave={(input) => run(() => closeCase(r.id, input)).then(({ ok }) => done(ok))} />}
-      {ask === 'details' && <DetailsDialog c={c} people={people} issuers={issuers} properties={properties} busy={busy} onClose={close}
+      {ask === 'unit' && <UnitDialog r={r} properties={properties} units={units} busy={busy} onClose={close}
+        onSave={(f) => run(() => updateCase(r.id, f)).then(({ ok }) => done(ok))} />}
+      {ask === 'details' && <DetailsDialog c={c} people={people} issuers={issuers} properties={properties} units={units} busy={busy} onClose={close}
         onSave={(f) => run(() => updateCase(r.id, f)).then(({ ok }) => done(ok))} />}
       {ask === 'delete' && (
         <Confirm danger title="Delete this case?" confirmLabel="Delete the case for good" busy={busy} onClose={close}
@@ -569,8 +575,41 @@ function ItemDialog({ item, busy, onClose, onSave }: { item: CaseItem | null; bu
   </Dialog>;
 }
 
-function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }: { c: CaseDetail; people: { id: string; name: string }[]; issuers: Issuer[];
-  properties: PropertyPick[]; busy: boolean; onClose: () => void; onSave: (f: Record<string, any>) => void }) {
+const unitKey = (u: { rm_location_id: number | null; rm_unit_id: number | null }) => (u.rm_unit_id != null ? `${u.rm_location_id}-${u.rm_unit_id}` : '');
+const unitLine = (u: UnitPick) => `${u.name}${u.street ? `${SEP}${u.street}` : ''}`;
+/** The units of a property and of every part under it (the property foundation's rule). */
+const unitsAt = (units: UnitPick[], properties: PropertyPick[], propertyId: string) => {
+  const within = new Set(properties.find((p) => p.id === propertyId)?.within ?? [propertyId]);
+  return units.filter((u) => u.property_id && within.has(u.property_id));
+};
+/** What a chosen unit saves: its id and its location together, since a unit's id means nothing in another location. */
+const unitFields = (u: UnitPick) => ({ rm_location_id: u.rm_location_id, rm_unit_id: u.rm_unit_id, unit_name: u.name.trim() });
+
+/** Choose the case's Rent Manager unit, with the one at the case's address offered when only one fits. */
+function UnitDialog({ r, properties, units, busy, onClose, onSave }: { r: CaseDetail['row']; properties: PropertyPick[]; units: UnitPick[]; busy: boolean;
+  onClose: () => void; onSave: (f: Record<string, any>) => void }) {
+  const here = useMemo(() => unitsAt(units, properties, r.property_id), [units, properties, r.property_id]);
+  const found = useMemo(() => matchUnit(r.address, r.unit_name, here).unit, [here, r.address, r.unit_name]);
+  const [key, setKey] = useState(found ? unitKey(found) : '');
+  const unit = here.find((u) => unitKey(u) === key) ?? null;
+  return <Dialog title="Choose the unit" onClose={onClose}
+    footer={<Foot busy={busy} label="Save the unit" disabled={!unit} onClose={onClose} onSave={() => unit && onSave(unitFields(unit))} />}>
+    <div className="n-stack">
+      <p>The case is at {r.address || r.property}{r.unit_name ? <>, and names the unit “{r.unit_name}”</> : null}.</p>
+      {here.length === 0 ? <p className="n-sub">Rent Manager has no units at {r.property}. Check the property in the case’s details, or make the order in AppWork and link it.</p>
+        : <Field label="Unit in Rent Manager" htmlFor="cu-unit"
+            hint={found && key === unitKey(found) ? 'Found by the case’s address. Check that it is the right one.' : 'For a whole building, choose the unit the work is in, or the building’s common unit.'}>
+          <select id="cu-unit" className="n-select" value={key} onChange={(e) => setKey(e.target.value)}>
+            <option value="">Not chosen</option>
+            {here.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}
+          </select>
+        </Field>}
+    </div>
+  </Dialog>;
+}
+
+function DetailsDialog({ c, people, issuers, properties, units, busy, onClose, onSave }: { c: CaseDetail; people: { id: string; name: string }[]; issuers: Issuer[];
+  properties: PropertyPick[]; units: UnitPick[]; busy: boolean; onClose: () => void; onSave: (f: Record<string, any>) => void }) {
   const r = c.row;
   const s8 = r.kind === 'section8';
   const [f, setF] = useState({
@@ -581,6 +620,8 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
     tenant_name: r.tenant_name ?? '', tenant_phone: r.tenant_phone ?? '', tenant_email: r.tenant_email ?? '', abated_from: r.abated_from ?? '', contract_ends: r.contract_ends ?? '', follow_by: r.follow_by ?? '',
     summary: r.summary ?? '',
   });
+  const [picked, setPicked] = useState(unitKey(r));
+  const here = useMemo(() => unitsAt(units, properties, f.property_id), [units, properties, f.property_id]);
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const cents = f.fine.trim() === '' ? null : Math.round(Number(f.fine.replace(/[$,\s]/g, '')) * 100);
   const save = () => {
@@ -589,6 +630,11 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
     out.received_on = f.received_on;
     if (s8) { delete out.fine_assessed; delete out.fine_paid_on; } else out.fine_cents = f.fine_assessed ? cents : null;
     if (!s8) { delete out.abated_from; delete out.contract_ends; delete out.tenant_phone; delete out.tenant_email; }
+    // Sent only when changed, so a saved unit Rent Manager no longer lists stays as it is.
+    if (picked !== unitKey(r)) {
+      const u = here.find((x) => unitKey(x) === picked);
+      out.rm_location_id = u?.rm_location_id ?? null; out.rm_unit_id = u?.rm_unit_id ?? null;
+    }
     onSave(out);
   };
   const text = (k: keyof typeof f, label: string, opts: { max?: number; type?: string } = {}) => (
@@ -613,10 +659,24 @@ function DetailsDialog({ c, people, issuers, properties, busy, onClose, onSave }
         </Field>
         {text('ref_no', 'Their number', { max: 80 })}
         <Field label="Property" htmlFor="cd-prop">
-          <PropertySelect id="cd-prop" choices={properties} value={f.property_id || null} onChange={(v) => set({ property_id: v ?? '' })} />
+          <PropertySelect id="cd-prop" choices={properties} value={f.property_id || null} onChange={(v) => {
+            // A unit belongs to its property: another property lets go of it, unless it is there too.
+            set({ property_id: v ?? '' });
+            if (picked && !unitsAt(units, properties, v ?? '').some((u) => unitKey(u) === picked)) setPicked(v === r.property_id ? unitKey(r) : '');
+          }} />
         </Field>
         {text('address', 'Address', { max: 240 })}
-        {text('unit_name', 'Unit', { max: 40 })}
+        <Field label="Unit in Rent Manager" htmlFor="cd-unit" optional hint="A work order is made on this unit.">
+          <select id="cd-unit" className="n-select" value={picked} onChange={(e) => {
+            const u = here.find((x) => unitKey(x) === e.target.value);
+            setPicked(e.target.value); if (u) set({ unit_name: u.name.trim() });
+          }}>
+            <option value="">Not chosen</option>
+            {picked && !here.some((u) => unitKey(u) === picked) && <option value={picked}>{r.unit_name ?? 'The unit saved now'}</option>}
+            {here.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}
+          </select>
+        </Field>
+        {text('unit_name', 'Unit as AppWork names it', { max: 40 })}
         {s8 ? text('contact_name', 'Caseworker') : text('inspector_name', 'Inspector')}
         {s8 ? text('inspector_name', 'Inspector') : text('contact_name', 'Contact named on the letter')}
         {text('contact_phone', 'Contact phone', { max: 60 })}

@@ -44,9 +44,12 @@ export function FileDrop({ accept, onFile, onFiles, busy, label, hint, compact, 
     try {
       if (onFiles) {
         const bad = files.filter((f) => !fits(f));
-        if (bad.length) { setError(`${bad.map((f) => f.name).join(', ')}: not a kind of file this takes.`); return; }
-        setName(files.length === 1 ? files[0].name : `${files.length} files`);
-        await onFiles(files);
+        const good = files.filter(fits);
+        // Each file on its own: one of the wrong kind is named, and the rest go ahead.
+        if (bad.length) setError(`${bad.map((f) => f.name).join(', ')}: not a kind of file this takes.${good.length ? ' The rest went ahead without it.' : ''}`);
+        if (!good.length) return;
+        setName(good.length === 1 ? good[0].name : `${good.length} files`);
+        await onFiles(good);
         return;
       }
       const file = files[0];
