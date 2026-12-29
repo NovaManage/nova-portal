@@ -16,6 +16,8 @@ export const FRIDGE_CLASSES: { below: number; size: string }[] = [
   { below: Infinity, size: '18' },
 ];
 export const RANGE_WIDTHS = ['20', '24', '30'];
+/** How much smaller than its size class a fridge may be and still be that size, in cubic feet. */
+export const FRIDGE_SMALLER_BY = 0.5;
 
 const FRIDGE = /\b(refrigerator|fridge|top[-\s]?freezer|bottom[-\s]?freezer|refrig)\b/i;
 const RANGE = /\b(range|stove|cooktop\s+range|oven\s+range)\b/i;
@@ -43,7 +45,11 @@ export function classify(description: string | null | undefined): ApplianceClass
   if (FRIDGE.test(text) && !RANGE.test(text)) {
     const cf = cubicFeet(text);
     if (cf == null || cf <= 0) return null;
-    return { kind: 'fridge', size: FRIDGE_CLASSES.find((c) => cf < c.below)!.size };
+    const size = FRIDGE_CLASSES.find((c) => cf < c.below)!.size;
+    // Never a size much bigger than the fridge is (owner, Dec 29 2026: an 8.6 cu ft fridge was taken for the
+    // 9.8 the catalog has). More than half a cubic foot smaller than its class, it is a size of its own.
+    if (Number(size) - cf > FRIDGE_SMALLER_BY) return null;
+    return { kind: 'fridge', size };
   }
   if (RANGE.test(text) && !FRIDGE.test(text)) {
     const width = widthInches(text);
@@ -52,6 +58,27 @@ export function classify(description: string | null | undefined): ApplianceClass
     if (!gas && !electric) { gas = GAS_HINT.test(text); electric = ELECTRIC_HINT.test(text); }
     if (!width || gas === electric) return null;
     return { kind: gas ? 'range_gas' : 'range_electric', size: width };
+  }
+  return null;
+}
+
+/**
+ * An appliance whose type is clear but whose size the catalog classes don't cover (an 8.6 cu ft fridge, a 36"
+ * range): its type and its own size, so the reviewer is offered to add it to the catalog. Null otherwise.
+ */
+export function newSize(description: string | null | undefined): ApplianceClass | null {
+  const text = String(description ?? '');
+  if (classify(text)) return null;
+  if (FRIDGE.test(text) && !RANGE.test(text)) {
+    const cf = cubicFeet(text);
+    return cf != null && cf > 0 ? { kind: 'fridge', size: String(cf) } : null;
+  }
+  if (RANGE.test(text) && !FRIDGE.test(text)) {
+    const m = text.match(/\b(\d{2})\s*(?:"|''|”|-?\s*in(?:ch(?:es)?)?\b\.?)/i);
+    let gas = GAS.test(text);
+    let electric = ELECTRIC.test(text);
+    if (!gas && !electric) { gas = GAS_HINT.test(text); electric = ELECTRIC_HINT.test(text); }
+    return m && gas !== electric ? { kind: gas ? 'range_gas' : 'range_electric', size: m[1] } : null;
   }
   return null;
 }
@@ -97,7 +124,9 @@ const FEE = /\b(deliver(y|ed)?|haul(\s|-)?away|install(ation)?|labou?r|fee|warra
 
 export type CatalogItem = { id: string; category: string; appliance_kind: string | null; size: string | null };
 export type Learned = Map<string, { item_id: string | null; not_stock: boolean }>;
-export type Proposal = { itemId: string | null; stock: boolean; how: 'learned' | 'class' | 'fee' | 'none' };
+export type Proposal = { itemId: string | null; stock: boolean; how: 'learned' | 'class' | 'fee' | 'none';
+  /** An appliance of a size the catalog doesn't have: flagged, with what to add (never matched to another size). */
+  missing?: ApplianceClass };
 
 /**
  * What a vendor's line most likely is: what this vendor's same model or wording was matched to before,
@@ -111,8 +140,34 @@ export function proposeItem(line: { model?: string | null; sku?: string | null; 
   const c = classify(line.description);
   if (c) {
     const hit = items.find((i) => i.appliance_kind === c.kind && i.size === c.size);
-    return hit ? { itemId: hit.id, stock: true, how: 'class' } : { itemId: null, stock: true, how: 'none' };
+    return hit ? { itemId: hit.id, stock: true, how: 'class' } : { itemId: null, stock: true, how: 'none', missing: c };
+  }
+  const own = newSize(line.description);
+  if (own) {
+    // The catalog may have it already, added for an earlier document.
+    const hit = items.find((i) => i.appliance_kind === own.kind && i.size === own.size);
+    return hit ? { itemId: hit.id, stock: true, how: 'class' } : { itemId: null, stock: true, how: 'none', missing: own };
   }
   if (FEE.test(String(line.description ?? ''))) return { itemId: null, stock: false, how: 'fee' };
   return { itemId: null, stock: true, how: 'none' };
+}
+
+/**
+ * The names a new appliance size is given, the way the catalog and the billing location already name theirs
+ * ("Fridge 14 CF" / "Refrigerador 14 pies" / "14 CF Fridge"; 'Range 30" gas' / 'Estufa de gas 30"' / 'Stove 30" G').
+ * Null for a size that can't be one (a fridge from 1 to 40 cubic feet, a range 2 digits wide).
+ */
+export function applianceNames(kind: string, size: string): { name: string; nameEs: string; rmName: string; rmDescription: string } | null {
+  const sz = String(size ?? '').trim();
+  if (kind === 'fridge') {
+    if (!/^\d{1,2}(\.\d)?$/.test(sz) || Number(sz) < 1 || Number(sz) > 40) return null;
+    return { name: `Fridge ${sz} CF`, nameEs: `Refrigerador ${sz} pies`, rmName: `${sz} CF Fridge`, rmDescription: `${sz} Cubic Feet Refrigerator` };
+  }
+  if (kind === 'range_electric' || kind === 'range_gas') {
+    if (!/^\d{2}$/.test(sz)) return null;
+    const gas = kind === 'range_gas';
+    return { name: `Range ${sz}" ${gas ? 'gas' : 'electric'}`, nameEs: `Estufa ${gas ? 'de gas' : 'eléctrica'} ${sz}"`,
+      rmName: `Stove ${sz}" ${gas ? 'G' : 'E'}`, rmDescription: `${sz}" ${gas ? 'Gas' : 'Electric'} Stoves` };
+  }
+  return null;
 }

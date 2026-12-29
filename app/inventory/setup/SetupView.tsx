@@ -16,7 +16,7 @@ import { accountLabel, stillNeeds, suggestFor, type Account, type Choice, type C
 import { plainError } from '@/lib/plain-error';
 
 type Location = { id: number; name: string; customerId: number | null; vendorId: number | null; bankId: number | null;
-  gl: Record<string, number>; chargeTypes: Record<string, number>; labels: Record<string, string>; confirmedAt: string | null };
+  gl: Record<string, number>; chargeTypes: Record<string, number>; labels: Record<string, string>; confirmedAt: string | null; poUserId?: number | null };
 type Can = { catalog: boolean; billing: boolean; rm: boolean; readNow: boolean };
 type Prop = { id: string; name: string; rm_location_id: number; active: boolean };
 type Customer = { propertyId: string; id: number; name: string | null };
@@ -512,14 +512,14 @@ function PlanCard({ plan, can, billingSet }: { plan: Plan; can: boolean; billing
   );
 }
 
-type Extras = { gl: Record<string, number>; chargeTypes: Record<string, number> };
+type Extras = { gl: Record<string, number>; chargeTypes: Record<string, number>; poUserId: number | null };
 
 /**
  * What only the billing location has: Nova's purchases (a stock account per type, Nova's own property) and the
  * invoices to the properties (a charge type per type), picked by name from its own lists.
  */
 function BillingCard({ l, can }: { l: Location; can: boolean }) {
-  const start: Extras = { gl: l.gl, chargeTypes: l.chargeTypes };
+  const start: Extras = { gl: l.gl, chargeTypes: l.chargeTypes, poUserId: l.poUserId ?? null };
   const [d, setD] = useState<Extras>(start);
   const [lists, setLists] = useState<Choices | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -539,13 +539,15 @@ function BillingCard({ l, can }: { l: Location; can: boolean }) {
   const setCt = (k: string, v: number | null) => { const ct = { ...d.chargeTypes }; if (v == null) delete ct[k]; else ct[k] = v; setD({ ...d, chargeTypes: ct }); };
   const lab = (k: string) => l.labels[k];
   // Saved with the location's other accounts as they are: only these change here.
-  const save = () => saveRmMap({ locationId: l.id, customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: d.gl, chargeTypes: d.chargeTypes });
+  const save = () => saveRmMap({ locationId: l.id, customerId: l.customerId, vendorId: l.vendorId, bankId: l.bankId, gl: d.gl, chargeTypes: d.chargeTypes,
+    poUserId: d.poUserId });
   return (
     <SetupCard id="home-extras" title={`Only in ${l.name}`} canEdit={can} sub="Nova’s purchases (a stock account per type, Nova’s own property) and the invoices to the properties (a charge type per type)."
       dirty={dirty && lists !== undefined} onOpen={begin} onCancel={() => { setD(start); setLists(undefined); setError(null); }} onSave={save}
       view={<DL items={[
         ...CATS.map((c) => ({ label: `Stock account: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.gl[`stock_${c}`], lab(`gl:stock_${c}`)) })),
         { label: 'Nova’s own property (purchase bills)', value: named(l.gl.nova_property, lab('gl:nova_property')) },
+        { label: 'Requested by (purchase orders)', value: named(l.poUserId ?? undefined, lab('po_user')) },
         ...CATS.map((c) => ({ label: `Charge type: ${CATEGORY_LABEL[c].toLowerCase()}`, value: named(l.chargeTypes[c], lab(`ct:${c}`)) })),
       ]} />}>
       {error ? <p className="n-sub">{error} Press Cancel and try again.</p> : lists === undefined ? <p className="n-muted">Reading {l.name}’s accounts from Rent Manager…</p> : (
@@ -555,6 +557,8 @@ function BillingCard({ l, can }: { l: Location; can: boolean }) {
             {CATS.map((c) => <Pick key={c} id={`h-s${c}`} label={CATEGORY_LABEL[c]} list={lists?.accounts ?? null} value={d.gl[`stock_${c}`]} onChange={(v) => setGl(`stock_${c}`, v)} />)}
             <Pick id="h-np" label="Nova’s own property" hint="Purchase bills are entered on it." list={lists?.properties ?? null} value={d.gl.nova_property}
               onChange={(v) => setGl('nova_property', v)} />
+            <Pick id="h-pu" label="Requested by" hint="The Rent Manager user each purchase order names. Rent Manager refuses one without."
+              list={lists ? lists.users ?? [] : null} value={d.poUserId ?? undefined} onChange={(v) => setD({ ...d, poUserId: v })} />
           </div>
           <h4 className="n-h3">Charge type for each type</h4>
           <div className="n-form-grid">

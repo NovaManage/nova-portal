@@ -6,7 +6,7 @@ import { loadDocument, loadItems, loadRmMap, loadSettings, searchUnits } from '@
 import { proposeItem, toCents, vendorKey, type Learned } from '@/lib/inventory-classify';
 import { todayNY } from '@/lib/dates';
 import type { DocumentReading } from '@/lib/inventory-read';
-import ReviewForm, { type Draft } from './ReviewForm';
+import ReviewForm, { type Draft } from '@/components/inventory/ReviewForm';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +53,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ doc: st
       const cents = toCents(l.amount) ?? Math.round((toCents(l.unit_price) ?? 0) * qty);
       const pr = proposeItem(l, items, learned);
       return { description: l.description, model: l.model, sku: l.sku, qty, cents, itemId: pr.itemId, stock: pr.stock, how: pr.how,
-        serials: l.serials ?? [], brand: null };
+        serials: l.serials ?? [], brand: null, ...(pr.missing ? { missing: pr.missing } : {}) };
     }),
     intendedUnit: intended ? { id: intended.id, name: intended.name, where: intended.address ?? intended.property } : null,
   };
@@ -62,5 +62,6 @@ export default async function ReviewPage({ params }: { params: Promise<{ doc: st
   return <ReviewForm draft={draft} fileName={doc.file_name} fileUrl={link?.signedUrl ?? null} doubts={r?.doubts ?? []}
     problem={doc.status === 'failed' ? doc.problem : null} paidWith={r?.paid_with ?? null} banks={banks}
     items={items.map((i) => ({ id: i.id, name: i.name, tracked: i.tracked, category: i.category }))}
-    canEdit={holds(p, 'inventory.purchases.purchases', 'edit')} canPlanNoSerial={holds(p, 'inventory.bill_planned', 'allow')} />;
+    canEdit={holds(p, 'inventory.purchases.purchases', 'edit')} canPlanNoSerial={holds(p, 'inventory.bill_planned', 'allow')}
+    canCatalog={holds(p, 'inventory.setup.catalog', 'edit')} />;
 }

@@ -1453,3 +1453,14 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 |---|---|---|
 | A case `/compliance/violations/[id]` | good (g g g g g g g g) | Choose the unit says it is looking, then opens on the unit AI suggests, with why under the box. The unit as written is asked for only while no Rent Manager unit is chosen. A saved unit that is not the one the case names is under Needs attention. |
 | Check a letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | The Rent Manager unit AI found is already chosen, and Where says why; one it is not certain of is under Needs attention to check off. |
+
+## Inventory: edit or delete a purchase, a size the catalog lacks, who requests purchase orders (Dec 29 2026)
+
+Screenshots at 1440, 2752 and a phone at 160% text on the test project, scored against the rubric.
+
+| Page | Score | What changed |
+|---|---|---|
+| Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | A "Change it" card under Rent Manager: Edit and Delete (with a confirm saying what goes) while nothing from the purchase has gone anywhere, else one line saying why it can't change. A posting whose answer was lost has its own "Look for … in Rent Manager" button here instead of a pointer to Billing. On the phone the card is last, its two actions on one row. |
+| Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | New: the review form filled with the saved purchase (its lines, extras, serials and each appliance's planned unit), titled "Edit …" with the purchase in the crumbs; "Save the changes" replaces it. No "set it aside", since it is a purchase already. |
+| Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | An appliance of a size the catalog lacks is flagged in its line ("The catalog has no 8.6 cu ft fridge, so nothing was picked") with "Add “Fridge 8.6 CF”" in the alert for whoever edits the catalog; a line with no item offers "It’s an appliance size the catalog doesn’t have: add it" (type and size, then Add). The line's fields now stack with the system's tight gap. |
+| Setup `/inventory/setup` | good (g g g g g g g g) | The billing location's card has "Requested by (purchase orders)", picked from that location's active Rent Manager users, beside Nova's own property. |

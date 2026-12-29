@@ -8,7 +8,8 @@
  * first. Files go to the private inventory-files bucket through an upload the server signs after its own
  * check (the bucket has no policy for signed-in people).
  *
- * Nothing here writes to Rent Manager: purchases and the weekly run post through lib/inventory-rm.ts.
+ * Nothing here writes to Rent Manager: purchases and the weekly run post through lib/inventory-rm.ts. Editing or
+ * deleting a purchase only reads it, to look for a posting whose answer was lost.
  */
 import { revalidatePath } from 'next/cache';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +25,7 @@ import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { plansBareAppliance } from '@/lib/inventory-run-core';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
+import { settleLostPostings } from '@/lib/inventory-rm';
 import type { Result as Done } from '@/lib/actions';
 
 // The error fields are named on success too: with strict off, TypeScript can't narrow on `ok` alone.
@@ -326,6 +328,8 @@ export async function saveCount(x: { countId: string; itemId: string; counted?: 
 export type PurchaseInput = {
   documentId: string | null; vendor: string; docKind: string; docNumber: string | null; docDate: string;
   totalCents: number; payBankId: number | null; rmVendorId: number | null;
+  /** Editing a saved purchase: this replaces it, in one transaction (owner, Dec 29 2026). */
+  replaceId?: string | null;
   extras: { kind: ExtraKind; label: string; cents: number }[];
   lines: { description: string; model: string | null; sku: string | null; qty: number; cents: number; itemId: string | null;
     stock: boolean; serials: string[]; brand: string | null;
@@ -395,6 +399,12 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
   for (const l of lines) {
     if (l.serials.length > l.qty) return { ok: false, error: `“${l.description}” has more serial numbers than appliances.` };
   }
+  // An edit: a posting of it whose answer was lost is looked for first; the database refuses the rest.
+  const replaceId = isId(x.replaceId) ? x.replaceId : null;
+  if (replaceId) {
+    const why = await lostPostings(replaceId);
+    if (why) return { ok: false, error: why };
+  }
   const learn = x.lines.map((l) => ({ vendor_key: vk, line_key: lineKey(l), item_id: l.stock ? l.itemId : null, not_stock: !l.stock }))
     .filter((l) => l.line_key !== 'text:');
 
@@ -403,11 +413,45 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
     rm_vendor_id: isInt(x.rmVendorId) ? x.rmVendorId : null, doc_kind: x.docKind,
     doc_number: x.docNumber ? String(x.docNumber).trim().slice(0, 60) : null, doc_date: x.docDate, total_cents: x.totalCents,
     extras: x.extras.map((e) => ({ kind: e.kind, label: String(e.label ?? '').slice(0, 80), cents: e.cents })),
-    pay_bank_id: isInt(x.payBankId) ? x.payBankId : null, lines, learn,
+    pay_bank_id: isInt(x.payBankId) ? x.payBankId : null, lines, learn, ...(replaceId ? { replace_id: replaceId } : {}),
   } });
   if (error) return { ok: false, error: error.message };
   touch();
   return { ok: true, id: data as string };
+}
+
+/** Looks in Rent Manager for the purchase's postings whose answer was lost; why it can't change, or null. */
+async function lostPostings(purchaseId: string): Promise<string | null> {
+  const db = supabaseAdmin();
+  if (!db) return 'The server isn’t set up to check Rent Manager.';
+  try { return await settleLostPostings(db, purchaseId); } catch (e: any) { return `Rent Manager couldn’t be checked: ${String(e?.message ?? e)}`; }
+}
+
+/**
+ * Deletes a purchase with everything it made (owner, Dec 29 2026), while nothing from it has gone anywhere:
+ * none of it is in Rent Manager, no appliance from it received, placed or billed, none of its stock used (the
+ * database decides, in public.inventory_delete_purchase). Its document goes too, file and all, so the same file
+ * can be uploaded again.
+ */
+export async function deletePurchase(id: string): Promise<Result> {
+  const me = await who([['inventory.purchases.purchases', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isId(id)) return { ok: false, error: 'That purchase isn’t here.' };
+  const why = await lostPostings(id);
+  if (why) return { ok: false, error: why };
+  const { data: docId, error } = await me.sb.rpc('inventory_delete_purchase', { pid: id });
+  if (error) return { ok: false, error: error.message };
+  if (isId(docId)) {
+    const db = supabaseAdmin();
+    const { data: doc } = db ? await db.from('inventory_documents').select('file_path').eq('id', docId).maybeSingle() : { data: null };
+    if (db && doc) {
+      const { error: e1 } = await db.storage.from(BUCKET).remove([doc.file_path]);
+      const { error: e2 } = await db.from('inventory_documents').delete().eq('id', docId);
+      if (e1 || e2) { touch(); return { ok: false, error: `The purchase was deleted, but its document wasn’t: ${(e1 ?? e2)!.message}` }; }
+    }
+  }
+  touch();
+  return { ok: true };
 }
 
 /** A document that isn't a purchase (a quote, a duplicate): set aside, kept for the record. */
