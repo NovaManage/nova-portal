@@ -1,5 +1,6 @@
 import { todayNY } from '@/lib/dates';
 import { ontoSources } from '@/lib/renewal-onto';
+import { removedProperties } from '@/lib/policy-removed';
 import { seenThrough, stripClaim, stripColumns } from '@/lib/permissions/redact';
 import { Hidden } from '@/components/Hidden';
 import { holds, myPermissions } from '@/lib/permissions/server';
@@ -49,7 +50,7 @@ export default async function PolicyDetail(
 
   const [allocs, terms, accruals, cash, docs, notices, refs] = await Promise.all([
     sb.from('policy_allocations_seen')
-      .select('id, premium, property_id, ended_date, properties(name, unit_count), entities(name)')
+      .select('id, premium, property_id, ended_date, endorsement_note, properties(name, unit_count), entities(name)')
       .eq('policy_id', id),
     sb.from('finance_agreement_policies')
       .select(`premium,
@@ -60,7 +61,7 @@ export default async function PolicyDetail(
                      policy_allocations:policy_allocations_seen(id, premium, ended_date,
                        properties(name), entities(name))))))`)
       .eq('policy_id', id),
-    sb.from('accrual_entries').select('period_month, category, source, amount, memo')
+    sb.from('accrual_entries').select('id, allocation_id, period_month, category, source, amount, memo')
       .eq('policy_id', id).order('period_month'),
     sb.from('cash_events').select('*').eq('policy_id', id).order('due_date'),
     sb.from('policy_documents').select('*').eq('policy_id', id).eq('active', true),
@@ -342,7 +343,10 @@ export default async function PolicyDetail(
     : pol.status === 'cancelled' ? { label: 'Cancelled', tone: 'stop' as const }
     : pol.expiration_date < today ? { label: 'Expired', tone: 'neutral' as const }
     : { label: 'In force', tone: 'ok' as const };
-  const covers = allocRows.map((a: any) => a.properties?.name ?? a.entities?.name ?? 'entity level');
+  // What it covers now, apart from what came off part-way through the term (owner, Dec 29 2026).
+  const onIt = allocRows.filter((a: any) => !a.ended_date);
+  const covers = onIt.map((a: any) => a.properties?.name ?? a.entities?.name ?? 'entity level');
+  const removed = removedProperties(allocRows as any[], actions, (accruals.data ?? []) as any[], successors, seesMoney);
   const docCount = (docs.data ?? []).length;
 
   // The register beside the record: every policy, in the pills the list page uses.
@@ -352,7 +356,7 @@ export default async function PolicyDetail(
   // The property filter finds a policy by the properties it covers, as the list page does (the shared
   // foundation: a part counts under its property). Read whole: one read stops at 1,000 rows.
   const { data: regAllocs } = await readAll(() => sb.from('policy_allocations_seen')
-    .select('id, policy_id, property_id, properties(name), entities(name)').order('id'));
+    .select('id, policy_id, property_id, ended_date, properties(name), entities(name)').order('id'));
   // The property names on each policy, as the list page searches them.
   const searchNames = new Map<string, string[]>();
   const idsOf: Record<string, string[]> = {};
@@ -364,7 +368,8 @@ export default async function PolicyDetail(
     if (a.property_id && !(idsOf[a.policy_id] ??= []).includes(a.property_id)) idsOf[a.policy_id].push(a.property_id);
     const place = a.properties?.name ?? a.entities?.name;
     const had = coversOf.get(a.policy_id) ?? [];
-    if (place && !had.includes(place)) coversOf.set(a.policy_id, [...had, place]);
+    // A property taken off still finds the policy in a search, but is not what it covers.
+    if (place && !a.ended_date && !had.includes(place)) coversOf.set(a.policy_id, [...had, place]);
   }
   /** The first property, and how many more: one line in a narrow list. */
   const coversLine = (id: string) => {
@@ -395,6 +400,7 @@ export default async function PolicyDetail(
             <Joined key="who" items={[<span key="c" className="n-strong">{pol.carriers?.name ?? 'No carrier recorded'}</span>,
               pol.brokerages?.name, pol.broker_contacts?.name]} />,
             <span key="covers">Covers {covers.length ? covers.join(', ') : 'no property attached'}</span>,
+            ...(removed.length ? [<span key="removed" className="n-strong">Removed mid-term: {removed.map((r) => `${r.name} (${fmtDate(r.on)})`).join(', ')}</span>] : []),
           ],
           // A past policy's premium is optional (kept for the record only); none entered is not a $0 premium.
           value: !seesMoney ? <Hidden /> : pol.record_only && !Number(pol.total_premium) ? <span className="n-muted">Premium not recorded</span>
@@ -405,7 +411,7 @@ export default async function PolicyDetail(
             // A past policy, for the record: nothing accrues or is paid, so no accrual, pay type or cash.
             { label: 'Term', value: `${pol.effective_date.slice(0, 4)}–${pol.expiration_date.slice(0, 4)}`, sub: 'ended before the portal tracked it' },
             { label: 'Claims', value: String((policyClaims ?? []).length), sub: (policyClaims ?? []).some((c: any) => c.is_open) ? 'one or more open' : 'none open' },
-            { label: 'Properties', value: String(allocRows.length), sub: covers.length ? covers.slice(0, 2).join(', ') : 'none attached' },
+            { label: 'Properties', value: String(onIt.length), sub: covers.length ? covers.slice(0, 2).join(', ') : 'none attached' },
             { label: 'Documents', value: String(docCount), sub: docCount ? 'attached' : 'none attached' },
           ] : [
             { label: 'Monthly accrual', value: seesMoney ? <Money value={monthly} /> : <Hidden />, sub: 'even twelfths' },
@@ -413,14 +419,15 @@ export default async function PolicyDetail(
               tone: pol.pay_type ? undefined : 'warn', sub: pol.pay_type === 'escrow' ? 'no direct cash' : 'paid by Nova' },
             // A charge is part of the payment it arrives with, not another payment.
             { label: 'Scheduled cash', value: seesMoney ? <Money value={cashThisTerm ?? 0} /> : <Hidden />, sub: seesMoney ? `${cashPayments} payment${cashPayments === 1 ? '' : 's'}` : 'Hidden' },
-            { label: 'Properties', value: String(allocRows.length), tone: ties ? undefined : 'warn',
-              sub: anyMissing ? 'Some shares not entered' : ties ? 'Matches the premium' : 'Doesn’t match the premium' },
+            { label: 'Properties', value: String(onIt.length), tone: ties ? undefined : 'warn',
+              sub: (removed.length ? `${removed.length} removed mid-term\u00a0· ` : '') + (anyMissing ? 'Some shares not entered' : ties ? 'Matches the premium' : 'Doesn’t match the premium') },
             { label: 'Documents', value: String(docCount), sub: docCount ? 'attached' : 'none attached' },
           ]} />}
         policy={seesMoney ? pol : stripColumns([pol], 'policies', perms)[0]}
         agreements={(terms.data ?? [])
           .map((r: any) => ({ ...r.policy_finance_terms, myPremium: Number(r.premium ?? 0) }))
           .filter((t: any) => t.active)}
+        removed={removed}
         allocRows={seesMoney ? allocRows : stripColumns(allocRows, 'policy_allocations', perms)}
         cash={cash.data ?? []}
         noteCash={noteCash ?? []}

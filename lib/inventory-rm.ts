@@ -19,6 +19,7 @@ import { todayNY } from '@/lib/dates';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
+import { documentName } from '@/lib/inventory-rm-setup';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -178,7 +179,12 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
     const bill = await claim(db, { doc_key: `purchase:${purchaseId}:bill`, kind: 'vendor_bill', location_id: billing, purchase_id: purchaseId, amount_cents: p.total_cents });
     if ('stop' in bill) return { ...out, stopped: [bill.stop] };
     if ('go' in bill) {
-      const body = { AccountID: vendor, PurchaseOrderID: poRow!.id, TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date,
+      // AccountType says the account is a vendor: without it Rent Manager refuses the bill ("Can't post to this
+      // account type", Dec 29 2026), as payroll's bills have always sent it (lib/rm-post.ts).
+      // Reference is the bill's invoice number in Rent Manager, where the office types the vendor's number
+      // (Bill 13836 holds 18798); the portal's first bill went in without it (Dec 29 2026).
+      const body = { AccountID: vendor, AccountType: 'Vendor', ...(p.doc_number ? { Reference: String(p.doc_number).slice(0, 50) } : {}),
+        PurchaseOrderID: poRow!.id, TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date,
         Comment: `PO #${poRow!.ref} - ${p.doc_number ?? ''} ${tag}`.trim(), ...(p.pay_bank_id ? { BankID: p.pay_bank_id } : {}),
         BillDetails: (lines ?? []).map((l: any, i: number) => ({ PropertyID: property, Amount: dollars(l.total_cents),
           GLAccountID: home.gl[`stock_${l.inventory_items.category}`], Comment: l.inventory_items.name, SortOrder: i + 1 })) };
@@ -193,7 +199,7 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
         const { data: d } = await db.from('inventory_documents').select('file_path, file_name, mime').eq('id', p.document_id).maybeSingle();
         if (!d) return null;
         const { data: blob } = await db.storage.from('inventory-files').download(d.file_path);
-        return blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), name: d.file_name, type: d.mime } : null;
+        return blob ? { bytes: new Uint8Array(await blob.arrayBuffer()), name: documentName(p, d.file_name), type: d.mime } : null;
       });
       if (r === 'posted') out.posted++; else if (r === 'waiting') out.waiting++; else out.stopped.push(r);
     }
@@ -285,7 +291,7 @@ export async function postRun(db: any, runId: string): Promise<PostResult> {
       const lb = await claim(db, { doc_key: `run:${runId}:bill:${b.id}`, kind: 'location_bill', location_id: b.location_id, run_id: runId, bill_id: b.id, amount_cents: b.total_cents });
       if ('stop' in lb) { out.stopped.push(`${label}: ${lb.stop}`); continue; }
       if ('go' in lb) {
-        const body = { AccountID: where.vendor_id, TransactionDate: today, PostDate: today, DueDate: today, ...(where.bank_id ? { BankID: where.bank_id } : {}),
+        const body = { AccountID: where.vendor_id, AccountType: 'Vendor', TransactionDate: today, PostDate: today, DueDate: today, ...(where.bank_id ? { BankID: where.bank_id } : {}),
           Comment: `${label} · Nova South invoice ${invoice!.ref ?? invoice!.id} ${tag}`,
           BillDetails: mine.map((l: any, i: number) => ({ PropertyID: rmProp.get(l.property_id), ...(l.unit_id ? { UnitID: rmUnit.get(l.unit_id) } : {}),
             Amount: dollars(l.qty * (l.unit_cents + l.markup_cents)), GLAccountID: gl, Comment: `${itemName.get(l.item_id) ?? ''} ${l.unit_label} × ${l.qty}`.trim(), SortOrder: i + 1 })) };

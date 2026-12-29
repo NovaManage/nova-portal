@@ -164,8 +164,12 @@ export type StructurePart = { type_code: string | null; premium: number | null;
  */
 export type CombineWith = { policy_id: string; property_ids: string[] | null };
 
-/** The most other policies one combined offer takes in. */
-export const MAX_COMBINE = 3;
+/**
+ * The most other policies one combined offer takes in. A master policy takes in one for every location it
+ * gathers (owner, Dec 29 2026: a renewal onto a master needed six; three was the limit). The database checks
+ * the same number (renewal_quotes_combine_list): change both together.
+ */
+export const MAX_COMBINE = 10;
 
 /** The most policies a package can be offered as (property, liability, and say an umbrella or crime). */
 export const MAX_PARTS = 4;
@@ -239,7 +243,7 @@ export function checkParts(parts: StructurePart[], ownPropertyIds?: string[]): {
 }
 
 /**
- * The other policies of a combined offer as typed, checked: one to three, not this policy, each once;
+ * The other policies of a combined offer as typed, checked: one to MAX_COMBINE, not this policy, each once;
  * "some properties" names at least one, and naming all of them is the whole policy.
  */
 export function checkCombine(entries: CombineWith[], selfId: string,

@@ -167,3 +167,16 @@ export function changedSince(saved: { vendorId: number | null; gl: Record<string
   if (found.vendorId != null && found.vendorId === saved.vendorId && found.labels.vendor !== saved.labels?.vendor) out.push('Nova’s vendor renamed');
   return out;
 }
+
+/**
+ * The vendor's document as it is named on the bill: what it is, its number and who sent it ("Invoice 19227 from
+ * Coastal Appliance Supply.pdf"), as the office's own copies read, never the name it happened to be uploaded under
+ * ("Invoice 19227 (2).pdf" went to Rent Manager on Dec 29 2026). The extension stays the file's own.
+ */
+export function documentName(p: { doc_kind?: string | null; doc_number?: string | null; vendor_name?: string | null }, uploaded: string): string {
+  const kinds: Record<string, string> = { sales_order: 'Sales order', bill: 'Bill', invoice: 'Invoice', receipt: 'Receipt', estimate: 'Estimate' };
+  const ext = /\.[a-z0-9]{2,5}$/i.exec(uploaded ?? '')?.[0]?.toLowerCase() ?? '.pdf';
+  const what = [kinds[p.doc_kind ?? ''] ?? 'Invoice', p.doc_number?.trim()].filter(Boolean).join(' ');
+  const name = [what, p.vendor_name?.trim() ? `from ${p.vendor_name.trim()}` : ''].filter(Boolean).join(' ');
+  return `${name.replace(/[^\w .,()&-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document'}${ext}`;
+}

@@ -81,6 +81,26 @@ check('a purchase order names its requester, and posting stops in words without 
   assert.match(src, /RequestUserID: home\.po_user_id/);
   assert.match(src, /Number\.isInteger\(home\.po_user_id\)/);
 });
+check('every bill names its account a vendor (Rent Manager refused one without: "Can\'t post to this account type", Dec 29 2026)', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  // Each bill's body is the last one built before its write.
+  const writes = [...src.matchAll(/path: 'Bills'/g)].map((m) => src.slice(0, m.index).split('const body = {').pop()!.split('\n')[0]);
+  assert.equal(writes.length, 2, 'the vendor bill and the location bill');
+  for (const b of writes) assert.match(b, /AccountType: 'Vendor'/);
+});
+check('the vendor bill carries the document number as its Reference (the invoice number field in Rent Manager)', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  const vendor = src.slice(0, [...src.matchAll(/path: 'Bills'/g)][0].index).split('const body = {').pop()!;
+  assert.match(vendor, /Reference: String\(p\.doc_number\)/);
+});
+check('the document on the bill is named for what it is, its number and its vendor, not its upload name', () => {
+  assert.equal(S.documentName({ doc_kind: 'invoice', doc_number: '19227', vendor_name: 'Coastal Appliance Supply' }, 'Invoice 19227 (2).pdf'), 'Invoice 19227 from Coastal Appliance Supply.pdf');
+  assert.equal(S.documentName({ doc_kind: 'estimate', doc_number: '4652', vendor_name: 'Acme Supply Co.' }, 'scan.PDF'), 'Estimate 4652 from Acme Supply Co..pdf');
+  assert.equal(S.documentName({ doc_kind: 'receipt', doc_number: null, vendor_name: 'Hardware Barn' }, 'IMG_2201.jpg'), 'Receipt from Hardware Barn.jpg');
+  assert.equal(S.documentName({ doc_kind: 'invoice', doc_number: 'A/7', vendor_name: '' }, 'x'), 'Invoice A7.pdf');
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  assert.match(src, /name: documentName\(p, d\.file_name\)/);
+});
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));

@@ -10618,7 +10618,7 @@ CREATE TABLE public.policies (
     source_row integer,
     taxes_and_fees numeric(14,2),
     record_only boolean DEFAULT false NOT NULL,
-    CONSTRAINT cancellation_fields_together CHECK ((((status <> 'cancelled'::public.policy_status) AND (cancellation_date IS NULL)) OR ((status = 'cancelled'::public.policy_status) AND (cancellation_date IS NOT NULL) AND (cancellation_basis IS NOT NULL)))),
+    CONSTRAINT cancellation_fields_together CHECK ((((status <> ALL (ARRAY['cancelled'::public.policy_status, 'rewritten'::public.policy_status])) AND (cancellation_date IS NULL)) OR ((status = ANY (ARRAY['cancelled'::public.policy_status, 'rewritten'::public.policy_status])) AND (cancellation_date IS NOT NULL) AND (cancellation_basis IS NOT NULL)))),
     CONSTRAINT cancellation_within_term CHECK (((cancellation_date IS NULL) OR ((cancellation_date >= effective_date) AND (cancellation_date <= expiration_date)))),
     CONSTRAINT live_policy_has_carrier CHECK ((is_draft OR (carrier_id IS NOT NULL))),
     CONSTRAINT live_policy_has_pay_type CHECK ((is_draft OR (pay_type IS NOT NULL))),
@@ -11652,7 +11652,7 @@ CREATE TABLE public.renewal_quotes (
     combine_with jsonb,
     combined_type_code text,
     onto_policy_id uuid,
-    CONSTRAINT renewal_quotes_combine_list CHECK (((combine_with IS NULL) OR ((jsonb_typeof(combine_with) = 'array'::text) AND ((jsonb_array_length(combine_with) >= 1) AND (jsonb_array_length(combine_with) <= 5))))),
+    CONSTRAINT renewal_quotes_combine_list CHECK (((combine_with IS NULL) OR ((jsonb_typeof(combine_with) = 'array'::text) AND ((jsonb_array_length(combine_with) >= 1) AND (jsonb_array_length(combine_with) <= 10))))),
     CONSTRAINT renewal_quotes_onto_named CHECK (((structure <> 'onto'::text) OR (onto_policy_id IS NOT NULL))),
     CONSTRAINT renewal_quotes_structure_check CHECK ((structure = ANY (ARRAY['same'::text, 'package'::text, 'separate'::text, 'onto'::text])))
 );
