@@ -144,6 +144,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           {error && <Alert tone="stop" title="Not saved">{error}</Alert>}
           {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>
             {replaceId ? 'Save the changes' : 'Save the purchase'}</Button>}
+          {replaceId && <LinkButton block href={`/inventory/purchases/${replaceId}`}>Cancel, keep it as it was</LinkButton>}
         </CardBody>
       </Card>
       <Card>
@@ -224,7 +225,9 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
                     : 'Ask someone who looks after the catalog to add it, or pick another item if it is one.'}
                 </Alert>;
               })()}
-              {l.stock && !l.itemId && !l.missing && canCatalog && canEdit && (adding === i ? (
+              {/* Also on a line already matched to an appliance: the match can be the wrong size (owner, Dec 29 2026:
+                  an edited purchase's 8.6 cu ft fridge was on the 9.8, and nothing offered to add the 8.6). */}
+              {l.stock && (!l.itemId || isAppliance) && !l.missing && canCatalog && canEdit && (adding === i ? (
                 <div className="n-form-grid">
                   <Field label="Type" htmlFor={`nk${i}`}><select id={`nk${i}`} className="n-select" value={newSize.kind} onChange={(e) => setNewSize({ ...newSize, kind: e.target.value })}>
                     <option value="fridge">Fridge</option><option value="range_electric">Electric range</option><option value="range_gas">Gas range</option></select></Field>
@@ -236,7 +239,8 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
                     <TextButton onClick={() => setAdding(null)}>Cancel</TextButton>
                   </div>
                 </div>
-              ) : <div><TextButton onClick={() => { setAdding(i); setNewSize({ kind: 'fridge', size: '' }); }}>It’s an appliance size the catalog doesn’t have: add it</TextButton></div>)}
+              ) : <div><TextButton onClick={() => { setAdding(i); setNewSize({ kind: 'fridge', size: '' }); }}>{l.itemId
+                ? 'Wrong size? Add an appliance size the catalog doesn’t have' : 'It’s an appliance size the catalog doesn’t have: add it'}</TextButton></div>)}
               {c && <p className="n-muted">
                 With {money(c.shareCents)} of the extras: {money(c.totalCents)}, so {c.pieces.map((p) => `${p.qty} × ${money(p.cents)}`).join(' + ')}.
               </p>}

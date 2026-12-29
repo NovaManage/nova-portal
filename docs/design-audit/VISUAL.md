@@ -1481,3 +1481,11 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | A policy `/policies/[id]` | good (g g g g g g g g) | A property removed mid-term is named with its day under the title, listed in its own card (the day, its share, what was written off, why and where it went) and badged in the premium breakdown, whose total still ties. The Properties figure counts what is covered now. On the phone the card stacks as label and value. Remove a property mid-term asks why, optionally. |
+
+## Inventory: confirm before posting a purchase, cancel an edit, add a size on any appliance line (Dec 29 2026)
+
+| Page | Score | What changed |
+|---|---|---|
+| Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Post to Rent Manager asks first while the purchase can still be edited or deleted ("Once it is in Rent Manager, it can’t be edited or deleted here"), with Cancel and Post it. No layout change. |
+| Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | "Cancel, keep it as it was" under Save the changes, full width like it, back to the purchase. A line matched to an appliance offers "Wrong size? Add an appliance size the catalog doesn’t have". |
+| Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | The same "Wrong size?" link on a line matched to an appliance, for whoever edits the catalog. |
