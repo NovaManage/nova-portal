@@ -12,7 +12,7 @@ import { TEMPLATES } from '@/lib/permissions/templates';
 import { resolveAll } from '@/lib/permissions/resolve';
 import { isSignInOnly } from '@/lib/change-log';
 import {
-  redactFull, redactGuide, stripExceptions, stripColumns, stripCalls, stripClaim, redactInsightSlices,
+  redactAgentView, redactFull, redactGuide, stripExceptions, stripColumns, stripCalls, stripClaim, redactInsightSlices,
   insightHides, maskMoney, seesAllPay, levelsHash, lockedInSource, HIDDEN, F, can, type Perms,
   redactTubs, redactTubStep, reviewerViewFor, gasPlainFor, redactSetupChecks, fieldsSetBy, GATED_TABLES,
   GAS_PLAIN, PAYROLL_SENSITIVE, maskPayText, maskPay, redactChangeRow, seesChangeLogPay, isGasRow, redactResult,
@@ -205,6 +205,19 @@ check('a commission run: what was paid goes, the owner charge stays', () => {
   assert.equal(r.result.review[0].paid, null); assert.equal(r.result.review[0].charge, 450);
   assert.ok(!r.result.review[0].verify.includes('$300'));
   assert.equal(redactFull(f, P.office_editor).result.review[0].paid, 300);
+});
+
+check('the agent paid by check: amounts and typed reasons go, the owner’s back-charge stays', () => {
+  const view = () => ({ who: { vendorName: 'Ivan Varga', amountCents: 5000 }, list: { other: ['Total $400'], count: 1 },
+    judged: { payCents: 5000, leftCents: 5000, needs: 0, done: false, wrong: [], rows: [{ code: '65-208', raw: '65-208 $50', cents: 5000,
+      backCharge: { charge: 450 }, decision: { pay: true, reason: 'fifty is fine' } }] } });
+  const r: any = redactAgentView(view(), P.back_charges);
+  const said = JSON.stringify(r);
+  assert.equal(r.judged.payCents, null); assert.equal(r.judged.rows[0].cents, null); assert.equal(r.who.amountCents, null);
+  assert.ok(!said.includes('$50') && !said.includes('$400') && !said.includes('fifty'));
+  assert.equal(r.judged.rows[0].backCharge.charge, 450);
+  assert.deepEqual(redactAgentView(view(), P.office_editor), view());
+  assert.equal(redactAgentView(null, P.back_charges), null);
 });
 
 /* ------------------------------------------------------------- guide */

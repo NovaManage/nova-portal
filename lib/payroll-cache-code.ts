@@ -90,13 +90,14 @@
 // 70: each painter has their own line at Payroll Entry and their last run's pay is no longer listed to enter again;
 //     their pay on the register holds Step 5; Step 3 names the unit paints it waits for; the setup checklist names a
 //     tub or paint account missing from a location's mapping (owner, Dec 22 2026).
-export const CODE = 70;
+// 71: the commission agent paid by check: what they are paid, and the reasons typed on their list, are hidden (Dec 29 2026).
+export const CODE = 71;
 /**
  * The sha256 of lib/permissions/redact.ts this CODE was set for. scripts/test-redact.mts fails when
  * the file's hash differs: a change to what is hidden has to raise CODE (and record the new hash
  * here), or every stored copy made before it would keep saying what the change hides.
  */
-export const REDACT_HASH = '9e10e7f6cbb5a8d9bac403806b9fb67ba74246d6f9e57087c7e9103ef7f3266c';
+export const REDACT_HASH = '38611e618cdcf248e0ba769763995b8d8a19d1237eed4ddd74a54d28512ca75e';
 
 /** Was a stored copy made by this release? One made by an older one may say what this one hides. */
 export const madeByThisCode = (stamp: unknown) => typeof stamp === 'string' && stamp.startsWith(`c${CODE}|`);

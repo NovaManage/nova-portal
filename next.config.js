@@ -22,6 +22,9 @@ module.exports = {
   // The iPhone photo converter (lib/heic) carries its decoder as WebAssembly: loaded from
   // node_modules as it ships, not rebundled.
   serverExternalPackages: ['heic-convert'],
+  // A scanned list sent to a server action (the commission agent's, lib/payroll-commission-agent-read) is over
+  // Next's 1 MB; Vercel refuses a body over 4.5 MB whatever is said here.
+  experimental: { serverActions: { bodySizeLimit: '4mb' } },
   // Sent with every response. Nothing here loads the portal inside another site.
   async headers() {
     return [{

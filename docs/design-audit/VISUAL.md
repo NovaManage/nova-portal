@@ -1473,3 +1473,11 @@ Screenshots at 1440, 2752 and a phone at 160% text on the test project, scored a
 | Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | New: the review form filled with the saved purchase (its lines, extras, serials and each appliance's planned unit), titled "Edit …" with the purchase in the crumbs; "Save the changes" replaces it. No "set it aside", since it is a purchase already. |
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | An appliance of a size the catalog lacks is flagged in its line ("The catalog has no 8.6 cu ft fridge, so nothing was picked") with "Add “Fridge 8.6 CF”" in the alert for whoever edits the catalog; a line with no item offers "It’s an appliance size the catalog doesn’t have: add it" (type and size, then Add). The line's fields now stack with the system's tight gap. |
 | Setup `/inventory/setup` | good (g g g g g g g g) | The billing location's card has "Requested by (purchase orders)", picked from that location's active Rent Manager users, beside Nova's own property. |
+
+### Dec 29 2026: the agent paid by check, on a commission run
+
+Screenshots at 1440, 2752 and a phone at 160% text on a local copy of the test data with an invented commission run: nobody set, no list, a list with units to decide, the check to write, and done.
+
+| Page | Score | What changed |
+|---|---|---|
+| A commission run `/payroll/runs/[id]` | good (g g g g g g g g) | New Step 6, "Pay the agent paid by check": who is paid, four figures, one table of the listed units with what the check found, then the lines of the check to write. One main button that follows the state (check the list, look for the check, go on). A unit opens in a drawer with its back-charge, its correction or the decision. |
