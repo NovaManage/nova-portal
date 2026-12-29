@@ -447,11 +447,14 @@ export async function updateCase(caseId: string, fields: Partial<CaseInput>): Pr
   if ('error' in f) return { ok: false, error: f.error };
   const { kind: _k, ...patch } = f.patch;
   if (fields.new_issuer) patch.issuer_id = await issuerFor(me.sb, me.id, c.kind, { ...(fields as CaseInput), kind: c.kind });
+  const clear: Record<string, null> = {};
   const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k] ?? null) !== JSON.stringify(c[k] ?? null));
+  // A unit accepted as it was is looked at again once the unit or address is another one.
+  if (c.unit_ok_at && changed.some((k) => ['address', 'unit_name', 'rm_unit_id', 'rm_location_id'].includes(k))) Object.assign(clear, { unit_ok_why: null, unit_ok_at: null, unit_ok_by: null });
   // The unit's location goes with the unit: one change, said once.
   const said = changed.filter((k) => k !== 'rm_location_id' || !changed.includes('rm_unit_id'));
   if (!changed.length) return { ok: true, message: 'Nothing changed.' };
-  const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ ...Object.fromEntries(changed.map((k) => [k, patch[k]])), updated_at: new Date().toISOString() })
+  const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ ...Object.fromEntries(changed.map((k) => [k, patch[k]])), ...clear, updated_at: new Date().toISOString() })
     .eq('id', caseId).select('id');
   if (error) return { ok: false, error: error.message };
   if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
@@ -461,6 +464,23 @@ export async function updateCase(caseId: string, fields: Partial<CaseInput>): Pr
   else if (changed.some((k) => ['address', 'unit_name', 'rm_unit_id'].includes(k))) await settle(me.sb, caseId);
   touch(caseId);
   return { ok: true, message: 'Saved.' };
+}
+
+/** Accept a flagged unit as it is, with a reason: the flag goes until the case's unit or address changes. */
+export async function acceptUnit(caseId: string, why: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(caseId)) return { ok: false, error: 'No such case.' };
+  const reason = clip(why, 300);
+  if (!reason) return { ok: false, error: 'Say why the unit is right.' };
+  const now = new Date().toISOString();
+  const { data, error } = await me.sb.from('compliance_vio_cases').update({ unit_ok_why: reason, unit_ok_at: now, unit_ok_by: me.id, updated_at: now })
+    .eq('id', caseId).is('closed_on', null).select('rm_unit_id, unit_name');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: 'The case could not be changed (it is closed, or you have no access).' };
+  await event(me.sb, caseId, me.id, 'unit', `${data[0].rm_unit_id ? `Unit ${data[0].unit_name ?? ''} accepted as it is` : 'Accepted without a Rent Manager unit'}: ${reason}`);
+  touch(caseId);
+  return { ok: true, message: 'Accepted.' };
 }
 
 /** The Rent Manager unit a case most likely means, for the person choosing it: a suggestion, nothing is saved. */

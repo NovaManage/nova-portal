@@ -1643,6 +1643,59 @@ $$;
 ALTER FUNCTION private.insurance_unit_counts() OWNER TO postgres;
 
 --
+-- Name: inventory_drop_purchase(uuid); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.inventory_drop_purchase(pid uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+declare why text; p record;
+begin
+  select id, created_at, document_id into p from inventory_purchases where id = pid for update;
+  why := private.inventory_purchase_lock(pid);
+  if why is not null then raise exception '%', why using errcode = 'P0001'; end if;
+  delete from inventory_moves m using inventory_purchase_lines l
+   where l.purchase_id = pid and l.stock and m.kind = 'receive' and m.piece_id is null and m.item_id = l.item_id
+     and m.qty = l.qty and m.at = p.created_at;
+  delete from inventory_pieces pc using inventory_purchase_lines l where l.purchase_id = pid and pc.purchase_line_id = l.id;
+  delete from inventory_rm_postings where purchase_id = pid;
+  delete from inventory_purchases where id = pid;
+  return p.document_id;
+end $$;
+
+ALTER FUNCTION private.inventory_drop_purchase(pid uuid) OWNER TO postgres;
+
+--
+-- Name: inventory_purchase_lock(uuid); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.inventory_purchase_lock(pid uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select case
+    when not exists (select 1 from inventory_purchases where id = pid) then 'That purchase isn’t here.'
+    when exists (select 1 from inventory_rm_postings where purchase_id = pid and (rm_id is not null or state in ('posted', 'waiting_check')))
+      then 'It is in Rent Manager already. Change it there, or void it there and then here.'
+    when exists (select 1 from inventory_rm_postings where purchase_id = pid and state in ('posting', 'unknown'))
+      then 'It may be in Rent Manager: look for it first (Check in Rent Manager).'
+    when exists (select 1 from inventory_pieces pc join inventory_purchase_lines l on l.id = pc.purchase_line_id
+                  where l.purchase_id = pid and pc.status <> 'ordered')
+      then 'An appliance from it has been received or placed already.'
+    when exists (select 1 from inventory_moves m join inventory_pieces pc on pc.id = m.piece_id
+                  join inventory_purchase_lines l on l.id = pc.purchase_line_id
+                  where l.purchase_id = pid and m.voided_at is null)
+      then 'An appliance from it has been billed or moved already.'
+    when exists (select 1 from inventory_lots lo join inventory_purchase_lines l on l.id = lo.purchase_line_id
+                  where l.purchase_id = pid and (lo.on_hand <> lo.qty or exists (select 1 from inventory_move_costs mc where mc.lot_id = lo.id)))
+      then 'Some of its stock has been used already.'
+    else null end
+$$;
+
+ALTER FUNCTION private.inventory_purchase_lock(pid uuid) OWNER TO postgres;
+
+--
 -- Name: inventory_serial_first(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -5015,6 +5068,23 @@ end $$;
 ALTER FUNCTION public.inventory_close_count(p_count uuid) OWNER TO postgres;
 
 --
+-- Name: inventory_delete_purchase(uuid); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.inventory_delete_purchase(pid uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not private.can('inventory.purchases.purchases', 'edit') then
+    raise exception 'You can’t delete purchases.' using errcode = '42501';
+  end if;
+  return private.inventory_drop_purchase(pid);
+end $$;
+
+ALTER FUNCTION public.inventory_delete_purchase(pid uuid) OWNER TO postgres;
+
+--
 -- Name: inventory_lead_recipients(); Type: FUNCTION; Schema: public; Owner: postgres
 --
 
@@ -5029,6 +5099,21 @@ CREATE FUNCTION public.inventory_lead_recipients() RETURNS SETOF text
 $$;
 
 ALTER FUNCTION public.inventory_lead_recipients() OWNER TO postgres;
+
+--
+-- Name: inventory_purchase_lock(uuid); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.inventory_purchase_lock(pid uuid) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not private.can('inventory.purchases.purchases', 'view') then return 'You can’t see purchases.'; end if;
+  return private.inventory_purchase_lock(pid);
+end $$;
+
+ALTER FUNCTION public.inventory_purchase_lock(pid uuid) OWNER TO postgres;
 
 --
 -- Name: inventory_save_purchase(jsonb); Type: FUNCTION; Schema: public; Owner: postgres
@@ -5048,6 +5133,11 @@ begin
   if coalesce(trim(p->>'vendor_name'), '') = '' then raise exception 'Fill in the vendor.'; end if;
   if (p->>'doc_date') is null then raise exception 'Fill in the document’s date.'; end if;
   if jsonb_array_length(coalesce(p->'lines', '[]')) = 0 then raise exception 'The purchase has no lines.'; end if;
+  -- An edit replaces the purchase it was opened from, in this same transaction, when nothing from it has
+  -- gone anywhere yet (owner, Dec 29 2026); a refusal leaves the purchase as it was.
+  if (p->>'replace_id') is not null then
+    perform private.inventory_drop_purchase((p->>'replace_id')::uuid);
+  end if;
   if (p->>'document_id') is not null and exists (select 1 from inventory_purchases where document_id = (p->>'document_id')::uuid and status = 'saved') then
     raise exception 'This document is saved already.';
   end if;
@@ -7505,6 +7595,9 @@ CREATE TABLE public.compliance_vio_cases (
     appeal_decided_on date,
     appeal_fine_cents bigint,
     appeal_note text,
+    unit_ok_why text,
+    unit_ok_at timestamp with time zone,
+    unit_ok_by uuid,
     CONSTRAINT compliance_vio_cases_appeal_fine_cents_check CHECK ((appeal_fine_cents >= 0)),
     CONSTRAINT compliance_vio_cases_appeal_note_check CHECK ((length(appeal_note) <= 2000)),
     CONSTRAINT compliance_vio_cases_appeal_result_check CHECK ((appeal_result = ANY (ARRAY['won'::text, 'reduced'::text, 'lost'::text, 'withdrawn'::text]))),
@@ -7522,6 +7615,12 @@ ALTER TABLE public.compliance_vio_cases OWNER TO postgres;
 --
 
 COMMENT ON COLUMN public.compliance_vio_cases.notes IS 'No longer written (Jan 2027): a case''s notes are its note events (compliance_vio_events, kind note). Kept empty until it is dropped.';
+
+--
+-- Name: COLUMN compliance_vio_cases.unit_ok_why; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.compliance_vio_cases.unit_ok_why IS 'Why a person accepted the case''s unit as it is when it was flagged; null when never accepted, or since changed.';
 
 --
 -- Name: compliance_vio_docs; Type: TABLE; Schema: public; Owner: postgres
@@ -8238,10 +8337,17 @@ CREATE TABLE public.inventory_rm_map (
     confirmed_at timestamp with time zone,
     confirmed_by uuid,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    labels jsonb DEFAULT '{}'::jsonb NOT NULL
+    labels jsonb DEFAULT '{}'::jsonb NOT NULL,
+    po_user_id integer
 );
 
 ALTER TABLE public.inventory_rm_map OWNER TO postgres;
+
+--
+-- Name: COLUMN inventory_rm_map.po_user_id; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.inventory_rm_map.po_user_id IS 'Billing location: the Rent Manager user (that location''s UserID) named as requester on the portal''s purchase orders.';
 
 --
 -- Name: inventory_rm_plan; Type: TABLE; Schema: public; Owner: postgres
@@ -18054,6 +18160,13 @@ ALTER TABLE ONLY public.compliance_vio_cases
     ADD CONSTRAINT compliance_vio_cases_property_id_fkey FOREIGN KEY (property_id) REFERENCES public.properties(id);
 
 --
+-- Name: compliance_vio_cases compliance_vio_cases_unit_ok_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.compliance_vio_cases
+    ADD CONSTRAINT compliance_vio_cases_unit_ok_by_fkey FOREIGN KEY (unit_ok_by) REFERENCES auth.users(id);
+
+--
 -- Name: compliance_vio_docs compliance_vio_docs_case_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -26829,6 +26942,20 @@ GRANT ALL ON FUNCTION private.insurance_unit_counts() TO authenticated;
 GRANT ALL ON FUNCTION private.insurance_unit_counts() TO service_role;
 
 --
+-- Name: FUNCTION inventory_drop_purchase(pid uuid); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.inventory_drop_purchase(pid uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.inventory_drop_purchase(pid uuid) TO service_role;
+
+--
+-- Name: FUNCTION inventory_purchase_lock(pid uuid); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.inventory_purchase_lock(pid uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.inventory_purchase_lock(pid uuid) TO service_role;
+
+--
 -- Name: FUNCTION inventory_serial_first(); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -27743,11 +27870,27 @@ GRANT ALL ON FUNCTION public.inventory_close_count(p_count uuid) TO authenticate
 GRANT ALL ON FUNCTION public.inventory_close_count(p_count uuid) TO service_role;
 
 --
+-- Name: FUNCTION inventory_delete_purchase(pid uuid); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.inventory_delete_purchase(pid uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.inventory_delete_purchase(pid uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.inventory_delete_purchase(pid uuid) TO service_role;
+
+--
 -- Name: FUNCTION inventory_lead_recipients(); Type: ACL; Schema: public; Owner: postgres
 --
 
 REVOKE ALL ON FUNCTION public.inventory_lead_recipients() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.inventory_lead_recipients() TO service_role;
+
+--
+-- Name: FUNCTION inventory_purchase_lock(pid uuid); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.inventory_purchase_lock(pid uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.inventory_purchase_lock(pid uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.inventory_purchase_lock(pid uuid) TO service_role;
 
 --
 -- Name: FUNCTION inventory_save_purchase(p jsonb); Type: ACL; Schema: public; Owner: postgres
