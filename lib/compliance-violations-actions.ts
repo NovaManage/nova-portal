@@ -23,9 +23,10 @@ import { normalizeOrder } from '@/lib/compliance-core';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
 import {
-  addDays, awUnitFor, categoriesOf, docTypeLabel, emailList, isDay, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
-  type AppealResult, type Item, type Kind, type LetterDoc,
+  addDays, awUnitFor, categoriesOf, docTypeLabel, emailList, isDay, letterFileProblem, movedLetters, theLetterItself, LETTER_MAX_BYTES, phoneDigits, KIND_LABEL, orderDue, orderText, tenantMatch, APPEAL_RESULT_LABEL, CLOSED_HOW,
+  type AppealResult, type Item, type Kind, type LetterDoc, type SameFile,
 } from '@/lib/compliance-violations-core';
+import { placeOf } from '@/lib/compliance-violations-data';
 import { callsForNumber, telebroadConfigured, TelebroadError } from '@/lib/telebroad';
 import { readLetterFile, sniff } from '@/lib/compliance-violations-ai';
 import { readHap, refreshHap, refreshOrders } from '@/lib/compliance-violations-run';
@@ -42,7 +43,6 @@ const READ_LETTERS: Array<[string, Need]> = [[CASES, 'edit'], ['compliance.read_
 const MAKE_ORDERS: Array<[string, Need]> = [[CASES, 'edit'], ['compliance.create_orders', 'allow']];
 const SETUP: Array<[string, Need]> = [['compliance.settings.violations', 'edit']];
 
-const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PAGES = 100;
 
 async function who(checks: Array<[string, Need]>): Promise<{ ok: true; sb: any; id: string } | { ok: false; error: string }> {
@@ -78,35 +78,36 @@ const safeName = (name: string) => (String(name || 'letter').normalize('NFKD').r
 /**
  * The first step of an upload: a row for each file, so the file's path (<row id>/<name>) can be held to
  * the row's property limit by storage's own rule. The browser then puts the file there itself (a file
- * through a server action would pass Vercel's 4.5 MB limit).
+ * through a server action would pass Vercel's 4.5 MB limit). The answer has one entry per file, in order:
+ * a file that can't be taken says why and gets no row, and the others go on without it.
  */
-export async function startLetters(files: { name: string; size: number; type: string }[]): Promise<Result<{ docs: { id: string; path: string; name: string }[] }>> {
+export async function startLetters(files: { name: string; size: number; type: string }[]): Promise<Result<{ docs: ({ id: string; path: string } | { refused: string })[] }>> {
   const me = await who(EDIT);
   if ('error' in me) return { ok: false, error: me.error };
   if (!Array.isArray(files) || !files.length) return { ok: false, error: 'Choose a letter to upload.' };
   if (files.length > 20) return { ok: false, error: 'Up to 20 files at a time.' };
-  const big = files.find((f) => Number(f.size) > MAX_BYTES);
-  if (big) return { ok: false, error: `${big.name} is over 20 MB. Scan it in black and white, or split it, and upload it again.` };
-  const bad = files.find((f) => !/^(application\/pdf|image\/(jpeg|png|webp))$/.test(String(f.type)));
-  if (bad) return { ok: false, error: `${bad.name}: only PDFs and JPEG, PNG or WebP pictures can be read. A phone's HEIC photo can be saved as JPEG first.` };
-  const docs: { id: string; path: string; name: string }[] = [];
+  const docs: ({ id: string; path: string } | { refused: string })[] = [];
   for (const f of files) {
+    const refused = letterFileProblem(f);
+    if (refused) { docs.push({ refused }); continue; }
     const { data, error } = await me.sb.from('compliance_vio_docs').insert({ file_name: String(f.name).slice(0, 200), mime: f.type, size_bytes: Number(f.size) || null,
       uploaded_by: me.id, status: 'uploading' }).select('id').single();
     if (error) return { ok: false, error: error.message };
     const path = `${data.id}/${safeName(f.name)}`;
     const { error: e2 } = await me.sb.from('compliance_vio_docs').update({ storage_path: path }).eq('id', data.id);
     if (e2) return { ok: false, error: e2.message };
-    docs.push({ id: data.id, path, name: f.name });
+    docs.push({ id: data.id, path });
   }
   return { ok: true, message: 'Ready to upload.', docs };
 }
 
 /**
  * Read an uploaded letter with AI. A file uploaded before (letters are forwarded two or three times) is
- * set aside as a copy, unread, so no case is made twice and no money is spent twice.
+ * set aside as a copy, unread, so no case is made twice and no money is spent twice; the answer says where
+ * the letter itself is, so the page can open it or offer to move it.
  */
-export async function readLetter(docId: string): Promise<Result<{ copyOf?: string | null; documents?: number }>> {
+export type CopyOf = { docId: string; status: string; caseId: string | null; kind: Kind | null; place: string | null };
+export async function readLetter(docId: string): Promise<Result<{ copyOf?: CopyOf; documents?: number }>> {
   const me = await who(READ_LETTERS);
   if ('error' in me) return { ok: false, error: me.error };
   if (!isUuid(docId)) return { ok: false, error: 'No such letter.' };
@@ -120,15 +121,18 @@ export async function readLetter(docId: string): Promise<Result<{ copyOf?: strin
     const bytes = new Uint8Array(await dl.data.arrayBuffer());
     const mime = sniff(bytes);
     if (!mime) return { ok: false, error: 'This file is not a PDF or a picture the reader can open.' };
-    if (bytes.length > MAX_BYTES) return { ok: false, error: 'This file is over 20 MB.' };
+    if (bytes.length > LETTER_MAX_BYTES) return { ok: false, error: 'This file is over 20 MB.' };
     const sha = await sha256(bytes);
-    const { data: same } = await me.sb.from('compliance_vio_docs').select('id, file_name, created_at, case_id, status').eq('sha256', sha).neq('id', docId).limit(1);
-    if (same?.length) {
-      const c = same[0];
+    const { data: same } = await me.sb.from('compliance_vio_docs').select('id, file_name, created_at, case_id, status').eq('sha256', sha).neq('id', docId).order('created_at').limit(100);
+    const c = theLetterItself((same ?? []) as SameFile[]);
+    if (c) {
+      const { data: on } = c.case_id ? await me.sb.from('compliance_vio_cases').select('kind, address, unit_name').eq('id', c.case_id).maybeSingle() : { data: null };
+      const place = on ? placeOf(on, '') || null : null;
       await me.sb.from('compliance_vio_docs').update({ sha256: sha, mime, status: 'set_aside', case_id: c.case_id ?? null,
         set_aside_why: `The same file as ${c.file_name}, uploaded ${String(c.created_at).slice(0, 10)}.` }).eq('id', docId);
       touch(c.case_id);
-      return { ok: true, message: `This is the same file as ${c.file_name}, uploaded before. It was set aside and not read again.`, copyOf: c.case_id };
+      return { ok: true, message: `This is the same file as ${c.file_name}, uploaded before${place ? ` and on the case at ${place}` : ''}. It was set aside and not read again.`,
+        copyOf: { docId: c.id, status: c.status, caseId: on ? c.case_id : null, kind: on?.kind ?? null, place } };
     }
     let pages: number | null = mime === 'application/pdf' ? null : 1;
     if (mime === 'application/pdf') {
@@ -374,6 +378,40 @@ export async function fileLetter(input: { docId: string | null; index: number | 
   } catch (e) { return fail(e); }
 }
 
+/**
+ * Move a filed letter to another case: for one filed on the wrong case, which could only be put right by
+ * deleting that case. Only the letter moves. The items, dates and orders on both cases stay as they are,
+ * since people may have worked on them; the person is told so. Copies set aside against it go with it.
+ */
+export async function moveLetter(docId: string, fromCase: string, toCase: string): Promise<Result> {
+  const me = await who(EDIT);
+  if ('error' in me) return { ok: false, error: me.error };
+  if (!isUuid(docId) || !isUuid(fromCase) || !isUuid(toCase)) return { ok: false, error: 'No such letter or case.' };
+  if (fromCase === toCase) return { ok: false, error: 'The letter is on this case already.' };
+  try {
+    const [{ data: doc }, { data: cases }] = await Promise.all([
+      me.sb.from('compliance_vio_docs').select('id, file_name, reading, status, case_id, sha256').eq('id', docId).maybeSingle(),
+      me.sb.from('compliance_vio_cases').select('id, kind, property_id, address, unit_name').in('id', [fromCase, toCase]),
+    ]);
+    const from = cases?.find((c: any) => c.id === fromCase), to = cases?.find((c: any) => c.id === toCase);
+    if (!doc || !from || !to) return { ok: false, error: 'No such letter or case, or not one of your properties.' };
+    if (doc.status !== 'filed' || doc.case_id !== fromCase) return { ok: false, error: 'The letter is no longer on that case. Refresh the page and look again.' };
+    if (from.kind !== to.kind) return { ok: false, error: `This letter is on a ${KIND_LABEL[from.kind as Kind].toLowerCase()} case and can’t move to a ${KIND_LABEL[to.kind as Kind].toLowerCase()} case.` };
+    const letters: LetterDoc[] = Array.isArray(doc.reading?.documents) ? doc.reading.documents : [];
+    // Only while it is still on the case it was seen on: two people moving it at once move it once.
+    const { data: moved, error } = await me.sb.from('compliance_vio_docs').update({ case_id: toCase, property_id: to.property_id,
+      reading: { ...(doc.reading ?? {}), documents: movedLetters(letters, fromCase, toCase) } }).eq('id', docId).eq('case_id', fromCase).select('id');
+    if (error) return { ok: false, error: error.message };
+    if (!moved?.length) return { ok: false, error: 'The letter could not be moved. Refresh the page and look again.' };
+    if (doc.sha256) await me.sb.from('compliance_vio_docs').update({ case_id: toCase }).eq('sha256', doc.sha256).eq('status', 'set_aside').eq('case_id', fromCase);
+    const name = (c: any) => placeOf(c, '') || 'another address';
+    await event(me.sb, fromCase, me.id, 'letter', `Letter moved to the case at ${name(to)} (${doc.file_name})`);
+    await event(me.sb, toCase, me.id, 'letter', `Letter moved here from the case at ${name(from)} (${doc.file_name})`);
+    touch(fromCase); touch(toCase);
+    return { ok: true, message: 'The letter is on this case now. The other case keeps its items and dates.' };
+  } catch (e) { return fail(e); }
+}
+
 /* ================================================================== a case */
 
 const FIELD_WORDS: Record<string, string> = {
@@ -381,7 +419,7 @@ const FIELD_WORDS: Record<string, string> = {
   inspector_name: 'inspector', letter_date: 'letter date', inspection_date: 'inspection date', received_on: 'received', reinspect_requested_on: 'called for re-inspection',
   reinspect_on: 're-inspection', reinspect_window: 're-inspection time', cited_on: 'cited', fine_assessed: 'fine', fine_cents: 'fine amount', fine_paid_on: 'fine paid',
   fine_threat: 'fine threatened', tenant_name: 'tenant', abated_from: 'abated from', contract_ends: 'contract ends', follow_by: 'followed by', summary: 'summary',
-  category: 'kind', property_id: 'property', rm_unit_id: 'unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
+  category: 'kind', property_id: 'property', rm_unit_id: 'Rent Manager unit', issuer_id: 'sent by', closed_on: 'closed', closed_how: 'how it closed',
 };
 
 /** Change a case's details. Only the fields sent change; each change is said on the timeline. */
@@ -396,12 +434,14 @@ export async function updateCase(caseId: string, fields: Partial<CaseInput>): Pr
   const { kind: _k, ...patch } = f.patch;
   if (fields.new_issuer) patch.issuer_id = await issuerFor(me.sb, me.id, c.kind, { ...(fields as CaseInput), kind: c.kind });
   const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k] ?? null) !== JSON.stringify(c[k] ?? null));
+  // The unit's location goes with the unit: one change, said once.
+  const said = changed.filter((k) => k !== 'rm_location_id' || !changed.includes('rm_unit_id'));
   if (!changed.length) return { ok: true, message: 'Nothing changed.' };
   const { data: upd, error } = await me.sb.from('compliance_vio_cases').update({ ...Object.fromEntries(changed.map((k) => [k, patch[k]])), updated_at: new Date().toISOString() })
     .eq('id', caseId).select('id');
   if (error) return { ok: false, error: error.message };
   if (!upd?.length) return { ok: false, error: 'The case could not be changed (no access).' };
-  await event(me.sb, caseId, me.id, 'edit', `Changed ${changed.map((k) => FIELD_WORDS[k] ?? k.replace(/_/g, ' ')).join(', ')}`);
+  await event(me.sb, caseId, me.id, 'edit', `Changed ${said.map((k) => FIELD_WORDS[k] ?? k.replace(/_/g, ' ')).join(', ')}`);
   touch(caseId);
   return { ok: true, message: 'Saved.' };
 }
@@ -654,7 +694,9 @@ export async function createWorkOrder(caseId: string): Promise<Result<{ orderId?
       .eq('id', caseId).maybeSingle();
     if (!c) return { ok: false, error: 'No such case, or not one of your properties.' };
     if (c.closed_on) return { ok: false, error: 'This case is closed.' };
-    if (!c.unit_name) return { ok: false, error: 'AppWork makes orders for a unit. Choose the unit on the case first (for a whole building, the unit the work is in or the building’s common unit).' };
+    // The unit as typed from the letter ("Unit 17") is often not AppWork’s name for it, and the order
+    // can’t be placed (Dec 29 2026), so the Rent Manager unit is chosen first.
+    if (c.rm_unit_id == null || c.rm_location_id == null) return { ok: false, error: 'AppWork makes orders for a unit. Choose the Rent Manager unit in the case’s details first (for a whole building, the unit the work is in or the building’s common unit).' };
     const { data: live } = await me.sb.from('compliance_vio_orders').select('order_id, state').eq('case_id', caseId).neq('state', 'cancelled');
     if (live?.some((o: any) => o.state !== 'completed')) return { ok: false, error: `This case already has an open work order (#${live.find((o: any) => o.state !== 'completed').order_id}).` };
     const { data: unsure } = await admin.from('compliance_vio_writes').select('at').eq('case_id', caseId).eq('action', 'create_order').is('status', null).eq('ok', false)
@@ -678,7 +720,7 @@ export async function createWorkOrder(caseId: string): Promise<Result<{ orderId?
     ]);
     const rmName: string | null = rmUnit?.name ? String(rmUnit.name).trim() : null;
     const unit = awUnitFor(units, { unit_name: c.unit_name, rm_unit_id: c.rm_unit_id, rm_unit_name: rmName });
-    if (!unit) return { ok: false, error: `AppWork has no unit ${c.unit_name}${rmName && rmName !== c.unit_name.trim() ? ` (${rmName} in Rent Manager)` : ''} at this property. Check the unit on the case, or make the order in AppWork and link it.` };
+    if (!unit) return { ok: false, error: `AppWork has no unit ${c.unit_name ?? rmName ?? ''}${rmName && c.unit_name && rmName !== c.unit_name.trim() ? ` (${rmName} in Rent Manager)` : ''} at this property. Check the unit on the case, or make the order in AppWork and link it.` };
     const { data: iss } = c.issuer_id ? await me.sb.from('compliance_vio_issuers').select('name').eq('id', c.issuer_id).maybeSingle() : { data: null };
     const { data: s } = await me.sb.from('compliance_vio_settings').select('order_priority_id').eq('id', 1).maybeSingle();
     const description = orderText({ kind: c.kind, category: c.category, ref_no: c.ref_no, issuer: iss?.name ?? null, reinspect_on: c.reinspect_on }, its);

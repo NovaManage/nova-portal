@@ -8,7 +8,7 @@ import {
   addDays, awDate, awUnitFor, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
-  appealOf, callFor, lookupUrl, phoneDigits,
+  appealOf, callFor, lookupUrl, phoneDigits, letterFileProblem, movedLetters, theLetterItself, LETTER_MAX_BYTES,
 } from '@/lib/compliance-violations-core';
 
 let n = 0;
@@ -484,6 +484,43 @@ t('a work order goes on the unit as Rent Manager and AppWork name it, never a gu
   // AppWork's external_id, where it holds Rent Manager's UnitID.
   assert.equal(awUnitFor(units, { unit_name: 'A1', rm_unit_id: 901, rm_unit_name: null })?.id, 4);
   assert.equal(awUnitFor(units, { unit_name: 'Z9', rm_unit_id: 999, rm_unit_name: '99-Z9' }), null);
+});
+
+t('each file chosen is judged on its own: one too big or of the wrong kind does not stop the others', () => {
+  const pdf = (size: number) => ({ name: 'scan.pdf', size, type: 'application/pdf' });
+  assert.equal(letterFileProblem(pdf(320_000)), null);
+  assert.equal(letterFileProblem(pdf(LETTER_MAX_BYTES)), null, 'exactly the limit is fine');
+  assert.match(letterFileProblem(pdf(21_542_254))!, /20\.6 MB, over the 20 MB limit/);
+  assert.match(letterFileProblem(pdf(LETTER_MAX_BYTES + 1))!, /20\.1 MB/, 'never "20.0 MB, over the 20 MB limit"');
+  assert.match(letterFileProblem({ name: 'a.heic', size: 10, type: 'image/heic' })!, /Only PDFs/);
+  const src = readFileSync('lib/compliance-violations-actions.ts', 'utf8');
+  const start = src.slice(src.indexOf('export async function startLetters'), src.indexOf('export async function readLetter'));
+  assert.ok(/if \(refused\) \{ docs\.push\(\{ refused \}\); continue; \}/.test(start), 'a refused file is answered in its place and the loop goes on');
+});
+
+t('the same file twice: the letter is the one on a case, not an earlier copy; moving it moves only that case’s letters', () => {
+  const d = (id: string, status: string, case_id: string | null, created_at: string) => ({ id, status, case_id, created_at, file_name: 'x.pdf' });
+  assert.equal(theLetterItself([d('copy', 'set_aside', 'c1', '2026-12-01'), d('real', 'filed', 'c1', '2026-12-02')])?.id, 'real');
+  assert.equal(theLetterItself([d('copy', 'set_aside', null, '2026-12-01'), d('waiting', 'read', null, '2026-12-02')])?.id, 'waiting');
+  assert.equal(theLetterItself([]), null);
+  const docs = [{ filed_case_id: 'a' }, { filed_case_id: 'b' }, { set_aside: 'a license' }] as any;
+  assert.deepEqual(movedLetters(docs, 'a', 'c'), [{ filed_case_id: 'c' }, { filed_case_id: 'b' }, { set_aside: 'a license' }]);
+});
+
+t('a unit given with its word ("Unit 13", "Apt. 1A", "#2", "1st floor") finds the same Rent Manager unit as without it', () => {
+  const units: UnitRow[] = [{ rm_location_id: 1, rm_unit_id: 1, property_id: 'p', name: '12-13', street: '12 Sample Street Unit 13' },
+    { rm_location_id: 1, rm_unit_id: 2, property_id: 'p', name: '12-1A', street: '12 Sample Street Unit 1A' }, { rm_location_id: 1, rm_unit_id: 3, property_id: 'p', name: '12-2', street: '12 Sample Street Unit 2' }];
+  for (const [hint, id] of [['13', 1], ['Unit 13', 1], ['Apt. 1A', 2], ['#2', 3], ['unit #2', 3]] as const) assert.equal(matchUnit('12 Sample Street', hint, units).unit?.rm_unit_id, id, hint);
+  assert.equal(splitAddress('12 Sample Street', '1st floor').unit, '1st');
+  assert.equal(splitAddress('12 Sample Street', 'Unit').unit, null, 'the word alone is no unit');
+});
+
+t('a work order waits for the Rent Manager unit, on the page and on the server', () => {
+  const src = readFileSync('lib/compliance-violations-actions.ts', 'utf8');
+  const make = src.slice(src.indexOf('export async function createWorkOrder'), src.indexOf('async function attachLetters'));
+  assert.ok(/if \(c\.rm_unit_id == null \|\| c\.rm_location_id == null\) return \{ ok: false/.test(make));
+  assert.ok(make.indexOf('c.rm_unit_id == null') < make.indexOf('awCreateOrder('), 'before anything is sent');
+  assert.ok(/disabled=\{!ordersOn \|\| !r\.rm_unit_id\}/.test(readFileSync('app/compliance/violations/[id]/CaseView.tsx', 'utf8')));
 });
 
 console.log(`\nall passed (${n})`);

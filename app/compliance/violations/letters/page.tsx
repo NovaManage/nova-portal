@@ -20,5 +20,5 @@ export default async function ViolationLetters({ searchParams }: { searchParams:
     loadInbox(sb), myPermissions(), caseId ? loadCases(sb, todayNY(), { ids: [caseId] }) : Promise.resolve([]),
   ]);
   return <LettersView inbox={inbox} canRead={holds(p, 'compliance.read_letters', 'allow')}
-    forCase={forCase[0] ? { id: forCase[0].id, place: forCase[0].place, title: forCase[0].title } : null} />;
+    forCase={forCase[0] ? { id: forCase[0].id, kind: forCase[0].kind, place: forCase[0].place, title: forCase[0].title } : null} />;
 }

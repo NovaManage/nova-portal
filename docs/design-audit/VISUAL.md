@@ -1434,3 +1434,13 @@ Read at 1440, 2752 and a phone at 160% text, on a day with work and on a day wit
 |---|---|---|
 | Technicians `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed is one closed card with "Show assigned and completed"; it opens in place and stays open from period to period. A day on which nobody completed a job says "No jobs were completed yesterday", names the last day with completed jobs and has a button that goes to it. The technicians with nothing completed have their own list under the ranking, with Hours worked (when anyone was timed), Open now, Oldest open and Last 12 weeks, so no column is blank row after row. On the phone the rows stack and nothing runs sideways. |
 | Gallery `/design` | good (g g g g g g g g) | A table given no rows and no message says "Nothing to show here" in place of headings over nothing. |
+
+## Violations: files judged one by one, a repeat says where the letter is, the unit before the work order (Dec 29 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with two temporary cases (removed after). Nothing runs sideways at any width.
+
+| Page | Score | What changed |
+|---|---|---|
+| A case `/compliance/violations/[id]` | good (g g g g g g g g) | With no Rent Manager unit, "Choose the unit" is the main button and "Make the work order" is off, with a line saying why. The button opens a small dialog with the property's units, the one at the case's address already picked when only one fits. The details have the Rent Manager unit beside the unit as AppWork names it. |
+| Letters to check `/compliance/violations/letters` | good (g g g g g g g g) | Each file in a batch has its own answer: one over 20 MB says its size and what to do, and the others go on. A file uploaded before is badged "Uploaded before" and says which case has the letter, with "Move it to this case" (after a confirmation) and "Open that case". On the phone the line and its buttons stack under the file name. |
+| Gallery `/design` | good (g g g g g g g g) | No visible change: a file of the wrong kind in a batch is named, and the rest are taken. |

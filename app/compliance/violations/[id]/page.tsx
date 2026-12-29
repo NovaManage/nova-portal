@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusal } from '@/lib/permissions/server';
-import { loadCase, loadIssuers, loadPeople, loadProperties, loadVioSettings } from '@/lib/compliance-violations-data';
+import { loadCase, loadIssuers, loadPeople, loadProperties, loadUnits, loadVioSettings } from '@/lib/compliance-violations-data';
 import { appworkWritesOn } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
 import CaseView from './CaseView';
@@ -18,14 +18,16 @@ export default async function ViolationCase({ params }: { params: Promise<{ id: 
   // Row level security decides: a case at a property outside the person's limit reads as no case.
   const c = await loadCase(sb, id, today);
   if (!c) notFound();
-  const [p, people, issuers, properties, settings] = await Promise.all([
-    myPermissions(), loadPeople(sb), loadIssuers(sb), loadProperties(sb, [c.row.property_id]), loadVioSettings(sb),
-  ]);
+  const p = await myPermissions();
   const canEdit = holds(p, 'compliance.violations.cases', 'edit');
+  // Every Rent Manager unit, only for someone who can choose the case's.
+  const [units, people, issuers, properties, settings] = await Promise.all([
+    canEdit ? loadUnits(sb) : [], loadPeople(sb), loadIssuers(sb), loadProperties(sb, [c.row.property_id]), loadVioSettings(sb),
+  ]);
   return (
     <CaseView c={c} today={today} dueSoonDays={settings.due_soon_days} people={people}
       issuers={issuers.filter((i) => i.kind === c.row.kind && (i.active || i.id === c.row.issuer_id))}
-      properties={properties} canEdit={canEdit}
+      properties={properties} units={units} canEdit={canEdit}
       canOrder={canEdit && holds(p, 'compliance.create_orders', 'allow')} ordersOn={appworkWritesOn()} />
   );
 }

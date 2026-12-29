@@ -68,7 +68,7 @@ export type CaseRow = CaseRecord & {
 
 /** Where a case is, in words: the address and unit, else the property. */
 export const placeOf = (c: { address: string | null; unit_name: string | null }, property: string) =>
-  [c.address || property, c.unit_name && !(c.address ?? '').toLowerCase().includes(c.unit_name.toLowerCase()) ? `Unit ${c.unit_name}` : null].filter(Boolean).join(', ');
+  [c.address || property, c.unit_name && !(c.address ?? '').toLowerCase().includes(c.unit_name.toLowerCase()) ? (/^unit\b/i.test(c.unit_name) ? c.unit_name : `Unit ${c.unit_name}`) : null].filter(Boolean).join(', ');
 
 async function names(sb: Db, ids: (string | null)[]): Promise<Map<string, string>> {
   const want = [...new Set(ids.filter(Boolean))] as string[];
