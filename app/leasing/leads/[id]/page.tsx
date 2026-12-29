@@ -42,7 +42,8 @@ export default async function LeasingLead({ params }: { params: Promise<{ id: st
   // Every kind on now: a lower first month and no prorated rent (Dec 16 2026), so the agent sees what they may offer.
   const on = offersOn(offers, { id: lastUnit, property_id: [lastUnitRow?.property_id ?? null, lead.property_id] }, today);
   return (
-    <LeadView lead={lead} events={events} canEdit={holds(p, 'leasing.leads.leads', 'edit')}
+    <LeadView lead={lead} events={events} canEdit={holds(p, 'leasing.leads.leads', 'edit')} today={today}
+      canReserve={holds(p, 'leasing.leads.leads', 'edit') && holds(p, 'leasing.reserve_unit', 'allow')}
       agents={agents.filter((a) => a.active || a.id === lead.agent_id).map((a) => ({ id: a.id, name: a.name, property_ids: a.property_ids, hours: a.hours }))}
       properties={properties} lostReasons={settings.lost_reasons} targetMin={settings.first_contact_minutes}
       showings={showings} rm={rm} units={units} showingMinutes={settings.showing_minutes} telebroadLink={settings.telebroad_link} telebroadTextLink={settings.telebroad_text_link}

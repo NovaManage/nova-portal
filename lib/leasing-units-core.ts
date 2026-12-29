@@ -19,14 +19,16 @@ export const UNIT_KINDS: { key: UnitKind; label: string }[] = [
 export const kindLabel = (k: UnitKind) => UNIT_KINDS.find((x) => x.key === k)?.label ?? k;
 export const UNIT_STATUSES: { key: UnitStatus; label: string }[] = [
   { key: 'vacant', label: 'Vacant' },
+  // Kept so an older row still reads; no unit is on notice any more (owner, Dec 29 2026, below).
   { key: 'notice', label: 'On notice' },
-  { key: 'reserved', label: 'Held for an applicant' },
+  { key: 'reserved', label: 'Reserved' },
   { key: 'occupied', label: 'Occupied' },
   { key: 'off', label: 'Off the market' },
 ];
 export const statusLabel = (s: UnitStatus) => UNIT_STATUSES.find((x) => x.key === s)?.label ?? s;
-/** What leasing can offer now or soon. */
-export const isAvailable = (s: UnitStatus) => s === 'vacant' || s === 'notice';
+/** What leasing can offer: a vacant unit. A tenant's notice is not a vacancy (owner, Dec 29 2026: "we only care if
+    someone actually moved out, not if they said they will move out"). */
+export const isAvailable = (s: UnitStatus) => s === 'vacant';
 
 const day = (v: any): string | null => {
   if (!v || typeof v !== 'string') return null;
@@ -34,22 +36,16 @@ const day = (v: any): string | null => {
   // Rent Manager writes "0001-01-01" for no date.
   return /^\d{4}-\d{2}-\d{2}$/.test(d) && d > '1900-01-01' ? d : null;
 };
-const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-
-/** A notice with no move-out date is believed for this long; after that it is an old note, not a notice. */
-export const NOTICE_WITHOUT_DATE_DAYS = 90;
 
 /**
- * A unit's status from Rent Manager's CurrentOccupancyStatus, on the business day `today`
- * (America/New_York, YYYY-MM-DD):
- *   - empty: nobody and nothing on it, so vacant;
- *   - CurrentProspectReservation: a prospect holds it (the screening service put them in);
+ * A unit's status from Rent Manager's CurrentOccupancyStatus:
+ *   - empty: nobody and nothing on it, so vacant (a future reservation is found from the prospects: applyReservations);
+ *   - CurrentProspectReservation: a prospect holds it;
  *   - CurrentUnitStatus: a unit status in Rent Manager (an office, a model, down): off the market;
- *   - CurrentOccupant with a notice: on notice while the move-out date is today or later, or, with no
- *     move-out date, for NOTICE_WITHOUT_DATE_DAYS after the notice. Older notices are left on tenants
- *     who stayed (seen on live data: notices from 2023 on current tenants), so they are not believed.
+ *   - CurrentOccupant: occupied, with or without a notice. A unit is offered only once the tenant has moved out
+ *     (owner, Dec 29 2026: on-notice units are off Leasing and the make-ready board).
  */
-export function unitStatus(occ: any, today: string): { status: UnitStatus; since: string | null; moveOut: string | null; notice: string | null; prospect?: number | null } {
+export function unitStatus(occ: any, _today?: string): { status: UnitStatus; since: string | null; moveOut: string | null; notice: string | null; prospect?: number | null } {
   const type = occ && typeof occ === 'object' ? String(occ.OccupancyType ?? '') : '';
   const start = day(occ?.StartDate);
   if (!type) return { status: 'vacant', since: null, moveOut: null, notice: null };
@@ -59,14 +55,49 @@ export function unitStatus(occ: any, today: string): { status: UnitStatus; since
     return { status: 'reserved', since: start, moveOut: null, notice: null, prospect: Number.isInteger(p) && p > 0 ? p : null };
   }
   if (type === 'CurrentUnitStatus') return { status: 'off', since: start, moveOut: null, notice: null };
-  const notice = day(occ.NoticeDate);
-  const moveOut = day(occ.ExpectedMoveOutDate);
-  if (notice) {
-    if (moveOut ? moveOut >= today : addDays(notice, NOTICE_WITHOUT_DATE_DAYS) >= today) {
-      return { status: 'notice', since: notice, moveOut, notice };
-    }
-  }
   return { status: 'occupied', since: start, moveOut: null, notice: null };
+}
+
+/** A Rent Manager prospect holding a unit: its ReservedUnitID and ReservedMoveIn (owner, Dec 29 2026). */
+export type Reservation = { prospectId: number; unitId: number; moveIn: string | null; name: string | null; lost: boolean };
+
+/** A prospect as Rent Manager gives it, read as a reservation; null when it holds no unit. */
+export function reservationOf(p: any): Reservation | null {
+  const unitId = Number(p?.ReservedUnitID), prospectId = Number(p?.ProspectID);
+  if (!Number.isInteger(unitId) || unitId <= 0 || !Number.isInteger(prospectId) || prospectId <= 0) return null;
+  const name = String(p?.Name ?? [p?.FirstName, p?.LastName].filter(Boolean).join(' ')).replace(/\s+/g, ' ').trim() || null;
+  return { prospectId, unitId, moveIn: day(p?.ReservedMoveIn), name, lost: /^lost$/i.test(String(p?.ProspectStatus ?? '').trim()) };
+}
+
+/**
+ * Reservations on the units of one location. A reservation lives on the prospect (ReservedUnitID, ReservedMoveIn), and
+ * Rent Manager shows it on the unit only from its move-in day (CurrentProspectReservation); before then the unit reads
+ * empty (FutureProspectReservation is only in its history). So:
+ *   - a unit Rent Manager already shows reserved takes its prospect's move-in;
+ *   - a vacant unit a prospect reserves with a move-in after today is reserved too, from the prospect;
+ *   - a prospect marked Lost, or whose move-in is past on a unit Rent Manager doesn't show held, is an old note
+ *     (prospects keep ReservedUnitID after someone else moved in: seen on live data from 2023), so it changes nothing.
+ * Only within one location: a prospect and a unit are tied by their IDs in the same database.
+ */
+export function applyReservations<T extends { rm_unit_id: number; status: UnitStatus; status_since: string | null; rm_prospect_id: number | null }>(
+  rows: T[], reservations: Reservation[], today: string): Array<T & { reserved_move_in: string | null; reserved_name: string | null }> {
+  const byProspect = new Map(reservations.map((r) => [r.prospectId, r]));
+  const future = new Map<number, Reservation>();
+  for (const r of reservations) {
+    if (r.lost || !r.moveIn || r.moveIn <= today) continue;
+    const had = future.get(r.unitId);
+    if (!had || r.moveIn < had.moveIn!) future.set(r.unitId, r);
+  }
+  return rows.map((row) => {
+    if (row.status === 'reserved') {
+      const r = row.rm_prospect_id ? byProspect.get(row.rm_prospect_id) : undefined;
+      const own = r && r.unitId === row.rm_unit_id ? r : undefined;
+      return { ...row, reserved_move_in: own?.moveIn ?? row.status_since, reserved_name: own?.name ?? null };
+    }
+    const f = row.status === 'vacant' ? future.get(row.rm_unit_id) : undefined;
+    if (f) return { ...row, status: 'reserved' as UnitStatus, status_since: null, rm_prospect_id: f.prospectId, reserved_move_in: f.moveIn, reserved_name: f.name };
+    return { ...row, reserved_move_in: null, reserved_name: null };
+  });
 }
 
 /** The asking rent on `today`, in cents: the market rent whose dates cover today (no end date = still

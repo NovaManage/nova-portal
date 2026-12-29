@@ -79,6 +79,8 @@ export const KEYS_MADE_LATER: Record<string, string> = {
   'compliance.today.violations': '2027-01-10-compliance-violations.sql',
   'compliance.settings.violations': '2027-01-10-compliance-violations.sql',
   'admin.changelog.inventory': '2027-01-10-inventory.sql',
+  'compliance.list_units_mr': '2027-02-15-leasing-reserve-list-brokers.sql',
+  'compliance.list_units_mo': '2027-02-15-leasing-reserve-list-brokers.sql',
 };
 
 /**
@@ -92,6 +94,7 @@ export const PAGES_MADE_LATER: Record<string, string> = {
   'leasing.units': '2026-12-26-leasing-units.sql',
   'leasing.reports': '2026-12-28-leasing-outcomes-phone-calendar.sql',
   'leasing.calendar': '2026-12-30-leasing-calendar.sql',
+  'leasing.brokers': '2027-02-15-leasing-reserve-list-brokers.sql',
   'compliance.violations': '2027-01-10-compliance-violations.sql',
   'inventory.today': '2027-01-10-inventory.sql',
   'inventory.purchases': '2027-01-10-inventory.sql',
@@ -163,7 +166,10 @@ export const LEGACY_REMOVED_LATER: { file: string; after: string; rows: { key: s
  */
 export const READS_ADDED_LATER: Record<string, { by: string; tables: string[] }> = {
   'collections.cases.details': { by: 'PR #155', tables: ['properties', 'property_groups', 'property_group_members'] },
-  'compliance.make_ready.board': { by: 'PR #150', tables: ['properties', 'property_groups', 'property_group_members'] },
+  'compliance.make_ready.board': { by: 'PR #150', tables: ['properties', 'property_groups', 'property_group_members',
+    // Each unit's listing for leasing and its move-in (2027-02-15-leasing-reserve-list-brokers.sql).
+    'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] },
+  'compliance.move_outs.inspections': { by: '2027-02-15-leasing-reserve-list-brokers.sql', tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] },
 };
 
 const OLD_OF = new Map(Object.entries(PAGES_MOVED_LATER).flatMap(([k, m]) => [[k, m.key] as [string, string], ...Object.entries(m.parts)]));

@@ -17,12 +17,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
 import { locatePlaces, savePlaces } from '@/lib/leasing-places';
-import { placeUnit, readTypeAlone, unitRow, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
+import { applyReservations, placeUnit, readTypeAlone, reservationOf, unitRow, type Reservation, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
 import type { Result as Done } from '@/lib/actions';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { partForStreet } from '@/lib/property-foundation';
 
-export type UnitCounts = { locations: number; units: number; vacant: number; notice: number; reserved: number; gone: number;
+export type UnitCounts = { locations: number; units: number; vacant: number; reserved: number; gone: number;
   unplaced: number; byName: number; problems: string[] };
 /** The shared answer (lib/actions.ts) with what was read; `setup` when it isn't set up yet. */
 export type UnitReadResult = (Done & { ok: true; counts: UnitCounts }) | (Done & { ok: false; setup?: boolean });
@@ -51,7 +51,7 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
 
   const { data: run } = await db.from('leasing_unit_reads')
     .insert({ trigger: o.trigger, by: o.by ?? null, status: 'running', started_at: now.toISOString() }).select('id').single();
-  const counts: UnitCounts = { locations: 0, units: 0, vacant: 0, notice: 0, reserved: 0, gone: 0, unplaced: 0, byName: 0, problems: [] };
+  const counts: UnitCounts = { locations: 0, units: 0, vacant: 0, reserved: 0, gone: 0, unplaced: 0, byName: 0, problems: [] };
   const finish = async (status: 'done' | 'failed', error: string | null) => {
     if (run) await db.from('leasing_unit_reads').update({ status, error, counts, finished_at: new Date().toISOString() }).eq('id', run.id);
   };
@@ -80,7 +80,21 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
           counts.problems.push(`Location ${loc}: unit status types could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
         }
         const choices = await readUnitTypes(db, rm, loc, seenAt, counts);
-        const rows = raw.map((u) => unitRow(u, loc, today, types, choices));
+        // Every reservation in the location, from its prospects (owner, Dec 29 2026): Rent Manager shows a reservation on
+        // the unit only from its move-in day, so a future one is found here. A year back is enough to find the move-in of
+        // every reservation Rent Manager already shows.
+        const held: Reservation[] = [];
+        try {
+          const since = new Date(Date.parse(`${today}T12:00:00Z`) - 400 * 86_400_000).toISOString().slice(0, 10);
+          for (const p of await rm.getAll('Prospects', loc, { fields: 'ProspectID,Name,FirstName,LastName,ReservedUnitID,ReservedMoveIn,ProspectStatus',
+            filters: `ReservedUnitID,gt,0;ReservedMoveIn,ge,${since}` })) {
+            const r = reservationOf(p);
+            if (r) held.push(r);
+          }
+        } catch (e: any) {
+          counts.problems.push(`Location ${loc}: reservations could not be read (${String(e?.message ?? e).slice(0, 120)}); units reserved for a later move-in show as vacant until the next read.`);
+        }
+        const rows = applyReservations(raw.map((u) => unitRow(u, loc, today, types, choices)), held, today);
 
         // The last move-out of each vacant unit, from its own location's leases.
         const vacantIds = rows.filter((r) => r.status === 'vacant').map((r) => r.rm_unit_id);
@@ -99,7 +113,8 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
 
         // Who each held unit is held for (owner, Dec 16 2026): the prospect's name, from this location's own prospects.
         const heldFor = new Map<number, string>();
-        const prospectIds = [...new Set(rows.map((r) => r.rm_prospect_id).filter((p): p is number => !!p))];
+        for (const r of rows) if (r.rm_prospect_id && r.reserved_name) heldFor.set(r.rm_prospect_id, r.reserved_name);
+        const prospectIds = [...new Set(rows.map((r) => r.rm_prospect_id).filter((p): p is number => !!p && !heldFor.has(p)))];
         try {
           for (const ids of chunks(prospectIds, 150)) {
             for (const p of await rm.getAll('Prospects', loc, { fields: 'ProspectID,Name,FirstName,LastName', filters: `ProspectID,in,(${ids.join(',')})` })) {
@@ -117,11 +132,11 @@ export async function readLeasingUnits(db: SupabaseClient, o: { trigger: 'schedu
             (top, st) => partForStreet(foundation, top, st));
           if (!place) { counts.unplaced++; continue; }
           if (place.how === 'unit name') counts.byName++;
-          out.push({ ...r, property_id: place.property_id, building_id: place.building_id, placed_by: place.how,
+          const { reserved_name: _n, ...row } = r;
+          out.push({ ...row, property_id: place.property_id, building_id: place.building_id, placed_by: place.how,
             last_move_out: r.status === 'vacant' ? lastOut.get(r.rm_unit_id) ?? null : null, seen_at: seenAt, gone_at: null,
             held_for: r.rm_prospect_id ? heldFor.get(r.rm_prospect_id) ?? null : null });
           if (r.status === 'vacant') counts.vacant++;
-          if (r.status === 'notice') counts.notice++;
           if (r.status === 'reserved') counts.reserved++;
         }
         // Where each unit is (owner, Dec 10 2026): its building's place, else its property's.

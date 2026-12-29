@@ -172,6 +172,8 @@ export const NAV: Record<string, NavGroup[]> = {
       { href: '/leasing/leads', label: 'Leads', ico: '☰' },
       { href: '/leasing/units', label: 'Units', ico: '▦' },
       { href: '/leasing/calendar', label: 'Calendar', ico: '▤' },
+      // Outside brokers see this page alone (owner, Dec 29 2026); Nova's people see what is shared with them.
+      { href: '/leasing/brokers', label: 'Broker units', ico: '⇄' },
     ] },
     { group: 'Results', items: [
       { href: '/leasing/reports', label: 'Reports', ico: '◫' },
@@ -247,6 +249,7 @@ export const TITLES: Record<string, string> = {
   '/leasing/leads': 'Leads',
   '/leasing/units': 'Units',
   '/leasing/calendar': 'Showings calendar',
+  '/leasing/brokers': 'Units for brokers',
   '/leasing/reports': 'Leasing reports',
   '/leasing/setup': 'Leasing setup',
   '/inventory': 'Inventory today',

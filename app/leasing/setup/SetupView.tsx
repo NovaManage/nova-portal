@@ -1,5 +1,7 @@
 'use client';
 
+import Brokers, { type PersonChoice } from './Brokers';
+import type { BrokerView } from '@/lib/leasing-data';
 import { useState } from 'react';
 import type { Agent, InboxRun, JobRun, LeasingSettings, Listing } from '@/lib/leasing-data';
 import { fmtPhone } from '@/lib/leasing-core';
@@ -38,10 +40,12 @@ type V = { mailbox: string; import_label: string; first_contact_minutes: number 
  * reasons a lead is lost, each Zillow listing's property, the agents and what they cover, and the
  * inbox reads. Each card is changed only by someone with Edit on its part.
  */
-export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook, ai, research = null }: {
+export default function SetupView({ settings, listings, agents, properties, runs, jobs, can, google, archiving, webhook, ai, research = null, brokers = [], people = [] }: {
   research?: ResearchRun | null;
+  /** Outside brokers, and the people signed up to the portal who can be tied to one (owner, Dec 29 2026). */
+  brokers?: BrokerView[]; people?: PersonChoice[];
   settings: LeasingSettings; listings: Listing[]; agents: Agent[]; properties: Choice[]; runs: InboxRun[]; jobs: JobRun[];
-  can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean }; google: boolean; archiving: boolean; webhook: boolean; ai: boolean;
+  can: { general: boolean; listings: boolean; agents: boolean; read: boolean; leads: boolean; brokers?: boolean }; google: boolean; archiving: boolean; webhook: boolean; ai: boolean;
 }) {
   const { run, busy } = useRun();
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
@@ -143,7 +147,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
       { id: 'showings', label: 'Showings' },
       { id: 'lost', label: 'Why a lead is lost', count: v.lost_reasons.length },
     ] },
-    { title: 'Units', items: [{ id: 'parking', label: 'Kinds of parking', count: v.parking_types.length }] },
+    { title: 'Units', items: [{ id: 'parking', label: 'Kinds of parking', count: v.parking_types.length },
+      { id: 'brokers', label: 'Outside brokers', count: brokers.filter((b) => b.active).length }] },
     { title: 'Reads and history', items: [
       { id: 'reads', label: 'What the portal read' },
       { id: 'research', label: 'Learn from the inbox' },
@@ -167,7 +172,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
   ));
 
   return (
-    <SetupPage module="Leasing" href="/leasing" groups={groups} canEditAny={can.general || can.listings || can.agents}
+    <SetupPage module="Leasing" href="/leasing" groups={groups} canEditAny={can.general || can.listings || can.agents || !!can.brokers}
       lede="Where leads come in from, who works them and when, and what the portal reads."
       actions={can.read ? <Button variant="primary" busy={busy} title="Zillow’s inbox, the calendar’s showings, calls, emails, texts and Rent Manager, with the leads’ earlier calls and emails. Takes up to five minutes."
         onClick={() => run(() => readEverythingNow())}>Read everything now</Button> : null}>
@@ -353,6 +358,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
             </div>
           </SetupCard>
         </PageSection>
+
+        <Brokers brokers={brokers} people={people} canEdit={can.brokers} />
 
         <PageSection id="reads" title="What the portal read"
           sub="Every five minutes: Zillow’s emails, the leasing and agents’ mailboxes, the leasing calendar’s showings, and Telebroad’s calls and texts. Rent Manager’s prospects every two hours from 6 AM to 8 PM.">

@@ -7,6 +7,8 @@ import { useRun } from '@/lib/useRun';
 import {
   addCrew, addItemToAppWork, addUnit, assignInspectionInAppWork, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
 } from '@/lib/compliance-make-ready-actions';
+import ListingSection from '@/components/unit-listing/ListingSection';
+import { listingKey, type BrokerChoice, type Listing } from '@/lib/unit-listing';
 import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priorityLabel, statusWord, weekDays, weekUnits, type PlanStatus } from '@/lib/compliance-make-ready-core';
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
 import {
@@ -60,8 +62,10 @@ const SHOWS = ['turning', 'vacant', 'waiting', 'attention', 'moved_in', 'no_item
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
-  initialLocation, initialPortfolio, initialProperty, initialGroup, initialTasks }: {
+  initialLocation, initialPortfolio, initialProperty, initialGroup, initialTasks, listings, brokers, canList }: {
   board: Board; today: string; canEdit: boolean; canRefresh: boolean; canTasks: boolean; connected: boolean; writesOn: boolean;
+  /** How each unit is listed for leasing, keyed by its Rent Manager location and UnitID; the brokers to share it with; whether the person may list it. */
+  listings: Record<string, Listing>; brokers: BrokerChoice[]; canList: boolean;
   initialOpen: number | null; initialTab: Tab | null; initialShow: string | null; initialCrew: string | null; initialQ: string | null;
   initialLocation: string | null; initialPortfolio: string | null; initialProperty: string | null; initialGroup: string | null;
   /** Open tasks to show units by (?task=Paint,Clean). */
@@ -204,6 +208,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
       <div className="n-stack tight">
         <span className="n-strong">{u.plan.unit_label}</span>
         <span className="n-sub">{place(u)}</span>
+        {/* A reserved unit's move-in is the turn's deadline (owner, Dec 29 2026). */}
+        {listingOf(listings, u)?.moveIn && <span><Badge tone={listingOf(listings, u)!.moveIn! <= addDays(today, 7) ? 'warn' : 'info'}>Move-in {fmtDate(listingOf(listings, u)!.moveIn, { year: false })}</Badge></span>}
       </div>) },
     { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">{u.card ? 'Not found in Rent Manager' : 'Not looked up yet'}</span>) },
     { key: 'status', label: 'Status', sortValue: (u) => (u.gone ? 'zz' : u.ready ? 'z' : u.plan.plan_status), render: (u) => (
@@ -340,7 +346,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
       </>}
 
       {/* Tasks change in AppWork only for someone who may (Change tasks in AppWork) and when writes are on. */}
-      {current && <UnitRecord u={current} board={board} today={today} canEdit={canEdit} writesOn={writesOn && connected && canTasks} crewName={crewName}
+      {current && <UnitRecord u={current} board={board} today={today} canEdit={canEdit} listing={listingOf(listings, current)} brokers={brokers} canList={canList} writesOn={writesOn && connected && canTasks} crewName={crewName}
         onClose={() => setOpen(null)} position={idx >= 0 ? `${idx + 1} of ${order.length}` : null}
         prev={idx > 0 ? () => setOpen(order[idx - 1].plan.id) : null}
         next={idx >= 0 && idx < order.length - 1 ? () => setOpen(order[idx + 1].plan.id) : null} />}
@@ -655,8 +661,14 @@ const ACTION_WORDS: Record<string, string> = {
 const GROUP: Record<BoardItem['state'], string> = { open: 'Open', done: 'Done', na: 'Not needed (N/A)' };
 const ORDER: Record<BoardItem['state'], number> = { open: 0, done: 1, na: 2 };
 
-function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, prev, next, position }: {
+/** A unit's listing for leasing, by its Rent Manager unit (on the turn itself, else on its AppWork card). */
+function listingOf(listings: Record<string, Listing>, u: BoardUnit): Listing | null {
+  return listings[listingKey(u.plan.rm_location_id ?? u.card?.rm_location_id, u.plan.rm_unit_id ?? u.card?.rm_unit_id)] ?? null;
+}
+
+function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, prev, next, position, listing, brokers, canList }: {
   u: BoardUnit; board: Board; today: string; canEdit: boolean; writesOn: boolean; crewName: Map<string, string>;
+  listing: Listing | null; brokers: BrokerChoice[]; canList: boolean;
   onClose: () => void; prev: (() => void) | null; next: (() => void) | null; position: string | null;
 }) {
   const { run, busy } = useRun();
@@ -809,6 +821,8 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : p.source === 'rent_manager' && !p.inspection_done_at ? ', vacant in Rent Manager' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
         ]} />
       </section>
+
+      <ListingSection id="mr-listing" listing={listing} brokers={brokers} canList={canList} where={{ from: 'make_ready', planId: p.id }} />
 
       <section className="n-stack tight" aria-labelledby="mr-plan">
         <div className="n-row between">

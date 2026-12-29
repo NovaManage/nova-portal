@@ -66,7 +66,7 @@ export default async function LeasingReports({ searchParams }: { searchParams: P
   const far = reached(leads as any, moves.map((m) => ({ lead_id: m.lead_id, to: m.detail?.to })).filter((m) => m.to), showings as RShowing[]);
   const runits: RUnit[] = ((units ?? []) as any[]).filter((u) => (u.kind ?? 'residential') === 'residential').map((u) => {
     const f = Array.isArray(u.facts) ? u.facts[0] : u.facts;
-    return { property_id: u.property_id, property_name: u.property?.name ?? 'A property', available: u.status === 'vacant' || u.status === 'notice', offered: !f || f.offer !== false };
+    return { property_id: u.property_id, property_name: u.property?.name ?? 'A property', available: u.status === 'vacant', offered: !f || f.offer !== false };
   });
   const total = summarize('all', 'All leads', leads as any, far, target);
   const funnel = FUNNEL.map((s) => ({ stage: s, n: (leads as any[]).filter((l) => FUNNEL.indexOf(far.get(l.id) ?? 'new') >= FUNNEL.indexOf(s)).length }));

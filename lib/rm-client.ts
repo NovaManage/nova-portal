@@ -108,6 +108,15 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^InventoryItems$/ },
 ];
 
+/**
+ * What Leasing may write (owner, Dec 29 2026): a prospect, and only to reserve a unit for a lead (its ReservedUnitID
+ * and ReservedMoveIn, Rent Manager's own reservation) or to change that move-in, making the prospect first when the
+ * lead has none in the unit's location. Never a tenant, a lease or a charge.
+ */
+const LEASING_WRITABLE: { method: 'POST'; path: RegExp }[] = [
+  { method: 'POST', path: /^Prospects$/ },
+];
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const parse = (t: string) => { try { return JSON.parse(t); } catch { return t; } };
 
@@ -380,7 +389,7 @@ export class RmClient {
     /** A file upload (multipart). Used instead of body. */
     form?: FormData;
     /** Collections writes are checked against their own, separate list. */
-    scope?: 'payroll' | 'collections' | 'inventory';
+    scope?: 'payroll' | 'collections' | 'inventory' | 'leasing';
     /**
      * Rent Manager's own override of a warning it raises on a save (its `saveOptions`). Only
      * the management-fee back-date override is ever sent, and only by collections; a closed
@@ -416,7 +425,9 @@ export class RmClient {
         ? COLLECTIONS_WRITABLE.some((w) => w.method === method && w.path.test(clean))
         : opts.scope === 'inventory'
           ? INVENTORY_WRITABLE.some((w) => w.method === method && w.path.test(clean))
-          : method === 'POST' && WRITABLE.has(clean);
+          : opts.scope === 'leasing'
+            ? LEASING_WRITABLE.some((w) => w.method === method && w.path.test(clean))
+            : method === 'POST' && WRITABLE.has(clean);
       if (!ok) throw new RmError(`The portal does not ${method === 'DELETE' ? 'delete' : 'write'} ${clean} in Rent Manager.`);
     }
     await this.open();

@@ -159,7 +159,7 @@ const units: Unit[] = [
   U('A-3', 'pA', 1, 99500),
   U('B-1', 'pB', 2, 120000),
   U('B-2', 'pB', 2, 200000),                       // too dear
-  U('C-1', 'pC', 2, 125000, { status: 'notice', move_out_date: '2026-12-31' }),
+  U('C-1', 'pC', 2, 125000, { status: 'vacant' }),
   U('D-1', 'pD', 2, 110000),
   U('A-9', 'pA', 2, 125000, { offer: false }),     // the team doesn't offer it
   U('S-1', 'pB', 0, 90000, { kind: 'commercial' }),
@@ -198,7 +198,8 @@ check('alternatives: same bedrooms, offered and open, not much dearer, the same 
   assert.deepEqual(alts.map((a) => a.id), ['A-2', 'B-1', 'C-1']);
   assert.deepEqual(alts.map((a) => a.where), ['same building', 'nearby', 'same city']);
   assert.ok(!alts.some((a) => a.id === 'A-9' || a.id === 'B-2' || a.id === 'A-3' || a.id === 'S-1'));
-  assert.equal(alts[2].available, 'available from January 1');
+  // A tenant's notice is not a vacancy (owner, Dec 29 2026): only vacant units are offered, so every alternative is available now.
+  assert.equal(alts[2].available, 'available now');
   assert.ok(alts[1].miles !== null && alts[1].miles < 1);
 });
 /* ---- winning them over (owner, Dec 16 2026: "try to please and get the prospect to rent with us even if we do not meet

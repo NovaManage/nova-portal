@@ -1,5 +1,7 @@
 'use client';
 
+import ListingSection from '@/components/unit-listing/ListingSection';
+import { listingKey, type BrokerChoice, type Listing } from '@/lib/unit-listing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRun } from '@/lib/useRun';
 import ReadLine, { NotYet, ReadFailed, type RunInfo } from '@/components/compliance/ReadLine';
@@ -89,8 +91,10 @@ const missed = (m: MoveOut) => m.status.onTime === false || (m.status.state !== 
 /** The unit has a new tenant: the inspection question is past, so it is not on the Inspections tab. */
 const isLet = (r: MoveOut, today: string) => !!r.reoccupied_on && r.reoccupied_on <= today;
 
-export default function MoveOutsView({ rows: raw, foundation, today, inspectDays, good, last, canRefresh, canMark, initialShow, initialTab, initialOpen }: {
+export default function MoveOutsView({ rows: raw, foundation, today, inspectDays, good, last, canRefresh, canMark, initialShow, initialTab, initialOpen, listings, brokers, canList }: {
   rows: MoveOut[]; foundation: Foundation; today: string; inspectDays: number; good: RunInfo; last: RunInfo;
+  /** How each vacated unit is listed for leasing, keyed by its Rent Manager location and UnitID (owner, Dec 29 2026). */
+  listings: Record<string, Listing>; brokers: BrokerChoice[]; canList: boolean;
   canRefresh: boolean; canMark: boolean; initialShow: Show; initialTab: 'inspections' | 'why'; initialOpen?: string | null;
 }) {
   /* Each move-out's portfolio is the portfolio group its property is in (owner, Dec 15 2026: portfolios
@@ -192,7 +196,8 @@ export default function MoveOutsView({ rows: raw, foundation, today, inspectDays
       </>}
 
       {openRow && (
-        <MoveOutRecord key={openRow.key} r={openRow} canMark={canMark} inspectDays={inspectDays} today={today}
+        <MoveOutRecord key={openRow.key} r={openRow} canMark={canMark} listing={openRow.reoccupied_on ? null : listings[listingKey(openRow.location_id, openRow.rm_unit_id)] ?? null}
+          brokers={brokers} canList={canList} inspectDays={inspectDays} today={today}
           onClose={() => setOpen(null)}
           prev={at > 0 ? () => setOpen(seq[at - 1]) : null}
           next={at >= 0 && at < seq.length - 1 ? () => setOpen(seq[at + 1]) : null}
@@ -340,8 +345,9 @@ const actionText = (i: InspLite | null) => {
 /* ------------------------------------------------------------ the record */
 
 /** One move-out, in a panel beside the list: the process, the inspection, and why the tenant left (which may be set here). */
-function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, position }: {
+function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, position, listing, brokers, canList }: {
   r: MoveOut; canMark: boolean; inspectDays: number; today: string; onClose: () => void;
+  listing: Listing | null; brokers: BrokerChoice[]; canList: boolean;
   prev: (() => void) | null; next: (() => void) | null; position: string | null;
 }) {
   const { run, busy } = useRun();
@@ -429,6 +435,9 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
           </div>
         )}
       </section>
+
+      {/* Listing the unit for leasing once it is vacated (owner, Dec 29 2026); a unit let again since has nothing to list. */}
+      {!r.reoccupied_on && <ListingSection id="mo-listing" listing={listing} brokers={brokers} canList={canList} where={{ from: 'move_outs', locationId: r.location_id, leaseId: r.lease_id }} />}
 
       <section className="n-stack tight" aria-labelledby="mo-why">
         <h3 id="mo-why" className="n-h3">Why they left</h3>

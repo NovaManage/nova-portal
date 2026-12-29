@@ -1489,3 +1489,17 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Post to Rent Manager asks first while the purchase can still be edited or deleted ("Once it is in Rent Manager, it can’t be edited or deleted here"), with Cancel and Post it. No layout change. |
 | Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | "Cancel, keep it as it was" under Save the changes, full width like it, back to the purchase. A line matched to an appliance offers "Wrong size? Add an appliance size the catalog doesn’t have". |
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | The same "Wrong size?" link on a line matched to an appliance, for whoever edits the catalog. |
+
+## Leasing: reserve units in Rent Manager, a Reserved tab, listing from Compliance, outside brokers; no on-notice units (Dec 29 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project with the standard seed (24 reserved units, 5 invented brokers, 24 shared units).
+
+| Page | Score | What changed |
+|---|---|---|
+| Units `/leasing/units` | good (g g g g g g g g) | A third tab, Reserved (n): unit, property, type, asking rent without specials, reserved for, move-in (a past one in the warning ink, Change), notes (Add a note / Change) and the turn on the make-ready board with its link; search and every filter including move-in and turn. Every unit leaves reserved units out; its figures are Vacant, Reserved (to the tab) and Held back. The drawer's Leasing section shows whether it is offered and which brokers see it, with Change the listing. On the phone each row stacks as label and value. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | New: the shared units, cheapest first, with size, rent (specials only where allowed), floor, parking and heat, and for Nova's own people whom each is shared with; town, bedrooms and search. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Reserve a unit card in the side column; its dialog asks the unit and move-in, and the name for a new Rent Manager prospect when the lead has none in that location. |
+| Setup `/leasing/setup` | good (g g g g g g g g) | Outside brokers: each broker, firm, sign-in and whether active, with Add and Change in a drawer. |
+| Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | The unit's record has a Leasing section (listing and brokers, the reservation's move-in as a deadline); a reserved unit's move-in is a badge in the list. A unit Leasing hasn't read says why it can't be listed yet. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A vacated unit's record has the same Leasing section. |
+

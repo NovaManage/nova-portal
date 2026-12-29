@@ -1,5 +1,6 @@
 'use client';
 
+import ReserveDialog from '@/components/leasing/ReserveDialog';
 import { useState } from 'react';
 import type { LeadEvent, LeadRm, LeadRow, Showing, UnitChoice } from '@/lib/leasing-data';
 import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing/Showings';
@@ -28,7 +29,9 @@ import { plainError } from '@/lib/plain-error';
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' } }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' }, canReserve = false, today = '' }: {
+  /** May reserve a unit for the lead in Rent Manager (Edit on leads and the Reserve units action; owner, Dec 29 2026). */
+  canReserve?: boolean; today?: string;
   /** The lead's reply draft, and the signature an email (HTML) or a text (a line) from the portal ends with (Leasing setup). */
   reply?: AutoReply | null; signature?: { html: string; text: string };
   /** The move-in offers on their unit or property, in words ("First month $99 until Jan 31", "No prorated rent moving in from Dec 28 ..."). */
@@ -40,6 +43,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   showings: Showing[]; rm: LeadRm | null; units: UnitChoice[]; showingMinutes: number;
 }) {
   const [booking, setBooking] = useState<Showing | 'new' | null>(null);
+  const [reserving, setReserving] = useState(false);
   const upcoming = showings.filter((s) => s.status === 'booked');
   const { run, busy } = useRun();
   // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
@@ -160,6 +164,11 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             </CardBody>}
           </Card>
 
+          {canReserve && lead.stage !== 'moved' && lead.stage !== 'lost' && <Card aria-label="Reserve a unit">
+            <CardHead title="Reserve a unit" level={3} sub="Holds a vacant unit for this lead in Rent Manager, with the move-in date."
+              actions={<Button size="sm" onClick={() => setReserving(true)}>Reserve a unit</Button>} />
+          </Card>}
+
           {rm && <Card aria-label="In Rent Manager">
             <CardHead title="In Rent Manager" level={3} sub={`A prospect there, found by ${rm.matched_by === 'email' ? 'email' : 'phone'}.`} />
             <CardBody>
@@ -214,6 +223,7 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
           {!canEdit && <Alert tone="info">You can see this lead but not change it.</Alert>}
         </>} />
 
+      {reserving && <ReserveDialog leadId={lead.id} leadName={lead.name} rm={rm} units={units} today={today} onClose={() => setReserving(false)} />}
       {booking && <ShowingDrawer pathOf={Object.fromEntries(properties.map((c) => [c.id, c.path ?? [c.id]]))} leadId={lead.id} showing={booking === 'new' ? null : booking} agents={agents} units={units}
         propertyId={lead.property_id} defaultAgent={lead.agent_id} minutes={showingMinutes} onClose={() => setBooking(null)} />}
 

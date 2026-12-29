@@ -47,12 +47,15 @@ export async function saveUnitFacts(unitId: string, x: UnitFactsInput): Promise<
   const parkingType = String(x.parking_type ?? '').trim().slice(0, 60) || null;
   const note = (x.note ?? '').trim() || null;
   if (note && note.length > 500) return { ok: false, error: 'Keep the note under 500 characters.' };
-  const heldReason = x.offer === false ? String(x.held_reason ?? '').trim().slice(0, 200) || null : null;
+  const heldReason = x.held_reason === undefined ? undefined : String(x.held_reason ?? '').trim().slice(0, 200) || null;
   const { data: unit } = await me.sb.from('leasing_units').select('id, name').eq('id', unitId).maybeSingle();
   if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
-  const row = { id: unitId, floor, elevator: x.elevator ?? null, step_free: x.step_free ?? null, offer: x.offer !== false, note,
-    parking_included: x.parking_included ?? null, parking_type: x.parking_included === false ? null : parkingType, held_reason: heldReason,
+  // Offered or not is set only when given: the unit's drawer leaves it to the listing (lib/unit-listing-actions.ts).
+  const row: Record<string, unknown> = { id: unitId, floor, elevator: x.elevator ?? null, step_free: x.step_free ?? null, note,
+    parking_included: x.parking_included ?? null, parking_type: x.parking_included === false ? null : parkingType,
     updated_at: new Date().toISOString(), updated_by: me.id };
+  if (typeof x.offer === 'boolean') { row.offer = x.offer; row.held_reason = x.offer ? null : heldReason ?? null; }
+  else if (heldReason !== undefined) row.held_reason = heldReason;
   const { error } = await me.sb.from('leasing_unit_facts').upsert(row, { onConflict: 'id' });
   if (error) return { ok: false, error: `It couldn’t be saved: ${error.message}` };
   revalidatePath('/leasing/units');
@@ -84,7 +87,7 @@ export async function readUnitsNow(): Promise<Result> {
   revalidatePath('/leasing/units');
   if (r.ok === false) return { ok: false, error: r.error };
   const c = r.counts;
-  const bits = [`${c.vacant} vacant`, `${c.notice} on notice`, `${c.reserved} held for an applicant`];
+  const bits = [`${c.vacant} vacant`, `${c.reserved} reserved`];
   if (c.gone) bits.push(`${c.gone} no longer in Rent Manager`);
   return { ok: true, message: `Read ${c.units.toLocaleString('en-US')} units: ${bits.join(' · ')}.${c.problems.length ? ` ${c.problems.join(' ')}` : ''}` };
 }
@@ -214,4 +217,85 @@ export async function removeOffer(specialId: string): Promise<Result> {
   if (del.error || !del.data?.length) return { ok: false, error: 'The offer wasn’t removed: you may not have Edit on Units.' };
   revalidatePath('/leasing', 'layout');
   return { ok: true, message: 'Offer removed.' };
+}
+
+/* ------------------------------------------------- reservations (owner, Dec 29 2026) */
+
+/**
+ * Reserve a vacant unit for a lead in Rent Manager. The person needs Edit on leads and the Reserve units action, and
+ * must see the lead and the unit with their own session (their property limit); Rent Manager is then written with the
+ * service client through lib/leasing-reserve.ts, which logs every attempt.
+ */
+export async function reserveUnitForLead(x: { leadId: string; unitId: string; moveIn: string; first?: string; last?: string }): Promise<Result> {
+  if (!isId(x?.leadId) || !isId(x?.unitId)) return { ok: false, error: 'Choose the unit to reserve.' };
+  const me = await who([['leasing.leads.leads', 'edit'], ['leasing.reserve_unit', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const [{ data: lead }, { data: unit }] = await Promise.all([
+    me.sb.from('leasing_leads').select('id').eq('id', x.leadId).maybeSingle(),
+    me.sb.from('leasing_units').select('id, facts:leasing_unit_facts(offer)').eq('id', x.unitId).maybeSingle(),
+  ]);
+  if (!lead) return { ok: false, error: 'That lead wasn’t found, or it is at a property you don’t have.' };
+  if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
+  const db = supabaseAdmin();
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
+  const { reserveUnit } = await import('@/lib/leasing-reserve');
+  const r = await reserveUnit(db, { leadId: x.leadId, unitId: x.unitId, moveIn: String(x.moveIn ?? ''), first: String(x.first ?? '').slice(0, 60),
+    last: String(x.last ?? '').slice(0, 60), by: me.id });
+  revalidatePath('/leasing/units');
+  revalidatePath(`/leasing/leads/${x.leadId}`);
+  return r;
+}
+
+/** Change a reserved unit's move-in date in Rent Manager (and so on the make-ready board). */
+export async function setReservedMoveIn(unitId: string, moveIn: string): Promise<Result> {
+  if (!isId(unitId)) return { ok: false, error: 'That unit wasn’t found.' };
+  const me = await who([['leasing.units.units', 'edit'], ['leasing.move_in_rm', 'allow']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const { data: unit } = await me.sb.from('leasing_units').select('id').eq('id', unitId).maybeSingle();
+  if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
+  const db = supabaseAdmin();
+  if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
+  const { setMoveIn } = await import('@/lib/leasing-reserve');
+  const r = await setMoveIn(db, { unitId, moveIn: String(moveIn ?? ''), by: me.id });
+  revalidatePath('/leasing/units');
+  revalidatePath('/compliance/make-ready');
+  return r;
+}
+
+/** The team's note on a reserved unit (kept in the portal; Rent Manager doesn't hold it). */
+export async function saveReservedNote(unitId: string, note: string): Promise<Result> {
+  if (!isId(unitId)) return { ok: false, error: 'That unit wasn’t found.' };
+  const me = await who([['leasing.units.units', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const text = String(note ?? '').trim();
+  if (text.length > 1000) return { ok: false, error: 'Keep the note under 1,000 characters.' };
+  const { data: unit } = await me.sb.from('leasing_units').select('id, name').eq('id', unitId).maybeSingle();
+  if (!unit) return { ok: false, error: 'That unit wasn’t found, or it is at a property you don’t have.' };
+  const { error } = await me.sb.from('leasing_unit_facts')
+    .upsert({ id: unitId, reserved_note: text || null, updated_at: new Date().toISOString(), updated_by: me.id }, { onConflict: 'id' });
+  if (error) return { ok: false, error: `It couldn’t be saved: ${error.message}` };
+  revalidatePath('/leasing/units');
+  return { ok: true, message: text ? `Saved the note on ${unit.name}.` : `Cleared the note on ${unit.name}.` };
+}
+
+/* ------------------------------------------------------- outside brokers (owner, Dec 29 2026) */
+
+/** Add or change an outside broker on Leasing setup: a person signed up to the portal, and their firm. */
+export async function saveBroker(x: { id?: string | null; user_id?: string | null; name: string; firm?: string | null; email?: string | null; phone?: string | null; active?: boolean }): Promise<Result> {
+  const me = await who([['leasing.settings.brokers', 'edit']]);
+  if ('error' in me) return { ok: false, error: me.error };
+  const name = String(x?.name ?? '').replace(/\s+/g, ' ').trim();
+  if (!name) return { ok: false, error: 'Give the broker’s name.' };
+  if (name.length > 120) return { ok: false, error: 'Keep the name under 120 characters.' };
+  const email = String(x.email ?? '').trim().toLowerCase() || null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'That email doesn’t look right.' };
+  const userId = isId(x.user_id) ? x.user_id : null;
+  const row: Record<string, unknown> = { name, firm: String(x.firm ?? '').trim().slice(0, 120) || null, email, phone: String(x.phone ?? '').trim().slice(0, 40) || null,
+    user_id: userId, active: x.active !== false, updated_at: new Date().toISOString(), updated_by: me.id };
+  const q = isId(x.id) ? me.sb.from('leasing_brokers').update(row).eq('id', x.id).select('id') : me.sb.from('leasing_brokers').insert({ ...row, created_by: me.id }).select('id');
+  const { data, error } = await q;
+  if (error) return { ok: false, error: /duplicate|unique/i.test(error.message) ? 'That person is already a broker.' : `It couldn’t be saved: ${error.message}` };
+  if (!data?.length) return { ok: false, error: 'It wasn’t saved: you may not have Edit on brokers.' };
+  revalidatePath('/leasing/setup');
+  return { ok: true, message: `Saved ${name}.` };
 }
