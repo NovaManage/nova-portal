@@ -204,7 +204,8 @@
     "2027-02-12-compliance-move-out-report.sql",
     "2027-02-12-inventory-edit-delete-purchase.sql",
     "2027-02-13-compliance-violation-unit-accepted.sql",
-    "2027-02-14-insurance-rewrite-and-combine.sql"
+    "2027-02-14-insurance-rewrite-and-combine.sql",
+    "2027-02-15-leasing-reserve-list-brokers.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
@@ -326,11 +327,11 @@
     "public.payroll_settings": 4,
     "public.payroll_units": 286,
     "public.payroll_wc_types": 2,
-    "public.perm_catalog": 974,
+    "public.perm_catalog": 981,
     "public.perm_overrides": 72,
     "public.perm_scope": 1,
-    "public.perm_template_grants": 150,
-    "public.perm_templates": 8,
+    "public.perm_template_grants": 153,
+    "public.perm_templates": 9,
     "public.policy_types": 18,
     "public.profiles": 7,
     "public.properties": 58,

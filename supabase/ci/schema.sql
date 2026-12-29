@@ -554,7 +554,7 @@ CREATE FUNCTION private.change_log_section(t text) RETURNS text
     when t in ('appwork_paint_jobs', 'appwork_rm_units', 'appwork_translations', 'appwork_tub_jobs', 'appwork_tub_orders', 'payroll_approvals', 'payroll_bill_groups', 'payroll_commission_types', 'payroll_ctsavings_matches', 'payroll_ctsavings_roster', 'payroll_ctsavings_uploads', 'payroll_data_stamp', 'payroll_departments', 'payroll_employee_settings', 'payroll_employee_work_state', 'payroll_employees', 'payroll_exception_reviews', 'payroll_exception_sends', 'payroll_fc_pull_log', 'payroll_fc_snapshots', 'payroll_gl', 'payroll_gl_accounts', 'payroll_invoice_targets', 'payroll_listing_locations', 'payroll_locations', 'payroll_manager_assignments', 'payroll_notifications_sent', 'payroll_options', 'payroll_period_notes', 'payroll_periods', 'payroll_properties', 'payroll_punch_edits', 'payroll_rate_kinds', 'payroll_rates', 'payroll_reminders', 'payroll_review_confirmations', 'payroll_review_rows', 'payroll_rm_discovery', 'payroll_rm_gl_overrides', 'payroll_rm_jobs', 'payroll_rm_location_checks', 'payroll_rm_mappings', 'payroll_rm_postings', 'payroll_run_adjustments', 'payroll_run_cache', 'payroll_run_demos', 'payroll_run_events', 'payroll_run_guide', 'payroll_run_inputs', 'payroll_run_types', 'payroll_runs', 'payroll_settings', 'payroll_units', 'payroll_wc_types') then 'payroll'
     when t in ('collections_alloc_groups', 'collections_calls', 'collections_cases', 'collections_court_docs', 'collections_cycles', 'collections_dashboard_runs', 'collections_events', 'collections_mail_log', 'collections_pm_contacts', 'collections_previews', 'collections_reviews', 'collections_rm_writes', 'collections_settings', 'collections_sheet_import') then 'collections'
     when t in ('compliance_accepted_time', 'compliance_inspections', 'compliance_make_readies', 'compliance_move_outs', 'compliance_mr_cards', 'compliance_mr_crews', 'compliance_mr_items', 'compliance_mr_state', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_order_assignments', 'compliance_runs', 'compliance_settings', 'compliance_tech_inspections', 'compliance_vio_cases', 'compliance_vio_docs', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_items', 'compliance_vio_orders', 'compliance_vio_settings', 'compliance_vio_writes', 'compliance_work_orders') then 'compliance'
-    when t in ('leasing_agent_properties', 'leasing_agents', 'leasing_autoreplies', 'leasing_calls', 'leasing_events', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_knowledge', 'leasing_lead_rm', 'leasing_leads', 'leasing_listings', 'leasing_offers', 'leasing_places', 'leasing_research_runs', 'leasing_research_threads', 'leasing_settings', 'leasing_showings', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_units') then 'leasing'
+    when t in ('leasing_agent_properties', 'leasing_agents', 'leasing_autoreplies', 'leasing_brokers', 'leasing_calls', 'leasing_events', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_knowledge', 'leasing_lead_rm', 'leasing_leads', 'leasing_listings', 'leasing_offers', 'leasing_places', 'leasing_research_runs', 'leasing_research_threads', 'leasing_rm_writes', 'leasing_settings', 'leasing_showings', 'leasing_unit_brokers', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_units') then 'leasing'
     when t in ('inventory_count_lines', 'inventory_counts', 'inventory_documents', 'inventory_excluded', 'inventory_flags', 'inventory_items', 'inventory_lots', 'inventory_move_costs', 'inventory_moves', 'inventory_piece_costs', 'inventory_pieces', 'inventory_purchase_lines', 'inventory_purchases', 'inventory_rm_customers', 'inventory_rm_map', 'inventory_rm_plan', 'inventory_rm_postings', 'inventory_run_bills', 'inventory_run_lines', 'inventory_runs', 'inventory_settings', 'inventory_units', 'inventory_vendor_lines') then 'inventory'
     when t in ('accrual_entries', 'ai_settings', 'broker_contacts', 'broker_emails', 'brokerages', 'carriers', 'cash_events', 'claim_communications', 'claim_documents', 'claims', 'coverage_standards', 'document_readings', 'entities', 'exclusions', 'finance_agreement_policies', 'finance_companies', 'gl_accounts', 'notice_conditions', 'notice_reminders_sent', 'policies', 'policy_actions', 'policy_allocations', 'policy_coverage_terms', 'policy_documents', 'policy_finance_terms', 'policy_links', 'policy_notices', 'policy_types', 'quote_comparisons', 'quote_documents', 'quote_exclusions', 'quote_review_answers', 'quote_revisions', 'quote_standards', 'quote_sublimits', 'rec_events', 'rec_letters', 'rec_settings', 'rec_submission_items', 'rec_submissions', 'recommendation_documents', 'recommendations', 'renewal_briefs', 'renewal_comparisons', 'renewal_cycles', 'renewal_events', 'renewal_learnings', 'renewal_quotes', 'renewal_reminders_sent', 'renewal_runs', 'renewal_settings', 'renewal_side_by_side', 'renewal_tasks', 'sublimits') then 'insurance'
     when t like 'payroll\_%' then 'payroll'
@@ -8622,6 +8622,36 @@ ALTER TABLE public.leasing_autoreplies OWNER TO postgres;
 COMMENT ON TABLE public.leasing_autoreplies IS 'The one automatic reply drafted for a new lead: approved and sent by a person, or sent by the leasing sync when Leasing setup allows.';
 
 --
+-- Name: leasing_brokers; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.leasing_brokers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid,
+    name text NOT NULL,
+    firm text,
+    email text,
+    phone text,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT leasing_brokers_email_check CHECK (((email IS NULL) OR (length(email) <= 200))),
+    CONSTRAINT leasing_brokers_firm_check CHECK (((firm IS NULL) OR (length(firm) <= 120))),
+    CONSTRAINT leasing_brokers_name_check CHECK (((length(name) >= 1) AND (length(name) <= 120))),
+    CONSTRAINT leasing_brokers_phone_check CHECK (((phone IS NULL) OR (length(phone) <= 40)))
+);
+
+ALTER TABLE public.leasing_brokers OWNER TO postgres;
+
+--
+-- Name: TABLE leasing_brokers; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.leasing_brokers IS 'Outside brokers who may see the units Nova shares with them, each tied to their portal sign-in.';
+
+--
 -- Name: leasing_calls; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -8792,7 +8822,7 @@ CREATE TABLE public.leasing_lead_rm (
     created_on date,
     seen_at timestamp with time zone DEFAULT now() NOT NULL,
     closing jsonb,
-    CONSTRAINT leasing_lead_rm_matched_by_check CHECK ((matched_by = ANY (ARRAY['email'::text, 'phone'::text])))
+    CONSTRAINT leasing_lead_rm_matched_by_check CHECK ((matched_by = ANY (ARRAY['email'::text, 'phone'::text, 'portal'::text])))
 );
 
 ALTER TABLE public.leasing_lead_rm OWNER TO postgres;
@@ -9007,6 +9037,34 @@ CREATE TABLE public.leasing_research_threads (
 ALTER TABLE public.leasing_research_threads OWNER TO postgres;
 
 --
+-- Name: leasing_rm_writes; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.leasing_rm_writes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    by uuid,
+    action text NOT NULL,
+    lead_id uuid,
+    unit_id uuid,
+    rm_location_id integer NOT NULL,
+    rm_prospect_id integer,
+    rm_unit_id integer,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    ok boolean NOT NULL,
+    error text,
+    CONSTRAINT leasing_rm_writes_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'move_in'::text, 'create_prospect'::text])))
+);
+
+ALTER TABLE public.leasing_rm_writes OWNER TO postgres;
+
+--
+-- Name: TABLE leasing_rm_writes; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.leasing_rm_writes IS 'Each reservation and move-in date the portal wrote to Rent Manager, with what was sent and Rent Manager''s answer. Written by the server only.';
+
+--
 -- Name: leasing_settings; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -9123,6 +9181,26 @@ COMMENT ON COLUMN public.leasing_showings.unit_ids IS 'The units the showing is 
 COMMENT ON COLUMN public.leasing_showings.gap_minutes IS 'Minutes between one unit and the next, as chosen when booking (0 to 60). Null: booked before the choice; its length used the estimated drive.';
 
 --
+-- Name: leasing_unit_brokers; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.leasing_unit_brokers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit_id uuid NOT NULL,
+    broker_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid
+);
+
+ALTER TABLE public.leasing_unit_brokers OWNER TO postgres;
+
+--
+-- Name: TABLE leasing_unit_brokers; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.leasing_unit_brokers IS 'The outside brokers chosen for a unit shared with some brokers only.';
+
+--
 -- Name: leasing_unit_facts; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -9138,13 +9216,26 @@ CREATE TABLE public.leasing_unit_facts (
     parking_included boolean,
     parking_type text,
     held_reason text,
+    reserved_note text,
+    broker_share text DEFAULT 'none'::text NOT NULL,
+    broker_specials boolean DEFAULT false NOT NULL,
+    listed_from text,
+    CONSTRAINT leasing_unit_facts_broker_share_check CHECK ((broker_share = ANY (ARRAY['none'::text, 'all'::text, 'some'::text]))),
     CONSTRAINT leasing_unit_facts_floor_check CHECK (((floor IS NULL) OR ((floor >= '-2'::integer) AND (floor <= 60)))),
     CONSTRAINT leasing_unit_facts_held_reason_check CHECK (((held_reason IS NULL) OR (length(held_reason) <= 200))),
+    CONSTRAINT leasing_unit_facts_listed_from_check CHECK ((listed_from = ANY (ARRAY['units'::text, 'make_ready'::text, 'move_outs'::text]))),
     CONSTRAINT leasing_unit_facts_note_check CHECK (((note IS NULL) OR (length(note) <= 500))),
-    CONSTRAINT leasing_unit_facts_parking_type_check CHECK (((parking_type IS NULL) OR (length(parking_type) <= 60)))
+    CONSTRAINT leasing_unit_facts_parking_type_check CHECK (((parking_type IS NULL) OR (length(parking_type) <= 60))),
+    CONSTRAINT leasing_unit_facts_reserved_note_check CHECK (((reserved_note IS NULL) OR (length(reserved_note) <= 1000)))
 );
 
 ALTER TABLE public.leasing_unit_facts OWNER TO postgres;
+
+--
+-- Name: COLUMN leasing_unit_facts.broker_share; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_unit_facts.broker_share IS 'Which outside brokers see the unit while it is vacant, offered and not reserved: none, all, or those in leasing_unit_brokers.';
 
 --
 -- Name: leasing_unit_reads; Type: TABLE; Schema: public; Owner: postgres
@@ -9237,6 +9328,7 @@ CREATE TABLE public.leasing_units (
     place_id uuid,
     rm_prospect_id integer,
     held_for text,
+    reserved_move_in date,
     CONSTRAINT leasing_units_kind_check CHECK ((kind = ANY (ARRAY['residential'::text, 'commercial'::text, 'parking'::text, 'storage'::text]))),
     CONSTRAINT leasing_units_placed_by_check CHECK ((placed_by = ANY (ARRAY['address'::text, 'unit name'::text, 'property'::text]))),
     CONSTRAINT leasing_units_rent_cents_check CHECK (((rent_cents IS NULL) OR (rent_cents >= 0))),
@@ -9256,6 +9348,12 @@ COMMENT ON COLUMN public.leasing_units.rm_prospect_id IS 'The Rent Manager prosp
 --
 
 COMMENT ON COLUMN public.leasing_units.held_for IS 'That prospect''s name in Rent Manager, while the unit is held.';
+
+--
+-- Name: COLUMN leasing_units.reserved_move_in; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_units.reserved_move_in IS 'The move-in on the unit''s Rent Manager reservation (the prospect''s ReservedMoveIn), while it is reserved.';
 
 --
 -- Name: module_exclusions; Type: TABLE; Schema: public; Owner: postgres
@@ -13964,6 +14062,20 @@ ALTER TABLE ONLY public.leasing_autoreplies
     ADD CONSTRAINT leasing_autoreplies_pkey PRIMARY KEY (id);
 
 --
+-- Name: leasing_brokers leasing_brokers_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_brokers
+    ADD CONSTRAINT leasing_brokers_pkey PRIMARY KEY (id);
+
+--
+-- Name: leasing_brokers leasing_brokers_user_id_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_brokers
+    ADD CONSTRAINT leasing_brokers_user_id_key UNIQUE (user_id);
+
+--
 -- Name: leasing_calls leasing_calls_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -14111,6 +14223,13 @@ ALTER TABLE ONLY public.leasing_research_threads
     ADD CONSTRAINT leasing_research_threads_run_id_thread_hash_key UNIQUE (reading_id, thread_hash);
 
 --
+-- Name: leasing_rm_writes leasing_rm_writes_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_rm_writes
+    ADD CONSTRAINT leasing_rm_writes_pkey PRIMARY KEY (id);
+
+--
 -- Name: leasing_settings leasing_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -14123,6 +14242,20 @@ ALTER TABLE ONLY public.leasing_settings
 
 ALTER TABLE ONLY public.leasing_showings
     ADD CONSTRAINT leasing_showings_pkey PRIMARY KEY (id);
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_brokers
+    ADD CONSTRAINT leasing_unit_brokers_pkey PRIMARY KEY (id);
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_unit_id_broker_id_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_brokers
+    ADD CONSTRAINT leasing_unit_brokers_unit_id_broker_id_key UNIQUE (unit_id, broker_id);
 
 --
 -- Name: leasing_unit_facts leasing_unit_facts_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
@@ -15822,6 +15955,18 @@ CREATE UNIQUE INDEX leasing_research_runs_one ON public.leasing_research_runs US
 CREATE INDEX leasing_research_threads_run ON public.leasing_research_threads USING btree (reading_id, month);
 
 --
+-- Name: leasing_rm_writes_lead; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX leasing_rm_writes_lead ON public.leasing_rm_writes USING btree (lead_id, at DESC);
+
+--
+-- Name: leasing_rm_writes_unit; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX leasing_rm_writes_unit ON public.leasing_rm_writes USING btree (unit_id, at DESC);
+
+--
 -- Name: leasing_showings_google_event; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -15838,6 +15983,12 @@ CREATE INDEX leasing_showings_lead ON public.leasing_showings USING btree (lead_
 --
 
 CREATE INDEX leasing_showings_starts ON public.leasing_showings USING btree (starts_at);
+
+--
+-- Name: leasing_unit_brokers_broker; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX leasing_unit_brokers_broker ON public.leasing_unit_brokers USING btree (broker_id);
 
 --
 -- Name: leasing_unit_reads_started; Type: INDEX; Schema: public; Owner: postgres
@@ -16755,6 +16906,12 @@ CREATE TRIGGER leasing_agents_log AFTER INSERT OR DELETE OR UPDATE ON public.lea
 CREATE TRIGGER leasing_autoreplies_log AFTER UPDATE ON public.leasing_autoreplies FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
+-- Name: leasing_brokers leasing_brokers_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER leasing_brokers_log AFTER INSERT OR DELETE OR UPDATE ON public.leasing_brokers FOR EACH ROW EXECUTE FUNCTION private.log_changes();
+
+--
 -- Name: leasing_knowledge leasing_knowledge_log; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
@@ -16801,6 +16958,12 @@ CREATE TRIGGER leasing_settings_log AFTER INSERT OR DELETE OR UPDATE ON public.l
 --
 
 CREATE TRIGGER leasing_showings_log AFTER INSERT OR DELETE OR UPDATE ON public.leasing_showings FOR EACH ROW EXECUTE FUNCTION private.log_changes();
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER leasing_unit_brokers_log AFTER INSERT OR DELETE OR UPDATE ON public.leasing_unit_brokers FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
 -- Name: leasing_unit_facts leasing_unit_facts_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -18692,6 +18855,13 @@ ALTER TABLE ONLY public.leasing_autoreplies
     ADD CONSTRAINT leasing_autoreplies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 --
+-- Name: leasing_brokers leasing_brokers_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_brokers
+    ADD CONSTRAINT leasing_brokers_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+--
 -- Name: leasing_calls leasing_calls_lead_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -18811,6 +18981,20 @@ ALTER TABLE ONLY public.leasing_research_threads
     ADD CONSTRAINT leasing_research_threads_run_id_fkey FOREIGN KEY (reading_id) REFERENCES public.leasing_research_runs(id) ON DELETE CASCADE;
 
 --
+-- Name: leasing_rm_writes leasing_rm_writes_lead_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_rm_writes
+    ADD CONSTRAINT leasing_rm_writes_lead_id_fkey FOREIGN KEY (lead_id) REFERENCES public.leasing_leads(id) ON DELETE SET NULL;
+
+--
+-- Name: leasing_rm_writes leasing_rm_writes_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_rm_writes
+    ADD CONSTRAINT leasing_rm_writes_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.leasing_units(id) ON DELETE SET NULL;
+
+--
 -- Name: leasing_showings leasing_showings_agent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -18830,6 +19014,20 @@ ALTER TABLE ONLY public.leasing_showings
 
 ALTER TABLE ONLY public.leasing_showings
     ADD CONSTRAINT leasing_showings_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.leasing_units(id) ON DELETE SET NULL;
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_broker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_brokers
+    ADD CONSTRAINT leasing_unit_brokers_broker_id_fkey FOREIGN KEY (broker_id) REFERENCES public.leasing_brokers(id) ON DELETE CASCADE;
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_brokers
+    ADD CONSTRAINT leasing_unit_brokers_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.leasing_units(id) ON DELETE CASCADE;
 
 --
 -- Name: leasing_unit_facts leasing_unit_facts_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
@@ -21267,7 +21465,7 @@ CREATE POLICY compliance_make_readies_insert ON public.compliance_make_readies F
 -- Name: compliance_make_readies compliance_make_readies_read; Type: POLICY; Schema: public; Owner: postgres
 --
 
-CREATE POLICY compliance_make_readies_read ON public.compliance_make_readies FOR SELECT TO authenticated USING (( SELECT private.can('compliance.make_ready.board'::text, 'view'::text) AS can));
+CREATE POLICY compliance_make_readies_read ON public.compliance_make_readies FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['compliance.make_ready.board'::text, 'leasing.units.units'::text], 'view'::text) AS can_any));
 
 --
 -- Name: compliance_make_readies compliance_make_readies_scope; Type: POLICY; Schema: public; Owner: postgres
@@ -21315,7 +21513,7 @@ ALTER TABLE public.compliance_mr_cards ENABLE ROW LEVEL SECURITY;
 -- Name: compliance_mr_cards compliance_mr_cards_read; Type: POLICY; Schema: public; Owner: postgres
 --
 
-CREATE POLICY compliance_mr_cards_read ON public.compliance_mr_cards FOR SELECT TO authenticated USING (( SELECT private.can('compliance.make_ready.board'::text, 'view'::text) AS can));
+CREATE POLICY compliance_mr_cards_read ON public.compliance_mr_cards FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['compliance.make_ready.board'::text, 'leasing.units.units'::text], 'view'::text) AS can_any));
 
 --
 -- Name: compliance_mr_cards compliance_mr_cards_scope; Type: POLICY; Schema: public; Owner: postgres
@@ -22723,6 +22921,36 @@ CREATE POLICY leasing_autoreplies_scope ON public.leasing_autoreplies AS RESTRIC
 CREATE POLICY leasing_autoreplies_update ON public.leasing_autoreplies FOR UPDATE TO authenticated USING (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can));
 
 --
+-- Name: leasing_brokers; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.leasing_brokers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: leasing_brokers leasing_brokers_delete; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_brokers_delete ON public.leasing_brokers FOR DELETE TO authenticated USING (( SELECT private.can('leasing.settings.brokers'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_brokers leasing_brokers_insert; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_brokers_insert ON public.leasing_brokers FOR INSERT TO authenticated WITH CHECK (( SELECT private.can('leasing.settings.brokers'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_brokers leasing_brokers_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_brokers_read ON public.leasing_brokers FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.settings.brokers'::text, 'leasing.units.units'::text, 'compliance.make_ready.board'::text, 'compliance.move_outs.inspections'::text], 'view'::text) AS can_any));
+
+--
+-- Name: leasing_brokers leasing_brokers_update; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_brokers_update ON public.leasing_brokers FOR UPDATE TO authenticated USING (( SELECT private.can('leasing.settings.brokers'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('leasing.settings.brokers'::text, 'edit'::text) AS can));
+
+--
 -- Name: leasing_calls; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -23023,6 +23251,28 @@ ALTER TABLE public.leasing_research_threads ENABLE ROW LEVEL SECURITY;
 CREATE POLICY leasing_research_threads_read ON public.leasing_research_threads FOR SELECT TO authenticated USING (( SELECT private.can('leasing.settings.inbox'::text, 'view'::text) AS can));
 
 --
+-- Name: leasing_rm_writes; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.leasing_rm_writes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: leasing_rm_writes leasing_rm_writes_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_rm_writes_read ON public.leasing_rm_writes FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'leasing.leads.leads'::text], 'view'::text) AS can_any));
+
+--
+-- Name: leasing_rm_writes leasing_rm_writes_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_rm_writes_scope ON public.leasing_rm_writes AS RESTRICTIVE TO authenticated USING ((((unit_id IS NULL) OR (EXISTS ( SELECT 1
+   FROM public.leasing_units u
+  WHERE (u.id = leasing_rm_writes.unit_id)))) AND ((lead_id IS NULL) OR (EXISTS ( SELECT 1
+   FROM public.leasing_leads l
+  WHERE (l.id = leasing_rm_writes.lead_id))))));
+
+--
 -- Name: leasing_settings; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -23075,6 +23325,40 @@ CREATE POLICY leasing_showings_scope ON public.leasing_showings AS RESTRICTIVE T
 CREATE POLICY leasing_showings_update ON public.leasing_showings FOR UPDATE TO authenticated USING (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can));
 
 --
+-- Name: leasing_unit_brokers; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.leasing_unit_brokers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_delete; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_brokers_delete ON public.leasing_unit_brokers FOR DELETE TO authenticated USING (( SELECT private.can('leasing.units.units'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_insert; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_brokers_insert ON public.leasing_unit_brokers FOR INSERT TO authenticated WITH CHECK (( SELECT private.can('leasing.units.units'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_brokers_read ON public.leasing_unit_brokers FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'compliance.make_ready.board'::text, 'compliance.move_outs.inspections'::text], 'view'::text) AS can_any));
+
+--
+-- Name: leasing_unit_brokers leasing_unit_brokers_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_brokers_scope ON public.leasing_unit_brokers AS RESTRICTIVE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.leasing_units u
+  WHERE (u.id = leasing_unit_brokers.unit_id)))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.leasing_units u
+  WHERE (u.id = leasing_unit_brokers.unit_id))));
+
+--
 -- Name: leasing_unit_facts; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -23090,7 +23374,7 @@ CREATE POLICY leasing_unit_facts_insert ON public.leasing_unit_facts FOR INSERT 
 -- Name: leasing_unit_facts leasing_unit_facts_read; Type: POLICY; Schema: public; Owner: postgres
 --
 
-CREATE POLICY leasing_unit_facts_read ON public.leasing_unit_facts FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'leasing.leads.leads'::text, 'leasing.reports.reports'::text], 'view'::text) AS can_any));
+CREATE POLICY leasing_unit_facts_read ON public.leasing_unit_facts FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'leasing.leads.leads'::text, 'leasing.reports.reports'::text, 'compliance.make_ready.board'::text, 'compliance.move_outs.inspections'::text], 'view'::text) AS can_any));
 
 --
 -- Name: leasing_unit_facts leasing_unit_facts_scope; Type: POLICY; Schema: public; Owner: postgres
@@ -23148,7 +23432,7 @@ ALTER TABLE public.leasing_units ENABLE ROW LEVEL SECURITY;
 -- Name: leasing_units leasing_units_read; Type: POLICY; Schema: public; Owner: postgres
 --
 
-CREATE POLICY leasing_units_read ON public.leasing_units FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'leasing.leads.leads'::text, 'leasing.reports.reports'::text, 'leasing.calendar.showings'::text, 'compliance.violations.cases'::text], 'view'::text) AS can_any));
+CREATE POLICY leasing_units_read ON public.leasing_units FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'leasing.leads.leads'::text, 'leasing.reports.reports'::text, 'leasing.calendar.showings'::text, 'compliance.violations.cases'::text, 'compliance.make_ready.board'::text, 'compliance.move_outs.inspections'::text], 'view'::text) AS can_any));
 
 --
 -- Name: leasing_units leasing_units_scope; Type: POLICY; Schema: public; Owner: postgres
@@ -29868,6 +30152,13 @@ GRANT UPDATE(channel) ON TABLE public.leasing_autoreplies TO authenticated;
 GRANT UPDATE(sms_id) ON TABLE public.leasing_autoreplies TO authenticated;
 
 --
+-- Name: TABLE leasing_brokers; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.leasing_brokers TO authenticated;
+GRANT ALL ON TABLE public.leasing_brokers TO service_role;
+
+--
 -- Name: TABLE leasing_calls; Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -30037,6 +30328,13 @@ GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.leasing_research_thre
 GRANT ALL ON TABLE public.leasing_research_threads TO service_role;
 
 --
+-- Name: TABLE leasing_rm_writes; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.leasing_rm_writes TO service_role;
+GRANT SELECT ON TABLE public.leasing_rm_writes TO authenticated;
+
+--
 -- Name: TABLE leasing_settings; Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -30055,6 +30353,13 @@ GRANT INSERT(voicemail_mailbox),UPDATE(voicemail_mailbox) ON TABLE public.leasin
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.leasing_showings TO authenticated;
 GRANT ALL ON TABLE public.leasing_showings TO service_role;
+
+--
+-- Name: TABLE leasing_unit_brokers; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.leasing_unit_brokers TO service_role;
+GRANT SELECT,INSERT,DELETE ON TABLE public.leasing_unit_brokers TO authenticated;
 
 --
 -- Name: TABLE leasing_unit_facts; Type: ACL; Schema: public; Owner: postgres
