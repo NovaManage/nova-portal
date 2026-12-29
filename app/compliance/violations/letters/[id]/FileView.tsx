@@ -302,7 +302,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
       </Card>
 
       <Card aria-label="Where">
-        <CardHead title={s8 ? 'Where, and the tenant' : 'Where'} sub={unitMatch?.how === 'unit' ? 'The unit was found in Rent Manager by its address.' : unitMatch?.how === 'building' ? `The building was found; choose the unit (${plural(candidates.length, 'unit')} there).` : x ? 'No Rent Manager unit has this address: choose the property and unit.' : undefined} />
+        <CardHead title={s8 ? 'Where, and the tenant' : 'Where'} sub={unitMatch?.how === 'unit' ? (x?.rm_unit?.rm_unit_id === unitMatch.unit?.rm_unit_id ? `AI found the unit in Rent Manager’s list. ${x?.rm_unit?.why ?? ''}` : 'The unit was found in Rent Manager by its address.') : unitMatch?.how === 'building' ? `The building was found; choose the unit (${plural(candidates.length, 'unit')} there).` : x ? 'No Rent Manager unit has this address: choose the property and unit.' : undefined} />
         <CardBody>
           <div className="n-stack">
             <div className="n-form-grid">
@@ -319,7 +319,7 @@ function NewCase({ f0, me, units, properties, issuers, people, settings, issuerI
                   <optgroup label="Every unit of the property">{inProp.map((u) => <option key={u.rm_unit_id} value={`${u.rm_location_id}-${u.rm_unit_id}`}>{u.name}{u.street ? `${SEP}${u.street}` : ''}</option>)}</optgroup>
                 </select>
               </Field>
-              {text('unit_name', 'Unit as AppWork names it', { max: 40, hint: 'As Rent Manager names it, with its building (12-B6, not B6); the work order is made on it.' })}
+              {!f.unit_key && text('unit_name', 'Unit on the letter', { max: 40, hint: 'When it names one Rent Manager unit, the case is put on that unit after you file.' })}
             </div>
             {s8 && <>
               {differs && <Alert slim tone="warn" title={`The letter names ${f.tenant_name || 'nobody'}; Rent Manager has ${t!.name} in this unit.`}

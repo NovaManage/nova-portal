@@ -401,12 +401,13 @@ export function centsOf(v: unknown): number | null {
 /** A street, compared without case, punctuation or the long and short forms of street words. */
 export function normStreet(s: string | null | undefined): string {
   return String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ')
-    .replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/\bboulevard\b/g, 'blvd')
+    .replace(/\bstreet\b/g, 'st').replace(/\b(?:avenue|av)\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/\bboulevard\b/g, 'blvd')
     .replace(/\bplace\b/g, 'pl').replace(/\bcourt\b/g, 'ct').replace(/\bdrive\b/g, 'dr').replace(/\blane\b/g, 'ln')
     .replace(/\bterrace\b/g, 'ter').replace(/\bparkway\b/g, 'pkwy').replace(/\bcircle\b/g, 'cir').replace(/\bhighway\b/g, 'hwy')
     .replace(/\bnorth\b/g, 'n').replace(/\bsouth\b/g, 's').replace(/\beast\b/g, 'e').replace(/\bwest\b/g, 'w')
     .split(/\s+/).filter(Boolean).join(' ');
 }
+const UNIT_WORDS = /\b(?:unit|apt|apartment|suite|ste|fl|floor|rm|room)\b\.?\s*|#\s*/gi;
 const UNIT_WORD = /\b(?:unit|apt|apartment|suite|ste|fl|floor|rm|room)\b\.?\s*|#\s*/i;
 
 /**
@@ -420,7 +421,7 @@ export function splitAddress(addr: string | null | undefined, unitHint?: string 
   const parts = s.split(',').map((x) => x.trim()).filter(Boolean);
   // The unit given apart can carry its own word ("Unit 13", "Apt 1A"), which no Rent Manager unit has in it:
   // kept, it matched nothing and the case was left with no unit (Dec 29 2026).
-  let unit: string | null = unitHint?.replace(UNIT_WORD, '').trim() || null;
+  let unit: string | null = unitHint?.replace(UNIT_WORDS, '').trim() || null;
   if (parts.length > 1) {
     const second = parts[1];
     if (!unit && (UNIT_WORD.test(second) || /^#?\s*[0-9]{1,4}[a-z]?$/i.test(second) || /^[a-z]$/i.test(second))) unit = second.replace(UNIT_WORD, '').trim();
@@ -433,6 +434,11 @@ export function splitAddress(addr: string | null | undefined, unitHint?: string 
     const after = s.slice(m.index + m[0].length).trim();
     if (!unit && after) unit = after.split(/\s+/)[0];
     s = s.slice(0, m.index).trim();
+  }
+  // The unit run on after the street with no word of its own ("100 Benton Street 201", "1 Woodland St. C-2").
+  if (unit) {
+    const run = s.split(/\s+/), last = run[run.length - 1];
+    if (run.length > 2 && last.toLowerCase().replace(/[^a-z0-9]/g, '') === unit.toLowerCase().replace(/[^a-z0-9]/g, '')) s = run.slice(0, -1).join(' ');
   }
   // A range ("1157-1161 Albany Ave") names each number on the building.
   const range = /^(\d+)\s*-\s*(\d+)\s+(.*)$/.exec(s);
@@ -448,6 +454,48 @@ export function splitAddress(addr: string | null | undefined, unitHint?: string 
   }
   const streetName = normStreet(rest);
   return { street: numbers.length ? `${numbers[0]} ${streetName}` : streetName, unit: unit ? unit.replace(/^#/, '').toLowerCase() : null, numbers: numbers.map((n) => `${n} ${streetName}`) };
+}
+
+/** A unit's own part of its Rent Manager name ("103-206" is "206", "1-C02" is "C02"). */
+const ownPart = (u: { name: string }) => /-([a-z0-9]+)$/i.exec(u.name.trim())?.[1] ?? u.name.trim();
+/** One way to write a unit: letters, then the number with no leading zeros ("C-02", "C2" and "2-C" are all "C2"). */
+const oneWay = (s: string): string | null => {
+  const t = s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(\d+)(?:ST|ND|RD|TH)$/, '$1');
+  const m = /^([A-Z]{0,3})(\d+)([A-Z]{0,2})$/.exec(t);
+  if (!m) return /^[A-Z]{1,4}$/.test(t) ? t : null;
+  return `${m[1] || m[3]}${Number(m[2])}${m[1] ? m[3] : ''}`;
+};
+/**
+ * Which of a building's units some words name ("#APT 206", "3-B", "B10 & Common Areas"): each word, and a
+ * letter beside a number read as one. More than one unit named is no single unit.
+ */
+export function unitsNamed<U extends { name: string; street: string | null }>(words: string | null | undefined, building: U[]): U[] {
+  const house = /^\s*(\d+)/.exec(building[0]?.street ?? '')?.[1];
+  let w = String(words ?? '').replace(UNIT_WORDS, ' ').trim();
+  if (house) w = w.replace(new RegExp(`^${house}\\s*-\\s*(?=[a-z0-9])`, 'i'), '');
+  const t = w.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const said = new Set<string | null>();
+  for (let i = 0; i < t.length; i++) {
+    const a = t[i], b = t[i + 1];
+    if (b && ((/^[a-z]{1,2}$/i.test(a) && /^\d+$/.test(b)) || (/^\d+$/.test(a) && /^[a-z]$/i.test(b)))) { said.add(oneWay(a + b)); i++; } else said.add(oneWay(a));
+  }
+  said.delete(null);
+  return building.filter((u) => said.has(oneWay(ownPart(u))));
+}
+
+/**
+ * Whether a unit is the one a letter names, whatever the street's spelling: the same house number, and of
+ * that building's units only this one is named. The check on a unit AI picked before it is used unasked.
+ */
+export function unitAgrees<U extends { rm_location_id: number; rm_unit_id: number; name: string; street: string | null }>(
+  place: { address: string | null; unit: string | null }, u: U, units: U[]): boolean {
+  const a = splitAddress(place.address, place.unit);
+  const house = (s: string | null) => /^\s*(\d+)/.exec(s ?? '')?.[1] ?? null;
+  const at = house(u.street);
+  if (!at || !(a.numbers.length ? a.numbers : [a.street]).some((n) => house(n) === at)) return false;
+  const base = (x: U) => normStreet(x.street).split(' unit ')[0];
+  const named = unitsNamed(place.unit ?? a.unit, units.filter((x) => x.rm_location_id === u.rm_location_id && base(x) === base(u)));
+  return named.length === 1 && named[0].rm_unit_id === u.rm_unit_id;
 }
 
 export type UnitRow = { rm_location_id: number; rm_unit_id: number; property_id: string | null; name: string; street: string | null };
@@ -492,6 +540,8 @@ export function matchUnit(address: string | null | undefined, unitHint: string |
     const fl = inBuilding.filter((u) => tail(u) === n || nameTail(u) === n);
     if (fl.length === 1) hits = fl;
   }
+  // Written another way ("C-2" for C02, "3-B" for B3): only when it names one unit.
+  if (!hits.length) { const named = unitsNamed(unitHint ?? a.unit, inBuilding); if (named.length === 1) hits = named; }
   if (hits.length === 1) return { how: 'unit', unit: hits[0], candidates: hits, property_id: hits[0].property_id };
   return { how: 'building', unit: null, candidates: hits.length ? hits : inBuilding, property_id: prop(inBuilding) };
 }
@@ -695,6 +745,8 @@ export type LetterDoc = {
   /** Set by the portal as a person deals with it: the case it went on, or why it was set aside. */
   filed_case_id?: string | null;
   set_aside?: string | null;
+  /** The Rent Manager unit AI found for it when its address alone did not (lib/compliance-violations-unit.ts). */
+  rm_unit?: { rm_location_id: number; rm_unit_id: number; name: string; sure: boolean; why: string } | null;
 };
 
 const str = (v: unknown, max = 500): string | null => {
@@ -748,6 +800,8 @@ export const LETTER_SCHEMA = {
     } },
   },
 };
+export const UNIT_SCHEMA = { type: 'object', additionalProperties: false, required: ['building', 'unit', 'sure', 'why'],
+  properties: { building: txt, unit: txt, sure: { type: 'boolean' }, why: txt } };
 const oneOf = <T extends string>(v: unknown, xs: readonly T[], d: T | null): T | null => (xs.includes(v as T) ? (v as T) : d);
 
 /**

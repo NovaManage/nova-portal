@@ -8,7 +8,7 @@ import {
   addDays, awDate, awUnitFor, baseDay, caseDue, centsOf, cleanDocument, digest, LETTER_SCHEMA, emailList, fineFrom, followUpOf, forTechnician, hapLost, isCopy, itemDue,
   contactOf, matchUnit, needsSetting, normRef, orderDue, orderNotes, ORDER_ITEMS_SCHEMA, tenantMatch, wordsFromOrder, orderState, orderText, parseComply, setAsideType, splitAddress, stageOf, timing,
   type Item, type OpenCase, type UnitRow,
-  appealOf, callFor, lookupUrl, phoneDigits, letterFileProblem, movedLetters, theLetterItself, LETTER_MAX_BYTES,
+  appealOf, callFor, lookupUrl, phoneDigits, letterFileProblem, movedLetters, theLetterItself, unitAgrees, unitsNamed, LETTER_MAX_BYTES, UNIT_SCHEMA,
 } from '@/lib/compliance-violations-core';
 
 let n = 0;
@@ -513,6 +513,40 @@ t('a unit given with its word ("Unit 13", "Apt. 1A", "#2", "1st floor") finds th
   for (const [hint, id] of [['13', 1], ['Unit 13', 1], ['Apt. 1A', 2], ['#2', 3], ['unit #2', 3]] as const) assert.equal(matchUnit('12 Sample Street', hint, units).unit?.rm_unit_id, id, hint);
   assert.equal(splitAddress('12 Sample Street', '1st floor').unit, '1st');
   assert.equal(splitAddress('12 Sample Street', 'Unit').unit, null, 'the word alone is no unit');
+});
+
+t('a unit written the letter’s way finds the one Rent Manager unit it means; AI’s pick counts only when the letter agrees', () => {
+  let id = 1;
+  const at = (loc: number, street: string, names: string[]): UnitRow[] => names.map((n) => ({ rm_location_id: loc, rm_unit_id: id++, property_id: street, name: `${/^\d+/.exec(street)![0]}-${n}`, street: `${street} Unit ${n}` }));
+  const units = [...at(1, '12 Sample Street', ['A01', 'A02', 'B01', 'C02']), ...at(1, '100 Example Avenue', ['201', '206', 'A8', 'A9', 'B3', 'B10', 'C3']), ...at(2, '9 Hawthorne Street', ['4', '5', '1A', 'A1', '2B', 'B2'])];
+  const by = (address: string, unit: string | null) => matchUnit(address, unit, units).unit?.name ?? null;
+  assert.equal(by('12 Sample St. C-2, Hartford, CT 06106', 'C-2'), '12-C02', 'a dash and no leading zero, run on after the street');
+  assert.equal(by('100 Example Avenue 201, Hartford, CT 06106', '201'), '100-201');
+  assert.equal(by('100 EXAMPLE AV', '#APT 206'), '100-206', 'two unit words, and Av');
+  assert.equal(by('100 Example Ave', 'Unit 3-B'), '100-B3', 'number before letter');
+  assert.equal(by('100 Example Ave', 'B10 & Common Areas'), '100-B10');
+  assert.equal(by('100 Example Ave', 'A8 and A9'), null, 'two units are no single unit');
+  assert.equal(by('100 Example Ave', '#ENTIRE BLD'), null);
+  assert.equal(by('100 Example Ave', 'Apt 411'), null, 'never the nearest one');
+  assert.equal(by('9 Hawthorne St', 'B-02'), null, 'both 2B and B2 are there: a person says which');
+  assert.equal(by('9 Hawthorne St', '1-A'), '9-1A', 'written exactly, it is that one');
+  assert.equal(by('9 HAWTHORN', 'Apartment 5'), null, 'a street spelled another way is AI’s to find');
+  const u = (name: string) => units.find((x) => x.name === name)!;
+  const says = { address: '9 HAWTHORN', unit: 'Apartment 5' };
+  assert.equal(unitAgrees(says, u('9-5'), units), true);
+  assert.equal(unitAgrees(says, u('9-4'), units), false, 'another unit');
+  assert.equal(unitAgrees({ address: '11 HAWTHORN', unit: '5' }, u('9-5'), units), false, 'another house number');
+  assert.equal(unitAgrees({ address: '100 Example Ave', unit: '100-B3' }, u('100-A8'), units), false, 'a saved unit that is not the one named');
+  assert.equal(unitsNamed('100-B3', units.filter((x) => x.name.startsWith('100-'))).length, 1, 'Rent Manager’s own name');
+  assert.ok(!JSON.stringify(UNIT_SCHEMA).includes('anyOf') && !/"type":\[/.test(JSON.stringify(UNIT_SCHEMA)), 'no union types');
+});
+
+t('units are settled on filing and every morning, and never over a person’s choice', () => {
+  const src = readFileSync('lib/compliance-violations-unit.ts', 'utf8');
+  assert.ok(/\.update\(patch\)\.eq\('id', c\.id\)\.is\('rm_unit_id', null\)/.test(src), 'only a case that still has none');
+  assert.ok(/sure: a\.sure && unitAgrees\(/.test(src), 'AI being sure is not enough');
+  const run = readFileSync('lib/compliance-violations-run.ts', 'utf8');
+  assert.ok(run.indexOf('settleUnits(db, null') > 0 && run.indexOf('settleUnits(db, null') < run.indexOf('out.hap = await'), 'before the payments, read by unit');
 });
 
 t('a work order waits for the Rent Manager unit, on the page and on the server', () => {

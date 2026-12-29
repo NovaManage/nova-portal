@@ -12,6 +12,7 @@ import { dayWords, todayNY } from '@/lib/dates';
 import { contactOf, digest, emailList, forTechnician, orderNotes, stageLabel, wordsFromOrder, SEP, type DigestCase } from '@/lib/compliance-violations-core';
 import { readOrderNotes } from '@/lib/compliance-violations-ai';
 import { loadCases, loadVioSettings, type CaseRow } from '@/lib/compliance-violations-data';
+import { settleUnits } from '@/lib/compliance-violations-unit';
 import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
 import { portalUrl } from '@/lib/payroll-notify';
 import { fmtMoney } from '@/components/ui/format';
@@ -199,10 +200,12 @@ export async function sendMorningEmail(db: Db, today = todayNY()): Promise<strin
   return `sent to ${to.length}${cc.length ? ` (+${cc.length} copied)` : ''}`;
 }
 
-/** The violations step of the compliance morning: orders, payments, then the email. Never throws. */
+/** The violations step of the compliance morning: orders, units, payments, then the email. Never throws. */
 export async function runViolationsMorning(db: Db, today = todayNY()): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   try { out.orders = await refreshOrders(db, null); } catch (e: any) { out.orders = String(e?.message ?? e); }
+  // Before the payments, which are read by unit.
+  try { out.units = await settleUnits(db, null, { ai: true }); } catch (e: any) { out.units = String(e?.message ?? e); }
   try { out.hap = await refreshHap(db, null, today); } catch (e: any) { out.hap = String(e?.message ?? e); }
   try { out.email = await sendMorningEmail(db, today); } catch (e: any) { out.email = `failed: ${String(e?.message ?? e).slice(0, 200)}`; }
   return out;

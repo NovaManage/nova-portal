@@ -1444,3 +1444,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | A case `/compliance/violations/[id]` | good (g g g g g g g g) | With no Rent Manager unit, "Choose the unit" is the main button and "Make the work order" is off, with a line saying why. The button opens a small dialog with the property's units, the one at the case's address already picked when only one fits. The details have the Rent Manager unit beside the unit as AppWork names it. |
 | Letters to check `/compliance/violations/letters` | good (g g g g g g g g) | Each file in a batch has its own answer: one over 20 MB says its size and what to do, and the others go on. A file uploaded before is badged "Uploaded before" and says which case has the letter, with "Move it to this case" (after a confirmation) and "Open that case". On the phone the line and its buttons stack under the file name. |
 | Gallery `/design` | good (g g g g g g g g) | No visible change: a file of the wrong kind in a batch is named, and the rest are taken. |
+
+## Violations: AI finds the Rent Manager unit (Dec 29 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with temporary cases and a stand-in for the AI service (removed after).
+
+| Page | Score | What changed |
+|---|---|---|
+| A case `/compliance/violations/[id]` | good (g g g g g g g g) | Choose the unit says it is looking, then opens on the unit AI suggests, with why under the box. The unit as written is asked for only while no Rent Manager unit is chosen. A saved unit that is not the one the case names is under Needs attention. |
+| Check a letter `/compliance/violations/letters/[id]` | good (g g g g g g g g) | The Rent Manager unit AI found is already chosen, and Where says why; one it is not certain of is under Needs attention to check off. |

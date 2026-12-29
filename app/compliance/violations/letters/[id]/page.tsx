@@ -5,7 +5,7 @@ import { signedIn } from '@/lib/compliance-data';
 import {
   loadCase, loadCases, loadDoc, loadInbox, loadIssuers, loadOpenForMatch, loadPeople, loadProperties, loadUnits, loadVioSettings,
 } from '@/lib/compliance-violations-data';
-import { followUpOf, matchUnit, normRef, type Kind, type LetterDoc } from '@/lib/compliance-violations-core';
+import { followUpOf, matchUnit, normRef, type Kind, type LetterDoc, type UnitMatch } from '@/lib/compliance-violations-core';
 import { todayNY } from '@/lib/dates';
 import FileView from './FileView';
 
@@ -28,7 +28,7 @@ export default async function FileLetter({ params, searchParams }: { params: Pro
   if (!isNew && !doc) notFound();
   const n = Number(q.n);
   const index = doc && Number.isInteger(n) && n >= 0 && n < doc.documents.length ? n : null;
-  const x: LetterDoc | null = index != null ? doc!.documents[index] : null;
+  const x0: LetterDoc | null = index != null ? doc!.documents[index] : null;
   const today = todayNY();
   const [me, units, properties, issuers, people, open, settings, openRows, inbox] = await Promise.all([
     signedIn(sb), loadUnits(sb), loadProperties(sb), loadIssuers(sb), loadPeople(sb), loadOpenForMatch(sb), loadVioSettings(sb),
@@ -41,11 +41,18 @@ export default async function FileLetter({ params, searchParams }: { params: Pro
     .filter((w) => !w.done && !(w.id === doc?.id && w.i === index));
   const next = waiting.length ? { href: `/compliance/violations/letters/${waiting[0].id}?n=${waiting[0].i}`, left: waiting.length } : null;
 
+  // By the address, else the unit AI picked from Rent Manager's list. One it was not certain of is offered and
+  // listed with what the reader was unsure of, never chosen.
+  const byAddress = x0 ? matchUnit(x0.address, x0.unit, units) : null;
+  const ai = x0?.rm_unit && !byAddress?.unit ? units.find((u) => u.rm_unit_id === x0.rm_unit!.rm_unit_id && u.rm_location_id === x0.rm_unit!.rm_location_id) ?? null : null;
+  const sure = !!ai && x0!.rm_unit!.sure;
+  const unit: UnitMatch | null = ai ? { how: sure ? 'unit' : 'building', unit: sure ? ai : null,
+    candidates: [ai, ...(byAddress?.candidates ?? []).filter((u) => u.rm_unit_id !== ai.rm_unit_id || u.rm_location_id !== ai.rm_location_id)], property_id: ai.property_id } : byAddress;
+  const x = ai && !sure ? { ...x0!, unsure: [...x0!.unsure, `The unit: it may be ${ai.name.trim()} in Rent Manager. ${x0!.rm_unit!.why}`] } : x0;
   // The authority by its name as the letter gives it (one per name and kind).
   const kind: Kind = x?.kind ?? 'city';
   const issuer = x?.issuer_name ? issuers.find((i) => i.kind === kind && (plain(i.name) === plain(x.issuer_name)
     || plain(i.name).includes(plain(x.issuer_name)) || plain(x.issuer_name).includes(plain(i.name)))) ?? null : null;
-  const unit = x ? matchUnit(x.address, x.unit, units) : null;
   const follow = x ? followUpOf({ kind, ref_no: x.ref_no, issuer_id: issuer?.id ?? null, rm_unit_id: unit?.unit?.rm_unit_id ?? null,
     rm_location_id: unit?.unit?.rm_location_id ?? null, original_inspection_date: x.original_inspection_date }, open) : { match: null, offer: [] };
   const wanted = typeof q.case === 'string' && /^[0-9a-f-]{36}$/i.test(q.case) ? q.case : null;

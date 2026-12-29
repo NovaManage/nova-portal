@@ -6,10 +6,10 @@ import type { CaseDetail, CaseItem, Issuer, PropertyPick, UnitPick } from '@/lib
 import type { CallRow, ItemInput } from '@/lib/compliance-violations-actions';
 import {
   addCaseNote, attachLettersAgain, calledForReinspection, callsWith, closeCase, saveAppeal, createWorkOrder, deleteCase, letterLink, linkOrder, recordReinspection, refreshCase,
-  removeItem, reopenCase, saveItem, setItemStates, unlinkOrder, updateCase,
+  removeItem, reopenCase, saveItem, setItemStates, suggestUnit, unlinkOrder, updateCase,
 } from '@/lib/compliance-violations-actions';
 import {
-  categoriesOf, docTypeLabel, forTechnician, isOpen, matchUnit, needsSetting, orderText, phoneDigits, stageLabel, stageNext, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
+  categoriesOf, docTypeLabel, forTechnician, isOpen, matchUnit, needsSetting, orderText, phoneDigits, stageLabel, stageNext, unitAgrees, APPEAL_RESULT_LABEL, CALL_WHY, CLOSED_HOW, KIND_LABEL,
   ORDER_WORD_LABEL, SEP, type AppealResult, type ItemState,
 } from '@/lib/compliance-violations-core';
 import { ItemFields, STAGE_TONE } from '@/components/compliance/ViolationParts';
@@ -55,6 +55,7 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
   const callWho = s8 ? 'the agency' : 'the inspector';
   const callPhone = r.contact_phone ?? r.issuer_phone;
   const ap = r.appeal;
+  const saved = units.find((u) => u.rm_unit_id === r.rm_unit_id && u.rm_location_id === r.rm_location_id) ?? null;
 
   const attention = [
     ap?.state === 'to_file' && { title: ap.late ? `The appeal was due ${fmtDate(ap.due)}` : `File the appeal by ${fmtDate(ap.due)}`,
@@ -68,6 +69,9 @@ export default function CaseView({ c, today, dueSoonDays, people, issuers, prope
       line: `Work order #${toSet[0].order_id} is done, and the technician’s notes did not say whether ${toSet.length === 1 ? 'it was' : 'these were'} fixed. Set ${toSet.length === 1 ? 'it' : 'each'} under Items.`, tone: 'warn' as const },
     !r.closed_on && r.stage === 'needs_order' && repairs.length > 0 && { title: 'No work order for the repairs', line: `${plural(repairs.length, 'repair')} with no technician on it.`, tone: 'warn' as const },
     s8 && r.abated_from && !r.closed_on && { title: 'Payment abated', line: `Since ${fmtDate(r.abated_from)}: ${fmtMoney(r.hap_lost_cents / 100)} not paid so far.${r.contract_ends ? ` The contract ends ${fmtDate(r.contract_ends)} if it still fails.` : ''}`, tone: 'stop' as const },
+    // The unit as written and the Rent Manager unit saved are two different units: one of them is wrong.
+    !r.closed_on && saved && r.unit_name && !unitAgrees({ address: r.address, unit: r.unit_name }, saved, units) && saved.name.trim() !== r.unit_name && { title: 'Check the unit',
+      line: `The case says “${r.unit_name}”, but its Rent Manager unit is ${saved.name.trim()}. Choose the right one under Details.`, tone: 'warn' as const },
     !r.rm_unit_id && !r.closed_on && { title: 'No Rent Manager unit chosen', line: `${r.unit_name ? `The case says “${r.unit_name}”, which is not tied to a Rent Manager unit. ` : ''}A work order needs one.`, tone: 'warn' as const },
   ].filter(Boolean) as Array<{ title: string; line: string; tone: 'stop' | 'warn' }>;
 
@@ -583,24 +587,42 @@ const unitsAt = (units: UnitPick[], properties: PropertyPick[], propertyId: stri
   return units.filter((u) => u.property_id && within.has(u.property_id));
 };
 /** What a chosen unit saves: its id and its location together, since a unit's id means nothing in another location. */
-const unitFields = (u: UnitPick) => ({ rm_location_id: u.rm_location_id, rm_unit_id: u.rm_unit_id, unit_name: u.name.trim() });
+const unitFields = (u: UnitPick) => ({ rm_location_id: u.rm_location_id, rm_unit_id: u.rm_unit_id, unit_name: u.name.trim(), ...(u.property_id ? { property_id: u.property_id } : {}) });
 
 /** Choose the case's Rent Manager unit, with the one at the case's address offered when only one fits. */
 function UnitDialog({ r, properties, units, busy, onClose, onSave }: { r: CaseDetail['row']; properties: PropertyPick[]; units: UnitPick[]; busy: boolean;
   onClose: () => void; onSave: (f: Record<string, any>) => void }) {
   const here = useMemo(() => unitsAt(units, properties, r.property_id), [units, properties, r.property_id]);
-  const found = useMemo(() => matchUnit(r.address, r.unit_name, here).unit, [here, r.address, r.unit_name]);
+  const found = useMemo(() => matchUnit(r.address, r.unit_name, units).unit as UnitPick | null, [units, r.address, r.unit_name]);
   const [key, setKey] = useState(found ? unitKey(found) : '');
-  const unit = here.find((u) => unitKey(u) === key) ?? null;
+  const [ai, setAi] = useState<{ looking: boolean; key: string | null; why: string }>({ looking: !found, key: null, why: '' });
+  // The address alone does not say: AI looks through Rent Manager's list. The person still saves it.
+  useEffect(() => {
+    if (found) return;
+    let live = true;
+    suggestUnit(r.id).then((s) => {
+      if (!live) return;
+      setAi('error' in s ? { looking: false, key: null, why: '' } : { looking: false, key: s.key, why: s.why });
+      if (!('error' in s) && s.key) setKey((k) => k || s.key!);
+    }).catch(() => live && setAi({ looking: false, key: null, why: '' }));
+    return () => { live = false; };
+  }, [found, r.id]);
+  const unit = units.find((u) => unitKey(u) === key) ?? null;
+  // A likely unit at another property is offered too: the case may be filed under the wrong one.
+  const elsewhere = units.filter((u) => (unitKey(u) === ai.key || (found && unitKey(u) === unitKey(found))) && !here.includes(u));
+  const hint = found && key === unitKey(found) ? 'Found by the case’s address. Check that it is the right one.'
+    : ai.looking ? 'AI is looking for it in Rent Manager…'
+    : ai.key && key === ai.key ? `Suggested by AI. ${ai.why} Check that it is the right one.`
+    : `${!ai.key && ai.why ? `AI found no single unit: ${ai.why} ` : ''}For a whole building, choose the unit the work is in, or make the order in AppWork and link it.`;
   return <Dialog title="Choose the unit" onClose={onClose}
     footer={<Foot busy={busy} label="Save the unit" disabled={!unit} onClose={onClose} onSave={() => unit && onSave(unitFields(unit))} />}>
     <div className="n-stack">
       <p>The case is at {r.address || r.property}{r.unit_name ? <>, and names the unit “{r.unit_name}”</> : null}.</p>
-      {here.length === 0 ? <p className="n-sub">Rent Manager has no units at {r.property}. Check the property in the case’s details, or make the order in AppWork and link it.</p>
-        : <Field label="Unit in Rent Manager" htmlFor="cu-unit"
-            hint={found && key === unitKey(found) ? 'Found by the case’s address. Check that it is the right one.' : 'For a whole building, choose the unit the work is in, or the building’s common unit.'}>
+      {here.length + elsewhere.length === 0 && !ai.looking ? <p className="n-sub">Rent Manager has no units at {r.property}. Check the property in the case’s details, or make the order in AppWork and link it.</p>
+        : <Field label="Unit in Rent Manager" htmlFor="cu-unit" hint={hint}>
           <select id="cu-unit" className="n-select" value={key} onChange={(e) => setKey(e.target.value)}>
             <option value="">Not chosen</option>
+            {elsewhere.length > 0 && <optgroup label="At another property (the case moves there)">{elsewhere.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}</optgroup>}
             {here.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}
           </select>
         </Field>}
@@ -676,7 +698,7 @@ function DetailsDialog({ c, people, issuers, properties, units, busy, onClose, o
             {here.map((u) => <option key={unitKey(u)} value={unitKey(u)}>{unitLine(u)}</option>)}
           </select>
         </Field>
-        {text('unit_name', 'Unit as AppWork names it', { max: 40 })}
+        {!picked && text('unit_name', 'Unit on the letter', { max: 40 })}
         {s8 ? text('contact_name', 'Caseworker') : text('inspector_name', 'Inspector')}
         {s8 ? text('inspector_name', 'Inspector') : text('contact_name', 'Contact named on the letter')}
         {text('contact_phone', 'Contact phone', { max: 60 })}
