@@ -293,7 +293,11 @@ async function seed() {
       { propertyId: pa.aw, property: pa.name, kind: 'orders', appwork: cc(6, 214, 19), portal: cc(9, 131, 12) },
       { propertyId: pb.aw, property: pb.name, kind: 'move-out inspections', appwork: cc(2, 37, 0), portal: cc(4, 35, 0) },
     ],
-    noOrders: d !== 1 ? [] : [{ propertyId: pc.aw, property: pc.name }] });
+    noOrders: d !== 1 ? [] : [{ propertyId: pc.aw, property: pc.name }],
+    // The make-ready units, one by one: two differ on the last read, and three have no make-ready in AppWork.
+    board: { at: nyAt(addDays(TODAY, 1 - d), 5, 38), units: 136, tasks: 412, noCard: d !== 1 ? [] : ['3C', '4H', '12'],
+      differences: d !== 1 ? [] : [{ unit: '2B', property: pa.name, what: '2 tasks with another status; 1 task on another day' },
+        { unit: '5F', property: pb.name, what: 'AppWork has it marked ready and the portal does not' }] } });
   for (let d = 7; d >= 1; d--) {
     const asOf = addDays(TODAY, -d);
     runs.push({ id: sid(T.run, runs.length + 1), as_of: asOf, trigger: 'schedule', started_by: null, started_at: nyAt(addDays(asOf, 1), 5, 30), finished_at: nyAt(addDays(asOf, 1), 5, 38),

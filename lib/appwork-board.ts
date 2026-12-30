@@ -29,7 +29,8 @@ import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies, t
 type Db = any;
 
 export class BoardError extends Error {
-  constructor(message: string, readonly status: number | null = null) { super(message); }
+  readonly status: number | null;
+  constructor(message: string, status: number | null = null) { super(message); this.status = status; }
 }
 
 const ORIGIN = 'https://admin.appworkco.com';
