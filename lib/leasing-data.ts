@@ -34,6 +34,8 @@ export type LeasingSettings = {
   signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null; signature_email: string | null;
   /** The office's address and fax on the signature (owner, Dec 14 2026: "like the attached"). */
   signature_address: string | null; signature_fax: string | null;
+  /** A prospect's address in Rent Manager, with {prospectId} (and {displayId}, {locationId}), for the lead page (owner, Dec 30 2026). */
+  rm_prospect_url: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
@@ -42,7 +44,7 @@ export const DEFAULT_SETTINGS: LeasingSettings = {
   text_line: null, hidden_property_ids: [], not_renter_senders: [],
   autoreply_draft: false, autoreply_send: false, autoreply_since: null, autoreply_sources: ['zillow', 'website', 'email'],
   signature_closing: 'Best regards,', signature_company: 'Nova Realty Management', signature_phone: null, signature_website: null, signature_email: null,
-  signature_address: null, signature_fax: null,
+  signature_address: null, signature_fax: null, rm_prospect_url: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
@@ -55,7 +57,10 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
   // reads its inbox and the rest: replies stay off rather than every setting falling back to empty.
   if (error) ({ data } = await sb.from('leasing_settings').select(BASE).eq('id', 1).maybeSingle());
   if (!data) return DEFAULT_SETTINGS;
+  // Read alone, so a database before 2027-02-16-leasing-move-release.sql still reads every other setting.
+  const { data: link } = await sb.from('leasing_settings').select('rm_prospect_url').eq('id', 1).maybeSingle();
   return {
+    rm_prospect_url: (link as any)?.rm_prospect_url ?? null,
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
@@ -228,7 +233,16 @@ export type UnitView = {
   parking_included: boolean | null; parking_type: string | null; held_reason: string | null;
   /** The property groups (portfolios and others) its property, or the property it is part of, belongs to. */
   group_ids: string[];
+  /** Its Rent Manager location and UnitID, and the prospect holding it (owner, Dec 29 2026). */
+  rm_location_id: number; rm_unit_id: number; rm_prospect_id: number | null;
+  /** A reserved unit: the move-in on its Rent Manager reservation, and the team's note on it. */
+  reserved_move_in: string | null; reserved_note: string | null;
+  /** Which outside brokers see it (none, all, or those chosen), and whether they may offer Nova's specials on it. */
+  broker_share: BrokerShare; broker_ids: string[]; broker_specials: boolean;
+  /** The page its offer was last switched on, when not Units: the make-ready board or Move-outs. */
+  listed_from: 'units' | 'make_ready' | 'move_outs' | null;
 };
+export type BrokerShare = 'none' | 'all' | 'some';
 
 export type PropertyGroup = { id: string; name: string; kind: string };
 
@@ -292,7 +306,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, rm_location_id, rm_unit_id, rm_prospect_id, reserved_move_in, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason, reserved_note, broker_share, broker_specials, listed_from), brokers:leasing_unit_brokers(broker_id)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -306,12 +320,62 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
         rm_status: r.rm_status, rm_status_note: r.rm_status_note, rm_status_until: r.rm_status_until,
         floor: f?.floor ?? null, elevator: f?.elevator ?? null, step_free: f?.step_free ?? null, offer: f ? f.offer !== false : true, note: f?.note ?? null,
         parking_included: f?.parking_included ?? null, parking_type: f?.parking_type ?? null, held_reason: f?.held_reason ?? null,
-        group_ids: groupsOf(r.property_id) });
+        group_ids: groupsOf(r.property_id),
+        rm_location_id: r.rm_location_id, rm_unit_id: r.rm_unit_id, rm_prospect_id: r.status === 'reserved' ? r.rm_prospect_id ?? null : null,
+        reserved_move_in: r.status === 'reserved' ? r.reserved_move_in ?? null : null, reserved_note: f?.reserved_note ?? null,
+        broker_share: f?.broker_share ?? 'none', broker_specials: !!f?.broker_specials, listed_from: f?.listed_from ?? null,
+        broker_ids: ((r.brokers ?? []) as any[]).map((b) => b.broker_id) });
     }
     if (!data || data.length < 1000) break;
   }
   const used = new Set(out.flatMap((u) => u.group_ids));
   return { units: out, groups: (foundation.groups as PropertyGroup[]).filter((g) => used.has(g.id)), foundation };
+}
+
+/** An outside broker (owner, Dec 29 2026), kept on Leasing setup and chosen on a unit. */
+export type BrokerView = { id: string; user_id: string | null; name: string; firm: string | null; email: string | null; phone: string | null; active: boolean };
+export async function loadBrokers(sb: SupabaseClient): Promise<BrokerView[]> {
+  const { data, error } = await sb.from('leasing_brokers').select('id, user_id, name, firm, email, phone, active').order('name');
+  // Before scripts/sql/2027-02-15-leasing-reserve-list-brokers.sql is in place, or for someone who can't see them: none.
+  if (error) return [];
+  return (data ?? []) as BrokerView[];
+}
+
+/** A reserved unit's turn on the make-ready board: whether it is finished, in words, and the board's unit to open. */
+export type TurnView = { planId: number; done: boolean; words: string };
+const PLAN_WORDS: Record<string, string> = { not_started: 'Not started', in_process: 'In process', on_hold: 'On hold', done: 'Done' };
+/**
+ * The latest turn on the make-ready board of each unit given, by its Rent Manager location and UnitID (owner, Dec 29
+ * 2026: "pull the turn status from Make Ready if it is complete or not with a link to that unit"). Complete when the
+ * board marks it Done or AppWork has it completed. Read with the person's own session: Units reads the board's units.
+ */
+export async function loadTurns(sb: SupabaseClient, units: Array<{ rm_location_id: number; rm_unit_id: number }>): Promise<Record<string, TurnView>> {
+  const out: Record<string, TurnView> = {};
+  const ids = [...new Set(units.map((u) => u.rm_unit_id))];
+  for (let k = 0; k < ids.length; k += 300) {
+    const part = ids.slice(k, k + 300);
+    // A turn names its Rent Manager unit on its AppWork card, or on itself when it came from Rent Manager with no card.
+    const { data: cards, error: ce } = await sb.from('compliance_mr_cards').select('card_id, rm_location_id, rm_unit_id, completed_on').in('rm_unit_id', part);
+    if (ce) return out;
+    const cardOf = new Map(((cards ?? []) as any[]).map((c) => [Number(c.card_id), c]));
+    const [byUnit, byCard] = await Promise.all([
+      sb.from('compliance_make_readies').select('id, card_id, rm_location_id, rm_unit_id, plan_status, added_at').in('rm_unit_id', part),
+      cardOf.size ? sb.from('compliance_make_readies').select('id, card_id, rm_location_id, rm_unit_id, plan_status, added_at').in('card_id', [...cardOf.keys()])
+        : Promise.resolve({ data: [] as any[], error: null }),
+    ]);
+    if (byUnit.error || byCard.error) return out;
+    const plans = new Map<number, any>();
+    for (const p of [...(byUnit.data ?? []), ...(byCard.data ?? [])] as any[]) plans.set(Number(p.id), p);
+    // Oldest first, so the newest turn of a unit wins.
+    for (const p of [...plans.values()].sort((a, b) => String(a.added_at).localeCompare(String(b.added_at)))) {
+      const card = p.card_id ? cardOf.get(Number(p.card_id)) : null;
+      const loc = p.rm_location_id ?? card?.rm_location_id, unit = p.rm_unit_id ?? card?.rm_unit_id;
+      if (loc == null || unit == null) continue;
+      const done = p.plan_status === 'done' || !!card?.completed_on;
+      out[`${loc}:${unit}`] = { planId: Number(p.id), done, words: done ? 'Complete' : PLAN_WORDS[p.plan_status] ?? 'In process' };
+    }
+  }
+  return out;
 }
 
 export type UnitRead = { id: string; trigger: 'schedule' | 'person'; status: 'running' | 'done' | 'failed'; started_at: string;
@@ -378,15 +442,18 @@ export async function loadLeadRm(sb: SupabaseClient, leadId: string): Promise<Le
 }
 
 export type UnitChoice = { id: string; name: string; property_id: string; property_name: string; shape: string; status: string;
+  /** Its Rent Manager location: a reservation is made on the lead's prospect in that location (owner, Dec 29 2026). */
+  rm_location_id: number; rent_cents: number | null;
   /** Where its building is, to work out the drive between the units of one showing (lib/leasing-route-core.ts). */
   place_id: string | null; lat: number | null; lng: number | null };
-/** Units a showing can be for: vacant or on notice, offered, apartments, at the properties the person sees and not left out in Leasing setup. */
+/** Units a showing can be for: vacant (never on notice, owner Dec 29 2026), offered, apartments, at the properties the person sees and not left out in Leasing setup. */
 export async function loadUnitChoices(sb: SupabaseClient): Promise<UnitChoice[]> {
   const hidden = await hiddenProperties(sb);
-  const { data } = await readAll(() => sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, place_id, place:leasing_places(lat, lng), property:properties(name), facts:leasing_unit_facts(offer)')
-    .is('gone_at', null).in('status', ['vacant', 'notice']).order('name').order('id'));
+  const { data } = await readAll(() => sb.from('leasing_units').select('id, name, property_id, bedrooms, bathrooms, status, kind, place_id, rm_location_id, rent_cents, place:leasing_places(lat, lng), property:properties(name), facts:leasing_unit_facts(offer)')
+    .is('gone_at', null).eq('status', 'vacant').order('name').order('id'));
   return ((data ?? []) as any[]).filter((u) => { const f = Array.isArray(u.facts) ? u.facts[0] : u.facts; return !hidden.has(u.property_id) && (!f || f.offer !== false); })
     .map((u) => ({ id: u.id, name: u.name, property_id: u.property_id, property_name: u.property?.name ?? 'A property', status: u.status,
+      rm_location_id: Number(u.rm_location_id), rent_cents: u.rent_cents == null ? null : Number(u.rent_cents),
       place_id: u.place_id ?? null, lat: u.place?.lat == null ? null : Number(u.place.lat), lng: u.place?.lng == null ? null : Number(u.place.lng),
       shape: u.kind && u.kind !== 'residential' ? 'Not an apartment' : u.bedrooms === null ? '' : `${Number(u.bedrooms) === 0 ? 'Studio' : `${Number(u.bedrooms)} bd`}, ${Number(u.bathrooms ?? 1)} ba` }));
 }
@@ -474,3 +541,4 @@ export async function loadKnowledge(sb: SupabaseClient): Promise<KnowledgeView[]
   if (error) return [];
   return ((data ?? []) as any[]).map((r) => ({ ...r, street: r.place?.street ?? null, city: r.place?.city ?? null, evidence: Array.isArray(r.evidence) ? r.evidence : [], place: undefined }));
 }
+

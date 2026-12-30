@@ -92,8 +92,10 @@ export const PROSPECT_BEFORE_LEAD_DAYS = 30;
  *   - it was made no earlier than 30 days before the lead came in.
  * A person with two leads (two listings) is the prospect of the latest lead that came in before the
  * prospect was made; each prospect goes to one lead. Email beats phone (a shared family phone).
+ * `pinned` holds the prospect the portal itself made or moved the lead to (`location:prospect`, owner Dec 30 2026):
+ * such a lead matches that prospect only, so the one left behind as Lost in the old location never takes it back.
  */
-export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match[] {
+export function matchProspects(leads: MatchLead[], prospects: Prospect[], pinned: Map<string, string> = new Map()): Match[] {
   const byEmail = new Map<string, Prospect[]>(), byPhone = new Map<string, Prospect[]>();
   for (const p of prospects) {
     for (const e of p.emails) byEmail.set(e, [...(byEmail.get(e) ?? []), p]);
@@ -107,7 +109,11 @@ export function matchProspects(leads: MatchLead[], prospects: Prospect[]): Match
   for (const l of leads) {
     const seen = new Set<string>();
     for (const [list, by] of [[l.email ? byEmail.get(l.email) ?? [] : [], 'email'], [l.phone ? byPhone.get(l.phone) ?? [] : [], 'phone']] as const) {
-      for (const p of list) if (fits(l, p) && !seen.has(key(p))) { seen.add(key(p)); pairs.push({ l, p, by }); }
+      for (const p of list) {
+        const pin = pinned.get(l.id);
+        if (pin ? pin !== key(p) : !fits(l, p)) continue;
+        if (!seen.has(key(p))) { seen.add(key(p)); pairs.push({ l, p, by }); }
+      }
     }
   }
   const score = (x: (typeof pairs)[number]) => {

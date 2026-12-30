@@ -3,7 +3,7 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { todayNY } from '@/lib/dates';
 import { myPermissions, holds } from '@/lib/permissions/server';
-import { reviewerOnly } from '@/lib/access';
+import { brokerOnly, reviewerOnly } from '@/lib/access';
 import { cleanQuery, likePattern, rank, MIN_QUERY, PER_GROUP, type Hit } from '@/lib/search';
 
 /** "Mar 1, 2027", or nothing. A date column is a calendar day, so it is read at noon. */
@@ -41,7 +41,7 @@ export async function findRecords(raw: string): Promise<{ q: string; hits: Hit[]
   if (!user) return { q, hits: [] };
   const perms = await myPermissions(sb);
   // The time-card reviewer sees her review and nothing else, so she has nothing to search.
-  if (reviewerOnly(perms)) return { q, hits: [] };
+  if (reviewerOnly(perms) || brokerOnly(perms)) return { q, hits: [] };
   const pat = likePattern(q);
   const n = PER_GROUP * 2;
 

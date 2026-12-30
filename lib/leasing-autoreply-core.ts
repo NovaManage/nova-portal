@@ -248,7 +248,7 @@ export type UnitFact = {
 export type Tier = 'same building' | 'nearby' | 'same city' | 'another city';
 
 /** A unit that can be offered to a renter now: offered by the team, an apartment, empty or coming empty. */
-export const isOpen = (u: Unit) => u.offer && u.kind === 'residential' && (u.status === 'vacant' || u.status === 'notice');
+export const isOpen = (u: Unit) => u.offer && u.kind === 'residential' && u.status === 'vacant';
 
 /** When it can be moved into, in words: now, or from the expected move-out (the day after). */
 export function availableWords(u: Pick<Unit, 'status' | 'move_out_date'>, today: string): string {

@@ -35,6 +35,8 @@ export type MoveOut = {
   /** A new tenant moved into the unit on this day: the inspection question is past. */
   reoccupied_on: string | null;
   status: MoveOutStatus; problem: boolean;
+  /** The unit's Rent Manager UnitID (in location_id), to list it for leasing (owner, Dec 29 2026). */
+  rm_unit_id?: number | null;
 };
 
 export async function loadSettingsFor(db: Db): Promise<ComplianceSettings> {
@@ -73,7 +75,7 @@ export const inspLite = (r: any): InspLite => ({
 });
 
 const MO_COLS = 'location_id, lease_id, loc, tenant_id, tenant, portfolio, property, property_id, unit, unit_type, manager, move_in, move_out, notice_date, '
-  + 'eviction, eviction_detail, transfer, reason_auto, reason_evidence, notes, inspection, unit_inspections, reoccupied_on, reason_set, reason_note, inspection_id, set_at';
+  + 'eviction, eviction_detail, transfer, reason_auto, reason_evidence, notes, inspection, unit_inspections, reoccupied_on, reason_set, reason_note, inspection_id, set_at, rm_unit_id';
 
 export type RawMoveOuts = { rows: any[]; insps: Map<number, InspLite> };
 
@@ -110,7 +112,7 @@ export function toMoveOuts(raw: RawMoveOuts, today: string, inspectDays: number)
       reason, reason_auto: r.reason_auto, reason_evidence: r.reason_evidence, reason_set: r.reason_set, reason_note: r.reason_note,
       set_at: r.set_at, notes: (r.notes ?? []).slice(-5).map((n: any) => ({ ...n, text: String(n.text ?? '').slice(0, 400) })), inspection: insp, linked: r.inspection_id != null,
       unit_inspections: r.unit_inspections ?? [], reoccupied_on: r.reoccupied_on ?? null,
-      status, problem: PROBLEM_REASONS.includes(reason),
+      status, problem: PROBLEM_REASONS.includes(reason), rm_unit_id: r.rm_unit_id ?? null,
     };
   });
 }

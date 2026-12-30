@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Units at a glance (owner, Dec 15 2026): the apartments the team offers that are vacant, on notice or held, by size,
+ * Units at a glance (owner, Dec 15 2026): the apartments the team offers that are vacant or reserved, by size,
  * portfolio, city and property, the way the "Available" sheet had them, so whoever answers a lead sees in a second what
  * we have, where, and what it costs. The rules (what is shown, the order) are in lib/leasing-glance-core.ts.
  */
@@ -20,13 +20,9 @@ const range = (min: number | null, max: number | null) => (min === null ? 'Rent 
 
 /** What a unit's entry says when pointed at: when it is free, who it is held for, and the move-in offer if there is one. */
 function status(u: UnitView, offers: OfferView[], today: string): string {
-  const free = u.status === 'notice' ? (u.move_out_date ? `Free ${fmtDate(u.move_out_date)}` : 'On notice')
-    : u.status === 'reserved' ? (u.held_for ? `Held for ${u.held_for}` : 'Held for an applicant') : 'Vacant now';
+  const free = u.status === 'reserved' ? (u.held_for ? `Reserved for ${u.held_for}` : 'Reserved') : 'Vacant now';
   return [free, ...offersOn(offers, u, today).map((o) => offerWords(o, fmtDate))].join(SEP);
 }
-
-/** The short date on a unit on notice: "12/30", as the sheet wrote it. */
-const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 export default function AtAGlance({ units, foundation, offers, today, onOpen }: {
   /** The units under the page's property filter and search; the snapshot keeps the offered ones that can be rented. */
@@ -39,8 +35,7 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
   // held for, or its offer. A held unit is grey throughout.
   const entry = (u: UnitView, place: string) => {
     const offer = offerFor(offers, u, today);
-    const notes = [u.status === 'notice' ? (u.move_out_date ? `free ${short(u.move_out_date)}` : 'on notice') : null,
-      u.status === 'reserved' ? (u.held_for ? `held for ${u.held_for}` : 'held') : null,
+    const notes = [u.status === 'reserved' ? (u.held_for ? `held for ${u.held_for}` : 'held') : null,
       offer ? offerWords(offer, fmtDate).replace(/ until .*/, '').toLowerCase() : null].filter(Boolean);
     return (
       <div key={u.id} className={u.status === 'reserved' ? 'n-muted' : undefined} title={status(u, offers, today)}>
@@ -81,12 +76,12 @@ export default function AtAGlance({ units, foundation, offers, today, onOpen }: 
       sub: `${range(s.min, s.max)}${s.count > s.ready ? `${SEP}${s.count - s.ready} held` : ''}` }))} />
     <Card>
       <CardHead title="What we have to offer"
-        sub={all ? `${plural(open, 'unit')} available (vacant or on notice)${all > open ? `, ${all - open} held` : ''}, by town, Rent Manager location and property; open a unit for its details.`
-          : 'Nothing offered is vacant or on notice under these filters.'} />
+        sub={all ? `${plural(open, 'unit')} available (vacant)${all > open ? `, ${all - open} held` : ''}, by town, Rent Manager location and property; open a unit for its details.`
+          : 'Nothing offered is vacant under these filters.'} />
       {specials.length > 0 && <Alert tone="info" title={`${specials.join('; ')}.`}>Open a unit for the terms; the automatic replies tell renters about it.</Alert>}
       <DataTable compact columns={cols} rows={rows} rowKey={(r) => r.key} stickyKey="leasing.units.glance"
         rowClass={(r) => (r.level === 'town' ? 'total' : undefined)}
-        empty="No offered unit is vacant, on notice or held. Clear the filters, or switch units on under Every unit." />
+        empty="No offered unit is vacant or reserved. Clear the filters, or switch units on under Every unit." />
     </Card>
   </>;
 }

@@ -395,22 +395,22 @@ COPY public.inventory_settings (id, cap_cents, auto_post, stale_days, billing_lo
 1	500000	f	14	900	2026-12-09 20:56:46.157798+00	\N
 \.
 
-COPY public.leasing_settings (id, mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, updated_at, updated_by, parking_types, calendar, showing_minutes, phone_read_until, telebroad_link, voicemail_mailbox, email_read_until, telebroad_text_link, text_line, hidden_property_ids, not_renter_senders, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email, signature_address, signature_fax, inbox_alert_day) FROM stdin;
-1	leasing@example.com	Portal/Imported	60	2	{"No answer after several tries","Rented elsewhere","Price too high","Unit not suitable","Not interested any more","Doesn’t qualify",Duplicate}	2026-12-15 17:22:56.906+00	06b66987-a0f0-4531-ae8b-5c8d7658ff67	{"Off-street lot",Driveway,Garage,Carport,"Street parking only"}	\N	30	\N	\N	\N	\N	\N	\N	{}	{agents.example.net}	t	f	2026-12-11 17:09:49.779+00	{zillow,website,email}	Best regards,	Nova Realty Management LLC	(860) 555-0142	novarealty.example.com	\N	100 Example Street Hartford CT 06100	(860) 555-0143	\N
+COPY public.leasing_settings (id, mailbox, import_label, first_contact_minutes, follow_up_days, lost_reasons, updated_at, updated_by, parking_types, calendar, showing_minutes, phone_read_until, telebroad_link, voicemail_mailbox, email_read_until, telebroad_text_link, text_line, hidden_property_ids, not_renter_senders, autoreply_draft, autoreply_send, autoreply_since, autoreply_sources, signature_closing, signature_company, signature_phone, signature_website, signature_email, signature_address, signature_fax, inbox_alert_day, rm_prospect_url) FROM stdin;
+1	leasing@example.com	Portal/Imported	60	2	{"No answer after several tries","Rented elsewhere","Price too high","Unit not suitable","Not interested any more","Doesn’t qualify",Duplicate}	2026-12-15 17:22:56.906+00	06b66987-a0f0-4531-ae8b-5c8d7658ff67	{"Off-street lot",Driveway,Garage,Carport,"Street parking only"}	\N	30	\N	\N	\N	\N	\N	\N	{}	{agents.example.net}	t	f	2026-12-26 21:58:23.897+00	{zillow,website,email}	Best regards,	Nova Realty Management LLC	(860) 555-0142	novarealty.example.com	\N	100 Example Street Hartford CT 06100	(860) 555-0143	\N	\N
 \.
 
 COPY public.leasing_unit_types (id, rm_location_id, rm_unit_type_id, name, comment, rm_bedrooms, rm_bathrooms, read_kind, read_bedrooms, read_bathrooms, read_den, team_kind, team_bedrooms, team_bathrooms, team_den, team_units_own, set_by, set_at, seen_at) FROM stdin;
-5eed0e1b-5eed-4000-8000-000000000001	900	900	1/1	1 Bedroom 1 Bath	1	1	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000002	900	901	1Bed/ 1 bath	\N	0	0	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000003	900	902	2/1	2 Bedrooms 1 Bathroom Heat and hot water included	2	1	residential	2	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000004	900	903	2Bd/1BR	\N	0	0	residential	2	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000005	900	904	2/1.5	\N	2	1.5	residential	2	1.5	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000006	900	905	3/1.5	3 Bedrooms 1 and a half Bath	3	0	residential	3	1.5	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000007	900	906	1br w den	1 bedroom 1 bathroom with den	0	0	residential	1	1	t	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000008	900	907	Studio	Studio	0	0	residential	0	1	f	residential	0	1	f	f	\N	2026-12-08 17:10:00.378+00	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000009	900	908	1/1 CF	1 Bedroom 1 Bathroom Cold Flat	1	1	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000010	900	909	Store	Store	0	0	commercial	\N	\N	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.378+00
-5eed0e1b-5eed-4000-8000-000000000011	900	910	Garage	\N	0	0	parking	\N	\N	f	\N	\N	\N	\N	f	\N	\N	2026-12-14 17:10:00.38+00
+5eed0e1b-5eed-4000-8000-000000000001	900	900	1/1	1 Bedroom 1 Bath	1	1	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000002	900	901	1Bed/ 1 bath	\N	0	0	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000003	900	902	2/1	2 Bedrooms 1 Bathroom Heat and hot water included	2	1	residential	2	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000004	900	903	2Bd/1BR	\N	0	0	residential	2	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000005	900	904	2/1.5	\N	2	1.5	residential	2	1.5	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000006	900	905	3/1.5	3 Bedrooms 1 and a half Bath	3	0	residential	3	1.5	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000007	900	906	1br w den	1 bedroom 1 bathroom with den	0	0	residential	1	1	t	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000008	900	907	Studio	Studio	0	0	residential	0	1	f	residential	0	1	f	f	\N	2026-12-23 21:58:33.251+00	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000009	900	908	1/1 CF	1 Bedroom 1 Bathroom Cold Flat	1	1	residential	1	1	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000010	900	909	Store	Store	0	0	commercial	\N	\N	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
+5eed0e1b-5eed-4000-8000-000000000011	900	910	Garage	\N	0	0	parking	\N	\N	f	\N	\N	\N	\N	f	\N	\N	2026-12-29 21:58:33.251+00
 \.
 
 COPY public.modules (key, label, blurb, icon, home_path, sort_order, default_grant, active, created_at) FROM stdin;
@@ -1146,6 +1146,8 @@ collections.today.work	part	collections	collections.today	\N	Today’s work	What
 collections.write_rm	action	collections	collections.cases	\N	Write to Rent Manager	Issues NTQs, starts evictions, posts letters and charges, closes cases.	f	95	\N	f	\N	\N	edit	f	f
 compliance.change_tasks	action	compliance	compliance.make_ready	\N	Change tasks in AppWork	Adds tasks to a unit's card in AppWork, and changes their day, who has them, done or N/A, and comments.	f	69	\N	f	\N	\N	edit	f	f
 compliance.create_orders	action	compliance	compliance.violations	\N	Create work orders in AppWork	Makes a case’s work order in AppWork, with the letter attached.	f	142	\N	f	\N	\N	edit	f	f
+compliance.list_units_mo	action	compliance	compliance.move_outs	\N	List units for leasing	Offers a vacated unit to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).	f	134	\N	f	\N	\N	view	f	f
+compliance.list_units_mr	action	compliance	compliance.make_ready	\N	List units for leasing	Offers a unit on the board to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).	f	133	\N	f	\N	\N	view	f	f
 compliance.make_ready	page	compliance	\N	\N	Make-ready board	Units being turned after their move-out inspection: their tasks in AppWork, crews, the week plan and units set aside.	f	20	\N	f	\N	\N	\N	f	f
 compliance.make_ready.board	part	compliance	compliance.make_ready	\N	The board	The week plan, crews and units set aside.	f	131	\N	f	\N	\N	\N	f	f
 compliance.mark_move_out	action	compliance	compliance.move_outs	\N	Mark a move-out	Sets why a tenant left and links the inspection.	f	67	\N	t	compliance.move_outs.reasons	edit	\N	f	f
@@ -1549,16 +1551,21 @@ inventory.stock	page	inventory	\N	\N	Stock	On hand and its value for each item, 
 inventory.stock.stock	part	inventory	inventory.stock	\N	Stock and counts	On hand, value, and opening and closing each month’s count.	f	505	\N	f	\N	\N	\N	f	f
 inventory.today	page	inventory	\N	\N	Inventory today	What needs someone: uploads to review, appliances waiting, low stock, posts that stopped, the week’s run.	f	500	\N	f	\N	\N	\N	f	f
 inventory.today.queue	part	inventory	inventory.today	\N	What needs someone	Each item waiting, with the one thing that fixes it.	f	501	\N	f	\N	\N	\N	f	f
+leasing.brokers	page	leasing	\N	\N	Units for brokers	The units Nova shares with outside brokers: what each is, its rent and where it is, while it is free to lease.	f	418	\N	f	\N	\N	\N	f	f
+leasing.brokers.units	part	leasing	leasing.brokers	\N	Shared units	Each unit shared with the broker signed in (Nova’s own people see every shared unit).	f	419	\N	f	\N	\N	\N	f	f
 leasing.calendar	page	leasing	\N	\N	Showings calendar	The week’s showings by agent and day, what came of each, and the ones still waiting for their result.	f	416	\N	f	\N	\N	\N	f	f
 leasing.calendar.showings	part	leasing	leasing.calendar	\N	Showings	Each showing: when, with whom, which unit, and whether they came.	f	417	\N	f	\N	\N	\N	f	f
 leasing.leads	page	leasing	\N	\N	Leads	Every lead, its details and timeline, and adding a lead by hand.	f	402	\N	f	\N	\N	\N	f	f
 leasing.leads.leads	part	leasing	leasing.leads	\N	Leads	Each lead, its stage, agent and timeline.	f	403	\N	f	\N	\N	\N	f	f
+leasing.move_in_rm	action	leasing	leasing.units	\N	Change move-in dates in Rent Manager	Sets a reserved unit’s move-in date on its Rent Manager prospect (owner, Dec 29 2026).	f	421	\N	f	\N	\N	edit	f	f
 leasing.read_inbox	action	leasing	leasing.settings	\N	Read everything now	Reads Zillow’s emails, the leasing calendar, calls, emails, texts and Rent Manager’s outcomes now, not at the next scheduled read.	f	409	\N	f	\N	\N	edit	f	f
 leasing.read_units	action	leasing	leasing.units	\N	Read units now	Reads every property’s units from Rent Manager now (it never writes there).	f	413	\N	f	\N	\N	edit	f	f
 leasing.reports	page	leasing	\N	\N	Leasing reports	How leads turn into move-ins, by property, source, agent and month, how fast they are answered, why they are lost, and what stands out.	f	414	\N	f	\N	\N	\N	f	f
 leasing.reports.reports	part	leasing	leasing.reports	\N	Reports	The funnel, answer times, lost reasons, calls and showings, and the insights drawn from them.	f	415	\N	f	\N	\N	\N	f	f
+leasing.reserve_unit	action	leasing	leasing.leads	\N	Reserve units in Rent Manager	Reserves a unit for a lead on the lead’s Rent Manager prospect, making the prospect first when there is none (owner, Dec 29 2026).	f	420	\N	f	\N	\N	edit	f	f
 leasing.settings	page	leasing	\N	\N	Leasing setup	The leasing inbox, Zillow listings and their properties, agents, targets and lost reasons.	f	404	view	f	\N	\N	\N	f	f
 leasing.settings.agents	part	leasing	leasing.settings	\N	Agents	Leasing agents and the properties each covers.	f	407	\N	f	\N	\N	\N	f	f
+leasing.settings.brokers	part	leasing	leasing.settings	\N	Outside brokers	The outside brokers who may see the units shared with them, each tied to their sign-in.	f	410	\N	f	\N	\N	\N	f	f
 leasing.settings.general	part	leasing	leasing.settings	\N	Inbox and targets	The inbox read, its label, the answer target and the lost reasons.	f	405	\N	f	\N	\N	\N	f	f
 leasing.settings.inbox	part	leasing	leasing.settings	\N	Inbox reads	Each read of the inbox and the emails it couldn’t read.	f	408	\N	f	\N	\N	\N	f	f
 leasing.settings.listings	part	leasing	leasing.settings	\N	Listings	Each Zillow listing and the property it is for.	f	406	\N	f	\N	\N	\N	f	f
@@ -2042,6 +2049,7 @@ office_editor	inventory.read_now	allow
 office_editor	inventory.setup	edit
 office_editor	inventory.stock	edit
 office_editor	inventory.today	edit
+office_editor	leasing.brokers	view
 office_editor	leasing.calendar	view
 office_editor	leasing.leads	edit
 office_editor	leasing.read_inbox	allow
@@ -2062,6 +2070,7 @@ office_editor	payroll.send_for_approval	allow
 office_editor	payroll.setup	edit
 office_editor	payroll.setup.emails	view
 office_editor	sensitive.pay	allow
+outside_broker	leasing.brokers	view
 read_only	admin.changelog	view
 read_only	collections.cases	view
 read_only	collections.payments	view
@@ -2094,6 +2103,7 @@ read_only	inventory.purchases	view
 read_only	inventory.setup	view
 read_only	inventory.stock	view
 read_only	inventory.today	view
+read_only	leasing.brokers	view
 read_only	leasing.calendar	view
 read_only	leasing.leads	view
 read_only	leasing.reports	view
@@ -2116,6 +2126,7 @@ field_staff	Field staff	The Inventory phone pages only: taking and bringing back
 insurance_data_entry	Insurance data entry	Enters policies, notices, renewals, claims and recommendations. Posting, cancelling and deleting stay with an editor.	f	t	4	\N	2026-11-18 16:00:50.262165+00
 no_access	No access	Opens nothing. A start for someone who needs one page, or who only answers time-card exceptions (the reviewer switch).	f	t	3	\N	2026-11-18 16:00:50.262165+00
 office_editor	Office editor	Sees and changes everything in the modules they are given. Does not manage people.	f	t	1	\N	2026-11-18 16:00:50.262165+00
+outside_broker	Outside broker	A broker outside Nova: the Units for brokers page only, to see the units Nova shares with them. Nothing else.	f	t	8	\N	2026-12-29 21:36:12.460509+00
 read_only	Read-only	Sees everything in the modules they are given and changes nothing.	f	t	2	\N	2026-11-18 16:00:50.262165+00
 \.
 
@@ -2142,7 +2153,7 @@ e082c0ec-975b-4221-9180-98921a453d5a	TERR	Terrorism	5352	6003	t	property_extra	5
 
 COPY public.profiles (id, full_name, email, active, created_at, last_sign_in_at, email_confirmed_at, invited_by, perm_template, time_card_reviewer, language) FROM stdin;
 03a2364f-3d06-41fa-b51e-879600ac011d	Test Reviewer	reviewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-16 23:15:58.750979+00	2026-11-15 16:21:41.175628+00	\N	no_access	t	en
-06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-29 20:53:30.209104+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
+06b66987-a0f0-4531-ae8b-5c8d7658ff67	Test Admin	admin@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-30 18:45:34.444576+00	2026-11-15 16:21:41.175628+00	\N	administrator	f	en
 37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	Session Admin (temporary)	session-admin@test.novaportal.invalid	f	2026-11-18 04:22:06.321021+00	2026-11-18 05:39:39.817646+00	2026-11-18 04:22:06.321021+00	\N	administrator	f	en
 3c0d12d0-f5b2-4a46-89c7-1ebc7a75f8eb	Planned Test	planned@test.novaportal.invalid	f	2026-11-18 04:27:05.569549+00	2026-11-18 04:27:11.101177+00	2026-11-18 04:27:05.569549+00	37c1c3ec-8d7e-477c-b512-5540b7e0f7b7	read_only	f	en
 bb353a63-d1c6-4ff3-b2ec-5ab0d2f7450b	Test Viewer	viewer@test.novaportal.invalid	t	2026-11-15 16:21:41.175628+00	2026-12-15 21:35:10.477766+00	2026-11-15 16:21:41.175628+00	\N	read_only	f	en

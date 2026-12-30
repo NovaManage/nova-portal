@@ -1,5 +1,7 @@
 'use client';
 
+import ReserveDialog from '@/components/leasing/ReserveDialog';
+import { releaseReservation } from '@/lib/leasing-unit-actions';
 import { useState } from 'react';
 import type { LeadEvent, LeadRm, LeadRow, Showing, UnitChoice } from '@/lib/leasing-data';
 import { ShowingActions, ShowingDrawer, ShowingLine } from '@/components/leasing/Showings';
@@ -28,7 +30,11 @@ import { plainError } from '@/lib/plain-error';
  * contact, booking, marking a showing and Rent Manager move it; only Mark lost (with a reason from setup's
  * list) and Bring it back are asked for, on What's next.
  */
-export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' } }: {
+export default function LeadView({ lead, events, canEdit, agents, properties, lostReasons, targetMin, showings, rm, units, showingMinutes, telebroadLink, telebroadTextLink, offer = null, reply = null, signature = { html: '', text: '' }, canReserve = false, today = '', locations = {}, held = [], rmLink = null }: {
+  /** May reserve a unit for the lead in Rent Manager (Edit on leads and the Reserve units action; owner, Dec 29 2026). */
+  canReserve?: boolean; today?: string;
+  /** Rent Manager's locations by id; the units the lead's prospect holds there; the prospect's address in Rent Manager (owner, Dec 30 2026). */
+  locations?: Record<number, string>; held?: Array<{ id: string; name: string; property_name: string; move_in: string | null }>; rmLink?: string | null;
   /** The lead's reply draft, and the signature an email (HTML) or a text (a line) from the portal ends with (Leasing setup). */
   reply?: AutoReply | null; signature?: { html: string; text: string };
   /** The move-in offers on their unit or property, in words ("First month $99 until Jan 31", "No prorated rent moving in from Dec 28 ..."). */
@@ -40,6 +46,8 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
   showings: Showing[]; rm: LeadRm | null; units: UnitChoice[]; showingMinutes: number;
 }) {
   const [booking, setBooking] = useState<Showing | 'new' | null>(null);
+  const [reserving, setReserving] = useState(false);
+  const [releasing, setReleasing] = useState<{ id: string; name: string; property_name: string } | null>(null);
   const upcoming = showings.filter((s) => s.status === 'booked');
   const { run, busy } = useRun();
   // Calls, texts and emails come onto the timeline by themselves; only a visit or a note is written here (owner, Dec 8 2026).
@@ -160,10 +168,32 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
             </CardBody>}
           </Card>
 
+          {held.length > 0 && <Card aria-label="Reserved for this lead">
+            <CardHead title="Reserved for this lead" level={3} sub="Held in Rent Manager on the lead’s prospect. A change there shows here after the next units read." />
+            <CardBody>
+              <ul className="n-list">
+                {held.map((u) => <li key={u.id}>
+                  <span><strong>{u.property_name}, {u.name}</strong>{u.move_in ? `, moving in ${fmtDate(u.move_in)}` : ''}</span>
+                  {canReserve && <Button size="sm" busy={busy} onClick={() => setReleasing(u)}>Remove the reservation</Button>}
+                </li>)}
+              </ul>
+            </CardBody>
+          </Card>}
+
+          {canReserve && lead.stage !== 'moved' && lead.stage !== 'lost' && <Card aria-label="Reserve a unit">
+            <CardHead title="Reserve a unit" level={3}
+              sub={rm ? `Holds a vacant unit in ${locations[rm.rm_location_id] ?? 'the prospect’s location'}, the prospect’s location in Rent Manager, with the move-in date.` : 'Holds a vacant unit for this lead in Rent Manager, with the move-in date.'}
+              actions={<Button size="sm" onClick={() => setReserving(true)}>Reserve a unit</Button>} />
+          </Card>}
+
           {rm && <Card aria-label="In Rent Manager">
-            <CardHead title="In Rent Manager" level={3} sub={`A prospect there, found by ${rm.matched_by === 'email' ? 'email' : 'phone'}.`} />
+            <CardHead title="In Rent Manager" level={3}
+              sub={rm.matched_by === 'portal' ? 'A prospect the portal made or moved there.' : `A prospect there, found by ${rm.matched_by === 'email' ? 'email' : 'phone'}.`}
+              actions={rmLink ? <LinkButton size="sm" href={rmLink} target="_blank" rel="noreferrer">Open in Rent Manager</LinkButton> : undefined} />
             <CardBody>
               <DL items={[
+                { label: 'Location', value: locations[rm.rm_location_id] ?? `Location ${rm.rm_location_id}` },
+                { label: 'Prospect', value: rmLink ? <a href={rmLink} target="_blank" rel="noreferrer">Prospect {rm.rm_prospect_id}</a> : `Prospect ${rm.rm_prospect_id}` },
                 { label: 'Stage there', value: rm.rm_status === 'Customer' ? 'A tenant now' : rm.rm_stage ?? 'Guest card' },
                 { label: 'Applied', value: rm.applied_on ? fmtDate(rm.applied_on) : 'Not yet' },
                 ...(rm.closing ? closingFacts(rm.closing) : []),
@@ -214,6 +244,13 @@ export default function LeadView({ lead, events, canEdit, agents, properties, lo
           {!canEdit && <Alert tone="info">You can see this lead but not change it.</Alert>}
         </>} />
 
+      {reserving && <ReserveDialog leadId={lead.id} leadName={lead.name} leadEmail={lead.email} leadPhone={lead.phone} rm={rm} units={units} locations={locations}
+        today={today} onClose={() => setReserving(false)} />}
+      {releasing && <Dialog title={`Remove the reservation of ${releasing.name}?`} onClose={() => setReleasing(null)}
+        footer={<><Button onClick={() => setReleasing(null)}>Keep it</Button>
+          <Button variant="danger" busy={busy} onClick={() => void run(() => releaseReservation(releasing.id, lead.id)).then((r) => { if (r.ok) setReleasing(null); })}>Remove in Rent Manager</Button></>}>
+        <p className="n-m0">{releasing.property_name}, {releasing.name} is taken off this lead’s prospect in Rent Manager and goes back to vacant, in Rent Manager and in the portal.</p>
+      </Dialog>}
       {booking && <ShowingDrawer pathOf={Object.fromEntries(properties.map((c) => [c.id, c.path ?? [c.id]]))} leadId={lead.id} showing={booking === 'new' ? null : booking} agents={agents} units={units}
         propertyId={lead.property_id} defaultAgent={lead.agent_id} minutes={showingMinutes} onClose={() => setBooking(null)} />}
 

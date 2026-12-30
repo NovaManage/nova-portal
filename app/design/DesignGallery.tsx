@@ -12,7 +12,7 @@ import {
   Freshness, BarList, SaveBar, Months, BarChart, RankList, ShareList, Spark, Journey, Switch, Disclosure, Split, fmtCompact, fmtMoney, FileDrop, DropZone, MultiSelect, Fold, Menu, DatePicker,
   Sections, PageSection, PressFeedback, Thumbs,
   Chip, CountSpark, TextButton, RowButton, RowToggle, DayGrid, DayCell, DayStack, TimeGrid, MonthGrid, Issues, Issue,
-  BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, PropertyFilter, PropertyPicker, PropertySelect,
+  BigChoices, QtyStepper, PhotoField, UnitPicker, DoneMark, PropertyFilter, PropertyPicker, PropertySelect, PlaceMap,
 } from '@/components/ui';
 import { MEANINGS, MEANING, stateTone } from '@/lib/states';
 import { buildFoundation, formChoices, NO_PICK, type PropertyPick } from '@/lib/property-foundation';
@@ -85,6 +85,7 @@ export default function DesignGallery() {
   const [wl, setWl] = useState('a');
   const [pill, setPill] = useState<'all' | 'late'>('all');
   const [stages, setStages] = useState<string[]>(['quit_review']);
+  const [mapPick, setMapPick] = useState<string | null>(null);
   const [place, setPlace] = useState<PropertyPick>(NO_PICK);
   const [seg, setSeg] = useState<'bill' | 'property'>('bill');
   const [drawer, setDrawer] = useState(false);
@@ -233,6 +234,11 @@ export default function DesignGallery() {
           <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={stages} onChange={setStages}
             items={[{ key: 'served', label: 'Paint', count: 31 }, { key: 'pre_quit', label: 'Clean', count: 28 }, { key: 'quit_review', label: 'Flooring', count: 9 }]} />
           <span className="n-sub">Full size (size=&quot;md&quot;), beside full-size drop-downs</span>
+        </div>
+        <div className="n-row">
+          <MultiSelect form noAll bulk label="Brokers" all="No broker chosen" noun="brokers" value={stages} onChange={setStages}
+            items={[{ key: 'served', label: 'Avery Example (Example Realty)' }, { key: 'pre_quit', label: 'Jordan Sample' }, { key: 'quit_review', label: 'Riley Placeholder (Sample Homes)' }]} />
+          <span className="n-sub">In a form, with Select all and Select none (bulk, noAll): nothing chosen means none</span>
         </div>
         <div className="n-row">
           <PropertyFilter foundation={G_FOUNDATION} rows={G_ROWS} value={place} onChange={setPlace} />
@@ -439,6 +445,24 @@ export default function DesignGallery() {
           <Card><CardHead title="Before it can go live" /><CardBody><ul className="n-checklist">
             <li><Mark state="done" /> Carrier recorded</li><li><Mark state="todo" /> Pay type set</li>
           </ul></CardBody></Card>
+        </div>
+      </Section>
+
+      <Section title="Place map and listing cards" id="s-map">
+        <p className="n-sub">A pin per place on OpenStreetMap’s tiles, in the portal’s quiet colours; drag to move, the wheel or the buttons to zoom, a pin to pick. Units to lease as cards: the rent first, then the size, the address and the facts.</p>
+        <PlaceMap label="Map (example)" selected={mapPick} onSelect={setMapPick} pins={[
+          { id: 'a', lat: 41.7637, lng: -72.6851, label: '$1,350', title: 'Example Street, Hartford: 1 unit from $1,350' },
+          { id: 'b', lat: 41.7712, lng: -72.6702, label: '3 · $1,225', title: 'Sample Avenue, Hartford: 3 units from $1,225' },
+          { id: 'c', lat: 41.6612, lng: -72.7795, label: '$1,480', title: 'Placeholder Road, New Britain: 1 unit from $1,480' },
+        ]} />
+        <div className="n-town"><h2 className="n-town-name">Hartford</h2><span className="n-sub">4 units · from $1,225 · 1 to 2 bedrooms</span></div>
+        <div className="n-listings">
+          <article className="n-listing" aria-label="Example listing">
+            <div className="n-row between"><span className="n-listing-rent">$1,350 <small>a month</small></span><Badge tone="ok">Special</Badge></div>
+            <span className="n-listing-shape">2 bedrooms · 1 bath</span>
+            <span className="n-listing-where">100 Example Street, 2B<span className="n-sub">Riverside, Hartford</span></span>
+            <ul className="n-listing-facts"><li>850 sq ft</li><li>Floor 2</li><li>Heat included</li></ul>
+          </article>
         </div>
       </Section>
 
