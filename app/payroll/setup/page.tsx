@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions, refusalAny } from '@/lib/permissions/server';
 import { backTo } from '@/components/payroll/backTo';
-import { Badge, Card, CardHead, Empty, PageSection, QueueRow, ServerTable, SetupPage, fmtDateTime, type SectionGroup, type ServerRow } from '@/components/ui';
+import { Badge, Card, CardBody, CardHead, Empty, PageSection, QueueRow, ServerTable, SetupPage, fmtDateTime, type SectionGroup, type ServerRow } from '@/components/ui';
 import { callResult } from '@/lib/scheduler-health';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import EmployeesView from './employees/EmployeesView';
@@ -11,9 +11,10 @@ import MatchPanel from './myctsavings/MatchPanel';
 import RentManagerView from './rent-manager/RentManagerView';
 import FingercheckProbe from './FingercheckProbe';
 import RemindersPanel, { type Reminder } from './RemindersPanel';
+import AgentWho from '@/components/payroll/AgentWho';
 import CodesSections from './CodesSections';
 import { CODE_SECTIONS, codeCounts } from './code-sections';
-import { loadCodes, loadCtSavings, loadDiagnostics, loadEmployees, loadReady, loadReminders, loadRentManager } from './load';
+import { loadAgent, loadCodes, loadCtSavings, loadDiagnostics, loadEmployees, loadReady, loadReminders, loadRentManager } from './load';
 
 export const dynamic = 'force-dynamic';
 // The Fingercheck connection test, at the foot, makes fourteen calls in a row.
@@ -33,8 +34,8 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
   // Setup or Employees opens the page; each section checks its own part below.
   if (await refusalAny(sb, [['payroll.setup', 'view'], ['payroll.people', 'view']])) notFound();
 
-  const [p, ready, emp, cts, rem, codes, rm, diag] = await Promise.all([
-    myPermissions(), loadReady(sb), loadEmployees(sb), loadCtSavings(sb), loadReminders(sb), loadCodes(sb), loadRentManager(sb), loadDiagnostics(sb),
+  const [p, ready, emp, cts, rem, codes, rm, diag, agent] = await Promise.all([
+    myPermissions(), loadReady(sb), loadEmployees(sb), loadCtSavings(sb), loadReminders(sb), loadCodes(sb), loadRentManager(sb), loadDiagnostics(sb), loadAgent(sb),
   ]);
   const counts = codes ? codeCounts(codes) : {};
   /* The property filter every module shares, on the property lists below (owner, Dec 16 2026). Only for
@@ -45,6 +46,7 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
       ...(ready ? [{ id: 'ready', label: 'Ready for the next payroll?', count: `${ready.filter((r) => r.ok).length}/${ready.length}` }] : []),
       ...(emp ? [{ id: 'notices', label: 'Email addresses' }] : []),
       ...(rem ? [{ id: 'reminders', label: 'Reminders on pay runs', count: rem.reminders.filter((r: any) => r.active).length }] : []),
+      ...(agent ? [{ id: 'commission-agent', label: 'Agent paid by check' }] : []),
     ] },
     { title: 'Employees', items: [
       ...(emp ? [{ id: 'employees', label: 'Employee defaults', count: emp.people.length }] : []),
@@ -85,6 +87,12 @@ export default async function PayrollSetup({ searchParams }: { searchParams: Pro
           <PageSection id="reminders" title="Reminders on pay runs"
             sub="Things to do that nothing in Fingercheck brings up by itself, ticked off on the run: on every run of a kind, or only the runs chosen.">
             <RemindersPanel reminders={rem.reminders as Reminder[]} periods={rem.periods} wireOn={rem.wireOn} />
+          </PageSection>
+        )}
+        {agent && (
+          <PageSection id="commission-agent" title="Agent paid by check"
+            sub="The commission agent who is not on payroll: their vendor in Rent Manager, and what one move-in pays. Step 6 of each commission run checks their list and lays out their check.">
+            <Card><CardBody><AgentWho {...agent} /></CardBody></Card>
           </PageSection>
         )}
         {emp && (
