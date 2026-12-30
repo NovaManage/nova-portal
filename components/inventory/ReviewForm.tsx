@@ -314,7 +314,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
     <Page template="detail">
       <PageHead crumbs={[{ label: 'Purchases', href: '/inventory/purchases' }, ...(replaceId ? [{ label: d.vendor || fileName, href: `/inventory/purchases/${replaceId}` }] : [])]}
         title={replaceId ? `Edit ${d.vendor || fileName}${d.docNumber ? ` ${d.docNumber}` : ''}` : d.vendor || fileName}
-        lede={replaceId ? 'Change anything, then save. The purchase is replaced by what is saved here; nothing from it has gone anywhere yet.'
+        lede={replaceId ? (inRm ? 'Change anything, then save. The purchase is replaced by what is saved here, and its purchase order and bill in Rent Manager are changed to match.' : 'Change anything, then save. The purchase is replaced by what is saved here; nothing from it has gone anywhere yet.')
           : 'Check what was read against the document, then save it. Nothing is stock until it’s saved.'} />
       <Detail main={main} side={side} />
       {discard && <Confirm title="Set this document aside?" confirmLabel="Set it aside"
