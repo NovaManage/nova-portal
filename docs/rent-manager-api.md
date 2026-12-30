@@ -150,14 +150,15 @@ Send one only after Rent Manager asks for it and a person agrees.
   2. It then asks whether to mark the order fulfilled. "No" leaves it open to receive more.
   3. "Yes" calls `Receive` with `IgnoreQuantityReceivedUpdate: true`, so the quantities typed in are kept. The plain Receive button sends `false`.
   4. If some units are missing, it warns that nothing more can be received afterwards.
-- So the likely API steps are (**not tried**):
+- **Tried on live books, location 3, Dec 30 2026** (owner's request): a test order NS70 (ID 75) of 2 units of item 61 at $0.01, created by the portal's user, approved with `Approve {}`, then deleted. It works as below:
   1. At each scan: `POST PurchaseOrders/{id}/PurchaseOrderDetails` with the whole line as read and the new **running total** in `QuantityReceived`.
+     - **Each save adds stock straight away, for the difference only**: 1 received made one increase of 1 ("Received through Purchase Order NS70"); then 2 received made a second increase of 1, not 2.
+     - The order **stays Approved** after each save, so more can be received and its lines can still be changed.
   2. When everything is in: `POST PurchaseOrders/{id}/Receive` with `{"IgnoreQuantityReceivedUpdate": true}`.
-- To find out in the first test, on one small order:
-  - whether a line save adds stock straight away, or only `Receive` does;
-  - whether the order stays Approved after a line save;
-  - whether step 2 adds stock a second time.
-- **Until that test passes, keep the current flow**: one `Receive` with `{}` after the last scan. It is the only one known to work. Never send `{}` for a short order, because it receives every line in full.
+     - The order turns Fulfilled with the quantities kept, and **no stock is added a second time** (still the two increases of 1).
+  - No journal entries were made by any of these steps.
+  - **Deleting the order** (`DELETE PurchaseOrders/{id}`, even once Fulfilled, with no bill linked) **also deleted its stock increases.** `DELETE InventoryItems/{itemID}/Increases/{id}` answered 404: an increase isn't deleted on its own path.
+- So the portal can receive scan by scan: save the running total at each scan, and send Receive with `IgnoreQuantityReceivedUpdate: true` after the last one. Never send `Receive {}` for a short order, because it receives every line in full. (Not built yet: the portal still sends one `Receive {}` after the last scan.)
 - All 65 closed orders in location 3 were received and billed in full, so there is no partial receipt to copy (read live).
 
 #### 3. Undoing a receipt
