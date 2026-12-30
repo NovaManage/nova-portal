@@ -18,9 +18,10 @@ export type MapPin = { id: string; lat: number; lng: number; label: string; titl
 const TILE = 256;
 const MIN_Z = 8, MAX_Z = 17;
 /* CARTO's Voyager basemap (OpenStreetMap's data in a clear, coloured style), free with its attribution for light use
-   such as the broker page; a busier map would move to a paid tile plan. Four hosts share the load; @2x on sharp screens. */
-const TILE_URL = (z: number, x: number, y: number, sharp: boolean) =>
-  `https://${'abcd'[Math.abs(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${sharp ? '@2x' : ''}.png`;
+   such as the broker page; a busier map would move to a paid tile plan. Fetched through the portal
+   (app/api/map-tile), never from CARTO in the browser: straight from CARTO, the office's browsers got no streets
+   (owner, Dec 30 2026). @2x on sharp screens. */
+const TILE_URL = (z: number, x: number, y: number, sharp: boolean) => `/api/map-tile/${z}/${x}/${y}${sharp ? '?r=2' : ''}`;
 
 /** World pixel position at zoom z (Web Mercator). */
 function project(lat: number, lng: number, z: number) {

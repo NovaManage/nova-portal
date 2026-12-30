@@ -219,9 +219,10 @@ function MapCard({ units, onOpen }: { units: BrokerUnit[]; onOpen: (u: BrokerUni
             {u.specials.length > 0 && <Badge tone="ok">Special</Badge>}
           </div>
           <div className="n-sub">{[shape(u) || 'Size not listed', u.sqft ? `${u.sqft.toLocaleString('en-US')} sq ft` : null].filter(Boolean).join(SEP)}</div>
-          <div className="n-row tight">
-            <TextButton onClick={() => onOpen(u, 'towns')}>See all details</TextButton>
-            <TextButton onClick={() => onOpen(u, 'list')}>In the list</TextButton>
+          {/* Two buttons with space between, not two links run together (owner, Dec 30 2026). */}
+          <div className="n-row">
+            <Button size="sm" variant="primary" onClick={() => onOpen(u, 'towns')}>See all details</Button>
+            <Button size="sm" onClick={() => onOpen(u, 'list')}>Show in the list</Button>
           </div>
         </div>))}
       {units.length > first.length && <TextButton onClick={() => onOpen(units[first.length], 'towns')}>{plural(units.length - first.length, 'more unit')} here: see them by town</TextButton>}
