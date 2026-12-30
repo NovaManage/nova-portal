@@ -7,7 +7,7 @@ import { buildFoundation } from '@/lib/property-foundation';
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, currentTurn, livedIn, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isHome, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, currentTurn, livedIn, sheetOut, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isTurnable, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -176,12 +176,12 @@ t('Rent Manager says who is in a unit (owner, Dec 10 2026), each status type rea
   assert.equal(rmOccupancy({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 3 }, [], makeReady), 'off');
 });
 
-t('only homes come from Rent Manager, not stores, offices, garages or storage', () => {
-  assert.equal(isHome('2 Bedroom', '45-3C'), true);
-  assert.equal(isHome('Retail Store', '45-S1'), false);
-  assert.equal(isHome('Garage', 'G12'), false);
-  assert.equal(isHome(null, 'Storage 4'), false);
-  assert.equal(isHome('Studio', 'Office'), false);
+t('homes and stores come from Rent Manager, not offices, garages or storage', () => {
+  assert.equal(isTurnable('2 Bedroom', '45-3C'), true);
+  assert.equal(isTurnable('Retail Store', '45-S1'), true, 'stores stay on the board (owner, Dec 30 2026)');
+  assert.equal(isTurnable('Garage', 'G12'), false);
+  assert.equal(isTurnable(null, 'Storage 4'), false);
+  assert.equal(isTurnable('Studio', 'Office'), false);
 });
 
 t('Rent Manager decides vacancy over AppWork once read; before that AppWork does', () => {
@@ -433,6 +433,18 @@ t('a unit someone lives in is not a vacant unit; with nothing left open it is no
   assert.equal(isGone({ ...u, openItems: 0, ready: false }, TODAY), true);
   assert.equal(isGone({ ...u, openItems: 2, ready: false }, TODAY), false, 'moved in, not finished');
   assert.equal(isGone({ ...u, openItems: 0, ready: true }, TODAY), false, 'finished: stays with the ready ones');
+});
+
+t('Rent Manager is the truth for the sheet\u2019s units: one it does not have, or has lived in, is off the board', () => {
+  const u = { source: 'sheet' as const, card: null, rmUnitId: null, rmStatus: null };
+  assert.equal(sheetOut(u, true), true, 'no such unit in Rent Manager');
+  assert.equal(sheetOut(u, false), false, 'Rent Manager not read yet');
+  assert.equal(sheetOut({ ...u, rmUnitId: 12, rmStatus: 'vacant' }, true), false);
+  assert.equal(sheetOut({ ...u, rmUnitId: 12, rmStatus: 'reserved' }, true), false);
+  assert.equal(sheetOut({ ...u, rmUnitId: 12, rmStatus: 'occupied' }, true), true);
+  assert.equal(sheetOut({ ...u, card: { rm_status: 'occupied' } }, true), true, 'lived in, by its card');
+  assert.equal(sheetOut({ ...u, card: { rm_status: null } }, true), false, 'its card not looked up yet');
+  assert.equal(sheetOut({ ...u, source: 'added' }, true), false, 'added by hand: not the sheet\u2019s');
 });
 
 t('a sheet unit with no card is found in Rent Manager by name, in its tab\u2019s locations only', () => {
