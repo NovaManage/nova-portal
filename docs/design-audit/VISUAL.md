@@ -1584,6 +1584,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | Listed now follows "How it was done". |
 | Leasing setup `/leasing/setup` | good (g g g g g g g g) | A broker's phone is formatted as it is left and a bad phone or email is named on its field. |
 | Design system `/design` | good (g g g g g g g g) | The map shows its card; the town colours `n-hue-1` to `n-hue-6` and a listing's special. |
+
+## Compliance setup: which Refresh now compares again (Dec 30 2026)
+
+| Page | Score | What changed |
+|---|---|---|
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | Two sentences name the pages whose Refresh now reads and compares (Today, Move-outs, Technicians); Make-ready's reads its board only. Words only, no layout change. |
 ### Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, on a seeded purchase given a made-up posted purchase order and a vendor bill marked as edited (removed afterwards).
