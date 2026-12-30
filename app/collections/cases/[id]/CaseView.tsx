@@ -12,11 +12,12 @@ import CourtFlow, { docketDue, useCourtTools } from '@/components/collections/Co
 import IdentityReveal from '@/components/collections/IdentityReveal';
 import { identityOpen } from '@/lib/collections-identity';
 import { StipTracker, StipHistory } from '@/components/collections/Stipulation';
-import { CaseEmailButton, CaseJourney, LedgerDrawer } from '@/components/collections/CaseExtras';
+import { CaseEmailButton, CaseJourney, LedgerDrawer, type HandOff } from '@/components/collections/CaseExtras';
+import { usePoll } from '@/lib/usePoll';
 import type { Bench } from '@/lib/collections-journey';
 import { Hidden } from '@/components/Hidden';
 import { supabaseBrowser } from '@/lib/supabase/client';
-import { caseAction, refreshNow, sendPrequitNow, addCourtDoc, courtDocUrl, addServedNtq, caseFileUrl, testClock, finishTest } from '@/lib/collections-actions';
+import { caseAction, sendPrequitNow, addCourtDoc, courtDocUrl, addServedNtq, caseFileUrl, testClock, finishTest } from '@/lib/collections-actions';
 import {
   STAGES, stageOf, nextStep, isLate, fmtStamp, rmTenantLink, courtCaseLink, CT_PARTY_SEARCH, expiresOn, ntqExpires, reissueOn, checkState, fileReady, courtStatus, followUp,
   addDays, daysBetween, stipState, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, COURT_FIELDS, INTAKE_FILE, intakeReady,
@@ -24,7 +25,7 @@ import {
 } from '@/lib/collections';
 import {
   Alert, Attention, Badge, Button, Card, CardBody, CardFoot, CardHead, Confirm, DataTable, Detail, Dialog, Disclosure, DL, DropZone, Empty, Field,
-  Figures, Footnote, LinkButton, Mark, Menu, PageHead, Tabs, TextButton, Timeline, fmtDate, fmtMoney, type Column, type MenuItem, type Tone,
+  Figures, Footnote, LinkButton, Mark, Menu, PageHead, Tabs, TextButton, Timeline, fmtDate, fmtMoney, fmtTime, type Column, type MenuItem, type Tone,
 } from '@/components/ui';
 import CaseRegList, { useNtqNext, type Register } from './CaseRegList';
 
@@ -62,10 +63,15 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const nextNtq = useNtqNext(register, c.id);
   const act: Act = async (a, note) => {
     const leaves = Boolean(nextNtq) && !c.sent_attorney_on && TO_LEGAL.has(a?.a);
-    const ok = await run(() => caseAction(c.id, a, note), !leaves);
+    /* Not refreshed after: every case step re-renders the page in its own answer (done() in the action), so
+       refreshing again rendered the case twice for each press (owner's collections lead, Dec 30 2026: slow). */
+    const ok = await run(() => caseAction(c.id, a, note), false);
     if (ok && leaves) router.push(nextNtq!);
     return ok;
   };
+  /** After the one-press hand-off: on to the next case in the NTQ list at once, or this case refreshed to show its progress. */
+  const handedOff = () => { if (nextNtq) router.push(nextNtq); else router.refresh(); };
+  const handOff = handOffPlan(c, s, st, postingOn, handedOff);
   /** Closing: the normal end of the case asks no reason (a note is optional); anything else says why. */
   const closeAs = async (outcome: string) => {
     const need = closeReason(c, outcome);
@@ -86,10 +92,14 @@ export default function CaseView({ c, settings: s, today, canEdit, events, pm, h
   const rm = (title: string, lines: string[], cta: string, a: any) =>
     setConfirm({ title, lines, cta, go: () => { setConfirm(null); act(a); } });
   const exp = ntqExpires(c, s);
-  const p = { c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, closeAs };
+  const p = { c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, closeAs, handOff };
   /** The latest step that only changed the portal: it can be undone (an accidental click). */
   const lastUndo = events.find((e) => e.undo && !e.undone_at);
-  const reader = useRmRead(() => refreshNow(c.id));
+  /* Through its own request, not a server action: the browser sends server actions one at a time, so this
+     read held back every press on the case, and the move to the next one, until Rent Manager answered
+     (owner's collections lead, Dec 30 2026). */
+  const reader = useRmRead(() => fetch(`/api/collections/cases/${c.id}/read`, { method: 'POST' })
+    .then((r) => r.json()).catch(() => ({ ok: false, error: 'The portal did not answer.' })));
   /* Opening a case reads it from Rent Manager again when its figures are over 15 minutes old, so the
      balance is as good as live while someone works it (owner, Nov 2026: Kira Jansen, 176-304,
      showed paid from the morning's read after a legal bill was posted in the afternoon). */
@@ -539,7 +549,7 @@ function NoPosting({ on }: { on: boolean }) {
   return on ? null : <p className="n-sub">Writing to Rent Manager is turned off for this portal (RM_ENABLE_POSTING). Ask an admin to switch it on.</p>;
 }
 
-function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, closeAs }: any) {
+function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, closeAs, handOff }: any) {
   const router = useRouter();
   switch (st as StageKey) {
     case 'approved': {
@@ -660,12 +670,14 @@ function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, 
             </div>}
         <Disclosure summary="What the PM says"><ol className="n-sub">{PREQUIT_SCRIPT.map((l: string) => <li key={l}>{l}</li>)}</ol></Disclosure>
       </div>;
-    case 'quit_review': return <QuitReview c={c} s={s} act={act} ov={ov} busy={busy} today={today} noSigned={servedNtqMissing(c, st)} closeAs={closeAs} exp={ntqExpires(c, s)} />;
+    case 'quit_review': return <QuitReview c={c} s={s} act={act} ov={ov} busy={busy} today={today} noSigned={servedNtqMissing(c, st)} closeAs={closeAs} exp={ntqExpires(c, s)} handOff={handOff} />;
     case 'attorney_prep': {
       // The hand-off in its order: the ledger in RM, the email, then the record that it went.
       const prepped = Boolean(c.rm_sync?.prep);
       const ready = fileReady(c);
-      return <ol className="n-numbered" aria-label="Hand the case to the attorney">
+      const h = c.checks?.handoff;
+      const running = handOffRunning(h);
+      const steps = <ol className="n-numbered" aria-label="Hand the case to the attorney">
         <li>
           <Mark state={prepped ? 'done' : 'now'}>{prepped ? undefined : 1}</Mark>
           <div className="n-stack tight n-grow"><b>Prepare the ledger in Rent Manager</b>
@@ -701,6 +713,16 @@ function Now({ c, s, st, today, act, ov, rm, busy, run, pm, dnqNote, postingOn, 
           </div>
         </li>
       </ol>;
+      /* The one press does the three steps on the server (handOffToAttorney); the steps stay, folded, for a
+         case that needs them one by one (posting off, or finishing a hand-off that stopped). */
+      return <div className="n-stack">
+        {running && <HandOffProgress since={h.at} />}
+        {h?.state === 'failed' && <Alert tone="stop" title={`Sending to the attorney stopped while ${h.step}.`}>
+          {h.error} What was done before it is kept: send it again, or finish it with the steps below.</Alert>}
+        {!running && handOff && <div><CaseEmailButton caseId={c.id} mailKey="attorney" primary prefetch disabled={busy} handOff={handOff}
+          label={h?.state === 'failed' ? 'Send to the attorney again' : 'Send to the attorney'} /></div>}
+        {running ? null : handOff ? <Disclosure summary="Or do it step by step">{steps}</Disclosure> : steps}
+      </div>;
     }
     case 'reinstating': return <Reinstate c={c} s={s} today={today} act={act} ov={ov} busy={busy} pm={pm} />;
     case 'on_hold':
@@ -791,7 +813,7 @@ function HistoryNotes({ c, disclosure }: { c: any; disclosure?: boolean }) {
     : <div className="n-stack"><p className="n-sub">From Rent Manager, newest first, since {fmtDate(addDays(from, -60))} (two months before the NTQ). {lastRead(c.refreshed_at, 'Read')}.</p>{list}</div>;
 }
 
-function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
+function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs, handOff }: any) {
   const a = c.audit;
   // The notes the audit read; an audit saved with only their count (the test seed) shows none rather than failing.
   const auditNotes: any[] = Array.isArray(a?.notes) ? a.notes : [];
@@ -846,9 +868,12 @@ function QuitReview({ c, s, act, ov, busy, today, noSigned, closeAs }: any) {
           : `Close as paid on ${fmtDate(choices.wait.until, { year: false })}`}</Button>}
       {smallWait && <Button disabled={busy} onClick={() => act({ a: 'paid_recheck' })}>
         {back ? 'Wait for the next 11th' : 'Recheck on the 11th'}: back on {fmtDate(smallWait.until, { year: false })}</Button>}
-      <Button variant={paidUp ? 'secondary' : 'primary'} disabled={busy} onClick={() => clean ? act({ a: 'attorney_go' })
-        : ov('Send to the attorney anyway', noSigned ? 'There is no signed NTQ on file; the attorney needs it to file. Upload it first.'
-          : 'The balance shows as paid.', { a: 'attorney_go' })}>Send to the attorney</Button>
+      {/* One press sends it (owner's collections lead, Dec 30 2026): the email and lease are checked in the panel, and
+          the ledger prep, the email and the record run on the server while the next case opens. */}
+      {handOff && !paidUp ? <CaseEmailButton caseId={c.id} mailKey="attorney" label="Send to the attorney" primary prefetch={!small} disabled={busy} handOff={handOff} />
+        : <Button variant={paidUp ? 'secondary' : 'primary'} disabled={busy} onClick={() => clean ? act({ a: 'attorney_go' })
+          : ov('Send to the attorney anyway', noSigned ? 'There is no signed NTQ on file; the attorney needs it to file. Upload it first.'
+            : 'The balance shows as paid.', { a: 'attorney_go' })}>Send to the attorney</Button>}
       <Button disabled={busy} onClick={() => ov('Hold the case', 'Look again on the date. The tenant made a case to wait.',
         (d: string) => ({ a: 'hold', until: d }), { init: addDays(today, 7), label: 'Recheck on' })}>Hold until…</Button>
       {!(paidUp && (closeNow || back)) && <Button disabled={busy} onClick={() => closeAs('paid')}>Paid: close…</Button>}
@@ -1021,4 +1046,42 @@ function Docs({ c, docs, act, canEdit, busy }: any) {
       </Alert>}
     </div>
   );
+}
+
+/** A hand-off still marked running after ten minutes stopped without saying so (lib HAND_OFF_STALE_MS): it can be sent again. */
+function handOffRunning(h: any) {
+  return h?.state === 'running' && Date.now() - Date.parse(h.at) < 10 * 60_000;
+}
+
+/**
+ * The one-press hand-off to the attorney for this case, or null when it can't be offered here: the case is
+ * already with the attorney, the balance is hidden from this person, no attorney email is set, or posting
+ * to Rent Manager is off with the ledger not prepared yet (then the steps are done one by one, as before).
+ */
+function handOffPlan(c: any, s: CollectionsSettings, st: string, postingOn: boolean, onDone: () => void): HandOff | null {
+  if (c.sent_attorney_on || c.__hidden?.balances || !(s.attorney_email || c.is_test)) return null;
+  const prepped = Boolean(c.rm_sync?.prep);
+  if (!prepped && !postingOn) return null;
+  const noSigned = servedNtqMissing(c, st as StageKey);
+  const paid = Number(c.owed_now ?? 1) <= 0;
+  return {
+    steps: [
+      prepped ? { text: `The ledger was prepared in Rent Manager on ${fmtDate(c.rm_sync.prep)}; it is not changed again.`, done: true }
+        : { text: 'Prepares the ledger in Rent Manager: removes unpaid late fees since the NTQ, changes rent since the NTQ and the recurring charge to U&O, switches late fees off, and writes a note.' },
+      { text: 'Emails the attorney the file below from Nova’s address, with a copy to you.' },
+      { text: 'Records the file as sent today: the case moves to Legal cases, and the eviction in Rent Manager moves on to the attorney.' },
+    ],
+    missing: [noSigned && 'the signed, served NTQ', c.auto?.ssn === false && 'SSN', c.auto?.dob === false && 'date of birth'].filter(Boolean) as string[],
+    reason: noSigned ? 'There is no signed NTQ on file, and the attorney needs it to file. Send without it only if the attorney already has it.'
+      : paid ? 'The balance shows as paid.' : null,
+    onDone,
+  };
+}
+
+/** While the hand-off runs on the server: says so, and refreshes the case until it is done or stopped. */
+function HandOffProgress({ since }: { since: string }) {
+  const router = useRouter();
+  usePoll(async () => { router.refresh(); }, 8000);
+  return <Alert tone="info" role="status" title={`Being sent to the attorney (started ${fmtTime(since)}).`}>
+    The ledger in Rent Manager, then the email with its files, then the record. You can go on to other cases; this page updates by itself.</Alert>;
 }

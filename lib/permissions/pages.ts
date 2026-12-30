@@ -280,7 +280,7 @@ export const PAGES: Page[] = [
     ] },
   { key: 'collections.cases', module: 'collections', label: 'NTQ and legal cases',
     what: 'Each case: its history, balance, letters and filings, notes and calls.',
-    paths: ['/collections/cases', '/collections/court', '/collections/letters'], routes: ['/api/collections/letters', '/api/collections/files'],
+    paths: ['/collections/cases', '/collections/court', '/collections/letters'], routes: ['/api/collections/letters', '/api/collections/files', '/api/collections/cases/*/read', '/api/collections/cases/*/mail'],
     parts: [
       part('collections.cases.details', 'Case details and history', 'Who, where, the case’s journey and its activity.',
         { tables: ['collections_cases', 'collections_events', 'collections_rm_writes'],

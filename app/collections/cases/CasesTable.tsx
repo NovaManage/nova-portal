@@ -98,6 +98,7 @@ export default function CasesTable({ rows: all, foundation, stage, stages, owedH
     { key: 'stage', label: 'Stage', sortValue: (r) => r.stageOrder, render: (r) => <span className="n-row">
       <Badge tone={r.stage === 'closed' ? 'neutral' : r.stage === 'quit_review' || r.stage === 'attorney_prep' ? 'warn' : 'info'}>{r.stageLabel}</Badge>
       {r.intake && r.stage !== 'intake' && <Badge tone="slate">Intake</Badge>}{r.paid && r.stage !== 'closed' && <Badge tone="ok">Paid</Badge>}{r.test && <Badge tone="warn">Test</Badge>}
+      {r.sending === 'running' && <Badge tone="info">Sending to the attorney</Badge>}{r.sending === 'failed' && <Badge tone="stop">Not sent: open the case</Badge>}
       {r.stage !== 'closed' && r.noSsn && <Badge tone="stop">No SSN</Badge>}{r.stage !== 'closed' && r.noDob && <Badge tone="stop">No DOB</Badge>}</span> },
     // A test case's balance is made up, so the total leaves it out and says so.
     ...(owedHidden ? [] : [{ key: 'owed', label: 'Owes', kind: 'money', total: fmtMoney(real.reduce((a, r) => a + Math.round(r.owed * 100), 0) / 100) } as Column<Row>]),
