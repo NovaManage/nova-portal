@@ -158,7 +158,11 @@ Send one only after Rent Manager asks for it and a person agrees.
      - The order turns Fulfilled with the quantities kept, and **no stock is added a second time** (still the two increases of 1).
   - No journal entries were made by any of these steps.
   - **Deleting the order** (`DELETE PurchaseOrders/{id}`, even once Fulfilled, with no bill linked) **also deleted its stock increases.** `DELETE InventoryItems/{itemID}/Increases/{id}` answered 404: an increase isn't deleted on its own path.
-- So the portal can receive scan by scan: save the running total at each scan, and send Receive with `IgnoreQuantityReceivedUpdate: true` after the last one. Never send `Receive {}` for a short order, because it receives every line in full. (Not built yet: the portal still sends one `Receive {}` after the last scan.)
+- So the portal can receive scan by scan: save the running total at each scan, and send Receive with `IgnoreQuantityReceivedUpdate: true` after the last one. Never send `Receive {}` for a short order, because it receives every line in full. **The portal does this** (`advanceOrder` in `lib/inventory-rm.ts`, Dec 30 2026):
+  - Right after each scan (`after()` in `receiveAppliance` and an install straight from the order), and from the two-hourly watch, the order's lines are read and each is saved whole with its count of what has arrived (`receiptLines`). Appliances count by their scans; other stock counts in full, since the portal counts it in stock when the purchase is saved. A count is never lowered.
+  - Once every appliance is in, every line is saved in full and Receive is sent with `{"IgnoreQuantityReceivedUpdate": true}`.
+  - Each line save carries the line's `ConcurrencyID` as read, so two scans at once can't save an older count over a newer one; the refused one is saved by the next scan or the watch.
+  - Once anything on an order is received, an edit of the purchase changes only its bill (`updatePosted`).
 - All 65 closed orders in location 3 were received and billed in full, so there is no partial receipt to copy (read live).
 
 #### 3. Undoing a receipt

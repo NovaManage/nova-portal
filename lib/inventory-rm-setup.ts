@@ -197,9 +197,10 @@ export type OrderStep = 'approve' | 'receive' | 'close';
  * What a purchase order in Rent Manager still needs, in order (owner, Dec 29 2026: the portal creates it
  * approved, receives it when the appliances are scanned in, and it is closed once received and billed):
  * - approve: it is still Pending;
- * - receive: every appliance of the purchase is scanned in and Rent Manager hasn't received it yet. Receive
- *   takes the whole order (an empty body receives every line in full, docs/rent-manager-api.md), so it waits
- *   for the last piece; and Rent Manager receives only a Pending or Approved order;
+ * - receive: every appliance of the purchase is scanned in and the order is still Pending or Approved. Each
+ *   scan has already saved its line's running total (receiptLines; stock goes in then, scan by scan), so
+ *   Receive is sent with IgnoreQuantityReceivedUpdate: it marks the order Fulfilled with those counts and adds
+ *   no stock a second time (tried, Dec 30 2026, docs/rent-manager-api.md);
  * - close: every line received and the order tied to this purchase's own bill (o.linked, read from the
  *   order's Bills list). Rent Manager never closes an order by itself.
  * A closed order needs nothing.
@@ -214,11 +215,38 @@ export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boole
   if (pending) steps.push('approve');
   const lines = (po.PurchaseOrderDetails ?? []).filter((l) => !l.IsNote && Number(l.Quantity ?? 0) > 0);
   let received = lines.length > 0 && lines.every((l) => Number(l.QuantityReceived ?? 0) >= Number(l.Quantity ?? 0));
-  if (!received && o.allIn && (pending || status === 'Approved')) { steps.push('receive'); received = true; }
+  // Still open once every line shows received (the scans saved the counts): Receive marks it Fulfilled.
+  if (o.allIn && (pending || status === 'Approved')) { steps.push('receive'); received = true; }
   // Closed only once every appliance is scanned in too: an order received in Rent Manager before they came
   // (NS69, Dec 29 2026) stays open until they do (owner, Dec 30 2026).
   if (received && o.linked && o.allIn) steps.push('close');
   return steps;
+}
+
+/**
+ * Scan by scan (owner, Dec 30 2026; tried on a test order, docs/rent-manager-api.md): what each order line
+ * should show as received, from what has arrived. Saving a line's running total adds stock in Rent Manager at
+ * once, for the difference only, and leaves the order Approved. Each wanted group (item and cost) fills its
+ * order lines in their order, each up to its quantity. Only lines whose count goes up are returned, saved whole
+ * as read: a count is never lowered here, since that would take stock back out.
+ */
+export function receiptLines(lines: OrderLine[], want: { InventoryItemID: number; Cost: number; received: number }[]): OrderLine[] {
+  const cents = (d: unknown) => Math.round(Number(d ?? 0) * 100);
+  const left = new Map<string, number>();
+  for (const w of want) {
+    const k = `${w.InventoryItemID}:${cents(w.Cost)}`;
+    left.set(k, (left.get(k) ?? 0) + Math.max(0, Math.floor(w.received)));
+  }
+  const out: OrderLine[] = [];
+  const sorted = [...lines].filter((l) => !l.IsNote && Number(l.Quantity ?? 0) > 0)
+    .sort((a, b) => Number(a.SortOrder ?? 0) - Number(b.SortOrder ?? 0) || Number(a.PurchaseOrderDetailID ?? 0) - Number(b.PurchaseOrderDetailID ?? 0));
+  for (const l of sorted) {
+    const k = `${l.InventoryItemID}:${cents(l.Cost)}`;
+    const n = Math.min(Number(l.Quantity), left.get(k) ?? 0);
+    left.set(k, (left.get(k) ?? 0) - n);
+    if (n > Number(l.QuantityReceived ?? 0)) out.push({ ...l, QuantityReceived: n });
+  }
+  return out;
 }
 
 export type OrderLine = { PurchaseOrderDetailID?: number; InventoryItemID: number; Quantity: number; Cost: number; Comment?: string | null;
