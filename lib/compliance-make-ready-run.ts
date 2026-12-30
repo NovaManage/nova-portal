@@ -10,7 +10,7 @@ import { awMakeReadies, awMakeReadiesChangedSince, awMakeReady, appworkConfigure
 import { RM_BUSY, rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
-import { addDays, boardShape, categoryOf, compareBoard, currentTurn, earlierTurn, fromPublicMakeReady, inspectedAs, moveOutsByUnit, MOVE_OUTS_FROM, isTurnable, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type BoardCheck, type MrItem, type RmStatus, type SheetRow, type UnitMoveOut } from '@/lib/compliance-make-ready-core';
+import { addDays, boardShape, categoryOf, compareBoard, currentTurn, earlierTurn, fromPublicMakeReady, inspectedAs, makeReadyFor, moveOutsByUnit, MOVE_OUTS_FROM, isTurnable, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type BoardCheck, type MrItem, type RmStatus, type SheetRow, type UnitMoveOut } from '@/lib/compliance-make-ready-core';
 import { loadBoard } from '@/lib/compliance-make-ready-data';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 import { readAll } from '@/lib/supabase/read-all';
@@ -116,7 +116,9 @@ export async function readBoard(db: Db, b?: Board): Promise<ReadResult> {
     // Sheet units with no card are tied to theirs once the location tells them apart.
     await linkSheetUnits(db).catch(() => {});
     // Whether each unit's inspection is done, as Move-outs has it.
-    await tieInspections(db, today).catch(() => {});
+    await tieInspections(db, today).catch((e: any) => console.error(`Make-ready: the units' inspections could not be kept: ${e?.message ?? e}`));
+    // A vacant unit still with no card: AppWork can have its make-ready on none of the lists read above.
+    await joinUnlistedCards(db, today).catch((e: any) => console.error(`Make-ready: the make-readies off the board's lists could not be read: ${e?.message ?? e}`));
     await db.from('compliance_mr_state').update({ read_at: now, read_ok: true, error: null, cards: cards.size, items: items.length,
       categories: categories.map((c) => ({ id: c.id, name: c.name })), people, checked_at: now,
       item_shape: boardShape(raw.map(([c]) => c)) }).eq('id', true);
@@ -296,6 +298,43 @@ export async function tieInspections(db: Db, today: string): Promise<void> {
       if (e) console.error(`Make-ready: unit ${p.id}'s inspection could not be kept: ${e.message}`);
     }
   }
+}
+
+/**
+ * The make-readies AppWork has on none of its board's lists (vacant, on notice, archived), for the vacant
+ * units the portal has no card for: read from the public API and joined to the unit, with their tasks.
+ * On Dec 30 2026 the first unit-by-unit check found 16 such units, five of them with tasks. From then on
+ * their tasks are read with the others off the lists (`readOffListCards`). Returns the units joined.
+ */
+export async function joinUnlistedCards(db: Db, today: string): Promise<number> {
+  if (!appworkConfigured()) return 0;
+  const { data: plans, error } = await readAll<any>(() => db.from('compliance_make_readies')
+    .select('id, card_id, unit_label, aw_property_id, rm_location_id, rm_unit_id, rm_status, property_id').order('id'));
+  if (error) throw new Error(error.message);
+  const bare = (plans ?? []).filter((p: any) => p.card_id == null && p.aw_property_id != null && p.rm_unit_id != null && rmEmpty(p.rm_status));
+  if (!bare.length) return 0;
+  const [raws, moveOuts] = await Promise.all([awMakeReadies([...new Set<number>(bare.map((p: any) => Number(p.aw_property_id)))]), unitMoveOuts(db, today)]);
+  const taken = new Set((plans ?? []).filter((p: any) => p.card_id != null).map((p: any) => Number(p.card_id)));
+  const now = new Date().toISOString();
+  let joined = 0;
+  for (const p of bare) {
+    const raw = makeReadyFor({ awPropertyId: Number(p.aw_property_id), unit: p.unit_label, moveOut: moveOuts.get(unitOf(null, p) ?? '')?.moveOut ?? null }, raws);
+    if (!raw || taken.has(Number(raw.id))) continue;
+    const card = { card_id: Number(raw.id), aw_property_id: Number(p.aw_property_id), unit_number: String(raw.unit?.number ?? '').trim() };
+    const read = fromPublicMakeReady(raw, card);
+    if (!read) continue;
+    // Off the lists, as it is; the unit in Rent Manager and who is in it are the portal's own.
+    const { error: e1 } = await db.from('compliance_mr_cards').upsert({ ...card, ...read.card, property_name: raw.property?.name ?? null, unit_id: raw.unit?.id ?? null,
+      board_status: 'off', rm_location_id: p.rm_location_id, rm_unit_id: p.rm_unit_id, rm_status: p.rm_status, property_id: p.property_id, seen_at: now }, { onConflict: 'card_id' });
+    if (e1) throw new Error(`Keeping a card: ${e1.message}`);
+    if (read.items.length) {
+      const { error: e2 } = await db.from('compliance_mr_items').upsert(read.items.map((i) => ({ ...i, seen_at: now })), { onConflict: 'item_id' });
+      if (e2) throw new Error(`Keeping a card's tasks: ${e2.message}`);
+    }
+    const { error: e3 } = await db.from('compliance_make_readies').update({ card_id: card.card_id }).eq('id', p.id).is('card_id', null);
+    if (!e3) { joined++; taken.add(card.card_id); }
+  }
+  return joined;
 }
 
 /**

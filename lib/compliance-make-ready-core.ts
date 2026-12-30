@@ -545,6 +545,19 @@ export type CheckUnit = {
 };
 
 /**
+ * AppWork's make-ready for the vacancy a unit is in, from its public list, or null: open or marked ready,
+ * for the unit at its property, the latest move-out first. One with a move-out over 30 days before the
+ * unit's is an earlier turn's. With no move-out day on it, or none known for the unit, only an open one
+ * is taken: one marked ready could be any turn's.
+ */
+export function makeReadyFor(u: { awPropertyId: number | null; unit: string; moveOut: string | null }, raws: any[]): any | null {
+  if (u.awPropertyId == null) return null;
+  return raws.filter((r) => (r.status === 'open' || r.status === 'completed') && Number(r.property?.id) === Number(u.awPropertyId) && unitKey(String(r.unit?.number ?? '')) === unitKey(u.unit))
+    .filter((r) => { const out = nyDay(r.move_out_date); return out && u.moveOut ? out >= addDays(u.moveOut, -30) : r.status === 'open'; })
+    .sort((a, b) => String(b.move_out_date ?? '').localeCompare(String(a.move_out_date ?? '')) || Number(b.id) - Number(a.id))[0] ?? null;
+}
+
+/**
  * Every unit the Make-ready page shows against AppWork's public list of make-readies (a different way in
  * than the board the page is read from; owner, Dec 30 2026: check that all units agree): the right card,
  * its move-out, whether it is marked ready, and each task's state and day. `raws` is AppWork's whole list.
@@ -552,12 +565,6 @@ export type CheckUnit = {
  */
 export function compareBoard(units: CheckUnit[], raws: any[], readAt: string, at: string): BoardCheck {
   const byId = new Map<number, any>(raws.map((r) => [Number(r.id), r]));
-  const nameOf = (pid: unknown, unit: unknown) => `${Number(pid)}:${unitKey(String(unit ?? ''))}`;
-  const live = new Map<string, any[]>();
-  for (const r of raws) if (r.status === 'open' || r.status === 'completed') {
-    const k = nameOf(r.property?.id, r.unit?.number);
-    live.set(k, [...(live.get(k) ?? []), r]);
-  }
   const since = Date.parse(readAt) - 60_000;
   const moved = (r: any) => Date.parse(String(r?.updated_at ?? '')) >= since;
   const pl2 = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -565,11 +572,9 @@ export function compareBoard(units: CheckUnit[], raws: any[], readAt: string, at
   for (const u of units) {
     const say = (what: string) => out.differences.push({ unit: u.unit, property: u.property, what });
     // The make-ready AppWork has open for the unit, the latest move-out first.
-    const now = (u.awPropertyId != null ? live.get(nameOf(u.awPropertyId, u.unit)) ?? [] : [])
-      .sort((a, b) => String(b.move_out_date ?? '').localeCompare(String(a.move_out_date ?? '')) || Number(b.id) - Number(a.id))[0] ?? null;
+    const now = makeReadyFor(u, raws);
     if (!u.card) {
-      const thisTurn = now && (!u.moveOut || !now.move_out_date || String(now.move_out_date).slice(0, 10) >= addDays(u.moveOut, -30));
-      if (!thisTurn) out.noCard.push(u.unit);
+      if (!now) out.noCard.push(u.unit);
       else if (!moved(now)) say(`AppWork has a make-ready for it (${pl2((now.tasks ?? []).length, 'task')}) and the portal shows none`);
       continue;
     }
