@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { buildFoundation } from '../lib/property-foundation.ts';
 import {
-  classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, moveOutStatus, lastWorkedDay, techTable,
+  classifyEviction, readReason, isTransfer, normalizeOrder, timeOf, timerMinutes, findInspection, letAgainOn, occupantOf, moveOutStatus, lastWorkedDay, techTable,
   rankBy, toInspection, compareWithAppWork, orderDifferences, checkText, isMoveOutTemplate, periodFor, shiftPeriod, tenancyMonths, tenancyText, tenancyBucket,
   moveOutPlaces, unitKey, samePlace, inspectionTone, openTone, orderState, JOB_HOURS_CAP, timerSpans, dayMinutes, typedOverCap, type Span, needsAction, actionCounts, actionDue, type Insp, type WorkOrder,
 } from '../lib/compliance-core.ts';
@@ -19,6 +19,33 @@ const check = (name: string, fn: () => void) => {
   try { fn(); console.log('ok  ', name); }
   catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); }
 };
+
+/* ------------------------------------------- a unit lived in after a move-out */
+
+check('an old lease closed late: the unit another tenant already lives in needs no inspection', () => {
+  const m = { unitId: 7, tenantId: 100, moveOut: '2026-12-22' };
+  const now = occupantOf({ OccupancyType: 'CurrentOccupant', TenantID: 200, StartDate: '2026-04-27T00:00:00' });
+  assert.deepEqual(now, { tenantId: 200, since: '2026-04-27' });
+  const on = letAgainOn(m, [{ unitId: 7, tenantId: 200, moveIn: '2026-04-27' }], now, '2026-12-30');
+  assert.equal(on, '2026-04-27');
+  const status = moveOutStatus({ moveOut: m.moveOut }, null, '2026-12-30');
+  assert.equal(needsAction({ move_out: m.moveOut, reoccupied_on: on, status }, '2026-12-30'), false);
+  assert.equal(needsAction({ move_out: m.moveOut, reoccupied_on: null, status }, '2026-12-30'), true, 'what it said before');
+});
+check('an empty unit, the same tenant still in it, or a move-out still to come is not let again', () => {
+  const m = { unitId: 7, tenantId: 100, moveOut: '2026-12-22' };
+  assert.equal(letAgainOn(m, [], null, '2026-12-30'), null);
+  assert.equal(letAgainOn(m, [], { tenantId: 100, since: '2023-09-01' }, '2026-12-30'), null);
+  assert.equal(letAgainOn({ ...m, moveOut: '2027-01-15' }, [], { tenantId: 200, since: '2026-04-27' }, '2026-12-30'), null);
+  assert.equal(letAgainOn({ ...m, unitId: -1 }, [{ unitId: -1, tenantId: 5, moveIn: '2026-12-23' }], null, '2026-12-30'), null, 'no unit');
+  assert.equal(occupantOf({ OccupancyType: 'CurrentProspectReservation', TenantID: -1, StartDate: '2026-12-01' }), null, 'held for an applicant');
+  assert.equal(occupantOf({}), null);
+});
+check('the first new tenant after the move-out is still the day it was let again', () => {
+  assert.equal(letAgainOn({ unitId: 7, tenantId: 100, moveOut: '2026-03-31' },
+    [{ unitId: 7, tenantId: 201, moveIn: '2026-09-01' }, { unitId: 7, tenantId: 200, moveIn: '2026-04-15' }, { unitId: 8, tenantId: 9, moveIn: '2026-04-01' }],
+    { tenantId: 201, since: '2026-09-01' }, '2026-12-30'), '2026-04-15');
+});
 
 /* ------------------------------------------------------------- evictions */
 

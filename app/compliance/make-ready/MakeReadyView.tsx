@@ -31,7 +31,7 @@ import { matchesPick, NO_PICK, PICK_ADDRESS, pickFromNames, pickIsEmpty, pickNam
  */
 
 type Tab = 'units' | 'week' | 'crews';
-type Show = 'turning' | 'vacant' | 'waiting' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
+type Show = 'turning' | 'vacant' | 'to_turn' | 'waiting' | 'attention' | 'moved_in' | 'no_items' | 'late' | 'ready' | 'aside' | 'all';
 /* AppWork's board. It can't be opened on one unit: its page keeps its search on screen only (tried
    Nov 18 2026: ?search= does nothing), so the page says which unit to search for beside the link. */
 const APPWORK_BOARD = 'https://admin.appworkco.com/make_ready';
@@ -49,6 +49,10 @@ const waitingWords = (u: BoardUnit) => {
   return 'has not been made there yet';
 };
 const asideWords = (u: BoardUnit) => (u.plan.set_aside_until ? `Set aside until ${fmtDate(u.plan.set_aside_until, { year: false })}` : 'Set aside');
+/** A vacant unit: nobody lives in it, whether it is still to turn, ready or set aside, as Rent Manager counts (owner, Dec 30 2026). */
+const vacantNow = (u: BoardUnit) => !u.gone && !u.livedIn;
+/** Vacant and still to turn (one let with work open has its own list). */
+const toTurn = (u: BoardUnit) => turning(u) && !u.livedIn;
 /** Still to turn: not ready, or let with work still open. A unit lived in that came from the sheet or by hand is not followed,
     and one set aside for later waits off the list. */
 const turning = (u: BoardUnit) => !u.gone && !u.setAside && (!u.ready || u.flags.some((f) => f.key === 'moved_in'));
@@ -56,7 +60,7 @@ const turning = (u: BoardUnit) => !u.gone && !u.setAside && (!u.ready || u.flags
     board; one finished this week stays on the week's list, shown Ready. */
 const thisWeek = (u: BoardUnit) => u.thisWeek && !u.gone && !u.setAside;
 
-const SHOWS = ['turning', 'vacant', 'waiting', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
+const SHOWS = ['turning', 'vacant', 'to_turn', 'waiting', 'attention', 'moved_in', 'no_items', 'late', 'ready', 'aside', 'all'] as const;
 const isShow = (v: string | null): v is Show => !!v && (SHOWS as readonly string[]).includes(v);
 
 export default function MakeReadyView({ board, today, canEdit, canRefresh, canTasks, connected, writesOn, initialOpen, initialTab, initialShow, initialCrew, initialQ,
@@ -137,6 +141,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 
   const crewName = useMemo(() => new Map(crews.map((c) => [c.id, c.name])), [crews]);
   const live = units.filter(turning);
+  const nVacant = units.filter(vacantNow).length, nToTurn = live.filter(toTurn).length;
   const week = units.filter(thisWeek);
   const has = (u: BoardUnit, k: string) => u.flags.some((f) => f.key === k);
   const flagged = (k: string) => live.filter((u) => has(u, k)).length;
@@ -157,7 +162,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const taskPick = tasks.filter((t) => taskItems.some((x) => x.key === t));
   const rows = units.filter((u) => {
     if (show === 'turning' && !thisWeek(u)) return false;
-    if (show === 'vacant' && !turning(u)) return false;
+    if (show === 'vacant' && !vacantNow(u)) return false;
+    if (show === 'to_turn' && !toTurn(u)) return false;
     if (show === 'waiting' && !(turning(u) && u.waitingInspection)) return false;
     if (show === 'attention' && !(turning(u) && serious(u))) return false;
     if ((show === 'moved_in' || show === 'no_items' || show === 'late') && !(turning(u) && has(u, show))) return false;
@@ -248,7 +254,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   return (
     <Page template="list">
       <PageHead title={`${plural(week.length, 'unit')} being turned this week`}
-        lede={`The units planned for this week, from the move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind. ${plural(live.length, 'vacant unit')} in all.`}
+        lede={`The units planned for this week, from the move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind. ${plural(nVacant, 'vacant unit')} in all, ${nToTurn} still to turn.`}
         short="This week’s units, from the inspection to ready."
         actions={<>
           <Freshness line={readLine} warn={state.read_ok === false ? <>{state.error} The page shows the last good read.</> : undefined} result={result}
@@ -314,7 +320,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           </Toolbar>
           <Toolbar>
             <Pills label="Which units" value={show} onChange={setShow} items={[
-              { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: live.length },
+              { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: nVacant },
+              { key: 'to_turn', label: 'Still to turn', count: nToTurn },
               { key: 'waiting', label: 'Waiting for the inspection', count: nWaiting },
               { key: 'attention', label: 'Needs attention', count: nAttention },
               { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },

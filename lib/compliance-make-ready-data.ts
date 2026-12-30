@@ -6,7 +6,7 @@ import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import type { Foundation } from '@/lib/property-foundation';
 import { readAll } from '@/lib/supabase/read-all';
 import {
-  addDays, counts, expectedMoveIn, flagsFor, isGone, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
+  addDays, counts, currentTurn, expectedMoveIn, flagsFor, isGone, livedIn, sheetOut, unitOf, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
   type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitScope, type WeekPick,
 } from '@/lib/compliance-make-ready-core';
 
@@ -31,6 +31,8 @@ export type BoardUnit = {
   unitType: string | null;
   /** Lived in now and not one followed to the move-in (it came from the sheet or by hand): off the working list. */
   gone: boolean;
+  /** Someone lives in it today (Rent Manager): never counted as vacant, though its open items may still be followed. */
+  livedIn: boolean;
   /** Set aside for later: off the working list, the flags, Today and the week plan until its day. */
   setAside: boolean;
   /** Vacant and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
@@ -81,7 +83,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const [plans, crews, stRow, boardCards, foundation, pickRows] = await Promise.all([
     all((f, t) => sb.from('compliance_make_readies').select('*').order('id').range(f, t)),
     all((f, t) => sb.from('compliance_mr_crews').select('id, name, active, sort').order('sort').order('name').range(f, t)),
-    sb.from('compliance_mr_state').select('read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
+    sb.from('compliance_mr_state').select('read_at, rm_read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
     all((f, t) => sb.from('compliance_mr_cards').select('*').in('board_status', ['vacant', 'notice', 'archived']).order('card_id').range(f, t)),
     // The one property foundation (properties, parts and groups), for the filters.
     loadPropertyFoundation(sb),
@@ -125,23 +127,37 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const byCard = new Map<number, MrItem[]>();
   for (const i of items) { const l = byCard.get(Number(i.card_id)) ?? []; l.push({ ...i, comments: Array.isArray(i.comments) ? i.comments : [] }); byCard.set(Number(i.card_id), l); }
 
-  const units: BoardUnit[] = plans.map((p: Plan) => {
+  /* One line per unit: the turn it is in now. The rows of its earlier turns are kept, not shown. */
+  const turns = new Map<string, Array<{ id: number; cardId: number | null; boardStatus: string | null; moveOut: string | null }>>();
+  for (const p of plans as Plan[]) {
+    const card = p.card_id ? cardById.get(Number(p.card_id)) ?? null : null;
+    const k = unitOf(card, p);
+    if (k) turns.set(k, [...(turns.get(k) ?? []), { id: p.id, cardId: p.card_id ?? null, boardStatus: card?.board_status ?? null, moveOut: card?.move_out_date ?? null }]);
+  }
+  const past = new Set<number>();
+  for (const rows of turns.values()) if (rows.length > 1) { const now = currentTurn(rows).id; for (const r of rows) if (r.id !== now) past.add(r.id); }
+
+  const units: BoardUnit[] = plans.filter((p: Plan) => !past.has(p.id)
+    && !sheetOut({ source: p.source, card: p.card_id ? cardById.get(Number(p.card_id)) ?? null : null, rmUnitId: p.rm_unit_id ?? null, rmStatus: p.rm_status ?? null }, !!stRow?.data?.rm_read_at)).map((p: Plan) => {
     const card = p.card_id ? cardById.get(Number(p.card_id)) ?? null : null;
     const its: BoardItem[] = (p.card_id ? byCard.get(Number(p.card_id)) ?? [] : []).map((i) => ({ ...i, state: itemState(i.status, i.completed) }));
     const movedInOn = movedInDay(card?.inspection_id != null ? letOn.get(card.inspection_id) : null, card);
     const open = its.filter((i) => i.state === 'open');
     // From a move-out: AppWork's board had the unit vacant, or Rent Manager did with no card on that board yet.
     const fromMoveOut = p.source === 'inspection' || p.source === 'rent_manager';
+    const ready = isReady(card, its);
+    const lived = livedIn({ card, rmStatus: p.rm_status ?? null, movedInOn }, today);
     return {
-      plan: p, card, items: its, counts: counts(its), ready: isReady(card, its), movedInOn, expectedMoveIn: movedInOn ? null : expectedMoveIn(card), thisWeek: false, fromLastWeek: false, finished: false,
+      plan: p, card, items: its, counts: counts(its), ready, movedInOn, expectedMoveIn: movedInOn ? null : expectedMoveIn(card), thisWeek: false, fromLastWeek: false, finished: false,
       // A unit set aside raises nothing until it comes back.
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
-      waitingInspection: fromMoveOut && !p.inspection_done_at,
+      waitingInspection: fromMoveOut && !p.inspection_done_at && !lived,
       // Only who the portal last assigned it to (below): the board's part doesn't read Compliance's inspections.
       inspectionAssignee: null,
       unitType: card?.rm_unit_type ?? null,
-      gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null }, today),
+      gone: isGone({ fromMoveOut, card, movedInOn, rmStatus: p.rm_status ?? null, openItems: open.length, ready }, today),
+      livedIn: lived,
       nextDay: open.map((i) => i.scheduled).filter(Boolean).sort()[0] ?? null,
       openNames: open.map((i) => i.name), doneNames: its.filter((i) => i.state === 'done').map((i) => i.name),
       scope: unitScope(card?.property_id ?? p.property_id ?? null, foundation),
@@ -168,7 +184,9 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
     state: { read_at: st?.read_at ?? null, read_ok: st?.read_ok ?? null, error: st?.error ?? null, cards: st?.cards ?? null, items: st?.items ?? null,
       categories: Array.isArray(st?.categories) ? st.categories : [], people: Array.isArray(st?.people) ? st.people : [], sheet_imported_at: st?.sheet_imported_at ?? null, sheet_result: st?.sheet_result ?? null },
     writes: (writes?.data ?? []) as BoardWrite[],
-    others: boardCards.filter((c: any) => !occupied(c) && !onPortal.has(Number(c.card_id)))
+    others: boardCards.filter((c: any) => !occupied(c) && !onPortal.has(Number(c.card_id))
+      // An archived card of a unit already on the board is an earlier turn's, not one to add.
+      && !(c.board_status === 'archived' && turns.has(unitOf(c) ?? '')))
       .map((c: any) => ({ card_id: Number(c.card_id), unit_number: c.unit_number, property_name: c.property_name, move_out_date: c.move_out_date }))
       .sort((a: any, b: any) => String(a.unit_number).localeCompare(String(b.unit_number), undefined, { numeric: true })),
     foundation,

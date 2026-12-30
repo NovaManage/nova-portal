@@ -7,15 +7,16 @@ import { fmtMoney, fmtDate } from '@/components/ui/format';
 const money = (n: number | string | null | undefined) => fmtMoney(n);
 const shortDate = (iso: string | null) => fmtDate(iso);
 import { refusal, refusalAll } from '@/lib/permissions/server';
+import { readAll } from '@/lib/supabase/read-all';
 import { tableReader } from '@/lib/permissions/pay-reader';
 import { todayNY } from '@/lib/dates';
 import { pastPolicyDatesProblem, pastLinkProblem } from '@/lib/past-policy';
 import {
   generatePremiumAccrual, generateFinanceChargeAccrual, generateCashEvents,
-  generateCancellation, spreadFromMonth, allocationsTie, scheduleTies,
+  generateCancellation, planEnding, planRefundDifference, spreadFromMonth, allocationsTie, scheduleTies,
   noteShareOf, noteGap, noteSchedule, planFollowingPremium,
   type Policy, type Allocation, type FinanceTerms, type NoteMember, type NotePayment,
-  type AccrualEntry,
+  type AccrualEntry, type PolicyRemovals,
 } from '@/lib/accrual';
 import { keepWritableColumns, sentIn } from '@/lib/permissions/column-writes';
 import { fileBinders, recordAgreed } from '@/lib/renewal-carry';
@@ -727,6 +728,44 @@ type WriteOffPlan =
       date: string; basis: any; actual: number | null; credit: number };
 
 /**
+ * What the policy's removals did: the lines taken off mid-term, and the entries they posted (their write-offs
+ * and the true-ups to the money that came back). None of it belongs to a cancellation of the policy.
+ */
+async function removalsOf(sb: any, policyId: string):
+  Promise<{ ok: true; removals: PolicyRemovals } | { ok: false; error: string }> {
+  const [lines, acts] = await Promise.all([
+    sb.from('policy_allocations_seen').select('id, ended_date')
+      .eq('policy_id', policyId).not('ended_date', 'is', null),
+    sb.from('policy_actions_seen').select('accrual_ids')
+      .eq('policy_id', policyId).in('kind', ['remove_property', 'return_premium']).is('undone_at', null),
+  ]);
+  const error = lines.error ?? acts.error;
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, removals: {
+    ended: new Map((lines.data ?? []).map((a: any) => [a.id, a.ended_date])),
+    entryIds: new Set((acts.data ?? []).flatMap((a: any) => a.accrual_ids ?? [])),
+  } };
+}
+
+/** The policy's premium entries, all of them, with what its removals did. */
+async function premiumLedger(sb: any, policyId: string): Promise<
+  { ok: true; entries: (AccrualEntry & { id: string })[]; removals: PolicyRemovals } | { ok: false; error: string }> {
+  const [{ data: rows, error }, off] = await Promise.all([
+    readAll(() => sb.from('accrual_entries').select('*')
+      .eq('policy_id', policyId).eq('category', 'premium').order('period_month').order('id')),
+    removalsOf(sb, policyId),
+  ]);
+  if (error) return { ok: false, error: error.message };
+  if (off.ok === false) return off;
+  return { ok: true, removals: off.removals, entries: rows.map((r: any) => ({
+    id: r.id, policyId: r.policy_id, allocationId: r.allocation_id, entityId: r.entity_id,
+    propertyId: r.property_id, policyTypeId: r.policy_type_id,
+    periodMonth: r.period_month, category: r.category, source: r.source,
+    amount: Number(r.amount),
+  })) };
+}
+
+/**
  * Everything a cancellation decides, worked out without writing anything. The
  * cancellation itself and its preview both come through here, so what the review
  * step shows is exactly what will be posted.
@@ -755,16 +794,8 @@ async function planCancellation(sb: any, policyId: string, fd: FormData): Promis
     return { ok: false, error: 'The cancellation date must fall inside the policy term.' };
   }
 
-  const { data: rows, error: e2 } = await sb.from('accrual_entries')
-    .select('*').eq('policy_id', policyId).eq('source', 'schedule');
-  if (e2) return fail(e2) as WriteOffPlan;
-
-  const scheduled = (rows ?? []).map((r) => ({
-    policyId: r.policy_id, allocationId: r.allocation_id, entityId: r.entity_id,
-    propertyId: r.property_id, policyTypeId: r.policy_type_id,
-    periodMonth: r.period_month, category: r.category, source: r.source,
-    amount: Number(r.amount),
-  }));
+  const ledger = await premiumLedger(sb, policyId);
+  if (ledger.ok === false) return ledger;
 
   const policy: Policy = {
     id: pol.id, policyNumber: pol.policy_number, policyTypeId: pol.policy_type_id,
@@ -775,13 +806,13 @@ async function planCancellation(sb: any, policyId: string, fd: FormData): Promis
   // Surplus lines taxes and stamping fees are usually FULLY EARNED — the
   // carrier keeps them however early you cancel. So pro rata is computed on
   // premium net of them, then the write-off still runs on the booked total.
-  // The expected refund is worked out net of them inside generateCancellation, so the
+  // The expected refund is worked out net of them inside planEnding, so the
   // figure kept on the policy is the one the carrier should actually send.
   const taxes = pol.taxes_and_fees ? Number(pol.taxes_and_fees) : 0;
 
   let result;
   try {
-    result = generateCancellation(policy, scheduled as any, cancellationDate, basis, {
+    result = planEnding(policy, ledger.entries, ledger.removals, cancellationDate, basis, {
       carrierEarnedPremium: earned ?? undefined,
       actualRefund: actual ?? undefined,
       nonRefundable: taxes > 0 ? taxes : undefined,
@@ -808,15 +839,8 @@ async function planRewrite(sb: any, policyId: string, fd: FormData): Promise<Wri
   }
   if (credit < 0) return { ok: false, error: 'A credit cannot be negative.' };
 
-  const { data: rows } = await sb.from('accrual_entries')
-    .select('*').eq('policy_id', policyId).eq('source', 'schedule');
-
-  const scheduled = (rows ?? []).map((r) => ({
-    policyId: r.policy_id, allocationId: r.allocation_id, entityId: r.entity_id,
-    propertyId: r.property_id, policyTypeId: r.policy_type_id,
-    periodMonth: r.period_month, category: r.category, source: r.source,
-    amount: Number(r.amount),
-  }));
+  const ledger = await premiumLedger(sb, policyId);
+  if (ledger.ok === false) return ledger;
 
   const policy: Policy = {
     id: pol.id, policyNumber: pol.policy_number, policyTypeId: pol.policy_type_id,
@@ -827,7 +851,7 @@ async function planRewrite(sb: any, policyId: string, fd: FormData): Promise<Wri
   // The write-off equals whatever was credited (often nothing).
   let result;
   try {
-    result = generateCancellation(policy, scheduled as any, endDate, 'pro_rata',
+    result = planEnding(policy, ledger.entries, ledger.removals, endDate, 'pro_rata',
       { actualRefund: credit });
   } catch (e) { return fail(e) as WriteOffPlan; }
 
@@ -928,7 +952,7 @@ export async function cancelPolicy(policyId: string, fd: FormData): Promise<Resu
  *
  * The refund drives the write-off, so when the carrier sends something other than
  * what was written off at cancellation, the difference is posted as one more entry
- * in the cancellation month — per property, in proportion to premium — and never
+ * in the cancellation month — per property still covered, in proportion to premium — and never
  * by rewriting what is already there. The entries are kept on a manifest of their
  * own, so the record can be undone exactly.
  */
@@ -947,45 +971,23 @@ export async function recordRefund(policyId: string, fd: FormData): Promise<Resu
     return { ok: false, error: 'A refund is recorded on a cancelled or rewritten policy.' };
   }
 
-  const { data: rows, error: e1 } = await sb.from('accrual_entries')
-    .select('id, allocation_id, entity_id, property_id, policy_type_id, category, source, amount')
-    .eq('policy_id', policyId).eq('category', 'premium');
-  if (e1) return fail(e1);
-
-  // A property taken off mid-term wrote off its own months; that is not this refund.
-  const { data: removed, error: e2 } = await sb.from('policy_actions_seen').select('accrual_ids')
-    .eq('policy_id', policyId).eq('kind', 'remove_property').is('undone_at', null);
-  if (e2) return fail(e2);
-  const notOurs = new Set((removed ?? []).flatMap((a: any) => a.accrual_ids ?? []));
-
-  const cents = (n: unknown) => Math.round(Number(n) * 100);
-  const appliedCents = -(rows ?? [])
-    .filter((r: any) => ['refund_writeoff', 'cancellation_adjustment'].includes(r.source) && !notOurs.has(r.id))
-    .reduce((t: number, r: any) => t + cents(r.amount), 0);
-  const diffCents = cents(amount) - appliedCents;
+  // A property taken off mid-term wrote off its own months: that is not this refund, nor is any of it owed to it.
+  const ledger = await premiumLedger(sb, policyId);
+  if (ledger.ok === false) return ledger;
+  const { appliedCents, diffCents, lines } = planRefundDifference(ledger.entries, ledger.removals, amount);
 
   let madeIds: string[] = [];
   if (diffCents !== 0) {
-    const byAlloc = new Map<string, { row: any; cents: number }>();
-    for (const r of (rows ?? []).filter((x: any) => x.source === 'schedule')) {
-      const cur = byAlloc.get(r.allocation_id) ?? { row: r, cents: 0 };
-      cur.cents += cents(r.amount);
-      byAlloc.set(r.allocation_id, cur);
-    }
-    const lines = [...byAlloc.values()];
-    const total = lines.reduce((t, l) => t + l.cents, 0);
-    if (!lines.length || total <= 0) {
+    if (!lines.length) {
       return { ok: false, error: 'This policy has no premium schedule to adjust. Nothing was changed.' };
     }
-    const shares = lines.map((l) => Math.trunc((diffCents * l.cents) / total));
-    shares[shares.length - 1] += diffCents - shares.reduce((t, v) => t + v, 0);
     const month = `${String(pol.cancellation_date).slice(0, 7)}-01`;
     const memo = `Refund received ${money(amount)}; ${money(appliedCents / 100)} was written off at cancellation. `
       + `Difference ${money(diffCents / 100)} posted to the cancellation month.`;
     const { data: made, error: e3 } = await sb.from('accrual_entries').insert(
-      lines.map((l, i) => ({ share: shares[i], l })).filter((x) => x.share !== 0).map(({ share, l }) => ({
-        policy_id: policyId, allocation_id: l.row.allocation_id, entity_id: l.row.entity_id,
-        property_id: l.row.property_id, policy_type_id: l.row.policy_type_id,
+      lines.filter((l) => l.shareCents !== 0).map(({ shareCents: share, row }) => ({
+        policy_id: policyId, allocation_id: row.allocationId, entity_id: row.entityId,
+        property_id: row.propertyId, policy_type_id: row.policyTypeId,
         period_month: month, category: 'premium',
         // More came back than was written off: a further write-off. Less: an expense kept.
         source: share > 0 ? 'refund_writeoff' : 'cancellation_adjustment',
@@ -2164,13 +2166,11 @@ export async function reopenPolicy(policyId: string): Promise<Result> {
     .in('source', ['refund_writeoff', 'cancellation_adjustment']);
   if (e1) return fail(e1);
 
-  /* A property taken off mid-term wrote off its own months, and that still
-     stands when the cancellation is taken back: its entries are left alone. */
-  const { data: kept, error: eK } = await sb.from('policy_actions_seen').select('accrual_ids')
-    .eq('policy_id', policyId).eq('kind', 'remove_property').is('undone_at', null);
-  if (eK) return fail(eK);
-  const keep = new Set((kept ?? []).flatMap((a: any) => a.accrual_ids ?? []));
-  const offsets = (all ?? []).filter((o: any) => !keep.has(o.id));
+  /* A property taken off mid-term wrote off its own months, trued up to what came back,
+     and that still stands when the cancellation is taken back: its entries are left alone. */
+  const off = await removalsOf(sb, policyId);
+  if (off.ok === false) return off;
+  const offsets = (all ?? []).filter((o: any) => !off.removals.entryIds.has(o.id));
 
   if (offsets.length) {
     const left = await removeRows(sb, 'accrual_entries', offsets.map((o: any) => o.id));

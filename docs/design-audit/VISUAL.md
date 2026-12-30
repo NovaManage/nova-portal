@@ -1506,3 +1506,20 @@ Screenshots at 1440, 2752 and a phone at 160% text on a local copy of the test d
 |---|---|---|
 | Payroll setup `/payroll/setup` | good (g g g g g g g g) | New section "Agent paid by check" under Before each payroll: who it is and the rate on one line with "Change the agent or rate", or an empty card with "Set the agent and rate". The form opens in the same drawer as on the run. |
 | A commission run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 6 shows who is paid, or the button to set them, while it is still locked; before, it was blank until the owners were billed. A unit on the list can read "Different tenant" or "Which building?", with the units it may be offered in its drawer. |
+
+## Compliance: a unit once on the make-ready board, and no inspection asked for a unit someone lives in (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with a second, archived card added for one vacant unit and a move-out from a unit already lived in (both removed after).
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | A unit is listed once, in its current turn; "Every vacant unit" and the line under the title leave out units someone lives in. The line reads "… vacant units still to turn in all". No layout change. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A unit another tenant already lives in is past the question; opened, its badge reads "Lived in since …" beside the inspection's. The panel says no inspection is needed and why, in place of the overdue alert. No layout change. |
+
+## Compliance: every vacant unit, ready ones included (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |

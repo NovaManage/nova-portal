@@ -860,6 +860,22 @@ t('a property move never takes the place of a renewal link', () => {
   assert.equal(moveNote('12 Elm Street moved onto this policy', '12 Elm Street'), null);
 });
 
+t('ending a policy: the preview and the posting share one plan, which leaves removed properties out', () => {
+  const s = src('lib/actions.ts');
+  const plans = between(s, 'async function planCancellation', 'export type WriteOffPreview');
+  assert.equal(plans.match(/planEnding\(policy, ledger\.entries, ledger\.removals/g)?.length, 2);
+  assert.doesNotMatch(plans, /generateCancellation\(/);
+  const preview = between(s, 'export async function previewWriteOff', 'export async function cancelPolicy');
+  assert.match(preview, /await planCancellation\(sb, policyId, fd\)/);
+  assert.match(preview, /await planRewrite\(sb, policyId, fd\)/);
+  assert.match(between(s, 'export async function cancelPolicy', 'export async function recordRefund'), /await planCancellation\(sb, policyId, fd\)/);
+  assert.match(between(s, 'export async function recordRefund', 'export async function rewritePolicy'), /planRefundDifference\(ledger\.entries, ledger\.removals, amount\)/);
+  assert.match(between(s, 'export async function rewritePolicy', '/* ---'), /await planRewrite\(sb, policyId, fd\)/);
+  // A removal's true-up to its return premium is the removal's too, for a refund and for a reopening.
+  assert.match(between(s, 'async function removalsOf', 'async function premiumLedger'), /'remove_property', 'return_premium'/);
+  assert.match(between(s, 'export async function reopenPolicy', '/* ---'), /removals\.entryIds\.has/);
+});
+
 t('a property removed mid-term shows what its own removal wrote off, and where it went', () => {
   const allocs = [{ id: 'a', premium: '900.00', properties: { name: '9 Oak Avenue' } },
     { id: 'b', premium: '1200.00', ended_date: '2026-09-25', endorsement_note: 'Sold', properties: { name: '12 Elm Street' } }];
