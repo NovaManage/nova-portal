@@ -200,12 +200,13 @@ export type OrderStep = 'approve' | 'receive' | 'close';
  * - receive: every appliance of the purchase is scanned in and Rent Manager hasn't received it yet. Receive
  *   takes the whole order (an empty body receives every line in full, docs/rent-manager-api.md), so it waits
  *   for the last piece; and Rent Manager receives only a Pending or Approved order;
- * - close: every line received and the order tied to this purchase's own bill. Tying it doesn't close it.
+ * - close: every line received and the order tied to this purchase's own bill (o.linked, read from the
+ *   order's Bills list). Rent Manager never closes an order by itself.
  * A closed order needs nothing.
  */
-export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boolean | null; BillID?: number | null;
+export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boolean | null;
   PurchaseOrderDetails?: { Quantity?: number | null; QuantityReceived?: number | null; IsNote?: boolean | null }[] | null },
-  o: { billId: number | null; allIn: boolean }): OrderStep[] {
+  o: { linked: boolean; allIn: boolean }): OrderStep[] {
   const status = String(po.StatusMessage ?? '').trim();
   if (po.IsClosed || /closed/i.test(status)) return [];
   const steps: OrderStep[] = [];
@@ -214,7 +215,6 @@ export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boole
   const lines = (po.PurchaseOrderDetails ?? []).filter((l) => !l.IsNote && Number(l.Quantity ?? 0) > 0);
   let received = lines.length > 0 && lines.every((l) => Number(l.QuantityReceived ?? 0) >= Number(l.Quantity ?? 0));
   if (!received && o.allIn && (pending || status === 'Approved')) { steps.push('receive'); received = true; }
-  const linked = o.billId != null && o.billId > 0 && Number(po.BillID) === o.billId;
-  if (received && linked) steps.push('close');
+  if (received && o.linked) steps.push('close');
   return steps;
 }

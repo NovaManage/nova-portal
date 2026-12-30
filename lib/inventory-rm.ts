@@ -238,7 +238,8 @@ export async function advanceOrder(db: any, rm: RmClient, purchaseId: string): P
     const order = ((await rm.request('GET', 'PurchaseOrders', { locationId: po.location_id, query: { filters: `PurchaseOrderID,eq,${po.rm_id}`,
       fields: 'PurchaseOrderID,PurchaseOrderNumber,StatusMessage,IsClosed,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
     if (!order) return `Purchase order ${po.rm_id} isn’t in Rent Manager.`;
-    const steps = orderSteps(order, { billId: bill?.rm_id ?? null, allIn: !open?.length });
+    const linked = bill?.rm_id ? (await linkedBills(rm, po.location_id, order)).includes(bill.rm_id) : false;
+    const steps = orderSteps(order, { linked, allIn: !open?.length });
     const done: Record<string, string> = {};
     for (step of steps) {
       // Approve and Receive take optional fields only: empty, they approve, or receive every line in full.
@@ -279,6 +280,18 @@ export async function advanceOrders(db: any, rmOpts: Parameters<typeof withRm>[1
 }
 
 /**
+ * The bills an order is linked to. `PurchaseOrders/{id}/Bills` is the list Rent Manager keeps (an order can
+ * have several bills; the order's own BillID is deprecated since Sept 1 2024). It answers 500 when there is
+ * none, so a refusal counts as none; the old BillID is still taken when it names one.
+ */
+async function linkedBills(rm: RmClient, location: number, po: { PurchaseOrderID: number; BillID?: number | null }): Promise<number[]> {
+  const listed = await rm.request('GET', `PurchaseOrders/${po.PurchaseOrderID}/Bills`, { locationId: location, query: { fields: 'ID' } })
+    .then((r) => ((r.data ?? []) as any[]).map((b) => Number(b.ID)).filter((n) => n > 0)).catch(() => [] as number[]);
+  const old = Number(po.BillID);
+  return [...new Set([...listed, ...(old > 0 ? [old] : [])])];
+}
+
+/**
  * Ties a vendor bill to its purchase order: `LinkToBill` on the order, the bill in the query string, each
  * order line with the units it still has to bill (docs/rent-manager-api.md). The order is read first: already
  * tied to this bill, nothing is sent; tied to another, it stops and says so. Returns why it didn't link, or null.
@@ -288,9 +301,9 @@ async function linkBill(rm: RmClient, location: number, poId: number, billId: nu
     const po = ((await rm.request('GET', 'PurchaseOrders', { locationId: location,
       query: { filters: `PurchaseOrderID,eq,${poId}`, fields: 'PurchaseOrderID,PurchaseOrderNumber,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
     if (!po) return `Purchase order ${poId} isn’t in Rent Manager: tie bill ${billId} to its order there.`;
-    const linked = Number(po.BillID);
-    if (linked === billId) return null;
-    if (linked > 0) return `Purchase order ${po.PurchaseOrderNumber ?? poId} is already tied to bill ${linked} in Rent Manager, not to bill ${billId}: check it there.`;
+    const linked = await linkedBills(rm, location, po);
+    if (linked.includes(billId)) return null;
+    if (linked.length) return `Purchase order ${po.PurchaseOrderNumber ?? poId} is already tied to bill ${linked.join(', ')} in Rent Manager, not to bill ${billId}: check it there.`;
     const Details = linkDetails(po.PurchaseOrderDetails ?? []);
     if (!Details.length) return `Purchase order ${po.PurchaseOrderNumber ?? poId} has nothing left to bill: tie bill ${billId} to it in Rent Manager.`;
     await rm.request('POST', `PurchaseOrders/${poId}/LinkToBill`, { locationId: location, query: { billID: billId }, body: { Details }, scope: 'inventory' });
