@@ -1608,3 +1608,11 @@ Read at 1440 signed in as the admin on the test project, with the tiles answered
 | Units for brokers `/leasing/brokers` | good (g g g g g g g g) | The map's tiles are OpenStreetMap's, fetched through the portal (CARTO's now want a key); the card has one button, "See all details", which opens the List found down to that unit. |
 | Design system `/design` | good (g g g g g g g g) | The map card shows its one button. |
 
+
+## Technicians: no cancelled work orders in Assigned and completed; what moved away, and to whom (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed leaves cancelled work orders out of every number, so their lines are gone from Compare and from a technician's record. Moved away is a column of the table, beside Assigned, and the list behind it says who each work order is with now. The six columns fit at every width; on the phone the rows stack and nothing runs sideways. |
