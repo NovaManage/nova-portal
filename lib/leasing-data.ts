@@ -238,7 +238,7 @@ export type UnitView = {
   /** A reserved unit: the move-in on its Rent Manager reservation, and the team's note on it. */
   reserved_move_in: string | null; reserved_note: string | null;
   /** Which outside brokers see it (none, all, or those chosen), and whether they may offer Nova's specials on it. */
-  broker_share: BrokerShare; broker_ids: string[]; broker_specials: boolean;
+  broker_share: BrokerShare; broker_ids: string[]; broker_specials: boolean; specials_ids: string[];
   /** The page its offer was last switched on, when not Units: the make-ready board or Move-outs. */
   listed_from: 'units' | 'make_ready' | 'move_outs' | null;
 };
@@ -306,7 +306,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
   const groupsOf = (id: string) => nodeOf(foundation, id)?.groupIds ?? [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await sb.from('leasing_units')
-      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, rm_location_id, rm_unit_id, rm_prospect_id, reserved_move_in, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason, reserved_note, broker_share, broker_specials, listed_from), brokers:leasing_unit_brokers(broker_id)')
+      .select('id, name, street, property_id, unit_type, unit_type_note, bedrooms, bathrooms, sqft, kind, den, heat_included, rent_cents, status, status_since, notice_date, move_out_date, last_move_out, held_for, placed_by, rm_status, rm_status_note, rm_status_until, rm_location_id, rm_unit_id, rm_prospect_id, reserved_move_in, property:properties(name), building:buildings(name), place:leasing_places(city), facts:leasing_unit_facts(floor, elevator, step_free, offer, note, parking_included, parking_type, held_reason, reserved_note, broker_share, broker_specials, listed_from), brokers:leasing_unit_brokers(broker_id), deals:leasing_unit_broker_specials(broker_id)')
       .is('gone_at', null).order('name').range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const r of (data ?? []) as any[]) {
@@ -323,7 +323,7 @@ export async function loadUnits(sb: SupabaseClient): Promise<{ units: UnitView[]
         group_ids: groupsOf(r.property_id),
         rm_location_id: r.rm_location_id, rm_unit_id: r.rm_unit_id, rm_prospect_id: r.status === 'reserved' ? r.rm_prospect_id ?? null : null,
         reserved_move_in: r.status === 'reserved' ? r.reserved_move_in ?? null : null, reserved_note: f?.reserved_note ?? null,
-        broker_share: f?.broker_share ?? 'none', broker_specials: !!f?.broker_specials, listed_from: f?.listed_from ?? null,
+        broker_share: f?.broker_share ?? 'none', broker_specials: !!f?.broker_specials, specials_ids: ((r.deals ?? []) as any[]).map((b) => b.broker_id), listed_from: f?.listed_from ?? null,
         broker_ids: ((r.brokers ?? []) as any[]).map((b) => b.broker_id) });
     }
     if (!data || data.length < 1000) break;

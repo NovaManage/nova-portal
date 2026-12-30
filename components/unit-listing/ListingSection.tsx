@@ -25,11 +25,12 @@ export default function ListingSection({ listing, brokers, where, canList, id = 
   const [editing, setEditing] = useState(false);
   const [offer, setOffer] = useState(listing?.offer ?? true);
   const [chosen, setChosen] = useState<string[]>(chosenOf(listing, brokers));
-  const [specials, setSpecials] = useState(listing?.specials ?? false);
+  // The brokers who may offer Nova's specials, among those who see it (owner, Dec 30 2026: "allow our specials per broker").
+  const [deals, setDeals] = useState<string[]>(dealsOf(listing, chosenOf(listing, brokers)));
   /* Follows the stored listing when it changes (by its values: the pages build a new object on every render), never
      while it is being changed. */
-  const stored = JSON.stringify([listing?.offer, listing?.share, listing?.brokerIds, listing?.specials, brokers.map((b) => b.id)]);
-  const fromStored = () => { setOffer(listing?.offer ?? true); setChosen(chosenOf(listing, brokers)); setSpecials(listing?.specials ?? false); };
+  const stored = JSON.stringify([listing?.offer, listing?.share, listing?.brokerIds, listing?.specials, listing?.specialsIds, brokers.map((b) => b.id)]);
+  const fromStored = () => { setOffer(listing?.offer ?? true); setChosen(chosenOf(listing, brokers)); setDeals(dealsOf(listing, chosenOf(listing, brokers))); };
   useEffect(() => {
     if (!editing) fromStored();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -44,7 +45,12 @@ export default function ListingSection({ listing, brokers, where, canList, id = 
       </section>);
   }
   const share: BrokerShare = !chosen.length ? 'none' : brokers.length && chosen.length === brokers.length ? 'all' : 'some';
-  const save = () => run(() => saveListing(where, { offer, share, brokerIds: share === 'some' ? chosen : [], specials: share !== 'none' && specials }))
+  const dealing = deals.filter((d) => chosen.includes(d));
+  const pickBrokers = (next: string[]) => {
+    // A broker newly chosen may not offer the specials until chosen for them too; one taken off loses them.
+    setChosen(next); setDeals((d) => d.filter((x) => next.includes(x)));
+  };
+  const save = () => run(() => saveListing(where, { offer, share, brokerIds: share === 'some' ? chosen : [], specialsIds: share === 'none' ? [] : dealing }))
     .then(({ ok }) => { if (ok) setEditing(false); });
 
   return (
@@ -60,7 +66,7 @@ export default function ListingSection({ listing, brokers, where, canList, id = 
         <DL items={[
           { label: 'Listed', value: offer ? 'Yes: the leasing team offers it to renters' : 'No: held back' },
           { label: 'Outside brokers', value: offer ? brokerWords({ share, brokerIds: chosen }, brokers) : 'None while it isn’t listed' },
-          offer && share !== 'none' ? { label: 'Specials for brokers', value: specials ? 'They may offer our specials' : 'Asking rent only, no specials' } : null,
+          offer && share !== 'none' ? { label: 'May offer our specials', value: specialsWords(dealing, chosen, brokers) } : null,
         ]} />
       ) : (
         <div className="n-stack tight">
@@ -71,11 +77,12 @@ export default function ListingSection({ listing, brokers, where, canList, id = 
             hint={brokers.length ? 'Brokers see it only while it is listed, vacant and not reserved. Choosing every broker takes in brokers added later too.'
               : 'No outside brokers yet: a person signed up with the Outside broker role is one, on Leasing › Setup.'}>
             <MultiSelect id={`${id}-brokers`} form noAll bulk label="Outside brokers" all="No broker" noun="brokers" disabled={!offer || !brokers.length}
-              value={chosen} onChange={setChosen} items={brokers.map((b) => ({ key: b.id, label: b.firm ? `${b.name} (${b.firm})` : b.name }))} />
+              value={chosen} onChange={pickBrokers} items={brokers.map((b) => ({ key: b.id, label: b.firm ? `${b.name} (${b.firm})` : b.name }))} />
           </Field>
           {offer && share !== 'none' && (
-            <Field label="Brokers may offer our specials" htmlFor={`${id}-specials`} hint="Off: brokers quote the asking rent only.">
-              <Switch id={`${id}-specials`} on={specials} onChange={setSpecials} label="Brokers may offer our specials" />
+            <Field label="Brokers who may offer our specials" htmlFor={`${id}-specials`} hint="The others quote the asking rent only. Only brokers who see it can be chosen.">
+              <MultiSelect id={`${id}-specials`} form noAll bulk label="Brokers who may offer our specials" all="No broker: asking rent only" noun="brokers"
+                value={dealing} onChange={setDeals} items={brokers.filter((b) => chosen.includes(b.id)).map((b) => ({ key: b.id, label: b.firm ? `${b.name} (${b.firm})` : b.name }))} />
             </Field>)}
           <div className="n-row tight">
             <Button onClick={() => { fromStored(); setEditing(false); }}>Cancel</Button>
@@ -100,6 +107,19 @@ function chosenOf(listing: Listing | null, brokers: BrokerChoice[]) {
   if (!listing || listing.share === 'none') return [];
   if (listing.share === 'all') return brokers.map((b) => b.id);
   return listing.brokerIds.filter((id) => brokers.some((b) => b.id === id));
+}
+
+/** Who may offer the specials, as the drop-down holds them: every broker who sees it, or the chosen ones. */
+function dealsOf(listing: Listing | null, seeing: string[]) {
+  if (!listing || listing.share === 'none') return [];
+  return listing.specials ? seeing : (listing.specialsIds ?? []).filter((b) => seeing.includes(b));
+}
+
+/** Who may offer the specials, in words. */
+export function specialsWords(dealing: string[], seeing: string[], brokers: BrokerChoice[]) {
+  if (!dealing.length) return 'No broker: asking rent only';
+  if (seeing.length && dealing.length === seeing.length) return 'Every broker who sees it';
+  return brokers.filter((b) => dealing.includes(b.id)).map((b) => b.name).join(', ');
 }
 
 /** The brokers in words: none, every one, or their names. */

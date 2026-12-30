@@ -12,12 +12,13 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
 import { refusalAll, type Need } from '@/lib/permissions/server';
-import { listingProblem, type BrokerShare } from '@/lib/unit-listing';
+import { listingProblem, specialsChoice, type BrokerShare } from '@/lib/unit-listing';
 import type { Result } from '@/lib/actions';
 
 const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 
-export type ListingInput = { offer: boolean; share: BrokerShare; brokerIds: string[]; specials: boolean };
+/** `specialsIds`: the brokers who may offer Nova's specials (owner, Dec 30 2026: per broker); every one who sees it is saved as all. */
+export type ListingInput = { offer: boolean; share: BrokerShare; brokerIds: string[]; specialsIds: string[] };
 export type ListingFrom = { from: 'units'; unitId: string } | { from: 'make_ready'; planId: number } | { from: 'move_outs'; locationId: number; leaseId: number };
 
 const CHECKS: Record<ListingFrom['from'], Array<[string, Need]>> = {
@@ -74,9 +75,16 @@ export async function saveListing(where: ListingFrom, x: ListingInput): Promise<
     brokerIds = ((data ?? []) as any[]).map((b) => b.id);
     if (!brokerIds.length) return { ok: false, error: 'Choose at least one active broker.' };
   }
+  // Who may offer the specials: among the brokers who see it. Every one who sees it is saved as all.
+  let seeing = brokerIds;
+  if (x.share === 'all') {
+    const { data } = await db.from('leasing_brokers').select('id').eq('active', true).not('user_id', 'is', null);
+    seeing = ((data ?? []) as any[]).map((b) => b.id);
+  }
+  const deals = specialsChoice(x.share, seeing, Array.isArray(x.specialsIds) ? x.specialsIds.filter(isId) : []);
   const now = new Date().toISOString();
   const { error } = await db.from('leasing_unit_facts').upsert({ id: unitId, offer: x.offer, held_reason: x.offer ? null : undefined, broker_share: x.share,
-    broker_specials: !!x.specials, listed_from: where.from, updated_at: now, updated_by: me.id }, { onConflict: 'id' });
+    broker_specials: deals.all, listed_from: where.from, updated_at: now, updated_by: me.id }, { onConflict: 'id' });
   if (error) return { ok: false, error: `It couldn’t be saved: ${error.message}` };
   // The chosen brokers: replace the list. The service client isn't refused a delete, so the delete always takes.
   const del = await db.from('leasing_unit_brokers').delete().eq('unit_id', unitId);
@@ -84,6 +92,12 @@ export async function saveListing(where: ListingFrom, x: ListingInput): Promise<
   if (brokerIds.length) {
     const ins = await db.from('leasing_unit_brokers').insert(brokerIds.map((b) => ({ unit_id: unitId, broker_id: b, created_by: me.id })));
     if (ins.error) return { ok: false, error: `The brokers couldn’t be saved: ${ins.error.message}` };
+  }
+  const delS = await db.from('leasing_unit_broker_specials').delete().eq('unit_id', unitId);
+  if (delS.error) return { ok: false, error: `Who may offer the specials couldn’t be changed: ${delS.error.message}` };
+  if (deals.ids.length) {
+    const insS = await db.from('leasing_unit_broker_specials').insert(deals.ids.map((b) => ({ unit_id: unitId, broker_id: b, created_by: me.id })));
+    if (insS.error) return { ok: false, error: `Who may offer the specials couldn’t be saved: ${insS.error.message}` };
   }
   revalidatePath('/leasing/units');
   revalidatePath('/leasing/brokers');

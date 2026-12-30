@@ -2270,7 +2270,7 @@ a.n-month-more:hover { color: var(--ink-900); text-decoration: underline; }
 .n-map { position: relative; overflow: hidden; height: clamp(360px, 62vh, 680px); border: 1px solid var(--line); border-radius: var(--radius-xl);
   background: var(--paper-2); touch-action: none; cursor: grab; user-select: none; }
 .n-map:active { cursor: grabbing; }
-.n-map-tiles { position: absolute; inset: 0; filter: grayscale(1) sepia(0.12) contrast(0.92) brightness(1.04); }
+.n-map-tiles { position: absolute; inset: 0; }
 .n-map-tile { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: var(--s); max-width: none; pointer-events: none; }
 .n-map-pin { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -100%); z-index: 1;
   padding: var(--space-2) var(--space-4); border: 1px solid var(--ink-900); border-radius: var(--radius-full);
@@ -2306,5 +2306,34 @@ a.n-month-more:hover { color: var(--ink-900); text-decoration: underline; }
   border-top: 1px solid var(--line-soft); color: var(--ink-500); font-size: var(--text-sm); }
 /* A town's heading over its units: the name, then how many and from what rent. */
 .n-town { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3) var(--space-6);
-  padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
-.n-town-name { margin: 0; font-family: var(--font-display); font-size: var(--text-h2); color: var(--ink-900); }
+  padding: var(--space-5) var(--space-7); border-radius: var(--radius-lg); border-left: 4px solid var(--hue, var(--ink-900));
+  background: var(--hue-wash, var(--paper-2)); }
+.n-town-name { margin: 0; font-family: var(--font-display); font-size: var(--text-h2); color: var(--hue, var(--ink-900)); }
+.n-town .n-sub { color: var(--ink-700); font-weight: 600; }
+/* A listing's special, on its own tint so a broker sees it at a glance. */
+.n-listing-special { align-self: flex-start; padding: var(--space-1) var(--space-4); border-radius: var(--radius-sm);
+  background: var(--ok-100); color: var(--ok-700); font-size: var(--text-sm); font-weight: 600; }
+/* Each town its own colour (owner, Dec 30 2026: "give the by town and list a bit more color"): the town's heading, the
+   top edge of its cards and its chip in the list. Category colours only, never the state colours (DESIGN.md). */
+.n-hue-1 { --hue: var(--cat-teal); --hue-wash: var(--cat-teal-100); }
+.n-hue-2 { --hue: var(--cat-plum); --hue-wash: var(--cat-plum-100); }
+.n-hue-3 { --hue: var(--info-700); --hue-wash: var(--info-100); }
+.n-hue-4 { --hue: var(--cat-rose); --hue-wash: var(--cat-rose-100); }
+.n-hue-5 { --hue: var(--gold-800); --hue-wash: var(--gold-wash); }
+.n-hue-6 { --hue: var(--cat-slate); --hue-wash: var(--cat-slate-100); }
+.n-hue-1 .n-listing, .n-hue-2 .n-listing, .n-hue-3 .n-listing, .n-hue-4 .n-listing, .n-hue-5 .n-listing, .n-hue-6 .n-listing {
+  border-top: 3px solid var(--hue); }
+.n-chip[class*="n-hue-"] { background: var(--hue-wash); color: var(--hue); }
+.n-listing[aria-current="true"] { outline: 2px solid var(--hue, var(--ink-900)); outline-offset: 2px; }
+.n-listing:focus { outline: 2px solid var(--hue, var(--ink-900)); outline-offset: 2px; }
+
+/* The short card over a picked pin (PlaceMap's popup): a few words and links to the full details. */
+.n-map-pop { position: absolute; left: var(--x); top: var(--y); z-index: 5; width: min(300px, calc(100% - var(--space-8)));
+  transform: translate(-50%, calc(-100% - 40px)); padding: var(--space-6) var(--space-7); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-2); cursor: default;
+  max-height: calc(100% - var(--space-8)); overflow: auto; }
+.n-map-pop.below { transform: translate(-50%, var(--space-4)); }
+.n-map-pop-close { position: absolute; top: var(--space-3); right: var(--space-3); display: grid; place-items: center;
+  width: 28px; height: 28px; border: 0; border-radius: var(--radius-full); background: none; color: var(--ink-500); cursor: pointer; }
+.n-map-pop-close:hover { background: var(--paper-2); color: var(--ink-900); }
+.n-map-pop-unit { padding-top: var(--space-4); border-top: 1px solid var(--line-soft); }
