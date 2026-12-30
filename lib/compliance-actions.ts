@@ -12,7 +12,7 @@ import { REASONS, REASON_LABEL, addDays, typedOverCap, type Reason, type Span } 
 import { signedIn, type TechOrder } from '@/lib/compliance-data';
 import { recordBoardCheck, runCompliance } from '@/lib/compliance-run';
 import { readAll } from '@/lib/supabase/read-all';
-import { closedBefore, type HistEvent, type HistKind, type HistOrder } from '@/lib/compliance-assigned';
+import { type HistEvent, type HistKind, type HistOrder } from '@/lib/compliance-assigned';
 import { dtf } from '@/lib/dates';
 
 
@@ -162,7 +162,9 @@ export async function periodOrders(input: { from: string; to: string }): Promise
 }
 
 /** A work order or inspection behind a number on Assigned and completed: where, what and its AppWork number. */
-export type AssignedJob = { id: number; where: string; what: string; created: string | null; completed: string | null };
+export type AssignedJob = { id: number; where: string; what: string; created: string | null; completed: string | null;
+  /** Who has it now (whoever completed it, once it is done); null is no one. */
+  holder?: string | null };
 export type AssignedRead = {
   orders: HistOrder[]; jobs: Record<number, AssignedJob>; names: Record<number, string>;
   /** Inspections by their creation day and whoever holds them now (AppWork gives the portal no history for them). */
@@ -187,7 +189,7 @@ export async function assignedPeriod(input: { from: string; to: string }): Promi
     const cols = 'order_id, state, assigned_to, assigned_to_id, assigned_to_type, created_at_aw, assigned_at, completed_at, seen_at, property_name, unit_number, category, subcategory';
     /* Every order that could be open at the start, or changed in the period: created by its end, and not
        completed before its start (a completed order's completed_at is its last completion, so one reopened
-       later is here). Cancelled ones are all here: AppWork gives no cancellation time on the order. One with no
+       later is here). Cancelled ones are left out: no number here counts them (owner, Dec 30 2026). One with no
        creation date is here too: `lte` alone drops it without a word, and with it a handover (Dec 23 2026). */
     /* Each order comes with its history in the one request, and the inspections and the last good read are asked for
        at the same time (owner, Dec 23 2026: a month took over nine seconds; the history was asked for afterwards,
@@ -195,6 +197,7 @@ export async function assignedPeriod(input: { from: string; to: string }): Promi
     const [{ data: good }, { data: rows, error }, { data: insp, error: e2 }] = await Promise.all([
       me.sb.from('compliance_runs').select('started_at').eq('status', 'done').order('finished_at', { ascending: false }).limit(1).maybeSingle(),
       readAll<any>(() => me.sb.from('compliance_work_orders').select(`${cols}, history:compliance_order_assignments(event_id, kind, tech_id, tech_name, at)`)
+        .neq('state', 'cancelled')
         .or(`created_at_aw.is.null,created_at_aw.lte.${toTs}`).or(`state.neq.completed,completed_at.gte.${fromTs}`).order('order_id')),
       readAll<any>(() => me.sb.from('compliance_tech_inspections')
         .select('inspection_id, tech_id, assigned_to, state, created_at_aw, completed_at, seen_at, template, property_name, unit_number')
@@ -209,7 +212,6 @@ export async function assignedPeriod(input: { from: string; to: string }): Promi
       if (r.state === 'open' && good?.started_at && r.seen_at && r.seen_at < good.started_at) return false;
       const list: HistEvent[] = (r.history ?? []).map((e: any) => ({ id: Number(e.event_id), at: e.at, kind: e.kind as HistKind, techId: e.tech_id != null ? Number(e.tech_id) : null }))
         .sort((a: HistEvent, b: HistEvent) => a.id - b.id);
-      if (closedBefore(r.state, r.completed_at ?? null, list, fromTs)) return false;
       if (list.length) events.set(Number(r.order_id), list);
       for (const e of [...(r.history ?? [])].sort((a: any, b: any) => a.event_id - b.event_id)) {
         if (e.tech_id != null && e.tech_name && (e.kind === 'assigned' || e.kind === 'revoked')) names[Number(e.tech_id)] = e.tech_name;
@@ -223,7 +225,7 @@ export async function assignedPeriod(input: { from: string; to: string }): Promi
       const holderId = r.assigned_to_id != null && isTech(r.assigned_to_type) ? Number(r.assigned_to_id) : null;
       if (holderId != null && r.assigned_to) names[holderId] ??= r.assigned_to;
       jobs[Number(r.order_id)] = { id: Number(r.order_id), where: [r.property_name, r.unit_number].filter(Boolean).join('\u00a0· '),
-        what: [r.category, r.subcategory].filter(Boolean).join(' · '), created: r.created_at_aw, completed: r.completed_at };
+        what: [r.category, r.subcategory].filter(Boolean).join(' · '), created: r.created_at_aw, completed: r.completed_at, holder: r.assigned_to ?? null };
       return { id: Number(r.order_id), state: r.state, holderId, holderName: r.assigned_to ?? null, createdAt: r.created_at_aw, assignedAt: r.assigned_at,
         completedAt: r.completed_at, events: events.get(Number(r.order_id)) ?? null };
     });
