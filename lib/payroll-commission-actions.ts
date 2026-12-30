@@ -14,7 +14,7 @@ import { payReader } from '@/lib/permissions/pay-reader';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { rmConfigured } from '@/lib/rm-client';
 import { analyseCommission, type LineTarget } from '@/lib/payroll-commission-rm';
-import { AGENT_SETTING, codeKey, parseAgentList, readAgentSetting, type AgentUnit } from '@/lib/payroll-commission-agent';
+import { AGENT_SETTING, codeKey, parseAgentList, readAgentSetting, unitsFor, type AgentUnit } from '@/lib/payroll-commission-agent';
 
 // The portal's one action answer (lib/actions.ts), passed on for the pages that import it from here.
 import type { Result } from '@/lib/actions';
@@ -281,7 +281,7 @@ export async function fixAgentUnit(runId: string, i: number, was: string, code: 
     const line = a.list?.lines?.[i];
     took = Boolean(line && line.code === was);
     if (!took) return a;
-    const lines = a.list.lines.map((l: any, j: number) => (j === i ? { ...l, code: unit.code } : l));
+    const lines = a.list.lines.map((l: any, j: number) => (j === i ? { ...l, code: unit.code, sure: true } : l));
     // Rent Manager was not asked about this unit, so the list is checked again.
     return { ...a, list: { ...a.list, lines, at: new Date().toISOString() } };
   });
@@ -310,8 +310,8 @@ export async function checkAgentList(runId: string): Promise<Result> {
   const period = { startsOn: per.starts_on as string, endsOn: per.ends_on as string };
   const units = await agentUnits(c.db);
   const { rmOf, portfolio, shortAt, locations } = await rmPlaces(c.db);
-  const mine = [...new Map((list.lines as any[]).map((l) => units.get(codeKey(l.code))).filter(Boolean)
-    .map((u: any) => [codeKey(u.code), u as AgentUnit])).values()];
+  const mine = [...new Map((list.lines as any[]).flatMap((l) => unitsFor(l.code, units))
+    .map((u) => [codeKey(u.code), u] as const)).values()];
   const targets: LineTarget[] = mine.map((u) => ({ key: codeKey(u.code), code: u.code, typeCode: 'MI', unitName: u.rmUnit ?? null,
     shortName: u.shortName, portfolio: u.shortName ? portfolio.get(u.shortName) ?? null : null,
     rm: u.shortName ? rmOf.get(u.shortName) ?? null : null,
@@ -351,9 +351,10 @@ export async function decideAgentUnit(runId: string, code: string, pay: boolean 
   const long = noteTooLong(why);
   if (long) return { ok: false, error: long };
   const key = codeKey(code);
+  const units = await agentUnits(c.db);
   let took = false;
   const lost = await changeAgent(c.sb, runId, (a) => {
-    took = (a.list?.lines ?? []).some((l: any) => codeKey(l.code) === key);
+    took = (a.list?.lines ?? []).some((l: any) => codeKey(l.code) === key || unitsFor(l.code, units).some((u) => codeKey(u.code) === key));
     if (!took) return a;
     const decisions = { ...(a.decisions ?? {}) };
     if (pay === null) delete decisions[key];
@@ -408,6 +409,7 @@ export async function setCommissionAgent(v: { locationId: number; vendorId: numb
     value: JSON.stringify({ locationId, locationName: loc.name, vendorId, vendorName, amountCents }),
     updated_by: user?.id ?? null, updated_at: new Date().toISOString() }, { onConflict: 'key' });
   if (error) return { ok: false, error: error.message };
+  revalidatePath('/payroll/setup');
   revalidatePath('/payroll/runs', 'layout');
   return { ok: true, message: `Saved: ${vendorName}, ${loc.name}.` };
 }

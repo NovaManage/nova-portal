@@ -11,7 +11,8 @@ import { personName } from '@/lib/payroll-words';
 import { NOTICES } from '@/lib/payroll-notify';
 import { payReader, tableReader } from '@/lib/permissions/pay-reader';
 import { hideTypedRows, stripColumns, stripWorkStates, redactSetupChecks } from '@/lib/permissions/redact';
-import { holds, refusalAll } from '@/lib/permissions/server';
+import { holds, myPermissions, refusalAll } from '@/lib/permissions/server';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { setupChecks } from '@/lib/payroll-setup-checks';
 import { ctsavingsMatches } from '@/lib/ctsavings-actions';
 import { rmConfigured, rmPostingEnabled, rmEnvironment } from '@/lib/rm-client';
@@ -113,6 +114,21 @@ export async function loadReminders(sb: any) {
     reminders: reminders ?? [],
     periods: Object.fromEntries(((periods ?? []) as any[]).map((p) => [p.id, { runType: p.run_type, startsOn: p.starts_on, endsOn: p.ends_on }])),
   };
+}
+
+/** The commission agent paid by check, and Rent Manager's locations for whoever may change who that is. */
+export async function loadAgent(sb: any) {
+  if (await refusalAll(sb, [['payroll.setup.emails', 'view']])) return null;
+  const [{ AGENT_SETTING, readAgentSetting }, { can }, perms] = await Promise.all([
+    import('@/lib/payroll-commission-agent'), import('@/lib/permissions/redact'), myPermissions()]);
+  const { data } = await sb.from('payroll_settings').select('value').eq('key', AGENT_SETTING).maybeSingle();
+  const who = readAgentSetting((data as any)?.value);
+  const canSet = holds(perms, 'payroll.setup.emails', 'edit') && holds(perms, 'payroll.runs', 'edit');
+  const { data: locs } = canSet
+    ? await supabaseAdmin().from('rm_properties').select('location_id, location_name').is('gone_at', null) : { data: [] };
+  return { canSet, who: who && { ...who, amountCents: can(perms, 'commissions') ? who.amountCents : null },
+    locations: [...new Map(((locs ?? []) as any[]).map((l) => [Number(l.location_id), String(l.location_name)])).entries()]
+      .map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 /**
