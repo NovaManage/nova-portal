@@ -256,9 +256,9 @@ export async function awMakeReadiesChangedSince(iso: string): Promise<boolean> {
   return rows.length > 0 || Number(body?.total ?? 0) > 0;
 }
 
-/** Every make ready AppWork has, whatever its status, each with its tasks (GET /make_readies): for checking the board the portal keeps. */
-export async function awMakeReadies(): Promise<any[]> {
-  return readPages((n) => get('/make_readies', { page_number: n, page_size: PAGE }));
+/** Every make ready AppWork has (at some properties, or all), whatever its status, each with its tasks (GET /make_readies). */
+export async function awMakeReadies(propertyIds?: number[]): Promise<any[]> {
+  return readPages((n) => get('/make_readies', { ...(propertyIds ? { property_ids: propertyIds.join(',') } : {}), page_number: n, page_size: PAGE }));
 }
 
 /** One make ready with its tasks (GET /make_readies/{id}), whichever list it is in on the board; null when AppWork has none by that id. */
