@@ -554,7 +554,7 @@ CREATE FUNCTION private.change_log_section(t text) RETURNS text
     when t in ('appwork_paint_jobs', 'appwork_rm_units', 'appwork_translations', 'appwork_tub_jobs', 'appwork_tub_orders', 'payroll_approvals', 'payroll_bill_groups', 'payroll_commission_types', 'payroll_ctsavings_matches', 'payroll_ctsavings_roster', 'payroll_ctsavings_uploads', 'payroll_data_stamp', 'payroll_departments', 'payroll_employee_settings', 'payroll_employee_work_state', 'payroll_employees', 'payroll_exception_reviews', 'payroll_exception_sends', 'payroll_fc_pull_log', 'payroll_fc_snapshots', 'payroll_gl', 'payroll_gl_accounts', 'payroll_invoice_targets', 'payroll_listing_locations', 'payroll_locations', 'payroll_manager_assignments', 'payroll_notifications_sent', 'payroll_options', 'payroll_period_notes', 'payroll_periods', 'payroll_properties', 'payroll_punch_edits', 'payroll_rate_kinds', 'payroll_rates', 'payroll_reminders', 'payroll_review_confirmations', 'payroll_review_rows', 'payroll_rm_discovery', 'payroll_rm_gl_overrides', 'payroll_rm_jobs', 'payroll_rm_location_checks', 'payroll_rm_mappings', 'payroll_rm_postings', 'payroll_run_adjustments', 'payroll_run_cache', 'payroll_run_demos', 'payroll_run_events', 'payroll_run_guide', 'payroll_run_inputs', 'payroll_run_types', 'payroll_runs', 'payroll_settings', 'payroll_units', 'payroll_wc_types') then 'payroll'
     when t in ('collections_alloc_groups', 'collections_calls', 'collections_cases', 'collections_court_docs', 'collections_cycles', 'collections_dashboard_runs', 'collections_events', 'collections_mail_log', 'collections_pm_contacts', 'collections_previews', 'collections_reviews', 'collections_rm_writes', 'collections_settings', 'collections_sheet_import') then 'collections'
     when t in ('compliance_accepted_time', 'compliance_inspections', 'compliance_make_readies', 'compliance_move_outs', 'compliance_mr_cards', 'compliance_mr_crews', 'compliance_mr_items', 'compliance_mr_state', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_order_assignments', 'compliance_runs', 'compliance_settings', 'compliance_tech_inspections', 'compliance_vio_cases', 'compliance_vio_docs', 'compliance_vio_events', 'compliance_vio_issuers', 'compliance_vio_items', 'compliance_vio_orders', 'compliance_vio_settings', 'compliance_vio_writes', 'compliance_work_orders') then 'compliance'
-    when t in ('leasing_agent_properties', 'leasing_agents', 'leasing_autoreplies', 'leasing_brokers', 'leasing_calls', 'leasing_events', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_knowledge', 'leasing_lead_rm', 'leasing_leads', 'leasing_listings', 'leasing_offers', 'leasing_places', 'leasing_research_runs', 'leasing_research_threads', 'leasing_rm_writes', 'leasing_settings', 'leasing_showings', 'leasing_unit_brokers', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_units') then 'leasing'
+    when t in ('leasing_agent_properties', 'leasing_agents', 'leasing_autoreplies', 'leasing_brokers', 'leasing_calls', 'leasing_events', 'leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_knowledge', 'leasing_lead_rm', 'leasing_leads', 'leasing_listings', 'leasing_offers', 'leasing_places', 'leasing_research_runs', 'leasing_research_threads', 'leasing_rm_writes', 'leasing_settings', 'leasing_showings', 'leasing_unit_broker_specials', 'leasing_unit_brokers', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_units') then 'leasing'
     when t in ('inventory_count_lines', 'inventory_counts', 'inventory_documents', 'inventory_excluded', 'inventory_flags', 'inventory_items', 'inventory_lots', 'inventory_move_costs', 'inventory_moves', 'inventory_piece_costs', 'inventory_pieces', 'inventory_purchase_lines', 'inventory_purchases', 'inventory_rm_customers', 'inventory_rm_map', 'inventory_rm_plan', 'inventory_rm_postings', 'inventory_run_bills', 'inventory_run_lines', 'inventory_runs', 'inventory_settings', 'inventory_units', 'inventory_vendor_lines') then 'inventory'
     when t in ('accrual_entries', 'ai_settings', 'broker_contacts', 'broker_emails', 'brokerages', 'carriers', 'cash_events', 'claim_communications', 'claim_documents', 'claims', 'coverage_standards', 'document_readings', 'entities', 'exclusions', 'finance_agreement_policies', 'finance_companies', 'gl_accounts', 'notice_conditions', 'notice_reminders_sent', 'policies', 'policy_actions', 'policy_allocations', 'policy_coverage_terms', 'policy_documents', 'policy_finance_terms', 'policy_links', 'policy_notices', 'policy_types', 'quote_comparisons', 'quote_documents', 'quote_exclusions', 'quote_review_answers', 'quote_revisions', 'quote_standards', 'quote_sublimits', 'rec_events', 'rec_letters', 'rec_settings', 'rec_submission_items', 'rec_submissions', 'recommendation_documents', 'recommendations', 'renewal_briefs', 'renewal_comparisons', 'renewal_cycles', 'renewal_events', 'renewal_learnings', 'renewal_quotes', 'renewal_reminders_sent', 'renewal_runs', 'renewal_settings', 'renewal_side_by_side', 'renewal_tasks', 'sublimits') then 'insurance'
     when t like 'payroll\_%' then 'payroll'
@@ -1647,24 +1647,37 @@ ALTER FUNCTION private.insurance_unit_counts() OWNER TO postgres;
 --
 
 CREATE FUNCTION private.inventory_drop_purchase(pid uuid) RETURNS uuid
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  select private.inventory_drop_purchase(pid, false)
+$$;
+
+ALTER FUNCTION private.inventory_drop_purchase(pid uuid) OWNER TO postgres;
+
+--
+-- Name: inventory_drop_purchase(uuid, boolean); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.inventory_drop_purchase(pid uuid, keep_postings boolean) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
 declare why text; p record;
 begin
   select id, created_at, document_id into p from inventory_purchases where id = pid for update;
-  why := private.inventory_purchase_lock(pid);
+  why := private.inventory_purchase_lock(pid, keep_postings);
   if why is not null then raise exception '%', why using errcode = 'P0001'; end if;
   delete from inventory_moves m using inventory_purchase_lines l
    where l.purchase_id = pid and l.stock and m.kind = 'receive' and m.piece_id is null and m.item_id = l.item_id
      and m.qty = l.qty and m.at = p.created_at;
   delete from inventory_pieces pc using inventory_purchase_lines l where l.purchase_id = pid and pc.purchase_line_id = l.id;
-  delete from inventory_rm_postings where purchase_id = pid;
+  if not keep_postings then delete from inventory_rm_postings where purchase_id = pid; end if;
   delete from inventory_purchases where id = pid;
   return p.document_id;
 end $$;
 
-ALTER FUNCTION private.inventory_drop_purchase(pid uuid) OWNER TO postgres;
+ALTER FUNCTION private.inventory_drop_purchase(pid uuid, keep_postings boolean) OWNER TO postgres;
 
 --
 -- Name: inventory_purchase_lock(uuid); Type: FUNCTION; Schema: private; Owner: postgres
@@ -1674,12 +1687,27 @@ CREATE FUNCTION private.inventory_purchase_lock(pid uuid) RETURNS text
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
+  select private.inventory_purchase_lock(pid, false)
+$$;
+
+ALTER FUNCTION private.inventory_purchase_lock(pid uuid) OWNER TO postgres;
+
+--
+-- Name: inventory_purchase_lock(uuid, boolean); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.inventory_purchase_lock(pid uuid, for_edit boolean) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
   select case
     when not exists (select 1 from inventory_purchases where id = pid) then 'That purchase isn’t here.'
-    when exists (select 1 from inventory_rm_postings where purchase_id = pid and (rm_id is not null or state in ('posted', 'waiting_check')))
-      then 'It is in Rent Manager already. Change it there, or void it there and then here.'
     when exists (select 1 from inventory_rm_postings where purchase_id = pid and state in ('posting', 'unknown'))
       then 'It may be in Rent Manager: look for it first (Check in Rent Manager).'
+    when for_edit and exists (select 1 from inventory_rm_postings where purchase_id = pid and kind = 'vendor_bill' and paid_at is not null)
+      then 'Its bill is paid in Rent Manager, so it can’t change here. Ask the office to change it there.'
+    when not for_edit and exists (select 1 from inventory_rm_postings where purchase_id = pid and (rm_id is not null or state in ('posted', 'waiting_check')))
+      then 'It is in Rent Manager already. Change it with Edit, or void it there and then here.'
     when exists (select 1 from inventory_pieces pc join inventory_purchase_lines l on l.id = pc.purchase_line_id
                   where l.purchase_id = pid and pc.status <> 'ordered')
       then 'An appliance from it has been received or placed already.'
@@ -1693,7 +1721,7 @@ CREATE FUNCTION private.inventory_purchase_lock(pid uuid) RETURNS text
     else null end
 $$;
 
-ALTER FUNCTION private.inventory_purchase_lock(pid uuid) OWNER TO postgres;
+ALTER FUNCTION private.inventory_purchase_lock(pid uuid, for_edit boolean) OWNER TO postgres;
 
 --
 -- Name: inventory_serial_first(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -5101,6 +5129,21 @@ $$;
 ALTER FUNCTION public.inventory_lead_recipients() OWNER TO postgres;
 
 --
+-- Name: inventory_purchase_edit_lock(uuid); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.inventory_purchase_edit_lock(pid uuid) RETURNS text
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+begin
+  if not private.can('inventory.purchases.purchases', 'view') then return 'You can’t see purchases.'; end if;
+  return private.inventory_purchase_lock(pid, true);
+end $$;
+
+ALTER FUNCTION public.inventory_purchase_edit_lock(pid uuid) OWNER TO postgres;
+
+--
 -- Name: inventory_purchase_lock(uuid); Type: FUNCTION; Schema: public; Owner: postgres
 --
 
@@ -5125,7 +5168,7 @@ CREATE FUNCTION public.inventory_save_purchase(p jsonb) RETURNS uuid
     AS $$
 declare
   pid uuid; lid uuid; ln jsonb; i int; serial text; cost int; total int := 0; today date := (now() at time zone 'America/New_York')::date;
-  it record; serials jsonb; pc uuid;
+  it record; serials jsonb; pc uuid; old uuid := (p->>'replace_id')::uuid; kept uuid[] := '{}';
 begin
   if not private.can('inventory.purchases.purchases', 'edit') then
     raise exception 'You can’t save purchases.' using errcode = '42501';
@@ -5133,10 +5176,9 @@ begin
   if coalesce(trim(p->>'vendor_name'), '') = '' then raise exception 'Fill in the vendor.'; end if;
   if (p->>'doc_date') is null then raise exception 'Fill in the document’s date.'; end if;
   if jsonb_array_length(coalesce(p->'lines', '[]')) = 0 then raise exception 'The purchase has no lines.'; end if;
-  -- An edit replaces the purchase it was opened from, in this same transaction, when nothing from it has
-  -- gone anywhere yet (owner, Dec 29 2026); a refusal leaves the purchase as it was.
-  if (p->>'replace_id') is not null then
-    perform private.inventory_drop_purchase((p->>'replace_id')::uuid);
+  if old is not null then
+    select coalesce(array_agg(id), '{}') into kept from inventory_rm_postings where purchase_id = old;
+    perform private.inventory_drop_purchase(old, true);
   end if;
   if (p->>'document_id') is not null and exists (select 1 from inventory_purchases where document_id = (p->>'document_id')::uuid and status = 'saved') then
     raise exception 'This document is saved already.';
@@ -5151,6 +5193,13 @@ begin
   exception when unique_violation then
     raise exception 'This vendor’s document % is saved already.', p->>'doc_number' using errcode = 'P0001', hint = 'duplicate';
   end;
+
+  if cardinality(kept) > 0 then
+    update inventory_rm_postings
+       set purchase_id = pid, doc_key = replace(doc_key, old::text, pid::text),
+           needs_update_at = case when kind in ('purchase_order', 'vendor_bill') and rm_id is not null and state in ('posted', 'waiting_check') then now() else null end
+     where id = any(kept);
+  end if;
 
   for ln in select * from jsonb_array_elements(p->'lines') loop
     insert into inventory_purchase_lines (purchase_id, sort, description, model, sku, item_id, stock, qty, cents, share_cents, total_cents,
@@ -8400,6 +8449,7 @@ CREATE TABLE public.inventory_rm_postings (
     checked_at timestamp with time zone,
     paid_at timestamp with time zone,
     paid_ref text,
+    needs_update_at timestamp with time zone,
     CONSTRAINT inventory_rm_postings_kind_check CHECK ((kind = ANY (ARRAY['purchase_order'::text, 'vendor_bill'::text, 'invoice'::text, 'location_bill'::text, 'attachment'::text]))),
     CONSTRAINT inventory_rm_postings_state_check CHECK ((state = ANY (ARRAY['posting'::text, 'posted'::text, 'unknown'::text, 'failed'::text, 'closed_period'::text, 'waiting_check'::text])))
 );
@@ -8411,6 +8461,12 @@ ALTER TABLE public.inventory_rm_postings OWNER TO postgres;
 --
 
 COMMENT ON COLUMN public.inventory_rm_postings.paid_ref IS 'The Rent Manager reference (check number) of the check or checks that paid this bill, read with paid_at.';
+
+--
+-- Name: COLUMN inventory_rm_postings.needs_update_at; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.inventory_rm_postings.needs_update_at IS 'The purchase was edited after this went to Rent Manager: to be updated there (lib/inventory-rm.ts updatePosted), then cleared.';
 
 --
 -- Name: inventory_run_bills; Type: TABLE; Schema: public; Owner: postgres
@@ -9064,7 +9120,7 @@ CREATE TABLE public.leasing_rm_writes (
     detail jsonb DEFAULT '{}'::jsonb NOT NULL,
     ok boolean NOT NULL,
     error text,
-    CONSTRAINT leasing_rm_writes_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'move_in'::text, 'create_prospect'::text, 'transfer'::text, 'lost'::text, 'history'::text, 'release'::text])))
+    CONSTRAINT leasing_rm_writes_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'move_in'::text, 'create_prospect'::text, 'transfer'::text, 'lost'::text, 'history'::text, 'release'::text, 'ssn'::text])))
 );
 
 ALTER TABLE public.leasing_rm_writes OWNER TO postgres;
@@ -9200,6 +9256,26 @@ COMMENT ON COLUMN public.leasing_showings.unit_ids IS 'The units the showing is 
 COMMENT ON COLUMN public.leasing_showings.gap_minutes IS 'Minutes between one unit and the next, as chosen when booking (0 to 60). Null: booked before the choice; its length used the estimated drive.';
 
 --
+-- Name: leasing_unit_broker_specials; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.leasing_unit_broker_specials (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit_id uuid NOT NULL,
+    broker_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid
+);
+
+ALTER TABLE public.leasing_unit_broker_specials OWNER TO postgres;
+
+--
+-- Name: TABLE leasing_unit_broker_specials; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON TABLE public.leasing_unit_broker_specials IS 'The outside brokers who may offer Nova''s specials on a unit, when not every broker who sees it may (leasing_unit_facts.broker_specials off).';
+
+--
 -- Name: leasing_unit_brokers; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -9255,6 +9331,12 @@ ALTER TABLE public.leasing_unit_facts OWNER TO postgres;
 --
 
 COMMENT ON COLUMN public.leasing_unit_facts.broker_share IS 'Which outside brokers see the unit while it is vacant, offered and not reserved: none, all, or those in leasing_unit_brokers.';
+
+--
+-- Name: COLUMN leasing_unit_facts.broker_specials; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_unit_facts.broker_specials IS 'Every broker who sees the unit may offer Nova''s specials; when off, only those in leasing_unit_broker_specials.';
 
 --
 -- Name: leasing_unit_reads; Type: TABLE; Schema: public; Owner: postgres
@@ -14263,6 +14345,20 @@ ALTER TABLE ONLY public.leasing_showings
     ADD CONSTRAINT leasing_showings_pkey PRIMARY KEY (id);
 
 --
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_broker_specials
+    ADD CONSTRAINT leasing_unit_broker_specials_pkey PRIMARY KEY (id);
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_unit_id_broker_id_key; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_broker_specials
+    ADD CONSTRAINT leasing_unit_broker_specials_unit_id_broker_id_key UNIQUE (unit_id, broker_id);
+
+--
 -- Name: leasing_unit_brokers leasing_unit_brokers_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -16004,6 +16100,12 @@ CREATE INDEX leasing_showings_lead ON public.leasing_showings USING btree (lead_
 CREATE INDEX leasing_showings_starts ON public.leasing_showings USING btree (starts_at);
 
 --
+-- Name: leasing_unit_broker_specials_broker; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX leasing_unit_broker_specials_broker ON public.leasing_unit_broker_specials USING btree (broker_id);
+
+--
 -- Name: leasing_unit_brokers_broker; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -16977,6 +17079,12 @@ CREATE TRIGGER leasing_settings_log AFTER INSERT OR DELETE OR UPDATE ON public.l
 --
 
 CREATE TRIGGER leasing_showings_log AFTER INSERT OR DELETE OR UPDATE ON public.leasing_showings FOR EACH ROW EXECUTE FUNCTION private.log_changes();
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_log; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER leasing_unit_broker_specials_log AFTER INSERT OR DELETE OR UPDATE ON public.leasing_unit_broker_specials FOR EACH ROW EXECUTE FUNCTION private.log_changes();
 
 --
 -- Name: leasing_unit_brokers leasing_unit_brokers_log; Type: TRIGGER; Schema: public; Owner: postgres
@@ -19033,6 +19141,27 @@ ALTER TABLE ONLY public.leasing_showings
 
 ALTER TABLE ONLY public.leasing_showings
     ADD CONSTRAINT leasing_showings_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.leasing_units(id) ON DELETE SET NULL;
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_broker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_broker_specials
+    ADD CONSTRAINT leasing_unit_broker_specials_broker_id_fkey FOREIGN KEY (broker_id) REFERENCES public.leasing_brokers(id) ON DELETE CASCADE;
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_broker_specials
+    ADD CONSTRAINT leasing_unit_broker_specials_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.leasing_unit_broker_specials
+    ADD CONSTRAINT leasing_unit_broker_specials_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.leasing_units(id) ON DELETE CASCADE;
 
 --
 -- Name: leasing_unit_brokers leasing_unit_brokers_broker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
@@ -23344,6 +23473,40 @@ CREATE POLICY leasing_showings_scope ON public.leasing_showings AS RESTRICTIVE T
 CREATE POLICY leasing_showings_update ON public.leasing_showings FOR UPDATE TO authenticated USING (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can)) WITH CHECK (( SELECT private.can('leasing.leads.leads'::text, 'edit'::text) AS can));
 
 --
+-- Name: leasing_unit_broker_specials; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.leasing_unit_broker_specials ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_delete; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_broker_specials_delete ON public.leasing_unit_broker_specials FOR DELETE TO authenticated USING (( SELECT private.can('leasing.units.units'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_insert; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_broker_specials_insert ON public.leasing_unit_broker_specials FOR INSERT TO authenticated WITH CHECK (( SELECT private.can('leasing.units.units'::text, 'edit'::text) AS can));
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_broker_specials_read ON public.leasing_unit_broker_specials FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['leasing.units.units'::text, 'compliance.make_ready.board'::text, 'compliance.move_outs.inspections'::text], 'view'::text) AS can_any));
+
+--
+-- Name: leasing_unit_broker_specials leasing_unit_broker_specials_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY leasing_unit_broker_specials_scope ON public.leasing_unit_broker_specials AS RESTRICTIVE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.leasing_units u
+  WHERE (u.id = leasing_unit_broker_specials.unit_id)))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.leasing_units u
+  WHERE (u.id = leasing_unit_broker_specials.unit_id))));
+
+--
 -- Name: leasing_unit_brokers; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -27252,11 +27415,25 @@ REVOKE ALL ON FUNCTION private.inventory_drop_purchase(pid uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.inventory_drop_purchase(pid uuid) TO service_role;
 
 --
+-- Name: FUNCTION inventory_drop_purchase(pid uuid, keep_postings boolean); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.inventory_drop_purchase(pid uuid, keep_postings boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.inventory_drop_purchase(pid uuid, keep_postings boolean) TO service_role;
+
+--
 -- Name: FUNCTION inventory_purchase_lock(pid uuid); Type: ACL; Schema: private; Owner: postgres
 --
 
 REVOKE ALL ON FUNCTION private.inventory_purchase_lock(pid uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.inventory_purchase_lock(pid uuid) TO service_role;
+
+--
+-- Name: FUNCTION inventory_purchase_lock(pid uuid, for_edit boolean); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.inventory_purchase_lock(pid uuid, for_edit boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION private.inventory_purchase_lock(pid uuid, for_edit boolean) TO service_role;
 
 --
 -- Name: FUNCTION inventory_serial_first(); Type: ACL; Schema: private; Owner: postgres
@@ -28186,6 +28363,14 @@ GRANT ALL ON FUNCTION public.inventory_delete_purchase(pid uuid) TO service_role
 
 REVOKE ALL ON FUNCTION public.inventory_lead_recipients() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.inventory_lead_recipients() TO service_role;
+
+--
+-- Name: FUNCTION inventory_purchase_edit_lock(pid uuid); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.inventory_purchase_edit_lock(pid uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.inventory_purchase_edit_lock(pid uuid) TO authenticated;
+GRANT ALL ON FUNCTION public.inventory_purchase_edit_lock(pid uuid) TO service_role;
 
 --
 -- Name: FUNCTION inventory_purchase_lock(pid uuid); Type: ACL; Schema: public; Owner: postgres
@@ -30379,6 +30564,13 @@ GRANT INSERT(voicemail_mailbox),UPDATE(voicemail_mailbox) ON TABLE public.leasin
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.leasing_showings TO authenticated;
 GRANT ALL ON TABLE public.leasing_showings TO service_role;
+
+--
+-- Name: TABLE leasing_unit_broker_specials; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.leasing_unit_broker_specials TO service_role;
+GRANT SELECT,INSERT,DELETE ON TABLE public.leasing_unit_broker_specials TO authenticated;
 
 --
 -- Name: TABLE leasing_unit_brokers; Type: ACL; Schema: public; Owner: postgres

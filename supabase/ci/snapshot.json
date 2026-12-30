@@ -207,7 +207,9 @@
     "2027-02-14-insurance-rewrite-and-combine.sql",
     "2027-02-15-leasing-reserve-list-brokers.sql",
     "2027-02-16-leasing-move-release.sql",
-    "2027-02-17-leasing-reservations-read.sql"
+    "2027-02-17-leasing-reservations-read.sql",
+    "2027-02-18-leasing-specials-per-broker.sql",
+    "2027-02-19-leasing-rm-writes-ssn.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
