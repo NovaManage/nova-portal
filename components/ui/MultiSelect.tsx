@@ -17,8 +17,11 @@ import Icon from './Icon';
  * A line with a `parent` belongs to it (a building to its Rent Manager property; owner, Dec 16 2026): ticking
  * the parent takes the line with it, so the line shows as included and can't be ticked on its own; ticking the
  * parent also drops any of its lines ticked before. With the parent unticked, any of its lines can be ticked.
+ *
+ * `bulk` puts "Select all" and "Select none" at the top of the list (owner, Dec 30 2026: the outside brokers a unit is
+ * shared with), for a list where nothing ticked means none (`noAll`).
  */
-export default function MultiSelect<K extends string>({ items, value, onChange, label, all, noun, form, noAll, id: givenId, disabled, size = 'sm' }: {
+export default function MultiSelect<K extends string>({ items, value, onChange, label, all, noun, form, noAll, bulk, id: givenId, disabled, size = 'sm' }: {
   /** `depth` indents a line under the one above it (a property's parts, level by level); the list then shows `short`
    *  (the name alone), and the button keeps `label`, which says where it sits. */
   items: Array<{ key: K; label: string; count?: number; depth?: number; short?: string; parent?: K | null }>;
@@ -35,6 +38,8 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
   form?: boolean;
   /** No "Every …" line at the top: where nothing ticked means none, not every one (an offer's properties). */
   noAll?: boolean;
+  /** "Select all" and "Select none" at the top of the list. */
+  bulk?: boolean;
   /** The button's id, for a Field's label. */
   id?: string;
   disabled?: boolean;
@@ -94,6 +99,10 @@ export default function MultiSelect<K extends string>({ items, value, onChange, 
       {open && (
         <div className={`n-multi-list${at ? (at.up ? ' float up' : ' float') : ''}`} id={`${id}-list`} role="group" aria-label={label}
           style={at ? { '--x': `${at.x}px`, '--y': `${at.y}px`, '--w': `${at.w}px`, '--h': `${at.h}px` } as React.CSSProperties : undefined}>
+          {bulk && <div className="n-multi-bulk">
+            <button type="button" className="n-link n-textbtn sm" disabled={chosen.length === items.length} onClick={() => onChange(items.map((x) => x.key))}>Select all</button>
+            <button type="button" className="n-link n-textbtn sm" disabled={!chosen.length} onClick={() => onChange([])}>Select none</button>
+          </div>}
           {!noAll && <Item on={!chosen.length} onClick={() => onChange([])}>{all}</Item>}
           {items.map((x) => {
             const by = takenBy(x.key);

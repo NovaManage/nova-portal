@@ -155,7 +155,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
     } else if (r?.ok) onClose();
     else if (r.ok === false && r.clash) setClash(r.error);
   };
-  const unitLabel = (u: UnitChoice) => `${u.name}${u.shape ? ` (${u.shape})` : ''}${u.status === 'notice' ? ', on notice' : ''}`;
+  const unitLabel = (u: UnitChoice) => `${u.name}${u.shape ? ` (${u.shape})` : ''}`;
   const setUnit = (i: number, id: string) => edit({ unit_ids: f.unit_ids.map((v, j) => (j === i ? id : v)) });
   const dropUnit = (i: number) => edit({ unit_ids: f.unit_ids.length > 1 ? f.unit_ids.filter((_, j) => j !== i) : [''] });
   const ready = !!f.time && !!f.agent_id && chosen.length > 0;
@@ -202,7 +202,7 @@ export function ShowingDrawer({ leadId, showing, agents, units, propertyId, defa
                 {f.unit_ids.length > 1 && <Button size="sm" variant="ghost" onClick={() => dropUnit(i)}>Remove</Button>}
               </div>
             ))}
-            <p className="n-sub">Vacant or on notice, and offered.</p>
+            <p className="n-sub">Vacant and offered.</p>
             {f.unit_ids.length < MAX_UNITS && chosen.length === f.unit_ids.length &&
               <div><Button size="sm" onClick={() => edit({ unit_ids: [...f.unit_ids, ''] })}>Add another unit</Button></div>}
           </div>

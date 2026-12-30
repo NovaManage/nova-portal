@@ -1498,6 +1498,36 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | "Cancel, keep it as it was" under Save the changes, full width like it, back to the purchase. A line matched to an appliance offers "Wrong size? Add an appliance size the catalog doesn’t have". |
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | The same "Wrong size?" link on a line matched to an appliance, for whoever edits the catalog. |
 
+## Leasing: reserve units in Rent Manager, a Reserved tab, listing from Compliance, outside brokers; no on-notice units (Dec 29 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project with the standard seed (24 reserved units, 5 invented brokers, 24 shared units).
+
+| Page | Score | What changed |
+|---|---|---|
+| Units `/leasing/units` | good (g g g g g g g g) | A third tab, Reserved (n): unit, property, type, asking rent without specials, reserved for, move-in (a past one in the warning ink, Change), notes (Add a note / Change) and the turn on the make-ready board with its link; search and every filter including move-in and turn. Every unit leaves reserved units out; its figures are Vacant, Reserved (to the tab) and Held back. The drawer's Leasing section shows whether it is offered and which brokers see it, with Change the listing. On the phone each row stacks as label and value. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | New: the shared units, cheapest first, with size, rent (specials only where allowed), floor, parking and heat, and for Nova's own people whom each is shared with; town, bedrooms and search. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | A Reserve a unit card in the side column; its dialog asks the unit and move-in, and the name for a new Rent Manager prospect when the lead has none in that location. |
+| Setup `/leasing/setup` | good (g g g g g g g g) | Outside brokers: each broker, firm, sign-in and whether active, with Add and Change in a drawer. |
+| Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | The unit's record has a Leasing section (listing and brokers, the reservation's move-in as a deadline); a reserved unit's move-in is a badge in the list. A unit Leasing hasn't read says why it can't be listed yet. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A vacated unit's record has the same Leasing section. |
+| Leasing reports `/leasing/reports` | good (g g g g g g g g) | No layout change: units on notice no longer count as open, so "units to offer" counts vacant units only. |
+
+
+### Leasing: the prospect's location, moving a prospect, reservations both ways, listing without checkboxes, brokers who sign in (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project with the standard seed. The map's tiles are not reachable from the review machine, so the map was read with its pins on the blank ground; in a browser OpenStreetMap's tiles sit under them in grey.
+
+| Page | Score | What changed |
+|---|---|---|
+| Units `/leasing/units` | good (g g g g g g g g) | The drawer is wide: the status, Offered and Shared with brokers as badges, a reservation as a notice, then tabs (the unit, leasing, floor, parking and notes). The listing uses switches and one broker drop-down with Select all and Select none; a save shows at once and the page stays put. The Offered column says whether brokers see the unit; the Offered filter adds Shared with outside brokers. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | Redone: figures (available, rents, sizes, specials), then By town (a heading per town with how many and from what rent, a card per unit with rent first), Map (a pin per building with its lowest rent, close pins drawn as one that zooms in, town pills that fit the map to a town, the picked building's units below) and List. A broker with no details is asked for them first. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The In Rent Manager card names the location and links to the prospect; Reserved for this lead lists held units with Remove the reservation; the dialog keeps to the prospect's location or moves them, and with no prospect fills what the lead has. |
+| Setup `/leasing/setup` | good (g g g g g g g g) | Outside brokers lists everyone with the Outside broker role, who is missing details (a warning above), and Add their details / Edit; a Rent Manager section holds the prospect link. |
+| Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | A Listed column (listed or not, and a reserved unit's move-in) and a leasing filter; the unit's record puts a reservation first and splits into tabs (tasks, the unit, leasing, the plan); Leased is a switch. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | The same Listed column and leasing filter; a reservation shows first in the record. |
+| Design `/design` | good (g g g g g g g g) | Place map and listing cards, and the broker drop-down with Select all and Select none. |
+| Home `/home` | good (g g g g g g g g) | No layout change: an outside broker is sent to their units instead, and the Home tab is not shown to them. |
+
 ### Dec 30 2026: where the agent paid by check is set, and the worksheet they send
 
 Screenshots at 1440, 2752 and a phone at 160% text on a local copy of the test data with an invented commission run.
@@ -1531,6 +1561,8 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | A policy `/policies/[id]` | good (g g g g g g g g) | In the rewrite's review, Credit applied is the credit typed ($0.00 when blank), no longer the refund a cancellation would expect, and a total of nothing written off reads $0.00, not ($0.00). No layout change. |
+| Quit-day review and attorney file `/collections/cases/[id]` | good (g g g g g g g g) | Dec 30 2026: "Send to the attorney" opens one panel. It numbers what one press does (the ledger in Rent Manager, marked done when it already is; the email; the record), then the email to the attorney with the lease to check, a warning when no served NTQ or an SSN or date of birth is missing, and the reason only when one is needed. On the attorney file, a hand-off in progress says so and refreshes itself, a stopped one says where in red with "Send to the attorney again", and the three steps are folded under "Or do it step by step". Checked on the test project with the ledger marked prepared (put back after): the panel opened, the two reads went through their own requests, and pressing it answered with the server's reason (no email locally). Checked at 1440, 2752 and a phone at 160% text: the panel's steps wrap and the footer buttons stack on the phone. |
+| NTQ cases `/collections/cases` | good (g g g g g g g g) | Dec 30 2026: a case being sent to the attorney carries "Sending to the attorney"; one whose hand-off stopped carries "Not sent: open the case" in red, with the other badges in its name column. The list beside a case shows "Sending" or "Not sent" in place of its date. Layout as before at 1440, 2752 and a phone at 160% text. |
 
 ### Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
 

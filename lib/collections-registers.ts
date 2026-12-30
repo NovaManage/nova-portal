@@ -56,6 +56,9 @@ export function ntqRowOf(c: any, s: CollectionsSettings, today: string, groupsOf
     stage: st, stageLabel: STAGES.find((x) => x.key === st)?.label ?? st, stageOrder: ORDER.get(st) ?? 99,
     owed: Number(c.owed_now ?? c.balance_at_ntq ?? 0), test: Boolean(c.is_test), paid: Boolean(c.auto?.paid),
     noSsn: c.auto?.ssn === false, noDob: c.auto?.dob === false,
+    // The one-press hand-off to the attorney, while it runs on the server or where it stopped (handOffToAttorney).
+    sending: (c.checks?.handoff?.state === 'running' && Date.now() - Date.parse(c.checks.handoff.at) < 10 * 60_000) ? 'running'
+      : c.checks?.handoff?.state === 'failed' && !c.sent_attorney_on ? 'failed' : null,
     next: st === 'closed' ? (OUTCOMES[c.outcome] ?? c.outcome ?? '') : n.text, due: st === 'closed' ? c.closed_on : n.due, late: st !== 'closed' && n.late,
     ...callsOf(c, st),
   };

@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { IDLE_COOKIE, IDLE_COOKIE_MAX_AGE, IDLE_MS, safeNext } from '@/lib/idle';
-import { landingFor, pageOpen, reviewerOnly, type Perms } from '@/lib/access';
+import { BROKER_HOME, brokerOnly, landingFor, pageOpen, reviewerOnly, type Perms } from '@/lib/access';
 import { signedIn } from '@/lib/supabase/who';
 
 export async function middleware(req: NextRequest) {
@@ -122,6 +122,9 @@ export async function middleware(req: NextRequest) {
       /* Someone whose only access is the time-card reviewer switch is let into the review pages
          and their own account, nothing else. With any page, they open pages as anyone does. */
       if (!path.startsWith('/review') && !path.startsWith('/account')) return go('/review');
+    } else if (brokerOnly(perms)) {
+      /* An outside broker opens their units and their account, nothing else: no Home (owner, Dec 30 2026). */
+      if (req.method === 'GET' && !path.startsWith(BROKER_HOME) && !path.startsWith('/account')) return go(BROKER_HOME);
     } else if (req.method === 'GET' && !pageOpen(perms, path)) {
       /* A page whose area they can't see. Only page loads are turned away here: a
          server action posts to the page it came from and checks its own permission. */

@@ -3,7 +3,7 @@ import { supabaseServer } from '@/lib/supabase/server';
 import { signedIn } from '@/lib/supabase/who';
 import { holds, myPermissions } from '@/lib/permissions/server';
 import { homeWarning } from '@/lib/security-check';
-import { openModules, reviewerOnly } from '@/lib/access';
+import { BROKER_HOME, brokerOnly, openModules, reviewerOnly } from '@/lib/access';
 import { homeQueue } from '@/lib/home-queue';
 import { Alert, Kpi, Page, PageHead, Empty, Card } from '@/components/ui';
 import HomeQueue from './HomeQueue';
@@ -29,6 +29,7 @@ export default async function Home() {
   if (!user) redirect('/login');
   const perms = await myPermissions();
   if (reviewerOnly(perms)) redirect('/review');
+  if (brokerOnly(perms)) redirect(BROKER_HOME);
 
   const granted = openModules(perms);
   // The weekly security check's last run, for whoever manages permissions: shown until a run passes.

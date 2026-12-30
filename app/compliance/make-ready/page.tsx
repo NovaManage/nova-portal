@@ -4,6 +4,7 @@ import { signedIn } from '@/lib/compliance-data';
 import { loadBoard } from '@/lib/compliance-make-ready-data';
 import { boardConfigured, boardWritesOn } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
+import { loadBrokerChoices, loadListings } from '@/lib/unit-listing';
 import MakeReadyView from './MakeReadyView';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +22,13 @@ export default async function MakeReadyPage({ searchParams }: { searchParams: Pr
   await signedIn(sb);
   const today = todayNY();
   const [p, board] = await Promise.all([myPermissions(), loadBoard(sb, today, Date.now())]);
-  return <MakeReadyView board={board} today={today}
+  // How each unit is listed for leasing, and the reserved move-in that is the turn's deadline (owner, Dec 29 2026).
+  const canList = holds(p, 'compliance.list_units_mr', 'allow');
+  const [listings, brokers] = await Promise.all([
+    loadListings(sb, board.units.map((u) => ({ loc: u.plan.rm_location_id ?? u.card?.rm_location_id ?? null, unit: u.plan.rm_unit_id ?? u.card?.rm_unit_id ?? null }))),
+    canList ? loadBrokerChoices(sb) : Promise.resolve([]),
+  ]);
+  return <MakeReadyView board={board} today={today} listings={listings} brokers={brokers} canList={canList}
     canEdit={holds(p, 'compliance.make_ready.board', 'edit')} canRefresh={holds(p, 'compliance.make_ready.board', 'view')}
     canTasks={holds(p, 'compliance.make_ready.board', 'edit') && holds(p, 'compliance.change_tasks', 'allow')}
     connected={boardConfigured()} writesOn={boardWritesOn()}

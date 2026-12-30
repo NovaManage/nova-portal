@@ -30,7 +30,7 @@ import { proposeBatch, cutPages, type BatchProposal } from '@/lib/collections-ba
 import { servedFileOn } from '@/lib/collections-batch-parts';
 import { issueCase, issueIntake, issuePending, letterFor } from '@/lib/collections-issue';
 import {
-  todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState,
+  todayNY, caseDay, nextStep, evictedAfterStip, intakeSent, type Stip, stipNeedsRm, daysBetween, quitDate, fmtDay, money, addDays, OUTCOMES, plainRmError, ntqMatches, COURT_FIELDS, ATTORNEY_FILE, LEDGER_CHANGES, RESTORE, checkState, fileChecks,
   INTAKE_FILE, intakeReady, fileReady, INTAKE_FILE_EXTRA_DAYS, stageOf, servedNtqMissing, printedPatch, closeReason, recheckOn11th, paidUpPlan, lowBalanceRmClose, lowBalance, letterRemoval, brokenSinceKept, BULK_STEPS, stageLabel, type ReviewKind, type StageKey,
 } from '@/lib/collections';
 
@@ -1949,53 +1949,185 @@ export async function previewCaseEmail(caseId: string, key: 'marshal' | 'attorne
   } catch (e) { return fail(e) as any; }
 }
 
+type MailFile = { id: number; noteId?: number; name: string };
+type MailKey = 'marshal' | 'attorney' | 'pm_reinstatement';
+
 /**
- * Sends it from Nova's address with the documents attached, a copy to the
- * person sending. A test case's email goes only to the person testing.
+ * Builds one case email with its documents and sends it from Nova's address, a copy to the person
+ * sending. A test case's email goes only to the person testing. Shared by the email button and the
+ * hand-off to the attorney (handOffToAttorney), so both send exactly the same email. Throws with a plain
+ * reason when it cannot go; returns the line the case's activity keeps.
  */
-export async function sendCaseEmail(caseId: string, key: 'marshal' | 'attorney' | 'pm_reinstatement', rmFiles: { id: number; noteId?: number; name: string }[] = [],
+async function deliverCaseEmail(db: any, c: any, key: MailKey, rmFiles: MailFile[], opts: { noLease?: boolean }, mine: string) {
+  const { mailerConfigured, sendMail } = await import('@/lib/mailer');
+  if (!mailerConfigured) throw new Error('Email is not configured (SMTP details in Vercel).');
+  const { data: pm } = c.manager_name ? await db.from('collections_pm_contacts').select('email').eq('manager_name', c.manager_name).maybeSingle() : { data: null };
+  const { buildCaseMail, replyToFor } = await import('@/lib/collections-emails');
+  const m = await buildCaseMail(db, c, key, { pm, withFiles: true, rmFiles: rmFiles.slice(0, 20).map((f) => ({ id: Number(f.id), noteId: f.noteId ? Number(f.noteId) : undefined, name: String(f.name ?? '').slice(0, 120) })), noLease: key === 'attorney' && Boolean(opts.noLease) });
+  if (!c.is_test && !m.to) throw new Error(key === 'pm_reinstatement' ? `No email for ${c.manager_name ?? 'the PM'} in Setup → Property managers.` : 'No email address for this in Setup.');
+  const to = c.is_test ? mine : m.to;
+  const subject = c.is_test ? `[Test] ${m.subject}` : m.subject;
+  const html = c.is_test ? `<div style="font-family:Arial,sans-serif;background:#fff6e0;border:1px solid #e8d29a;border-radius:8px;padding:10px 12px;margin:0 0 16px;font-size:13px;color:#5a4410"><b>Test.</b> In real use this goes to: ${(m.to || '(not set)').replace(/</g, '&lt;')}</div>${m.html}` : m.html;
+  // A copy to the person sending, and to whoever Setup › People copies on this email (owner, Dec 9 2026).
+  const cc = c.is_test ? undefined : ccFor((await loadSettings(db)).email_cc, key, to, [mine]);
+  await sendMail(to, subject, html, m.files, cc, replyToFor(key));
+  const what = { marshal: 'NTQ emailed to the marshal', attorney: 'File emailed to the attorney', pm_reinstatement: 'Reinstatement request emailed to the PM' }[key];
+  const text = `${what} (${to}${cc ? `; copied to ${cc}` : ''})${m.files.length ? ` with ${m.files.map((f) => f.filename).join(', ')}` : ''}${key === 'attorney' && opts.noLease ? ' — said we have no lease on file' : ''}${c.is_test ? ' — test' : ''}`;
+  return { to, count: m.files.length, text };
+}
+
+/**
+ * The attorney's email carries the full ledger, always, and the signed lease the person picked (or says there
+ * is none on file): those two lines of the attorney file are ticked by the email itself (owner's collections
+ * lead, Dec 22 2026: every file read "incomplete" though the ledger and the lease went; nobody ticked them).
+ * Merged into the row's own auto on the server, as the served NTQ's flags are (attachServed). Answers the row
+ * as it now is, or null when it could not be saved.
+ */
+async function tickAttorneyFile(caseId: string, leaseDone: boolean) {
+  const admin = supabaseAdmin();
+  if (!admin) return null;
+  const { data: row } = await admin.from('collections_cases').select('auto, checks, intake').eq('id', caseId).maybeSingle();
+  const auto = { ...(row?.auto ?? {}), ledger: true, ...(leaseDone ? { lease: true } : {}), attorney_mail_on: todayNY() };
+  const { error } = await admin.from('collections_cases').update({ auto }).eq('id', caseId);
+  if (error) { console.error('collections: the attorney email went but its files were not ticked', caseId, error.message); return null; }
+  return { checks: row?.checks ?? {}, auto, intake: row?.intake };
+}
+
+/** Sends one case email (the email button on a case). */
+export async function sendCaseEmail(caseId: string, key: MailKey, rmFiles: MailFile[] = [],
   opts: { noLease?: boolean } = {}): Promise<Result> {
   // The attorney's email is the hand-off to the attorney: it needs Send to the attorney too (it didn't, before Nov 2026).
   const { sb, id, error } = await me([...(key === 'attorney' ? [...EMAIL, ['collections.send_attorney', 'allow']] as Array<[string, Need]> : EMAIL),
     ['collections.cases.balances', 'view']]);
   if (!id) return { ok: false, error: error! };
   try {
-    const { mailerConfigured, sendMail } = await import('@/lib/mailer');
-    if (!mailerConfigured) return { ok: false, error: 'Email is not configured (SMTP details in Vercel).' };
     const { data: c } = await sb.from('collections_cases_seen').select('*').eq('id', caseId).single();
-    const { data: pm } = c.manager_name ? await sb.from('collections_pm_contacts').select('email').eq('manager_name', c.manager_name).maybeSingle() : { data: null };
     const { data: u } = await sb.auth.getUser();
-    const mine = u.user?.email ?? '';
-    const { buildCaseMail, replyToFor } = await import('@/lib/collections-emails');
-    const m = await buildCaseMail(sb, c, key, { pm, withFiles: true, rmFiles: rmFiles.slice(0, 20).map((f) => ({ id: Number(f.id), noteId: f.noteId ? Number(f.noteId) : undefined, name: String(f.name ?? '').slice(0, 120) })), noLease: key === 'attorney' && Boolean(opts.noLease) });
-    if (!c.is_test && !m.to) return { ok: false, error: key === 'pm_reinstatement' ? `No email for ${c.manager_name ?? 'the PM'} in Setup → Property managers.` : 'No email address for this in Setup.' };
-    const to = c.is_test ? mine : m.to;
-    const subject = c.is_test ? `[Test] ${m.subject}` : m.subject;
-    const html = c.is_test ? `<div style="font-family:Arial,sans-serif;background:#fff6e0;border:1px solid #e8d29a;border-radius:8px;padding:10px 12px;margin:0 0 16px;font-size:13px;color:#5a4410"><b>Test.</b> In real use this goes to: ${(m.to || '(not set)').replace(/</g, '&lt;')}</div>${m.html}` : m.html;
-    // A copy to the person sending, and to whoever Setup › People copies on this email (owner, Dec 9 2026).
-    const cc = c.is_test ? undefined : ccFor((await loadSettings(sb)).email_cc, key, to, [mine]);
-    await sendMail(to, subject, html, m.files, cc, replyToFor(key));
-    const what = { marshal: 'NTQ emailed to the marshal', attorney: 'File emailed to the attorney', pm_reinstatement: 'Reinstatement request emailed to the PM' }[key];
+    const r = await deliverCaseEmail(sb, c, key, rmFiles, opts, u.user?.email ?? '');
     // The email went: its record on the case must not fail quietly (until Nov 2026 none was ever kept).
-    const { error: logErr } = await event(sb, { case_id: caseId, by: id, kind: 'email', text: `${what} (${to}${cc ? `; copied to ${cc}` : ''})${m.files.length ? ` with ${m.files.map((f) => f.filename).join(', ')}` : ''}${key === 'attorney' && opts.noLease ? ' — said we have no lease on file' : ''}${c.is_test ? ' — test' : ''}` });
+    const { error: logErr } = await event(sb, { case_id: caseId, by: id, kind: 'email', text: r.text });
     if (logErr) console.error('collections: the email was sent but not logged on the case', caseId, logErr.message);
-    /* The attorney's email carries the full ledger, always, and the signed lease the person picked (or says there
-       is none on file): those two lines of the attorney file are ticked by the email itself (owner's collections
-       lead, Dec 22 2026: every file read "incomplete" though the ledger and the lease went; nobody ticked them).
-       Merged into the row's own auto on the server, as the served NTQ's flags are (attachServed). */
     let ready = false;
     if (key === 'attorney') {
-      const admin = supabaseAdmin();
-      if (admin) {
-        const { data: row } = await admin.from('collections_cases').select('auto, checks, intake').eq('id', caseId).maybeSingle();
-        const leaseDone = rmFiles.length > 0 || Boolean(opts.noLease);
-        const auto = { ...(row?.auto ?? {}), ledger: true, ...(leaseDone ? { lease: true } : {}), attorney_mail_on: todayNY() };
-        const { error: tickErr } = await admin.from('collections_cases').update({ auto }).eq('id', caseId);
-        if (tickErr) console.error('collections: the attorney email went but its files were not ticked', caseId, tickErr.message);
-        else ready = !c.sent_attorney_on && fileReady({ checks: row?.checks ?? {}, auto, intake: row?.intake });
-      }
+      const row = await tickAttorneyFile(caseId, rmFiles.length > 0 || Boolean(opts.noLease));
+      ready = Boolean(row) && !c.sent_attorney_on && fileReady(row!);
     }
-    revalidatePath('/collections', 'layout');
-    return { ...done(`Sent to ${to}${m.files.length ? ` with ${m.files.length} attachment${m.files.length === 1 ? '' : 's'}` : ''}.`), ready } as Result & { ready?: boolean };
+    return { ...done(`Sent to ${r.to}${r.count ? ` with ${r.count} attachment${r.count === 1 ? '' : 's'}` : ''}.`), ready } as Result & { ready?: boolean };
   } catch (e) { return fail(e); }
+}
+
+/* ------------------------------------------------------------ the hand-off to the attorney, in one press */
+
+/** The hand-off writes to Rent Manager (the ledger prep, the eviction's stage) and emails the attorney the balance. */
+const HAND_OFF: Array<[string, Need]> = [...EMAIL, ['collections.send_attorney', 'allow'], ['collections.cases.balances', 'view'], ['collections.write_rm', 'allow']];
+/** A hand-off still marked running after this long has stopped without saying so (the server was ended): it can be started again. */
+const HAND_OFF_STALE_MS = 10 * 60_000;
+
+/**
+ * Sends a case to the attorney in one press, from its quit-day review or its attorney file (owner's
+ * collections lead, Dec 30 2026: sending a month's NTQs to legal "still takes VERY long", one case at a
+ * time). The person checks the email and the lease once; the portal records it at once and answers, so
+ * the next case opens right away, and the work runs on the server after the answer (runHandOff): the
+ * ledger prepared in Rent Manager, the email with its files, the file recorded as sent, the eviction moved
+ * on to the attorney in Rent Manager. Its state is on the case (`checks.handoff`: running, done or failed,
+ * and where it stopped), shown on the case and in the NTQ list. A reason is asked, as before, only when there
+ * is no signed NTQ or the balance is paid.
+ */
+export async function handOffToAttorney(caseId: string, rmFiles: MailFile[] = [], opts: { noLease?: boolean; note?: string } = {}): Promise<Result> {
+  const { sb, id, error } = await me(HAND_OFF);
+  if (!id) return { ok: false, error: error! };
+  try {
+    const { data: c } = await sb.from('collections_cases_seen').select('*').eq('id', caseId).maybeSingle();
+    if (!c) return { ok: false, error: 'Not found.' };
+    const s = await loadSettings(sb);
+    const today = caseDay(c, todayNY());
+    const st = stageOf(c, s, today);
+    if (c.sent_attorney_on) return { ok: false, error: 'This case is already with the attorney.' };
+    if (st !== 'quit_review' && st !== 'attorney_prep') return { ok: false, error: 'Only a case at its quit-day review or attorney file goes to the attorney from here.' };
+    const h = c.checks?.handoff;
+    if (h?.state === 'running' && Date.now() - Date.parse(h.at) < HAND_OFF_STALE_MS) return { ok: false, error: 'This case is already being sent to the attorney.' };
+    if (!c.rm_sync?.prep && (!rmConfigured() || !rmPostingEnabled())) return { ok: false, error: 'Posting to Rent Manager is off, so the ledger cannot be prepared there. Use the steps on the case.' };
+    if (!c.is_test && !s.attorney_email) return { ok: false, error: 'No attorney email is set in Setup.' };
+    const { mailerConfigured } = await import('@/lib/mailer');
+    if (!mailerConfigured) return { ok: false, error: 'Email is not configured (SMTP details in Vercel).' };
+    // The work after the answer reads and writes the whole case: the server's own client, after the checks above.
+    const admin = supabaseAdmin();
+    if (!admin) return { ok: false, error: 'The portal has no service key to work with.' };
+    const noSigned = servedNtqMissing(c, st);
+    const paid = Number(c.owed_now ?? 1) <= 0;
+    const note = String(opts.note ?? '').trim().slice(0, 500);
+    if ((noSigned || paid) && !note) return { ok: false, field: 'note', error: noSigned ? 'There is no signed NTQ on file: say why it goes anyway.' : 'The balance shows as paid: say why it goes anyway.' } as Result;
+    const at = new Date().toISOString();
+    const checks = { ...(c.checks ?? {}), ...(c.checks?.attorney_go ? {} : { attorney_go: { done: true, by: id, at } }), handoff: { state: 'running', at, by: id } };
+    const { error: e } = await sb.from('collections_cases').update({ checks, updated_at: at }).eq('id', caseId);
+    if (e) throw new Error(e.message);
+    const calls = c.audit_ok === false ? ' (PM outreach not complete)' : c.audit_ok == null ? ' (before the outreach audit)' : '';
+    await event(sb, { case_id: caseId, by: id, kind: noSigned || paid ? 'override' : 'attorney_go',
+      text: `Sending to the attorney${calls}${note ? ` — ${note}` : ''}: the ledger prepared in Rent Manager, the file emailed and recorded as sent` });
+    const { data: u } = await sb.auth.getUser();
+    const mine = u.user?.email ?? '';
+    after(() => runHandOff(admin, caseId, id, mine, rmFiles, { noLease: Boolean(opts.noLease), note }));
+    // No re-render here: the answer comes back at once and the page goes on (CaseView); the case shows the progress.
+    return { ok: true, message: `Sending ${c.name}’s file to the attorney. You can go on; the case shows when it is done.` };
+  } catch (e) { return fail(e); }
+}
+
+/**
+ * The hand-off's work, after the answer, with the server's client (the person's checks passed in
+ * handOffToAttorney). Each step is kept on the case as it is done, so a stop is resumed, not repeated:
+ * a ledger already prepared is not prepared again, and an email already sent is not sent again.
+ */
+async function runHandOff(admin: any, caseId: string, by: string, mine: string, rmFiles: MailFile[], opts: { noLease: boolean; note: string }) {
+  let step = 'preparing the ledger in Rent Manager';
+  const mark = async (h: Record<string, any>) => {
+    const { data: row } = await admin.from('collections_cases').select('checks').eq('id', caseId).single();
+    await admin.from('collections_cases').update({ checks: { ...(row?.checks ?? {}), handoff: { ...(row?.checks?.handoff ?? {}), ...h } }, updated_at: new Date().toISOString() }).eq('id', caseId);
+  };
+  const read = async () => (await admin.from('collections_cases').select('*').eq('id', caseId).single()).data;
+  try {
+    let c = await read();
+    const today = caseDay(c, todayNY());
+    if (!c.rm_sync?.prep) {
+      const rs = await withWriter(admin, c, by, null, (wr) => wr.attorneyPrep());
+      await admin.from('collections_cases').update({ rm_sync: { ...(c.rm_sync ?? {}), prep: today }, updated_at: new Date().toISOString() }).eq('id', caseId);
+      await event(admin, { case_id: caseId, by, kind: 'rm_prep', text: `Attorney prep in Rent Manager: ${said(rs)}` });
+      // The balance after the prep (late fees removed) is the one the attorney's email says.
+      await refreshCases(admin, today, caseId).catch(() => null);
+      c = await read();
+    }
+    step = 'emailing the attorney';
+    if (!c.checks?.handoff?.emailed_at) {
+      const r = await deliverCaseEmail(admin, c, 'attorney', rmFiles, { noLease: opts.noLease }, mine);
+      await event(admin, { case_id: caseId, by, kind: 'email', text: r.text });
+      await tickAttorneyFile(caseId, rmFiles.length > 0 || opts.noLease);
+      await mark({ emailed_at: new Date().toISOString() });
+      c = await read();
+    }
+    step = 'recording it as sent';
+    const missing = [...fileChecks(c), ...LEDGER_CHANGES].filter((k) => !checkState(c, k.key).done).map((k) => k.label.toLowerCase());
+    // An intake's attorney takes four business days more to file the summons (owner, Nov 2026).
+    const patch: Record<string, any> = { sent_attorney_on: today, ...(c.intake ? { court: { ...(c.court ?? {}), file_extra_days: INTAKE_FILE_EXTRA_DAYS } } : {}) };
+    const { error: e } = await admin.from('collections_cases').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', caseId);
+    if (e) throw new Error(e.message);
+    // Kept as the step "Mark it as sent" keeps it, so it can be undone the same way.
+    await event(admin, { case_id: caseId, by, kind: missing.length ? 'override' : 'sent_attorney',
+      text: `File sent to the attorney ${fmtDay(today)}${missing.length ? ` — incomplete: not on file: ${missing.join(', ')}` : ''}${opts.note ? ` — ${opts.note}` : ''}`,
+      undo: Object.fromEntries(Object.keys(patch).map((k) => [k, c[k] ?? null])), undo_rm: rmUndoFor('sent_attorney', c) });
+    step = 'moving the eviction on to the attorney in Rent Manager';
+    const after2 = { ...c, ...patch };
+    const esc = escalation(after2);
+    const rs: StepResult[] = [];
+    await withWriter(admin, after2, by, null, async (wr) => {
+      if (esc.stage) rs.push(await wr.setStage(esc.stage, esc.date!, esc.fields));
+      else if (Object.keys(esc.fields).length) rs.push(await wr.setFields(esc.fields));
+    });
+    const bad = rs.filter((x) => !x.ok);
+    if (bad.length) await event(admin, { case_id: caseId, by, kind: 'override', text: `Rent Manager was not fully moved on to the attorney: ${said(bad)}` });
+    await mark({ state: 'done', done_at: new Date().toISOString() });
+  } catch (e: any) {
+    const msg = plainRmError(String(e?.message ?? e)).slice(0, 400);
+    console.error('collections: the hand-off to the attorney stopped', caseId, step, msg);
+    await mark({ state: 'failed', step, error: msg, failed_at: new Date().toISOString() }).catch(() => {});
+    await event(admin, { case_id: caseId, by, kind: 'override', text: `Sending to the attorney stopped while ${step}: ${msg}. What was done before it is kept; open the case to try again.` }).catch(() => {});
+  }
 }

@@ -3,7 +3,7 @@
  * rent, and which part and building it belongs to. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
+import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, applyReservations, reservationOf, reconcileReservations, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
 import { glance, onGlance, sizeOf, type GlanceUnit } from '../lib/leasing-glance-core.ts';
 
 let failures = 0;
@@ -29,24 +29,59 @@ check('a prospect holding a unit is reserved, from the day they took it', () => 
 check('a unit status (an office, a model, down) is off the market', () => {
   assert.equal(unitStatus({ OccupancyType: 'CurrentUnitStatus', UnitStatusID: 47, StartDate: '2022-07-21T00:00:00' }, TODAY).status, 'off');
 });
-check('a tenant with a notice and a move-out date still ahead is on notice', () => {
-  const s = unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-11-11T00:00:00', ExpectedMoveOutDate: '2027-01-31T00:00:00' }, TODAY);
-  assert.deepEqual([s.status, s.notice, s.moveOut], ['notice', '2026-11-11', '2027-01-31']);
+check('a tenant who gave notice is still occupied: only a move-out frees a unit (owner, Dec 29 2026)', () => {
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-11-11T00:00:00', ExpectedMoveOutDate: '2027-01-31T00:00:00' }, TODAY).status, 'occupied');
+  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-10-01T00:00:00' }, TODAY).status, 'occupied');
+  const row = unitRow({ UnitID: 7, PropertyID: 18, Name: '7', CurrentOccupancyStatus: { OccupancyType: 'CurrentOccupant', NoticeDate: '2026-11-11T00:00:00', ExpectedMoveOutDate: '2027-01-31T00:00:00' } }, 12, TODAY);
+  assert.deepEqual([row.status, row.notice_date, row.move_out_date], ['occupied', null, null]);
 });
-check('a notice whose move-out date has passed, on a tenant still there, is an old note: occupied', () => {
-  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2023-03-07T00:00:00', ExpectedMoveOutDate: '2023-04-10T00:00:00' }, TODAY).status, 'occupied');
+check('only vacant units are offered', () => {
+  assert.deepEqual((['vacant', 'notice', 'reserved', 'occupied', 'off'] as const).map(isAvailable), [true, false, false, false, false]);
 });
-check('a notice with no move-out date counts for 90 days, then not', () => {
-  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2026-10-01T00:00:00' }, TODAY).status, 'notice');
-  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '2024-06-01T00:00:00' }, TODAY).status, 'occupied');
-});
-check('Rent Manager’s 0001-01-01 is no date', () => {
-  assert.equal(unitStatus({ OccupancyType: 'CurrentOccupant', NoticeDate: '0001-01-01T00:00:00' }, TODAY).status, 'occupied');
-});
-check('only vacant and on-notice units are offered', () => {
-  assert.deepEqual((['vacant', 'notice', 'reserved', 'occupied', 'off'] as const).map(isAvailable), [true, true, false, false, false]);
+check('a reservation lives on the prospect: a future one makes a vacant unit reserved; a past or lost one changes nothing (owner, Dec 29 2026)', () => {
+  const rv = (x: any) => reservationOf({ ProspectID: 1, ReservedUnitID: 10, ReservedMoveIn: '2027-01-15T00:00:00', FirstName: 'Pat', LastName: 'Sample', ...x });
+  assert.deepEqual(rv({}), { prospectId: 1, unitId: 10, moveIn: '2027-01-15', name: 'Pat Sample', lost: false });
+  assert.equal(rv({ ReservedUnitID: -1 }), null);
+  assert.equal(rv({ ReservedUnitID: 0 }), null);
+  const row = (id: number, status: any, prospect: number | null = null, since: string | null = null) => ({ rm_unit_id: id, status, status_since: since, rm_prospect_id: prospect });
+  const out = applyReservations([
+    row(10, 'vacant'),                                 // reserved from Jan 15: Rent Manager shows nothing on it yet
+    row(11, 'reserved', 2, '2026-12-01'),              // Rent Manager already shows it held: takes the prospect's move-in
+    row(12, 'vacant'),                                 // an old reservation, its day past: an old note
+    row(13, 'occupied'),                               // someone moved in; the prospect still names it
+    row(14, 'vacant'),                                 // a lost prospect's future reservation
+    row(15, 'vacant'),
+  ], [rv({}), rv({ ProspectID: 2, ReservedUnitID: 11, ReservedMoveIn: '2026-12-03T00:00:00' }), rv({ ProspectID: 3, ReservedUnitID: 12, ReservedMoveIn: '2026-11-01T00:00:00' }),
+    rv({ ProspectID: 4, ReservedUnitID: 13, ReservedMoveIn: '2027-03-01T00:00:00' }), rv({ ProspectID: 5, ReservedUnitID: 14, ProspectStatus: 'Lost' }),
+    rv({ ProspectID: 6, ReservedUnitID: 15, ReservedMoveIn: '2027-02-01T00:00:00' }), rv({ ProspectID: 7, ReservedUnitID: 15, ReservedMoveIn: '2027-01-20T00:00:00' })].filter(Boolean) as any, TODAY);
+  assert.deepEqual(out.map((r) => [r.rm_unit_id, r.status, r.rm_prospect_id, r.reserved_move_in]), [
+    [10, 'reserved', 1, '2027-01-15'], [11, 'reserved', 2, '2026-12-03'], [12, 'vacant', null, null], [13, 'occupied', null, null],
+    [14, 'vacant', null, null], [15, 'reserved', 7, '2027-01-20']]);
+  assert.equal(out[0].reserved_name, 'Pat Sample');
 });
 
+check('a unit held past its move-in shows the prospect’s move-in, not the day Rent Manager first showed it (owner, Dec 30 2026)', () => {
+  // A renter who was to move in weeks ago and still holds the unit: Rent Manager shows the unit reserved, the move-in is on the prospect.
+  const [r] = applyReservations([{ rm_unit_id: 1338, status: 'reserved' as any, status_since: '2026-12-01', rm_prospect_id: 2863 }],
+    [reservationOf({ ProspectID: 2863, ReservedUnitID: 1338, ReservedMoveIn: '2026-10-20T00:00:00', Name: 'Pat Sample' })!], TODAY);
+  assert.equal(r.reserved_move_in, '2026-10-20');
+});
+check('between units reads, a reservation made, moved or taken off in Rent Manager reaches the portal (owner, Dec 30 2026)', () => {
+  const rv = (pid: number, unit: number, moveIn: string, x: any = {}) => reservationOf({ ProspectID: pid, ReservedUnitID: unit, ReservedMoveIn: `${moveIn}T00:00:00`, Name: `Renter ${pid}`, ...x })!;
+  const row = (id: string, unit: number, status: any, pid: number | null = null, moveIn: string | null = null) =>
+    ({ id, rm_unit_id: unit, status, rm_prospect_id: pid, reserved_move_in: moveIn, held_for: pid ? `Renter ${pid}` : null });
+  const out = reconcileReservations([
+    row('a', 1, 'vacant'),                              // reserved in Rent Manager since the last read
+    row('b', 2, 'reserved', 5, '2027-02-01'),           // its reservation was taken off in Rent Manager
+    row('c', 3, 'reserved', 6, '2027-02-01'),           // its move-in moved
+    row('d', 4, 'reserved', 7, '2027-02-01'),           // the prospect was marked lost
+    row('e', 5, 'reserved', 8, '2026-11-01'),           // move-in past: the full read decides (Rent Manager shows it on the unit)
+    row('f', 6, 'vacant'),                              // an old reservation, its day past: an old note
+    row('g', 7, 'reserved', 9, '2027-03-01'),           // unchanged
+  ], [rv(4, 1, '2027-01-20'), rv(6, 3, '2027-02-15'), rv(7, 4, '2027-02-01', { ProspectStatus: 'Lost' }), rv(10, 6, '2026-10-01'), rv(9, 7, '2027-03-01')], TODAY);
+  assert.deepEqual(out.map((p) => [p.id, p.status, p.rm_prospect_id, p.reserved_move_in]), [
+    ['a', 'reserved', 4, '2027-01-20'], ['b', 'vacant', null, null], ['c', 'reserved', 6, '2027-02-15'], ['d', 'vacant', null, null]]);
+});
 check('the asking rent is the one whose dates cover today, in cents', () => {
   const rents = [{ Amount: 1050, FromDate: null, ToDate: '2022-06-30T00:00:00' }, { Amount: 1095, FromDate: '2023-03-15T00:00:00', ToDate: '2026-08-31T00:00:00' },
     { Amount: 1187.5, FromDate: '2026-09-01T00:00:00', ToDate: null }];
@@ -283,7 +318,7 @@ check('at a glance: offered apartments open or held, by city and property, a col
     kind: 'residential', bedrooms: 1, rent_cents: 115000, status: 'vacant', move_out_date: null, offer: true, ...x });
   const units = [
     u({ id: '101', rent_cents: 120000 }), u({ id: '102', rent_cents: 110000 }), u({ id: '103', status: 'reserved', rent_cents: 99000 }),
-    u({ id: '104', status: 'notice', bedrooms: 2, rent_cents: 135000 }),
+    u({ id: '104', status: 'vacant', bedrooms: 2, rent_cents: 135000 }),
     u({ id: '105', status: 'occupied' }), u({ id: '106', offer: false }), u({ id: '107', kind: 'commercial' }),
     u({ id: 'A1', property_id: 'p2', property_name: 'Example Gardens', city: 'New Britain', bedrooms: 0, rent_cents: 99500 }),
     u({ id: 'B1', property_id: 'p3', property_name: 'Demo Towers', city: null, bedrooms: 5, rent_cents: 175000 }),

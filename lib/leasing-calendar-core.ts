@@ -172,14 +172,14 @@ export type UnitPick = { id: string; name: string; property_id: string | null; s
 /**
  * The unit a code names. Unit names repeat between properties ("99-304" is in two), so a code that
  * names more than one unit takes the one in the lead's property, else the one that can be offered
- * (vacant or on notice), else none: a guess would put a showing on the wrong building.
+ * (vacant), else none: a guess would put a showing on the wrong building.
  */
 export function unitFor(code: string, units: UnitPick[], propertyId: string | null): UnitPick | null {
   const same = units.filter((u) => u.name.toUpperCase() === code.toUpperCase());
   if (same.length <= 1) return same[0] ?? null;
   const here = propertyId ? same.filter((u) => u.property_id === propertyId) : [];
   if (here.length === 1) return here[0];
-  const open = same.filter((u) => u.status === 'vacant' || u.status === 'notice');
+  const open = same.filter((u) => u.status === 'vacant');
   return open.length === 1 ? open[0] : null;
 }
 

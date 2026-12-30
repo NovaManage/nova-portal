@@ -24,8 +24,8 @@ export const SIZES: { key: SizeKey; label: string }[] = [
 ];
 export const sizeOf = (beds: number | null): SizeKey => (beds === null ? '?' : beds >= 4 ? '4+' : (String(beds) as SizeKey));
 
-/** On the snapshot: an apartment the team offers, vacant, on notice or held for an applicant. */
-export const onGlance = (u: GlanceUnit) => u.kind === 'residential' && u.offer && ['vacant', 'notice', 'reserved'].includes(u.status);
+/** On the snapshot: an apartment the team offers, vacant or reserved (a tenant's notice is not a vacancy, owner Dec 29 2026). */
+export const onGlance = (u: GlanceUnit) => u.kind === 'residential' && u.offer && ['vacant', 'reserved'].includes(u.status);
 
 export type GlanceSize = { key: SizeKey; label: string; count: number; ready: number; min: number | null; max: number | null };
 /** A property's units of one size. */

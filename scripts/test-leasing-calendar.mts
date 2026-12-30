@@ -73,7 +73,8 @@ check('a unit code that names two units: the lead’s property, else the one tha
   assert.equal(unitFor('17-b5', units, null)?.id, 'u3');
   assert.equal(unitFor('99-304', units, 'p1')?.id, 'u1');
   assert.equal(unitFor('99-304', units, null)?.id, 'u2');
-  assert.equal(unitFor('99-304', [...units, { id: 'u4', name: '99-304', property_id: 'p4', status: 'notice' }], null), null);
+  // Two open units with that code: a guess would book the wrong building.
+  assert.equal(unitFor('99-304', [...units, { id: 'u4', name: '99-304', property_id: 'p4', status: 'vacant' }], null), null);
   assert.equal(unitFor('1-1', units, null), null);
 });
 

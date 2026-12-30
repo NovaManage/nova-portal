@@ -280,7 +280,7 @@ export const PAGES: Page[] = [
     ] },
   { key: 'collections.cases', module: 'collections', label: 'NTQ and legal cases',
     what: 'Each case: its history, balance, letters and filings, notes and calls.',
-    paths: ['/collections/cases', '/collections/court', '/collections/letters'], routes: ['/api/collections/letters', '/api/collections/files'],
+    paths: ['/collections/cases', '/collections/court', '/collections/letters'], routes: ['/api/collections/letters', '/api/collections/files', '/api/collections/cases/*/read', '/api/collections/cases/*/mail'],
     parts: [
       part('collections.cases.details', 'Case details and history', 'Who, where, the case’s journey and its activity.',
         { tables: ['collections_cases', 'collections_events', 'collections_rm_writes'],
@@ -362,9 +362,11 @@ export const PAGES: Page[] = [
     paths: ['/compliance/move-outs'],
     parts: [
       part('compliance.move_outs.inspections', 'Inspections', 'Each move-out and its inspection.',
-        { tables: ['compliance_move_outs', 'compliance_inspections'], reads: ['compliance_settings', 'compliance_runs'] }),
+        { tables: ['compliance_move_outs', 'compliance_inspections'],
+          reads: ['compliance_settings', 'compliance_runs', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] }),
       part('compliance.move_outs.reasons', 'Why they left', 'The reason each tenant left.', { reads: ['compliance_move_outs'] }),
       act('compliance.refresh', 'Refresh now', 'Reads Rent Manager and AppWork again now.', 'view'),
+      act('compliance.list_units_mo', 'List units for leasing', 'Offers a vacated unit to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).', 'view'),
     ] },
   /* The make-ready board got its own permission on live (Nov 2026, scripts/sql/2026-11-30-compliance-make-ready-permission.sql):
      carried here so moving to pages and parts keeps everyone's level on it. Its tables are limited per row by
@@ -376,7 +378,9 @@ export const PAGES: Page[] = [
       part('compliance.make_ready.board', 'The board', 'The week plan, crews and units set aside.',
         { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'],
           // The portfolio, property and group filters (owner, Nov 30 2026): the portal's own list and groups.
-          reads: ['properties', 'property_groups', 'property_group_members'] }),
+          // Whether each unit is offered to renters and outside brokers, its move-in from Leasing (owner, Dec 29 2026).
+          reads: ['properties', 'property_groups', 'property_group_members', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] }),
+      act('compliance.list_units_mr', 'List units for leasing', 'Offers a unit on the board to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).', 'view'),
       act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),
     ] },
   /* City violations and Section 8 failed inspections (owner, Dec 9 2026; docs/violations-plan.md,
@@ -434,18 +438,22 @@ export const PAGES: Page[] = [
       part('leasing.leads.leads', 'Leads', 'Each lead, its stage, agent and timeline.',
         { tables: ['leasing_leads', 'leasing_events', 'leasing_lead_rm', 'leasing_calls', 'leasing_showings', 'leasing_autoreplies'],
           reads: ['leasing_settings', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_inbox_skipped', 'leasing_units', 'properties', 'leasing_offers', 'leasing_places',
-            'leasing_knowledge', 'profiles'],
+            'leasing_knowledge', 'profiles', 'leasing_unit_facts', 'leasing_rm_writes'],
           alsoWrites: ['leasing_inbox_skipped'] }),
+      act('leasing.reserve_unit', 'Reserve units in Rent Manager', 'Reserves a unit for a lead on the lead’s Rent Manager prospect, making the prospect first when there is none (owner, Dec 29 2026).', 'edit', { group: 'rm' }),
     ] },
   /* Units (owner, Dec 7 2026): every property's units read from Rent Manager (GET only), each placed in its
      part by address, with the facts the team keeps that Rent Manager doesn't hold. */
   { key: 'leasing.units', module: 'leasing', label: 'Units',
     what: 'Every unit from Rent Manager: what is vacant or on notice, its type, size and asking rent, and what the team knows about it.',
     paths: ['/leasing/units'],
-    routes: ['/api/cron/leasing-units'],
+    routes: ['/api/cron/leasing-units', '/api/cron/leasing-reservations'],
     parts: [
       part('leasing.units.units', 'Units', 'Each unit’s status, type and rent, its access and whether to offer it, and what renters are told about each building.',
-        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge'], reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings'] }),
+        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge', 'leasing_unit_brokers', 'leasing_rm_writes'],
+          // The brokers a unit can be shared with; each reserved unit's turn on the make-ready board (owner, Dec 29 2026).
+          reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings', 'leasing_brokers', 'compliance_make_readies', 'compliance_mr_cards'] }),
+      act('leasing.move_in_rm', 'Change move-in dates in Rent Manager', 'Sets a reserved unit’s move-in date on its Rent Manager prospect (owner, Dec 29 2026).', 'edit', { group: 'rm' }),
       act('leasing.read_units', 'Read units now', 'Reads every property’s units from Rent Manager now (it never writes there).', 'edit'),
     ] },
   /* Calendar (owner, Dec 7 2026: "I don't see the Calendar page"): the week's showings by agent and day,
@@ -456,6 +464,16 @@ export const PAGES: Page[] = [
     parts: [
       part('leasing.calendar.showings', 'Showings', 'Each showing: when, with whom, which unit, and whether they came.',
         { reads: ['leasing_showings', 'leasing_leads', 'leasing_agents', 'leasing_units', 'properties', 'leasing_settings', 'leasing_places'] }),
+    ] },
+  /* Units for outside brokers (owner, Dec 29 2026): brokers outside Nova sign in to see the units Nova shares with
+     them, only while a unit is vacant, offered and not reserved, with Nova's specials only where Nova allows it. Its
+     part owns and reads no table: the page reads with the service client after its own check
+     (lib/leasing-brokers.ts), so a broker can never read the units table itself. */
+  { key: 'leasing.brokers', module: 'leasing', label: 'Units for brokers',
+    what: 'The units Nova shares with outside brokers: what each is, its rent and where it is, while it is free to lease.',
+    paths: ['/leasing/brokers'],
+    parts: [
+      part('leasing.brokers.units', 'Shared units', 'Each unit shared with the broker signed in (Nova’s own people see every shared unit).'),
     ] },
   /* Reports (owner, Dec 7 2026): the funnel, answer times, lost reasons, calls and showings, read from
      what the other Leasing pages read, with the insights drawn from them. */
@@ -476,6 +494,8 @@ export const PAGES: Page[] = [
         { tables: ['leasing_settings'] }),
       part('leasing.settings.listings', 'Listings', 'Each Zillow listing and the property it is for.', { tables: ['leasing_listings'] }),
       part('leasing.settings.agents', 'Agents', 'Leasing agents and the properties each covers.', { tables: ['leasing_agents', 'leasing_agent_properties'] }),
+      part('leasing.settings.brokers', 'Outside brokers', 'The outside brokers who may see the units shared with them, each tied to their sign-in.',
+        { tables: ['leasing_brokers'], reads: ['profiles'] }),
       part('leasing.settings.inbox', 'Inbox reads', 'Each read of the inbox and the emails it couldn’t read, and of Telebroad’s calls and Rent Manager’s prospects.',
         { tables: ['leasing_inbox_runs', 'leasing_inbox_skipped', 'leasing_job_runs', 'leasing_research_runs', 'leasing_research_threads'] }),
       act('leasing.read_inbox', 'Read everything now', 'Reads Zillow’s emails, the leasing calendar, calls, emails, texts and Rent Manager’s outcomes now, not at the next scheduled read.', 'edit'),

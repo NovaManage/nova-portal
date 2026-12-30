@@ -696,7 +696,9 @@ th.num .n-sort { flex-direction: row-reverse; }
 .n-multi.form { display: block; }
 .n-multi.form .n-multi-button { width: 100%; }
 .n-multi.form .n-multi-list { white-space: normal; }
-.n-multi.form .n-multi-button > span { overflow: hidden; text-overflow: ellipsis; }
+/* In a form the chosen names wrap rather than being cut off (a long broker and firm at 160% text, Dec 30 2026). */
+.n-multi.form .n-multi-button { white-space: normal; height: auto; min-height: var(--control-md); padding-top: var(--space-3); padding-bottom: var(--space-3); line-height: 1.35; }
+.n-multi.form .n-multi-button > span { min-width: 0; overflow-wrap: anywhere; }
 .n-multi .n-multi-list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: 22rem; overflow-y: auto;
   display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); white-space: nowrap;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
@@ -719,6 +721,10 @@ th.num .n-sort { flex-direction: row-reverse; }
 .n-multi-item.with { cursor: default; font-weight: 400; }
 .n-multi-item.with:hover { background: var(--gold-wash); }
 .n-multi-with { color: var(--ink-500); font-size: var(--text-sm); }
+/* "Select all" and "Select none" over a long list (owner, Dec 30 2026: brokers), kept in view as the list scrolls. */
+.n-multi-bulk { position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; display: flex; gap: var(--space-5); justify-content: space-between;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) var(--space-2); padding: var(--space-3) var(--space-4);
+  background: var(--surface); border-bottom: 1px solid var(--line-soft); }
 @media (max-width: 680px) { .n-multi, .n-multi .n-multi-button { width: 100%; } .n-multi .n-multi-list { white-space: normal; } }
 /* A drop target around an upload's own button: outlined, with what dropping does, while a file is over it. */
 .n-dropzone { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); border-radius: var(--radius-lg); }
@@ -2257,3 +2263,48 @@ a.n-month-more:hover { color: var(--ink-900); text-decoration: underline; }
   .n-done-mark { animation: n-done-pop var(--dur-slow) var(--ease-out); }
   @keyframes n-done-pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
 }
+
+/* ============================================================ place map (PlaceMap) and listings */
+/* A pin map of places, OpenStreetMap's tiles drawn in the portal's quiet palette (owner, Dec 30 2026: the broker units
+   by town on a map, "nice, professional and sophisticated"). Tiles and pins are placed through --x and --y. */
+.n-map { position: relative; overflow: hidden; height: clamp(360px, 62vh, 680px); border: 1px solid var(--line); border-radius: var(--radius-xl);
+  background: var(--paper-2); touch-action: none; cursor: grab; user-select: none; }
+.n-map:active { cursor: grabbing; }
+.n-map-tiles { position: absolute; inset: 0; filter: grayscale(1) sepia(0.12) contrast(0.92) brightness(1.04); }
+.n-map-tile { position: absolute; left: var(--x); top: var(--y); width: var(--s); height: var(--s); max-width: none; pointer-events: none; }
+.n-map-pin { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -100%); z-index: 1;
+  padding: var(--space-2) var(--space-4); border: 1px solid var(--ink-900); border-radius: var(--radius-full);
+  background: var(--surface); color: var(--ink-900); font: 600 var(--text-xs)/1.2 var(--font-body); font-variant-numeric: tabular-nums;
+  white-space: nowrap; box-shadow: var(--shadow-1); cursor: pointer; transition: transform var(--dur-fast) var(--ease-out); }
+.n-map-pin::after { content: ''; position: absolute; left: 50%; bottom: -5px; width: 8px; height: 8px; background: inherit;
+  border-right: 1px solid var(--ink-900); border-bottom: 1px solid var(--ink-900); transform: translateX(-50%) rotate(45deg); }
+.n-map-pin:hover { transform: translate(-50%, -100%) scale(1.06); z-index: 2; }
+.n-map-pin[aria-pressed="true"] { background: var(--ink-900); color: var(--on-dark); z-index: 3; }
+.n-map-pin.group { background: var(--gold-wash); border-color: var(--gold-700); }
+.n-map-pin.group::after { border-color: var(--gold-700); }
+.n-map-pin:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.n-map-zoom { position: absolute; top: var(--space-6); right: var(--space-6); z-index: 4; display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-1); overflow: hidden; }
+.n-map-btn { display: grid; place-items: center; width: var(--control-md); height: var(--control-md); border: 0; background: none;
+  color: var(--ink-900); font: 600 var(--text-lg)/1 var(--font-body); cursor: pointer; }
+.n-map-btn + .n-map-btn { border-top: 1px solid var(--line); }
+.n-map-btn:hover { background: var(--paper-2); }
+.n-map-attr { position: absolute; right: 0; bottom: 0; z-index: 4; padding: var(--space-1) var(--space-3); background: var(--surface);
+  color: var(--ink-500); font-size: var(--text-2xs); border-top-left-radius: var(--radius-sm); }
+.n-map-attr a { color: inherit; }
+
+/* Units to lease, one card each, in a grid that fits the width (the broker units). */
+.n-listings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--space-6); }
+.n-listing { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-7) var(--space-8); min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.n-listing[aria-current="true"] { border-color: var(--ink-900); box-shadow: var(--shadow-1); }
+.n-listing-rent { font-family: var(--font-display); font-size: var(--fig-md); color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.n-listing-rent small { font-family: var(--font-body); font-size: var(--text-sm); color: var(--ink-500); }
+.n-listing-shape { font-weight: 600; color: var(--ink-900); }
+.n-listing-where { display: flex; flex-direction: column; color: var(--ink-700); }
+.n-listing-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0; padding: var(--space-3) 0 0; list-style: none;
+  border-top: 1px solid var(--line-soft); color: var(--ink-500); font-size: var(--text-sm); }
+/* A town's heading over its units: the name, then how many and from what rent. */
+.n-town { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3) var(--space-6);
+  padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
+.n-town-name { margin: 0; font-family: var(--font-display); font-size: var(--text-h2); color: var(--ink-900); }

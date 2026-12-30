@@ -32,10 +32,10 @@ import { buildingStreet, placeKey } from '@/lib/leasing-places-core';
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21, knowledge: 0x0e22 } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21, knowledge: 0x0e22, broker: 0x0e23, unitBroker: 0x0e24 } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
   'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers',
-  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads', 'leasing_knowledge'];
+  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads', 'leasing_knowledge', 'leasing_brokers', 'leasing_unit_brokers'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -58,8 +58,10 @@ async function remove() {
   out.leasing_inbox_runs = await removeWhere(db, 'leasing_inbox_runs', bySid(T.run));
   out.leasing_inbox_skipped = await removeWhere(db, 'leasing_inbox_skipped', (q) => q.like('gmail_id', 'seed%'));
   out.leasing_offers = await removeWhere(db, 'leasing_offers', bySid(T.offer));
+  out.leasing_unit_brokers = await removeWhere(db, 'leasing_unit_brokers', bySid(T.unitBroker));
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
+  out.leasing_brokers = await removeWhere(db, 'leasing_brokers', bySid(T.broker));
   out.leasing_places = await removeWhere(db, 'leasing_places', bySid(T.place));
   out.leasing_unit_reads = await removeWhere(db, 'leasing_unit_reads', bySid(T.unitRead));
   out.leasing_unit_types = await removeWhere(db, 'leasing_unit_types', bySid(T.utype));
@@ -488,6 +490,12 @@ async function seedUnits() {
   const OFF = ['Down', 'Unrentable/Undeveloped', 'Construction', 'Maintenance or Storage', 'Inactive'];
   const units: any[] = [];
   const facts: any[] = [];
+  const chosen: string[] = [];
+  // Invented brokers outside Nova; none is tied to a sign-in, so the page shows them to staff only.
+  const BROKERS = [['Quinn Abernathy', 'Harbor Line Realty'], ['Rosa Delacroix', 'Elm Street Homes'], ['Theo Whitcombe', null],
+    ['Imani Okafor', 'Capitol Rentals Group'], ['Lars Pemberton', 'Old Mill Realty']].map(([name, firm], i) => ({
+    id: sid(T.broker, i + 1), user_id: null, name, firm, email: at(name!.split(' ')[0].toLowerCase(), 'example.com'),
+    phone: `860555${String(110 + i).padStart(4, '0')}`, active: i !== 4 }));
   const locations = new Set<number>();
   let n = 0;
   for (const top of portal.filter((p: any) => !p.parent_property_id && p.rm_location_id && p.rm_property_id && (p.unit_count ?? 0) > 0)) {
@@ -508,7 +516,9 @@ async function seedUnits() {
       const ty = r.weighted([[TYPES[0], 3], [TYPES[1], 2], [TYPES[2], 4], [TYPES[3], 2], [TYPES[4], 2], [TYPES[5], 2], [TYPES[6], 1], [TYPES[7], 1],
         [TYPES[8], 1], [TYPES[9], floor === 1 ? 1 : 0], [TYPES[10], floor === 1 ? 0.5 : 0]] as any) as (typeof TYPES)[number];
       const shape = readUnitType({ name: ty.t, comment: ty.c, beds: ty.beds, baths: ty.baths }, { name, beds: ty.beds, baths: ty.baths });
-      const status = r.weighted([['occupied', 180], ['vacant', 10], ['notice', 5], ['reserved', 2], ['off', 1.5]] as const);
+      // Someone on notice still lives there, so the units read keeps them occupied (owner, Dec 29 2026); a few
+      // reserved ones so the Reserved tab has a page's worth.
+      const status = r.weighted([['occupied', 185], ['vacant', 10], ['reserved', 4], ['off', 1.5]] as const);
       // One vacant unit in five is in Make Ready; every off-market one has its Rent Manager reason.
       const rmStatus = status === 'off' ? r.pick(OFF) : status === 'vacant' && r.chance(0.2) ? 'Make Ready' : null;
       const id = sid(T.unit, ++n);
@@ -524,18 +534,28 @@ async function seedUnits() {
         rent_cents: r.chance(0.025) ? null : Math.round(r.int(ty.rent[0], ty.rent[1]) / 5) * 500,
         // A held unit carries the Rent Manager prospect's name it is reserved for (an invented one here).
         rm_prospect_id: status === 'reserved' ? 70000 + n : null, held_for: status === 'reserved' ? personName(r) : null,
-        status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900)) : status === 'notice' ? dayOff(-r.int(5, 40))
+        // Its move-in from the prospect's reservation: most ahead, one in six already past, one in ten not set yet.
+        reserved_move_in: status === 'reserved' && !r.chance(0.1) ? dayOff(r.chance(0.16) ? -r.int(1, 6) : r.int(2, 45)) : null,
+        status, status_since: status === 'reserved' ? dayOff(-r.int(2, 20)) : status === 'off' ? dayOff(-r.int(100, 900))
           : status === 'occupied' ? dayOff(-r.int(30, 3000)) : null,
-        notice_date: status === 'notice' ? dayOff(-r.int(5, 40)) : null,
-        move_out_date: status === 'notice' ? (r.chance(0.85) ? dayOff(r.int(3, 55)) : null) : null,
+        notice_date: null, move_out_date: null,
         last_move_out: status === 'vacant' ? (r.chance(0.9) ? dayOff(-r.int(0, 120)) : null) : null,
         city: top.city ?? null, state: top.state ?? 'CT', zip: top.zip ?? null,
         seen_at: new Date().toISOString(), gone_at: null,
       });
-      if ((status === 'vacant' || status === 'notice') && r.chance(0.45)) {
+      if ((status === 'vacant' && r.chance(0.6)) || (status === 'reserved' && r.chance(0.7))) {
         const parking = r.chance(0.7) ? r.chance(0.6) : null;
+        const held = status === 'vacant' && r.chance(0.08);
+        // Who it is listed for: two in five open units go to every outside broker, one in five to chosen ones;
+        // brokers may offer the specials on half of them. A reserved unit keeps its team note.
+        const share = status !== 'vacant' || held ? 'none' : r.weighted([['all', 2], ['some', 1], ['none', 2]] as const);
+        if (share === 'some') chosen.push(id);
         facts.push({ id, floor, elevator: total > 30 ? r.chance(0.6) : false, step_free: floor === 1 && r.chance(0.5),
-          ...(r.chance(0.08) ? { offer: false, held_reason: r.pick(['Kept for a transfer from another building', 'The owner’s family is moving in', null]) } : { offer: true, held_reason: null }),
+          ...(held ? { offer: false, held_reason: r.pick(['Kept for a transfer from another building', 'The owner’s family is moving in', null]) } : { offer: true, held_reason: null }),
+          broker_share: share, broker_specials: share !== 'none' && r.chance(0.5),
+          listed_from: share !== 'none' ? r.pick(['units', 'make_ready', 'move_outs']) : null,
+          reserved_note: status === 'reserved' && r.chance(0.6) ? r.pick(['Deposit paid; lease signing on the 3rd.', 'Waiting on the co-signer’s papers.',
+            'Wants the bedroom repainted before moving in.', 'Asked to move in a week early if the unit is ready.', 'Transferring from another Nova unit.']) : null,
           note: r.chance(0.5) ? r.pick(['Laundry in the basement.', 'New floors and paint this fall.',
             'Faces the courtyard; quiet.', 'Kept for a transfer from another building until the 15th.']) : null,
           parking_included: parking, parking_type: parking ? r.pick(['Off-street lot', 'Driveway', 'Garage', 'Carport', null]) : null });
@@ -579,7 +599,7 @@ async function seedUnits() {
     return { id: sid(T.unitRead, i + 1), trigger: i === 1 ? 'person' : 'schedule', status: failed ? 'failed' : 'done',
       started_at: new Date(st).toISOString(), finished_at: new Date(st + 21_000).toISOString(),
       counts: failed ? null : { locations: 1, units: units.length, vacant: units.filter((u) => u.status === 'vacant').length,
-        notice: units.filter((u) => u.status === 'notice').length, reserved: units.filter((u) => u.status === 'reserved').length, gone: 0, unplaced: 0, byName: 0, problems: [] },
+        reserved: units.filter((u) => u.status === 'reserved').length, gone: 0, unplaced: 0, byName: 0, problems: [] },
       error: failed ? 'Rent Manager has no free session for this user right now; try again in a few minutes.' : null };
   });
   // Each location's unit types, as the units read keeps them; the team has set one by hand.
@@ -594,7 +614,7 @@ async function seedUnits() {
   }));
   // First-month offers: $99 on every unit of one property this month and next, and one unit of another at $499, ended last week
   // so the list shows an offer that is over.
-  const open = units.filter((u) => u.status === 'vacant' || u.status === 'notice');
+  const open = units.filter((u) => u.status === 'vacant');
   const firstProp = open[0]?.property_id, other = open.find((u) => u.property_id !== firstProp);
   const offers = [
     ...(firstProp ? [{ id: sid(T.offer, 1), property_id: firstProp, unit_id: null, first_month_cents: 9900, starts_on: dayOff(-10), ends_on: dayOff(50), note: 'Winter special' }] : []),
@@ -611,6 +631,10 @@ async function seedUnits() {
     leasing_units: await insertAll(db, 'leasing_units', units),
     leasing_offers: await insertAll(db, 'leasing_offers', offers),
     leasing_unit_facts: await insertAll(db, 'leasing_unit_facts', facts),
+    // Five outside brokers (one switched off), and the chosen ones on each unit shared with some brokers only.
+    leasing_brokers: await insertAll(db, 'leasing_brokers', BROKERS),
+    leasing_unit_brokers: await insertAll(db, 'leasing_unit_brokers', chosen.flatMap((unitId, i) =>
+      [BROKERS[i % 4], ...(i % 3 === 0 ? [BROKERS[(i + 1) % 4]] : [])].map((b, j) => ({ id: sid(T.unitBroker, i * 4 + j + 1), unit_id: unitId, broker_id: b.id })))),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),
   };
 }
