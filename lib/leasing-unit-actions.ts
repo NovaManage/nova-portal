@@ -13,6 +13,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { signedIn } from '@/lib/supabase/who';
 import { myPermissions, refusalAll, type Need } from '@/lib/permissions/server';
 import { brokerOnly } from '@/lib/access';
+import { checkBroker } from '@/lib/leasing-brokers-core';
 import { readLeasingUnits } from '@/lib/leasing-units';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
@@ -305,11 +306,9 @@ export async function saveReservedNote(unitId: string, note: string): Promise<Re
 export async function saveBroker(x: { id?: string | null; user_id?: string | null; name: string; firm?: string | null; email?: string | null; phone?: string | null; active?: boolean }): Promise<Result> {
   const me = await who([['leasing.settings.brokers', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
-  const name = String(x?.name ?? '').replace(/\s+/g, ' ').trim();
-  if (!name) return { ok: false, error: 'Give the broker’s name.' };
-  if (name.length > 120) return { ok: false, error: 'Keep the name under 120 characters.' };
-  const email = String(x.email ?? '').trim().toLowerCase() || null;
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: 'That email doesn’t look right.' };
+  const c = checkBroker(x ?? ({} as any));
+  if ('error' in c) return { ok: false, error: c.error, field: c.field };
+  const { name, email } = c;
   const userId = isId(x.user_id) ? x.user_id : null;
   // A broker is a person signed up with the Outside broker role; there is no broker without a sign-in (owner, Dec 30 2026).
   if (!isId(x.id) && !userId) return { ok: false, error: 'Sign the broker up on Administration › Users with the Outside broker role first.' };
@@ -317,7 +316,7 @@ export async function saveBroker(x: { id?: string | null; user_id?: string | nul
     const { data: p } = await me.sb.from('profiles').select('perm_template').eq('id', userId).maybeSingle();
     if (p?.perm_template !== 'outside_broker') return { ok: false, error: 'Only a person with the Outside broker role can be a broker.' };
   }
-  const row: Record<string, unknown> = { name, firm: String(x.firm ?? '').trim().slice(0, 120) || null, email, phone: String(x.phone ?? '').trim().slice(0, 40) || null,
+  const row: Record<string, unknown> = { name, firm: c.firm, email, phone: c.phone,
     user_id: userId, active: x.active !== false, updated_at: new Date().toISOString(), updated_by: me.id };
   const q = isId(x.id) ? me.sb.from('leasing_brokers').update(row).eq('id', x.id).select('id') : me.sb.from('leasing_brokers').insert({ ...row, created_by: me.id }).select('id');
   const { data, error } = await q;
@@ -336,20 +335,16 @@ export async function saveMyBrokerDetails(x: { name: string; firm?: string | nul
   const me = await who([['leasing.brokers.units', 'view']]);
   if ('error' in me) return { ok: false, error: me.error };
   if (!brokerOnly(await myPermissions())) return { ok: false, error: 'Only an outside broker gives their details here; Leasing setup keeps the brokers.' };
-  const name = String(x?.name ?? '').replace(/\s+/g, ' ').trim();
-  const phone = String(x?.phone ?? '').replace(/\s+/g, ' ').trim();
-  const firm = String(x?.firm ?? '').replace(/\s+/g, ' ').trim();
-  if (!name) return { ok: false, error: 'Give your name.', field: 'name' };
-  if (name.length > 120) return { ok: false, error: 'Keep the name under 120 characters.', field: 'name' };
-  if (phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Give a phone number with its area code.', field: 'phone' };
-  if (phone.length > 40 || firm.length > 120) return { ok: false, error: 'That is longer than a phone or firm name can be.' };
+  const c = checkBroker(x ?? ({} as any));
+  if ('error' in c) return { ok: false, error: c.error.replace('Give the name.', 'Give your name.'), field: c.field };
+  const { name, firm, phone } = c;
   // The service client writes the one row tied to this sign-in: a broker can't write Leasing's tables themselves.
   const db = supabaseAdmin();
   if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
   const { data: profile } = await db.from('profiles').select('email').eq('id', me.id).maybeSingle();
   const now = new Date().toISOString();
   const { data: row } = await db.from('leasing_brokers').select('id').eq('user_id', me.id).maybeSingle();
-  const fields = { name, firm: firm || null, phone, email: profile?.email ?? null, updated_at: now, updated_by: me.id };
+  const fields = { name, firm, phone, email: profile?.email ?? null, updated_at: now, updated_by: me.id };
   const { error } = row
     ? await db.from('leasing_brokers').update(fields).eq('id', row.id)
     : await db.from('leasing_brokers').insert({ ...fields, user_id: me.id, active: true, created_by: me.id });

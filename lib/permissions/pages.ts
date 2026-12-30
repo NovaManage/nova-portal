@@ -363,7 +363,7 @@ export const PAGES: Page[] = [
     parts: [
       part('compliance.move_outs.inspections', 'Inspections', 'Each move-out and its inspection.',
         { tables: ['compliance_move_outs', 'compliance_inspections'],
-          reads: ['compliance_settings', 'compliance_runs', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] }),
+          reads: ['compliance_settings', 'compliance_runs', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_unit_broker_specials', 'leasing_brokers'] }),
       part('compliance.move_outs.reasons', 'Why they left', 'The reason each tenant left.', { reads: ['compliance_move_outs'] }),
       act('compliance.refresh', 'Refresh now', 'Reads Rent Manager and AppWork again now.', 'view'),
       act('compliance.list_units_mo', 'List units for leasing', 'Offers a vacated unit to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).', 'view'),
@@ -379,7 +379,7 @@ export const PAGES: Page[] = [
         { tables: ['compliance_make_readies', 'compliance_mr_cards', 'compliance_mr_items', 'compliance_mr_crews', 'compliance_mr_week_units', 'compliance_mr_writes', 'compliance_mr_state'],
           // The portfolio, property and group filters (owner, Nov 30 2026): the portal's own list and groups.
           // Whether each unit is offered to renters and outside brokers, its move-in from Leasing (owner, Dec 29 2026).
-          reads: ['properties', 'property_groups', 'property_group_members', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_brokers'] }),
+          reads: ['properties', 'property_groups', 'property_group_members', 'leasing_units', 'leasing_unit_facts', 'leasing_unit_brokers', 'leasing_unit_broker_specials', 'leasing_brokers'] }),
       act('compliance.list_units_mr', 'List units for leasing', 'Offers a unit on the board to renters, or holds it back, and chooses which outside brokers see it (owner, Dec 29 2026).', 'view'),
       act('compliance.change_tasks', 'Change tasks in AppWork', 'Adds a task in AppWork, and changes its day, who has it, done or N/A, and its comments.', 'edit'),
     ] },
@@ -450,7 +450,7 @@ export const PAGES: Page[] = [
     routes: ['/api/cron/leasing-units', '/api/cron/leasing-reservations'],
     parts: [
       part('leasing.units.units', 'Units', 'Each unit’s status, type and rent, its access and whether to offer it, and what renters are told about each building.',
-        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge', 'leasing_unit_brokers', 'leasing_rm_writes'],
+        { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge', 'leasing_unit_brokers', 'leasing_unit_broker_specials', 'leasing_rm_writes'],
           // The brokers a unit can be shared with; each reserved unit's turn on the make-ready board (owner, Dec 29 2026).
           reads: ['properties', 'buildings', 'property_groups', 'property_group_members', 'leasing_settings', 'leasing_brokers', 'compliance_make_readies', 'compliance_mr_cards'] }),
       act('leasing.move_in_rm', 'Change move-in dates in Rent Manager', 'Sets a reserved unit’s move-in date on its Rent Manager prospect (owner, Dec 29 2026).', 'edit', { group: 'rm' }),
