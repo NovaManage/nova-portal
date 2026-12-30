@@ -6,8 +6,8 @@ import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import type { Foundation } from '@/lib/property-foundation';
 import { readAll } from '@/lib/supabase/read-all';
 import {
-  addDays, counts, currentTurn, expectedMoveIn, flagsFor, isGone, livedIn, sheetOut, unitOf, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
-  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitScope, type WeekPick,
+  addDays, counts, currentTurn, expectedMoveIn, flagsFor, isGone, livedIn, moveOutsByUnit, sheetOut, unitOf, waitsForInspection, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
+  type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitMoveOut, type UnitScope, type WeekPick,
 } from '@/lib/compliance-make-ready-core';
 
 type Db = any;
@@ -37,6 +37,8 @@ export type BoardUnit = {
   setAside: boolean;
   /** Vacant and on the board, its move-out inspection not done yet (owner, Dec 10 2026: every vacant unit is on the board, those still waiting for their inspection marked so). */
   waitingInspection: boolean;
+  /** The unit's latest move-out and its inspection, as Move-outs has them; none for a person without Move-out inspections. */
+  moveOut: UnitMoveOut | null;
   /** Who has the unit's move-out inspection in AppWork, for a unit waiting for it: the last assign sent from the portal, else Compliance's copy of the inspection. */
   inspectionAssignee: string | null;
   /** Its portal property (a part as its parent) and the portfolios and groups that hold it. */
@@ -115,9 +117,11 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   // read with the person's own session: someone with the board but not Move-out inspections gets AppWork's.
   const letOn = new Map<number, string>();
   const inspIds = new Set(plans.map((p: any) => cardById.get(Number(p.card_id))?.inspection_id).filter((x: any) => x != null));
-  if (inspIds.size) {
-    const rows = await all((f, t) => sb.from('compliance_move_outs').select('inspection, inspection_id, reoccupied_on').not('reoccupied_on', 'is', null)
-      .gte('move_out', new Date(nowMs - 400 * 86_400_000).toISOString().slice(0, 10)).range(f, t));
+  let moveOuts = new Map<string, UnitMoveOut>();
+  {
+    const rows = await all((f, t) => sb.from('compliance_move_outs').select('location_id, lease_id, rm_unit_id, move_out, inspection, inspection_id, reoccupied_on')
+      .gte('move_out', new Date(nowMs - 400 * 86_400_000).toISOString().slice(0, 10)).order('location_id').order('lease_id').range(f, t));
+    moveOuts = moveOutsByUnit(rows, today);
     for (const r of rows) {
       const id = Number(r.inspection_id ?? r.inspection?.id);
       if (inspIds.has(id) && r.reoccupied_on) letOn.set(id, String(r.reoccupied_on).slice(0, 10));
@@ -152,7 +156,8 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
       // A unit set aside raises nothing until it comes back.
       flags: isSetAside(p, today) ? [] : flagsFor({ onBoard: !!card, items: its, crew: p.crew_id, inspectionDoneAt: p.inspection_done_at, movedInOn, fromMoveOut }, today, nowMs),
       setAside: isSetAside(p, today),
-      waitingInspection: fromMoveOut && !p.inspection_done_at && !lived,
+      waitingInspection: waitsForInspection({ fromMoveOut, inspectionDoneAt: p.inspection_done_at, livedIn: lived, cardMoveOut: card?.move_out_date ?? null }),
+      moveOut: moveOuts.get(unitOf(card, p) ?? '') ?? null,
       // Only who the portal last assigned it to (below): the board's part doesn't read Compliance's inspections.
       inspectionAssignee: null,
       unitType: card?.rm_unit_type ?? null,

@@ -13,6 +13,8 @@
 import { withRm, type RmClient } from '@/lib/rm-client';
 import { appworkConfigured, awChatter, awEventKind, awInspection, awInspections, awInspectionTemplates, awOrder, awOrders, awOrdersWithStatus, awProperties, completerOf, inBatches, orderEventsOf, AppworkError } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
+import { checkBoardAgainstAppWork, tieInspections } from '@/lib/compliance-make-ready-run';
+import { boardConfigured } from '@/lib/appwork-board';
 import { readAll, readAllByKey, retryTimeout } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
@@ -710,6 +712,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: Read
       }
     }
 
+    // The make-ready board takes each unit's inspection from these move-outs; its own next read does it too.
+    await tieInspections(db, today).catch((e: any) => console.error(`Compliance: the make-ready units' inspections could not be kept: ${e?.message ?? e}`));
+
     // Said, never dropped silently: move-outs at a Rent Manager property that isn't a managed one on Administration › Properties.
     if (notManaged) issues.push(`${notManaged} move-out${notManaged === 1 ? ' was' : 's were'} at Rent Manager properties not managed on Administration › Properties (left out on Setup, no longer managed, or not tied yet) and were left out.`);
     const counts = { ...aw.counts, move_outs: rows.length, skipped, not_managed: notManaged, from_day: Number(from.replaceAll('-', '')),
@@ -728,6 +733,20 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: Read
 }
 
 const secondsSince = (began: number) => Math.round((Date.now() - began) / 1000);
+
+/**
+ * The make-ready units checked one by one against AppWork, kept with the read's own check
+ * (counts.aw_check.board): shown on Compliance setup, and each difference emailed to the Overseer
+ * (owner, Dec 30 2026). Its own trouble is kept, never thrown.
+ */
+export async function recordBoardCheck(db: Db, run: RunResult): Promise<RunResult> {
+  const check = run.ok ? run.counts?.aw_check as AppworkCheck | undefined : undefined;
+  if (!run.ok || !boardConfigured() || !check) return run;
+  const counts = { ...run.counts, aw_check: { ...check, board: await checkBoardAgainstAppWork(db) } };
+  const { error } = await db.from('compliance_runs').update({ counts }).eq('id', run.id);
+  if (error) console.error(`Compliance: the make-ready check could not be kept: ${error.message}`);
+  return { ...run, counts };
+}
 
 /**
  * How long the whole scheduled job took, kept on its read (counts.job_seconds): the server's five-minute limit

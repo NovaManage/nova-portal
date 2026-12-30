@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
   addDays, currentTurn, livedIn, sheetOut, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isTurnable, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
+  compareBoard, earlierTurn, inspectedAs, moveOutsByUnit, waitsForInspection,
 } from '@/lib/compliance-make-ready-core';
+import { tieInspections } from '@/lib/compliance-make-ready-run';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
 let n = 0;
@@ -457,5 +459,94 @@ t('a sheet unit with no card is found in Rent Manager by name, in its tab\u2019s
   assert.equal(find('99-9', 'North'), null);
   assert.equal(find('10-B4', 'East'), null, 'a tab whose locations are not known');
 });
+
+t('a unit\u2019s inspection is the one Move-outs has, whatever its card says (owner, Dec 30 2026)', () => {
+  const row = (unit: number, move_out: string, inspection: any = null, reoccupied_on: string | null = null) => ({ location_id: 900, rm_unit_id: unit, move_out, inspection, reoccupied_on });
+  const done = { id: 7, state: 'completed', completed_at: '2026-11-12T12:00:00Z' };
+  const m = moveOutsByUnit([row(1, '2026-03-01', done), row(1, '2026-11-10', done), row(2, '2026-11-10', { id: 8, state: 'open' }), row(3, '2026-11-10'),
+    row(4, '2026-11-10', done, '2026-11-15'), row(5, '2027-01-31')], '2026-11-18');
+  assert.deepEqual([...m.keys()], ['rm:900:1', 'rm:900:2', 'rm:900:3'], 'one let again, and one not moved out yet, have none');
+  assert.equal(m.get('rm:900:1')!.moveOut, '2026-11-10', 'the latest move-out');
+  assert.deepEqual(inspectedAs(m.get('rm:900:1'), null), { at: '2026-11-12T12:00:00Z' }, 'done, with no card in AppWork');
+  assert.deepEqual(inspectedAs(m.get('rm:900:2'), '2026-11-10'), { at: null }, 'open');
+  assert.deepEqual(inspectedAs(m.get('rm:900:3'), '2026-11-10'), { at: null }, 'not made');
+  assert.equal(inspectedAs(undefined, '2026-11-10'), null, 'not one Move-outs has');
+  assert.equal(inspectedAs(m.get('rm:900:1'), '2027-01-05'), null, 'the card is a later turn, not read yet');
+});
+
+t('a card from the turn before is not this vacancy\u2019s', () => {
+  const m = { moveOut: '2026-11-10', inspectionId: null, state: null, doneAt: null };
+  assert.equal(earlierTurn({ board_status: 'archived', move_out_date: '2025-12-15' }, m), true);
+  assert.equal(earlierTurn({ board_status: 'archived', move_out_date: '2026-11-01' }, m), false, 'the same move-out');
+  assert.equal(earlierTurn({ board_status: 'vacant', move_out_date: '2025-12-15' }, m), false, 'the card AppWork has vacant');
+  assert.equal(earlierTurn({ board_status: 'archived', move_out_date: '2025-12-15' }, null), false);
+});
+
+t('a unit emptied before the portal reads move-outs is vacant, not waiting for an inspection', () => {
+  const u = { fromMoveOut: true, inspectionDoneAt: null, livedIn: false, cardMoveOut: '2026-11-10' };
+  assert.equal(waitsForInspection(u), true);
+  assert.equal(waitsForInspection({ ...u, cardMoveOut: null }), true);
+  assert.equal(waitsForInspection({ ...u, cardMoveOut: '2024-10-31' }), false);
+  assert.equal(waitsForInspection({ ...u, inspectionDoneAt: '2026-11-12T12:00:00Z' }), false);
+  assert.equal(waitsForInspection({ ...u, livedIn: true }), false);
+});
+
+t('every unit shown is checked against AppWork: its card, ready mark, move-out and each task', () => {
+  const task = (id: number, status: string | null, completed_date: string | null = null, scheduled_date: string | null = null) => ({ id, status, completed_date, scheduled_date, category: { id: 1, name: 'Paint' } });
+  const raw = (id: number, unit: string, o: any = {}) => ({ id, status: 'open', property: { id: 70 }, unit: { number: unit }, move_out_date: '2026-11-10', updated_at: '2026-11-18T10:00:00Z', tasks: [task(id * 10, null), task(id * 10 + 1, 'Admin Completed', '2026-11-15')], ...o });
+  const unit = (id: number | null, name: string, o: any = {}) => ({ unit: name, property: 'Cedar Hall', awPropertyId: 70, moveOut: '2026-11-10', card: id ? { card_id: id, completed_on: null, move_out_date: '2026-11-10' } : null,
+    items: id ? [{ item_id: id * 10, status: null, completed: null, scheduled: null }, { item_id: id * 10 + 1, status: 'Admin Completed', completed: '2026-11-15', scheduled: null }] : [], ...o });
+  const run = (units: any[], raws: any[]) => compareBoard(units, raws, '2026-11-18T12:00:00Z', '2026-11-18T12:05:00Z');
+  const ok = run([unit(1, '1-A')], [raw(1, '1-A')]);
+  assert.deepEqual([ok.units, ok.tasks, ok.differences.length], [1, 2, 0]);
+  const what = (u: any, ...rs: any[]) => run([u], rs).differences[0]?.what ?? null;
+  assert.match(what(unit(1, '1-A'), raw(1, '1-A', { status: 'completed' }))!, /AppWork has it marked ready/);
+  assert.match(what(unit(1, '1-A'), raw(1, '1-A', { move_out_date: '2026-11-12' }))!, /move-out is 2026-11-12 in AppWork/);
+  assert.match(what(unit(1, '1-A'), raw(1, '1-A', { tasks: [task(10, 'N/A'), task(11, 'Admin Completed'), task(12, null)] }))!, /^1 task in AppWork not in the portal; 1 task with another status$/);
+  assert.match(what(unit(1, '1-A'), raw(1, '1-A', { tasks: [task(10, null, null, '2026-11-20')] }))!, /^1 task in the portal not in AppWork; 1 task on another day$/);
+  assert.match(what(unit(1, '1-A'), raw(2, '9-Z'))!, /no longer has/);
+  assert.equal(what(unit(1, '1-A'), raw(1, '1-A', { status: 'completed', updated_at: '2026-11-18T12:01:00Z' })), null, 'changed since the board was read');
+  assert.match(what(unit(1, '1-A'), raw(1, '1-A', { status: 'archived' }), raw(3, '1-A'))!, /newer make-ready/);
+  assert.match(what(unit(null, '1-A'), raw(3, '1-A'))!, /2 tasks\) and the portal shows none/);
+  const none = run([unit(null, '1-A'), unit(null, '1-B')], [raw(3, '1-A', { move_out_date: '2025-02-01' }), raw(4, '1-B', { status: 'archived' })]);
+  assert.deepEqual([none.differences.length, none.noCard], [0, ['1-A', '1-B']], 'only an earlier turn\u2019s in AppWork');
+});
+
+/* What the read writes: the day Move-outs has, a day taken back, and an earlier turn's card let go. */
+{
+  const tables: Record<string, any[]> = {
+    compliance_move_outs: [
+      { location_id: 900, lease_id: 1, rm_unit_id: 1, move_out: '2026-11-10', reoccupied_on: null, inspection: { id: 7, state: 'completed', completed_at: '2026-11-12T12:00:00Z' } },
+      { location_id: 900, lease_id: 2, rm_unit_id: 2, move_out: '2026-11-10', reoccupied_on: null, inspection: { id: 8, state: 'open' } },
+      { location_id: 900, lease_id: 3, rm_unit_id: 3, move_out: '2026-11-10', reoccupied_on: null, inspection: { id: 9, state: 'completed', completed_at: '2026-11-14T12:00:00Z' } },
+      { location_id: 900, lease_id: 4, rm_unit_id: 4, move_out: '2026-11-10', reoccupied_on: '2026-11-15', inspection: null }],
+    compliance_mr_cards: [
+      { card_id: 20, unit_id: 2, board_status: 'vacant', move_out_date: '2026-11-10', rm_location_id: 900, rm_unit_id: 2, rm_status: 'vacant', property_id: 'p' },
+      { card_id: 30, unit_id: 3, board_status: 'archived', move_out_date: '2025-12-15', rm_location_id: 900, rm_unit_id: 3, rm_status: 'vacant', property_id: 'p' },
+      { card_id: 50, unit_id: 5, board_status: 'vacant', move_out_date: '2024-10-31', rm_location_id: 900, rm_unit_id: 5, rm_status: 'vacant', property_id: 'p' }],
+    compliance_make_readies: [
+      { id: 1, card_id: null, inspection_done_at: null, rm_location_id: 900, rm_unit_id: 1 },
+      { id: 2, card_id: 20, inspection_done_at: '2026-10-01T12:00:00Z', rm_location_id: null, rm_unit_id: null },
+      { id: 3, card_id: 30, inspection_done_at: '2025-12-20T12:00:00Z', rm_location_id: null, rm_unit_id: null },
+      { id: 4, card_id: null, inspection_done_at: null, rm_location_id: 900, rm_unit_id: 4 },
+      { id: 5, card_id: 50, inspection_done_at: null, rm_location_id: null, rm_unit_id: null }],
+  };
+  const writes: Record<number, any> = {};
+  const db = { from: (table: string) => {
+    let rows = tables[table], patch: any = null, from = 0, to = 999;
+    const q: any = { select: () => q, gte: () => q, order: () => q, range: (a: number, b: number) => { from = a; to = b; return q; },
+      in: (k: string, v: any[]) => { rows = rows.filter((r) => v.includes(r[k])); return q; }, update: (p: any) => { patch = p; return q; },
+      eq: (k: string, v: any) => { if (patch) writes[v] = patch; rows = rows.filter((r) => r[k] === v); return q; },
+      then: (ok: any, no: any) => Promise.resolve({ data: rows.slice(from, to + 1), error: null, count: rows.length }).then(ok, no) };
+    return q;
+  } };
+  await tieInspections(db, '2026-11-18');
+  assert.deepEqual(writes, {
+    1: { inspection_done_at: '2026-11-12T12:00:00Z' },
+    2: { inspection_done_at: null },
+    3: { card_id: null, rm_location_id: 900, rm_unit_id: 3, property_id: 'p', rm_status: 'vacant', inspection_done_at: '2026-11-14T12:00:00Z' },
+  }, 'a unit let again, or one Move-outs has no move-out for, is left as it was');
+  n++;
+}
 
 console.log(`make-ready: ${n} checks passed`);

@@ -1564,6 +1564,26 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Quit-day review and attorney file `/collections/cases/[id]` | good (g g g g g g g g) | Dec 30 2026: "Send to the attorney" opens one panel. It numbers what one press does (the ledger in Rent Manager, marked done when it already is; the email; the record), then the email to the attorney with the lease to check, a warning when no served NTQ or an SSN or date of birth is missing, and the reason only when one is needed. On the attorney file, a hand-off in progress says so and refreshes itself, a stopped one says where in red with "Send to the attorney again", and the three steps are folded under "Or do it step by step". Checked on the test project with the ledger marked prepared (put back after): the panel opened, the two reads went through their own requests, and pressing it answered with the server's reason (no email locally). Checked at 1440, 2752 and a phone at 160% text: the panel's steps wrap and the footer buttons stack on the phone. |
 | NTQ cases `/collections/cases` | good (g g g g g g g g) | Dec 30 2026: a case being sent to the attorney carries "Sending to the attorney"; one whose hand-off stopped carries "Not sent: open the case" in red, with the other badges in its name column. The list beside a case shows "Sending" or "Not sent" in place of its date. Layout as before at 1440, 2752 and a phone at 160% text. |
 
+## Compliance: Make-ready takes its inspections from Move-outs, and every unit is checked against AppWork (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Waiting for the inspection" is the units Move-outs has not done, so the two pages give the same number; the link opens the inspection Move-outs matched. The layout is unchanged. |
+| Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" also lists each make-ready unit that differs and how, and notes the vacant units with no make-ready in AppWork. Same card and rows as the property differences. |
+
+## Leasing: specials per broker, broker filters, colour and the map card (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project (map tiles blocked in the review's sandbox; pins, the card and the attribution checked).
+
+| Page | Score | What changed |
+|---|---|---|
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | Filters a broker uses (towns, bedrooms, baths, lowest and highest rent, must-haves, order); each town its own category colour on its heading, cards and list chip; specials on a green tint; the map on CARTO's coloured tiles, and a picked pin opens a short card with "See all details" and "In the list", which open the unit marked. No side rail for a broker. |
+| Units `/leasing/units` | good (g g g g g g g g) | The Offered column says only whether a unit is shared with brokers; the drawer's listing picks the brokers who may offer the specials. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | Listed now follows "How it was done". |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | A broker's phone is formatted as it is left and a bad phone or email is named on its field. |
+| Design system `/design` | good (g g g g g g g g) | The map shows its card; the town colours `n-hue-1` to `n-hue-6` and a listing's special. |
 ### Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, on a seeded purchase given a made-up posted purchase order and a vendor bill marked as edited (removed afterwards).

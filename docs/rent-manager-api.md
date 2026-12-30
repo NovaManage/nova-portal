@@ -251,6 +251,7 @@ Send one only after Rent Manager asks for it and a person agrees.
 
 ### Other endpoints the portal relies on
 - SSN: `GET Contacts/{ContactID}/RetrieveUnmaskedSSN` (CLAUDE.md, and ARCHITECTURE.md "SSN and date of birth for the attorney").
+- Writing one: `POST Contacts/{ContactID}/UpdateSSN`, a JSON string body (`"123-45-6789"`), 204 No Content (Rent Manager API Support, ticket 2762642). Leasing uses it when a prospect moves to another location (Dec 30 2026), then reads `Contacts/{ContactID}` back: `FederalTaxID` shows the last four of what was saved.
 - A history note's files: `embeds=HistoryAttachments.File` (CLAUDE.md; `lib/rm-history-files.ts`).
 - Inventory items: `POST InventoryItems` (`lib/inventory-office.ts`, `addApplianceItem`).
 - What the portal may write at all is the allowlist in `lib/rm-client.ts`.

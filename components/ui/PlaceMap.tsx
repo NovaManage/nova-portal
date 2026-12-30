@@ -5,19 +5,22 @@ import Icon from './Icon';
 
 /**
  * A map of places, each a pin that can be picked (owner, Dec 30 2026: the units for outside brokers "on a map view too,
- * by town"). Drawn from OpenStreetMap's tiles, in the portal's own quiet colours (a filter in system.css), with no map
- * library: the tiles are laid out here from Web Mercator, which is all a pin map needs.
+ * by town"; then "I want the map to look nicer"). A full-colour street map (CARTO's Voyager tiles, drawn from
+ * OpenStreetMap, sharp on a high-density screen), with no map library: the tiles are laid out here from Web Mercator,
+ * which is all a pin map needs. Google's maps would need a paid key; these need only their attribution.
  *
  * It opens fitted to every pin, or to `focus` (the ids of a town's pins, say). Zoom with the buttons or the wheel, move
- * it by dragging. A pin carries a short label (a price, a count); the one picked is drawn dark.
+ * it by dragging. A pin carries a short label (a price, a count); the one picked is drawn dark, with `popup` (a short
+ * card about it) above it.
  */
 export type MapPin = { id: string; lat: number; lng: number; label: string; title: string };
 
 const TILE = 256;
 const MIN_Z = 8, MAX_Z = 17;
-/* OpenStreetMap's own tile server, with the attribution its tile policy asks for. Few people use the broker page, so its
-   light use stays inside that policy; a busier map would move to a paid tile service. */
-const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+/* CARTO's Voyager basemap (OpenStreetMap's data in a clear, coloured style), free with its attribution for light use
+   such as the broker page; a busier map would move to a paid tile plan. Four hosts share the load; @2x on sharp screens. */
+const TILE_URL = (z: number, x: number, y: number, sharp: boolean) =>
+  `https://${'abcd'[Math.abs(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${sharp ? '@2x' : ''}.png`;
 
 /** World pixel position at zoom z (Web Mercator). */
 function project(lat: number, lng: number, z: number) {
@@ -39,11 +42,15 @@ function fit(pins: MapPin[], w: number, h: number) {
   return { z: MIN_Z, cx: ps.reduce((t, p) => t + p.x, 0) / ps.length, cy: ps.reduce((t, p) => t + p.y, 0) / ps.length };
 }
 
-export function PlaceMap({ pins, selected, onSelect, focus, label }: {
+export function PlaceMap({ pins, selected, onSelect, focus, label, popup }: {
   pins: MapPin[]; selected?: string | null; onSelect?: (id: string | null) => void;
   /** The pins to fit the map to; every pin when none. Changing it moves the map. */
   focus?: string[] | null; label: string;
+  /** A short card about the picked pin, drawn above it on the map. */
+  popup?: React.ReactNode;
 }) {
+  const [sharp, setSharp] = useState(false);
+  useEffect(() => { setSharp((window.devicePixelRatio ?? 1) > 1); }, []);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState<{ z: number; cx: number; cy: number } | null>(null);
@@ -97,10 +104,10 @@ export function PlaceMap({ pins, selected, onSelect, focus, label }: {
     const out: Array<{ key: string; src: string; left: number; top: number }> = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
       const wx = ((x % n) + n) % n;
-      out.push({ key: `${view.z}/${x}/${y}`, src: TILE_URL(view.z, wx, y), left: x * TILE - view.cx + size.w / 2, top: y * TILE - view.cy + size.h / 2 });
+      out.push({ key: `${view.z}/${x}/${y}`, src: TILE_URL(view.z, wx, y, sharp), left: x * TILE - view.cx + size.w / 2, top: y * TILE - view.cy + size.h / 2 });
     }
     return out;
-  }, [view, size.w, size.h]);
+  }, [view, size.w, size.h, sharp]);
 
   /* Pins closer than a pin's width are drawn as one, which zooms in on them when picked: neighbouring buildings
      otherwise sat on top of each other (the first look, Dec 30 2026). */
@@ -133,7 +140,7 @@ export function PlaceMap({ pins, selected, onSelect, focus, label }: {
   return (
     <div ref={box} className="n-map" role="region" aria-label={label}
       onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest('button')) return;
+        if ((e.target as HTMLElement).closest('button, .n-map-pop')) return;
         if (!view) return;
         drag.current = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false };
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -162,11 +169,23 @@ export function PlaceMap({ pins, selected, onSelect, focus, label }: {
           style={{ '--x': `${p.left}px`, '--y': `${p.top}px` } as React.CSSProperties}
           onClick={() => (p.ids.length > 1 ? openGroup(p.ids) : onSelect?.(p.ids[0] === selected ? null : p.ids[0]))}>{p.label}</button>
       ))}
+      {popup && selected && (() => {
+        const at = placed.find((p) => p.ids.length === 1 && p.ids[0] === selected);
+        if (!at) return null;
+        // Below the pin when it is near the top, so the card stays inside the map.
+        const below = at.top < size.h * 0.55;
+        return <div className={`n-map-pop${below ? ' below' : ''}`} role="dialog" aria-label="The units here"
+          style={{ '--x': `${Math.max(150, Math.min(size.w - 150, at.left))}px`, '--y': `${at.top}px` } as React.CSSProperties}>
+          <button type="button" className="n-map-pop-close" aria-label="Close" onClick={() => onSelect?.(null)}><Icon name="close" size={14} /></button>
+          {popup}
+        </div>;
+      })()}
       <div className="n-map-zoom">
         <button type="button" className="n-map-btn" aria-label="Zoom in" onClick={() => zoomTo(1)}><Icon name="plus" size={16} /></button>
         <button type="button" className="n-map-btn" aria-label="Zoom out" onClick={() => zoomTo(-1)}><span aria-hidden="true">−</span></button>
       </div>
-      <div className="n-map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors</div>
+      <div className="n-map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors
+        © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a></div>
     </div>
   );
 }

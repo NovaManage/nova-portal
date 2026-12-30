@@ -449,21 +449,29 @@ export default function DesignGallery() {
       </Section>
 
       <Section title="Place map and listing cards" id="s-map">
-        <p className="n-sub">A pin per place on OpenStreetMap’s tiles, in the portal’s quiet colours; drag to move, the wheel or the buttons to zoom, a pin to pick. Units to lease as cards: the rent first, then the size, the address and the facts.</p>
-        <PlaceMap label="Map (example)" selected={mapPick} onSelect={setMapPick} pins={[
+        <p className="n-sub">A pin per place on a full-colour street map (CARTO’s Voyager tiles from OpenStreetMap); drag to move, the wheel or the buttons to zoom, a pin to pick. A picked pin can carry a short card (<code>popup</code>) with links to the full details. Units to lease as cards: the rent first, then the size, the address and the facts. Each town takes a colour, <code>n-hue-1</code> to <code>n-hue-6</code> (category colours only), on its heading, its cards’ top edge and its chip.</p>
+        <PlaceMap label="Map (example)" selected={mapPick} onSelect={setMapPick}
+          popup={<div className="n-stack tight"><div><div className="n-strong">Example Street</div><div className="n-sub">Riverside, Hartford · 1 unit</div></div>
+            <div className="n-map-pop-unit"><div className="n-row between"><span className="n-strong">$1,350 a month</span><Badge tone="ok">Special</Badge></div>
+              <div className="n-sub">2 bedrooms · 1 bath · 850 sq ft</div><div className="n-row tight"><TextButton>See all details</TextButton><TextButton>In the list</TextButton></div></div></div>}
+          pins={[
           { id: 'a', lat: 41.7637, lng: -72.6851, label: '$1,350', title: 'Example Street, Hartford: 1 unit from $1,350' },
           { id: 'b', lat: 41.7712, lng: -72.6702, label: '3 · $1,225', title: 'Sample Avenue, Hartford: 3 units from $1,225' },
           { id: 'c', lat: 41.6612, lng: -72.7795, label: '$1,480', title: 'Placeholder Road, New Britain: 1 unit from $1,480' },
         ]} />
-        <div className="n-town"><h2 className="n-town-name">Hartford</h2><span className="n-sub">4 units · from $1,225 · 1 to 2 bedrooms</span></div>
-        <div className="n-listings">
-          <article className="n-listing" aria-label="Example listing">
-            <div className="n-row between"><span className="n-listing-rent">$1,350 <small>a month</small></span><Badge tone="ok">Special</Badge></div>
-            <span className="n-listing-shape">2 bedrooms · 1 bath</span>
-            <span className="n-listing-where">100 Example Street, 2B<span className="n-sub">Riverside, Hartford</span></span>
-            <ul className="n-listing-facts"><li>850 sq ft</li><li>Floor 2</li><li>Heat included</li></ul>
-          </article>
-        </div>
+        <section className="n-stack n-hue-1" aria-label="Example town">
+          <div className="n-town"><h2 className="n-town-name">Hartford</h2><span className="n-sub">4 units · from $1,225 · 1 to 2 bedrooms</span></div>
+          <div className="n-listings">
+            <article className="n-listing" aria-label="Example listing">
+              <div className="n-row between"><span className="n-listing-rent">$1,350 <small>a month</small></span><Badge tone="ok">Special</Badge></div>
+              <span className="n-listing-shape">2 bedrooms · 1 bath</span>
+              <span className="n-listing-where">100 Example Street, 2B<span className="n-sub">Riverside, Hartford</span></span>
+              <span className="n-listing-special">First month free on a 13-month lease</span>
+              <ul className="n-listing-facts"><li>850 sq ft</li><li>Floor 2</li><li>Heat included</li></ul>
+            </article>
+          </div>
+        </section>
+        <div className="n-chips">{[1, 2, 3, 4, 5, 6].map((h) => <span key={h} className={`n-chip n-hue-${h}`}>Town {h}</span>)}</div>
       </Section>
 
       <Section title="Journey, split, switch, disclosure and save bar" id="s-journey">

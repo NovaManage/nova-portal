@@ -6,12 +6,13 @@
  * showing the last good read, saying why. What people planned in the portal (crews, status, notes,
  * priority) is never touched by a read.
  */
-import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib/appwork';
+import { awMakeReadies, awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib/appwork';
 import { RM_BUSY, rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
-import { addDays, boardShape, categoryOf, fromPublicMakeReady, isTurnable, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
-import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
+import { addDays, boardShape, categoryOf, compareBoard, currentTurn, earlierTurn, fromPublicMakeReady, inspectedAs, moveOutsByUnit, MOVE_OUTS_FROM, isTurnable, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type BoardCheck, type MrItem, type RmStatus, type SheetRow, type UnitMoveOut } from '@/lib/compliance-make-ready-core';
+import { loadBoard } from '@/lib/compliance-make-ready-data';
+import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 import { readAll } from '@/lib/supabase/read-all';
 import type { Result } from '@/lib/actions';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
@@ -114,6 +115,8 @@ export async function readBoard(db: Db, b?: Board): Promise<ReadResult> {
     const added = (await startUnits(db, [...cards.values()], today)) + rmAdded;
     // Sheet units with no card are tied to theirs once the location tells them apart.
     await linkSheetUnits(db).catch(() => {});
+    // Whether each unit's inspection is done, as Move-outs has it.
+    await tieInspections(db, today).catch(() => {});
     await db.from('compliance_mr_state').update({ read_at: now, read_ok: true, error: null, cards: cards.size, items: items.length,
       categories: categories.map((c) => ({ id: c.id, name: c.name })), people, checked_at: now,
       item_shape: boardShape(raw.map(([c]) => c)) }).eq('id', true);
@@ -185,7 +188,7 @@ export async function linkCardProperties(db: Db): Promise<void> {
  * AppWork's inspections; one it does not hold counts from now.
  */
 async function startUnits(db: Db, cards: MrCard[], today: string): Promise<number> {
-
+  const moveOuts = await unitMoveOuts(db, today);
   const inspected = cards.filter((c) => c.inspection_id != null && /complete/i.test(c.inspection_status ?? ''));
   const { data: plans } = await readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, inspection_done_at, rm_location_id, rm_unit_id').order('id'));
   const planOf = new Map<number, any>((plans ?? []).filter((p: any) => p.card_id != null).map((p: any) => [Number(p.card_id), p]));
@@ -220,6 +223,8 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
     // This turn's move-out inspection is done (not the last turn's: startsBoard).
     const done = isDone.has(c.card_id) && startsBoard(nyDay(at) ?? today, c.move_out_date ?? null);
     const rm = rmOf.get(c.card_id);
+    // What Move-outs has for the unit wins over the card's own inspection (tieInspections keeps it).
+    const own = inspectedAs(moveOuts.get(`rm:${rm?.rm_location_id}:${rm?.rm_unit_id}`), c.move_out_date);
     let p = planOf.get(c.card_id);
     // Only a card for the vacancy itself joins it: an archived one is an earlier turn's, and so is its inspection.
     const fromRm = !p && c.board_status !== 'archived' && rm?.rm_location_id != null ? rmPlan.get(`${rm.rm_location_id}:${rm.rm_unit_id}`) : null;
@@ -229,7 +234,7 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
     }
     if (p) {
       // A unit waiting for its inspection, from the sheet, or added by hand, learns when it was done.
-      if (!p.inspection_done_at && done) await db.from('compliance_make_readies').update({ inspection_done_at: at ?? nowIso }).eq('id', p.id);
+      if (!p.inspection_done_at && done && !own) await db.from('compliance_make_readies').update({ inspection_done_at: at ?? nowIso }).eq('id', p.id);
       continue;
     }
     if (occupied({ ...c, rm_status: rm?.rm_status ?? null })) continue; // lived in (Rent Manager says so, or AppWork before it has): nothing to turn
@@ -238,11 +243,87 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
     // Every vacant unit comes on (owner, Dec 10 2026); one whose inspection isn't done comes on waiting for it.
     const { error } = await db.from('compliance_make_readies').insert({
       card_id: c.card_id, aw_property_id: c.aw_property_id, unit_label: c.unit_number ?? `Card ${c.card_id}`,
-      source: 'inspection', inspection_done_at: done ? at ?? nowIso : null,
+      source: 'inspection', inspection_done_at: own ? own.at : done ? at ?? nowIso : null,
     });
     if (!error) { added++; if (unit) unitsOn.add(unit); }
   }
   return added;
+}
+
+/** Each empty unit's latest move-out with its inspection, from Compliance's move-outs. */
+async function unitMoveOuts(db: Db, today: string): Promise<Map<string, UnitMoveOut>> {
+  const { data, error } = await readAll<any>(() => db.from('compliance_move_outs').select('location_id, lease_id, rm_unit_id, move_out, reoccupied_on, inspection')
+    .gte('move_out', MOVE_OUTS_FROM).order('location_id').order('lease_id'));
+  if (error) throw new Error(`The move-outs could not be read: ${error.message}`);
+  return moveOutsByUnit(data ?? [], today);
+}
+
+/**
+ * Whether each empty unit's move-out inspection is done, and when, taken from Compliance's move-outs, so
+ * this page and Move-outs always say the same (owner, Dec 30 2026: 24 units waiting here, five there).
+ * A unit Move-outs has no move-out for keeps what its card said. A unit whose card is an earlier turn's
+ * lets go of it (`earlierTurn`) and is known by its unit in Rent Manager until AppWork makes the new one.
+ * Runs at the end of each board read and of each Compliance read.
+ */
+export async function tieInspections(db: Db, today: string): Promise<void> {
+  const [moveOuts, { data: plans, error }] = await Promise.all([unitMoveOuts(db, today),
+    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, inspection_done_at, rm_location_id, rm_unit_id').order('id'))]);
+  if (error) throw new Error(`The units could not be read: ${error.message}`);
+  const cards = new Map<number, any>();
+  for (const part of chunks((plans ?? []).filter((p: any) => p.card_id != null).map((p: any) => Number(p.card_id)), 300)) {
+    const { data, error: e } = await db.from('compliance_mr_cards').select('card_id, unit_id, board_status, move_out_date, rm_location_id, rm_unit_id, rm_status, property_id').in('card_id', part);
+    if (e) throw new Error(`The cards could not be read: ${e.message}`);
+    for (const c of data ?? []) cards.set(Number(c.card_id), c);
+  }
+  const byUnit = new Map<string, any[]>();
+  for (const p of plans ?? []) {
+    const k = unitOf(p.card_id != null ? cards.get(Number(p.card_id)) ?? null : null, p);
+    if (k && moveOuts.has(k)) byUnit.set(k, [...(byUnit.get(k) ?? []), p]);
+  }
+  for (const [k, rows] of byUnit) {
+    const m = moveOuts.get(k)!;
+    const turn = currentTurn(rows.map((p) => { const c = cards.get(Number(p.card_id)); return { id: p.id, cardId: p.card_id ?? null, boardStatus: c?.board_status ?? null, moveOut: c?.move_out_date ?? null }; }));
+    const p = rows.find((x) => x.id === turn.id)!;
+    const c = p.card_id != null ? cards.get(Number(p.card_id)) ?? null : null;
+    const old = !!c && earlierTurn(c, m) && rmEmpty(c.rm_status);
+    const done = inspectedAs(m, old ? null : c?.move_out_date);
+    if (!done) continue;
+    const patch: Record<string, unknown> = {};
+    if (old) Object.assign(patch, { card_id: null, rm_location_id: c.rm_location_id, rm_unit_id: c.rm_unit_id, property_id: c.property_id, rm_status: c.rm_status });
+    if ((done.at ? Date.parse(done.at) : null) !== (p.inspection_done_at ? Date.parse(p.inspection_done_at) : null)) patch.inspection_done_at = done.at;
+    if (Object.keys(patch).length) {
+      const { error: e } = await db.from('compliance_make_readies').update(patch).eq('id', p.id);
+      if (e) console.error(`Make-ready: unit ${p.id}'s inspection could not be kept: ${e.message}`);
+    }
+  }
+}
+
+/**
+ * Every unit the page shows, checked against AppWork's own list of make-readies (`compareBoard`; owner,
+ * Dec 30 2026). When something differs the board is read again first, so only what a fresh read doesn't
+ * settle is told. GET only.
+ */
+export async function checkBoardAgainstAppWork(db: Db): Promise<BoardCheck> {
+  const at = new Date().toISOString();
+  try {
+    const once = async () => {
+      const today = todayNY();
+      const [raws, board, moveOuts] = await Promise.all([awMakeReadies(), loadBoard(db, today, Date.now()), unitMoveOuts(db, today)]);
+      if (!raws.length) throw new Error('AppWork gave no make-readies.');
+      if (!board.state.read_at) throw new Error('The board has not been read yet.');
+      return compareBoard(board.units.filter((u) => !u.gone).map((u) => ({
+        unit: u.card?.unit_number ?? u.plan.unit_label, property: u.scope.propertyName ?? u.card?.property_name ?? '', awPropertyId: u.card?.aw_property_id ?? u.plan.aw_property_id,
+        moveOut: moveOuts.get(unitOf(u.card, u.plan) ?? '')?.moveOut ?? null, card: u.card, items: u.items,
+      })), raws, board.state.read_at, at);
+    };
+    const first = await once();
+    if (!first.differences.length) return first;
+    const again = await readBoard(db);
+    if (again.ok === false) throw new Error(again.error);
+    return await once();
+  } catch (e: any) {
+    return { at, units: 0, tasks: 0, differences: [], noCard: [], error: String(e?.message ?? e).slice(0, 300) };
+  }
 }
 
 /** Rent Manager is asked who is in the units at most this often (the board is read every few minutes while open). */

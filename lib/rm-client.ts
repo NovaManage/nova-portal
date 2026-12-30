@@ -88,6 +88,8 @@ const COLLECTIONS_WRITABLE: { method: 'POST' | 'DELETE'; path: RegExp }[] = [
   { method: 'POST', path: /^Payments\/\d+\/Allocations$/ },
   // A file on a history note (the served NTQ), sent as a form upload.
   { method: 'POST', path: /^HistoryNotes\/\d+\/UploadAttachment$/ },
+  // The whole SSN of each person on a moved prospect (owner, Dec 30 2026), read from the old location's unmasked route.
+  { method: 'POST', path: /^Contacts\/\d+\/UpdateSSN$/ },
 ];
 
 /**
@@ -130,6 +132,8 @@ const LEASING_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   // note each, and each of its files attached to a note (the form upload collections uses).
   { method: 'POST', path: /^Prospects\/\d+\/HistoryNotes$/ },
   { method: 'POST', path: /^HistoryNotes\/\d+\/UploadAttachment$/ },
+  // The whole SSN of each person on a moved prospect (owner, Dec 30 2026), read from the old location's unmasked route.
+  { method: 'POST', path: /^Contacts\/\d+\/UpdateSSN$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

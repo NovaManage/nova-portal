@@ -484,6 +484,127 @@ export function statusWord(ready: boolean, plan: Pick<Plan, 'plan_status'>): str
  */
 export const startsBoard = (doneOn: string | null, moveOut: string | null) => !!doneOn && (!moveOut || doneOn >= addDays(moveOut, -30));
 
+/* ================================================ the move-out inspection, as Move-outs has it */
+
+/** The first move-out day Compliance reads (the default of its settings' `since`): an older vacancy has no move-out record to wait for. */
+export const MOVE_OUTS_FROM = '2026-01-01';
+
+/** A unit's latest move-out, with the inspection Move-outs matched to it (none: not made in AppWork yet). */
+export type UnitMoveOut = { moveOut: string; inspectionId: number | null; state: string | null; doneAt: string | null };
+
+/** Each empty unit's latest move-out up to today, by its unit in Rent Manager (`unitOf`). A unit let again since has none. */
+export function moveOutsByUnit(rows: Array<{ location_id: any; rm_unit_id: any; move_out: any; reoccupied_on?: any; inspection?: any }>, today: string): Map<string, UnitMoveOut> {
+  const last = new Map<string, { row: any; day: string }>();
+  for (const r of rows) {
+    const day = String(r.move_out ?? '').slice(0, 10);
+    if (!day || day > today || r.location_id == null || r.rm_unit_id == null) continue;
+    const k = `rm:${r.location_id}:${r.rm_unit_id}`;
+    if (!last.has(k) || last.get(k)!.day < day) last.set(k, { row: r, day });
+  }
+  const out = new Map<string, UnitMoveOut>();
+  for (const [k, { row, day }] of last) {
+    if (row.reoccupied_on) continue;
+    const i = row.inspection ?? null;
+    out.set(k, { moveOut: day, inspectionId: num(i?.id), state: text(i?.state), doneAt: i?.state === 'completed' ? text(i?.completed_at) : null });
+  }
+  return out;
+}
+
+/**
+ * When the unit's move-out inspection was done, as Move-outs has it (`at` none: not done), or null when
+ * Move-outs doesn't say. The card on AppWork's board often has no inspection on it, a cancelled one or
+ * another one, and a unit may have no card: on Dec 30 2026 the board had 24 units waiting where
+ * Move-outs had five (owner). A card with a later move-out is a turn Compliance hasn't read yet.
+ */
+export function inspectedAs(m: UnitMoveOut | null | undefined, cardMoveOut: string | null | undefined): { at: string | null } | null {
+  if (!m || (cardMoveOut && cardMoveOut > addDays(m.moveOut, 30))) return null;
+  return { at: m.state === 'completed' ? m.doneAt : null };
+}
+
+/**
+ * Whether a card is an earlier turn's: AppWork no longer has it vacant and the unit emptied again well
+ * after it. Its tasks are the last vacancy's, so the unit is shown without them until AppWork makes its
+ * new card (owner, Dec 30 2026: two units showed the last turn's tasks as this one's).
+ */
+export const earlierTurn = (card: Pick<MrCard, 'board_status' | 'move_out_date'>, m: UnitMoveOut | null | undefined) =>
+  !!m && card.board_status !== 'vacant' && !!card.move_out_date && card.move_out_date < addDays(m.moveOut, -30);
+
+/** Whether a unit waits for its move-out inspection: from a move-out, empty, not inspected, and emptied since the portal reads move-outs. */
+export const waitsForInspection = (u: { fromMoveOut: boolean; inspectionDoneAt: string | null; livedIn: boolean; cardMoveOut: string | null }) =>
+  u.fromMoveOut && !u.inspectionDoneAt && !u.livedIn && !(u.cardMoveOut && u.cardMoveOut < MOVE_OUTS_FROM);
+
+/* ================================================ the board against AppWork, unit by unit */
+
+export type BoardDifference = { unit: string; property: string; what: string };
+/** What the check of the board found: the units compared, those that differ, and those AppWork has no make-ready for. */
+export type BoardCheck = { at: string; units: number; tasks: number; differences: BoardDifference[]; noCard: string[]; error?: string };
+export type CheckUnit = {
+  unit: string; property: string; awPropertyId: number | null; moveOut: string | null;
+  card: Pick<MrCard, 'card_id' | 'completed_on' | 'move_out_date'> | null;
+  items: Array<Pick<MrItem, 'item_id' | 'status' | 'completed' | 'scheduled'>>;
+};
+
+/**
+ * Every unit the Make-ready page shows against AppWork's public list of make-readies (a different way in
+ * than the board the page is read from; owner, Dec 30 2026: check that all units agree): the right card,
+ * its move-out, whether it is marked ready, and each task's state and day. `raws` is AppWork's whole list.
+ * A make-ready AppWork changed since the board was read is not a difference: the next read has it.
+ */
+export function compareBoard(units: CheckUnit[], raws: any[], readAt: string, at: string): BoardCheck {
+  const byId = new Map<number, any>(raws.map((r) => [Number(r.id), r]));
+  const nameOf = (pid: unknown, unit: unknown) => `${Number(pid)}:${unitKey(String(unit ?? ''))}`;
+  const live = new Map<string, any[]>();
+  for (const r of raws) if (r.status === 'open' || r.status === 'completed') {
+    const k = nameOf(r.property?.id, r.unit?.number);
+    live.set(k, [...(live.get(k) ?? []), r]);
+  }
+  const since = Date.parse(readAt) - 60_000;
+  const moved = (r: any) => Date.parse(String(r?.updated_at ?? '')) >= since;
+  const pl2 = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const out: BoardCheck = { at, units: units.length, tasks: 0, differences: [], noCard: [] };
+  for (const u of units) {
+    const say = (what: string) => out.differences.push({ unit: u.unit, property: u.property, what });
+    // The make-ready AppWork has open for the unit, the latest move-out first.
+    const now = (u.awPropertyId != null ? live.get(nameOf(u.awPropertyId, u.unit)) ?? [] : [])
+      .sort((a, b) => String(b.move_out_date ?? '').localeCompare(String(a.move_out_date ?? '')) || Number(b.id) - Number(a.id))[0] ?? null;
+    if (!u.card) {
+      const thisTurn = now && (!u.moveOut || !now.move_out_date || String(now.move_out_date).slice(0, 10) >= addDays(u.moveOut, -30));
+      if (!thisTurn) out.noCard.push(u.unit);
+      else if (!moved(now)) say(`AppWork has a make-ready for it (${pl2((now.tasks ?? []).length, 'task')}) and the portal shows none`);
+      continue;
+    }
+    const a = byId.get(Number(u.card.card_id));
+    if (!a) { say('AppWork no longer has the make-ready the portal shows'); continue; }
+    if (moved(a)) continue;
+    if (now && Number(now.id) !== Number(a.id) && a.status !== 'open' && a.status !== 'completed') {
+      if (!moved(now)) say('AppWork has a newer make-ready than the one the portal shows');
+      continue;
+    }
+    const words: string[] = [];
+    const readyThere = a.status === 'completed' || !!a.completed_on, readyHere = !!u.card.completed_on;
+    if (readyThere !== readyHere) words.push(readyThere ? 'AppWork has it marked ready and the portal does not' : 'the portal has it marked ready and AppWork does not');
+    if (nyDay(a.move_out_date) !== (u.card.move_out_date ?? null)) words.push(`the move-out is ${nyDay(a.move_out_date) ?? 'not set'} in AppWork and ${u.card.move_out_date ?? 'not set'} in the portal`);
+    const there = new Map<number, any>((Array.isArray(a.tasks) ? a.tasks : []).map((x: any) => [Number(x.id), x]));
+    const here = new Map(u.items.map((i) => [Number(i.item_id), i]));
+    out.tasks += there.size;
+    const missing = [...there.keys()].filter((id) => !here.has(id)).length, extra = [...here.keys()].filter((id) => !there.has(id)).length;
+    let states = 0, days = 0;
+    for (const [id, x] of there) {
+      const i = here.get(id);
+      if (!i) continue;
+      if (itemState(x.status, x.completed_date) !== stateOf(i)) states++;
+      else if (nyDay(x.scheduled_date) !== (i.scheduled ?? null)) days++;
+    }
+    if (missing) words.push(`${pl2(missing, 'task')} in AppWork not in the portal`);
+    if (extra) words.push(`${pl2(extra, 'task')} in the portal not in AppWork`);
+    if (states) words.push(`${pl2(states, 'task')} with another status`);
+    if (days) words.push(`${pl2(days, 'task')} on another day`);
+    if (words.length) say(words.join('; '));
+  }
+  out.noCard.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return out;
+}
+
 /* ================================================================ the week */
 
 /** The Monday of the week a day falls in. */

@@ -4,8 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import { moveInProblem, unitProblem, splitName, reserveRecord, moveInRecord, newProspect, mobileType, saved, releaseRecord, released, rentedElsewhereId,
-  phoneTypesSeen, transferRecord, lostRecord, transferNote, rmProspectLink } from '../lib/leasing-reserve-core.ts';
-import { listingProblem, listingKey } from '../lib/unit-listing.ts';
+  phoneTypesSeen, transferRecord, lostRecord, transferNote, rmProspectLink, ssnPairs } from '../lib/leasing-reserve-core.ts';
+import { listingProblem, listingKey, specialsChoice, maySpecials } from '../lib/unit-listing.ts';
+import { usPhone, goodEmail, checkBroker } from '../lib/leasing-brokers-core.ts';
+import { fmtSsn, ssnMasked, unmaskedSsn, updateSsnPath } from '../lib/rm-ssn.ts';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -159,7 +161,7 @@ check('moving: everything on the prospect goes to the new location, with no ID o
   assert.match(rec.Comment, /Phone of Pat Sample \(Pager\): \(555\)201-0148/, 'a phone with no matching type is kept in the comment');
   assert.match(rec.Comment, /Address of Pat Sample: 1 Example Way, Sampletown, CT 06000/);
   assert.match(rec.Comment, /Only here: x/, 'a field the new location lacks is kept in the comment');
-  assert.ok(r.left.some((x) => /SSN of Pat Sample/.test(x)), 'the SSN is named as left to add by hand');
+  assert.ok(!r.left.some((x) => /SSN/.test(x)), 'the SSN is not left to add by hand: it is copied whole after (owner, Dec 30 2026)');
 });
 check('moving: a prospect with no last name is refused before anything is written', () => {
   const r = transferRecord({ ...PROSPECT, LastName: '', Contacts: [] }, { propertyId: 4, unitId: 300, moveIn: '2027-02-15', fromLocation: 'Old' }, { toPhoneTypes: [], toFields: [] });
@@ -180,6 +182,52 @@ check('the prospect’s link in Rent Manager is built like Collections’ tenant
   assert.equal(rmProspectLink('https://rm.example.com/p?id={displayId}&loc={locationId}', 3, 5, 9), 'https://rm.example.com/p?id=9&loc=3&novaLoc=3');
   assert.equal(rmProspectLink(null, 12, 2863), null);
   assert.equal(rmProspectLink('http://insecure.example.com/{prospectId}', 12, 2863), null);
+});
+
+check('moving: each person’s SSN goes to the same person on the new prospect, by name (owner, Dec 30 2026)', () => {
+  const old = [{ ContactID: 10, FirstName: 'Pat', LastName: 'Sample', FederalTaxID: 'XXX-XX-1234' },
+    { ContactID: 11, FirstName: 'Sam', LastName: 'Sample', FederalTaxID: '' },
+    { ContactID: 12, FirstName: 'Lee', LastName: 'Example', FederalTaxID: 'XXX-XX-9876' }];
+  const made = [{ ContactID: 90, FirstName: 'sam', LastName: 'sample' }, { ContactID: 91, FirstName: 'Pat', LastName: 'Sample ' }];
+  const r = ssnPairs(old, made);
+  assert.deepEqual(r.pairs, [{ from: 10, to: 91, who: 'Pat Sample', last4: '1234' }], 'paired by name, whatever the order; no SSN, no pair');
+  assert.deepEqual(r.unmatched, ['Lee Example'], 'a person with an SSN and no match is named');
+  assert.equal(updateSsnPath(91), 'Contacts/91/UpdateSSN');
+  assert.equal(unmaskedSsn('123456789'), '123-45-6789');
+  assert.equal(unmaskedSsn('XXX-XX-6789'), null, 'a masked number is never written as the whole one');
+  assert.equal(unmaskedSsn(''), null);
+  assert.equal(ssnMasked(fmtSsn('***-**-1234')), true);
+});
+check('specials per broker: every broker who sees it is saved as all; a broker who doesn’t see it is dropped (owner, Dec 30 2026)', () => {
+  assert.deepEqual(specialsChoice('some', ['a', 'b'], ['a', 'b']), { all: true, ids: [] });
+  assert.deepEqual(specialsChoice('some', ['a', 'b'], ['b', 'c']), { all: false, ids: ['b'] });
+  assert.deepEqual(specialsChoice('all', ['a', 'b', 'c'], ['a']), { all: false, ids: ['a'] });
+  assert.deepEqual(specialsChoice('none', ['a'], ['a']), { all: false, ids: [] });
+  assert.deepEqual(specialsChoice('some', ['a'], []), { all: false, ids: [] });
+  assert.equal(maySpecials({ specials: true, specialsIds: [] }, 'x'), true);
+  assert.equal(maySpecials({ specials: false, specialsIds: ['x'] }, 'x'), true);
+  assert.equal(maySpecials({ specials: false, specialsIds: ['x'] }, 'y'), false);
+  assert.equal(maySpecials({ specials: false, specialsIds: ['x'] }, null), false);
+});
+check('a broker’s phone and email are checked, and the phone formatted (owner, Dec 30 2026)', () => {
+  assert.equal(usPhone('2035550147'), '(203) 555-0147');
+  assert.equal(usPhone('+1 (203) 555-0147'), '(203) 555-0147');
+  assert.equal(usPhone('203.555.0147'), '(203) 555-0147');
+  assert.equal(usPhone('555-0147'), null, 'no area code');
+  assert.equal(usPhone('1035550147'), null, 'an area code can’t start with 1');
+  assert.equal(usPhone('2030550147'), null, 'an exchange can’t start with 0');
+  assert.equal(usPhone('4115550147'), null, 'an N11 code is not an area code');
+  assert.equal(usPhone('20355501471'), null, 'eleven digits not starting with 1');
+  assert.equal(goodEmail(' Avery@Example.com '), 'avery@example.com');
+  for (const bad of ['avery@example', 'avery example@x.com', 'avery@@x.com', 'avery@x..com', 'avery@x.c', '@x.com']) assert.equal(goodEmail(bad), null, bad);
+  const ok = checkBroker({ name: '  Avery   Example ', phone: '203 555 0147', email: '' });
+  assert.ok(ok.ok && ok.name === 'Avery Example' && ok.phone === '(203) 555-0147' && ok.email === null);
+  const badPhone = checkBroker({ name: 'Avery', phone: '12345' });
+  assert.ok(!badPhone.ok && badPhone.field === 'phone');
+  const badMail = checkBroker({ name: 'Avery', phone: '2035550147', email: 'avery@' });
+  assert.ok(!badMail.ok && badMail.field === 'email');
+  const noName = checkBroker({ name: ' ', phone: '2035550147' });
+  assert.ok(!noName.ok && noName.field === 'name');
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }
