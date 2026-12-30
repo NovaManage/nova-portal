@@ -1591,6 +1591,6 @@ Read at 1440 signed in as the admin on the test project, with the tiles answered
 
 | Page | Score | What changed |
 |---|---|---|
-| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | The map's tiles come through the portal, so the streets show where CARTO was blocked; the card's "See all details" and "Show in the list" are two buttons with space between, no longer two links run together. |
-| Design system `/design` | good (g g g g g g g g) | The map card shows the two buttons. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | The map's tiles are OpenStreetMap's, fetched through the portal (CARTO's now want a key); the card has one button, "See all details", which opens the List found down to that unit. |
+| Design system `/design` | good (g g g g g g g g) | The map card shows its one button. |
 

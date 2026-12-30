@@ -132,7 +132,9 @@ export default function BrokersView({ broker, staff, inactive, needsDetails, uni
   });
   const unplaced = rows.filter((u) => !spot(u)).length;
   const atSpot = picked ? spots.get(picked) ?? [] : [];
-  const open = (u: BrokerUnit, to: View) => { setPicked(null); if (to === 'list') setQ(address(u)); setView(to); setShown(u.id); };
+  // A unit picked on the map opens the List found down to it (or its building, for every unit there): the List has
+  // every detail (owner, Dec 30 2026: By town with nothing found down was misleading).
+  const open = (u: BrokerUnit, whole?: boolean) => { setPicked(null); setQ(whole ? building(u) : address(u)); setView('list'); setShown(u.id); };
 
   return (
     <Page template="list">
@@ -204,7 +206,7 @@ export default function BrokersView({ broker, staff, inactive, needsDetails, uni
 const building = (u: BrokerUnit) => (u.street ?? u.property_name).replace(/\s+(Unit|Apt|#)\s*\S+$/i, '');
 
 /** A building picked on the map: a few words on each unit, and links to its full details (owner, Dec 30 2026). */
-function MapCard({ units, onOpen }: { units: BrokerUnit[]; onOpen: (u: BrokerUnit, to: View) => void }) {
+function MapCard({ units, onOpen }: { units: BrokerUnit[]; onOpen: (u: BrokerUnit, whole?: boolean) => void }) {
   const first = units.slice(0, 3);
   return (
     <div className="n-stack tight">
@@ -219,13 +221,9 @@ function MapCard({ units, onOpen }: { units: BrokerUnit[]; onOpen: (u: BrokerUni
             {u.specials.length > 0 && <Badge tone="ok">Special</Badge>}
           </div>
           <div className="n-sub">{[shape(u) || 'Size not listed', u.sqft ? `${u.sqft.toLocaleString('en-US')} sq ft` : null].filter(Boolean).join(SEP)}</div>
-          {/* Two buttons with space between, not two links run together (owner, Dec 30 2026). */}
-          <div className="n-row">
-            <Button size="sm" variant="primary" onClick={() => onOpen(u, 'towns')}>See all details</Button>
-            <Button size="sm" onClick={() => onOpen(u, 'list')}>Show in the list</Button>
-          </div>
+          <div className="n-row"><Button size="sm" onClick={() => onOpen(u)}>See all details</Button></div>
         </div>))}
-      {units.length > first.length && <TextButton onClick={() => onOpen(units[first.length], 'towns')}>{plural(units.length - first.length, 'more unit')} here: see them by town</TextButton>}
+      {units.length > first.length && <TextButton onClick={() => onOpen(units[first.length], true)}>{plural(units.length - first.length, 'more unit')} here: see them all in the list</TextButton>}
     </div>
   );
 }
