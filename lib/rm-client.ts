@@ -106,6 +106,9 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   // A new appliance size added to the catalog from a purchase's review (owner, Dec 29 2026): its inventory
   // item in the billing location, set up like the catalog's other appliances there. Never an edit.
   { method: 'POST', path: /^InventoryItems$/ },
+  // The vendor bill tied to its purchase order, as the office ties them in Rent Manager (owner, Dec 30 2026).
+  // The only way: the bill's PurchaseOrderID and the order's BillID are read-only (docs/rent-manager-api.md).
+  { method: 'POST', path: /^PurchaseOrders\/\d+\/LinkToBill$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -180,3 +180,13 @@ export function documentName(p: { doc_kind?: string | null; doc_number?: string 
   const name = [what, p.vendor_name?.trim() ? `from ${p.vendor_name.trim()}` : ''].filter(Boolean).join(' ');
   return `${name.replace(/[^\w .,()&-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document'}${ext}`;
 }
+
+/**
+ * The lines of a purchase order's link to its bill: each line with the units it still has to bill (Quantity
+ * less BilledQuantity, units not dollars), notes and lines billed already left out.
+ */
+export function linkDetails(lines: { PurchaseOrderDetailID: number; Quantity?: number | null; BilledQuantity?: number | null; IsNote?: boolean | null }[]) {
+  return lines.filter((l) => !l.IsNote && Number(l.PurchaseOrderDetailID) > 0)
+    .map((l) => ({ PurchaseOrderDetailID: Number(l.PurchaseOrderDetailID), BillingQuantity: Number(l.Quantity ?? 0) - Number(l.BilledQuantity ?? 0) }))
+    .filter((d) => d.BillingQuantity > 0);
+}

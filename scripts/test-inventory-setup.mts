@@ -101,6 +101,27 @@ check('the document on the bill is named for what it is, its number and its vend
   const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
   assert.match(src, /name: documentName\(p, d\.file_name\)/);
 });
+check('a purchase order is tied to its bill line by line, in units still to bill (LinkToBill)', () => {
+  assert.deepEqual(S.linkDetails([
+    { PurchaseOrderDetailID: 138, Quantity: 4, BilledQuantity: 0 },
+    { PurchaseOrderDetailID: 139, Quantity: 1, BilledQuantity: 1 },
+    { PurchaseOrderDetailID: 140, Quantity: 3, BilledQuantity: 1 },
+    { PurchaseOrderDetailID: 141, Quantity: 0, BilledQuantity: 0, IsNote: true },
+    { PurchaseOrderDetailID: 142, Quantity: 2 },
+  ]), [{ PurchaseOrderDetailID: 138, BillingQuantity: 4 }, { PurchaseOrderDetailID: 140, BillingQuantity: 2 }, { PurchaseOrderDetailID: 142, BillingQuantity: 2 }]);
+  assert.deepEqual(S.linkDetails([]), []);
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  // The bill goes in the query string (without it Rent Manager answers 404), the lines in the body.
+  assert.match(src, /`PurchaseOrders\/\$\{poId\}\/LinkToBill`, \{ locationId: location, query: \{ billID: billId \}, body: \{ Details \}/);
+  // Read first: never tied twice, never re-tied to another bill.
+  const fn = src.slice(src.indexOf('async function linkBill'), src.indexOf('/* ------------------------------------------------------------ the weekly run */'));
+  assert.ok(fn.indexOf("'GET', 'PurchaseOrders'") < fn.indexOf('LinkToBill`'));
+  assert.match(fn, /if \(linked === billId\) return null;/);
+  assert.match(fn, /if \(linked > 0\) return/);
+  // The vendor bill no longer sends the PurchaseOrderID Rent Manager ignores.
+  const vendor = src.slice(0, [...src.matchAll(/path: 'Bills'/g)][0].index).split('const body = {').pop()!;
+  assert.doesNotMatch(vendor, /PurchaseOrderID/);
+});
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));

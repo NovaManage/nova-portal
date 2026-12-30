@@ -240,14 +240,17 @@ await check('the management-fee override goes as Rent Manager\'s own app sends i
   assert.equal(isManagementFeeWarning({ Exception: 'HardCloseException' }), false);
 });
 
-await check('inventory writes only new purchase orders, bills, invoices and inventory items, and a file on a bill; never a payment, an edit or a delete', async () => {
+await check('inventory writes only new purchase orders, bills, invoices and inventory items, a file on a bill and a bill tied to its order; never a payment, an edit or a delete', async () => {
   const { store } = memoryStore(); setRmStoreForTests(store);
   fakeRentManager();
-  for (const path of ['PurchaseOrders', 'Bills', 'Invoices', 'Bills/5/UploadAttachment', 'InventoryItems']) {
+  for (const path of ['PurchaseOrders', 'Bills', 'Invoices', 'Bills/5/UploadAttachment', 'InventoryItems', 'PurchaseOrders/5/LinkToBill']) {
     await withRm((c) => c.request('POST', path, { locationId: 3, body: [{}], scope: 'inventory' }));
   }
   for (const [method, path] of [['POST', 'Payments'], ['POST', 'Charges'], ['POST', 'Tenants'], ['DELETE', 'Bills/5'], ['POST', 'Bills/5'],
-    ['POST', 'Invoices/5/UploadAttachment'], ['POST', 'HistoryNotes/5/UploadAttachment'], ['POST', 'InventoryItems/5'], ['DELETE', 'InventoryItems/5']] as const) {
+    ['POST', 'Invoices/5/UploadAttachment'], ['POST', 'HistoryNotes/5/UploadAttachment'], ['POST', 'InventoryItems/5'], ['DELETE', 'InventoryItems/5'],
+    // The order is tied to its bill and nothing else: never received, closed, reopened or unlinked by the portal.
+    ['POST', 'PurchaseOrders/5/Receive'], ['POST', 'PurchaseOrders/5/Close'], ['POST', 'PurchaseOrders/5/Reopen'], ['POST', 'PurchaseOrders/5/Approve'],
+    ['DELETE', 'PurchaseOrders/5/UnlinkBill'], ['POST', 'PurchaseOrders/5'], ['POST', 'PurchaseOrders/x/LinkToBill']] as const) {
     await assert.rejects(withRm((c) => c.request(method, path, { locationId: 3, body: [{}], scope: 'inventory' })), /does not (write|delete)/, `${method} ${path}`);
   }
 });

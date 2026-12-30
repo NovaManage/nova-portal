@@ -19,7 +19,7 @@ import { todayNY } from '@/lib/dates';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
-import { documentName } from '@/lib/inventory-rm-setup';
+import { documentName, linkDetails } from '@/lib/inventory-rm-setup';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -183,8 +183,9 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
       // account type", Dec 29 2026), as payroll's bills have always sent it (lib/rm-post.ts).
       // Reference is the bill's invoice number in Rent Manager, where the office types the vendor's number
       // (Bill 13836 holds 18798); the portal's first bill went in without it (Dec 29 2026).
+      // No PurchaseOrderID: Rent Manager ignores it on a bill (Dec 29 2026); the bill is tied to its order below.
       const body = { AccountID: vendor, AccountType: 'Vendor', ...(p.doc_number ? { Reference: String(p.doc_number).slice(0, 50) } : {}),
-        PurchaseOrderID: poRow!.id, TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date,
+        TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date,
         Comment: `PO #${poRow!.ref} - ${p.doc_number ?? ''} ${tag}`.trim(), ...(p.pay_bank_id ? { BankID: p.pay_bank_id } : {}),
         BillDetails: (lines ?? []).map((l: any, i: number) => ({ PropertyID: property, Amount: dollars(l.total_cents),
           GLAccountID: home.gl[`stock_${l.inventory_items.category}`], Comment: l.inventory_items.name, SortOrder: i + 1 })) };
@@ -192,8 +193,14 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
         find: async () => ((await rm.request('GET', 'Bills', { locationId: billing, query: { filters: `AccountID,eq,${vendor};Comment,ct,${tag}` } })).data ?? [])[0] ?? null });
       if (made) out.posted++; else { out.stopped.push('The vendor bill wasn’t posted: see Purchases.'); return out; }
     }
-    // The vendor's document on its bill, as the office attaches it.
     const { data: billRow } = await db.from('inventory_rm_postings').select('rm_id').eq('doc_key', `purchase:${purchaseId}:bill`).maybeSingle();
+    // The bill tied to its purchase order. Read first, so it is never sent twice; a refusal says so and leaves
+    // the bill as it is, and the next Post tries again.
+    if (billRow?.rm_id) {
+      const refused = await linkBill(rm, billing, poRow!.id, billRow.rm_id);
+      if (refused) out.stopped.push(refused);
+    }
+    // The vendor's document on its bill, as the office attaches it.
     if (billRow?.rm_id && p.document_id) {
       const r = await attach(db, rm, { doc_key: `purchase:${purchaseId}:document`, location_id: billing, billRmId: billRow.rm_id, purchase_id: purchaseId }, async () => {
         const { data: d } = await db.from('inventory_documents').select('file_path, file_name, mime').eq('id', p.document_id).maybeSingle();
@@ -205,6 +212,28 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
     }
     return out;
   }, { patient: true });
+}
+
+/**
+ * Ties a vendor bill to its purchase order: `LinkToBill` on the order, the bill in the query string, each
+ * order line with the units it still has to bill (docs/rent-manager-api.md). The order is read first: already
+ * tied to this bill, nothing is sent; tied to another, it stops and says so. Returns why it didn't link, or null.
+ */
+async function linkBill(rm: RmClient, location: number, poId: number, billId: number): Promise<string | null> {
+  try {
+    const po = ((await rm.request('GET', 'PurchaseOrders', { locationId: location,
+      query: { filters: `PurchaseOrderID,eq,${poId}`, fields: 'PurchaseOrderID,PurchaseOrderNumber,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
+    if (!po) return `Purchase order ${poId} isn’t in Rent Manager: tie bill ${billId} to its order there.`;
+    const linked = Number(po.BillID);
+    if (linked === billId) return null;
+    if (linked > 0) return `Purchase order ${po.PurchaseOrderNumber ?? poId} is already tied to bill ${linked} in Rent Manager, not to bill ${billId}: check it there.`;
+    const Details = linkDetails(po.PurchaseOrderDetails ?? []);
+    if (!Details.length) return `Purchase order ${po.PurchaseOrderNumber ?? poId} has nothing left to bill: tie bill ${billId} to it in Rent Manager.`;
+    await rm.request('POST', `PurchaseOrders/${poId}/LinkToBill`, { locationId: location, query: { billID: billId }, body: { Details }, scope: 'inventory' });
+    return null;
+  } catch (e: any) {
+    return `Bill ${billId} wasn’t tied to its purchase order: ${String(e?.message ?? e).slice(0, 300)}`;
+  }
 }
 
 /* ------------------------------------------------------------ the weekly run */
