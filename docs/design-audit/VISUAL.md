@@ -1528,6 +1528,15 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Design `/design` | good (g g g g g g g g) | Place map and listing cards, and the broker drop-down with Select all and Select none. |
 | Home `/home` | good (g g g g g g g g) | No layout change: an outside broker is sent to their units instead, and the Home tab is not shown to them. |
 
+### Dec 30 2026: where the agent paid by check is set, and the worksheet they send
+
+Screenshots at 1440, 2752 and a phone at 160% text on a local copy of the test data with an invented commission run.
+
+| Page | Score | What changed |
+|---|---|---|
+| Payroll setup `/payroll/setup` | good (g g g g g g g g) | New section "Agent paid by check" under Before each payroll: who it is and the rate on one line with "Change the agent or rate", or an empty card with "Set the agent and rate". The form opens in the same drawer as on the run. |
+| A commission run `/payroll/runs/[id]` | good (g g g g g g g g) | Step 6 shows who is paid, or the button to set them, while it is still locked; before, it was blank until the owners were billed. A unit on the list can read "Different tenant" or "Which building?", with the units it may be offered in its drawer. |
+
 ## Compliance: a unit once on the make-ready board, and no inspection asked for a unit someone lives in (Dec 30 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with a second, archived card added for one vacant unit and a move-out from a unit already lived in (both removed after).

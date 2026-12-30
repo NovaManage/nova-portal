@@ -11,7 +11,7 @@ import {
 } from '../lib/payroll-commission-rm.ts';
 import * as E from '../lib/payroll-engine.ts';
 import {
-  agentPayments, codesIn, judgeAgentList, listTotalsAgree, oneApart, parseAgentList, readAgentSetting,
+  agentPayments, codesIn, judgeAgentList, listTotalsAgree, nameOn, namesAgree, oneApart, parseAgentList, readAgentSetting,
 } from '../lib/payroll-commission-agent.ts';
 import { commissionChecks, checksTie } from '../lib/payroll-commission-fc.ts';
 import { commissionSummary } from '../lib/payroll-commission-summary.ts';
@@ -563,6 +563,44 @@ check('a person’s decision stands either way, and a list with nothing to pay c
   const skip = judge(['65-208'], { ...f, decisions: { '65-208': { pay: false, reason: null } } });
   assert.equal(skip.done, true); assert.equal(skip.payCents, 0);
   assert.equal(judge(['65-208'], { findings: null }).done, false);
+});
+
+check('his worksheet: one row a unit with the tenant beside it; blank printed rows, dates and headings are not units', () => {
+  const l = parseAgentList(['Commission Worksheet', 'Submitted Date | Employee | Portfolio', '8/14/26 | Ivan Varga | CRA',
+    'Tenant Name | Address | Move-in Renewal/Transfer | Transferred From | Processed in RM? Y/N | Commission',
+    'Tess Tenant | 50-N415 | Move in | N/A | Y | 50.00', 'Omar P. | 100- 209 | Move in | N/A | Y | 50.00', ' |  | Move in | N/A | Y | 50.00',
+    'Uma Vance | 7? | Move in | N/A | Y | 50.00', 'Total 10000', '8/14/26'].join('\n'), agentUnits);
+  assert.deepEqual(l.lines.map((x) => [x.code, nameOn(x.raw, agentUnits)]), [['50-N415', 'Tess Tenant'], ['100-209', 'Omar P.']]);
+  assert.ok(l.other.some((x) => x.startsWith('Uma Vance')));                      // a unit nobody could read is shown, not dropped
+  assert.ok(!l.other.some((x) => x.startsWith('|') || /^Move in/.test(x)));
+  assert.deepEqual(l.totals, [10000]);                                            // "100" with small cents, not $10,000
+  assert.equal(nameOn('50-N415', agentUnits), null); assert.equal(nameOn('1. 73 – C05 Tess Tenant $50', agentUnits), 'Tess Tenant');
+});
+
+check('a handwritten name is the same tenant with a slip or a short last name, and another person is not', () => {
+  assert.ok(namesAgree('Marlo Quilner', 'Marlo Quinler')); assert.ok(namesAgree('Omar P.', 'Omar Pratt')); assert.ok(namesAgree('Ana Bell', 'Ana Ruiz Bell'));
+  assert.equal(namesAgree('Tess Tenant', 'Omar Pratt'), 0);
+});
+
+check('another tenant than the list names waits for a person: the unit was read or written wrong', () => {
+  const row = (name: string) => judge([], { lines: [{ raw: `${name} | 50-N415 | Move in | N/A | Y | 50.00`, code: '50-N415' }],
+    review: [mi('50-N415')], findings: { '50-n415': found('50-N415', '2026-12-01') } }).rows[0];
+  assert.equal(row('Tess Tenant').status, 'ok');
+  assert.equal(row('Omar Pratt').status, 'other_tenant'); assert.equal(row('Omar Pratt').pay, false);
+});
+
+check('one unit name at two buildings: the tenant says which, on the list and on the check', () => {
+  const units = new Map<string, any>([['101-201', { code: '101-201', rmUnit: '101-201', shortName: 'WF' }], ['101-201b', { code: '101-201B', rmUnit: '101-201', shortName: 'Elm' }]]);
+  const findings = { '101-201': found('101-201', '2025-09-04', { tenant: { tenantId: 2, name: 'Omar Pratt', moveIn: '2025-09-04', moveOut: null }, flags: [{ kind: 'no_move_in', text: '' }] }),
+    '101-201b': found('101-201B', '2026-12-01') };
+  const at = (raw: string, x: any = {}) => judge([], { units, findings, review: [mi('101-201B')], lines: [{ raw, code: '101-201', ...x.line }], payments: agentPayments(x.checks ?? [], [], 248) });
+  const v = at('Tess Tenant | 101-201 | Move in | N/A | Y | 50.00', { checks: [rmCheck('431', '2026-12-16', ['101-201 Tess Tenant'])] });
+  assert.deepEqual([v.rows[0].code, v.rows[0].property, v.rows[0].status, v.done], ['101-201B', 'Elm', 'ok', true]);
+  // The other building's tenant was paid for: that is not this one.
+  assert.equal(at('Tess Tenant | 101-201', { checks: [rmCheck('413', '2026-11-20', ['101-201 Omar Pratt'])] }).leftCents, 5000);
+  const lost = at('Uma Vance | 101-201').rows[0];
+  assert.equal(lost.status, 'which'); assert.deepEqual(lost.suggest, ['101-201', '101-201B']);
+  assert.equal(at('Uma Vance | 101-201', { line: { sure: true } }).rows[0].code, '101-201');   // a person said so
 });
 
 check('one letter or digit apart', () => {

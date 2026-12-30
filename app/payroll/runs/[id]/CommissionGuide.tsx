@@ -350,8 +350,8 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
                   <PostStep checks={checks} billTotal={billTotal} invTotal={invTotal} agrees={agrees} posted={posted}
                     expected={expectedDocs} job={after.job} />
                 )}
-                {step.key === 'agent' && allPosted && (
-                  <AgentStep run={run} agent={agent} period={period} canEdit={canEdit} act={act} busy={busy} />
+                {step.key === 'agent' && (
+                  <AgentStep waiting={!allPosted} run={run} agent={agent} period={period} canEdit={canEdit} act={act} busy={busy} />
                 )}
                 {step.key === 'tovi' && !blocked && (
                   <ApproverStep review={review} result={result} groups={groups} processed={processed} sent={after.summary} />
