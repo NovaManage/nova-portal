@@ -3,19 +3,46 @@
 import { useEffect, useState } from 'react';
 import { journey, whatsNext, type Bench } from '@/lib/collections-journey';
 import { useRun, type Res } from '@/lib/useRun';
-import { fullLedgerFor, previewCaseEmail, sendCaseEmail } from '@/lib/collections-actions';
+import { fullLedgerFor, handOffToAttorney, sendCaseEmail } from '@/lib/collections-actions';
 import type { RmLedger } from '@/lib/collections-ledger';
 import { daysBetween } from '@/lib/collections';
 import {
-  Alert, Badge, Button, DataTable, Disclosure, DL, Drawer, Empty, Field, Journey, Skeleton, fmtDate, fmtMoney, type Column, type JourneyStep,
+  Alert, Badge, Button, DataTable, Disclosure, DL, Drawer, Empty, Field, Journey, Skeleton, Mark, fmtDate, fmtMoney, type Column, type JourneyStep,
 } from '@/components/ui';
+
+/**
+ * A case email as it will go, read through its own request (app/api/collections/cases/[id]/mail), not a
+ * server action: the browser sends server actions one at a time, and the attorney's search through the
+ * tenant's files can take a minute, so reading it that way held back every press on the case (owner's
+ * collections lead, Dec 30 2026).
+ */
+async function readCaseMail(caseId: string, key: string): Promise<any> {
+  try {
+    const r = await fetch(`/api/collections/cases/${caseId}/mail?key=${key}`, { cache: 'no-store' });
+    return await r.json();
+  } catch { return { ok: false, error: 'The portal did not answer. Try again in a minute.' }; }
+}
+
+/** The one-press hand-off to the attorney (handOffToAttorney): what it does, and when it must say why. */
+export type HandOff = {
+  /** What the one press does, in order, as the person will see it happen; `done` for a step already done (the ledger prepared). */
+  steps: Array<{ text: string; done?: boolean }>;
+  /** Lines of the attorney file that will still be missing (an SSN, a date of birth): said before it goes. */
+  missing: string[];
+  /** Why a reason is needed (no signed NTQ, a paid balance), or null when none is. */
+  reason: string | null;
+  /** After it was handed over: on to the next case, or the page refreshed. */
+  onDone: () => void;
+};
 
 /**
  * An email about this case, sent by the portal from Nova's address with its
  * documents attached: opens a preview (who, subject, attachments), then sends.
  */
-export function CaseEmailButton({ caseId, mailKey, label, primary, prefetch, onSent }: {
-  caseId: string; mailKey: 'marshal' | 'attorney' | 'pm_reinstatement'; label: string; primary?: boolean;
+export function CaseEmailButton({ caseId, mailKey, label, primary, prefetch, onSent, handOff, disabled }: {
+  caseId: string; mailKey: 'marshal' | 'attorney' | 'pm_reinstatement'; label: string; primary?: boolean; disabled?: boolean;
+  /** The attorney's email as the one press that sends the case to the attorney (the ledger prep, the email and the record). */
+  handOff?: HandOff;
   /** Start reading the email (and, for the attorney, the tenant's files for the lease) as the case opens, so it is ready when pressed. */
   prefetch?: boolean;
   /** After it went: `ready` when that made the attorney file complete. */
@@ -30,17 +57,19 @@ export function CaseEmailButton({ caseId, mailKey, label, primary, prefetch, onS
   const [ahead, setAhead] = useState<Promise<any> | null>(null);
   useEffect(() => {
     if (!prefetch) return;
-    setAhead(previewCaseEmail(caseId, mailKey).catch(() => null));
+    setAhead(readCaseMail(caseId, mailKey));
   }, [prefetch, caseId, mailKey]);
   const [pick, setPick] = useState<number[]>([]);
   const [noLease, setNoLease] = useState(false);
+  const [note, setNote] = useState('');
+  const [noteErr, setNoteErr] = useState<string | null>(null);
   // The file shown below the list, so a person can check it before it goes (owner, Nov 30 2026).
   const [view, setView] = useState<{ id: number; noteId: number; name: string } | null>(null);
   const open = async () => {
     setM({ loading: true }); setView(null);
     const early: any = ahead ? await ahead : null;
     setAhead(null);
-    const r: any = early?.ok ? early : await previewCaseEmail(caseId, mailKey);
+    const r: any = early?.ok ? early : await readCaseMail(caseId, mailKey);
     // The likeliest file (the newest signed lease, or the reinstatement letter) is ticked; the person confirms it.
     const first = (r.rmFiles ?? []).find((f: any) => f.match);
     // The attorney gets the lease the portal found by reading the tenant's files, ticked for the person to confirm.
@@ -72,15 +101,38 @@ export function CaseEmailButton({ caseId, mailKey, label, primary, prefetch, onS
       <small>{fmtDate(f.date)}{f.note ? `\u00a0· ${f.note}` : ''}</small>
     </label>);
   return <>
-    <Button variant={primary ? 'primary' : 'secondary'} onClick={open}>{label}</Button>
-    {m && <Drawer wide context="An email from Nova’s address" title={m.subject ?? label} onClose={() => setM(null)}
-      note="Sent from the portal and logged on the case."
+    <Button variant={primary ? 'primary' : 'secondary'} disabled={disabled} onClick={open}>{label}</Button>
+    {m && <Drawer wide context={handOff ? 'Send to the attorney, in one press' : 'An email from Nova’s address'} title={handOff ? label : m.subject ?? label} onClose={() => setM(null)}
+      note={handOff ? 'Runs on the server after you press: go on to the next case. The case shows when it is done, or where it stopped.' : 'Sent from the portal and logged on the case.'}
       footer={<><Button onClick={() => setM(null)}>Cancel</Button>
-        <Button variant="primary" busy={busy} disabled={m.loading || m.ok === false}
-          onClick={() => runIt(() => sendCaseEmail(caseId, mailKey, chosen, { noLease: sayNoLease }), !onSent).then((r: any) => { if (r.ok) { setM(null); onSent?.(r); } })}>
-          {needFile && !chosen.length && !sayNoLease ? `Send without ${what}` : 'Send the email'}</Button></>}>
+        {handOff
+          ? <Button variant="primary" busy={busy} disabled={m.loading || m.ok === false}
+              onClick={() => {
+                if (handOff.reason && !note.trim()) { setNoteErr('Say why it goes anyway.'); return; }
+                // No refresh: the page goes on to the next case (or refreshes) itself.
+                runIt(() => handOffToAttorney(caseId, chosen, { noLease: sayNoLease, note }), false).then((r: any) => {
+                  if (r.ok) { setM(null); handOff.onDone(); } else if (r.field === 'note') setNoteErr(r.error);
+                });
+              }}>{needFile && !chosen.length && !sayNoLease ? `Send without ${what}` : 'Send to the attorney'}</Button>
+          : <Button variant="primary" busy={busy} disabled={m.loading || m.ok === false}
+              onClick={() => runIt(() => sendCaseEmail(caseId, mailKey, chosen, { noLease: sayNoLease }), !onSent).then((r: any) => { if (r.ok) { setM(null); onSent?.(r); } })}>
+              {needFile && !chosen.length && !sayNoLease ? `Send without ${what}` : 'Send the email'}</Button>}</>}>
       {m.loading ? <><p className="n-sub">{mailKey === 'attorney' ? 'Reading the tenant’s files in Rent Manager for the signed lease, newest first. This can take a minute.' : 'Getting the email ready…'}</p><Skeleton lines={4} /></>
         : m.ok === false ? <Alert tone="stop" title="This email can’t be sent.">{m.error}</Alert> : <>
+        {handOff && <>
+          <ol className="n-numbered" aria-label="What the one press does">
+            {handOff.steps.map((x, i) => {
+              const now = !x.done && handOff.steps.findIndex((y) => !y.done) === i;
+              return <li key={x.text}><Mark state={x.done ? 'done' : now ? 'now' : 'todo'}>{x.done ? undefined : i + 1}</Mark><span>{x.text}</span></li>;
+            })}
+          </ol>
+          {handOff.missing.length > 0 && <Alert tone="warn" title={`Not on the attorney file: ${handOff.missing.join(', ')}.`}>
+            It still goes; the case records what was missing. Add it in Rent Manager when you can.</Alert>}
+          {handOff.reason && <Field label="Why it goes anyway" htmlFor={`${caseId}-why`} error={noteErr ?? undefined} hint={handOff.reason}>
+            <textarea id={`${caseId}-why`} className="n-textarea" rows={2} value={note} onChange={(e) => { setNote(e.target.value); setNoteErr(null); }} />
+          </Field>}
+          <h3 className="n-h3">The email to the attorney</h3>
+        </>}
         <DL items={[
           { label: 'To', value: m.test ? <>{m.me} <span className="n-sub">(a test: in real use it goes to {m.to || 'nobody yet'})</span></> : (m.to || 'No address in Setup') },
           !m.test && (m.cc || m.me) ? { label: 'Copy', value: m.cc || m.me } : null,
