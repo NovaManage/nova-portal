@@ -548,6 +548,29 @@ export function inspectionTone(s: Pick<MoveOutStatus, 'state' | 'overdue'>): 'st
   return s.overdue > 0 ? 'stop' : 'info';
 }
 
+/** Who Rent Manager has living in a unit now (its CurrentOccupancyStatus), and since when. */
+export type Occupant = { tenantId: number; since: string };
+export function occupantOf(occ: any): Occupant | null {
+  if (occ?.OccupancyType !== 'CurrentOccupant' || !(Number(occ.TenantID) > 0) || !occ.StartDate) return null;
+  return { tenantId: Number(occ.TenantID), since: String(occ.StartDate).slice(0, 10) };
+}
+
+/**
+ * The day another tenant's stay in the unit began, when the unit is not empty after a move-out: the
+ * first new tenant to move in on or after it, by today; else whoever Rent Manager has living there now,
+ * even if they moved in before it. An old tenant's lease is sometimes closed long after they left (12/2026:
+ * one was given the day it was closed as its move-out, eight months after the next tenant moved in),
+ * and the unit asked for a move-out inspection while lived in. Null: nobody else is in it.
+ */
+export function letAgainOn(m: { unitId: number; tenantId: number; moveOut: string }, moveIns: Array<{ unitId: number; tenantId: number; moveIn: string | null }>,
+  now: Occupant | null, today: string): string | null {
+  if (!(m.unitId > 0)) return null;
+  const next = moveIns.filter((x) => x.unitId === m.unitId && x.tenantId !== m.tenantId && x.moveIn && x.moveIn >= m.moveOut && x.moveIn <= today)
+    .map((x) => x.moveIn!).sort()[0];
+  if (next) return next;
+  return now && m.moveOut <= today && now.tenantId !== m.tenantId && now.since <= today ? now.since : null;
+}
+
 /**
  * Was the process followed? The operations lead (11/2026): every move-out gets its inspection in AppWork,
  * assigned to a technician at once, and done within `inspectDays` of the move-out.

@@ -7,7 +7,7 @@ import { buildFoundation } from '@/lib/property-foundation';
 import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
-  addDays, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isHome, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
+  addDays, currentTurn, livedIn, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isHome, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
 } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
 
@@ -398,6 +398,52 @@ t('every unit on the sheet reads', () => {
   assert.equal(plans.length, 134); // 137 rows less the town headings (Waterbury, Bridgeport, New Britain)
   assert.equal(new Set(plans.map((p) => p!.loc)).size, 3);
   assert.ok(plans.every((p) => p!.unit_label && (p!.note == null || p!.note.length <= 1000)));
+});
+
+t('a unit is listed once, in the turn it is in now (12/30/2026: archived cards were counted as vacant too)', () => {
+  const now = { id: 1, cardId: 900, boardStatus: 'vacant', moveOut: '2026-10-01' };
+  const old = { id: 2, cardId: 200, boardStatus: 'archived', moveOut: '2025-02-01' };
+  const bare = { id: 3, cardId: null, boardStatus: null, moveOut: null };
+  const off = { id: 4, cardId: 800, boardStatus: 'off', moveOut: '2026-09-10' };
+  assert.equal(currentTurn([old, now]).id, 1);
+  assert.equal(currentTurn([bare, old, now]).id, 1);
+  assert.equal(currentTurn([{ ...old, moveOut: '2026-11-30' }, now]).id, 1, 'the vacant card, whatever the dates');
+  assert.equal(currentTurn([old, bare]).id, 3, 'an archived turn is over; Rent Manager has it empty now');
+  assert.equal(currentTurn([off, old, bare]).id, 4, 'a card off the lists is still its latest turn');
+  assert.equal(currentTurn([old, { ...old, id: 5, cardId: 300, moveOut: '2026-01-01' }]).id, 5, 'else the latest move-out');
+  assert.equal(currentTurn([bare]).id, 3);
+});
+
+t('a unit is known by its Rent Manager unit, in its own location', () => {
+  const card = { unit_id: 77, rm_location_id: 900, rm_unit_id: 12 };
+  assert.equal(unitOf(card), 'rm:900:12');
+  assert.notEqual(unitOf(card), unitOf({ ...card, rm_location_id: 901 }));
+  assert.equal(unitOf(null, { rm_location_id: 900, rm_unit_id: 12 }), 'rm:900:12');
+  assert.equal(unitOf({ ...card, rm_unit_id: null }), 'aw:77', 'not looked up yet: its unit in AppWork');
+  assert.equal(unitOf(null, { rm_location_id: null, rm_unit_id: null }), null);
+});
+
+t('a unit someone lives in is not a vacant unit; with nothing left open it is not followed', () => {
+  const card = { board_status: 'archived', occupancy: 'occupied', rm_status: 'occupied' as const };
+  assert.equal(livedIn({ card, movedInOn: '2026-11-10' }, TODAY), true);
+  assert.equal(livedIn({ card: { ...card, rm_status: 'reserved' }, movedInOn: '2026-01-10' }, TODAY), false, 'empty in Rent Manager, whatever an earlier move-in says');
+  assert.equal(livedIn({ card: null, rmStatus: 'occupied', movedInOn: null }, TODAY), true);
+  assert.equal(livedIn({ card: null, movedInOn: null }, TODAY), false);
+  const u = { fromMoveOut: true, card, movedInOn: '2026-11-10' };
+  assert.equal(isGone({ ...u, openItems: 0, ready: false }, TODAY), true);
+  assert.equal(isGone({ ...u, openItems: 2, ready: false }, TODAY), false, 'moved in, not finished');
+  assert.equal(isGone({ ...u, openItems: 0, ready: true }, TODAY), false, 'finished: stays with the ready ones');
+});
+
+t('a sheet unit with no card is found in Rent Manager by name, in its tab\u2019s locations only', () => {
+  const units = [{ loc: 900, name: '10-B04' }, { loc: 901, name: '10-B4' }, { loc: 900, name: '20-1' }, { loc: 902, name: '20-1' }];
+  const tabs = new Map([['North', new Set([900])], ['South', new Set([900, 902])]]);
+  const find = (label: string, tab: string | null, read = [900, 901, 902]) => sheetUnitsInRm([{ id: 1, label, tab }], tabs, units, new Set(read)).get(1) ?? null;
+  assert.equal(find('10-B4', 'North')?.loc, 900);
+  assert.equal(find('20-1', 'South'), null, 'two units with the name');
+  assert.equal(find('20-1', 'South', [900]), null, 'a location that was not read could hold the other');
+  assert.equal(find('99-9', 'North'), null);
+  assert.equal(find('10-B4', 'East'), null, 'a tab whose locations are not known');
 });
 
 console.log(`make-ready: ${n} checks passed`);

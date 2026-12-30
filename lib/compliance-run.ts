@@ -16,9 +16,9 @@ import { todayNY } from '@/lib/dates';
 import { readAll, readAllByKey, retryTimeout } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
-  addDays, classifyEviction, clean, compareWithAppWork, orderDifferences, ts, type CheckOrder, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer,
+  addDays, classifyEviction, clean, compareWithAppWork, orderDifferences, ts, type CheckOrder, countStates, d10, findInspection, noCounts, nyDay, orderState, fold, isMoveOutTemplate, isTransfer, letAgainOn, occupantOf,
   moveOutPlaces, normalizeOrder, timeOf, timerSpans, readReason, samePlace, toInspection, unitKey,
-  type AppworkCheck, type CheckLine, type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type WorkOrder,
+  type AppworkCheck, type CheckLine, type Eviction, type Insp, type LeaseLite, type LocKey, type Note, type Occupant, type WorkOrder,
 } from '@/lib/compliance-core';
 
 type Db = any;
@@ -81,7 +81,7 @@ type LocRead = {
   key: LocKey; id: number; name: string;
   moveOuts: RawMoveOut[]; moveIns: LeaseLite[];
   props: Map<number, { name: string; manager: string }>;
-  units: Map<number, { name: string; type: string; pm: string }>;
+  units: Map<number, { name: string; type: string; pm: string; occupant: Occupant | null }>;
   tenants: Map<number, { first: string; last: string; evictions: Eviction[] }>;
   notes: Map<number, Note[]>;
 };
@@ -105,11 +105,11 @@ async function readLocation(rm: RmClient, loc: { key: LocKey; id: number; name: 
   }
   const types = new Map<number, string>();
   for (const t of await rm.getAll('UnitTypes', id, { fields: 'UnitTypeID,Name' })) types.set(Number(t.UnitTypeID), clean(t.Name));
-  const units = new Map<number, { name: string; type: string; pm: string }>();
-  for (const u of await rm.getAll('Units', id, { fields: 'UnitID,Name,UnitTypeID,UserDefinedValues', embeds: 'UserDefinedValues' })) {
+  const units = new Map<number, { name: string; type: string; pm: string; occupant: Occupant | null }>();
+  for (const u of await rm.getAll('Units', id, { fields: 'UnitID,Name,UnitTypeID,UserDefinedValues,CurrentOccupancyStatus', embeds: 'UserDefinedValues,CurrentOccupancyStatus' })) {
     const v = ((u.UserDefinedValues ?? []) as any[]).find((x) => /^property\s*manager$/i.test(clean(x.Name)));
     const pm = clean(v?.Value);
-    units.set(Number(u.UnitID), { name: clean(u.Name), type: types.get(Number(u.UnitTypeID)) ?? '', pm: /not a valid/i.test(pm) ? '' : pm });
+    units.set(Number(u.UnitID), { name: clean(u.Name), type: types.get(Number(u.UnitTypeID)) ?? '', pm: /not a valid/i.test(pm) ? '' : pm, occupant: occupantOf(u.CurrentOccupancyStatus) });
   }
   const outcomes = new Map<number, { name: string; type: string }>();
   for (const o of await rm.getAll('EvictionOutcomes', id, { fields: 'EvictionOutcomeID,Name,Type' })) {
@@ -666,10 +666,9 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: Read
         const unitName = u?.name ?? '';
         const place = { property: p.name, unit: unitName };
         const once = (unitProps.get(unitKey(unitName))?.size ?? 0) === 1;
-        /* Let again: a new tenant moved into the unit on or after this move-out, by today. The
+        /* Let again: another tenant moved into the unit after this move-out, or lives there now. The
            inspection question is past then; the move-out still counts for why tenants leave. */
-        const reoccupied = m.unitId > 0 ? L.moveIns.filter((x) => x.unitId === m.unitId && x.tenantId !== m.tenantId && x.moveIn
-          && x.moveIn >= m.moveOut && x.moveIn <= today).map((x) => x.moveIn!).sort()[0] ?? null : null;
+        const reoccupied = letAgainOn(m, L.moveIns, u?.occupant ?? null, today);
         // The unit's next turn bounds which inspection can be this one's: the next move-out at the unit
         // (less the 45 days its own inspection may come early), or the day the unit was let again.
         const nextOut = L.moveOuts.filter((x) => x.unitId === m.unitId && x.moveOut > m.moveOut).map((x) => x.moveOut).sort()[0] ?? null;
