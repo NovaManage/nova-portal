@@ -1497,3 +1497,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Post to Rent Manager asks first while the purchase can still be edited or deleted ("Once it is in Rent Manager, it can’t be edited or deleted here"), with Cancel and Post it. No layout change. |
 | Edit a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | "Cancel, keep it as it was" under Save the changes, full width like it, back to the purchase. A line matched to an appliance offers "Wrong size? Add an appliance size the catalog doesn’t have". |
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | The same "Wrong size?" link on a line matched to an appliance, for whoever edits the catalog. |
+
+## Compliance: a unit once on the make-ready board, and no inspection asked for a unit someone lives in (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with a second, archived card added for one vacant unit and a move-out from a unit already lived in (both removed after).
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | A unit is listed once, in its current turn; "Every vacant unit" and the line under the title leave out units someone lives in. The line reads "… vacant units still to turn in all". No layout change. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A unit another tenant already lives in is past the question; opened, its badge reads "Lived in since …" beside the inspection's. The panel says no inspection is needed and why, in place of the overdue alert. No layout change. |

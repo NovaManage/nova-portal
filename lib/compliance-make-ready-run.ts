@@ -10,7 +10,7 @@ import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib
 import { RM_BUSY, rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
-import { addDays, boardShape, categoryOf, fromPublicMakeReady, isHome, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, startsBoard, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
+import { addDays, boardShape, categoryOf, fromPublicMakeReady, isHome, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
 import { readAll } from '@/lib/supabase/read-all';
 import type { Result } from '@/lib/actions';
@@ -193,7 +193,7 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
   const rmPlan = new Map<string, any>((plans ?? []).filter((p: any) => p.card_id == null && p.rm_location_id != null).map((p: any) => [`${p.rm_location_id}:${p.rm_unit_id}`, p]));
   // Each card's unit in Rent Manager and who is in it, as the board's read kept them.
   const rmOf = new Map<number, { rm_location_id: number | null; rm_unit_id: number | null; rm_status: RmStatus | null }>();
-  for (const part of chunks(cards.map((c) => c.card_id), 300)) {
+  for (const part of chunks([...new Set([...cards.map((c) => c.card_id), ...planOf.keys()])], 300)) {
     const { data } = await db.from('compliance_mr_cards').select('card_id, rm_location_id, rm_unit_id, rm_status').in('card_id', part);
     for (const r of data ?? []) rmOf.set(Number(r.card_id), r);
   }
@@ -205,13 +205,24 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
   const nowIso = new Date().toISOString();
   let added = 0;
   const isDone = new Set(inspected.map((c) => c.card_id));
-  for (const c of cards) {
+  /* The units on the portal already. A card AppWork doesn't have vacant is brought on only for a unit that
+     isn't: Rent Manager has a unit empty, not a turn, so the archived cards of its earlier turns came on
+     beside the current one (owner, Dec 30 2026). The vacant cards go first, then the latest move-out. */
+  const unitsOn = new Set<string>();
+  for (const p of plans ?? []) {
+    const rm = p.card_id != null ? rmOf.get(Number(p.card_id)) : p;
+    if (rm?.rm_location_id != null && rm.rm_unit_id != null) unitsOn.add(`rm:${rm.rm_location_id}:${rm.rm_unit_id}`);
+  }
+  const inOrder = [...cards].sort((a, b) => Number(b.board_status === 'vacant') - Number(a.board_status === 'vacant')
+    || String(b.move_out_date ?? '').localeCompare(String(a.move_out_date ?? '')) || b.card_id - a.card_id);
+  for (const c of inOrder) {
     const at = isDone.has(c.card_id) ? doneAt.get(c.inspection_id!) ?? null : null;
     // This turn's move-out inspection is done (not the last turn's: startsBoard).
     const done = isDone.has(c.card_id) && startsBoard(nyDay(at) ?? today, c.move_out_date ?? null);
     const rm = rmOf.get(c.card_id);
     let p = planOf.get(c.card_id);
-    const fromRm = !p && rm?.rm_location_id != null ? rmPlan.get(`${rm.rm_location_id}:${rm.rm_unit_id}`) : null;
+    // Only a card for the vacancy itself joins it: an archived one is an earlier turn's, and so is its inspection.
+    const fromRm = !p && c.board_status !== 'archived' && rm?.rm_location_id != null ? rmPlan.get(`${rm.rm_location_id}:${rm.rm_unit_id}`) : null;
     if (fromRm) {
       const { error } = await db.from('compliance_make_readies').update({ card_id: c.card_id, aw_property_id: c.aw_property_id }).eq('id', fromRm.id).is('card_id', null);
       if (!error) p = fromRm;
@@ -222,12 +233,14 @@ async function startUnits(db: Db, cards: MrCard[], today: string): Promise<numbe
       continue;
     }
     if (occupied({ ...c, rm_status: rm?.rm_status ?? null })) continue; // lived in (Rent Manager says so, or AppWork before it has): nothing to turn
+    const unit = unitOf({ ...c, rm_location_id: rm?.rm_location_id ?? null, rm_unit_id: rm?.rm_unit_id ?? null });
+    if (c.board_status !== 'vacant' && unit && unitsOn.has(unit)) continue; // an earlier turn of a unit already on
     // Every vacant unit comes on (owner, Dec 10 2026); one whose inspection isn't done comes on waiting for it.
     const { error } = await db.from('compliance_make_readies').insert({
       card_id: c.card_id, aw_property_id: c.aw_property_id, unit_label: c.unit_number ?? `Card ${c.card_id}`,
       source: 'inspection', inspection_done_at: done ? at ?? nowIso : null,
     });
-    if (!error) added++;
+    if (!error) { added++; if (unit) unitsOn.add(unit); }
   }
   return added;
 }
@@ -256,7 +269,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
     db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
     loadPropertyFoundation(db),
     liveCards(db, 'card_id, aw_property_id, unit_number, board_status, rm_location_id, rm_unit_id'),
-    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, rm_location_id, rm_unit_id').order('id')),
+    readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, loc, source, rm_location_id, rm_unit_id').order('id')),
   ]);
   // The Rent Manager property a portal property is (a part takes its parent's), and the portal property that holds it.
   const rmOf = (pid: string | null) => rmTie(f, pid);
@@ -290,6 +303,8 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
   for (const t of target.values()) byLoc.set(t.loc, [...(byLoc.get(t.loc) ?? []), t.property]);
   const now = new Date().toISOString();
   const problems: string[] = [];
+  const everyUnit: Array<{ loc: number; name: string; id: number; pid: string; aw: number; status: RmStatus }> = [];
+  const readLocs = new Set<number>();
   let added = 0;
   await withRm(async (rm) => {
     for (const [loc, pids] of byLoc) {
@@ -307,6 +322,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
         problems.push(`Location ${loc} could not be read (${String(e?.message ?? e).slice(0, 120)}); its units were left as they were.`);
         continue;
       }
+      readLocs.add(loc);
       const byStatus = new Map<RmStatus, number[]>();
       const fresh: any[] = [];
       for (const u of units) {
@@ -317,6 +333,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
         const key = `${loc}:${id}`;
         const t = target.get(`${loc}:${Number(u.PropertyID)}`);
         const name = String(u.Name ?? '').trim();
+        if (t && name) everyUnit.push({ loc, name, id, pid: t.pid, aw: t.aw, status });
         if (!t || !name || !rmEmpty(status) || !isHome(u.UnitType?.Name, name)) continue;
         if (carded.has(key) || planned.has(key) || cardedByName.has(`${loc}:${t.property}:${unitKey(name)}`) || sheetNames.has(unitKey(name))) continue;
         fresh.push({ card_id: null, aw_property_id: t.aw, unit_label: name, source: 'rent_manager', inspection_done_at: null,
@@ -334,6 +351,15 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
       }
     }
   }, { waitMs: RM_WAIT_MS });
+  /* The sheet's units with no card are tied to theirs in Rent Manager, which then says whether they are
+     vacant: they had stayed on as vacant since Nov 18, whoever had moved in (owner, Dec 30 2026). */
+  const tabs = tabLocations(planRows ?? [], cardRows ?? []);
+  const loose = (planRows ?? []).filter((p: any) => p.source === 'sheet' && p.card_id == null && p.rm_location_id == null)
+    .map((p: any) => ({ id: Number(p.id), label: String(p.unit_label), tab: p.loc ?? null }));
+  for (const [id, u] of sheetUnitsInRm(loose, tabs, everyUnit, readLocs)) {
+    await db.from('compliance_make_readies').update({ rm_location_id: u.loc, rm_unit_id: u.id, property_id: u.pid, aw_property_id: u.aw,
+      rm_status: u.status, rm_status_at: now }).eq('id', id).is('card_id', null);
+  }
   await db.from('compliance_mr_state').update({ rm_read_at: now, rm_error: problems.length ? problems.join(' ') : null }).eq('id', true);
   return added;
 }
@@ -417,6 +443,18 @@ export async function fillUnitTypes(db: Db): Promise<number> {
   return found;
 }
 
+/** The Rent Manager locations each sheet tab covers: those its tied units' cards are in. */
+function tabLocations(plans: any[], cards: any[]): Map<string, Set<number>> {
+  const cardById = new Map<number, any>(cards.map((c: any) => [Number(c.card_id), c]));
+  const tabLocs = new Map<string, Set<number>>();
+  for (const p of plans) {
+    const c = p.card_id ? cardById.get(Number(p.card_id)) : null;
+    if (p.source !== 'sheet' || !p.loc || c?.rm_location_id == null) continue;
+    const set = tabLocs.get(p.loc) ?? new Set<number>(); set.add(Number(c.rm_location_id)); tabLocs.set(p.loc, set);
+  }
+  return tabLocs;
+}
+
 /**
  * Tie the sheet's units that have no card to their card on AppWork's board. A unit number can be on
  * two cards in two locations (101-203 is at Wethersfield Apartments in Nova South and at 101 Benton
@@ -430,15 +468,8 @@ export async function linkSheetUnits(db: Db): Promise<number> {
     readAll<any>(() => db.from('compliance_make_readies').select('id, card_id, unit_label, loc, source').order('id')),
     liveCards(db, 'card_id, aw_property_id, unit_number, board_status, occupancy, rm_location_id'),
   ]);
-  const cardById = new Map<number, any>((cards ?? []).map((c: any) => [Number(c.card_id), c]));
   const taken = new Set((plans ?? []).map((p: any) => Number(p.card_id)).filter((x: number) => Number.isFinite(x) && x > 0));
-  // The tab's locations: those its tied units' cards are in.
-  const tabLocs = new Map<string, Set<number>>();
-  for (const p of plans ?? []) {
-    const c = p.card_id ? cardById.get(Number(p.card_id)) : null;
-    if (p.source !== 'sheet' || !p.loc || c?.rm_location_id == null) continue;
-    const set = tabLocs.get(p.loc) ?? new Set<number>(); set.add(Number(c.rm_location_id)); tabLocs.set(p.loc, set);
-  }
+  const tabLocs = tabLocations(plans ?? [], cards ?? []);
   let tied = 0;
   for (const p of plans ?? []) {
     if (p.card_id || p.source !== 'sheet' || !p.loc) continue;

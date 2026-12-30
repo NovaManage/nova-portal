@@ -313,15 +313,72 @@ export function isSetAside(p: Pick<Plan, 'set_aside_at' | 'set_aside_until'>, to
  * move-in passed). A unit from the sheet that AppWork's board has no card for stays: nothing says it
  * is lived in (owner, Nov 18 2026: bring in every unit on the sheet).
  */
-export function isGone(u: { fromMoveOut: boolean; card: Pick<MrCard, 'board_status' | 'occupancy'> & { rm_status?: RmStatus | null } | null; movedInOn: string | null;
+export function isGone(u: { fromMoveOut: boolean; /** Open items on its card, and whether it is ready: a unit let again with no work left open is not followed. */ openItems?: number; ready?: boolean; card: Pick<MrCard, 'board_status' | 'occupancy'> & { rm_status?: RmStatus | null } | null; movedInOn: string | null;
   /** Rent Manager's word on a unit with no card (one that came from Rent Manager). */
   rmStatus?: RmStatus | null }, today: string): boolean {
   // Rent Manager has someone living there and no move-in followed the move-out: the unit was never
   // emptied (AppWork's board kept it vacant by mistake), so there is nothing to turn (owner, Dec 10 2026).
   const rm = u.card?.rm_status ?? u.rmStatus ?? null;
   if (rm && !rmEmpty(rm) && !u.movedInOn) return true;
+  // Let again, and no work was ever open on it: nothing to turn and nothing to finish (owner, Dec 30 2026:
+  // such units were counted as vacant). One with items still open stays, as Moved in, not finished.
+  if (rm && !rmEmpty(rm) && u.movedInOn && u.movedInOn <= today && u.openItems === 0 && !u.ready) return true;
   if (!u.card && u.rmStatus) return false;
   return !u.fromMoveOut && !!u.card && (occupied(u.card) || (!!u.movedInOn && u.movedInOn <= today));
+}
+
+/**
+ * Whether someone lives in the unit today, so it is not counted as vacant: Rent Manager's word once it
+ * has been asked, else a move-in that has passed or AppWork's board.
+ */
+export function livedIn(u: { card: Pick<MrCard, 'board_status' | 'occupancy'> & { rm_status?: RmStatus | null } | null; rmStatus?: RmStatus | null; movedInOn: string | null }, today: string): boolean {
+  const rm = u.card?.rm_status ?? u.rmStatus ?? null;
+  if (rm) return !rmEmpty(rm);
+  return (!!u.movedInOn && u.movedInOn <= today) || occupied(u.card);
+}
+
+/** One of the portal's rows for a unit: its card's list on AppWork's board (none: no card), and that turn's move-out. */
+export type Turn = { id: number; cardId: number | null; boardStatus: string | null; moveOut: string | null };
+
+/**
+ * The turn a unit is in now, when the portal holds several rows for it. AppWork makes a new card each time
+ * a unit empties and archives the last one, and Rent Manager knows only that the unit is empty, so an
+ * archived card from an earlier turn read as vacant too: on Dec 30 2026 about 60 units were listed twice
+ * and the page counted over 200 vacant (owner). The card AppWork has vacant is the current turn; else the
+ * latest move-out; but an archived card (let, so that turn is over) gives way to a row with no card, which
+ * is there because Rent Manager has the unit empty now.
+ */
+export function currentTurn<T extends Turn>(rows: T[]): T {
+  const late = (xs: T[]) => [...xs].sort((a, b) => String(b.moveOut ?? '').localeCompare(String(a.moveOut ?? '')) || Number(b.cardId ?? 0) - Number(a.cardId ?? 0) || b.id - a.id)[0];
+  const vacant = rows.filter((r) => r.cardId != null && r.boardStatus === 'vacant');
+  if (vacant.length) return late(vacant);
+  const carded = rows.filter((r) => r.cardId != null), bare = rows.filter((r) => r.cardId == null);
+  const last = carded.length ? late(carded) : null;
+  return last && (last.boardStatus !== 'archived' || !bare.length) ? last : late(bare);
+}
+
+/** The unit a row or card is for: Rent Manager's (location and UnitID), else AppWork's own unit (never its number: two units at a property can share one); none when neither is known. */
+export function unitOf(card: Pick<MrCard, 'unit_id' | 'rm_location_id' | 'rm_unit_id'> | null, plan?: Pick<Plan, 'rm_location_id' | 'rm_unit_id'> | null): string | null {
+  for (const x of [card, plan]) if (x?.rm_location_id != null && x.rm_unit_id != null) return `rm:${x.rm_location_id}:${x.rm_unit_id}`;
+  return card?.unit_id != null ? `aw:${card.unit_id}` : null;
+}
+
+/**
+ * The Rent Manager unit of each sheet unit that has no card, so Rent Manager says whether it is vacant
+ * like any other. By name, among the units read in the locations its tab covers, and only when exactly
+ * one has the name; a tab with a location that wasn't read waits for the next read.
+ */
+export function sheetUnitsInRm<U extends { loc: number; name: string }>(plans: Array<{ id: number; label: string; tab: string | null }>, tabLocs: Map<string, Set<number>>, units: U[], read: Set<number>): Map<number, U> {
+  const byName = new Map<string, U[]>();
+  for (const u of units) byName.set(unitKey(u.name), [...(byName.get(unitKey(u.name)) ?? []), u]);
+  const out = new Map<number, U>();
+  for (const p of plans) {
+    const locs = p.tab ? tabLocs.get(p.tab) : null;
+    if (!locs?.size || [...locs].some((l) => !read.has(l))) continue;
+    const hits = (byName.get(unitKey(p.label)) ?? []).filter((u) => locs.has(u.loc));
+    if (hits.length === 1) out.set(p.id, hits[0]);
+  }
+  return out;
 }
 
 export type FlagKey = 'moved_in' | 'no_items' | 'late' | 'no_crew' | 'not_scheduled';

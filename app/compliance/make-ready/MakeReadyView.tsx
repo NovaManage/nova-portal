@@ -49,6 +49,8 @@ const waitingWords = (u: BoardUnit) => {
   return 'has not been made there yet';
 };
 const asideWords = (u: BoardUnit) => (u.plan.set_aside_until ? `Set aside until ${fmtDate(u.plan.set_aside_until, { year: false })}` : 'Set aside');
+/** Counted as a vacant unit: still to turn, and nobody lives in it (one let with work open has its own list). */
+const vacantNow = (u: BoardUnit) => turning(u) && !u.livedIn;
 /** Still to turn: not ready, or let with work still open. A unit lived in that came from the sheet or by hand is not followed,
     and one set aside for later waits off the list. */
 const turning = (u: BoardUnit) => !u.gone && !u.setAside && (!u.ready || u.flags.some((f) => f.key === 'moved_in'));
@@ -137,6 +139,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
 
   const crewName = useMemo(() => new Map(crews.map((c) => [c.id, c.name])), [crews]);
   const live = units.filter(turning);
+  const nVacant = live.filter(vacantNow).length;
   const week = units.filter(thisWeek);
   const has = (u: BoardUnit, k: string) => u.flags.some((f) => f.key === k);
   const flagged = (k: string) => live.filter((u) => has(u, k)).length;
@@ -157,7 +160,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   const taskPick = tasks.filter((t) => taskItems.some((x) => x.key === t));
   const rows = units.filter((u) => {
     if (show === 'turning' && !thisWeek(u)) return false;
-    if (show === 'vacant' && !turning(u)) return false;
+    if (show === 'vacant' && !vacantNow(u)) return false;
     if (show === 'waiting' && !(turning(u) && u.waitingInspection)) return false;
     if (show === 'attention' && !(turning(u) && serious(u))) return false;
     if ((show === 'moved_in' || show === 'no_items' || show === 'late') && !(turning(u) && has(u, show))) return false;
@@ -248,7 +251,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   return (
     <Page template="list">
       <PageHead title={`${plural(week.length, 'unit')} being turned this week`}
-        lede={`The units planned for this week, from the move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind. ${plural(live.length, 'vacant unit')} in all.`}
+        lede={`The units planned for this week, from the move-out inspection to ready: the items in AppWork, which crew has them and when, and what is behind. ${plural(nVacant, 'vacant unit')} still to turn in all.`}
         short="This week’s units, from the inspection to ready."
         actions={<>
           <Freshness line={readLine} warn={state.read_ok === false ? <>{state.error} The page shows the last good read.</> : undefined} result={result}
@@ -314,7 +317,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
           </Toolbar>
           <Toolbar>
             <Pills label="Which units" value={show} onChange={setShow} items={[
-              { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: live.length },
+              { key: 'turning', label: 'Being turned', count: week.length }, { key: 'vacant', label: 'Every vacant unit', count: nVacant },
               { key: 'waiting', label: 'Waiting for the inspection', count: nWaiting },
               { key: 'attention', label: 'Needs attention', count: nAttention },
               { key: 'moved_in', label: 'Moved in, not finished', count: nMoved }, { key: 'no_items', label: 'No items', count: nNoItems },
