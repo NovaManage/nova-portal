@@ -35,7 +35,13 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
 - **What the portal does with an order** (`advanceOrder` in `lib/inventory-rm.ts`, from the purchase's Post and the two-hourly watch; owner's choices, Dec 29 2026). It reads the order first and sends only what it still needs:
   - `Approve` with `{}` while it is Pending, once a person has checked the order in Rent Manager.
   - `Receive` with `{}` once every appliance of the purchase is scanned in, and only on a Pending or Approved order. It never receives part of an order: how to receive only some lines isn't known yet.
-  - `Close` (no body) once every line is received and the order is linked to the purchase's own bill, after a person has checked that bill.
+  - `Close` (no body) once every line is received, every appliance is scanned in, and the order is linked to the purchase's own bill, after a person has checked that bill.
+- **A purchase edited after posting** (`updatePosted` in `lib/inventory-rm.ts`; owner, Dec 30 2026; not tried on live books yet, so the first real edit is its test: read the order and bill back afterwards):
+  - The order, only while it is Pending or Approved and nothing on it is received: each line is saved whole as read with the new quantity, cost and comment (`POST PurchaseOrders/{id}/PurchaseOrderDetails`), new lines are added in the same call, and lines that are gone are deleted (`DELETE PurchaseOrders/{id}/PurchaseOrderDetails?ids=`). A line's `BilledQuantity` is only lowered; what is left to bill is linked to the bill again with `LinkToBill`. Then the order is read back and must come to the purchase's total.
+  - Once the order is received (Fulfilled), it is locked, as in the web app: only the bill changes, and the purchase page says so.
+  - The bill, only while nothing is paid on it (`AmountAllocated` 0) and it isn't reversed: saved whole with `POST Bills` as read (with `ConcurrencyID`), with the new invoice number, dates, bank and lines. Then it is read back and must come to the purchase's total.
+  - Once the bill is paid (`paid_at`, set by the watch from `IsFullyAllocated`), the purchase can't be edited in the portal.
+- **An order closes only once every appliance is scanned in** (and it is received and linked), so an order received early in Rent Manager, like NS69, stays open until then (owner, Dec 30 2026).
 - **Endpoints that exist** (GET answers 405, so they take POST):
   - `PurchaseOrders/{id}/Approve`
   - `PurchaseOrders/{id}/Receive`
