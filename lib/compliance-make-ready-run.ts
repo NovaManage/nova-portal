@@ -10,7 +10,7 @@ import { awMakeReadiesChangedSince, awMakeReady, appworkConfigured } from '@/lib
 import { RM_BUSY, rmConfigured, withRm } from '@/lib/rm-client';
 import { boardActiveProperties, boardCards, boardCategories, boardConfigured, boardPeople, boardSession, BoardError, type Board } from '@/lib/appwork-board';
 import { todayNY } from '@/lib/dates';
-import { addDays, boardShape, categoryOf, fromPublicMakeReady, isHome, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
+import { addDays, boardShape, categoryOf, fromPublicMakeReady, isTurnable, matchCard, nyDay, occupied, parseCard, rmEmpty, rmOccupancy, unitKey, sheetPlan, sheetUnitsInRm, startsBoard, unitOf, type MrCard, type MrItem, type RmStatus, type SheetRow } from '@/lib/compliance-make-ready-core';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json';
 import { readAll } from '@/lib/supabase/read-all';
 import type { Result } from '@/lib/actions';
@@ -255,7 +255,7 @@ const RM_EVERY_MINUTES = 15;
  * unit is its location and UnitID together and a unit status type is looked up in its own location.
  *
  * Keeps the answer on each card whose unit was read (rm_status) and on each unit that came from Rent
- * Manager, and brings on the board every home Rent Manager has empty (vacant, or held for an applicant)
+ * Manager, and brings on the board every home or store Rent Manager has empty (vacant, or held for an applicant)
  * that has no card on AppWork's board and isn't on the portal's board yet: it waits for its move-out
  * inspection, and its card joins it once AppWork has one (startUnits). A location that can't be read is
  * left as it was. Returns the units brought on.
@@ -334,7 +334,7 @@ export async function readRmOccupancy(db: Db, awIds: number[], o: { force?: bool
         const t = target.get(`${loc}:${Number(u.PropertyID)}`);
         const name = String(u.Name ?? '').trim();
         if (t && name) everyUnit.push({ loc, name, id, pid: t.pid, aw: t.aw, status });
-        if (!t || !name || !rmEmpty(status) || !isHome(u.UnitType?.Name, name)) continue;
+        if (!t || !name || !rmEmpty(status) || !isTurnable(u.UnitType?.Name, name)) continue;
         if (carded.has(key) || planned.has(key) || cardedByName.has(`${loc}:${t.property}:${unitKey(name)}`) || sheetNames.has(unitKey(name))) continue;
         fresh.push({ card_id: null, aw_property_id: t.aw, unit_label: name, source: 'rent_manager', inspection_done_at: null,
           rm_location_id: loc, rm_unit_id: id, property_id: t.pid, rm_status: status, rm_status_at: now });

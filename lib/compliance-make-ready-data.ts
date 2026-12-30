@@ -6,7 +6,7 @@ import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import type { Foundation } from '@/lib/property-foundation';
 import { readAll } from '@/lib/supabase/read-all';
 import {
-  addDays, counts, currentTurn, expectedMoveIn, flagsFor, isGone, livedIn, unitOf, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
+  addDays, counts, currentTurn, expectedMoveIn, flagsFor, isGone, livedIn, sheetOut, unitOf, isReady, isSetAside, itemState, mondayOf, movedInDay, occupied, unitScope, weekUnits,
   type Flag, type ItemState, type MrCard, type MrItem, type Plan, type UnitCounts, type UnitScope, type WeekPick,
 } from '@/lib/compliance-make-ready-core';
 
@@ -83,7 +83,7 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const [plans, crews, stRow, boardCards, foundation, pickRows] = await Promise.all([
     all((f, t) => sb.from('compliance_make_readies').select('*').order('id').range(f, t)),
     all((f, t) => sb.from('compliance_mr_crews').select('id, name, active, sort').order('sort').order('name').range(f, t)),
-    sb.from('compliance_mr_state').select('read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
+    sb.from('compliance_mr_state').select('read_at, rm_read_at, read_ok, error, cards, items, categories, sheet_imported_at, sheet_result, people').eq('id', true).maybeSingle(),
     all((f, t) => sb.from('compliance_mr_cards').select('*').in('board_status', ['vacant', 'notice', 'archived']).order('card_id').range(f, t)),
     // The one property foundation (properties, parts and groups), for the filters.
     loadPropertyFoundation(sb),
@@ -137,7 +137,8 @@ export async function loadBoard(sb: Db, today: string, nowMs: number): Promise<B
   const past = new Set<number>();
   for (const rows of turns.values()) if (rows.length > 1) { const now = currentTurn(rows).id; for (const r of rows) if (r.id !== now) past.add(r.id); }
 
-  const units: BoardUnit[] = plans.filter((p: Plan) => !past.has(p.id)).map((p: Plan) => {
+  const units: BoardUnit[] = plans.filter((p: Plan) => !past.has(p.id)
+    && !sheetOut({ source: p.source, card: p.card_id ? cardById.get(Number(p.card_id)) ?? null : null, rmUnitId: p.rm_unit_id ?? null, rmStatus: p.rm_status ?? null }, !!stRow?.data?.rm_read_at)).map((p: Plan) => {
     const card = p.card_id ? cardById.get(Number(p.card_id)) ?? null : null;
     const its: BoardItem[] = (p.card_id ? byCard.get(Number(p.card_id)) ?? [] : []).map((i) => ({ ...i, state: itemState(i.status, i.completed) }));
     const movedInOn = movedInDay(card?.inspection_id != null ? letOn.get(card.inspection_id) : null, card);

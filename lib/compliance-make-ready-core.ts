@@ -253,11 +253,12 @@ export function rmOccupancy(occ: any, statuses: any[] | null | undefined, vacant
 export const rmEmpty = (s: RmStatus | null | undefined) => s === 'vacant' || s === 'reserved';
 
 /**
- * Whether a Rent Manager unit is a home to turn, not a store, an office, a garage or a storage room,
+ * Whether a Rent Manager unit is a unit to turn, a home or a store (owner, Dec 30 2026: stores stay on the
+ * board), not an office, a garage, a laundry or a storage room,
  * from the words in its type's name and its own name.
  */
-export function isHome(typeName: string | null | undefined, unitName: string | null | undefined): boolean {
-  const not = /\b(stores?|retail|commercial|office|offices|shop|restaurant|laundromat|laundry|garages?|parking|carport|storage|locker|boiler)\b/i;
+export function isTurnable(typeName: string | null | undefined, unitName: string | null | undefined): boolean {
+  const not = /\b(office|offices|laundry|garages?|parking|carport|storage|locker|boiler)\b/i;
   return !not.test(String(typeName ?? '')) && !not.test(String(unitName ?? ''));
 }
 
@@ -335,6 +336,19 @@ export function livedIn(u: { card: Pick<MrCard, 'board_status' | 'occupancy'> & 
   const rm = u.card?.rm_status ?? u.rmStatus ?? null;
   if (rm) return !rmEmpty(rm);
   return (!!u.movedInOn && u.movedInOn <= today) || occupied(u.card);
+}
+
+/**
+ * Whether a unit that came from the operations lead's sheet is left off the board, every list of it: Rent
+ * Manager is the truth, not AppWork or the sheet (owner, Dec 30 2026). Once Rent Manager has been read, one
+ * it has no such unit for, or has someone living in, goes; its row is kept, so it is back if the unit
+ * empties. Before the first read nothing is known, so nothing goes.
+ */
+export function sheetOut(u: { source: Plan['source']; card: Pick<MrCard, 'rm_status'> | null; rmUnitId: number | null; rmStatus: RmStatus | null }, rmRead: boolean): boolean {
+  if (u.source !== 'sheet' || !rmRead) return false;
+  if (!u.card && u.rmUnitId == null) return true;
+  const rm = u.card?.rm_status ?? u.rmStatus;
+  return !!rm && !rmEmpty(rm);
 }
 
 /** One of the portal's rows for a unit: its card's list on AppWork's board (none: no card), and that turn's move-out. */

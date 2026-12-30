@@ -1506,3 +1506,11 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 |---|---|---|
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | A unit is listed once, in its current turn; "Every vacant unit" and the line under the title leave out units someone lives in. The line reads "… vacant units still to turn in all". No layout change. |
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A unit another tenant already lives in is past the question; opened, its badge reads "Lived in since …" beside the inspection's. The panel says no inspection is needed and why, in place of the overdue alert. No layout change. |
+
+## Compliance: every vacant unit, ready ones included (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |
