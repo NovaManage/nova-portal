@@ -75,6 +75,15 @@ export function reviewerOnly(p: Perms): boolean {
 }
 
 /**
+ * An outside broker: Units for brokers is the only page they can open (owner, Dec 30 2026: "they don't need the Home
+ * page"). Held to that page and their account, as the reviewer is to hers.
+ */
+export function brokerOnly(p: Perms): boolean {
+  return can(p, 'leasing.brokers') && !CATALOG_PAGES.some((pg) => pg.key !== 'leasing.brokers' && can(p, pg.key));
+}
+export const BROKER_HOME = '/leasing/brokers';
+
+/**
  * What each page needs, by path prefix (the longest prefix wins). A string is a page, part or action
  * the person must be able to see; `module:x` is any page in that module; `reviewer` is the review
  * pages' own rule (the switch, or the office). Generated from each page's paths in the catalog

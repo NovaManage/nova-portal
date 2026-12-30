@@ -100,6 +100,43 @@ export function applyReservations<T extends { rm_unit_id: number; status: UnitSt
   });
 }
 
+/** A unit as the quick reservations read sees it in the portal. */
+export type HeldRow = { id: string; rm_unit_id: number; status: UnitStatus; rm_prospect_id: number | null; reserved_move_in: string | null; held_for: string | null };
+export type HeldPatch = { id: string; status: UnitStatus; rm_prospect_id: number | null; reserved_move_in: string | null; held_for: string | null; status_since?: null };
+
+/**
+ * Rent Manager's reservations onto the portal's units between full units reads (owner, Dec 30 2026: "if someone reserves a
+ * unit in RM it will show in the portal as well, and if someone removes the reservation from RM it reflects in the portal
+ * too"). Read every few minutes from the location's prospects alone, so only what the prospects decide is changed:
+ *   - a vacant unit a live prospect now holds for a later move-in becomes reserved, for them (as `applyReservations`);
+ *   - a reserved unit whose move-in is still ahead goes back to vacant when no live prospect holds it any more (taken off
+ *     or marked lost in Rent Manager), or follows the prospect that holds it now;
+ *   - the move-in and the name follow the prospect.
+ * A unit whose move-in has come is left to the full read: from that day Rent Manager shows the reservation on the unit.
+ */
+export function reconcileReservations(rows: HeldRow[], reservations: Reservation[], today: string): HeldPatch[] {
+  const live = reservations.filter((r) => !r.lost);
+  const byUnit = new Map<number, Reservation>();
+  for (const r of live) {
+    const had = byUnit.get(r.unitId);
+    if (!had || (r.moveIn ?? '9999') < (had.moveIn ?? '9999')) byUnit.set(r.unitId, r);
+  }
+  const out: HeldPatch[] = [];
+  for (const row of rows) {
+    const r = byUnit.get(row.rm_unit_id);
+    if (row.status === 'vacant') {
+      if (r && r.moveIn && r.moveIn > today) out.push({ id: row.id, status: 'reserved', rm_prospect_id: r.prospectId, reserved_move_in: r.moveIn, held_for: r.name, status_since: null });
+      continue;
+    }
+    if (row.status !== 'reserved' || !row.reserved_move_in || row.reserved_move_in <= today) continue;
+    if (!r) { out.push({ id: row.id, status: 'vacant', rm_prospect_id: null, reserved_move_in: null, held_for: null, status_since: null }); continue; }
+    if (r.prospectId !== row.rm_prospect_id || r.moveIn !== row.reserved_move_in || (r.name && r.name !== row.held_for)) {
+      out.push({ id: row.id, status: 'reserved', rm_prospect_id: r.prospectId, reserved_move_in: r.moveIn, held_for: r.name ?? row.held_for });
+    }
+  }
+  return out;
+}
+
 /** The asking rent on `today`, in cents: the market rent whose dates cover today (no end date = still
     current); if none covers it, the latest that started. Null when Rent Manager has none. */
 export function currentRentCents(rents: any[] | null | undefined, today: string): number | null {

@@ -300,7 +300,7 @@ export async function ignoreSender(gmailId: string): Promise<Result> {
 export async function saveLeasingSettings(x: {
   mailbox: string; import_label: string; first_contact_minutes: number; follow_up_days: number; lost_reasons: string[]; parking_types?: string[];
   calendar?: string; showing_minutes?: number; telebroad_link?: string; telebroad_text_link?: string; voicemail_mailbox?: string;
-  text_line?: string; hidden_property_ids?: string[]; not_renter_senders?: string[];
+  text_line?: string; hidden_property_ids?: string[]; not_renter_senders?: string[]; rm_prospect_url?: string;
 }): Promise<Result> {
   const me = await who([['leasing.settings.general', 'edit']]);
   if ('error' in me) return { ok: false, error: me.error };
@@ -328,6 +328,10 @@ export async function saveLeasingSettings(x: {
   if (txTyped && (!/^https:\/\/[^\s]+$/.test(txTyped) || txTyped.length > 300)) {
     return { ok: false, error: 'The link for a text conversation starts with https://, with {phone} where the renter’s number goes (and {line} for ours, if Telebroad needs it).' };
   }
+  const rmTyped = String(x.rm_prospect_url ?? '').trim();
+  if (rmTyped && (!/^https:\/\/[^\s]+$/.test(rmTyped) || !/\{(prospectId|displayId)\}/.test(rmTyped) || rmTyped.length > 300)) {
+    return { ok: false, error: 'The Rent Manager link starts with https:// and has {prospectId} (or {displayId}) where the prospect’s number goes.' };
+  }
   const vmTyped = String(x.voicemail_mailbox ?? '').trim();
   const voicemail = vmTyped ? normEmail(vmTyped) : null;
   if (vmTyped && !voicemail) return { ok: false, error: 'The voicemail mailbox’s address doesn’t look right.' };
@@ -348,6 +352,7 @@ export async function saveLeasingSettings(x: {
     ...(x.telebroad_link !== undefined ? { telebroad_link: tbTyped || null } : {}),
     ...(x.telebroad_text_link !== undefined ? { telebroad_text_link: txTyped || null } : {}),
     ...(x.voicemail_mailbox !== undefined ? { voicemail_mailbox: voicemail } : {}),
+    ...(x.rm_prospect_url !== undefined ? { rm_prospect_url: rmTyped || null } : {}),
     ...(x.text_line !== undefined ? { text_line: textLine } : {}),
     ...(x.hidden_property_ids !== undefined ? { hidden_property_ids: hidden } : {}),
     ...(x.not_renter_senders !== undefined ? { not_renter_senders: senders } : {}),

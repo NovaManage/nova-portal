@@ -447,7 +447,7 @@ export const PAGES: Page[] = [
   { key: 'leasing.units', module: 'leasing', label: 'Units',
     what: 'Every unit from Rent Manager: what is vacant or on notice, its type, size and asking rent, and what the team knows about it.',
     paths: ['/leasing/units'],
-    routes: ['/api/cron/leasing-units'],
+    routes: ['/api/cron/leasing-units', '/api/cron/leasing-reservations'],
     parts: [
       part('leasing.units.units', 'Units', 'Each unit’s status, type and rent, its access and whether to offer it, and what renters are told about each building.',
         { tables: ['leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_unit_types', 'leasing_offers', 'leasing_places', 'leasing_knowledge', 'leasing_unit_brokers', 'leasing_rm_writes'],

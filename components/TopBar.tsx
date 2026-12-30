@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { moduleForPath, moduleHref, ADMIN_SECTION, TITLES } from '@/lib/modules';
 import { useMyModules, usePerms } from '@/components/Session';
-import { moduleLanding, reviewerOnly } from '@/lib/access';
+import { brokerOnly, moduleLanding, reviewerOnly } from '@/lib/access';
 import { clearActivity } from '@/components/IdleGuard';
 import { clearSticky } from '@/components/ui/useSticky';
 import FindAnything from '@/components/FindAnything';
@@ -34,7 +34,8 @@ export function useModuleTabs() {
     : path === '/account' || path === '/design' || path.startsWith('/design/') ? null
     : section?.key ?? null;
   // Someone with only the reviewer switch has Payroll and its review page alone: Home would bounce them back.
-  const onlyReviews = Object.keys(perms).length > 0 && reviewerOnly(perms);
+  // An outside broker has their units alone: no Home either (owner, Dec 30 2026).
+  const onlyReviews = Object.keys(perms).length > 0 && (reviewerOnly(perms) || brokerOnly(perms));
   const tabs = [
     ...(onlyReviews ? [] : [{ key: 'home', label: 'Home', href: '/home', icon: 'home' }]),
     // Each tab opens its module on the first page this person can see (lib/access MODULE_PAGES).

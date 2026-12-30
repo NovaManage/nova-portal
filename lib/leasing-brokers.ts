@@ -9,7 +9,9 @@
  *   - vacant, offered, an apartment, not reserved, at a managed property Leasing doesn't leave out;
  *   - Nova's specials only where the unit allows brokers to offer them;
  *   - no team notes, no reason held back, no tenant or prospect names.
- * Nova's own people (no broker row) see every shared unit, with who it is shared with.
+ * Who is a broker is decided by their permissions (only Units for brokers: `brokerOnly`), never by whether a broker row
+ * exists (owner, Dec 30 2026: "based on the user permission and require a user login"): a broker with no row yet sees no
+ * unit and is asked for their details first. Nova's own people see every shared unit, with who it is shared with.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { readAll } from '@/lib/supabase/read-all';
@@ -18,11 +20,14 @@ import { loadLeasingSettings, loadOffers } from '@/lib/leasing-data';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { excludedFrom, withParts } from '@/lib/property-foundation';
 import { dayWords } from '@/lib/dates';
+import { brokerMissing } from '@/lib/leasing-brokers-core';
 
 export type BrokerUnit = {
   id: string; name: string; street: string | null; city: string | null; property_name: string; property_id: string;
   bedrooms: number | null; bathrooms: number | null; sqft: number | null; den: boolean; heat_included: boolean | null;
-  rent_cents: number | null; floor: number | null; elevator: boolean | null; step_free: boolean | null;
+  rent_cents: number | null; floor: number | null;
+  /** Where the building is, for the map (none when the address couldn't be placed). */
+  lat: number | null; lng: number | null; neighbourhood: string | null; elevator: boolean | null; step_free: boolean | null;
   parking_included: boolean | null; parking_type: string | null;
   /** The specials the broker may offer, in words; none when Nova keeps them for its own team. */
   specials: string[];
@@ -31,19 +36,34 @@ export type BrokerUnit = {
 };
 
 /** No property list goes to the page: a broker learns of the properties that have a unit shared with them, nothing more. */
-export type BrokerPage = { broker: { name: string; firm: string | null } | null; inactive: boolean; units: BrokerUnit[] };
+export type BrokerDetails = { name: string; firm: string | null; phone: string | null; email: string | null };
+export type BrokerPage = {
+  /** The broker signed in; null for Nova's own people. */
+  broker: BrokerDetails | null; staff: boolean; inactive: boolean;
+  /** A broker who hasn't given their details yet: asked for them before any unit shows. */
+  needsDetails: boolean; units: BrokerUnit[];
+};
 
-export async function loadBrokerUnits(db: SupabaseClient, userId: string, today: string): Promise<BrokerPage> {
-  const { data: me } = await db.from('leasing_brokers').select('id, name, firm, active').eq('user_id', userId).maybeSingle();
+export async function loadBrokerUnits(db: SupabaseClient, userId: string, today: string, isBroker: boolean): Promise<BrokerPage> {
+  const { data: row } = await db.from('leasing_brokers').select('id, name, firm, phone, email, active').eq('user_id', userId).maybeSingle();
+  const me = isBroker ? (row ?? null) : null;
+  const details: BrokerDetails | null = me ? { name: me.name, firm: me.firm, phone: me.phone, email: me.email } : null;
+  if (isBroker) {
+    // A broker with no row yet: their details first, from their own email for a start.
+    if (!me) {
+      const { data: p } = await db.from('profiles').select('full_name, email').eq('id', userId).maybeSingle();
+      return { broker: { name: p?.full_name ?? '', firm: null, phone: null, email: p?.email ?? null }, staff: false, inactive: false, needsDetails: true, units: [] };
+    }
+    // A broker turned off on Leasing setup sees nothing.
+    if (!me.active) return { broker: details, staff: false, inactive: true, needsDetails: false, units: [] };
+  }
   const foundation = await loadPropertyFoundation(db);
-  // A broker turned off on Leasing setup sees nothing.
-  if (me && !me.active) return { broker: { name: me.name, firm: me.firm }, inactive: true, units: [] };
   const [settings, offers, brokers] = await Promise.all([loadLeasingSettings(db as any), loadOffers(db as any, today),
     db.from('leasing_brokers').select('id, name, active')]);
   const names = new Map(((brokers.data ?? []) as any[]).map((b) => [b.id, b.name]));
   const hidden = withParts(foundation, settings.hidden_property_ids);
   const { data: rows, error } = await readAll<any>(() => db.from('leasing_units')
-    .select('id, name, street, property_id, bedrooms, bathrooms, sqft, den, heat_included, rent_cents, status, kind, rm_unit_id, property:properties(name), place:leasing_places(city), '
+    .select('id, name, street, property_id, bedrooms, bathrooms, sqft, den, heat_included, rent_cents, status, kind, rm_unit_id, property:properties(name), place:leasing_places(city, lat, lng, neighbourhood), '
       + 'facts:leasing_unit_facts!inner(offer, broker_share, broker_specials, floor, elevator, step_free, parking_included, parking_type), brokers:leasing_unit_brokers(broker_id)')
     .is('gone_at', null).eq('status', 'vacant').eq('kind', 'residential')
     .eq('facts.offer', true).in('facts.broker_share', ['all', 'some']).order('name').order('id'));
@@ -56,6 +76,7 @@ export async function loadBrokerUnits(db: SupabaseClient, userId: string, today:
     if (me && f.broker_share === 'some' && !chosen.includes(me.id)) continue;
     if (hidden.has(r.property_id) || excludedFrom(foundation, 'leasing', r.property_id, r.rm_unit_id ?? null)) continue;
     units.push({
+      lat: r.place?.lat == null ? null : Number(r.place.lat), lng: r.place?.lng == null ? null : Number(r.place.lng), neighbourhood: r.place?.neighbourhood ?? null,
       id: r.id, name: r.name, street: r.street, city: r.place?.city ?? null, property_name: r.property?.name ?? 'A property', property_id: r.property_id,
       bedrooms: r.bedrooms == null ? null : Number(r.bedrooms), bathrooms: r.bathrooms == null ? null : Number(r.bathrooms), sqft: r.sqft == null ? null : Number(r.sqft),
       den: !!r.den, heat_included: r.heat_included, rent_cents: r.rent_cents == null ? null : Number(r.rent_cents),
@@ -64,5 +85,5 @@ export async function loadBrokerUnits(db: SupabaseClient, userId: string, today:
       shared: me ? null : f.broker_share === 'all' ? 'Every broker' : chosen.map((b) => names.get(b)).filter(Boolean).join(', ') || 'Chosen brokers',
     });
   }
-  return { broker: me ? { name: me.name, firm: me.firm } : null, inactive: false, units };
+  return { broker: details, staff: !isBroker, inactive: false, needsDetails: isBroker && brokerMissing(me).length > 0, units };
 }

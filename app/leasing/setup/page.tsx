@@ -35,8 +35,8 @@ export default async function LeasingSetup() {
   return (
     <SetupView settings={settings} listings={listings} agents={agents} properties={properties} runs={runs} jobs={jobs} brokers={brokers}
       people={((people ?? []) as any[])
-        // People with the Outside broker role, and anyone already tied to a broker.
-        .filter((x) => x.perm_template === 'outside_broker' || brokers.some((b) => b.user_id === x.id)).map((x) => ({ id: x.id, name: x.full_name || x.email || 'No name', email: x.email ?? null }))}
+        // Everyone signed up with the Outside broker role is a broker (owner, Dec 30 2026); no one else can be.
+        .filter((x) => x.perm_template === 'outside_broker').map((x) => ({ id: x.id, name: x.full_name || x.email || 'No name', email: x.email ?? null }))}
       can={{
         general: holds(p, 'leasing.settings.general', 'edit'), listings: holds(p, 'leasing.settings.listings', 'edit'),
         agents: holds(p, 'leasing.settings.agents', 'edit'), leads: holds(p, 'leasing.leads.leads', 'edit'),

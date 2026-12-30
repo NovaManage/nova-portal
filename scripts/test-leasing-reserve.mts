@@ -3,7 +3,8 @@
  * lib/leasing-reserve-core.ts and lib/unit-listing.ts. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { moveInProblem, unitProblem, splitName, reserveRecord, moveInRecord, newProspect, mobileType, saved } from '../lib/leasing-reserve-core.ts';
+import { moveInProblem, unitProblem, splitName, reserveRecord, moveInRecord, newProspect, mobileType, saved, releaseRecord, released, rentedElsewhereId,
+  phoneTypesSeen, transferRecord, lostRecord, transferNote, rmProspectLink } from '../lib/leasing-reserve-core.ts';
 import { listingProblem, listingKey } from '../lib/unit-listing.ts';
 
 let failures = 0;
@@ -89,6 +90,96 @@ check('listing for brokers: none, every one, or chosen brokers, and at least one
   assert.match(listingProblem({ share: 'everyone', brokerIds: [] })!, /Choose which/);
   assert.equal(listingKey(12, 55), '12:55');
   assert.equal(listingKey(null, 55), '', 'a unit not matched to Rent Manager has no listing');
+});
+
+
+/* -------------------------------------------- moving a prospect, and taking a reservation off (owner, Dec 30 2026) */
+
+// An invented prospect as Rent Manager sends it, read with its phones' types and its fields.
+const PROSPECT = {
+  LocationID: 12, Location: 'Old Location', ProspectID: 501, ProspectDisplayID: 401, PropertyID: 18, FirstName: 'Pat', LastName: 'Sample', Name: 'Pat Sample',
+  Comment: 'Prefers a ground floor.', ProspectStatus: 'Prospect', CurrentProspectStageID: 3, LeasingAgentID: 46, ExpectedLeaseTermID: 3,
+  ExpectedLeaseStart: '2027-02-01T00:00:00', ReservedUnitID: 77, ReservedMoveIn: '2027-02-01T00:00:00', CreateDate: '2026-12-01T10:00:00',
+  Contacts: [{ ContactID: 900, FirstName: 'Pat', LastName: 'Sample', IsPrimary: true, Email: 'pat@example.com', DateOfBirth: '1990-05-01T00:00:00',
+    FederalTaxID: 'XXX-XX-0000', Employer: 'Example Co', ParentID: 501, ContactTypeID: -1,
+    PhoneNumbers: [{ PhoneNumberID: 1, PhoneNumberTypeID: 3, PhoneNumber: '(555)201-0147', IsPrimary: true, PhoneNumberType: { PhoneNumberTypeID: 3, Name: 'Cell' } },
+      { PhoneNumberID: 2, PhoneNumberTypeID: 9, PhoneNumber: '(555)201-0148', PhoneNumberType: { PhoneNumberTypeID: 9, Name: 'Pager' } }],
+    Addresses: [{ AddressID: 5, AddressTypeID: 3, Street: '1 Example Way', City: 'Sampletown', State: 'CT', PostalCode: '06000' }] },
+    { ContactID: 901, FirstName: 'Sam', LastName: 'Sample', IsPrimary: false, ApplicantType: 'Co-Applicant', Addresses: [{ Street: '', City: '' }] }],
+  UserDefinedValues: [{ UserDefinedFieldID: 21, Name: 'score', Value: '720', FieldType: 'Text' }, { UserDefinedFieldID: 20, Name: 'report', FieldType: 'File' },
+    { UserDefinedFieldID: 30, Name: 'Only here', Value: 'x', FieldType: 'Text' }],
+};
+
+check('taking a reservation off sends the prospect whole with no unit, and only the unit it holds', () => {
+  const r = releaseRecord(PROSPECT, { unitId: 77 });
+  assert.ok(r.ok);
+  if (r.ok) {
+    assert.equal(r.record.ReservedUnitID, null);
+    assert.equal(r.record.ReservedMoveIn, null);
+    assert.equal(r.record.LastName, 'Sample', 'the rest of the prospect goes back as it was');
+    assert.equal(r.record.CreateDate, undefined, 'Rent Manager’s own fields are not sent');
+  }
+  assert.equal(releaseRecord(PROSPECT, { unitId: 78 }).ok, false, 'a prospect holding another unit is not touched');
+  assert.equal(released({ ReservedUnitID: null }), true);
+  assert.equal(released({ ReservedUnitID: -1 }), true);
+  assert.equal(released({ ReservedUnitID: 77 }), false);
+});
+check('the old location’s own “Rented Elsewhere” is the lost reason, found by name', () => {
+  assert.equal(rentedElsewhereId([{ ProspectLostReasonID: 1, Name: 'Price', ProspectStatus: 'Lost' }, { ProspectLostReasonID: 3, Name: 'Rented Elsewhere', ProspectStatus: 'Lost', IsActive: true }]), 3);
+  assert.equal(rentedElsewhereId([{ ProspectLostReasonID: 8, Name: 'rented  elsewhere' }]), 8);
+  assert.equal(rentedElsewhereId([{ ProspectLostReasonID: 3, Name: 'Rented Elsewhere', IsActive: false }]), null, 'an inactive reason is not used');
+  assert.equal(rentedElsewhereId([{ ProspectLostReasonID: 1, Name: 'Price' }]), null);
+});
+check('a location’s phone types are the ones its prospects’ phones carry', () => {
+  assert.deepEqual(phoneTypesSeen([PROSPECT, { Contacts: [{ PhoneNumbers: [{ PhoneNumberType: { PhoneNumberTypeID: 3, Name: 'Cell' } }] }] }]),
+    [{ PhoneNumberTypeID: 3, Name: 'Cell' }, { PhoneNumberTypeID: 9, Name: 'Pager' }]);
+});
+check('moving: everything on the prospect goes to the new location, with no ID of the old one (owner, Dec 30 2026)', () => {
+  const r = transferRecord(PROSPECT, { propertyId: 4, unitId: 300, moveIn: '2027-02-15', fromLocation: 'Old Location' },
+    { toPhoneTypes: [{ PhoneNumberTypeID: 11, Name: 'cell' }], toFields: [{ UserDefinedFieldID: 61, Name: 'Score', FieldType: 'Text' }] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const rec = r.record;
+  assert.equal(rec.PropertyID, 4);
+  assert.equal(rec.ReservedUnitID, 300);
+  assert.equal(rec.ReservedMoveIn, '2027-02-15T00:00:00');
+  for (const k of ['ProspectID', 'ProspectDisplayID', 'LocationID', 'LeasingAgentID', 'CurrentProspectStageID', 'ExpectedLeaseTermID', 'ProspectStatus', 'CreateDate']) {
+    assert.equal(rec[k], undefined, `${k} is the old location’s`);
+  }
+  assert.equal(rec.Contacts.length, 2, 'every person on the prospect');
+  const [pat, sam] = rec.Contacts;
+  assert.equal(pat.ContactID, undefined);
+  assert.equal(pat.Email, 'pat@example.com');
+  assert.equal(pat.DateOfBirth, '1990-05-01T00:00:00');
+  assert.equal(pat.FederalTaxID, undefined, 'the masked SSN is never sent');
+  assert.deepEqual(pat.PhoneNumbers, [{ PhoneNumber: '(555)201-0147', Extension: '', PhoneNumberTypeID: 11, IsPrimary: true }], 'a phone type is matched by name');
+  assert.equal(sam.ApplicantType, 'Co-Applicant');
+  assert.deepEqual(rec.UserDefinedValues, [{ UserDefinedFieldID: 61, Value: '720' }], 'a field is matched by name and kind; a file is not copied');
+  assert.match(rec.Comment, /^Prefers a ground floor\.\nMoved from Old Location \(prospect 401\)/);
+  assert.match(rec.Comment, /Phone of Pat Sample \(Pager\): \(555\)201-0148/, 'a phone with no matching type is kept in the comment');
+  assert.match(rec.Comment, /Address of Pat Sample: 1 Example Way, Sampletown, CT 06000/);
+  assert.match(rec.Comment, /Only here: x/, 'a field the new location lacks is kept in the comment');
+  assert.ok(r.left.some((x) => /SSN of Pat Sample/.test(x)), 'the SSN is named as left to add by hand');
+});
+check('moving: a prospect with no last name is refused before anything is written', () => {
+  const r = transferRecord({ ...PROSPECT, LastName: '', Contacts: [] }, { propertyId: 4, unitId: 300, moveIn: '2027-02-15', fromLocation: 'Old' }, { toPhoneTypes: [], toFields: [] });
+  assert.equal(r.ok, false);
+});
+check('moving: the old prospect is lost, Rented Elsewhere, says where they went, and frees its unit', () => {
+  const r = lostRecord(PROSPECT, { reasonId: 3, note: transferNote('New Location', 812, '2026-12-30') });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.record.ProspectStatus, 'Lost');
+  assert.equal(r.record.ProspectLostReasonID, 3);
+  assert.equal(r.record.Comment, 'Prefers a ground floor.\nRented elsewhere: moved to New Location (prospect 812) from the Nova portal on 2026-12-30.');
+  assert.equal(r.record.ReservedUnitID, null);
+  assert.equal(r.record.ProspectID, 501, 'the same prospect, sent back whole');
+});
+check('the prospect’s link in Rent Manager is built like Collections’ tenant link, with its location', () => {
+  assert.equal(rmProspectLink('https://rm.example.com/#/prospects/{prospectId}/details', 12, 2863), 'https://rm.example.com/#/prospects/2863/details?novaLoc=12');
+  assert.equal(rmProspectLink('https://rm.example.com/p?id={displayId}&loc={locationId}', 3, 5, 9), 'https://rm.example.com/p?id=9&loc=3&novaLoc=3');
+  assert.equal(rmProspectLink(null, 12, 2863), null);
+  assert.equal(rmProspectLink('http://insecure.example.com/{prospectId}', 12, 2863), null);
 });
 
 if (failures) { console.log(`\n${failures} failed`); process.exit(1); }

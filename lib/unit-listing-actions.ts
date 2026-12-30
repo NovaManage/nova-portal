@@ -70,7 +70,7 @@ export async function saveListing(where: ListingFrom, x: ListingInput): Promise<
   let brokerIds: string[] = [];
   if (x.share === 'some') {
     const ids = [...new Set(x.brokerIds.filter(isId))];
-    const { data } = await db.from('leasing_brokers').select('id').in('id', ids).eq('active', true);
+    const { data } = await db.from('leasing_brokers').select('id').in('id', ids).eq('active', true).not('user_id', 'is', null);
     brokerIds = ((data ?? []) as any[]).map((b) => b.id);
     if (!brokerIds.length) return { ok: false, error: 'Choose at least one active broker.' };
   }

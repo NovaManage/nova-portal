@@ -1,7 +1,8 @@
 import { notFound } from 'next/navigation';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { refusal } from '@/lib/permissions/server';
+import { myPermissions, refusal } from '@/lib/permissions/server';
+import { brokerOnly } from '@/lib/access';
 import { signedIn } from '@/lib/supabase/who';
 import { loadBrokerUnits } from '@/lib/leasing-brokers';
 import { todayNY } from '@/lib/dates';
@@ -23,6 +24,7 @@ export default async function BrokerUnits() {
   const db = supabaseAdmin();
   if (!db) throw new Error('The portal has no service key to read with.');
   const today = todayNY();
-  const page = await loadBrokerUnits(db, me.id, today);
+  // A broker by their permissions: only this page (lib/access brokerOnly).
+  const page = await loadBrokerUnits(db, me.id, today, brokerOnly(await myPermissions()));
   return <BrokersView {...page} />;
 }

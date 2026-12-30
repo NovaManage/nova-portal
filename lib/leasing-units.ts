@@ -16,8 +16,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
+import { readAll } from '@/lib/supabase/read-all';
 import { locatePlaces, savePlaces } from '@/lib/leasing-places';
-import { applyReservations, placeUnit, readTypeAlone, reservationOf, unitRow, type Reservation, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
+import { applyReservations, reconcileReservations, placeUnit, readTypeAlone, reservationOf, unitRow, type Reservation, type PortalBuilding, type PortalProperty, type StatusType, type TypeChoice } from '@/lib/leasing-units-core';
 import type { Result as Done } from '@/lib/actions';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { partForStreet } from '@/lib/property-foundation';
@@ -197,4 +198,43 @@ async function readUnitTypes(db: SupabaseClient, rm: any, loc: number, seenAt: s
     .eq('rm_location_id', loc).not('team_kind', 'is', null);
   return new Map((data ?? []).map((t: any) => [Number(t.rm_unit_type_id), { kind: t.team_kind, bedrooms: num(t.team_bedrooms),
     bathrooms: num(t.team_bathrooms), den: !!t.team_den, unitsOwn: !!t.team_units_own } as TypeChoice]));
+}
+
+/**
+ * The quick reservations read (owner, Dec 30 2026: reservations both ways, "if someone removes the reservation from RM it
+ * reflects in the portal too"): every ten minutes in the office's day (pg_cron → /api/cron/leasing-reservations), each
+ * location's prospects that hold a unit, applied to the portal's vacant and reserved units by
+ * `reconcileReservations`. GET only. A location that can't be read is left as it was; the full read every two hours
+ * still settles everything else.
+ */
+export async function readReservations(db: SupabaseClient): Promise<Done & { counts?: { locations: number; changed: number; problems: string[] } }> {
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not connected (RM_* settings in Vercel).' };
+  const today = todayNY();
+  const counts = { locations: 0, changed: 0, problems: [] as string[] };
+  const { data, error } = await readAll<any>(() => db.from('leasing_units').select('id, rm_location_id, rm_unit_id, status, rm_prospect_id, reserved_move_in, held_for')
+    .is('gone_at', null).in('status', ['vacant', 'reserved']).order('id'));
+  if (error) return { ok: false, error: `The units could not be read: ${error.message}` };
+  const byLoc = new Map<number, any[]>();
+  for (const u of (data ?? []) as any[]) byLoc.set(Number(u.rm_location_id), [...(byLoc.get(Number(u.rm_location_id)) ?? []), u]);
+  const since = new Date(Date.parse(`${today}T12:00:00Z`) - 400 * 86_400_000).toISOString().slice(0, 10);
+  await withRm(async (rm) => {
+    for (const [loc, rows] of byLoc) {
+      try {
+        const held: Reservation[] = [];
+        for (const p of await rm.getAll('Prospects', loc, { fields: 'ProspectID,Name,FirstName,LastName,ReservedUnitID,ReservedMoveIn,ProspectStatus',
+          filters: `ReservedUnitID,gt,0;ReservedMoveIn,ge,${since}` })) {
+          const r = reservationOf(p);
+          if (r) held.push(r);
+        }
+        for (const { id, ...patch } of reconcileReservations(rows, held, today)) {
+          const { error: ue } = await db.from('leasing_units').update(patch).eq('id', id);
+          if (ue) counts.problems.push(ue.message); else counts.changed++;
+        }
+        counts.locations++;
+      } catch (e: any) {
+        counts.problems.push(`Location ${loc}: reservations could not be read (${String(e?.message ?? e).slice(0, 120)}).`);
+      }
+    }
+  }, { patient: true });
+  return { ok: true, message: `${counts.changed} unit${counts.changed === 1 ? '' : 's'} changed`, counts };
 }

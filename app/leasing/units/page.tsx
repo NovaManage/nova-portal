@@ -20,6 +20,7 @@ export default async function LeasingUnits() {
   return (
     <UnitsView turns={turns} brokers={brokers} places={places} knowledge={knowledge} hidden={settings.hidden_property_ids.length} offers={offers} units={units} foundation={foundation} types={types} parkingTypes={settings.parking_types} lastRead={reads[0] ?? null} today={todayNY()} rm={rmConfigured()}
       can={{ edit: holds(p, 'leasing.units.units', 'edit'), types: holds(p, 'leasing.units.units', 'edit') && !limited, read: holds(p, 'leasing.units', 'edit') && holds(p, 'leasing.read_units', 'allow'),
-        moveIn: holds(p, 'leasing.units.units', 'edit') && holds(p, 'leasing.move_in_rm', 'allow') }} />
+        moveIn: holds(p, 'leasing.units.units', 'edit') && holds(p, 'leasing.move_in_rm', 'allow'),
+        release: holds(p, 'leasing.leads.leads', 'edit') && holds(p, 'leasing.reserve_unit', 'allow') }} />
   );
 }

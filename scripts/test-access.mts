@@ -11,7 +11,7 @@ import { PAGES, PARTS } from '../lib/permissions/pages.ts';
 import { TEMPLATES } from '../lib/permissions/templates.ts';
 import { resolveAll } from '../lib/permissions/resolve.ts';
 import { readFileSync } from 'node:fs';
-import { MODULE_PAGES, reviewsAsOffice, landingFor, moduleLanding, moduleOpen, openModules, pageNeeds, pageOpen, readsPayPeriods, reviewerOnly, tabModules } from '../lib/access.ts';
+import { MODULE_PAGES, brokerOnly, reviewsAsOffice, landingFor, moduleLanding, moduleOpen, openModules, pageNeeds, pageOpen, readsPayPeriods, reviewerOnly, tabModules } from '../lib/access.ts';
 import { NAV } from '../lib/modules.ts';
 import { PAYROLL_SENSITIVE, seesAllPay } from '../lib/permissions/redact.ts';
 
@@ -44,6 +44,19 @@ check('the time-card reviewer is held to /review', () => {
   assert.equal(landingFor(p), '/review');
   assert.equal(pageOpen(p, '/review'), true);
   assert.equal(pageOpen(p, '/review/abc'), true);
+});
+
+check('an outside broker has Units for brokers alone: no Home, no other page (owner, Dec 30 2026)', () => {
+  // The Outside broker role (a database template): View on Units for brokers and nothing else.
+  const broker = { 'leasing.brokers': 'view', 'leasing.brokers.units': 'view' };
+  const p = perms('no_access', broker);
+  assert.equal(brokerOnly(p), true);
+  assert.equal(pageOpen(p, '/leasing/brokers'), true);
+  for (const path of ['/leasing', '/leasing/units', '/leasing/leads', '/leasing/setup', '/payroll', '/compliance/make-ready']) assert.equal(pageOpen(p, path), false, path);
+  assert.equal(brokerOnly(perms('administrator')), false, 'Nova’s own people are not brokers');
+  assert.equal(brokerOnly(none()), false, 'no page at all is not a broker');
+  // A broker given one more page is no longer held to their units.
+  assert.equal(brokerOnly(perms('no_access', { ...broker, 'leasing.units': 'view' })), false);
 });
 
 check('the reviewer opens no page that shows pay', () => {

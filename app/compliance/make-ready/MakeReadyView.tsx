@@ -7,13 +7,13 @@ import { useRun } from '@/lib/useRun';
 import {
   addCrew, addItemToAppWork, addUnit, assignInspectionInAppWork, boardPulse, bringUnitBack, changeItemInAppWork, importVacantsSheet, refreshBoard, saveWeek, setUnitAside, setUnitWeek, savePlan, setCrewActive,
 } from '@/lib/compliance-make-ready-actions';
-import ListingSection from '@/components/unit-listing/ListingSection';
+import ListingSection, { LeasingFilter, ListedCell, ReservedNotice, leasingMatch, listedSort } from '@/components/unit-listing/ListingSection';
 import { listingKey, type BrokerChoice, type Listing } from '@/lib/unit-listing';
 import { PLAN_STATUSES, PLAN_STATUS_LABEL, PRIORITIES, addDays, mondayOf, priorityLabel, statusWord, weekDays, weekUnits, type PlanStatus } from '@/lib/compliance-make-ready-core';
 import type { Board, BoardItem, BoardUnit, Crew } from '@/lib/compliance-make-ready-data';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, Dialog, Disclosure, DL, Drawer, Empty, Field, Figures, Footnote, Freshness, Icon, LinkButton, Mark,
-  Menu, MultiSelect, Page, PageHead, Pills, PropertyFilter, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, usePropertyPick, useSticky, type Column, type MenuItem,
+  Menu, MultiSelect, Page, PageHead, Pills, PropertyFilter, Switch, Tabs, TextButton, Timeline, Toolbar, fmtDate, fmtDateTime, plural, usePropertyPick, useSticky, type Column, type MenuItem,
 } from '@/components/ui';
 import { matchesPick, NO_PICK, PICK_ADDRESS, pickFromNames, pickIsEmpty, pickNames, type PropertyPick } from '@/lib/property-foundation';
 
@@ -78,6 +78,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
   // The crew is kept by name in the address (a link a person can read), by id on the page.
   const crewIdOf = (name: string | null) => (name ? crews.find((c) => c.name.toLowerCase() === name.toLowerCase())?.id ?? '' : '');
   const [crewPick, setCrewPick] = useSticky('cm.mr.crew', crewIdOf(initialCrew));
+  // Listed for leasing or not, reserved, shared with outside brokers (owner, Dec 30 2026: "add new filters to accommodate the new stuff").
+  const [leasingPick, setLeasingPick] = useSticky<'' | 'listed' | 'not_listed' | 'reserved' | 'brokers'>('cm.mr.leasing', '');
   const [q, setQ] = useSticky('cm.mr.q', initialQ ?? '');
   /* Location, portfolio, group and property: the one property filter every module shares (owner, Dec 15
      2026), kept by name in the address (several joined by "|"), by id on the page. */
@@ -169,6 +171,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     if (show === 'aside' && !(u.setAside && !u.gone)) return false;
     if (crewPick && u.plan.crew_id !== crewPick) return false;
     if (taskPick.length && !u.openNames.some((n) => taskPick.includes(n))) return false;
+    if (leasingPick && !leasingMatch(listingOf(listings, u), leasingPick)) return false;
     const s = q.trim().toLowerCase();
     return !s || `${u.plan.unit_label} ${u.card?.property_name ?? ''} ${u.unitType ?? ''} ${u.plan.note ?? ''}`.toLowerCase().includes(s);
   });
@@ -189,8 +192,8 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
     {scoped && <TextButton onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
   </>;
   // On the Units tab, Clear filters clears every filter in its bar, as on every other register.
-  const filtering = scoped || !!q.trim() || !!crewPick || taskPick.length > 0;
-  const clearAll = () => { setQ(''); setCrewPick(''); setTasks([]); setPick(NO_PICK); };
+  const filtering = scoped || !!q.trim() || !!crewPick || taskPick.length > 0 || !!leasingPick;
+  const clearAll = () => { setQ(''); setCrewPick(''); setTasks([]); setLeasingPick(''); setPick(NO_PICK); };
 
   const refresh = async () => {
     setResult(null);
@@ -208,8 +211,6 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
       <div className="n-stack tight">
         <span className="n-strong">{u.plan.unit_label}</span>
         <span className="n-sub">{place(u)}</span>
-        {/* A reserved unit's move-in is the turn's deadline (owner, Dec 29 2026). */}
-        {listingOf(listings, u)?.moveIn && <span><Badge tone={listingOf(listings, u)!.moveIn! <= addDays(today, 7) ? 'warn' : 'info'}>Move-in {fmtDate(listingOf(listings, u)!.moveIn, { year: false })}</Badge></span>}
       </div>) },
     { key: 'type', label: 'Unit type', sortValue: (u) => u.unitType, render: (u) => (u.unitType ?? <span className="n-sub">{u.card ? 'Not found in Rent Manager' : 'Not looked up yet'}</span>) },
     { key: 'status', label: 'Status', sortValue: (u) => (u.gone ? 'zz' : u.ready ? 'z' : u.plan.plan_status), render: (u) => (
@@ -225,6 +226,9 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
         {show !== 'turning' && thisWeek(u) && <Badge tone="info">This week</Badge>}
         {show === 'turning' && u.fromLastWeek && <Badge tone="info">From last week</Badge>}
       </div>) },
+    /* Listed for leasing or not, and a reserved unit's move-in, the turn's deadline (owner, Dec 30 2026: "only listed or
+       not, nothing more to it; if there's a move-in date add it to this column too"). */
+    { key: 'listed', label: 'Listed', sortValue: (u) => listedSort(listingOf(listings, u)), render: (u) => <ListedCell listing={listingOf(listings, u)} today={today} /> },
     /* Priority has its own column: beside the status, a unit not started (its status left blank) read
        as if its status were its priority (owner, Nov 30 2026: 183-A9). */
     { key: 'priority', label: 'Priority', sortValue: (u) => u.plan.priority, render: (u) => (u.plan.priority != null
@@ -316,6 +320,7 @@ export default function MakeReadyView({ board, today, canEdit, canRefresh, canTa
               {crews.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
             {taskItems.length > 0 && <MultiSelect size="md" label="Open tasks" all="Any open task" noun="tasks" value={taskPick} onChange={setTasks} items={taskItems} />}
+            <LeasingFilter value={leasingPick} onChange={setLeasingPick} />
             {filtering && <TextButton onClick={clearAll}>Clear filters</TextButton>}
           </Toolbar>
           <Toolbar>
@@ -685,6 +690,9 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
   const [editing, setEditing] = useState(false);
   const [asiding, setAsiding] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  /* The unit's details in four tabs, not one long list (owner, Dec 30 2026: "the whole details is one big list of items
+     and makes me dizzy looking at and hard to find the important details"). The tab stays as Previous and Next move on. */
+  const [tab, setTab] = useState<'tasks' | 'unit' | 'leasing' | 'plan'>('tasks');
   /* The page refreshes itself when AppWork changes; that never wipes a plan being edited. The form
      follows the stored plan only while it isn't being edited, and starts over on another unit. */
   useEffect(() => {
@@ -768,6 +776,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         {u.waitingInspection && !u.gone && <Badge tone="warn">Waiting for the inspection</Badge>}
         {thisWeek(u) && <Badge tone="info">Being turned this week</Badge>}
       </div>
+      <ReservedNotice listing={listing} />
       {u.waitingInspection && !u.gone && (
         <Alert tone="warn" title="Waiting for the move-out inspection"
           action={can && canAssignInspection(u) ? { label: 'Assign the inspection', onClick: () => setAssigning(true) } : { label: 'See the move-outs', href: '/compliance/move-outs' }}>
@@ -784,7 +793,14 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         </Alert>)}
       {u.flags.map((f) => <Alert key={f.key} tone={f.tone} title={f.label}>{f.line}</Alert>)}
 
-      <section className="n-stack tight" aria-labelledby="mr-items">
+      <Tabs idPrefix="mr-tab" label="The unit’s details" value={tab} onChange={setTab} items={[
+        { key: 'tasks', label: of ? `Tasks ${u.counts.done} of ${of}` : 'Tasks' },
+        { key: 'unit', label: 'The unit' },
+        { key: 'leasing', label: listing ? (listing.status === 'reserved' ? 'Leasing: reserved' : listing.offer ? 'Leasing: listed' : 'Leasing: not listed') : 'Leasing' },
+        { key: 'plan', label: 'The plan' },
+      ]} />
+
+      {tab === 'tasks' && <section id="mr-tab-panel-tasks" role="tabpanel" className="n-stack tight" aria-labelledby="mr-items">
         <div className="n-row between">
           <h3 id="mr-items" className="n-h3">{of ? `Tasks: ${u.counts.done} of ${of} done` : 'Tasks in AppWork'}</h3>
           {u.card && <span className="n-row tight">
@@ -804,9 +820,9 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
               groupBy={(i) => i.state} groupBand={(k, rs) => `${GROUP[k as BoardItem['state']]}\u00a0· ${rs.length}`}
               expanded={(i) => (shown.has(i.item_id) ? <TaskHistory i={i} /> : null)} />}
         {can && u.card && <AddItem cardId={u.card.card_id} categories={board.state.categories} people={board.state.people} />}
-      </section>
+      </section>}
 
-      <section className="n-stack tight" aria-labelledby="mr-facts">
+      {tab === 'unit' && <section id="mr-tab-panel-unit" role="tabpanel" className="n-stack tight" aria-labelledby="mr-facts">
         <h3 id="mr-facts" className="n-h3">The unit</h3>
         <DL items={[
           { label: 'Moved out', value: fmtDate(u.card?.move_out_date, { missing: 'Not recorded' }) },
@@ -820,11 +836,13 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           u.card?.aw_note ? { label: 'Note in AppWork', value: u.card.aw_note } : null,
           { label: 'On the board since', value: `${fmtDate(p.added_at)}${p.source === 'sheet' ? ', from the operations lead’s sheet' : p.source === 'added' ? ', added by hand' : p.source === 'rent_manager' && !p.inspection_done_at ? ', vacant in Rent Manager' : u.waitingInspection || !p.inspection_done_at ? ', vacant in AppWork' : ', when inspected'}` },
         ]} />
-      </section>
+      </section>}
 
-      <ListingSection id="mr-listing" listing={listing} brokers={brokers} canList={canList} where={{ from: 'make_ready', planId: p.id }} />
+      {tab === 'leasing' && <div id="mr-tab-panel-leasing" role="tabpanel">
+        <ListingSection id="mr-listing" bare listing={listing} brokers={brokers} canList={canList} where={{ from: 'make_ready', planId: p.id }} />
+      </div>}
 
-      <section className="n-stack tight" aria-labelledby="mr-plan">
+      {tab === 'plan' && <section id="mr-tab-panel-plan" role="tabpanel" className="n-stack tight" aria-labelledby="mr-plan">
         <div className="n-row between">
           <h3 id="mr-plan" className="n-h3">The plan</h3>
           {canEdit && !editing && <span className="n-row tight">
@@ -857,7 +875,9 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
               </select>
             </Field>
           </div>
-          <label className="n-check"><input type="checkbox" checked={leased} onChange={(e) => setLeased(e.target.checked)} /> Leased: a new tenant is waiting for it</label>
+          <Field label="Leased" htmlFor="mr-leased" hint="On: a new tenant is waiting for it.">
+            <Switch id="mr-leased" on={leased} onChange={setLeased} label="Leased" />
+          </Field>
           <Field label="Note" htmlFor="mr-note" optional hint="What the crew needs to know.">
             <textarea id="mr-note" className="n-textarea" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
@@ -868,9 +888,9 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           { label: 'Priority', value: priorityLabel(p.priority) ?? 'Not set' },
           { label: 'Note', value: p.note || 'None' },
         ]} />}
-      </section>
+      </section>}
 
-      {history.length > 0 && (
+      {tab === 'plan' && history.length > 0 && (
         <Disclosure summary={`Changes sent to AppWork from the portal (${history.length})`}>
           <Timeline items={history.map((w) => ({
             when: fmtDateTime(w.at),

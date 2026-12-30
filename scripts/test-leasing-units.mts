@@ -3,7 +3,7 @@
  * rent, and which part and building it belongs to. Run with: npm run test:leasing
  */
 import assert from 'node:assert/strict';
-import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, applyReservations, reservationOf, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
+import { unitStatus, currentRentCents, placeUnit, normStreet, daysEmpty, unitRow, unitShape, isAvailable, readUnitType, parseTypeText, readUnitStatus, readTypeAlone, applyTypeChoice, typeLabel, applyReservations, reservationOf, reconcileReservations, type StatusType, type TypeChoice } from '../lib/leasing-units-core.ts';
 import { glance, onGlance, sizeOf, type GlanceUnit } from '../lib/leasing-glance-core.ts';
 
 let failures = 0;
@@ -60,6 +60,28 @@ check('a reservation lives on the prospect: a future one makes a vacant unit res
   assert.equal(out[0].reserved_name, 'Pat Sample');
 });
 
+check('a unit held past its move-in shows the prospect’s move-in, not the day Rent Manager first showed it (owner, Dec 30 2026)', () => {
+  // A renter who was to move in weeks ago and still holds the unit: Rent Manager shows the unit reserved, the move-in is on the prospect.
+  const [r] = applyReservations([{ rm_unit_id: 1338, status: 'reserved' as any, status_since: '2026-12-01', rm_prospect_id: 2863 }],
+    [reservationOf({ ProspectID: 2863, ReservedUnitID: 1338, ReservedMoveIn: '2026-10-20T00:00:00', Name: 'Pat Sample' })!], TODAY);
+  assert.equal(r.reserved_move_in, '2026-10-20');
+});
+check('between units reads, a reservation made, moved or taken off in Rent Manager reaches the portal (owner, Dec 30 2026)', () => {
+  const rv = (pid: number, unit: number, moveIn: string, x: any = {}) => reservationOf({ ProspectID: pid, ReservedUnitID: unit, ReservedMoveIn: `${moveIn}T00:00:00`, Name: `Renter ${pid}`, ...x })!;
+  const row = (id: string, unit: number, status: any, pid: number | null = null, moveIn: string | null = null) =>
+    ({ id, rm_unit_id: unit, status, rm_prospect_id: pid, reserved_move_in: moveIn, held_for: pid ? `Renter ${pid}` : null });
+  const out = reconcileReservations([
+    row('a', 1, 'vacant'),                              // reserved in Rent Manager since the last read
+    row('b', 2, 'reserved', 5, '2027-02-01'),           // its reservation was taken off in Rent Manager
+    row('c', 3, 'reserved', 6, '2027-02-01'),           // its move-in moved
+    row('d', 4, 'reserved', 7, '2027-02-01'),           // the prospect was marked lost
+    row('e', 5, 'reserved', 8, '2026-11-01'),           // move-in past: the full read decides (Rent Manager shows it on the unit)
+    row('f', 6, 'vacant'),                              // an old reservation, its day past: an old note
+    row('g', 7, 'reserved', 9, '2027-03-01'),           // unchanged
+  ], [rv(4, 1, '2027-01-20'), rv(6, 3, '2027-02-15'), rv(7, 4, '2027-02-01', { ProspectStatus: 'Lost' }), rv(10, 6, '2026-10-01'), rv(9, 7, '2027-03-01')], TODAY);
+  assert.deepEqual(out.map((p) => [p.id, p.status, p.rm_prospect_id, p.reserved_move_in]), [
+    ['a', 'reserved', 4, '2027-01-20'], ['b', 'vacant', null, null], ['c', 'reserved', 6, '2027-02-15'], ['d', 'vacant', null, null]]);
+});
 check('the asking rent is the one whose dates cover today, in cents', () => {
   const rents = [{ Amount: 1050, FromDate: null, ToDate: '2022-06-30T00:00:00' }, { Amount: 1095, FromDate: '2023-03-15T00:00:00', ToDate: '2026-08-31T00:00:00' },
     { Amount: 1187.5, FromDate: '2026-09-01T00:00:00', ToDate: null }];

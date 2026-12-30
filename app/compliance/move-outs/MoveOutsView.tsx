@@ -1,6 +1,6 @@
 'use client';
 
-import ListingSection from '@/components/unit-listing/ListingSection';
+import ListingSection, { LeasingFilter, ListedCell, ReservedNotice, leasingMatch, listedSort } from '@/components/unit-listing/ListingSection';
 import { listingKey, type BrokerChoice, type Listing } from '@/lib/unit-listing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRun } from '@/lib/useRun';
@@ -109,6 +109,9 @@ export default function MoveOutsView({ rows: raw, foundation, today, inspectDays
   const [pick, setPick, picked] = usePropertyPick('cm.mo');
   const [q, setQ] = useSticky('cm.mo.q', '');
   const [show, setShow] = useSticky<Show>('cm.mo.show', initialShow);
+  // Listed for leasing or not, reserved, shared with brokers (owner, Dec 30 2026).
+  const [leasingPick, setLeasingPick] = useSticky('cm.mo.leasing', '');
+  const listingFor = (r: MoveOut) => (r.reoccupied_on ? null : listings[listingKey(r.location_id, r.rm_unit_id)] ?? null);
   const [open, setOpen] = useState<string | null>(initialOpen ?? null);
 
   // A link's own instructions (?show, ?tab, ?open) win over what the session remembered.
@@ -142,7 +145,8 @@ export default function MoveOutsView({ rows: raw, foundation, today, inspectDays
     return rows.filter((r) => !t || `${r.tenant} ${r.property} ${r.unit ?? ''} ${r.manager ?? ''} ${r.inspection?.assigned_to ?? ''}`.toLowerCase().includes(t));
   }, [rows, q]);
   const placeRows = useMemo(() => searched.map((r) => r.property_id), [searched]);
-  const scoped = useMemo(() => searched.filter((r) => matchesPick(foundation, r.property_id, pick)), [searched, foundation, pick]);
+  const scoped = useMemo(() => searched.filter((r) => matchesPick(foundation, r.property_id, pick) && (!leasingPick || leasingMatch(listingFor(r), leasingPick))),
+    [searched, foundation, pick, leasingPick, listings]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every day from the first move-out read to today can be picked for the date range.
   const pickable = useMemo(() => everyDay(rows[rows.length - 1]?.move_out ?? addDays(today, -365), today), [rows, today]);
   const past = scoped.filter((r) => r.move_out >= from && r.move_out <= to);
@@ -184,12 +188,13 @@ export default function MoveOutsView({ rows: raw, foundation, today, inspectDays
             <DatePicker label="Moved out to" value={dates.to} available={pickable} onChange={(d) => setDates({ ...dates, to: d })} text={`To ${fmtDate(dates.to)}`} />
           </>}
           <PropertyFilter size="md" foundation={foundation} rows={placeRows} value={pick} onChange={setPick} />
-          {picked && <TextButton onClick={() => setPick(NO_PICK)}>Clear filters</TextButton>}
+          <LeasingFilter value={leasingPick} onChange={setLeasingPick} />
+          {(picked || leasingPick) && <TextButton onClick={() => { setPick(NO_PICK); setLeasingPick(''); }}>Clear filters</TextButton>}
         </Toolbar>
 
         <div role="tabpanel" id={`mo-panel-${tab}`} aria-labelledby={`mo-${tab}`} className="n-stack loose">
           {tab === 'inspections'
-            ? <Inspections rows={past} coming={coming} today={today} inspectDays={inspectDays} show={show} setShow={setShow}
+            ? <Inspections rows={past} coming={coming} today={today} inspectDays={inspectDays} show={show} setShow={setShow} listingFor={listingFor}
                 openKey={open} onOpen={(k, list) => { setOrder(list); setOpen(k); }} />
             : <WhyTheyLeft rows={past} today={today} openKey={open} onOpen={(k, list) => { setOrder(list); setOpen(k); }} />}
         </div>
@@ -238,8 +243,9 @@ const SHOW_LABEL: Record<Show, string> = {
   all: 'Every move-out', action: 'Needs action', none: 'No inspection', unassigned: 'Not assigned', assigned: 'Assigned, not done', done: 'Inspected', late: 'Not on time',
 };
 
-function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey, onOpen }: {
+function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey, onOpen, listingFor }: {
   rows: MoveOut[]; coming: MoveOut[]; today: string; inspectDays: number; show: Show; setShow: (s: Show) => void;
+  listingFor: (r: MoveOut) => Listing | null;
   openKey: string | null; onOpen: (k: string, list: string[]) => void;
 }) {
   const let_ = rows.filter((r) => r.move_out <= today && isLet(r, today) && r.key !== openKey).length;
@@ -276,7 +282,7 @@ function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey,
         sub={<>Click a move-out to see its inspection and why the tenant left.{let_ > 0 ? ` ${plural(let_, 'unit')} let again since the move-out ${let_ === 1 ? 'is' : 'are'} past the question and not shown.` : ''}</>}
         actions={show !== 'all' ? <Chip onRemove={() => setShow('all')} removeLabel="Show every move-out">{SHOW_LABEL[show]}</Chip> : null} />
       <DataTable caption="Move-outs and their inspections" stickyKey="cm.mo.inspections" rows={sorted} rowKey={(r) => r.key}
-        columns={moveOutColumns(today, inspectDays, false)} pageSize={50}
+        columns={moveOutColumns(today, inspectDays, false, listingFor)} pageSize={50}
         onRowClick={(r) => onOpen(r.key, sorted.map((x) => x.key))}
         selected={(r) => r.key === openKey} attention={(r) => r.status.urgency === 'late'}
         empty={<Empty ok={show === 'action'} title={show === 'action' ? 'Nothing needs doing' : 'No move-outs here'}>
@@ -287,15 +293,18 @@ function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey,
       <Card>
         <CardHead title={`Moving out in the next 30 days\u00a0· ${coming.length}`} sub="The inspection should be in AppWork and assigned before the keys come back." />
         <DataTable caption="Moving out in the next 30 days" stickyKey="cm.mo.coming" rows={coming} rowKey={(r) => r.key}
-          defaultSort={{ key: 'moved', dir: 'asc' }} columns={moveOutColumns(today, inspectDays, true)}
+          defaultSort={{ key: 'moved', dir: 'asc' }} columns={moveOutColumns(today, inspectDays, true, listingFor)}
           onRowClick={(r) => onOpen(r.key, coming.map((x) => x.key))} selected={(r) => r.key === openKey} />
       </Card>
     )}
   </>;
 }
 
-function moveOutColumns(today: string, inspectDays: number, upcoming: boolean): Column<MoveOut>[] {
+function moveOutColumns(today: string, inspectDays: number, upcoming: boolean, listingFor?: (r: MoveOut) => Listing | null): Column<MoveOut>[] {
   return [
+    // Listed for leasing or not, and the move-in when it is reserved (owner, Dec 30 2026); nothing for a unit let again.
+    ...(listingFor ? [{ key: 'listed', label: 'Listed', sortValue: (r: MoveOut) => listedSort(listingFor(r)),
+      render: (r: MoveOut) => (r.reoccupied_on ? <span className="n-sub">Let again</span> : <ListedCell listing={listingFor(r)} today={today} />) }] : []),
     { key: 'status', label: 'Inspection', sortValue: (r) => URGENCY_RANK[r.status.urgency] * 1e8 + Number(r.move_out.replaceAll('-', '')),
       render: (r) => <>
         <Badge tone={upcoming && !r.inspection ? 'neutral' : stateTone(r.status)}>{upcoming && !r.inspection ? 'Not opened yet' : INSPECTION_LABEL[r.status.state]}</Badge>
@@ -389,6 +398,7 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
         {r.transfer && <Badge tone="teal">Transfer</Badge>}
         {isLet(r, today) && <Badge>Let again {fmtDate(r.reoccupied_on)}</Badge>}
       </div>
+      <ReservedNotice listing={listing} />
 
       {s.state !== 'done' && !upcoming && s.overdue > 0 && (
         <Alert tone="stop" title={`${plural(s.overdue, 'day')} overdue`}>
@@ -437,7 +447,10 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
       </section>
 
       {/* Listing the unit for leasing once it is vacated (owner, Dec 29 2026); a unit let again since has nothing to list. */}
-      {!r.reoccupied_on && <ListingSection id="mo-listing" listing={listing} brokers={brokers} canList={canList} where={{ from: 'move_outs', locationId: r.location_id, leaseId: r.lease_id }} />}
+      {!r.reoccupied_on && <section className="n-stack tight" aria-labelledby="mo-listing-h">
+        <h3 id="mo-listing-h" className="n-h3">Leasing</h3>
+        <ListingSection id="mo-listing" bare listing={listing} brokers={brokers} canList={canList} where={{ from: 'move_outs', locationId: r.location_id, leaseId: r.lease_id }} />
+      </section>}
 
       <section className="n-stack tight" aria-labelledby="mo-why">
         <h3 id="mo-why" className="n-h3">Why they left</h3>

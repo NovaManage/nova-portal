@@ -1504,3 +1504,17 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A vacated unit's record has the same Leasing section. |
 | Leasing reports `/leasing/reports` | good (g g g g g g g g) | No layout change: units on notice no longer count as open, so "units to offer" counts vacant units only. |
 
+
+### Leasing: the prospect's location, moving a prospect, reservations both ways, listing without checkboxes, brokers who sign in (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project with the standard seed. The map's tiles are not reachable from the review machine, so the map was read with its pins on the blank ground; in a browser OpenStreetMap's tiles sit under them in grey.
+
+| Page | Score | What changed |
+|---|---|---|
+| Units `/leasing/units` | good (g g g g g g g g) | The drawer is wide: the status, Offered and Shared with brokers as badges, a reservation as a notice, then tabs (the unit, leasing, floor, parking and notes). The listing uses switches and one broker drop-down with Select all and Select none; a save shows at once and the page stays put. The Offered column says whether brokers see the unit; the Offered filter adds Shared with outside brokers. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | Redone: figures (available, rents, sizes, specials), then By town (a heading per town with how many and from what rent, a card per unit with rent first), Map (a pin per building with its lowest rent, close pins drawn as one that zooms in, town pills that fit the map to a town, the picked building's units below) and List. A broker with no details is asked for them first. |
+| A lead `/leasing/leads/[id]` | good (g g g g g g g g) | The In Rent Manager card names the location and links to the prospect; Reserved for this lead lists held units with Remove the reservation; the dialog keeps to the prospect's location or moves them, and with no prospect fills what the lead has. |
+| Setup `/leasing/setup` | good (g g g g g g g g) | Outside brokers lists everyone with the Outside broker role, who is missing details (a warning above), and Add their details / Edit; a Rent Manager section holds the prospect link. |
+| Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | A Listed column (listed or not, and a reserved unit's move-in) and a leasing filter; the unit's record puts a reservation first and splits into tabs (tasks, the unit, leasing, the plan); Leased is a switch. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | The same Listed column and leasing filter; a reservation shows first in the record. |
+| Design `/design` | good (g g g g g g g g) | Place map and listing cards, and the broker drop-down with Select all and Select none. |

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { TurnView, UnitView } from '@/lib/leasing-data';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import { SEP, UNIT_KINDS, unitShape } from '@/lib/leasing-units-core';
-import { saveReservedNote, setReservedMoveIn } from '@/lib/leasing-unit-actions';
+import { releaseReservation, saveReservedNote, setReservedMoveIn } from '@/lib/leasing-unit-actions';
 import { useRun } from '@/lib/useRun';
 import {
   Badge, Button, Card, DataTable, Dialog, Field, PropertyFilter, TextButton, Toolbar, fmtDate, fmtMoney, plural, usePropertyPick, useSticky, type Column,
@@ -17,9 +17,11 @@ import {
  * there, and the make-ready board shows it as the turn's deadline. No Offered switch and no floor and access (a reserved
  * unit isn't offered), and the asking rent without the specials.
  */
-export default function Reserved({ units, foundation, turns, today, canEdit, canMoveIn, onOpen }: {
+export default function Reserved({ units, foundation, turns, today, canEdit, canMoveIn, canRelease = false, onOpen }: {
   units: UnitView[]; foundation: Foundation; turns: Record<string, TurnView>; today: string;
-  canEdit: boolean; canMoveIn: boolean; onOpen: (u: UnitView) => void;
+  canEdit: boolean; canMoveIn: boolean;
+  /** May take a reservation off, in Rent Manager and the portal (Reserve units in Rent Manager; owner, Dec 30 2026). */
+  canRelease?: boolean; onOpen: (u: UnitView) => void;
 }) {
   const [place, setPlace, placed] = usePropertyPick('leasing.reserved');
   const [beds, setBeds] = useSticky('leasing.reserved.beds', '');
@@ -29,6 +31,7 @@ export default function Reserved({ units, foundation, turns, today, canEdit, can
   const [q, setQ] = useSticky('leasing.reserved.q', '');
   const [moving, setMoving] = useState<UnitView | null>(null);
   const [noting, setNoting] = useState<UnitView | null>(null);
+  const [releasing, setReleasing] = useState<UnitView | null>(null);
   const turnOf = (u: UnitView) => turns[`${u.rm_location_id}:${u.rm_unit_id}`] ?? null;
 
   const words = q.trim().toLowerCase();
@@ -58,7 +61,11 @@ export default function Reserved({ units, foundation, turns, today, canEdit, can
       render: (u) => unitShape({ ...u, sqft: null }) || <span className="n-sub">Size not in Rent Manager</span> },
     { key: 'rent_cents', label: 'Asking rent', kind: 'money', sortValue: (u) => u.rent_cents ?? -1,
       render: (u) => (u.rent_cents === null ? <span className="n-sub">Not set</span> : fmtMoney(u.rent_cents / 100)) },
-    { key: 'held_for', label: 'Reserved for', sortValue: (u) => u.held_for ?? '', render: (u) => u.held_for ?? <span className="n-sub">Not named in Rent Manager</span> },
+    { key: 'held_for', label: 'Reserved for', sortValue: (u) => u.held_for ?? '', render: (u) => (
+      <span className="n-stack tight" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        {u.held_for ?? <span className="n-sub">Not named in Rent Manager</span>}
+        {canRelease && u.rm_prospect_id && <span><TextButton size="sm" onClick={() => setReleasing(u)}>Remove the reservation</TextButton></span>}
+      </span>) },
     { key: 'reserved_move_in', label: 'Move-in', kind: 'date', sortValue: (u) => u.reserved_move_in ?? '9999', render: (u) => (
       <span className="n-stack tight" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         {u.reserved_move_in
@@ -106,11 +113,24 @@ export default function Reserved({ units, foundation, turns, today, canEdit, can
         empty={units.length ? 'No reserved unit matches. Clear the filters.' : 'No unit is reserved in Rent Manager.'} />
       {moving && <MoveInDialog unit={moving} today={today} onClose={() => setMoving(null)} />}
       {noting && <NoteDialog unit={noting} onClose={() => setNoting(null)} />}
+      {releasing && <ReleaseDialog unit={releasing} onClose={() => setReleasing(null)} />}
     </Card>
   );
 }
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Take the reservation off in Rent Manager, then in the portal (owner, Dec 30 2026). */
+function ReleaseDialog({ unit: u, onClose }: { unit: UnitView; onClose: () => void }) {
+  const { run, busy } = useRun();
+  const save = () => run(() => releaseReservation(u.id)).then((r) => { if (r.ok) onClose(); });
+  return (
+    <Dialog title={`Remove the reservation of ${u.name}?`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Keep it</Button><Button variant="danger" busy={busy} onClick={() => void save()}>Remove in Rent Manager</Button></>}>
+      <p className="n-m0">{u.property_name}, {u.name} is taken off {u.held_for ? `${u.held_for}’s` : 'the'} prospect in Rent Manager and goes back to vacant, in Rent Manager and in the portal.</p>
+    </Dialog>
+  );
+}
 
 function MoveInDialog({ unit: u, today, onClose }: { unit: UnitView; today: string; onClose: () => void }) {
   const { run, busy } = useRun();

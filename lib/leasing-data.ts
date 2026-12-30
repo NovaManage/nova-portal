@@ -34,6 +34,8 @@ export type LeasingSettings = {
   signature_closing: string; signature_company: string; signature_phone: string | null; signature_website: string | null; signature_email: string | null;
   /** The office's address and fax on the signature (owner, Dec 14 2026: "like the attached"). */
   signature_address: string | null; signature_fax: string | null;
+  /** A prospect's address in Rent Manager, with {prospectId} (and {displayId}, {locationId}), for the lead page (owner, Dec 30 2026). */
+  rm_prospect_url: string | null;
 };
 export const DEFAULT_PARKING_TYPES = ['Off-street lot', 'Driveway', 'Garage', 'Carport', 'Street parking only'];
 export const DEFAULT_SETTINGS: LeasingSettings = {
@@ -42,7 +44,7 @@ export const DEFAULT_SETTINGS: LeasingSettings = {
   text_line: null, hidden_property_ids: [], not_renter_senders: [],
   autoreply_draft: false, autoreply_send: false, autoreply_since: null, autoreply_sources: ['zillow', 'website', 'email'],
   signature_closing: 'Best regards,', signature_company: 'Nova Realty Management', signature_phone: null, signature_website: null, signature_email: null,
-  signature_address: null, signature_fax: null,
+  signature_address: null, signature_fax: null, rm_prospect_url: null,
 };
 
 export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSettings> {
@@ -55,7 +57,10 @@ export async function loadLeasingSettings(sb: SupabaseClient): Promise<LeasingSe
   // reads its inbox and the rest: replies stay off rather than every setting falling back to empty.
   if (error) ({ data } = await sb.from('leasing_settings').select(BASE).eq('id', 1).maybeSingle());
   if (!data) return DEFAULT_SETTINGS;
+  // Read alone, so a database before 2027-02-16-leasing-move-release.sql still reads every other setting.
+  const { data: link } = await sb.from('leasing_settings').select('rm_prospect_url').eq('id', 1).maybeSingle();
   return {
+    rm_prospect_url: (link as any)?.rm_prospect_url ?? null,
     mailbox: data.mailbox ?? null, import_label: data.import_label || DEFAULT_SETTINGS.import_label,
     first_contact_minutes: data.first_contact_minutes ?? 60, follow_up_days: data.follow_up_days ?? 2,
     lost_reasons: data.lost_reasons?.length ? data.lost_reasons : DEFAULT_LOST_REASONS,
@@ -536,3 +541,4 @@ export async function loadKnowledge(sb: SupabaseClient): Promise<KnowledgeView[]
   if (error) return [];
   return ((data ?? []) as any[]).map((r) => ({ ...r, street: r.place?.street ?? null, city: r.place?.city ?? null, evidence: Array.isArray(r.evidence) ? r.evidence : [], place: undefined }));
 }
+

@@ -33,7 +33,7 @@ function jobFound(r: JobRun): string {
 }
 type V = { mailbox: string; import_label: string; first_contact_minutes: number | ''; follow_up_days: number | ''; lost_reasons: string[]; parking_types: string[];
   calendar: string; showing_minutes: number; telebroad_link: string; telebroad_text_link: string; voicemail_mailbox: string;
-  text_line: string; hidden_property_ids: string[]; not_renter_senders: string[] };
+  text_line: string; hidden_property_ids: string[]; not_renter_senders: string[]; rm_prospect_url: string };
 
 /*
  * Leasing setup, on the form template: the inbox the portal reads and how, the answer targets, the
@@ -51,7 +51,8 @@ export default function SetupView({ settings, listings, agents, properties, runs
   const start: V = { mailbox: settings.mailbox ?? '', import_label: settings.import_label, first_contact_minutes: settings.first_contact_minutes,
     follow_up_days: settings.follow_up_days, lost_reasons: settings.lost_reasons, parking_types: settings.parking_types,
     calendar: settings.calendar ?? '', showing_minutes: settings.showing_minutes, telebroad_link: settings.telebroad_link ?? '', telebroad_text_link: settings.telebroad_text_link ?? '',
-    voicemail_mailbox: settings.voicemail_mailbox ?? '', text_line: settings.text_line ? fmtPhone(settings.text_line) : '', hidden_property_ids: settings.hidden_property_ids, not_renter_senders: settings.not_renter_senders };
+    voicemail_mailbox: settings.voicemail_mailbox ?? '', text_line: settings.text_line ? fmtPhone(settings.text_line) : '', hidden_property_ids: settings.hidden_property_ids, not_renter_senders: settings.not_renter_senders,
+    rm_prospect_url: settings.rm_prospect_url ?? '' };
   const [initial, setInitial] = useState(start);
   const [v, setV] = useState(start);
   const [reason, setReason] = useState('');
@@ -137,6 +138,7 @@ export default function SetupView({ settings, listings, agents, properties, runs
       { id: 'inbox', label: 'The leasing inbox' },
       { id: 'listings', label: 'Zillow listings', count: untied ? `${untied} to tie` : listings.length },
       { id: 'phone', label: 'Phone, texts and voicemail' },
+      { id: 'rent-manager', label: 'Rent Manager' },
       { id: 'senders', label: 'Not renters', count: v.not_renter_senders.length },
     ] },
     { title: 'Working the leads', items: [
@@ -244,6 +246,20 @@ export default function SetupView({ settings, listings, agents, properties, runs
                     onChange={(e) => set('telebroad_text_link', e.target.value)} />
                 </Field>
               </div>
+            </div>
+          </SetupCard>
+        </PageSection>
+
+        <PageSection id="rent-manager" title="Rent Manager" sub="Where a lead’s prospect opens in Rent Manager, from the “In Rent Manager” card on the lead’s page.">
+          <SetupCard id="rm-link" title="Open a prospect in Rent Manager" sub="With the Nova location helper in Chrome, Rent Manager switches to the prospect’s location first." {...card}
+            word={initial.rm_prospect_url ? 'Edit' : 'Add'}
+            view={<DL items={[{ label: 'A prospect’s address', value: v.rm_prospect_url ? v.rm_prospect_url : shown('', 'Not set: the card shows no link') }]} />}>
+            <div className="n-form-grid">
+              <Field label="A prospect’s address" htmlFor="s-rmp" optional
+                hint="Open a prospect in Rent Manager and copy the address, with {prospectId} where its number is (or {displayId} for the number Rent Manager shows).">
+                <input id="s-rmp" className="n-input" type="url" value={v.rm_prospect_url} placeholder="https://…/prospects/{prospectId}/details"
+                  onChange={(e) => set('rm_prospect_url', e.target.value)} />
+              </Field>
             </div>
           </SetupCard>
         </PageSection>

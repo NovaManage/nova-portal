@@ -96,14 +96,17 @@ export async function readOutcomes(db: SupabaseClient, o: { trigger: 'schedule' 
 
     const mleads: MatchLead[] = recent.map((l) => ({ id: l.id, email: l.email, phone: l.phone, received_at: l.received_at,
       location_id: l.property_id ? locOf.get(l.property_id) ?? null : null }));
-    const matches = matchProspects(mleads, prospects);
+    // A prospect the portal made or moved the lead to stays the lead's (lib/leasing-reserve.ts).
+    const { data: pins } = await db.from('leasing_lead_rm').select('id, rm_location_id, rm_prospect_id').eq('matched_by', 'portal');
+    const pinned = new Map(((pins ?? []) as any[]).map((r) => [r.id as string, `${r.rm_location_id}:${r.rm_prospect_id}`]));
+    const matches = matchProspects(mleads, prospects, pinned);
     const byId = new Map(leads.map((l) => [l.id, l]));
     const seenAt = now.toISOString();
     for (const m of matches) {
       const l = byId.get(m.lead_id);
       const p = m.prospect;
       counts.matched++;
-      await db.from('leasing_lead_rm').upsert({ id: l.id, rm_location_id: p.location_id, rm_prospect_id: p.prospect_id, matched_by: m.by,
+      await db.from('leasing_lead_rm').upsert({ id: l.id, rm_location_id: p.location_id, rm_prospect_id: p.prospect_id, matched_by: pinned.has(l.id) ? 'portal' : m.by,
         rm_stage: p.stage, rm_status: p.status, applied_on: p.applied, created_on: p.created, seen_at: seenAt }, { onConflict: 'id' });
       const out = outcomeOf(p);
       const next = advance(l.stage as Stage, out.stage);

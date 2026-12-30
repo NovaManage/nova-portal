@@ -109,12 +109,17 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
 ];
 
 /**
- * What Leasing may write (owner, Dec 29 2026): a prospect, and only to reserve a unit for a lead (its ReservedUnitID
- * and ReservedMoveIn, Rent Manager's own reservation) or to change that move-in, making the prospect first when the
- * lead has none in the unit's location. Never a tenant, a lease or a charge.
+ * What Leasing may write (owner, Dec 29 and 30 2026): a prospect, to reserve a unit for a lead (its ReservedUnitID and
+ * ReservedMoveIn, Rent Manager's own reservation), change that move-in or take it off, making the prospect first when
+ * the lead has none, or moving it to another location (a new prospect there with its history, the old one marked lost).
+ * Never a tenant, a lease or a charge.
  */
 const LEASING_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^Prospects$/ },
+  // Moving a prospect to another location (owner, Dec 30 2026): the old prospect's history copied to the new one, a
+  // note each, and each of its files attached to a note (the form upload collections uses).
+  { method: 'POST', path: /^Prospects\/\d+\/HistoryNotes$/ },
+  { method: 'POST', path: /^HistoryNotes\/\d+\/UploadAttachment$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

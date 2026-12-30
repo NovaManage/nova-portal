@@ -35,7 +35,8 @@ export async function loadListings(sb: SupabaseClient, units: Array<{ loc: numbe
 
 /** Active outside brokers to choose from. */
 export async function loadBrokerChoices(sb: SupabaseClient): Promise<BrokerChoice[]> {
-  const { data, error } = await sb.from('leasing_brokers').select('id, name, firm').eq('active', true).order('name');
+  // Only a broker who signs in can be chosen (owner, Dec 30 2026: "require a user login to be able to be an outside broker").
+  const { data, error } = await sb.from('leasing_brokers').select('id, name, firm').eq('active', true).not('user_id', 'is', null).order('name');
   return error ? [] : ((data ?? []) as BrokerChoice[]);
 }
 

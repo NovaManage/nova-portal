@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { OfferView, KnowledgeView, PlaceView, TurnView, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
 import Reserved from './Reserved';
-import ListingSection from '@/components/unit-listing/ListingSection';
+import ListingSection, { ReservedNotice, brokerWords } from '@/components/unit-listing/ListingSection';
 import type { BrokerChoice } from '@/lib/unit-listing';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import Offers, { OfferDrawer, type Special } from './Offers';
@@ -17,7 +17,7 @@ import { readUnitsNow, saveUnitFacts, setUnitOffer } from '@/lib/leasing-unit-ac
 import { useRun } from '@/lib/useRun';
 import {
   Alert, Badge, Button, Card, DataTable, Drawer, Field, Figures, Page, PageHead, Pills, Toolbar, fmtDate, fmtDateTime, fmtMoney, plural,
-  PropertyFilter, Seg, Switch, usePropertyPick, useSticky, type Column, type Tone,
+  PropertyFilter, Seg, Switch, Tabs, usePropertyPick, useSticky, type Column, type Tone,
 } from '@/components/ui';
 import { plainError } from '@/lib/plain-error';
 
@@ -76,7 +76,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
   /** Properties left out of showings in Leasing setup: their units aren't listed. */
   hidden?: number;
   units: UnitView[]; foundation: Foundation; types: UnitTypeView[]; parkingTypes: string[]; lastRead: UnitRead | null; today: string; rm: boolean;
-  can: { edit: boolean; read: boolean; types: boolean; moveIn?: boolean };
+  can: { edit: boolean; read: boolean; types: boolean; moveIn?: boolean; release?: boolean };
 }) {
   const { run, busy } = useRun();
   const [show, setShow] = useSticky<Show>('leasing.units.show', 'available');
@@ -88,7 +88,11 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
   const [kind, setKind] = useSticky('leasing.units.kind', '');
   const [offered, setOffered] = useSticky('leasing.units.offered.v2', 'yes')  // offered only unless asked (owner, Dec 7 2026);
   const [q, setQ] = useSticky('leasing.units.q', '');
-  const [open, setOpen] = useState<UnitView | null>(null);
+  /* The open unit by its id, read fresh from the list each render: a copy kept from the click showed the old listing after
+     a save, and the form put it back (owner, Dec 30 2026). */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = openId ? units.find((u) => u.id === openId) ?? null : null;
+  const setOpen = (u: UnitView | null) => setOpenId(u?.id ?? null);
   const [offering, setOffering] = useState<string | null>(null);
   // Adding a first-month offer: for anything (from the page), or starting on one unit (from its drawer).
   const [adding, setAdding] = useState<null | { property_id: string; unit_id: string }>(null);
@@ -105,7 +109,8 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
     beds: (u) => beds === '' || String(u.bedrooms) === beds,
     kind: (u) => !kind || u.kind === kind,
     // Offered or held back by the team (owner, Dec 7 2026: "show only Offered or not offered").
-    offered: (u) => offered === 'all' || (offered === 'yes') === u.offer,
+    // Shared with outside brokers too (owner, Dec 30 2026: "a new filter for units that outside brokers have access to").
+    offered: (u) => offered === 'all' || (offered === 'brokers' ? u.offer && u.broker_share !== 'none' : (offered === 'yes') === u.offer),
     status: byStatus, words: byWords,
   };
   const except = (skip: string) => units.filter((u) => Object.entries(filters).every(([k, f]) => k === skip || f(u)));
@@ -160,6 +165,8 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         <Switch on={u.offer} label={`Offer ${u.name} to renters`} disabled={!can.edit || offering === u.id || busy}
           onChange={(on) => toggleOffer(u, on)} />
         {!u.offer && u.held_reason && <div className="n-sub">{u.held_reason}</div>}
+        {/* Whether outside brokers see it (owner, Dec 30 2026). */}
+        {u.offer && <div className="n-sub">{u.broker_share === 'none' ? 'Not to brokers' : u.broker_share === 'all' ? 'To every broker' : `To ${brokerWords({ share: u.broker_share, brokerIds: u.broker_ids }, brokers)}`}</div>}
       </span>) },
     { key: 'floor', label: 'Floor and access', sortValue: (u) => u.floor ?? 99, render: (u) => access(u) || <span className="n-sub">Not noted yet</span> },
   ];
@@ -196,7 +203,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
         </Toolbar>
         <AtAGlance units={glanceUnits} foundation={foundation} offers={offers} today={today} onOpen={setOpen} />
       </> : view === 'reserved' ? (
-        <Reserved units={reserved} foundation={foundation} turns={turns} today={today} canEdit={can.edit} canMoveIn={!!can.moveIn} onOpen={setOpen} />
+        <Reserved units={reserved} foundation={foundation} turns={turns} today={today} canEdit={can.edit} canMoveIn={!!can.moveIn} canRelease={!!can.release} onOpen={setOpen} />
       ) : <>
         <Figures items={[
           { label: 'Vacant', value: String(n('vacant')), sub: median === null ? 'Ready to offer' : `Empty a median of ${plural(median, 'day')}`,
@@ -223,6 +230,7 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
             <option value="all">Offered or not</option>
             <option value="yes">Offered only</option>
             <option value="no">Not offered only</option>
+            <option value="brokers">Shared with outside brokers</option>
           </select>
           {filtered && <Button size="sm" onClick={() => { setPlace(NO_PICK); setBeds(''); setKind(''); setOffered('yes'); setQ(''); }}>Clear filters</Button>}
           <Pills<Show> label="Status" value={show} onChange={setShow} items={pills} />
@@ -262,18 +270,32 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
     held_reason: u.held_reason ?? '' });
   // A kind taken off the list on setup still shows on a unit that has it.
   const kinds = u.parking_type && !parkingTypes.includes(u.parking_type) ? [...parkingTypes, u.parking_type] : parkingTypes;
-  // Offered or not, and the brokers, are saved by the listing above the form (one place for them, from every page).
+  /* Three tabs, not one long list (owner, Dec 30 2026: "the whole details is one big list of items and makes me dizzy"):
+     what Rent Manager says, how it is listed, and the team's own notes. Saving the notes keeps the drawer open. */
+  const [tab, setTab] = useState<'unit' | 'leasing' | 'notes'>('unit');
   const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: fromYn(f.elevator),
     step_free: f.step_free, note: f.note, parking_included: fromYn(f.parking), parking_type: f.parking === 'yes' ? f.parking_type || null : null,
-    held_reason: u.offer ? undefined : f.held_reason })).then((r) => { if (r.ok) onClose(); });
+    held_reason: u.offer ? undefined : f.held_reason }));
+  const listing = { unitId: u.id, offer: u.offer, share: u.broker_share, brokerIds: u.broker_ids, specials: u.broker_specials, status: u.status, heldFor: u.held_for, moveIn: u.reserved_move_in };
   return (
-    <Drawer title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
-      footer={canEdit ? <><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save the unit</Button></>
+    <Drawer wide title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
+      footer={canEdit && tab === 'notes' ? <><Button onClick={onClose}>Close</Button><Button variant="primary" busy={busy} onClick={save}>Save the notes</Button></>
         : <Button onClick={onClose}>Close</Button>}
       note="Rent Manager’s details change only in Rent Manager.">
-      <div className="n-stack loose">
+      <div className="n-row tight">
+        <Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>
+        {u.offer ? <Badge tone="ok">Offered</Badge> : <Badge>Held back</Badge>}
+        {u.offer && u.broker_share !== 'none' && <Badge tone="info">Shared with brokers</Badge>}
+        {when(u, today) && <span className="n-sub">{when(u, today)}</span>}
+      </div>
+      <ReservedNotice listing={listing} />
+      <Tabs idPrefix="u-tab" label="The unit’s details" value={tab} onChange={setTab} items={[
+        { key: 'unit', label: 'The unit' },
+        { key: 'leasing', label: u.status === 'reserved' ? 'Leasing: reserved' : u.offer ? 'Leasing: offered' : 'Leasing: held back' },
+        { key: 'notes', label: 'Floor, parking and notes' },
+      ]} />
+      {tab === 'unit' && <div id="u-tab-panel-unit" role="tabpanel">
         <dl className="n-dl">
-          <div><dt>Status</dt><dd><Badge tone={TONE[u.status]}>{statusLabel(u.status)}</Badge>{when(u, today) && <> {when(u, today)}</>}</dd></div>
           <div><dt>Address</dt><dd>{u.street ?? 'No address in Rent Manager'}</dd></div>
           <div><dt>Type</dt><dd>{unitShape(u) || 'Size not in Rent Manager'}{u.heat_included !== null && <>{SEP}{u.heat_included ? 'Heat included' : 'Heat not included'}</>}</dd></div>
           {u.unit_type && <><div><dt>Rent Manager’s type</dt><dd>{u.unit_type}</dd></div></>}
@@ -285,8 +307,11 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
             : 'None'}{canEdit && <div><Button size="sm" onClick={onOffer}>{offers.length ? 'Give this unit its own offer' : 'Give this unit a move-in offer'}</Button></div>}</dd></div>
           {u.placed_by === 'property' && <><div><dt>Building</dt><dd>No building’s street matched this unit’s address, so it is listed under the property.</dd></div></>}
         </dl>
-        <ListingSection id="u-listing" canList={canEdit} brokers={brokers} where={{ from: 'units', unitId: u.id }}
-          listing={{ unitId: u.id, offer: u.offer, share: u.broker_share, brokerIds: u.broker_ids, specials: u.broker_specials, status: u.status, heldFor: u.held_for, moveIn: u.reserved_move_in }} />
+      </div>}
+      {tab === 'leasing' && <div id="u-tab-panel-leasing" role="tabpanel">
+        <ListingSection id="u-listing" bare canList={canEdit} brokers={brokers} where={{ from: 'units', unitId: u.id }} listing={listing} />
+      </div>}
+      {tab === 'notes' && <div id="u-tab-panel-notes" role="tabpanel" className="n-stack">
         {canEdit ? <>
           <div className="n-form-grid">
             <Field label="Floor" htmlFor="u-floor" optional>
@@ -300,6 +325,9 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
               <select id="u-elev" className="n-select" value={f.elevator} onChange={(e) => setF({ ...f, elevator: e.target.value as F['elevator'] })}>
                 <option value="">Not noted</option><option value="yes">Elevator to this unit</option><option value="no">Stairs only</option>
               </select>
+            </Field>
+            <Field label="Step-free from the street to the door" htmlFor="u-step">
+              <Switch id="u-step" on={f.step_free} onChange={(on) => setF({ ...f, step_free: on })} label="Step-free from the street to the door" />
             </Field>
           </div>
           <div className="n-form-grid">
@@ -315,7 +343,6 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
               </select>
             </Field>}
           </div>
-          <label className="n-check"><input type="checkbox" checked={f.step_free} onChange={(e) => setF({ ...f, step_free: e.target.checked })} /> Step-free from the street to the door</label>
           {!u.offer && <Field label="Why it is held back" htmlFor="u-held" optional hint="Kept for a transfer, an owner’s family, a renovation…">
             <input id="u-held" className="n-input" maxLength={200} value={f.held_reason} onChange={(e) => setF({ ...f, held_reason: e.target.value })} />
           </Field>}
@@ -324,10 +351,10 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
           </Field>
         </> : <dl className="n-dl">
           <div><dt>Floor and access</dt><dd>{access(u) || 'Not noted yet'}</dd></div>
-          <div><dt>Offered</dt><dd>{u.offer ? 'Yes' : `Held back by the team${u.held_reason ? `: ${u.held_reason}` : ''}`}</dd></div>
-          {u.note && <><div><dt>Note</dt><dd>{u.note}</dd></div></>}
+          {!u.offer && <div><dt>Held back</dt><dd>{u.held_reason || 'No reason noted'}</dd></div>}
+          <div><dt>Note</dt><dd>{u.note || 'None'}</dd></div>
         </dl>}
-      </div>
+      </div>}
     </Drawer>
   );
 }
