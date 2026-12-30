@@ -9,19 +9,21 @@
 
 import { useState } from 'react';
 import {
-  Alert, Badge, Button, DataTable, Drawer, Empty, Field, Figures, FileDrop, Fold, Money, TextButton,
+  Alert, Badge, Button, DataTable, Drawer, Field, Figures, FileDrop, Fold, Money, TextButton,
   fmtDate, fmtDateTime, shrinkPhoto,
 } from '@/components/ui';
+import AgentWho from '@/components/payroll/AgentWho';
 import { Hidden, WithHidden } from '@/components/Hidden';
 import { noteSeed } from '@/lib/permissions/redact';
 import { checkLine } from '@/lib/payroll-commission-agent';
 import {
-  checkAgentList, decideAgentUnit, fixAgentUnit, loadAgentList, noAgentList, setCommissionAgent,
+  checkAgentList, decideAgentUnit, fixAgentUnit, loadAgentList, noAgentList,
 } from '@/lib/payroll-commission-actions';
 
 const STATUS: Record<string, { label: string; tone?: 'ok' | 'warn' | 'neutral' }> = {
   ok: { label: 'Good to pay', tone: 'ok' }, repeat: { label: 'Listed twice' }, paid: { label: 'Already paid' }, unchecked: { label: 'Not checked' },
-  unknown: { label: 'No such unit', tone: 'warn' }, not_charged: { label: 'Owner not charged', tone: 'warn' },
+  unknown: { label: 'No such unit', tone: 'warn' }, which: { label: 'Which building?', tone: 'warn' }, other_tenant: { label: 'Different tenant', tone: 'warn' },
+  not_charged: { label: 'Owner not charged', tone: 'warn' },
   transfer: { label: 'A transfer', tone: 'warn' }, late: { label: 'Missed this payroll', tone: 'warn' },
   no_move_in: { label: 'No move-in', tone: 'warn' }, not_read: { label: 'Could not check', tone: 'warn' },
 };
@@ -33,8 +35,7 @@ const base64Of = (f: Blob) => new Promise<string>((ok, no) => {
   r.readAsDataURL(f);
 });
 
-export default function AgentStep({ run, agent, period, canEdit, act, busy }: any) {
-  const [setting, setSetting] = useState(false);
+export default function AgentStep({ run, agent, period, canEdit, act, busy, waiting = false }: any) {
   const [replacing, setReplacing] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const { who, list, judged } = agent;
@@ -43,19 +44,13 @@ export default function AgentStep({ run, agent, period, canEdit, act, busy }: an
   const pay = rows.filter((r) => r.pay);
   const left = pay.filter((r) => r.paidOn?.kind !== 'check');
 
-  if (!who) return <>
-    <Empty title="Nobody is set as paid by check" action={agent.canSet && canEdit ? <Button variant="primary" onClick={() => setSetting(true)}>Set the agent</Button> : undefined}>
-      {agent.canSet ? 'Set the agent’s vendor in Rent Manager and what one move-in pays. It is kept for every run.' : 'Someone with Edit on Payroll setup’s emails and notices sets the agent here.'}
-    </Empty>
-    {setting && <WhoDrawer who={null} locations={agent.locations} act={act} busy={busy} onClose={() => setSetting(false)} />}
-  </>;
+  const setup = <AgentWho who={who} canSet={agent.canSet && canEdit} locations={agent.locations} />;
+  // Before the owners are billed there is nothing to check yet, but who is paid can be set.
+  if (!who || waiting) return setup;
 
   return (
     <div className="n-stack">
-      <div className="n-row between">
-        <span className="n-sub">{who.vendorName}, vendor {who.vendorId} in {who.locationName}, {cents(who.amountCents)} a move-in</span>
-        {agent.canSet && canEdit && <TextButton onClick={() => setSetting(true)}>Change</TextButton>}
-      </div>
+      {setup}
 
       {agent.none && !list && canEdit && (
         <div><Button size="sm" busy={busy} onClick={() => act(() => noAgentList(run.id, false))}>A list came after all</Button></div>
@@ -93,7 +88,7 @@ export default function AgentStep({ run, agent, period, canEdit, act, busy }: an
             { key: 'open', label: '', noSort: true, className: 'num', render: (r) => <TextButton arrow onClick={() => setOpen(r.i)}>Open</TextButton> },
           ]} />
         {list.other.length > 0 && (
-          <Fold flat open={list.other.some((o: string) => /\d.*-|-.*\d/.test(o)) || undefined} title="Lines with no unit on them" summary={`${list.other.length} not read as a unit`}>
+          <Fold flat open={list.other.some((o: string) => /\d.*-|-.*\d|move\s*-?\s*in\b.*\d/i.test(o)) || undefined} title="Lines with no unit on them" summary={`${list.other.length} not read as a unit`}>
             <ul className="n-bullets">{list.other.map((o: string, i: number) => <li key={i}><WithHidden text={o} /></li>)}</ul>
           </Fold>
         )}
@@ -108,7 +103,6 @@ export default function AgentStep({ run, agent, period, canEdit, act, busy }: an
       </>}
 
       {row && <UnitDrawer key={`${row.i}|${row.code}`} run={run} row={row} canEdit={canEdit} act={act} busy={busy} onClose={() => setOpen(null)} />}
-      {setting && <WhoDrawer who={who} locations={agent.locations} act={act} busy={busy} onClose={() => setSetting(false)} />}
     </div>
   );
 }
@@ -159,7 +153,7 @@ function UnitDrawer({ run, row, canEdit, act, busy, onClose }: any) {
   const [code, setCode] = useState('');
   const then = async (fn: () => Promise<any>) => { const r = await act(fn); if (r.ok) onClose(); };
   const b = row.backCharge;
-  const decidable = canEdit && !['repeat', 'unchecked'].includes(row.status);
+  const decidable = canEdit && !['repeat', 'unchecked', 'which'].includes(row.status);
   return (
     <Drawer title={row.code} context={row.property ?? 'Not on the listing'} onClose={onClose}>
       <div className="n-stack">
@@ -179,8 +173,8 @@ function UnitDrawer({ run, row, canEdit, act, busy, onClose }: any) {
           </section>
         )}
 
-        {canEdit && row.status === 'unknown' && (
-          <Field label="Which unit is it?" htmlFor="agent-unit" hint={row.suggest.length ? 'The units offered are one letter or digit away. Ask the agent if you are not sure.' : undefined}>
+        {canEdit && ['unknown', 'which', 'other_tenant'].includes(row.status) && (
+          <Field label="Which unit is it?" htmlFor="agent-unit" hint={row.status !== 'which' && row.suggest.length ? 'The units offered are one letter or digit away. Ask the agent if you are not sure.' : undefined}>
             <div className="n-inline-form">
               {row.suggest.map((c: string) => <Button key={c} size="sm" busy={busy} onClick={() => then(() => fixAgentUnit(run.id, row.i, row.code, c))}>{c}</Button>)}
               <input id="agent-unit" className="n-input" value={code} placeholder="Unit code" onChange={(e) => setCode(e.target.value)} />
@@ -209,35 +203,6 @@ function UnitDrawer({ run, row, canEdit, act, busy, onClose }: any) {
             </div>
           </section>
         )}
-      </div>
-    </Drawer>
-  );
-}
-
-function WhoDrawer({ who, locations, act, busy, onClose }: any) {
-  const [locationId, setLocation] = useState(String(who?.locationId ?? ''));
-  const [vendorId, setVendor] = useState(String(who?.vendorId ?? ''));
-  const [amount, setAmount] = useState(who?.amountCents != null ? (who.amountCents / 100).toFixed(2) : '');
-  const save = async () => {
-    const r = await act(() => setCommissionAgent({ locationId: Number(locationId), vendorId: Number(vendorId), amount }));
-    if (r.ok) onClose();
-  };
-  return (
-    <Drawer title="The agent paid by check" context="Kept for every commission run" onClose={onClose}
-      footer={<Button variant="primary" busy={busy} disabled={!locationId || !vendorId.trim() || !amount.trim()} onClick={save}>Save</Button>}>
-      <div className="n-stack">
-        <Field label="Rent Manager location" htmlFor="agent-loc" hint="Where the vendor record is, and where the check is written.">
-          <select id="agent-loc" className="n-select" value={locationId} onChange={(e) => setLocation(e.target.value)}>
-            <option value="">Choose one</option>
-            {(locations ?? []).map((l: any) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Vendor number" htmlFor="agent-vendor" hint="From the vendor’s page in that location. The name is read from Rent Manager.">
-          <input id="agent-vendor" className="n-input" inputMode="numeric" value={vendorId} onChange={(e) => setVendor(e.target.value)} />
-        </Field>
-        <Field label="Paid for one move-in" htmlFor="agent-amount">
-          <input id="agent-amount" className="n-input money" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </Field>
       </div>
     </Drawer>
   );
