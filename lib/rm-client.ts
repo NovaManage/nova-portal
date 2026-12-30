@@ -109,6 +109,9 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   // The vendor bill tied to its purchase order, as the office ties them in Rent Manager (owner, Dec 30 2026).
   // The only way: the bill's PurchaseOrderID and the order's BillID are read-only (docs/rent-manager-api.md).
   { method: 'POST', path: /^PurchaseOrders\/\d+\/LinkToBill$/ },
+  // The order moved on as the office does it (owner, Dec 29 2026): approved when created, received when its
+  // appliances are scanned in, closed once received and billed. Never reopened, unlinked or edited.
+  { method: 'POST', path: /^PurchaseOrders\/\d+\/(Approve|Receive|Close)$/ },
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

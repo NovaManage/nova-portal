@@ -19,7 +19,7 @@ import { todayNY } from '@/lib/dates';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
-import { documentName, linkDetails } from '@/lib/inventory-rm-setup';
+import { documentName, linkDetails, orderSteps, type OrderStep } from '@/lib/inventory-rm-setup';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -210,8 +210,72 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
       });
       if (r === 'posted') out.posted++; else if (r === 'waiting') out.waiting++; else out.stopped.push(r);
     }
+    // The order approved, received once every appliance is in, closed once received and billed.
+    const refused = await advanceOrder(db, rm, purchaseId);
+    if (refused) out.stopped.push(refused);
     return out;
   }, { patient: true });
+}
+
+const STEP_SAID: Record<OrderStep, string> = { approve: 'approved', receive: 'received', close: 'closed' };
+
+/**
+ * Moves a purchase's order on in Rent Manager (orderSteps): approve, receive, close, each sent only when the
+ * order, read first, still needs it, so nothing is sent twice. Only once a person has checked the order (and,
+ * to close it, the bill) in Rent Manager. Each step is noted on the order's posting (payload.rm_steps).
+ * Returns why it stopped, or null.
+ */
+export async function advanceOrder(db: any, rm: RmClient, purchaseId: string): Promise<string | null> {
+  const { data: rows } = await db.from('inventory_rm_postings').select('id, kind, state, rm_id, location_id, payload')
+    .eq('purchase_id', purchaseId).in('kind', ['purchase_order', 'vendor_bill']);
+  const po = (rows ?? []).find((r: any) => r.kind === 'purchase_order');
+  if (!po || po.state !== 'posted' || !po.rm_id || po.payload?.rm_closed_at) return null;
+  const bill = (rows ?? []).find((r: any) => r.kind === 'vendor_bill' && r.state === 'posted' && r.rm_id);
+  const { data: open } = await db.from('inventory_pieces').select('id, inventory_purchase_lines!inner(purchase_id)')
+    .eq('inventory_purchase_lines.purchase_id', purchaseId).eq('status', 'ordered').limit(1);
+  let step: OrderStep | null = null;
+  try {
+    const order = ((await rm.request('GET', 'PurchaseOrders', { locationId: po.location_id, query: { filters: `PurchaseOrderID,eq,${po.rm_id}`,
+      fields: 'PurchaseOrderID,PurchaseOrderNumber,StatusMessage,IsClosed,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
+    if (!order) return `Purchase order ${po.rm_id} isn’t in Rent Manager.`;
+    const steps = orderSteps(order, { billId: bill?.rm_id ?? null, allIn: !open?.length });
+    const done: Record<string, string> = {};
+    for (step of steps) {
+      // Approve and Receive take optional fields only: empty, they approve, or receive every line in full.
+      // Close takes no body.
+      await rm.request('POST', `PurchaseOrders/${po.rm_id}/${step === 'approve' ? 'Approve' : step === 'receive' ? 'Receive' : 'Close'}`,
+        { locationId: po.location_id, ...(step === 'close' ? {} : { body: {} }), scope: 'inventory' });
+      done[step] = new Date().toISOString();
+    }
+    if (!steps.length && !/closed/i.test(String(order.StatusMessage ?? '')) && !order.IsClosed) return null;
+    const payload = { ...(po.payload ?? {}), rm_steps: { ...(po.payload?.rm_steps ?? {}), ...done },
+      ...(steps.includes('close') || order.IsClosed || /closed/i.test(String(order.StatusMessage ?? '')) ? { rm_closed_at: done.close ?? new Date().toISOString() } : {}) };
+    await db.from('inventory_rm_postings').update({ payload }).eq('id', po.id);
+    return null;
+  } catch (e: any) {
+    const what = step ? `wasn’t ${STEP_SAID[step]}` : 'couldn’t be read';
+    return `Purchase order ${po.rm_id} ${what} in Rent Manager: ${String(e?.message ?? e).slice(0, 300)}`;
+  }
+}
+
+/**
+ * The watch's part (every two hours): each order not yet closed is moved on, so an order is received soon
+ * after its last appliance is scanned in. Only with posting switched on.
+ */
+export async function advanceOrders(db: any, rmOpts: Parameters<typeof withRm>[1] = {}): Promise<{ moved: number; stopped: string[] }> {
+  const out = { moved: 0, stopped: [] as string[] };
+  if (postingReady()) return out;
+  const { data: pos } = await db.from('inventory_rm_postings').select('purchase_id, payload').eq('kind', 'purchase_order').eq('state', 'posted')
+    .not('purchase_id', 'is', null).order('posted_at', { ascending: false }).limit(200);
+  const open = (pos ?? []).filter((p: any) => !p.payload?.rm_closed_at);
+  if (!open.length) return out;
+  await withRm(async (rm) => {
+    for (const p of open) {
+      const refused = await advanceOrder(db, rm, p.purchase_id);
+      if (refused) out.stopped.push(refused); else out.moved++;
+    }
+  }, rmOpts);
+  return out;
 }
 
 /**

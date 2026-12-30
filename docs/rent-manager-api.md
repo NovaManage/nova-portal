@@ -2,7 +2,7 @@
 
 This is the shared reference for every session that reads or writes Rent Manager. Read it before you call an endpoint the portal hasn't used yet, and add to it whenever you learn something by trying. Write down what was tried, in which location and on what date, so the next session doesn't have to try it again on live books.
 
-Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) were given to us on Dec 29 2026. They are copyrighted and must not be copied into this public repository, so this page gives their points in our own words. The guides explain how the API works in general; they don't list each endpoint's fields. The per-endpoint help (`/Help/Resource/<Name>`) needs a sign-in to Rent Manager's help site, which the portal's API login doesn't give. Ask the owner for a page from there, or ask Rent Manager API Support (ticket 2762642 is how we learned about the SSN endpoints).
+Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) were given to us on Dec 29 2026. They are copyrighted and must not be copied into this public repository, so this page gives their points in our own words. The guides explain how the API works in general; they don't list each endpoint's fields. The per-endpoint help (`https://redev.api.rentmanager.com/Help/Resource/<Name>`, and `/Help/Subresource/<Name>/<Action>` for an action) lists every endpoint's URL, body and save options. It opened in the owner's Chrome on Dec 30 2026; the portal's API login doesn't give access. Ask the owner for a page from there, or ask Rent Manager API Support (ticket 2762642 is how we learned about the SSN endpoints).
 
 ## How the API works (from Rent Manager's guides)
 
@@ -31,24 +31,24 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
 - **Create** with `POST PurchaseOrders`:
   - Body: `VendorID`, `RequestUserID` (a Rent Manager user; without it, HTTP 500 "Unable to find the specified request user"), `Description`, and `PurchaseOrderDetails` (`PropertyID`, `InventoryItemID`, `Quantity`, `Cost`, `Comment`).
   - It is created Pending. Approval shows as `ApprovedByUserID` / `ApprovedDate`, and `StatusMessage` becomes "Approved".
-- **Closing:** the office's NS68 shows "Fulfilled - Closed" (`IsClosed`) once approved, fully received (each detail's `QuantityReceived`) and billed (`BilledQuantity`, plus the PO's `BillID`). A link made through the API does **not** close the PO: NS69 stayed "Fulfilled" after `LinkToBill` (Dec 30 2026). Closing is its own action, `Close`.
+- **Closing:** the office's finished POs show "Fulfilled - Closed" (`IsClosed`). Linking through the API does **not** close the PO: NS69 was approved, fully received and fully billed after the link, and stayed "Fulfilled", not closed (Dec 30 2026). `POST PurchaseOrders/{id}/Close` is the documented way to close it (not tried yet).
+- **What the portal does with an order** (`advanceOrder` in `lib/inventory-rm.ts`, from the purchase's Post and the two-hourly watch; owner's choices, Dec 29 2026). It reads the order first and sends only what it still needs:
+  - `Approve` with `{}` while it is Pending, once a person has checked the order in Rent Manager.
+  - `Receive` with `{}` once every appliance of the purchase is scanned in, and only on a Pending or Approved order. It never receives part of an order: how to receive only some lines isn't known yet.
+  - `Close` (no body) once every line is received and the order is linked to the purchase's own bill, after a person has checked that bill.
 - **Endpoints that exist** (GET answers 405, so they take POST):
   - `PurchaseOrders/{id}/Approve`
   - `PurchaseOrders/{id}/Receive`
   - `PurchaseOrders/{id}/Close`
-  - From Rent Manager's help pages (read Dec 30 2026, in the owner's browser): `Close` and `Reopen` take no body (`Reopen` is for a closed PO). `Receive` takes optional `AssignedToUserID` and `Ignore…` flags, and has **no bill field**. `Approve` is not described yet.
+  - Bodies, from the help site (Dec 30 2026; not tried here except where noted):
+    - `Approve`: optional `AssignedToUserID`, `IgnoreBudgetWarning`.
+    - `Receive`: optional `AssignedToUserID`, `IgnoreHardClose`, `IgnoreReconcileWarning`, `IgnoreCOGSJournalImpacted`, `CreateCOGSJournalTodaysDate`, `IgnoreQuantityReceivedUpdate`, `IgnoreModifyRentableCharge`. It has no field for a bill.
+    - `Close`, `Reopen`: no body.
   - **`POST PurchaseOrders/{id}/Receive` with an empty body `{}` receives every line in full.** It set each detail's `QuantityReceived` to its `Quantity` and the PO to "Fulfilled" (NS69, Dec 29 2026, sent as a probe; the appliances hadn't arrived). Never send it to find out what it expects.
   - `Receive` only works on a Pending or Approved order. On a Fulfilled one it refuses: "Could not fulfill purchase order: The purchase order must be in the Pending or Approved state" (NS69, sent with `{"BillID": 13940}`, nothing changed). So in Rent Manager's terms, receiving is fulfilling.
-  - These don't exist (404): `Unreceive`, `UndoReceive`, `ReverseReceive`, `Unapprove`, `Cancel`, `Fulfill`, `LinkBill`, `ConvertToBill`, `CreateBills`, `ReceiveAndBill`.
-- **Link a bill to a PO: `POST PurchaseOrders/{PurchaseOrderID}/LinkToBill?billID={BillID}`**, with body `{"Details": [{"PurchaseOrderDetailID": 138, "BillingQuantity": 4}, ...]}`.
-  - The body has one entry per PO line the bill covers. `BillingQuantity` is units, not dollars.
-  - `billID` must be in the query string. Without it Rent Manager answers 404, as if the endpoint didn't exist (that is why a GET probe missed it).
-  - Tried live on NS69 and bill 13940 (Dec 30 2026, all 8 lines, 13 units, no saveOptions): it answered 204 with no body.
-  - Read back afterwards: the bill's `PurchaseOrderID` = 74, the PO's `BillID` = 13940, and `BilledQuantity` = `Quantity` on every line. The bill's amounts, lines, `ConcurrencyID` and `UpdateDate` did not change.
-  - Its saveOptions (`Name,true`, joined by `;`): `IgnoreAmountExceedsPurchaseOrderTotalWarning`, `IgnoreHardClose`, `IgnoreReconcileWarning`, `IgnoreCOGSJournalImpacted`, `CreateCOGSJournalTodaysDate`. Use one only if Rent Manager asks for it (412) and the owner agrees.
-  - Help page: `/Help/Subresource/PurchaseOrders/LinkToBill`.
-  - The portal does this right after the vendor bill (`linkBill` in `lib/inventory-rm.ts`).
-- **Unlink** (from the help page, not tried): `DELETE PurchaseOrders/{id}/UnlinkBill?billID={BillID}`.
+  - `PurchaseOrders/{id}/Reopen` also exists (GET answers 405). It reopens a closed order.
+  - A GET that answers 404 does not prove an action is missing: it also answers 404 when a required URL parameter is left out (`LinkToBill` without `billID`). Check the help site.
+  - These answered 404 when tried without parameters: `Unreceive`, `UndoReceive`, `ReverseReceive`, `Unapprove`, `Cancel`, `Fulfill`, `LinkBill`, `ConvertToBill`, `CreateBills`, `ReceiveAndBill`.
 - **`PurchaseOrders/{id}/Bills`** (GET) lists the PO's bills (it answers 500 "Input string was not in a correct format" when there is none). POST to it is refused (405); so is POST to `Bills/{id}/PurchaseOrder`.
 - `PurchaseOrders/{id}/Bill` (GET) lists the PO's bill; it is empty when there is none. `PurchaseOrders/{id}/CreateBill` doesn't exist.
 
@@ -60,7 +60,15 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
 - **Linking to a PO:**
   - A bill the office makes from a PO shows `PurchaseOrderID` on the bill and `BillID` on the PO (Bill 13836 ↔ PO 73).
   - **`PurchaseOrderID` sent when the bill is created is ignored** (Bill 13940, Dec 29 2026: it saved as -1). It is also ignored on a full save of the bill, and the PO's `BillID` is ignored on a full save of the PO: both are read-only.
-  - The link is made with `LinkToBill` on the PO (see Purchase orders above).
+  - **Link an existing bill:** `POST PurchaseOrders/{PurchaseOrderID}/LinkToBill?billID={bill ID}`
+    - Body: `{"Details": [{"PurchaseOrderDetailID": 138, "BillingQuantity": 4}, ...]}`, one entry per PO line this bill covers. `FileAttachments` is optional.
+    - `BillingQuantity` is the quantity billed, not dollars. It fills the line's `BilledQuantity`.
+    - Optional `saveOptions` in the URL (`Name,true`, joined by `;`): `IgnoreAmountExceedsPurchaseOrderTotalWarning`, `IgnoreHardClose`, `IgnoreReconcileWarning`, `IgnoreCOGSJournalImpacted`, `CreateCOGSJournalTodaysDate`. Send one only after Rent Manager asks for it and a person agrees.
+    - Rent Manager refuses a bill that is already linked to a different PO.
+  - **Unlink:** `DELETE PurchaseOrders/{PurchaseOrderID}/UnlinkBill?billID={bill ID}`.
+  - Source: the help site, and the web app's own code, which makes the same call with the same body (Dec 30 2026). In location 3 a GET to `PurchaseOrders/74/LinkToBill?billID=13940` answered 405, so the endpoint is there for our login.
+  - **Tested on live books, location 3, Dec 30 2026 (owner approved):** `POST PurchaseOrders/74/LinkToBill?billID=13940` with all 8 lines (13 units) and no `saveOptions` answered 204 with no body. Read back: the bill's `PurchaseOrderID` is 74, the PO's `BillID` is 13940, every line's `BilledQuantity` equals its `Quantity`, and `PurchaseOrders/74/Bills` lists the bill. The bill's own amounts, lines, `ConcurrencyID` and `UpdateDate` did not change. `UnlinkBill` has not been tried.
+  - The portal links each vendor bill to its order right after posting it (`linkBill` in `lib/inventory-rm.ts`): it reads the order first, sends each line's units still to bill, and never re-links an order tied to another bill.
 - **`GET Bills/{id}` can answer 404** for a bill that exists (13940). Read a single bill with `GET Bills?filters=ID,eq,{id}`.
 - **Changing one field of a bill:** a collection POST with an ID (`POST Bills` with `[{ID, ...}]`) is a full save, not a partial one.
   - It refused "A valid bill date must be set" when sent with only a few fields, and it would replace whatever you leave out.
