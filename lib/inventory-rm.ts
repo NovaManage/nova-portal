@@ -20,7 +20,7 @@ import { fmtMoney } from '@/components/ui/format';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
-import { documentName, linkDetails, orderSteps, planBillLines, planOrderLines, type OrderStep } from '@/lib/inventory-rm-setup';
+import { documentName, linkDetails, orderSteps, planBillLines, planOrderLines, receiptLines, type OrderStep } from '@/lib/inventory-rm-setup';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -274,7 +274,9 @@ export async function updatePosted(db: any, rm: RmClient, purchaseId: string): P
       const open = !order.IsClosed && (status === 'Pending' || status === 'Approved') && !(old as any[]).some((l) => Number(l.QuantityReceived ?? 0) > 0);
       if (!open) {
         await done(po, { rm_locked: status || 'locked' });
-        out.stopped.push(`Purchase order ${order.PurchaseOrderNumber ?? po.rm_id} is ${status.toLowerCase() || 'locked'} in Rent Manager, which locks it: only the bill was changed.`);
+        out.stopped.push(status === 'Approved' && !order.IsClosed
+          ? `Purchase order ${order.PurchaseOrderNumber ?? po.rm_id} has appliances received in Rent Manager already, which locks its lines: only the bill was changed.`
+          : `Purchase order ${order.PurchaseOrderNumber ?? po.rm_id} is ${status.toLowerCase() || 'locked'} in Rent Manager, which locks it: only the bill was changed.`);
       } else {
         const plan = planOrderLines(old as any[], orderLinesOf(lines ?? [], property));
         if (plan.save.length) await rm.request('POST', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: location, body: plan.save, scope: 'inventory' });
@@ -329,7 +331,8 @@ const fmtCents = (c: number) => fmtMoney(c / 100);
 const STEP_SAID: Record<OrderStep, string> = { approve: 'approved', receive: 'received', close: 'closed' };
 
 /**
- * Moves a purchase's order on in Rent Manager (orderSteps): approve, receive, close, each sent only when the
+ * Moves a purchase's order on in Rent Manager: approve; then, while it is Approved, each line's count of what
+ * has arrived (receiptLines); then receive and close (orderSteps), each sent only when the
  * order, read first, still needs it, so nothing is sent twice. Only once a person has checked the order (and,
  * to close it, the bill) in Rent Manager. Each step is noted on the order's posting (payload.rm_steps).
  * Returns why it stopped, or null.
@@ -342,30 +345,90 @@ export async function advanceOrder(db: any, rm: RmClient, purchaseId: string): P
   const bill = (rows ?? []).find((r: any) => r.kind === 'vendor_bill' && r.state === 'posted' && r.rm_id);
   const { data: open } = await db.from('inventory_pieces').select('id, inventory_purchase_lines!inner(purchase_id)')
     .eq('inventory_purchase_lines.purchase_id', purchaseId).eq('status', 'ordered').limit(1);
-  let step: OrderStep | null = null;
+  const allIn = !open?.length;
+  let step: OrderStep | 'count' | null = null;
   try {
     const order = ((await rm.request('GET', 'PurchaseOrders', { locationId: po.location_id, query: { filters: `PurchaseOrderID,eq,${po.rm_id}`,
       fields: 'PurchaseOrderID,PurchaseOrderNumber,StatusMessage,IsClosed,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
     if (!order) return `Purchase order ${po.rm_id} isn’t in Rent Manager.`;
-    const linked = bill?.rm_id ? (await linkedBills(rm, po.location_id, order)).includes(bill.rm_id) : false;
-    const steps = orderSteps(order, { linked, allIn: !open?.length });
     const done: Record<string, string> = {};
+    let status = String(order.StatusMessage ?? '').trim();
+    const closed = order.IsClosed || /closed/i.test(status);
+    // Approved first: Rent Manager counts a receipt only on an Approved order.
+    if (!closed && status === 'Pending') {
+      step = 'approve';
+      await rm.request('POST', `PurchaseOrders/${po.rm_id}/Approve`, { locationId: po.location_id, body: {}, scope: 'inventory' });
+      done.approve = new Date().toISOString();
+      status = 'Approved';
+    }
+    // Scan by scan (owner, Dec 30 2026): each line saved whole with its running total received, so Rent
+    // Manager's stock grows with each appliance scanned in (for the difference only), and the order stays open.
+    let details = order.PurchaseOrderDetails ?? [];
+    if (!closed && status === 'Approved') {
+      step = 'count';
+      const old = (await rm.request('GET', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: po.location_id, query: { fields: ORDER_LINE_FIELDS } })).data ?? [];
+      const save = receiptLines(old as any[], await arrived(db, purchaseId, allIn));
+      if (save.length) {
+        await rm.request('POST', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: po.location_id, body: save, scope: 'inventory' });
+        done.counted = new Date().toISOString();
+        details = (await rm.request('GET', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: po.location_id, query: { fields: ORDER_LINE_FIELDS } })).data ?? [];
+      } else details = old;
+    }
+    step = null;
+    const linked = bill?.rm_id ? (await linkedBills(rm, po.location_id, order)).includes(bill.rm_id) : false;
+    const steps = orderSteps({ ...order, StatusMessage: status, PurchaseOrderDetails: details }, { linked, allIn });
     for (step of steps) {
-      // Approve and Receive take optional fields only: empty, they approve, or receive every line in full.
-      // Close takes no body.
+      // Receive keeps the counts the scans saved (IgnoreQuantityReceivedUpdate), so no stock goes in twice;
+      // an empty body would receive every line in full. Close takes no body.
       await rm.request('POST', `PurchaseOrders/${po.rm_id}/${step === 'approve' ? 'Approve' : step === 'receive' ? 'Receive' : 'Close'}`,
-        { locationId: po.location_id, ...(step === 'close' ? {} : { body: {} }), scope: 'inventory' });
+        { locationId: po.location_id, ...(step === 'close' ? {} : { body: step === 'receive' ? { IgnoreQuantityReceivedUpdate: true } : {} }), scope: 'inventory' });
       done[step] = new Date().toISOString();
     }
-    if (!steps.length && !/closed/i.test(String(order.StatusMessage ?? '')) && !order.IsClosed) return null;
+    const nowClosed = steps.includes('close') || closed;
+    if (!Object.keys(done).length && !nowClosed) return null;
     const payload = { ...(po.payload ?? {}), rm_steps: { ...(po.payload?.rm_steps ?? {}), ...done },
-      ...(steps.includes('close') || order.IsClosed || /closed/i.test(String(order.StatusMessage ?? '')) ? { rm_closed_at: done.close ?? new Date().toISOString() } : {}) };
+      ...(nowClosed ? { rm_closed_at: done.close ?? new Date().toISOString() } : {}) };
     await db.from('inventory_rm_postings').update({ payload }).eq('id', po.id);
     return null;
   } catch (e: any) {
-    const what = step ? `wasn’t ${STEP_SAID[step]}` : 'couldn’t be read';
+    const what = step === 'count' ? 'didn’t take the appliances scanned in' : step ? `wasn’t ${STEP_SAID[step]}` : 'couldn’t be read';
     return `Purchase order ${po.rm_id} ${what} in Rent Manager: ${String(e?.message ?? e).slice(0, 300)}`;
   }
+}
+
+/**
+ * What of the purchase has arrived, per Rent Manager item and cost (as its order lines were made, orderLinesOf):
+ * appliances by their scans (status no longer 'ordered'), filling the dearer cost first; other stock in full,
+ * since it is counted in stock when the purchase is saved. Once everything is in, every line in full.
+ */
+async function arrived(db: any, purchaseId: string, allIn: boolean) {
+  const [{ data: lines }, { data: pieces }] = await Promise.all([
+    db.from('inventory_purchase_lines').select('id, hi_qty, hi_cents, lo_qty, lo_cents, inventory_items(rm_item_id, tracked)').eq('purchase_id', purchaseId).eq('stock', true),
+    db.from('inventory_pieces').select('purchase_line_id, status, inventory_purchase_lines!inner(purchase_id)').eq('inventory_purchase_lines.purchase_id', purchaseId).neq('status', 'ordered'),
+  ]);
+  const came = new Map<string, number>();
+  for (const pc of pieces ?? []) came.set(pc.purchase_line_id, (came.get(pc.purchase_line_id) ?? 0) + 1);
+  return (lines ?? []).flatMap((l: any) => {
+    const item = Number(l.inventory_items?.rm_item_id);
+    let n = allIn || !l.inventory_items?.tracked ? Number(l.hi_qty ?? 0) + Number(l.lo_qty ?? 0) : came.get(l.id) ?? 0;
+    const hi = Math.min(n, Number(l.hi_qty ?? 0)); n -= hi;
+    return [{ InventoryItemID: item, Cost: dollars(l.hi_cents ?? 0), received: hi }, { InventoryItemID: item, Cost: dollars(l.lo_cents ?? 0), received: Math.min(n, Number(l.lo_qty ?? 0)) }]
+      .filter((w) => w.received > 0);
+  });
+}
+
+/**
+ * Right after a scan, the purchase's order in Rent Manager takes it (best effort: the watch tries again every
+ * two hours). Only with posting switched on, and only for a purchase whose order is in Rent Manager.
+ */
+export async function advanceAfterScan(db: any, pieceId: string): Promise<void> {
+  if (postingReady()) return;
+  const { data } = await db.from('inventory_pieces').select('inventory_purchase_lines(purchase_id)').eq('id', pieceId).maybeSingle();
+  const purchaseId = data?.inventory_purchase_lines?.purchase_id;
+  if (!purchaseId) return;
+  const { data: po } = await db.from('inventory_rm_postings').select('id').eq('purchase_id', purchaseId).eq('kind', 'purchase_order').eq('state', 'posted').limit(1);
+  if (!po?.length) return;
+  await withRm((rm) => advanceOrder(db, rm, purchaseId), { patient: true }).catch(() => null);
 }
 
 /**

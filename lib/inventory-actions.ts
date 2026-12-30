@@ -12,6 +12,7 @@
  * deleting a purchase only reads it, to look for a posting whose answer was lost.
  */
 import { revalidatePath } from 'next/cache';
+import { after } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { supabaseServer } from '@/lib/supabase/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
@@ -25,7 +26,7 @@ import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { plansBareAppliance } from '@/lib/inventory-run-core';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
-import { postingReady, settleLostPostings, updatePosted } from '@/lib/inventory-rm';
+import { advanceAfterScan, postingReady, settleLostPostings, updatePosted } from '@/lib/inventory-rm';
 import { withRm } from '@/lib/rm-client';
 import type { Result as Done } from '@/lib/actions';
 
@@ -226,7 +227,19 @@ export async function receiveAppliance(x: Sticker & { clientId: string; pieceId?
   const { error: e2 } = await me.sb.from('inventory_moves').insert({ client_id: x.clientId, kind: 'receive', item_id: piece.item_id, piece_id: piece.id, qty: 1,
     photos: stickerPhoto(x.photo) ? [stickerPhoto(x.photo)] : [] });
   if (e2 && !/duplicate|unique/i.test(e2.message)) return { ok: false, error: `It was marked in stock, but its record wasn’t kept: ${e2.message}. Tell the office.` };
+  scannedIn(piece.id);
   return { ok: true, id: piece.id };
+}
+
+/**
+ * An appliance has arrived: its purchase order in Rent Manager takes the count after the answer has gone back
+ * to the phone (scan by scan, owner Dec 30 2026), so a slow Rent Manager never holds up a scan. A miss is
+ * caught by the watch every two hours.
+ */
+function scannedIn(pieceId: string) {
+  const db = supabaseAdmin();
+  if (!db || postingReady()) return;
+  after(() => advanceAfterScan(db, pieceId).catch(() => null));
 }
 
 /** An appliance not in the portal at all: the office is told, with the sticker's picture. */
@@ -290,6 +303,7 @@ async function settlePlace(sb: any, piece: { id: string; status: string; intende
     notify ? sb.from('inventory_flags').select('id').eq('piece_id', piece.id).eq('kind', 'other_unit').eq('unit_id', unitId).is('resolved_at', null).limit(1) : null,
   ]);
   if (upd && (upd.error || !upd.data?.length)) return { ok: false, error: upd.error?.message ?? 'It wasn’t saved. Try again.' };
+  if (piece.status === 'ordered') scannedIn(piece.id);   // installed straight from the order: it has arrived too
   if (notify && !flag?.data?.length) {
     const { error } = await sb.from('inventory_flags').insert({ kind: 'other_unit', piece_id: piece.id, unit_id: unitId, reason, photo });
     if (error) return { ok: false, error: error.message };

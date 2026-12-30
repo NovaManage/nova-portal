@@ -135,6 +135,9 @@ check('a purchase order is approved, received when every appliance is in, and cl
   // Some still on the way: Receive takes the whole order, so it waits.
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', PurchaseOrderDetails: lines([0, 0]) }, { linked: true, allIn: false }), []);
   // Received already (in Rent Manager, before the scan): never received twice; closed once tied to its own bill.
+  // Scan by scan: every line already shows received but the order is still Approved; Receive marks it Fulfilled.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: true }), ['receive', 'close']);
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', PurchaseOrderDetails: lines([2, 1]) }, { linked: true, allIn: false }), []);
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: true }), ['close']);
   // Received in Rent Manager before the appliances came (NS69): left open until every one is scanned in.
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: false }), []);
@@ -150,7 +153,15 @@ check('a purchase order is approved, received when every appliance is in, and cl
   assert.ok(fn.indexOf("'GET', 'PurchaseOrders'") < fn.indexOf("'POST'"));
   assert.match(fn, /po\.state !== 'posted'/);
   assert.match(fn, /r\.kind === 'vendor_bill' && r\.state === 'posted'/);
-  assert.match(fn, /step === 'close' \? \{\} : \{ body: \{\} \}/);
+  // Close has no body; Receive keeps the counts the scans saved, never the empty body that receives every line in full.
+  assert.match(fn, /step === 'close' \? \{\} : \{ body: step === 'receive' \? \{ IgnoreQuantityReceivedUpdate: true \} : \{\} \}/);
+  // Scan by scan: while Approved, the counts are saved (whole lines, read first) before any step is sent.
+  assert.ok(fn.indexOf('receiptLines(') > 0 && fn.indexOf('receiptLines(') < fn.indexOf('for (step of steps)'));
+  assert.match(fn, /!closed && status === 'Approved'/);
+  // A scan updates the order after the phone has its answer.
+  const acts = fs.readFileSync(new URL('../lib/inventory-actions.ts', import.meta.url), 'utf8');
+  assert.match(acts, /after\(\(\) => advanceAfterScan\(db, pieceId\)/);
+  assert.ok(acts.indexOf('scannedIn(piece.id);\n  return { ok: true, id: piece.id };') > 0);
 });
 check('an edited purchase changes its order lines in place, adds what is new, deletes what is gone, never raising what is billed', () => {
   const old = [
@@ -183,6 +194,29 @@ check('an edited purchase saves its bill whole: each line kept in its place with
     [{ ...old[0], Amount: 120, Comment: 'A2' }]);
   assert.deepEqual(S.planBillLines(old.slice(0, 1), [old[0], { SortOrder: 2, PropertyID: 9, Amount: 5, GLAccountID: 616, Comment: 'C' }], 'd'),
     [old[0], { SortOrder: 2, PropertyID: 9, Amount: 5, GLAccountID: 616, Comment: 'C', PostDate: 'd' }]);
+});
+check('scan by scan: each order line shows what has arrived, filled in order, never lowered (owner, Dec 30 2026)', () => {
+  // NS69's shape: one item at two costs (4 at $451.99, 1 at $451.98), then another item.
+  const lines = [
+    { PurchaseOrderDetailID: 138, InventoryItemID: 61, Quantity: 4, Cost: 451.99, PropertyID: 9, QuantityReceived: 0, SortOrder: 0, ConcurrencyID: 1 },
+    { PurchaseOrderDetailID: 139, InventoryItemID: 61, Quantity: 1, Cost: 451.98, PropertyID: 9, QuantityReceived: 0, SortOrder: 1, ConcurrencyID: 1 },
+    { PurchaseOrderDetailID: 140, InventoryItemID: 68, Quantity: 2, Cost: 300, PropertyID: 9, QuantityReceived: 1, SortOrder: 2, ConcurrencyID: 1 },
+  ];
+  // Two of the first item in at the higher cost: only that line, saved whole with its running total.
+  assert.deepEqual(S.receiptLines(lines, [{ InventoryItemID: 61, Cost: 451.99, received: 2 }, { InventoryItemID: 61, Cost: 451.98, received: 0 }]),
+    [{ ...lines[0], QuantityReceived: 2 }]);
+  // All in: every line full; the one already full isn't sent.
+  assert.deepEqual(S.receiptLines(lines.map((l) => ({ ...l, QuantityReceived: l.PurchaseOrderDetailID === 140 ? 2 : l.QuantityReceived })),
+    [{ InventoryItemID: 61, Cost: 451.99, received: 4 }, { InventoryItemID: 61, Cost: 451.98, received: 1 }, { InventoryItemID: 68, Cost: 300, received: 2 }]).map((l) => [l.PurchaseOrderDetailID, l.QuantityReceived]),
+    [[138, 4], [139, 1]]);
+  // Two lines of the same item and cost fill in order, each up to its quantity.
+  const twin = [{ ...lines[0], Quantity: 2 }, { ...lines[0], PurchaseOrderDetailID: 150, Quantity: 3, SortOrder: 5 }];
+  assert.deepEqual(S.receiptLines(twin, [{ InventoryItemID: 61, Cost: 451.99, received: 4 }]).map((l) => [l.PurchaseOrderDetailID, l.QuantityReceived]), [[138, 2], [150, 2]]);
+  // Fewer in than Rent Manager already shows: nothing is lowered (that would take stock back out).
+  assert.deepEqual(S.receiptLines(lines, [{ InventoryItemID: 68, Cost: 300, received: 0 }]), []);
+  // Notes and a line of another cost are left alone.
+  assert.deepEqual(S.receiptLines([{ ...lines[0], IsNote: true }], [{ InventoryItemID: 61, Cost: 451.99, received: 4 }]), []);
+  assert.deepEqual(S.receiptLines(lines, [{ InventoryItemID: 61, Cost: 400, received: 4 }]), []);
 });
 check('an edit goes to Rent Manager only where it may: an open order, an unpaid bill, each read back', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
