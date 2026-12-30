@@ -9,6 +9,8 @@ import Icon from '@/components/ui/Icon';
 import { useDialog } from '@/components/ui/Drawer';
 import { useNotFound } from '@/components/NotFoundMark';
 import { leaveStickyScopes } from '@/components/ui/useSticky';
+import { usePerms } from '@/components/Session';
+import { brokerOnly } from '@/lib/access';
 
 /** Pages that stand on their own and bring their own frame (sign in and its family, the approval link,
  *  shared pages such as the owner's performance link, which look the same to staff as to the owner). */
@@ -29,6 +31,7 @@ export default function Shell({ panels, name, email, children }: {
   const [more, setMore] = useState(false);
   // An address that leads nowhere belongs to no module, so it gets no module menu.
   const notFound = useNotFound();
+  const perms = usePerms();
 
   useEffect(() => { setMore(false); }, [path]);
   // Filters belong to the page they were set on and its records: moving to another page forgets them.
@@ -39,7 +42,9 @@ export default function Shell({ panels, name, email, children }: {
   // The design system belongs to no module either. Its template examples are drawn beside a menu
   // of the real width (the seven templates), so each is checked at the width a module page gets (SH-10).
   const templates = path.startsWith('/design/templates/');
-  const home = path === '/home' || path === '/account' || path === '/design' || path.startsWith('/design/') || notFound;
+  // An outside broker has one page, so no menu beside it (owner, Dec 30 2026: "we don't need the side rail").
+  const single = Object.keys(perms).length > 0 && brokerOnly(perms);
+  const home = path === '/home' || path === '/account' || path === '/design' || path.startsWith('/design/') || notFound || single;
   return (
     <div className="n-shell">
       <a href="#main" className="n-skip">Skip to the page</a>

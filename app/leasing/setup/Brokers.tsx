@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import type { BrokerView } from '@/lib/leasing-data';
-import { brokerMissing } from '@/lib/leasing-brokers-core';
+import { brokerMissing, usPhone } from '@/lib/leasing-brokers-core';
 import { saveBroker } from '@/lib/leasing-unit-actions';
 import { useRun } from '@/lib/useRun';
 import { Alert, Badge, Button, DataTable, Drawer, Empty, Field, PageSection, SetupCard, Switch, type Column } from '@/components/ui';
@@ -39,7 +39,7 @@ export default function Brokers({ brokers, people, canEdit }: { brokers: BrokerV
       ? <Button size="sm" onClick={() => setEditing(r)}>{r.broker ? 'Edit' : 'Add their details'}</Button> : null) }] as Column<Row>[] : []),
   ];
   const save = (r: Row, b: Partial<BrokerView>) => run(() => saveBroker({ id: r.broker?.id ?? null, user_id: r.person?.id ?? null, name: b.name ?? '',
-    firm: b.firm ?? null, email: r.person?.email ?? b.email ?? null, phone: b.phone ?? null, active: b.active !== false })).then((x) => { if (x.ok) setEditing(null); });
+    firm: b.firm ?? null, email: r.person?.email ?? b.email ?? null, phone: b.phone ?? null, active: b.active !== false })).then((x) => { if (x.ok) setEditing(null); return x; });
 
   return (
     <PageSection id="brokers" title="Outside brokers"
@@ -72,20 +72,29 @@ function state(r: Row) {
   return r.broker.active ? <Badge tone="ok">On</Badge> : <Badge>Paused</Badge>;
 }
 
-function BrokerDrawer({ row, busy, onSave, onClose }: { row: Row; busy: boolean; onSave: (b: Partial<BrokerView>) => void; onClose: () => void }) {
+function BrokerDrawer({ row, busy, onSave, onClose }: { row: Row; busy: boolean; onSave: (b: Partial<BrokerView>) => Promise<any>; onClose: () => void }) {
   const [b, setB] = useState<Partial<BrokerView>>(row.broker ?? { name: row.person?.name ?? '', active: true });
+  const [err, setErr] = useState<{ field?: string; text: string } | null>(null);
+  const save = () => onSave(b).then((r) => setErr(r && !r.ok ? { field: r.field, text: r.error } : null));
+  const blur = () => {
+    if (!b.phone?.trim()) return;
+    const f = usPhone(b.phone);
+    if (f) { setB({ ...b, phone: f }); setErr(null); } else setErr({ field: 'phone', text: 'That isn’t a US phone number: give ten digits with the area code, like (203) 555-0147.' });
+  };
   return (
     <Drawer title={row.broker ? `Edit ${row.broker.name}` : `Details for ${row.person?.name}`} context={row.person?.email ?? undefined} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!b.name?.trim()} onClick={() => onSave(b)}>Save the broker</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} disabled={!b.name?.trim()} onClick={() => void save()}>Save the broker</Button></>}>
       <div className="n-stack tight">
-        <Field label="Name" htmlFor="br-name"><input id="br-name" className="n-input" maxLength={120} value={b.name ?? ''} onChange={(e) => setB({ ...b, name: e.target.value })} /></Field>
+        <Field label="Name" htmlFor="br-name" error={err?.field === 'name' ? err.text : undefined}><input id="br-name" className="n-input" maxLength={120} value={b.name ?? ''} onChange={(e) => setB({ ...b, name: e.target.value })} /></Field>
         <div className="n-form-grid">
           <Field label="Firm" htmlFor="br-firm" optional><input id="br-firm" className="n-input" maxLength={120} value={b.firm ?? ''} onChange={(e) => setB({ ...b, firm: e.target.value })} /></Field>
-          <Field label="Phone" htmlFor="br-phone"><input id="br-phone" type="tel" className="n-input" maxLength={40} value={b.phone ?? ''} onChange={(e) => setB({ ...b, phone: e.target.value })} /></Field>
+          <Field label="Phone" htmlFor="br-phone" error={err?.field === 'phone' ? err.text : undefined}><input id="br-phone" type="tel" inputMode="tel" className="n-input" maxLength={40}
+            placeholder="(203) 555-0147" value={b.phone ?? ''} onChange={(e) => setB({ ...b, phone: e.target.value })} onBlur={blur} /></Field>
         </div>
         <Field label="Sees units" htmlFor="br-active" hint="Off pauses every unit shared with this broker.">
           <Switch id="br-active" on={b.active !== false} onChange={(on) => setB({ ...b, active: on })} label="Broker sees units" />
         </Field>
+        {err && !['name', 'phone'].includes(err.field ?? '') && <Alert tone="stop">{err.text}</Alert>}
       </div>
     </Drawer>
   );

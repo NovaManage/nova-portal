@@ -178,8 +178,8 @@ const addressLine = (a: any) => [a?.Street, a?.City, [a?.State, a?.PostalCode].f
  * prospect's own fields and its user-defined values, on the new unit's property with the reservation. Every ID is the
  * old location's and means nothing in the new one, so none is carried: phone types and fields are matched by name, and a
  * value with no match is left out and named. Addresses go in the comment (their types can't be read to match). The
- * masked SSN is not copied (Rent Manager sends only its last four). The history and its files are copied after the
- * prospect is made (lib/leasing-reserve.ts).
+ * whole SSN is copied after the prospect is made, person by person (`ssnPairs`; owner, Dec 30 2026: "make sure it gets
+ * transferred over the full SSN"), and so are the history and its files (lib/leasing-reserve.ts).
  */
 export function transferRecord(read: Record<string, any>, x: { propertyId: number; unitId: number; moveIn: string; fromLocation: string }, k: TransferLookups):
   { ok: true; record: Record<string, any>; left: string[] } | { ok: false; error: string } {
@@ -205,7 +205,6 @@ export function transferRecord(read: Record<string, any>, x: { propertyId: numbe
     }).filter(Boolean);
     if (phones.length) out.PhoneNumbers = phones;
     for (const a of c?.Addresses ?? []) { const line = addressLine(a); if (line) notes.push(`Address${who ? ` of ${who}` : ''}: ${line}`); }
-    if (String(c?.FederalTaxID ?? '').trim()) left.push(`the SSN of ${who || 'the applicant'} (Rent Manager sends it masked; add it in Rent Manager)`);
     return out;
   }).filter((c: any) => c.FirstName || c.LastName);
   if (!contacts.length) contacts.push({ FirstName: read.FirstName ?? '', LastName: read.LastName ?? '', IsPrimary: true });
@@ -261,4 +260,26 @@ export function rmProspectLink(pattern: string | null | undefined, locationId: n
   const url = p.replaceAll('{prospectId}', String(prospectId)).replaceAll('{displayId}', String(displayId ?? prospectId)).replaceAll('{locationId}', String(locationId));
   // Added at the end, exactly as Collections' tenant links do (the location helper reads it there).
   return /[?&]novaLoc=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}novaLoc=${locationId}`;
+}
+
+/**
+ * Each person on the old prospect who has an SSN, paired with the same person on the new one (by first and last name,
+ * each new contact used once), so the whole number can be read from one location and written to the other. A person
+ * with no match is named, to add by hand. Only the contacts' IDs and names: the number itself never passes through here.
+ */
+export function ssnPairs(oldContacts: any[], newContacts: any[]): { pairs: { from: number; to: number; who: string; last4: string }[]; unmatched: string[] } {
+  const key = (c: any) => `${String(c?.FirstName ?? '').trim().toLowerCase()}|${String(c?.LastName ?? '').trim().toLowerCase()}`;
+  const free = (newContacts ?? []).filter((c: any) => Number(c?.ContactID) > 0);
+  const pairs: { from: number; to: number; who: string; last4: string }[] = [];
+  const unmatched: string[] = [];
+  for (const c of oldContacts ?? []) {
+    const masked = String(c?.FederalTaxID ?? '').trim();
+    if (!masked || !(Number(c?.ContactID) > 0)) continue;
+    const who = `${c.FirstName ?? ''} ${c.LastName ?? ''}`.replace(/\s+/g, ' ').trim() || 'the applicant';
+    const i = free.findIndex((n: any) => key(n) === key(c));
+    if (i < 0) { unmatched.push(who); continue; }
+    pairs.push({ from: Number(c.ContactID), to: Number(free[i].ContactID), who, last4: masked.replace(/\D/g, '').slice(-4) });
+    free.splice(i, 1);
+  }
+  return { pairs, unmatched };
 }

@@ -1572,3 +1572,15 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 |---|---|---|
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Waiting for the inspection" is the units Move-outs has not done, so the two pages give the same number; the link opens the inspection Move-outs matched. The layout is unchanged. |
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | "Does the portal match AppWork?" also lists each make-ready unit that differs and how, and notes the vacant units with no make-ready in AppWork. Same card and rows as the property differences. |
+
+## Leasing: specials per broker, broker filters, colour and the map card (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project (map tiles blocked in the review's sandbox; pins, the card and the attribution checked).
+
+| Page | Score | What changed |
+|---|---|---|
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | Filters a broker uses (towns, bedrooms, baths, lowest and highest rent, must-haves, order); each town its own category colour on its heading, cards and list chip; specials on a green tint; the map on CARTO's coloured tiles, and a picked pin opens a short card with "See all details" and "In the list", which open the unit marked. No side rail for a broker. |
+| Units `/leasing/units` | good (g g g g g g g g) | The Offered column says only whether a unit is shared with brokers; the drawer's listing picks the brokers who may offer the specials. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | Listed now follows "How it was done". |
+| Leasing setup `/leasing/setup` | good (g g g g g g g g) | A broker's phone is formatted as it is left and a bad phone or email is named on its field. |
+| Design system `/design` | good (g g g g g g g g) | The map shows its card; the town colours `n-hue-1` to `n-hue-6` and a listing's special. |

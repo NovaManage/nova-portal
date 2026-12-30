@@ -64,7 +64,7 @@ export async function loadBrokerUnits(db: SupabaseClient, userId: string, today:
   const hidden = withParts(foundation, settings.hidden_property_ids);
   const { data: rows, error } = await readAll<any>(() => db.from('leasing_units')
     .select('id, name, street, property_id, bedrooms, bathrooms, sqft, den, heat_included, rent_cents, status, kind, rm_unit_id, property:properties(name), place:leasing_places(city, lat, lng, neighbourhood), '
-      + 'facts:leasing_unit_facts!inner(offer, broker_share, broker_specials, floor, elevator, step_free, parking_included, parking_type), brokers:leasing_unit_brokers(broker_id)')
+      + 'facts:leasing_unit_facts!inner(offer, broker_share, broker_specials, floor, elevator, step_free, parking_included, parking_type), brokers:leasing_unit_brokers(broker_id), deals:leasing_unit_broker_specials(broker_id)')
     .is('gone_at', null).eq('status', 'vacant').eq('kind', 'residential')
     .eq('facts.offer', true).in('facts.broker_share', ['all', 'some']).order('name').order('id'));
   if (error) throw new Error(error.message);
@@ -74,6 +74,7 @@ export async function loadBrokerUnits(db: SupabaseClient, userId: string, today:
     if (!f || f.offer === false || f.broker_share === 'none') continue;
     const chosen = ((r.brokers ?? []) as any[]).map((b) => b.broker_id as string);
     if (me && f.broker_share === 'some' && !chosen.includes(me.id)) continue;
+    const deals = ((r.deals ?? []) as any[]).map((b) => b.broker_id as string);
     if (hidden.has(r.property_id) || excludedFrom(foundation, 'leasing', r.property_id, r.rm_unit_id ?? null)) continue;
     units.push({
       lat: r.place?.lat == null ? null : Number(r.place.lat), lng: r.place?.lng == null ? null : Number(r.place.lng), neighbourhood: r.place?.neighbourhood ?? null,
@@ -81,7 +82,9 @@ export async function loadBrokerUnits(db: SupabaseClient, userId: string, today:
       bedrooms: r.bedrooms == null ? null : Number(r.bedrooms), bathrooms: r.bathrooms == null ? null : Number(r.bathrooms), sqft: r.sqft == null ? null : Number(r.sqft),
       den: !!r.den, heat_included: r.heat_included, rent_cents: r.rent_cents == null ? null : Number(r.rent_cents),
       floor: f.floor ?? null, elevator: f.elevator ?? null, step_free: f.step_free ?? null, parking_included: f.parking_included ?? null, parking_type: f.parking_type ?? null,
-      specials: f.broker_specials ? offersOn(offers, { id: r.id, property_id: r.property_id }, today).map((o) => offerWords(o, dayWords)) : [],
+      // Nova's specials only to a broker allowed them on this unit (owner, Dec 30 2026: per broker); Nova's own people see
+      // them when any broker may offer them.
+      specials: (f.broker_specials || (me ? deals.includes(me.id) : deals.length > 0)) ? offersOn(offers, { id: r.id, property_id: r.property_id }, today).map((o) => offerWords(o, dayWords)) : [],
       shared: me ? null : f.broker_share === 'all' ? 'Every broker' : chosen.map((b) => names.get(b)).filter(Boolean).join(', ') || 'Chosen brokers',
     });
   }

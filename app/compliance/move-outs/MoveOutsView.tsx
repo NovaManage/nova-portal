@@ -304,9 +304,6 @@ function Inspections({ rows, coming, today, inspectDays, show, setShow, openKey,
 
 function moveOutColumns(today: string, inspectDays: number, upcoming: boolean, listingFor?: (r: MoveOut) => Listing | null): Column<MoveOut>[] {
   return [
-    // Listed for leasing or not, and the move-in when it is reserved (owner, Dec 30 2026); nothing for a unit let again.
-    ...(listingFor ? [{ key: 'listed', label: 'Listed', sortValue: (r: MoveOut) => listedSort(listingFor(r)),
-      render: (r: MoveOut) => (r.reoccupied_on ? <span className="n-sub">Let again</span> : <ListedCell listing={listingFor(r)} today={today} />) }] : []),
     { key: 'status', label: 'Inspection', sortValue: (r) => URGENCY_RANK[r.status.urgency] * 1e8 + Number(r.move_out.replaceAll('-', '')),
       render: (r) => <>
         <Badge tone={upcoming && !r.inspection ? 'neutral' : stateTone(r.status)}>{upcoming && !r.inspection ? 'Not opened yet' : INSPECTION_LABEL[r.status.state]}</Badge>
@@ -323,6 +320,9 @@ function moveOutColumns(today: string, inspectDays: number, upcoming: boolean, l
       {fmtDate(r.move_out)}<span className="n-sub">{r.months != null ? `after ${tenancyText(r.months)}` : 'move-in unknown'}</span></> },
     { key: 'how', label: upcoming ? 'When' : 'How it was done', sortValue: (r) => (r.status.state === 'done' ? r.status.toDone : daysBetween(r.move_out, today) + 1000),
       render: (r) => <HowCell r={r} upcoming={upcoming} inspectDays={inspectDays} today={today} /> },
+    // Listed for leasing or not, and the move-in when it is reserved (owner, Dec 30 2026), after How it was done; nothing for a unit let again.
+    ...(listingFor ? [{ key: 'listed', label: 'Listed', sortValue: (r: MoveOut) => listedSort(listingFor(r)),
+      render: (r: MoveOut) => (r.reoccupied_on ? <span className="n-sub">Let again</span> : <ListedCell listing={listingFor(r)} today={today} />) }] : []),
     { key: 'why', label: 'Why they left', sortValue: (r) => REASON_LABEL[r.reason], render: (r) => <>
       {REASON_LABEL[r.reason]}{r.reason_set ? ' (set by hand)' : ''}
       {r.reason_note ? <span className="n-sub">{r.reason_note}</span> : evidenceOf(r) ? <span className="n-sub n-said">“{unquote(evidenceOf(r)!)}”</span> : null}

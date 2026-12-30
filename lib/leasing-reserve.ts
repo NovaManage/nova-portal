@@ -12,8 +12,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { withRm, rmConfigured, rmPostingEnabled } from '@/lib/rm-client';
 import { nowNY, todayNY } from '@/lib/dates';
 import { lostRecord, mobileType, moveInProblem, moveInRecord, newProspect, phoneTypesSeen, released, releaseRecord, rentedElsewhereId, reserveRecord,
-  saved, transferNote, transferRecord, unitProblem } from '@/lib/leasing-reserve-core';
+  saved, ssnPairs, transferNote, transferRecord, unitProblem } from '@/lib/leasing-reserve-core';
 import { historyFileBytes, historyFiles, signedFiles } from '@/lib/rm-history-files';
+import { unmaskedSsn, unmaskedSsnPath, updateSsnPath } from '@/lib/rm-ssn';
 import type { Result } from '@/lib/actions';
 
 type Unit = { id: string; name: string; status: string; gone_at: string | null; rm_location_id: number; rm_unit_id: number; rm_property_id: number;
@@ -211,6 +212,20 @@ async function transferAndReserve(db: SupabaseClient, x: { lead: any; from: { lo
       done.push(`${u.name} is reserved in ${toName}`);
     } else todo.push(`the reservation of ${u.name} (Rent Manager made the prospect but doesn’t show the unit held)`);
 
+    // 3b. The whole SSN of each person, from the old location's unmasked route to the new contact. Kept only in memory for
+    // the two calls: never stored, logged or put in a message (CLAUDE.md). Checked by the last four Rent Manager shows.
+    try {
+      const s = await copySsns(made.read, { from, to: { loc, pid: pid! } });
+      if (s.copied) done.push(`the SSN${s.copied === 1 ? '' : 's'} copied`);
+      if (s.failed.length) todo.push(...s.failed);
+      await log(db, { ...base, action: 'ssn', rm_location_id: loc, rm_prospect_id: pid, ok: !s.failed.length,
+        detail: { copied: s.copied, not_copied: s.failed.length }, error: s.failed.length ? s.failed.join('; ').slice(0, 300) : null });
+    } catch (e: any) {
+      const msg = String(e?.message ?? e).slice(0, 200);
+      await log(db, { ...base, action: 'ssn', rm_location_id: loc, rm_prospect_id: pid, ok: false, error: msg });
+      todo.push(`the SSN (${msg})`);
+    }
+
     // 4. The old prospect: lost, Rented Elsewhere, and where they went.
     try {
       await withRm(async (rm) => {
@@ -242,6 +257,34 @@ async function transferAndReserve(db: SupabaseClient, x: { lead: any; from: { lo
     await log(db, { ...base, action: 'transfer', rm_location_id: loc, rm_prospect_id: pid, ok: false, error: msg, detail: { from_location: from.loc, from_prospect: from.pid } });
     return { ok: false, error: pid ? `The prospect was made in ${toName}, but: ${msg}` : `Nothing was changed in Rent Manager: ${msg}` };
   }
+}
+
+/**
+ * The whole SSN of each person on the old prospect written to the same person on the new one. The number is read and
+ * written inside this function only; what comes back is how many were copied and the people who weren't, by name.
+ */
+async function copySsns(read: any, x: { from: { loc: number; pid: number }; to: { loc: number; pid: number } }): Promise<{ copied: number; failed: string[] }> {
+  return withRm(async (rm) => {
+    const back = await rm.request('GET', `Prospects/${x.to.pid}`, { locationId: x.to.loc, query: { embeds: 'Contacts', fields: 'ProspectID,Contacts' } });
+    const { pairs, unmatched } = ssnPairs(read?.Contacts ?? [], one(back.data)?.Contacts ?? []);
+    const failed = unmatched.map((w) => `the SSN of ${w} (no matching person on the new prospect)`);
+    let copied = 0;
+    for (const p of pairs) {
+      try {
+        const full = unmaskedSsn((await rm.request('GET', unmaskedSsnPath(p.from), { locationId: x.from.loc })).data);
+        if (!full) { failed.push(`the SSN of ${p.who} (Rent Manager didn’t give the whole number)`); continue; }
+        await rm.request('POST', updateSsnPath(p.to), { locationId: x.to.loc, scope: 'leasing', body: full });
+        // Read back: Rent Manager shows the last four of what it holds.
+        const c = await rm.request('GET', `Contacts/${p.to}`, { locationId: x.to.loc, query: { fields: 'ContactID,FederalTaxID' } });
+        const shown = String(one(c.data)?.FederalTaxID ?? '').replace(/\D/g, '').slice(-4);
+        if (shown && shown === full.replace(/\D/g, '').slice(-4)) copied++;
+        else failed.push(`the SSN of ${p.who} (sent, but Rent Manager doesn’t show it on the new prospect)`);
+      } catch (e: any) {
+        failed.push(`the SSN of ${p.who} (${String(e?.message ?? e).slice(0, 120)})`);
+      }
+    }
+    return { copied, failed };
+  });
 }
 
 /** Kinds of history Rent Manager writes itself when a prospect is made: not copied (the new one gets its own). */

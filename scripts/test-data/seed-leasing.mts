@@ -32,10 +32,10 @@ import { buildingStreet, placeKey } from '@/lib/leasing-places-core';
 const db = client();
 const r = rng(5150);
 const T = { lead: 0x0e10, event: 0x0e11, listing: 0x0e12, agent: 0x0e13, run: 0x0e14, unit: 0x0e15, unitRead: 0x0e16,
-  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21, knowledge: 0x0e22, broker: 0x0e23, unitBroker: 0x0e24 } as const;
+  showing: 0x0e17, call: 0x0e18, job: 0x0e19, actEvent: 0x0e1a, utype: 0x0e1b, offer: 0x0e1c, place: 0x0e1d, reply: 0x0e1e, replyEvent: 0x0e1f, reading: 0x0e20, readThread: 0x0e21, knowledge: 0x0e22, broker: 0x0e23, unitBroker: 0x0e24, unitDeal: 0x0e25 } as const;
 const TABLES = ['leasing_leads', 'leasing_events', 'leasing_listings', 'leasing_agents', 'leasing_agent_properties', 'leasing_settings', 'leasing_inbox_runs', 'leasing_inbox_skipped',
   'leasing_units', 'leasing_unit_facts', 'leasing_unit_reads', 'leasing_showings', 'leasing_calls', 'leasing_lead_rm', 'leasing_job_runs', 'leasing_unit_types', 'leasing_offers',
-  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads', 'leasing_knowledge', 'leasing_brokers', 'leasing_unit_brokers'];
+  'leasing_places', 'leasing_autoreplies', 'leasing_research_runs', 'leasing_research_threads', 'leasing_knowledge', 'leasing_brokers', 'leasing_unit_brokers', 'leasing_unit_broker_specials'];
 const at = (box: string, domain: string) => `${box}${'@'}${domain}`;
 
 async function remove() {
@@ -58,6 +58,7 @@ async function remove() {
   out.leasing_inbox_runs = await removeWhere(db, 'leasing_inbox_runs', bySid(T.run));
   out.leasing_inbox_skipped = await removeWhere(db, 'leasing_inbox_skipped', (q) => q.like('gmail_id', 'seed%'));
   out.leasing_offers = await removeWhere(db, 'leasing_offers', bySid(T.offer));
+  out.leasing_unit_broker_specials = await removeWhere(db, 'leasing_unit_broker_specials', bySid(T.unitDeal));
   out.leasing_unit_brokers = await removeWhere(db, 'leasing_unit_brokers', bySid(T.unitBroker));
   out.leasing_unit_facts = await removeWhere(db, 'leasing_unit_facts', bySid(T.unit));
   out.leasing_units = await removeWhere(db, 'leasing_units', bySid(T.unit));
@@ -635,6 +636,12 @@ async function seedUnits() {
     leasing_brokers: await insertAll(db, 'leasing_brokers', BROKERS),
     leasing_unit_brokers: await insertAll(db, 'leasing_unit_brokers', chosen.flatMap((unitId, i) =>
       [BROKERS[i % 4], ...(i % 3 === 0 ? [BROKERS[(i + 1) % 4]] : [])].map((b, j) => ({ id: sid(T.unitBroker, i * 4 + j + 1), unit_id: unitId, broker_id: b.id })))),
+    // Specials for some brokers only (owner, Dec 30 2026): on every third unit shared with chosen brokers whose
+    // specials aren't for all of them, the first chosen broker may offer them.
+    leasing_unit_broker_specials: await insertAll(db, 'leasing_unit_broker_specials', chosen.flatMap((unitId, i) => {
+      const f = facts.find((x) => x.id === unitId);
+      return i % 3 === 0 && f && !f.broker_specials ? [{ id: sid(T.unitDeal, i + 1), unit_id: unitId, broker_id: BROKERS[i % 4].id }] : [];
+    })),
     leasing_unit_reads: await insertAll(db, 'leasing_unit_reads', reads),
   };
 }

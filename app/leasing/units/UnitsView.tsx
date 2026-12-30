@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { OfferView, KnowledgeView, PlaceView, TurnView, UnitRead, UnitTypeView, UnitView } from '@/lib/leasing-data';
 import Reserved from './Reserved';
-import ListingSection, { ReservedNotice, brokerWords } from '@/components/unit-listing/ListingSection';
+import ListingSection, { ReservedNotice } from '@/components/unit-listing/ListingSection';
 import type { BrokerChoice } from '@/lib/unit-listing';
 import { matchesPick, NO_PICK, type Foundation } from '@/lib/property-foundation';
 import Offers, { OfferDrawer, type Special } from './Offers';
@@ -166,7 +166,8 @@ export default function UnitsView({ units, foundation, types, parkingTypes, last
           onChange={(on) => toggleOffer(u, on)} />
         {!u.offer && u.held_reason && <div className="n-sub">{u.held_reason}</div>}
         {/* Whether outside brokers see it (owner, Dec 30 2026). */}
-        {u.offer && <div className="n-sub">{u.broker_share === 'none' ? 'Not to brokers' : u.broker_share === 'all' ? 'To every broker' : `To ${brokerWords({ share: u.broker_share, brokerIds: u.broker_ids }, brokers)}`}</div>}
+        {/* Only whether brokers see it (owner, Dec 30 2026): which brokers is in the unit's details. */}
+        {u.offer && <div className="n-sub">{u.broker_share === 'none' ? 'Not shared with brokers' : 'Shared with brokers'}</div>}
       </span>) },
     { key: 'floor', label: 'Floor and access', sortValue: (u) => u.floor ?? 99, render: (u) => access(u) || <span className="n-sub">Not noted yet</span> },
   ];
@@ -276,7 +277,7 @@ function UnitDrawer({ unit: u, today, canEdit, parkingTypes, onClose, offers, on
   const save = () => run(() => saveUnitFacts(u.id, { floor: f.floor === '' ? null : Number(f.floor), elevator: fromYn(f.elevator),
     step_free: f.step_free, note: f.note, parking_included: fromYn(f.parking), parking_type: f.parking === 'yes' ? f.parking_type || null : null,
     held_reason: u.offer ? undefined : f.held_reason }));
-  const listing = { unitId: u.id, offer: u.offer, share: u.broker_share, brokerIds: u.broker_ids, specials: u.broker_specials, status: u.status, heldFor: u.held_for, moveIn: u.reserved_move_in };
+  const listing = { unitId: u.id, offer: u.offer, share: u.broker_share, brokerIds: u.broker_ids, specials: u.broker_specials, specialsIds: u.specials_ids ?? [], status: u.status, heldFor: u.held_for, moveIn: u.reserved_move_in };
   return (
     <Drawer wide title={u.name} context={[u.property_name, u.building_name].filter(Boolean).join(SEP)} onClose={onClose}
       footer={canEdit && tab === 'notes' ? <><Button onClick={onClose}>Close</Button><Button variant="primary" busy={busy} onClick={save}>Save the notes</Button></>
