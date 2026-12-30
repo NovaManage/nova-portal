@@ -180,3 +180,41 @@ export function documentName(p: { doc_kind?: string | null; doc_number?: string 
   const name = [what, p.vendor_name?.trim() ? `from ${p.vendor_name.trim()}` : ''].filter(Boolean).join(' ');
   return `${name.replace(/[^\w .,()&-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Document'}${ext}`;
 }
+
+/**
+ * The lines of a purchase order's link to its bill: each line with the units it still has to bill (Quantity
+ * less BilledQuantity, units not dollars), notes and lines billed already left out.
+ */
+export function linkDetails(lines: { PurchaseOrderDetailID: number; Quantity?: number | null; BilledQuantity?: number | null; IsNote?: boolean | null }[]) {
+  return lines.filter((l) => !l.IsNote && Number(l.PurchaseOrderDetailID) > 0)
+    .map((l) => ({ PurchaseOrderDetailID: Number(l.PurchaseOrderDetailID), BillingQuantity: Number(l.Quantity ?? 0) - Number(l.BilledQuantity ?? 0) }))
+    .filter((d) => d.BillingQuantity > 0);
+}
+
+export type OrderStep = 'approve' | 'receive' | 'close';
+
+/**
+ * What a purchase order in Rent Manager still needs, in order (owner, Dec 29 2026: the portal creates it
+ * approved, receives it when the appliances are scanned in, and it is closed once received and billed):
+ * - approve: it is still Pending;
+ * - receive: every appliance of the purchase is scanned in and Rent Manager hasn't received it yet. Receive
+ *   takes the whole order (an empty body receives every line in full, docs/rent-manager-api.md), so it waits
+ *   for the last piece; and Rent Manager receives only a Pending or Approved order;
+ * - close: every line received and the order tied to this purchase's own bill. Tying it doesn't close it.
+ * A closed order needs nothing.
+ */
+export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boolean | null; BillID?: number | null;
+  PurchaseOrderDetails?: { Quantity?: number | null; QuantityReceived?: number | null; IsNote?: boolean | null }[] | null },
+  o: { billId: number | null; allIn: boolean }): OrderStep[] {
+  const status = String(po.StatusMessage ?? '').trim();
+  if (po.IsClosed || /closed/i.test(status)) return [];
+  const steps: OrderStep[] = [];
+  const pending = status === 'Pending';
+  if (pending) steps.push('approve');
+  const lines = (po.PurchaseOrderDetails ?? []).filter((l) => !l.IsNote && Number(l.Quantity ?? 0) > 0);
+  let received = lines.length > 0 && lines.every((l) => Number(l.QuantityReceived ?? 0) >= Number(l.Quantity ?? 0));
+  if (!received && o.allIn && (pending || status === 'Approved')) { steps.push('receive'); received = true; }
+  const linked = o.billId != null && o.billId > 0 && Number(po.BillID) === o.billId;
+  if (received && linked) steps.push('close');
+  return steps;
+}

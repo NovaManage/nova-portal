@@ -101,6 +101,53 @@ check('the document on the bill is named for what it is, its number and its vend
   const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
   assert.match(src, /name: documentName\(p, d\.file_name\)/);
 });
+check('a purchase order is tied to its bill line by line, in units still to bill (LinkToBill)', () => {
+  assert.deepEqual(S.linkDetails([
+    { PurchaseOrderDetailID: 138, Quantity: 4, BilledQuantity: 0 },
+    { PurchaseOrderDetailID: 139, Quantity: 1, BilledQuantity: 1 },
+    { PurchaseOrderDetailID: 140, Quantity: 3, BilledQuantity: 1 },
+    { PurchaseOrderDetailID: 141, Quantity: 0, BilledQuantity: 0, IsNote: true },
+    { PurchaseOrderDetailID: 142, Quantity: 2 },
+  ]), [{ PurchaseOrderDetailID: 138, BillingQuantity: 4 }, { PurchaseOrderDetailID: 140, BillingQuantity: 2 }, { PurchaseOrderDetailID: 142, BillingQuantity: 2 }]);
+  assert.deepEqual(S.linkDetails([]), []);
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  // The bill goes in the query string (without it Rent Manager answers 404), the lines in the body.
+  assert.match(src, /`PurchaseOrders\/\$\{poId\}\/LinkToBill`, \{ locationId: location, query: \{ billID: billId \}, body: \{ Details \}/);
+  // Read first: never tied twice, never re-tied to another bill.
+  const fn = src.slice(src.indexOf('async function linkBill'), src.indexOf('/* ------------------------------------------------------------ the weekly run */'));
+  assert.ok(fn.indexOf("'GET', 'PurchaseOrders'") < fn.indexOf('LinkToBill`'));
+  assert.match(fn, /if \(linked === billId\) return null;/);
+  assert.match(fn, /if \(linked > 0\) return/);
+  // The vendor bill no longer sends the PurchaseOrderID Rent Manager ignores.
+  const vendor = src.slice(0, [...src.matchAll(/path: 'Bills'/g)][0].index).split('const body = {').pop()!;
+  assert.doesNotMatch(vendor, /PurchaseOrderID/);
+});
+check('a purchase order is approved, received when every appliance is in, and closed once received and billed', () => {
+  const lines = (got: number[]) => got.map((r) => ({ Quantity: 2, QuantityReceived: r }));
+  // Just posted: approved, nothing more until the appliances come in.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Pending', PurchaseOrderDetails: lines([0, 0]) }, { billId: null, allIn: false }), ['approve']);
+  // All in, bill tied: approved, received and closed in one pass.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Pending', BillID: 7, PurchaseOrderDetails: lines([0, 0]) }, { billId: 7, allIn: true }), ['approve', 'receive', 'close']);
+  // All in, no bill yet: received, left open.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', PurchaseOrderDetails: lines([0, 0]) }, { billId: null, allIn: true }), ['receive']);
+  // Some still on the way: Receive takes the whole order, so it waits.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', BillID: 7, PurchaseOrderDetails: lines([0, 0]) }, { billId: 7, allIn: false }), []);
+  // Received already (in Rent Manager, before the scan): never received twice; closed once tied to its own bill.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', BillID: 7, PurchaseOrderDetails: lines([2, 2]) }, { billId: 7, allIn: false }), ['close']);
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', BillID: 9, PurchaseOrderDetails: lines([2, 2]) }, { billId: 7, allIn: true }), []);
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', BillID: -1, PurchaseOrderDetails: lines([2, 2]) }, { billId: null, allIn: true }), []);
+  // Closed: nothing.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled - Closed', IsClosed: true, BillID: 7, PurchaseOrderDetails: lines([2, 2]) }, { billId: 7, allIn: true }), []);
+  // A partly received order (by hand in Rent Manager) is not received again from the portal.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Partially Fulfilled', BillID: 7, PurchaseOrderDetails: lines([2, 1]) }, { billId: 7, allIn: true }), []);
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export async function advanceOrder('), src.indexOf('export async function advanceOrders'));
+  // Read before any step; only after a person checked the order; close only on a checked bill; Close with no body.
+  assert.ok(fn.indexOf("'GET', 'PurchaseOrders'") < fn.indexOf("'POST'"));
+  assert.match(fn, /po\.state !== 'posted'/);
+  assert.match(fn, /r\.kind === 'vendor_bill' && r\.state === 'posted'/);
+  assert.match(fn, /step === 'close' \? \{\} : \{ body: \{\} \}/);
+});
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('export async function saveSettings'), src.indexOf('async function billingLocation'));
