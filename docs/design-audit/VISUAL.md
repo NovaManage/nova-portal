@@ -1554,6 +1554,15 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 |---|---|---|
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |
 
+## Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, on a seeded purchase given a made-up posted purchase order and a vendor bill marked as edited (removed afterwards).
+
+| Page | Score | What changed |
+|---|---|---|
+| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Rent Manager card: a document edited since it posted reads "edited here, not updated there yet", and the button reads "Update Rent Manager with the changes". Change it: Edit stays while the bill is unpaid; Delete gives way to a line saying why it can't be deleted. No layout change. |
+| Editing a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | For a purchase in Rent Manager, the lede and an info note above Save say the order and bill there change too, and that a received order stays as it is. No layout change. |
+
 ## Insurance: the rewrite review shows the credit typed (Dec 30 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with Rewrite with a new carrier open at its review step (nothing posted).
@@ -1590,11 +1599,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | Two sentences name the pages whose Refresh now reads and compares (Today, Move-outs, Technicians); Make-ready's reads its board only. Words only, no layout change. |
-### Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
+## Leasing: the broker map's streets and its card's buttons (Dec 30 2026)
 
-Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, on a seeded purchase given a made-up posted purchase order and a vendor bill marked as edited (removed afterwards).
+Read at 1440 signed in as the admin on the test project, with the tiles answered in the browser (the review's sandbox can't reach the tile services); the tile route itself answered and logged both sources it tried.
 
 | Page | Score | What changed |
 |---|---|---|
-| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Rent Manager card: a document edited since it posted reads "edited here, not updated there yet", and the button reads "Update Rent Manager with the changes". Change it: Edit stays while the bill is unpaid; Delete gives way to a line saying why it can't be deleted. No layout change. |
-| Editing a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | For a purchase in Rent Manager, the lede and an info note above Save say the order and bill there change too, and that a received order stays as it is. No layout change. |
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | The map's tiles are OpenStreetMap's, fetched through the portal (CARTO's now want a key); the card has one button, "See all details", which opens the List found down to that unit. |
+| Design system `/design` | good (g g g g g g g g) | The map card shows its one button. |
+
