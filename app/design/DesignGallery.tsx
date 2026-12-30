@@ -449,11 +449,11 @@ export default function DesignGallery() {
       </Section>
 
       <Section title="Place map and listing cards" id="s-map">
-        <p className="n-sub">A pin per place on a full-colour street map (CARTO’s Voyager tiles from OpenStreetMap); drag to move, the wheel or the buttons to zoom, a pin to pick. A picked pin can carry a short card (<code>popup</code>) with links to the full details. Units to lease as cards: the rent first, then the size, the address and the facts. Each town takes a colour, <code>n-hue-1</code> to <code>n-hue-6</code> (category colours only), on its heading, its cards’ top edge and its chip.</p>
+        <p className="n-sub">A pin per place on OpenStreetMap’s street map, fetched through the portal; drag to move, the wheel or the buttons to zoom, a pin to pick. A picked pin can carry a short card (<code>popup</code>) with links to the full details. Units to lease as cards: the rent first, then the size, the address and the facts. Each town takes a colour, <code>n-hue-1</code> to <code>n-hue-6</code> (category colours only), on its heading, its cards’ top edge and its chip.</p>
         <PlaceMap label="Map (example)" selected={mapPick} onSelect={setMapPick}
           popup={<div className="n-stack tight"><div><div className="n-strong">Example Street</div><div className="n-sub">Riverside, Hartford · 1 unit</div></div>
             <div className="n-map-pop-unit"><div className="n-row between"><span className="n-strong">$1,350 a month</span><Badge tone="ok">Special</Badge></div>
-              <div className="n-sub">2 bedrooms · 1 bath · 850 sq ft</div><div className="n-row tight"><TextButton>See all details</TextButton><TextButton>In the list</TextButton></div></div></div>}
+              <div className="n-sub">2 bedrooms · 1 bath · 850 sq ft</div><div className="n-row"><Button size="sm">See all details</Button></div></div></div>}
           pins={[
           { id: 'a', lat: 41.7637, lng: -72.6851, label: '$1,350', title: 'Example Street, Hartford: 1 unit from $1,350' },
           { id: 'b', lat: 41.7712, lng: -72.6702, label: '3 · $1,225', title: 'Sample Avenue, Hartford: 3 units from $1,225' },

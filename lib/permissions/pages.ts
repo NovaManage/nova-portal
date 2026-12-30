@@ -472,6 +472,8 @@ export const PAGES: Page[] = [
   { key: 'leasing.brokers', module: 'leasing', label: 'Units for brokers',
     what: 'The units Nova shares with outside brokers: what each is, its rent and where it is, while it is free to lease.',
     paths: ['/leasing/brokers'],
+    // The street-map tiles of the page's map, fetched through the portal (Units' own people may see them too).
+    routes: ['/api/map-tile/*/*/*'],
     parts: [
       part('leasing.brokers.units', 'Shared units', 'Each unit shared with the broker signed in (Nova’s own people see every shared unit).'),
     ] },

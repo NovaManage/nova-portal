@@ -5,9 +5,9 @@ import Icon from './Icon';
 
 /**
  * A map of places, each a pin that can be picked (owner, Dec 30 2026: the units for outside brokers "on a map view too,
- * by town"; then "I want the map to look nicer"). A full-colour street map (CARTO's Voyager tiles, drawn from
- * OpenStreetMap, sharp on a high-density screen), with no map library: the tiles are laid out here from Web Mercator,
- * which is all a pin map needs. Google's maps would need a paid key; these need only their attribution.
+ * by town"; then "I want the map to look nicer"). OpenStreetMap's full-colour street map, with no map library: the
+ * tiles are laid out here from Web Mercator, which is all a pin map needs. Google's maps (and now CARTO's) would need a
+ * key; these need only their attribution.
  *
  * It opens fitted to every pin, or to `focus` (the ids of a town's pins, say). Zoom with the buttons or the wheel, move
  * it by dragging. A pin carries a short label (a price, a count); the one picked is drawn dark, with `popup` (a short
@@ -17,10 +17,9 @@ export type MapPin = { id: string; lat: number; lng: number; label: string; titl
 
 const TILE = 256;
 const MIN_Z = 8, MAX_Z = 17;
-/* CARTO's Voyager basemap (OpenStreetMap's data in a clear, coloured style), free with its attribution for light use
-   such as the broker page; a busier map would move to a paid tile plan. Four hosts share the load; @2x on sharp screens. */
-const TILE_URL = (z: number, x: number, y: number, sharp: boolean) =>
-  `https://${'abcd'[Math.abs(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}${sharp ? '@2x' : ''}.png`;
+/* OpenStreetMap's street map, fetched through the portal (app/api/map-tile), never from a tile service in the browser:
+   straight from CARTO the office's browsers got no streets, and CARTO's free tiles now want a key (owner, Dec 30 2026). */
+const TILE_URL = (z: number, x: number, y: number) => `/api/map-tile/${z}/${x}/${y}`;
 
 /** World pixel position at zoom z (Web Mercator). */
 function project(lat: number, lng: number, z: number) {
@@ -49,8 +48,6 @@ export function PlaceMap({ pins, selected, onSelect, focus, label, popup }: {
   /** A short card about the picked pin, drawn above it on the map. */
   popup?: React.ReactNode;
 }) {
-  const [sharp, setSharp] = useState(false);
-  useEffect(() => { setSharp((window.devicePixelRatio ?? 1) > 1); }, []);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState<{ z: number; cx: number; cy: number } | null>(null);
@@ -104,10 +101,10 @@ export function PlaceMap({ pins, selected, onSelect, focus, label, popup }: {
     const out: Array<{ key: string; src: string; left: number; top: number }> = [];
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
       const wx = ((x % n) + n) % n;
-      out.push({ key: `${view.z}/${x}/${y}`, src: TILE_URL(view.z, wx, y, sharp), left: x * TILE - view.cx + size.w / 2, top: y * TILE - view.cy + size.h / 2 });
+      out.push({ key: `${view.z}/${x}/${y}`, src: TILE_URL(view.z, wx, y), left: x * TILE - view.cx + size.w / 2, top: y * TILE - view.cy + size.h / 2 });
     }
     return out;
-  }, [view, size.w, size.h, sharp]);
+  }, [view, size.w, size.h]);
 
   /* Pins closer than a pin's width are drawn as one, which zooms in on them when picked: neighbouring buildings
      otherwise sat on top of each other (the first look, Dec 30 2026). */
@@ -185,7 +182,7 @@ export function PlaceMap({ pins, selected, onSelect, focus, label, popup }: {
         <button type="button" className="n-map-btn" aria-label="Zoom out" onClick={() => zoomTo(-1)}><span aria-hidden="true">−</span></button>
       </div>
       <div className="n-map-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors
-        © <a href="https://carto.com/attributions" target="_blank" rel="noreferrer">CARTO</a></div>
+</div>
     </div>
   );
 }

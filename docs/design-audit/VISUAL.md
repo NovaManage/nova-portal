@@ -1590,3 +1590,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | Compliance setup `/compliance/setup` | good (g g g g g g g g) | Two sentences name the pages whose Refresh now reads and compares (Today, Move-outs, Technicians); Make-ready's reads its board only. Words only, no layout change. |
+## Leasing: the broker map's streets and its card's buttons (Dec 30 2026)
+
+Read at 1440 signed in as the admin on the test project, with the tiles answered in the browser (the review's sandbox can't reach the tile services); the tile route itself answered and logged both sources it tried.
+
+| Page | Score | What changed |
+|---|---|---|
+| Units for brokers `/leasing/brokers` | good (g g g g g g g g) | The map's tiles are OpenStreetMap's, fetched through the portal (CARTO's now want a key); the card has one button, "See all details", which opens the List found down to that unit. |
+| Design system `/design` | good (g g g g g g g g) | The map card shows its one button. |
+
