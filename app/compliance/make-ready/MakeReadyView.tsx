@@ -44,12 +44,15 @@ const RM_WORDS: Record<string, string> = { vacant: 'Vacant', reserved: 'Vacant, 
 const serious = (u: BoardUnit) => u.flags.some((f) => f.tone === 'stop');
 /** Where a unit's move-out inspection stands in AppWork, for a unit waiting for it. */
 const waitingWords = (u: BoardUnit) => {
-  const st = u.card?.inspection_status ?? '';
+  // Move-outs' answer first: the card can carry a cancelled inspection, or none, while the real one is open.
+  const st = u.moveOut ? u.moveOut.state ?? '' : u.card?.inspection_status ?? '';
   if (/open|progress|sched/i.test(st)) return 'is open there, not done yet';
   if (/cancel/i.test(st)) return 'was cancelled there';
   if (/complete/i.test(st)) return 'on the card was done for the last tenant, not this move-out';
   return 'has not been made there yet';
 };
+/** The move-out inspection's id in AppWork: the one Move-outs matched, else the card's. */
+const inspectionId = (u: BoardUnit) => (u.moveOut ? u.moveOut.inspectionId : u.card?.inspection_id ?? null);
 const asideWords = (u: BoardUnit) => (u.plan.set_aside_until ? `Set aside until ${fmtDate(u.plan.set_aside_until, { year: false })}` : 'Set aside');
 /** A vacant unit: nobody lives in it, whether it is still to turn, ready or set aside, as Rent Manager counts (owner, Dec 30 2026). */
 const vacantNow = (u: BoardUnit) => !u.gone && !u.livedIn;
@@ -409,7 +412,7 @@ function ScopeOfWork({ u, crewName, today }: { u: BoardUnit; crewName: Map<strin
       <DL items={[
         { label: 'Moved out', value: u.card?.move_out_date ? `${fmtDate(u.card.move_out_date)}${vacant != null ? ` (vacant ${plural(vacant, 'day')})` : ''}` : 'Not recorded' },
         { label: 'Inspection done', value: u.plan.inspection_done_at
-          ? <>{fmtDate(u.plan.inspection_done_at)}{u.card?.inspection_id ? <> · <a className="n-link" href={`https://admin.appworkco.com/inspections/${u.card.inspection_id}`}
+          ? <>{fmtDate(u.plan.inspection_done_at)}{inspectionId(u) ? <> · <a className="n-link" href={`https://admin.appworkco.com/inspections/${inspectionId(u)}`}
             target="_blank" rel="noreferrer">See it in AppWork</a></> : null}</>
           : u.waitingInspection ? `Not yet: it ${waitingWords(u)}` : 'Not recorded' },
         u.expectedMoveIn ? { label: 'Move-in AppWork expects', value: `${fmtDate(u.expectedMoveIn)}${u.expectedMoveIn < today ? ' (passed; still vacant)' : ''}` } : null,
@@ -788,7 +791,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
         <Alert tone="warn" title="Waiting for the move-out inspection"
           action={can && canAssignInspection(u) ? { label: 'Assign the inspection', onClick: () => setAssigning(true) } : { label: 'See the move-outs', href: '/compliance/move-outs' }}>
           {u.card ? <>The unit is vacant, and its move-out inspection {waitingWords(u)}.</>
-            : <>Rent Manager has the unit vacant, and AppWork’s make-ready board has no card for it yet. Its move-out inspection is made there.</>} The work starts once it is done; the board then takes the day it was done.
+            : <>Rent Manager has the unit vacant, and AppWork’s make-ready board has no card for it yet. Its move-out inspection {waitingWords(u)}.</>} The work starts once it is done; the board then takes the day it was done.
           {canAssignInspection(u) && u.inspectionAssignee && <> It was assigned from here to {u.inspectionAssignee}.</>}
         </Alert>)}
 
@@ -821,7 +824,7 @@ function UnitRecord({ u, board, today, canEdit, writesOn, crewName, onClose, pre
           </div>
           <p className="n-sub n-m0">{u.counts.open ? `Open: ${u.openNames.join(', ')}.` : 'Nothing open.'}{u.doneNames.length ? ` Done: ${u.doneNames.join(', ')}.` : ''}</p>
         </>}
-        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. {p.source === 'rent_manager' ? 'It came from Rent Manager, which has it vacant; the card’s tasks show here once AppWork has one.' : 'It came from the operations lead’s sheet.'}</p>
+        {!u.card ? <p className="n-sub">This unit has no card on AppWork’s make-ready board, so it has no tasks. {p.source === 'sheet' ? 'It came from the operations lead’s sheet.' : 'Rent Manager has it vacant; the card’s tasks show here once AppWork has one.'}</p>
           : !u.items.length ? <p className="n-sub">{u.waitingInspection ? 'No tasks yet: the maintenance lead adds the work in AppWork once the inspection finds it.' : 'No tasks on the card yet. The maintenance lead adds the work the inspection found in AppWork.'}</p>
           : <DataTable columns={columns} rows={items} rowKey={(i) => String(i.item_id)} defaultSort={null} compact caption={`Tasks on ${p.unit_label}`}
               groupBy={(i) => i.state} groupBand={(k, rs) => `${GROUP[k as BoardItem['state']]}\u00a0· ${rs.length}`}
@@ -942,7 +945,7 @@ function AssignTo({ i, people, onClose }: { i: BoardItem; people: Board['state']
 }
 
 /** An open move-out inspection on the unit's card: one that can be assigned from here. */
-const canAssignInspection = (u: BoardUnit) => !!u.card?.inspection_id && /open|progress|sched|pending/i.test(u.card.inspection_status ?? '');
+const canAssignInspection = (u: BoardUnit) => !!u.card?.inspection_id && inspectionId(u) === u.card.inspection_id && /open|progress|sched|pending/i.test(u.card.inspection_status ?? '');
 
 /** Assign the unit's move-out inspection in AppWork, to a technician or an office user (owner, Dec 10 2026). */
 function AssignInspection({ u, people, onClose }: { u: BoardUnit; people: Board['state']['people']; onClose: () => void }) {

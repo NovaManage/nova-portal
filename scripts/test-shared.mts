@@ -151,6 +151,11 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
     assert.deepEqual(both.map((x) => x.key), ['compliance-run:1'], 'a failed read is told once, with its reason, not again as a failed call');
     const moved = troubleFrom([], [run(6, 'done', { counts: { aw_check: { mismatches: [{ ...diff, portal: { open: 4, completed: 3, cancelled: 0 } }] } } })]);
     assert.notEqual(moved[0].key, t[2].key, 'a difference that changes is told again');
+    const unit = { unit: '1-A', property: 'Cedar Hall', what: '1 task with another status' };
+    const b = troubleFrom([], [run(7, 'done', { counts: { aw_check: { mismatches: [], board: { differences: [unit], noCard: ['1-B'] } } } }),
+      run(8, 'done', { counts: { aw_check: { mismatches: [], board: { differences: [unit], noCard: [] } } } }), run(9, 'done', { counts: { aw_check: { mismatches: [], board: { error: 'AppWork answered 500', differences: [] } } } })]);
+    assert.deepEqual(b.map((x) => x.key.split(':')[0]), ['aw-unit', 'aw-board-error'], 'a make-ready unit that differs is told once; one with no make-ready in AppWork is not something wrong');
+    assert.match(b[0].what, /^Make-ready 1-A, Cedar Hall doesn't match AppWork: 1 task with another status/);
   });
 
   check('a Compliance read over four minutes is told once, the whole job counted; one of four minutes or less is not (owner, Dec 24 2026)', () => {

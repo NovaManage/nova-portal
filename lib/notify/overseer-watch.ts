@@ -102,6 +102,14 @@ export function troubleFrom(calls: CronCallRow[], runs: ComplianceRunRow[]): Tro
       out.push({ key: `aw-check-error:${r.id}`, area: 'Compliance', at: r.started_at,
         what: `The check against AppWork could not run (${fmtDateTime(r.started_at)}): ${String(check.error).slice(0, 300)}` });
     }
+    if (check.board?.error) {
+      out.push({ key: `aw-board-error:${r.id}`, area: 'Compliance', at: r.started_at,
+        what: `The make-ready units could not be checked against AppWork (${fmtDateTime(r.started_at)}): ${String(check.board.error).slice(0, 300)}` });
+    }
+    for (const d of (check.board?.differences ?? []) as any[]) {
+      out.push({ key: `aw-unit:${d.property}:${d.unit}:${d.what}`, area: 'Compliance', at: r.started_at,
+        what: `Make-ready ${d.unit}${d.property ? `, ${d.property}` : ''} doesn't match AppWork: ${d.what} (read ${fmtDateTime(r.started_at)}).` });
+    }
     for (const l of (check.mismatches ?? []) as any[]) {
       const kind = l.kind === 'orders' ? 'work orders' : 'move-out inspections';
       // The same difference (same property, same counts on both sides) is told once, however many reads find it.

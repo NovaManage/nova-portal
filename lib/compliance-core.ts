@@ -1,4 +1,5 @@
 import { dtf } from '@/lib/dates';
+import type { BoardCheck } from '@/lib/compliance-make-ready-core';
 import { groupNamesOf, nodeOf, propertyForRm, type Foundation } from '@/lib/property-foundation';
 /**
  * Compliance: every move-out held to its inspection, and every technician to his work orders.
@@ -834,7 +835,9 @@ export type StateCounts = { open: number; completed: number; cancelled: number }
 export type CheckKind = 'orders' | 'move-out inspections';
 export type CheckLine = { propertyId: number; property: string; kind: CheckKind; appwork: StateCounts; portal: StateCounts };
 /** What the check found: where the portal's counts differ from AppWork's, and properties with no orders at all. */
-export type AppworkCheck = { at: string; properties: number; mismatches: CheckLine[]; noOrders: { propertyId: number; property: string }[]; error?: string };
+export type AppworkCheck = { at: string; properties: number; mismatches: CheckLine[]; noOrders: { propertyId: number; property: string }[]; error?: string;
+  /** The make-ready units, one by one (lib/compliance-make-ready-core.ts `compareBoard`). */
+  board?: BoardCheck };
 
 export const noCounts = (): StateCounts => ({ open: 0, completed: 0, cancelled: 0 });
 export const countStates = (states: OrderState[]): StateCounts => {

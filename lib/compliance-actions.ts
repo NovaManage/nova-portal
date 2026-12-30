@@ -10,7 +10,7 @@ import { appworkConfigured } from '@/lib/appwork';
 import { todayNY } from '@/lib/dates';
 import { REASONS, REASON_LABEL, addDays, typedOverCap, type Reason, type Span } from '@/lib/compliance-core';
 import { signedIn, type TechOrder } from '@/lib/compliance-data';
-import { runCompliance } from '@/lib/compliance-run';
+import { recordBoardCheck, runCompliance } from '@/lib/compliance-run';
 import { readAll } from '@/lib/supabase/read-all';
 import { closedBefore, type HistEvent, type HistKind, type HistOrder } from '@/lib/compliance-assigned';
 import { dtf } from '@/lib/dates';
@@ -48,7 +48,7 @@ export async function refreshCompliance(): Promise<Result> {
   if (!appworkConfigured()) return { ok: false, error: 'AppWork is not connected (APPWORK_* settings in Vercel).' };
   const db = supabaseAdmin();
   if (!db) return { ok: false, error: 'The portal has no service key to save with.' };
-  const r = await runCompliance(db, { asOf: todayNY(), trigger: 'refresh', by: me.id });
+  const r = await recordBoardCheck(db, await runCompliance(db, { asOf: todayNY(), trigger: 'refresh', by: me.id }));
   touch();
   if (r.ok === false) return { ok: false, error: r.error };
   // The counts cover every property; someone limited to certain properties is told only that it worked.
