@@ -205,6 +205,7 @@
     "2027-02-12-inventory-edit-delete-purchase.sql",
     "2027-02-13-compliance-violation-unit-accepted.sql",
     "2027-02-14-insurance-rewrite-and-combine.sql",
+    "2027-02-15-inventory-edit-posted-purchase.sql",
     "2027-02-15-leasing-reserve-list-brokers.sql",
     "2027-02-16-leasing-move-release.sql",
     "2027-02-17-leasing-reservations-read.sql"
