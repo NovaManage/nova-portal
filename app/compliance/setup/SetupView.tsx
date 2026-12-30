@@ -207,7 +207,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
       </PageSection>}
 
       <PageSection id="reads" title="Reads of Rent Manager and AppWork"
-        sub="Every morning at about 6 AM the portal reads both for the day before, and reads them again for today at about 9:20 AM, 12:20, 3:20 and 6:20 PM. Refresh now, on any Compliance page, reads them at once.">
+        sub="Every morning at about 6 AM the portal reads both for the day before, and reads them again for today at about 9:20 AM, 12:20, 3:20 and 6:20 PM. Refresh now on Today, Move-outs or Technicians reads them at once.">
         <SetupCard id="appwork-check" title="Does the portal match AppWork?"
           sub="At every read each property's work orders and move-out inspections are counted by status in AppWork and in the portal, and every make-ready unit and its tasks are compared one by one. Any difference is listed here." canEdit clip>
           <CardBody>
@@ -217,7 +217,7 @@ export default function SetupView({ settings, can, canRefresh, runs, techs, plac
               </Issues>
               : !checkProblems ? <span className="n-sub">Every property matched AppWork ({plural(check.properties, 'property', 'properties')}){units ? <>, and so did every make-ready unit ({plural(units.units, 'unit')}, {plural(units.tasks, 'task')})</> : null}, {fmtDateTime(check.at)}.</span>
               : <Issues title={`${plural(checkProblems, 'difference')} from AppWork, ${fmtDateTime(check.at)}`}
-                foot="Refresh now reads AppWork again. A difference still here after that is a fault in the portal's read: tell whoever looks after the portal.">
+                foot="Refresh now on Today, Move-outs or Technicians compares again. A difference still here after that is a fault in the portal's read: tell whoever looks after the portal.">
                 {check.mismatches.map((l) => <Issue key={`${l.kind}-${l.propertyId}`} what={`${l.kind === 'orders' ? 'Work orders' : 'Move-out inspections'} don't match AppWork`}
                   item={<>{l.property}: {checkText(l)}</>} />)}
                 {units?.error && <Issue what="The make-ready units could not be checked" item={units.error} />}

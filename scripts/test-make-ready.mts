@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
 import {
   addDays, currentTurn, livedIn, sheetOut, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isTurnable, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
-  compareBoard, earlierTurn, inspectedAs, moveOutsByUnit, waitsForInspection,
+  compareBoard, earlierTurn, inspectedAs, makeReadyFor, moveOutsByUnit, waitsForInspection,
 } from '@/lib/compliance-make-ready-core';
 import { tieInspections } from '@/lib/compliance-make-ready-run';
 import SHEET from '@/lib/data/vacants-sheet-2026-11-18.json' with { type: 'json' };
@@ -489,6 +489,18 @@ t('a unit emptied before the portal reads move-outs is vacant, not waiting for a
   assert.equal(waitsForInspection({ ...u, cardMoveOut: '2024-10-31' }), false);
   assert.equal(waitsForInspection({ ...u, inspectionDoneAt: '2026-11-12T12:00:00Z' }), false);
   assert.equal(waitsForInspection({ ...u, livedIn: true }), false);
+});
+
+t('a vacant unit with no card takes AppWork\u2019s make-ready for this vacancy, never an earlier turn\u2019s', () => {
+  const raw = (id: number, status: string, move_out_date: string | null, unit = '1-A', property = 70) => ({ id, status, move_out_date, unit: { number: unit }, property: { id: property } });
+  const pick = (raws: any[], moveOut: string | null = '2026-11-10') => makeReadyFor({ awPropertyId: 70, unit: '1-A', moveOut }, raws)?.id ?? null;
+  assert.equal(pick([raw(1, 'open', '2026-11-10')]), 1);
+  assert.equal(pick([raw(1, 'open', '2026-10-20'), raw(2, 'completed', '2026-11-10')]), 2, 'the latest move-out, ready or not');
+  assert.equal(pick([raw(1, 'open', '2025-11-10'), raw(2, 'archived', '2026-11-10'), raw(3, 'cancelled', '2026-11-10')]), null);
+  assert.equal(pick([raw(1, 'open', null)]), 1, 'open, with no day on it');
+  assert.equal(pick([raw(1, 'completed', null)]), null, 'ready, but no telling which turn');
+  assert.equal(pick([raw(1, 'open', '2026-11-10', '1-B'), raw(2, 'open', '2026-11-10', '1-A', 71)]), null, 'another unit, or another property');
+  assert.deepEqual([pick([raw(1, 'completed', '2026-05-01')], null), pick([raw(1, 'open', '2026-05-01')], null)], [null, 1], 'no move-out known');
 });
 
 t('every unit shown is checked against AppWork: its card, ready mark, move-out and each task', () => {
