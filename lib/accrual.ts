@@ -691,6 +691,86 @@ export function generateCancellation(
   };
 }
 
+/** What has already come off a policy part-way through its term. */
+export interface PolicyRemovals {
+  /** Each line taken off mid-term, with the day it came off. */
+  ended: Map<string, string>;
+  /** The entries those removals posted: their write-offs, and the true-ups to the money that came back. */
+  entryIds: Set<string>;
+}
+
+type LedgerEntry = AccrualEntry & { id: string };
+
+/**
+ * A cancellation or rewrite of the policy as it stands: a property taken off earlier is left out (owner,
+ * Dec 29 2026). Its removal already wrote off its later months, and what it earned up to that day stays,
+ * whatever the basis, flat included. Its schedule rows are still in the ledger (nothing is restated), so
+ * counting them again wrote those months off twice and gave the property a share of the refund.
+ *
+ * The expected refund is on what is still covered:
+ *  - pro rata and flat: the covered lines' premium, less their share of the taxes the carrier keeps;
+ *  - short rate: the carrier's earned premium is for the whole policy, the removed property's part included,
+ *    so it comes off the premium less what the removals already returned.
+ */
+export function planEnding(
+  policy: Policy, entries: LedgerEntry[], removals: PolicyRemovals,
+  endDate: string, basis: CancellationBasis,
+  opts?: { carrierEarnedPremium?: number; actualRefund?: number; nonRefundable?: number },
+): CancellationResult {
+  /* Ended before a removal already on record: the property was still covered that day, so its removal wrote
+     off too little. The removal has to go first; flat goes back to inception, where the day decides nothing. */
+  const later = [...removals.ended.values()].filter((d) => d > endDate).sort()[0];
+  if (basis !== 'flat' && later) {
+    throw new Error(`A property came off this policy on ${later}, after ${endDate}. `
+      + 'Undo that removal from the history first, then enter this again. Nothing was changed.');
+  }
+
+  const premium = entries.filter((e) => e.category === 'premium');
+  const schedule = premium.filter((e) => e.source === 'schedule');
+  const totalCents = toCents(policy.totalPremium);
+  const goneCents = schedule.filter((e) => removals.ended.has(e.allocationId))
+    .reduce((t, e) => t + toCents(e.amount), 0);
+  const coveredCents = totalCents - goneCents;
+  const returnedCents = -premium.filter((e) => removals.entryIds.has(e.id))
+    .reduce((t, e) => t + toCents(e.amount), 0);
+
+  const keptCents = toCents(opts?.nonRefundable ?? 0);
+  return generateCancellation(
+    { ...policy, totalPremium: toDollars(basis === 'short_rate' ? totalCents - returnedCents : coveredCents) },
+    schedule.filter((e) => !removals.ended.has(e.allocationId)),
+    endDate, basis,
+    { ...opts, nonRefundable: totalCents ? toDollars(Math.round((keptCents * coveredCents) / totalCents)) : 0 },
+  );
+}
+
+/**
+ * The refund that arrived against what the cancellation wrote off: the difference, split over the lines still
+ * covered by their premium, to the penny. Removals are left out of both sides. A cancellation from before
+ * Dec 29 2026 may have written off a removed line too; that counts as written off, so the policy still ties.
+ */
+export function planRefundDifference<E extends LedgerEntry>(
+  entries: E[], removals: PolicyRemovals, refund: number,
+): { appliedCents: number; diffCents: number; lines: { row: E; shareCents: number }[] } {
+  const premium = entries.filter((e) => e.category === 'premium');
+  const appliedCents = -premium.filter((e) => e.source !== 'schedule' && !removals.entryIds.has(e.id))
+    .reduce((t, e) => t + toCents(e.amount), 0);
+  const diffCents = toCents(refund) - appliedCents;
+
+  const byAlloc = new Map<string, { row: E; cents: number }>();
+  for (const e of premium) {
+    if (e.source !== 'schedule' || removals.ended.has(e.allocationId)) continue;
+    const cur = byAlloc.get(e.allocationId) ?? { row: e, cents: 0 };
+    cur.cents += toCents(e.amount);
+    byAlloc.set(e.allocationId, cur);
+  }
+  const lines = [...byAlloc.values()];
+  const total = lines.reduce((t, l) => t + l.cents, 0);
+  if (!lines.length || total <= 0) return { appliedCents, diffCents, lines: [] };
+  const shares = lines.map((l) => Math.trunc((diffCents * l.cents) / total));
+  shares[shares.length - 1] += diffCents - shares.reduce((t, v) => t + v, 0);
+  return { appliedCents, diffCents, lines: lines.map((l, i) => ({ row: l.row, shareCents: shares[i] })) };
+}
+
 // ---------------------------------------------------------------------------
 // 5. Validation
 // ---------------------------------------------------------------------------
