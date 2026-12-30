@@ -1526,6 +1526,7 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | A Listed column (listed or not, and a reserved unit's move-in) and a leasing filter; the unit's record puts a reservation first and splits into tabs (tasks, the unit, leasing, the plan); Leased is a switch. |
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | The same Listed column and leasing filter; a reservation shows first in the record. |
 | Design `/design` | good (g g g g g g g g) | Place map and listing cards, and the broker drop-down with Select all and Select none. |
+| Home `/home` | good (g g g g g g g g) | No layout change: an outside broker is sent to their units instead, and the Home tab is not shown to them. |
 
 ## Compliance: a unit once on the make-ready board, and no inspection asked for a unit someone lives in (Dec 30 2026)
 
