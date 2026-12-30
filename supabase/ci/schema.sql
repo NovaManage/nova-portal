@@ -5916,6 +5916,17 @@ CREATE FUNCTION public.trigger_leasing_inbox() RETURNS void
 ALTER FUNCTION public.trigger_leasing_inbox() OWNER TO postgres;
 
 --
+-- Name: trigger_leasing_reservations(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.trigger_leasing_reservations() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$ begin perform public.cron_call('/api/cron/leasing-reservations', 120000); end; $$;
+
+ALTER FUNCTION public.trigger_leasing_reservations() OWNER TO postgres;
+
+--
 -- Name: trigger_leasing_sync(); Type: FUNCTION; Schema: public; Owner: postgres
 --
 
@@ -9053,7 +9064,7 @@ CREATE TABLE public.leasing_rm_writes (
     detail jsonb DEFAULT '{}'::jsonb NOT NULL,
     ok boolean NOT NULL,
     error text,
-    CONSTRAINT leasing_rm_writes_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'move_in'::text, 'create_prospect'::text])))
+    CONSTRAINT leasing_rm_writes_action_check CHECK ((action = ANY (ARRAY['reserve'::text, 'move_in'::text, 'create_prospect'::text, 'transfer'::text, 'lost'::text, 'history'::text, 'release'::text])))
 );
 
 ALTER TABLE public.leasing_rm_writes OWNER TO postgres;
@@ -9062,7 +9073,7 @@ ALTER TABLE public.leasing_rm_writes OWNER TO postgres;
 -- Name: TABLE leasing_rm_writes; Type: COMMENT; Schema: public; Owner: postgres
 --
 
-COMMENT ON TABLE public.leasing_rm_writes IS 'Each reservation and move-in date the portal wrote to Rent Manager, with what was sent and Rent Manager''s answer. Written by the server only.';
+COMMENT ON TABLE public.leasing_rm_writes IS 'Each reservation, move-in date, release and move to another location the portal wrote to Rent Manager, with what was sent and Rent Manager''s answer. Written by the server only.';
 
 --
 -- Name: leasing_settings; Type: TABLE; Schema: public; Owner: postgres
@@ -9100,12 +9111,14 @@ CREATE TABLE public.leasing_settings (
     signature_address text,
     signature_fax text,
     inbox_alert_day date,
+    rm_prospect_url text,
     CONSTRAINT leasing_settings_autoreply_send_check CHECK (((NOT autoreply_send) OR autoreply_draft)),
     CONSTRAINT leasing_settings_autoreply_sources_check CHECK ((autoreply_sources <@ ARRAY['zillow'::text, 'website'::text, 'email'::text, 'other_site'::text, 'text'::text, 'phone'::text])),
     CONSTRAINT leasing_settings_first_contact_minutes_check CHECK (((first_contact_minutes >= 5) AND (first_contact_minutes <= 1440))),
     CONSTRAINT leasing_settings_follow_up_days_check CHECK (((follow_up_days >= 1) AND (follow_up_days <= 30))),
     CONSTRAINT leasing_settings_id_check CHECK ((id = 1)),
     CONSTRAINT leasing_settings_not_renter_senders_check CHECK ((cardinality(not_renter_senders) <= 500)),
+    CONSTRAINT leasing_settings_rm_prospect_url_check CHECK (((rm_prospect_url IS NULL) OR ((length(rm_prospect_url) <= 300) AND (rm_prospect_url ~ '^https://'::text)))),
     CONSTRAINT leasing_settings_showing_minutes_check CHECK (((showing_minutes >= 10) AND (showing_minutes <= 180))),
     CONSTRAINT leasing_settings_signature_address_check CHECK (((signature_address IS NULL) OR (length(signature_address) <= 200))),
     CONSTRAINT leasing_settings_signature_closing_check CHECK ((length(signature_closing) <= 60)),
@@ -9137,6 +9150,12 @@ COMMENT ON COLUMN public.leasing_settings.text_line IS 'The Telebroad line (ten 
 --
 
 COMMENT ON COLUMN public.leasing_settings.hidden_property_ids IS 'Properties never offered for a showing on the lead page, the calendar or free times.';
+
+--
+-- Name: COLUMN leasing_settings.rm_prospect_url; Type: COMMENT; Schema: public; Owner: postgres
+--
+
+COMMENT ON COLUMN public.leasing_settings.rm_prospect_url IS 'The address of a prospect in Rent Manager: {prospectId}, {displayId} and {locationId} are filled in. Set on Leasing setup.';
 
 --
 -- Name: leasing_showings; Type: TABLE; Schema: public; Owner: postgres
@@ -28456,6 +28475,13 @@ GRANT ALL ON FUNCTION public.trigger_inventory_weekly() TO service_role;
 
 REVOKE ALL ON FUNCTION public.trigger_leasing_inbox() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.trigger_leasing_inbox() TO service_role;
+
+--
+-- Name: FUNCTION trigger_leasing_reservations(); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.trigger_leasing_reservations() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trigger_leasing_reservations() TO service_role;
 
 --
 -- Name: FUNCTION trigger_leasing_sync(); Type: ACL; Schema: public; Owner: postgres
