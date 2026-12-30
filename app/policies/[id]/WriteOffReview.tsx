@@ -44,7 +44,7 @@ export default function WriteOffTable({ preview, refundLabel }: {
         defaultSort={null} totalsLabel={() => 'Total written off'}
         columns={[
           { key: 'month', label: 'Month', render: (m) => monthLabel(m.month) },
-          { key: 'amount', label: 'Written off', kind: 'money', total: fmtMoney(-preview.writtenOff) },
+          { key: 'amount', label: 'Written off', kind: 'money', total: fmtMoney(0 - preview.writtenOff) },
         ]} />
       <div className="n-pair"><span>{refundLabel}</span><Money value={preview.expectedRefund} /></div>
     </section>

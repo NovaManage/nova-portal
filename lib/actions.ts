@@ -887,7 +887,8 @@ export async function previewWriteOff(
     ok: true,
     months: [...byMonth.entries()].sort().map(([month, amount]) => ({ month, amount })),
     writtenOff: plan.result.writtenOff,
-    expectedRefund: plan.result.expectedRefund,
+    // A rewrite expects nothing but the credit typed (what it saves too), never what a cancellation would return.
+    expectedRefund: kind === 'rewrite' ? plan.credit : plan.result.expectedRefund,
     refundApplied: plan.result.refundApplied,
     cancellationMonthAdjustment: plan.result.cancellationMonthAdjustment,
     entries: plan.result.writeOffs.length,

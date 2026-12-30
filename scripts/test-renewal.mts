@@ -4,6 +4,7 @@
  * quote (lib/renewal-bind-check.ts), and renewing as one package or as separate policies
  * (lib/renewal-package.ts). Everything is pure, so it runs without a database.
  */
+import { fmtMoney } from '../components/ui/format.ts';
 import assert from 'node:assert/strict';
 import { buildFlow, currentBrokerQuotes, followUpDue, replyTo, STEP_KEYS } from '@/lib/renewal-flow';
 import { reviewPoints, toReview, reviewed, pastKey, pastLine, answeredKeys, type ReviewInput } from '@/lib/renewal-review';
@@ -874,6 +875,14 @@ t('ending a policy: the preview and the posting share one plan, which leaves rem
   // A removal's true-up to its return premium is the removal's too, for a refund and for a reopening.
   assert.match(between(s, 'async function removalsOf', 'async function premiumLedger'), /'remove_property', 'return_premium'/);
   assert.match(between(s, 'export async function reopenPolicy', '/* ---'), /removals\.entryIds\.has/);
+});
+
+t('the rewrite review shows the credit typed, not the refund a cancellation would expect, and nothing written off as $0.00', () => {
+  const preview = between(src('lib/actions.ts'), 'export async function previewWriteOff', 'export async function cancelPolicy');
+  assert.match(preview, /expectedRefund: kind === 'rewrite' \? plan\.credit : plan\.result\.expectedRefund/);
+  // -0 reads as ($0.00): the total is taken from zero, not negated.
+  assert.match(src('app/policies/[id]/WriteOffReview.tsx'), /fmtMoney\(0 - preview\.writtenOff\)/);
+  assert.equal(fmtMoney(0 - 0), '$0.00');
 });
 
 t('a property removed mid-term shows what its own removal wrote off, and where it went', () => {
