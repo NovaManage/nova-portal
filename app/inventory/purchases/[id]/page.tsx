@@ -32,11 +32,15 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
     loadItems(sb, { all: true }),
     sb.from('inventory_pieces').select('id, item_id, serial, status, purchase_line_id, intended_unit_id, created_at').in('purchase_line_id', lines.map((l) => l.id)).order('created_at').order('id'),
     p.document_id ? sb.from('inventory_documents').select('file_path, file_name').eq('id', p.document_id).maybeSingle() : Promise.resolve({ data: null }),
-    sb.from('inventory_rm_postings').select('id, kind, state, rm_ref, error, posted_at').eq('purchase_id', id).order('claimed_at'),
+    sb.from('inventory_rm_postings').select('id, kind, state, rm_ref, error, posted_at, needs_update_at').eq('purchase_id', id).order('claimed_at'),
     myPermissions(),
   ]);
   // Why it can't be edited or deleted now, in words; null while nothing from it has gone anywhere.
-  const { data: lock } = await sb.rpc('inventory_purchase_lock', { pid: id });
+  const [{ data: lock }, { data: editLock }] = await Promise.all([
+    sb.rpc('inventory_purchase_lock', { pid: id }), sb.rpc('inventory_purchase_edit_lock', { pid: id }),
+  ]);
+  // Edited after it went to Rent Manager, and not carried there yet (Rent Manager refused, or nobody who may post saved it).
+  const toUpdate = (posts ?? []).some((r: any) => r.needs_update_at);
   const lost = (posts ?? []).filter((r: any) => ['unknown', 'posting'].includes(r.state));
   const canPost = holds(perms, 'inventory.purchases.purchases', 'edit') && holds(perms, 'inventory.post_rm', 'allow');
   // Posted in full: the purchase order, its bill, and the document on the bill when there is one.
@@ -94,16 +98,16 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         <CardBody>
           {(posts?.length ?? 0) > 0 ? <DL items={posts!.map((r: any) => ({
             label: POSTING[r.kind] ?? r.kind,
-            value: `${STATE[r.state] ?? r.state}${r.rm_ref ? `\u00a0· ${r.rm_ref}` : ''}${r.error ? `\u00a0· ${r.error}` : ''}`,
+            value: `${STATE[r.state] ?? r.state}${r.rm_ref ? `\u00a0· ${r.rm_ref}` : ''}${r.needs_update_at ? '\u00a0· edited here, not updated there yet' : ''}${r.error ? `\u00a0· ${r.error}` : ''}`,
           }))} /> : <p className="n-muted">Not posted yet.</p>}
-          {canPost && p.status !== 'void' && !allPosted && lost.length === 0 && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} editable={!lock} />}
+          {canPost && p.status !== 'void' && (!allPosted || toUpdate) && lost.length === 0 && <PostPurchase purchaseId={p.id} again={(posts?.length ?? 0) > 0} update={allPosted && toUpdate} editable={!lock} />}
           {canPost && lost.length > 0 && <p className="n-muted">Rent Manager’s answer was lost: look for it there before anything posts again.</p>}
         </CardBody>
       </Card>
       {p.status !== 'void' && <Card>
         <CardHead title="Change it" />
         <CardBody>
-          <PurchaseActions purchaseId={p.id} lock={(lock as string | null) ?? null} canEdit={holds(perms, 'inventory.purchases.purchases', 'edit')}
+          <PurchaseActions purchaseId={p.id} lock={(lock as string | null) ?? null} editLock={(editLock as string | null) ?? null} canEdit={holds(perms, 'inventory.purchases.purchases', 'edit')}
             lost={canPost ? lost.map((r: any) => ({ id: r.id, label: POSTING[r.kind] ?? r.kind })) : []} />
         </CardBody>
       </Card>}

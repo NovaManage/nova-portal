@@ -135,7 +135,9 @@ check('a purchase order is approved, received when every appliance is in, and cl
   // Some still on the way: Receive takes the whole order, so it waits.
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Approved', PurchaseOrderDetails: lines([0, 0]) }, { linked: true, allIn: false }), []);
   // Received already (in Rent Manager, before the scan): never received twice; closed once tied to its own bill.
-  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: false }), ['close']);
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: true }), ['close']);
+  // Received in Rent Manager before the appliances came (NS69): left open until every one is scanned in.
+  assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: true, allIn: false }), []);
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: false, allIn: true }), []);
   assert.deepEqual(S.orderSteps({ StatusMessage: 'Fulfilled', PurchaseOrderDetails: lines([2, 2]) }, { linked: false, allIn: true }), []);
   // Closed: nothing.
@@ -149,6 +151,51 @@ check('a purchase order is approved, received when every appliance is in, and cl
   assert.match(fn, /po\.state !== 'posted'/);
   assert.match(fn, /r\.kind === 'vendor_bill' && r\.state === 'posted'/);
   assert.match(fn, /step === 'close' \? \{\} : \{ body: \{\} \}/);
+});
+check('an edited purchase changes its order lines in place, adds what is new, deletes what is gone, never raising what is billed', () => {
+  const old = [
+    { PurchaseOrderDetailID: 11, InventoryItemID: 61, Quantity: 4, Cost: 564.99, Comment: 'Fridge', PropertyID: 9, BilledQuantity: 4, UpdateDate: 'u1' },
+    { PurchaseOrderDetailID: 12, InventoryItemID: 61, Quantity: 1, Cost: 564.98, Comment: 'Fridge', PropertyID: 9, BilledQuantity: 1, UpdateDate: 'u2' },
+    { PurchaseOrderDetailID: 13, InventoryItemID: 58, Quantity: 1, Cost: 530.69, Comment: 'Range', PropertyID: 9, BilledQuantity: 1 },
+    { PurchaseOrderDetailID: 14, InventoryItemID: 0, Quantity: 0, Cost: 0, PropertyID: 9, IsNote: true },
+  ];
+  const r = S.planOrderLines(old, [
+    { InventoryItemID: 61, Quantity: 4, Cost: 564.99, Comment: 'Fridge', PropertyID: 9 },   // unchanged: left alone
+    { InventoryItemID: 61, Quantity: 2, Cost: 560, Comment: 'Fridge', PropertyID: 9 },      // takes 12: new cost, quantity up, billed stays 1
+    { InventoryItemID: 62, Quantity: 1, Cost: 600, Comment: 'Gas range', PropertyID: 9 },   // new item: added
+  ]);
+  assert.deepEqual(r.remove, [13]);   // the range is gone; the note is never touched
+  assert.equal(r.save.length, 2);
+  assert.deepEqual(r.save[0], { ...old[1], Quantity: 2, Cost: 560, BilledQuantity: 1 });   // saved whole, as read
+  assert.deepEqual(r.save[1], { InventoryItemID: 62, Quantity: 1, Cost: 600, Comment: 'Gas range', PropertyID: 9, SortOrder: 3 });
+  // Quantity down below what is billed: billed comes down with it.
+  const down = S.planOrderLines(old.slice(0, 1), [{ InventoryItemID: 61, Quantity: 3, Cost: 564.99, Comment: 'Fridge', PropertyID: 9 }]);
+  assert.equal(down.save[0].BilledQuantity, 3);
+  // Nothing changed: nothing sent.
+  assert.deepEqual(S.planOrderLines(old.slice(0, 1), [{ InventoryItemID: 61, Quantity: 4, Cost: 564.99, Comment: 'Fridge', PropertyID: 9 }]), { save: [], remove: [] });
+});
+check('an edited purchase saves its bill whole: each line kept in its place with the new amount, new places added, leftovers removed', () => {
+  const old = [
+    { BillDetailID: 1, ConcurrencyID: 1, SortOrder: 1, PropertyID: 9, Amount: 100, GLAccountID: 615, Comment: 'A', UnitID: -1 },
+    { BillDetailID: 2, ConcurrencyID: 1, SortOrder: 2, PropertyID: 9, Amount: 50, GLAccountID: 615, Comment: 'B', UnitID: -1 },
+  ];
+  assert.deepEqual(S.planBillLines(old, [{ SortOrder: 1, PropertyID: 9, Amount: 120, GLAccountID: 615, Comment: 'A2' }], '2026-12-24'),
+    [{ ...old[0], Amount: 120, Comment: 'A2' }]);
+  assert.deepEqual(S.planBillLines(old.slice(0, 1), [old[0], { SortOrder: 2, PropertyID: 9, Amount: 5, GLAccountID: 616, Comment: 'C' }], 'd'),
+    [old[0], { SortOrder: 2, PropertyID: 9, Amount: 5, GLAccountID: 616, Comment: 'C', PostDate: 'd' }]);
+});
+check('an edit goes to Rent Manager only where it may: an open order, an unpaid bill, each read back', () => {
+  const src = fs.readFileSync(new URL('../lib/inventory-rm.ts', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export async function updatePosted('), src.indexOf('const fmtCents'));
+  // The order changes only while Pending or Approved, not closed, and nothing on it received; otherwise only the bill.
+  assert.match(fn, /!order\.IsClosed && \(status === 'Pending' \|\| status === 'Approved'\) && !\(old as any\[\]\)\.some\(\(l\) => Number\(l\.QuantityReceived \?\? 0\) > 0\)/);
+  // The bill: refused once anything is paid on it, or it is reversed; saved whole with its ConcurrencyID (read in BILL_FIELDS).
+  assert.match(fn, /was\.IsFullyAllocated \|\| Number\(was\.AmountAllocated \?\? 0\) > 0/);
+  assert.match(fn, /was\.ReversalDate/);
+  assert.match(src, /const BILL_FIELDS = 'ID,ConcurrencyID,/);
+  // Each is read back against the purchase before its mark is cleared.
+  assert.ok(fn.indexOf('sum(now as any[]) !== sum(want)') < fn.indexOf('await done(po)'));
+  assert.ok(fn.indexOf('!== p.total_cents') < fn.indexOf('await done(bill)'));
 });
 check('the settings are saved with an update of row 1, never an upsert (no insert policy: RLS refused it)', () => {
   const src = fs.readFileSync(new URL('../lib/inventory-office.ts', import.meta.url), 'utf8');

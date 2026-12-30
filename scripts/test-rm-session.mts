@@ -240,18 +240,21 @@ await check('the management-fee override goes as Rent Manager\'s own app sends i
   assert.equal(isManagementFeeWarning({ Exception: 'HardCloseException' }), false);
 });
 
-await check('inventory writes only new purchase orders, bills, invoices and inventory items, a file on a bill, a bill tied to its order and an order approved, received or closed; never a payment, an edit or a delete', async () => {
+await check('inventory writes only new purchase orders, bills, invoices and inventory items, a file on a bill, a bill tied to its order, an order approved, received or closed, and an edited order’s lines; never a payment or any other edit or delete', async () => {
   const { store } = memoryStore(); setRmStoreForTests(store);
   fakeRentManager();
   for (const path of ['PurchaseOrders', 'Bills', 'Invoices', 'Bills/5/UploadAttachment', 'InventoryItems', 'PurchaseOrders/5/LinkToBill',
-    'PurchaseOrders/5/Approve', 'PurchaseOrders/5/Receive', 'PurchaseOrders/5/Close']) {
+    'PurchaseOrders/5/Approve', 'PurchaseOrders/5/Receive', 'PurchaseOrders/5/Close', 'PurchaseOrders/5/PurchaseOrderDetails']) {
     await withRm((c) => c.request('POST', path, { locationId: 3, body: [{}], scope: 'inventory' }));
   }
+  // An edited purchase's order lines that are gone, deleted from its order; nothing else is ever deleted.
+  await withRm((c) => c.request('DELETE', 'PurchaseOrders/5/PurchaseOrderDetails', { locationId: 3, query: { ids: '1' }, scope: 'inventory' }));
   for (const [method, path] of [['POST', 'Payments'], ['POST', 'Charges'], ['POST', 'Tenants'], ['DELETE', 'Bills/5'], ['POST', 'Bills/5'],
     ['POST', 'Invoices/5/UploadAttachment'], ['POST', 'HistoryNotes/5/UploadAttachment'], ['POST', 'InventoryItems/5'], ['DELETE', 'InventoryItems/5'],
     // Never reopened, unlinked or edited by the portal.
     ['POST', 'PurchaseOrders/5/Reopen'], ['DELETE', 'PurchaseOrders/5/UnlinkBill'], ['POST', 'PurchaseOrders/5'], ['POST', 'PurchaseOrders/x/LinkToBill'],
-    ['POST', 'PurchaseOrders/5/Unapprove'], ['DELETE', 'PurchaseOrders/5/Close'], ['POST', 'PurchaseOrders/5/ReceiveX']] as const) {
+    ['POST', 'PurchaseOrders/5/Unapprove'], ['DELETE', 'PurchaseOrders/5/Close'], ['POST', 'PurchaseOrders/5/ReceiveX'],
+    ['DELETE', 'PurchaseOrders/5'], ['DELETE', 'PurchaseOrders'], ['DELETE', 'Bills/5/BillDetails'], ['POST', 'PurchaseOrders/5/PurchaseOrderDetails/9']] as const) {
     await assert.rejects(withRm((c) => c.request(method, path, { locationId: 3, body: [{}], scope: 'inventory' })), /does not (write|delete)/, `${method} ${path}`);
   }
 });

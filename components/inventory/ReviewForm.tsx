@@ -48,7 +48,7 @@ const KIND_WORD: Record<string, string> = { fridge: 'fridge', range_electric: 'e
 const sizeWords = (m: { kind: string; size: string }) => (m.kind === 'fridge' ? `${m.size} cu ft fridge` : `${m.size}" ${KIND_WORD[m.kind] ?? m.kind}`);
 
 export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, paidWith, banks, items: startItems, canEdit, canPlanNoSerial, canCatalog = false,
-  replaceId = null }: {
+  replaceId = null, inRm = false }: {
   draft: Draft; fileName: string; fileUrl: string | null; doubts: string[]; problem: string | null; paidWith: string | null;
   banks: { id: number; name: string }[]; items: { id: string; name: string; tracked: boolean; category: string }[]; canEdit: boolean;
   /** Given "Bill an appliance to its planned unit": may plan an appliance whose serial isn't in yet. */
@@ -57,6 +57,8 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
   canCatalog?: boolean;
   /** Editing a saved purchase: saving replaces it (owner, Dec 29 2026). */
   replaceId?: string | null;
+  /** An edit of a purchase already in Rent Manager: saving changes its order and bill there too. */
+  inRm?: boolean;
 }) {
   const router = useRouter();
   const [d, setD] = useState(draft);
@@ -142,6 +144,7 @@ export default function ReviewForm({ draft, fileName, fileUrl, doubts, problem, 
           {unmatched > 0 && <Alert tone="warn" slim title={<>{unmatched === 1 ? 'One line needs' : `${unmatched} lines need`} an item, or “Not inventory”.</>} />}
           {note && <Alert tone="ok" slim title={note} />}
           {error && <Alert tone="stop" title="Not saved">{error}</Alert>}
+          {replaceId && inRm && <Alert tone="info" slim title="It is in Rent Manager: saving changes its purchase order and bill there too. A received order stays as it is in Rent Manager; only the bill changes." />}
           {canEdit && <Button variant="primary" block busy={busy} disabled={!costed.ok || unmatched > 0} onClick={save}>
             {replaceId ? 'Save the changes' : 'Save the purchase'}</Button>}
           {replaceId && <LinkButton block href={`/inventory/purchases/${replaceId}`}>Cancel, keep it as it was</LinkButton>}
