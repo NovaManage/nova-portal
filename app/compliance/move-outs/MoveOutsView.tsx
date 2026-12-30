@@ -87,7 +87,9 @@ function rangeOf(r: Range, today: string, dates?: { from: string; to: string }):
    page's list already leaves out what hasn't happened and units let again (but the one open now). */
 const needsAction = (m: MoveOut) => actionDue(m.status);
 /** The process was missed: done after the days allowed, or still not done past them. */
-const missed = (m: MoveOut) => m.status.onTime === false || (m.status.state !== 'done' && m.status.state !== 'scheduled' && m.status.overdue > 0);
+const missed = (m: MoveOut) => !neverEmpty(m) && (m.status.onTime === false || (m.status.state !== 'done' && m.status.state !== 'scheduled' && m.status.overdue > 0));
+/** The next tenant was already in when this lease was closed: the unit was never empty, so no inspection was missed. */
+const neverEmpty = (m: MoveOut) => !!m.reoccupied_on && m.reoccupied_on < m.move_out;
 /** The unit has a new tenant: the inspection question is past, so it is not on the Inspections tab. */
 const isLet = (r: MoveOut, today: string) => !!r.reoccupied_on && r.reoccupied_on <= today;
 
@@ -376,6 +378,7 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
     i ? { when: '', what: i.assigned_to ? `Assigned to ${i.assigned_to}` : 'Nobody assigned yet' } : null,
     { when: i?.completed_at ? fmtDate(nyDay(i.completed_at)) : '', what: s.state === 'done' ? 'Inspected' : 'Not inspected yet',
       who: s.state === 'done' ? `${plural(s.toDone ?? 0, 'day')} after the move-out${s.onTime ? ', on time' : `, over the ${inspectDays} allowed`}`
+        : isLet(r, today) ? 'Not needed: the unit is lived in'
         : s.overdue > 0 ? `${plural(s.overdue, 'day')} overdue (due ${fmtDate(s.dueBy)})` : `Due by ${fmtDate(s.dueBy)}` },
   ].filter(Boolean) as Array<{ when: string; what: string; who?: string }>;
 
@@ -396,11 +399,16 @@ function MoveOutRecord({ r, canMark, inspectDays, today, onClose, prev, next, po
         <Badge tone={upcoming && !i ? 'neutral' : stateTone(s)}>{upcoming && !i ? 'Not opened yet' : INSPECTION_LABEL[s.state]}</Badge>
         {isEviction(r) && <Badge tone="rose">Eviction</Badge>}
         {r.transfer && <Badge tone="teal">Transfer</Badge>}
-        {isLet(r, today) && <Badge>Let again {fmtDate(r.reoccupied_on)}</Badge>}
+        {isLet(r, today) && <Badge>{neverEmpty(r) ? 'Lived in since' : 'Let again'} {fmtDate(r.reoccupied_on)}</Badge>}
       </div>
       <ReservedNotice listing={listing} />
 
-      {s.state !== 'done' && !upcoming && s.overdue > 0 && (
+      {s.state !== 'done' && isLet(r, today) && (
+        <Alert tone="info" title="No inspection needed now">
+          Rent Manager has another tenant in this unit since {fmtDate(r.reoccupied_on)}{neverEmpty(r) ? `, before this lease was given its move-out of ${fmtDate(r.move_out)}` : ''}.
+        </Alert>
+      )}
+      {s.state !== 'done' && !upcoming && !isLet(r, today) && s.overdue > 0 && (
         <Alert tone="stop" title={`${plural(s.overdue, 'day')} overdue`}>
           {i ? (i.assigned_to ? `${i.assigned_to} has the inspection but has not completed it.` : 'The inspection is in AppWork but nobody is assigned to it.')
             : 'There is no move-out inspection in AppWork for this unit. Create it in AppWork and assign a technician.'}

@@ -1474,6 +1474,14 @@ Screenshots at 1440, 2752 and a phone at 160% text on the test project, scored a
 | Review a document `/inventory/purchases/review/[doc]` | good (g g g g g g g g) | An appliance of a size the catalog lacks is flagged in its line ("The catalog has no 8.6 cu ft fridge, so nothing was picked") with "Add “Fridge 8.6 CF”" in the alert for whoever edits the catalog; a line with no item offers "It’s an appliance size the catalog doesn’t have: add it" (type and size, then Add). The line's fields now stack with the system's tight gap. |
 | Setup `/inventory/setup` | good (g g g g g g g g) | The billing location's card has "Requested by (purchase orders)", picked from that location's active Rent Manager users, beside Nova's own property. |
 
+### Dec 29 2026: the agent paid by check, on a commission run
+
+Screenshots at 1440, 2752 and a phone at 160% text on a local copy of the test data with an invented commission run: nobody set, no list, a list with units to decide, the check to write, and done.
+
+| Page | Score | What changed |
+|---|---|---|
+| A commission run `/payroll/runs/[id]` | good (g g g g g g g g) | New Step 6, "Pay the agent paid by check": who is paid, four figures, one table of the listed units with what the check found, then the lines of the check to write. One main button that follows the state (check the list, look for the check, go on). A unit opens in a drawer with its back-charge, its correction or the decision. |
+
 ## Insurance: a property removed mid-term, on the policy's record (Dec 29 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with one property of a seeded four-property policy removed (undone after).
@@ -1518,3 +1526,20 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Make-ready board `/compliance/make-ready` | good (g g g g g g g g) | A Listed column (listed or not, and a reserved unit's move-in) and a leasing filter; the unit's record puts a reservation first and splits into tabs (tasks, the unit, leasing, the plan); Leased is a switch. |
 | Move-outs `/compliance/move-outs` | good (g g g g g g g g) | The same Listed column and leasing filter; a reservation shows first in the record. |
 | Design `/design` | good (g g g g g g g g) | Place map and listing cards, and the broker drop-down with Select all and Select none. |
+
+## Compliance: a unit once on the make-ready board, and no inspection asked for a unit someone lives in (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with a second, archived card added for one vacant unit and a move-out from a unit already lived in (both removed after).
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | A unit is listed once, in its current turn; "Every vacant unit" and the line under the title leave out units someone lives in. The line reads "… vacant units still to turn in all". No layout change. |
+| Move-outs `/compliance/move-outs` | good (g g g g g g g g) | A unit another tenant already lives in is past the question; opened, its badge reads "Lived in since …" beside the inspection's. The panel says no inspection is needed and why, in place of the overdue alert. No layout change. |
+
+## Compliance: every vacant unit, ready ones included (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project.
+
+| Page | Score | What changed |
+|---|---|---|
+| Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |

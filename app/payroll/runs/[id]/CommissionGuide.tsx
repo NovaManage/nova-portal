@@ -8,8 +8,9 @@
  *   1. Load the Fingercheck file     — what was read, what was left out and why
  *   2. Check in Rent Manager         — move-ins, rents, transfers, renewals, earlier back-bills
  *   3. Review each line              — the judgement: rent, flags, overrides, the rows behind it
- *   4. Run the payroll in Fingercheck, 5. bill the owners, 6. tell the approver, 7. the ledger,
- *   8. pay the bills, 9. send the wire to Fingercheck, 10. close the run
+ *   4. Run the payroll in Fingercheck, 5. bill the owners, 6. pay the agent paid by check, from the
+ *   list they send (./AgentStep), 7. tell the approver, 8. the ledger, 9. pay the bills, 10. send the
+ *   wire to Fingercheck, 11. close the run
  *
  * Nothing here is a second calculation: every figure is the run's own (lib/payroll-load), and
  * where each step stands is worked out from it on the page.
@@ -29,20 +30,21 @@ import {
 import { isHiddenText, noteSeed } from '@/lib/permissions/redact';
 import { dropApplies, periodLabel } from '@/lib/payroll';
 import { importInto, setAdjustment, setRunStatus, dropImportedRow } from '@/lib/payroll-run-actions';
-import { checkCommissionInRm, lookForCommissionChecks, sendCommissionSummary } from '@/lib/payroll-commission-actions';
+import { checkAgentList, checkCommissionInRm, lookForCommissionChecks, sendCommissionSummary } from '@/lib/payroll-commission-actions';
 import { checkGlNow, markBillPaid, readPaymentsNow, tickItem } from '@/lib/payroll-guide-actions';
 import { addReminder } from '@/lib/payroll-reminder-actions';
+import AgentStep from './AgentStep';
 import ReminderDrawer from '@/components/payroll/ReminderDrawer';
 import { commissionSummary } from '@/lib/payroll-commission-summary';
 
-type StepKey = 'file' | 'rm' | 'review' | 'process' | 'wire' | 'post' | 'tovi' | 'gl' | 'pay' | 'close';
+type StepKey = 'file' | 'rm' | 'review' | 'process' | 'wire' | 'post' | 'agent' | 'tovi' | 'gl' | 'pay' | 'close';
 type Status = 'done' | 'needs_you' | 'waiting' | 'not_started' | 'locked';
 type Step = { key: StepKey; n: number; title: string; status: Status; line: string; open: string[] };
 
 const PHASES: { title: string; steps: StepKey[] }[] = [
   { title: 'Gather', steps: ['file', 'rm'] },
   { title: 'Decide', steps: ['review'] },
-  { title: 'Pay & bill', steps: ['process', 'post', 'tovi'] },
+  { title: 'Pay & bill', steps: ['process', 'post', 'agent', 'tovi'] },
   { title: 'Finish', steps: ['gl', 'pay', 'wire', 'close'] },
 ];
 const WHY: Record<StepKey, string> = {
@@ -52,6 +54,7 @@ const WHY: Record<StepKey, string> = {
   process: 'The agents are paid first: a Special Payroll in Fingercheck for the commission dates. Owners are billed only for what it actually paid, so the bills wait for its checks.',
   wire: 'Fingercheck pays the agents’ direct deposits only once Nova’s wire for them arrives, usually the business day after the payroll is processed. Until it is ticked, the notice list is emailed each business morning and afternoon.',
   post: 'The portal posts each location’s bill to the owners and Nova’s commission invoices into Rent Manager, reads every one back and checks it line by line. No files to import.',
+  agent: 'The agent who is not on payroll sends a list of the move-ins they are owed for and is paid by check. Each one has to be a move-in whose owner was charged, and not paid for already.',
   tovi: 'There is nothing to approve on a commission run. The approver gets a short summary of what it came to: cost, what goes back to owners, and who was paid.',
   gl: 'Fingercheck’s general ledger for the commission payroll is imported into Nova South. The portal reads it back until every check’s journal and the ACH match.',
   pay: 'You pay the bills in Rent Manager; the portal ticks each one off once Rent Manager shows it paid. This does not hold up closing the run.',
@@ -64,13 +67,14 @@ const DONE_WHEN: Record<StepKey, string> = {
   process: 'Fingercheck has the commission checks and their gross matches the file to the cent.',
   wire: 'the wire, and any reminder on this run, is ticked.',
   post: 'every bill and invoice is in Rent Manager, read back and checked.',
+  agent: 'every unit on the list is settled and the check in Rent Manager pays exactly those (or there was no list this month).',
   tovi: 'the summary has been sent.',
   gl: 'the ledger is in Rent Manager and every check and the ACH match.',
   pay: 'Rent Manager shows every bill paid (or one is ticked paid by hand).',
   close: 'the run is closed.',
 };
 const PLACE: Record<StepKey, string> = {
-  file: 'From Fingercheck', rm: 'In Rent Manager', review: 'In the portal', process: 'In Fingercheck', wire: 'At the bank', post: 'To Rent Manager',
+  file: 'From Fingercheck', rm: 'In Rent Manager', review: 'In the portal', process: 'In Fingercheck', wire: 'At the bank', post: 'To Rent Manager', agent: 'In Rent Manager',
   tovi: 'By email', gl: 'In Rent Manager', pay: 'In Rent Manager', close: 'In the portal',
 };
 const TONE: Record<Status, 'ok' | 'warn' | 'neutral'> = { done: 'ok', needs_you: 'warn', waiting: 'neutral', not_started: 'neutral', locked: 'neutral' };
@@ -149,6 +153,12 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
   const wireLeft = wireOwnLeft + otherReminders.filter((i) => !i.done).length;
   const wireSent = (wire.items as any[]).find((i) => i.key === 'wire_sent')?.done ?? null;
 
+  const agent = after.agent ?? {};
+  const agentDone = Boolean(agent.none || agent.judged?.done);
+  // A portal that has nobody set as paid by check is not held up by the step.
+  const agentOk = agentDone || !agent.who;
+  const readyToClose = allPosted && processedOk && !wireLeft && agentOk;
+
   /* Where each step stands, worked out from the run. */
   const steps: Step[] = useMemo(() => {
     const s: Step[] = [];
@@ -178,37 +188,53 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
       line: allPosted ? `${posted.length} in Rent Manager, ${fmtMoney(billTotal)} billed` : !processedOk || blocked ? 'Unlocks when Fingercheck has paid it'
         : `${posted.length} of ${expectedDocs} in Rent Manager`,
       open: !processedOk || blocked || allPosted ? [] : [`${expectedDocs - posted.length} bill${expectedDocs - posted.length === 1 ? '' : 's'} and invoices still to post.`] });
-    s.push({ key: 'tovi', n: 6, title: 'Send the approver the summary',
+    /* The agent paid by check (owner, Dec 29 2026): after the owners are billed, since being on this payroll,
+       and charged to the owner, is what proves a move-in on the list. */
+    const aj = agent.judged;
+    s.push({ key: 'agent', n: 6, title: 'Pay the agent paid by check',
+      status: agentDone ? 'done' : !allPosted ? 'locked' : 'needs_you',
+      line: agentDone ? (agent.none ? 'No list this month' : aj.payCents === 0 ? 'Nothing to pay on the list'
+        : aj.payCents == null ? 'Paid, and the check matches the list' : `${fmtMoney(aj.payCents / 100)} paid, and the check matches the list`)
+        : !allPosted ? 'Unlocks when the owners are billed' : !agent.who ? 'Say who is paid by check' : !agent.list ? 'Waiting for the list'
+        : !agent.checkedAt ? 'The list is not checked yet' : aj.needs ? `${aj.needs} of ${aj.rows.length} on the list need a look`
+        : aj.wrong.length ? 'The check does not match the list' : 'Ready for the check',
+      open: agentDone || !allPosted ? [] : !agent.who ? ['Nobody is set as the agent paid by check.'] : !agent.list ? ['The agent’s list is not in yet.']
+        : !agent.checkedAt ? ['The list has not been checked in Rent Manager.']
+        : [...(aj.needs ? [`${aj.needs} unit${aj.needs === 1 ? '' : 's'} on the list need${aj.needs === 1 ? 's' : ''} a look.`] : []), ...aj.wrong,
+          ...(!aj.needs && aj.rows.some((r: any) => r.pay && r.paidOn?.kind !== 'check') ? ['The check is not in Rent Manager yet.'] : [])] });
+    s.push({ key: 'tovi', n: 7, title: 'Send the approver the summary',
       status: after.summary ? 'done' : blocked ? 'locked' : 'needs_you',
       line: after.summary ? `Sent ${fmtDateTime(after.summary.at)}` : blocked ? 'Unlocks when every line is settled' : 'Not sent yet',
       open: !after.summary && !blocked ? ['The approver has not had the summary.'] : [] });
-    s.push({ key: 'gl', n: 7, title: 'General ledger in Rent Manager',
+    s.push({ key: 'gl', n: 8, title: 'General ledger in Rent Manager',
       status: !processedOk ? 'locked' : gl?.ok ? 'done' : 'waiting',
       line: !processedOk ? 'Unlocks when the payroll is processed' : !gl ? 'Not looked for yet'
         : gl.ok ? `All ${gl.checks} checks and the ACH match` : gl.imported ? `${gl.bad} of ${gl.checks} checks don’t match` : 'Not imported yet',
       open: [] });
-    s.push({ key: 'pay', n: 8, title: 'Pay the bills in Rent Manager',
+    s.push({ key: 'pay', n: 9, title: 'Pay the bills in Rent Manager',
       status: !postedBills.length ? 'locked' : unpaid.length ? 'waiting' : 'done',
       line: !postedBills.length ? 'Unlocks when the bills are posted' : unpaid.length ? `${postedBills.length - unpaid.length} of ${postedBills.length} paid` : 'All paid',
       open: [] });
     /* The wire for the direct deposits (owner, Nov 23 2026): the last step before closing, locked
        until Fingercheck has processed the payroll (owner, Nov 24 2026: no ticking it early). */
-    s.push({ key: 'wire', n: 9, title: 'Send the wire to Fingercheck',
+    s.push({ key: 'wire', n: 10, title: 'Send the wire to Fingercheck',
       status: wireOwnLeft === 0 ? 'done' : !processed ? 'locked' : 'needs_you',
       line: wire.off && !wireSent ? 'Off: Fingercheck drafts the account, so no wire is sent'
         : wireOwnLeft === 0 ? `Sent${wireSent?.at ? ` ${fmtDateTime(wireSent.at)}` : ''}` : !processed ? 'Unlocks when Fingercheck has processed it'
         : `Due ${fmtDate(wire.dueOn)}`,
       open: wireOwnLeft && processed ? [`${wireOwnLeft} to tick: the wire${wireOwnLeft > 1 ? ' and reminders' : ''}.`] : [] });
-    s.push({ key: 'close', n: 10, title: 'Close the run',
-      status: closed ? 'done' : allPosted && processedOk && !wireLeft ? 'needs_you' : 'locked',
-      line: closed ? 'Closed' : allPosted && processedOk && !wireLeft ? 'Ready to close'
-        : allPosted && processedOk ? 'Unlocks when the wire and every reminder are ticked' : 'Unlocks when the bills are in Rent Manager',
+    s.push({ key: 'close', n: 11, title: 'Close the run',
+      status: closed ? 'done' : readyToClose ? 'needs_you' : 'locked',
+      line: closed ? 'Closed' : readyToClose ? 'Ready to close'
+        : allPosted && processedOk && !agentOk ? 'Unlocks when the agent paid by check is settled' : allPosted && processedOk ? 'Unlocks when the wire and every reminder are ticked' : 'Unlocks when the bills are in Rent Manager',
       open: [] });
-    /* The wire off and not sent on this run: the step leaves the list and closing moves up (owner, Nov 24 2026). */
-    if (wire.off && !wireSent) return s.filter((x) => x.key !== 'wire').map((x) => (x.key === 'close' ? { ...x, n: x.n - 1 } : x));
-    return s;
+    /* The wire off and not sent on this run: the step leaves the list and closing moves up (owner, Nov 24 2026).
+       So does the agent's on a run closed before it had one. */
+    return s.filter((x) => !(x.key === 'wire' && wire.off && !wireSent) && !(x.key === 'agent' && closed && !agent.list && !agent.none))
+      .map((x, i) => ({ ...x, n: i + 1 }));
   }, [file, fileRows.length, rmCheck, rmStale, needsLook.length, review.length, blocked, processed, tie, processedOk,
-    allPosted, posted.length, expectedDocs, after.summary, gl, postedBills.length, unpaid.length, billTotal, closed, wireLeft, wireOwnLeft, wireSent, wire.dueOn, wire.off]);
+    allPosted, posted.length, expectedDocs, after.summary, gl, postedBills.length, unpaid.length, billTotal, closed, wireLeft, wireOwnLeft, wireSent, wire.dueOn, wire.off,
+    agent, agentDone, agentOk, readyToClose]);
 
   const currentKey = (steps.find((s) => s.status === 'needs_you') ?? steps.find((s) => s.status !== 'done') ?? steps[steps.length - 1]).key;
   const valid = (k: any): k is StepKey => steps.some((s) => s.key === k);
@@ -324,6 +350,9 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
                   <PostStep checks={checks} billTotal={billTotal} invTotal={invTotal} agrees={agrees} posted={posted}
                     expected={expectedDocs} job={after.job} />
                 )}
+                {step.key === 'agent' && allPosted && (
+                  <AgentStep run={run} agent={agent} period={period} canEdit={canEdit} act={act} busy={busy} />
+                )}
                 {step.key === 'tovi' && !blocked && (
                   <ApproverStep review={review} result={result} groups={groups} processed={processed} sent={after.summary} />
                 )}
@@ -341,9 +370,9 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
                 )}
 
                 <StepFoot
-                  reason={stepReason(step, blocked, needsLook.length, canClose, { processedOk, allPosted: allPosted && !wireLeft, canSend: can.send })}
+                  reason={stepReason(step, blocked, needsLook.length, canClose, { readyToClose, canSend: can.send })}
                   action={stepAction(step, { nextStep, go, run, act, busy, canEdit, canClose, mayEdit, closed, blocked, file,
-                    processedOk, allPosted: allPosted && !wireLeft, canSend: can.send })} />
+                    processedOk, readyToClose, agent, allPosted, canSend: can.send })} />
               </div>
             </CardBody>
           </Card>
@@ -379,7 +408,7 @@ export default function CommissionGuide({ run, period, inputs, adjustments, resu
 function stepReason(step: Step, blocked: boolean, open: number, canClose: boolean, x: any = {}) {
   if (step.key === 'review' && open) return `${open} line${open === 1 ? '' : 's'} still need${open === 1 ? 's' : ''} a look`;
   if (step.key === 'tovi' && !x.canSend) return 'Sending to the approver is not one of your permissions';
-  if (step.key === 'close' && !(x.allPosted && x.processedOk)) return 'Not until the bills are in Rent Manager and the wire is ticked';
+  if (step.key === 'close' && !x.readyToClose) return 'Not until the steps before it are done: the bills in Rent Manager, the agent paid by check, and every tick';
   if (step.key === 'close' && !canClose) return 'Closing a run is not one of your permissions';
   return undefined;
 }
@@ -402,6 +431,13 @@ function stepAction(step: Step, x: any) {
   }
   // The post's own button is in the documents below: one main action on the screen.
   if (step.key === 'post') return next ? <Button onClick={() => x.go(next.key)}>Go to Step {next.n}: {next.title}</Button> : null;
+  if (step.key === 'agent') {
+    const a = x.agent;
+    if (!x.canEdit || !x.allPosted || step.status === 'done') return toNext;
+    if (!a.who || !a.list || (a.checkedAt && a.judged?.needs)) return null;        // the step's own buttons do the next thing
+    return <Button variant="primary" busy={x.busy} onClick={() => x.act(() => checkAgentList(x.run.id))}>
+      {a.checkedAt ? 'Look for the check in Rent Manager' : 'Check the list in Rent Manager'}</Button>;
+  }
   if (step.key === 'tovi') {
     return x.canEdit && x.canSend && !x.blocked
       ? <Button variant="primary" busy={x.busy} onClick={() => x.act(() => sendCommissionSummary(x.run.id))}>
@@ -418,7 +454,7 @@ function stepAction(step: Step, x: any) {
     if (!x.mayEdit || !x.canClose) return <Button variant="primary" disabled>{x.closed ? 'Re-open' : 'Close the run'}</Button>;
     return x.closed
       ? <Button busy={x.busy} onClick={() => x.act(() => setRunStatus(x.run.id, 'open'))}>Re-open the run</Button>
-      : <Button variant="primary" busy={x.busy} disabled={!(x.allPosted && x.processedOk)} onClick={() => x.act(() => setRunStatus(x.run.id, 'closed'))}>Close the run</Button>;
+      : <Button variant="primary" busy={x.busy} disabled={!x.readyToClose} onClick={() => x.act(() => setRunStatus(x.run.id, 'closed'))}>Close the run</Button>;
   }
   return null;
 }
@@ -846,7 +882,7 @@ function PostStep({ checks, billTotal, invTotal, agrees, posted, expected, job }
   );
 }
 
-/* --------------------------------------------------------------- step 6 */
+/* --------------------------------------------------------------- step 7 */
 
 function ApproverStep({ review, result, groups, processed, sent }: any) {
   const s = commissionSummary({ review, bills: result.bills ?? [], groups, checks: processed });
@@ -893,7 +929,7 @@ function ApproverStep({ review, result, groups, processed, sent }: any) {
   );
 }
 
-/* --------------------------------------------------------------- step 7 */
+/* --------------------------------------------------------------- step 8 */
 
 function GlStep({ gl, base }: any) {
   return (
@@ -910,7 +946,7 @@ function GlStep({ gl, base }: any) {
   );
 }
 
-/* --------------------------------------------------------------- step 8 */
+/* --------------------------------------------------------------- step 9 */
 
 function PayStep({ run, bills, payments, checkedAt, canMark, act, busy }: any) {
   if (!bills.length) return <Empty title="No bills in Rent Manager yet">They are listed here once Step 5 has posted them.</Empty>;

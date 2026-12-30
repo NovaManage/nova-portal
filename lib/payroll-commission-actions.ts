@@ -14,30 +14,17 @@ import { payReader } from '@/lib/permissions/pay-reader';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { rmConfigured } from '@/lib/rm-client';
 import { analyseCommission, type LineTarget } from '@/lib/payroll-commission-rm';
+import { AGENT_SETTING, codeKey, parseAgentList, readAgentSetting, type AgentUnit } from '@/lib/payroll-commission-agent';
 
 // The portal's one action answer (lib/actions.ts), passed on for the pages that import it from here.
 import type { Result } from '@/lib/actions';
 export type { Result };
 
-export async function checkCommissionInRm(runId: string): Promise<Result> {
-  const sb = await supabaseServer();
-  const may = await refusalAll(sb, [['payroll.runs', 'edit']]);
-  if (may) return { ok: false, error: may };
-  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not set up on this portal, so nothing could be checked.' };
-
-  // Run inputs carry pay: read and written through the reader after the Edit check above.
-  const { db } = await payReader(sb);
-  const { data: run } = await db.from('payroll_runs').select('status, run_type').eq('id', runId).maybeSingle();
-  if (!run) return { ok: false, error: 'No such run.' };
-  if (run.run_type !== 'commission') return { ok: false, error: 'Only a commission run is checked this way.' };
-  if (run.status === 'closed') return { ok: false, error: 'This run is closed. Re-open it before checking it again.' };
-
-  const { computeRunFull } = await import('@/lib/payroll-run-compute');
-  const full = await computeRunFull(db, runId);
-  if (!full) return { ok: false, error: 'No such run.' };
-  const review: any[] = full.result?.review ?? [];
-  if (!review.length) return { ok: false, error: 'Load the commission file first: there are no lines to check.' };
-
+/**
+ * Where each payroll property is in Rent Manager, and every Nova location (for transfers between them).
+ * Only after an Edit check on Pay runs: it reads with the service client.
+ */
+async function rmPlaces(db: any) {
   /* Where each payroll property is in Rent Manager: its confirmed link to a portal property, which
      is one Rent Manager location and property (Administration › Properties). Never by name alone. */
   /* The links and Rent Manager's property list are readable with one's own session only by
@@ -62,6 +49,31 @@ export async function checkCommissionInRm(runId: string): Promise<Result> {
     .map((p) => [p.short_name, p.portfolio ?? p.listing_location ?? null]));
   const shortAt = new Map<string, string>();
   for (const [short, at] of rmOf) shortAt.set(`${at.locationId}|${at.propertyId}`, short);
+  const locations = [...new Map(((rmLocs ?? []) as any[]).map((l) => [Number(l.location_id), String(l.location_name)])).entries()]
+    .map(([id, name]) => ({ id, name })).sort((a, b) => a.id - b.id);
+  return { rmOf, portfolio, shortAt, locations };
+}
+
+export async function checkCommissionInRm(runId: string): Promise<Result> {
+  const sb = await supabaseServer();
+  const may = await refusalAll(sb, [['payroll.runs', 'edit']]);
+  if (may) return { ok: false, error: may };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not set up on this portal, so nothing could be checked.' };
+
+  // Run inputs carry pay: read and written through the reader after the Edit check above.
+  const { db } = await payReader(sb);
+  const { data: run } = await db.from('payroll_runs').select('status, run_type').eq('id', runId).maybeSingle();
+  if (!run) return { ok: false, error: 'No such run.' };
+  if (run.run_type !== 'commission') return { ok: false, error: 'Only a commission run is checked this way.' };
+  if (run.status === 'closed') return { ok: false, error: 'This run is closed. Re-open it before checking it again.' };
+
+  const { computeRunFull } = await import('@/lib/payroll-run-compute');
+  const full = await computeRunFull(db, runId);
+  if (!full) return { ok: false, error: 'No such run.' };
+  const review: any[] = full.result?.review ?? [];
+  if (!review.length) return { ok: false, error: 'Load the commission file first: there are no lines to check.' };
+
+  const { rmOf, portfolio, shortAt, locations } = await rmPlaces(db);
 
   const targets: LineTarget[] = review.map((r) => ({
     key: `${r.code}|${r.typeCode}`, code: r.code, typeCode: r.typeCode, unitName: r.unit ?? null,
@@ -71,8 +83,6 @@ export async function checkCommissionInRm(runId: string): Promise<Result> {
       : !rmOf.has(r.shortName) ? `${r.shortName} is not tied to a Rent Manager property yet (Administration › Properties).` : null,
   }));
 
-  const locations = [...new Map(((rmLocs ?? []) as any[]).map((l) => [Number(l.location_id), String(l.location_name)])).entries()]
-    .map(([id, name]) => ({ id, name })).sort((a, b) => a.id - b.id);
   const { readCommissionRm } = await import('@/lib/payroll-commission-rm-read');
   let read;
   try {
@@ -205,4 +215,199 @@ export async function sendCommissionSummary(runId: string): Promise<Result> {
   revalidatePath(`/payroll/runs/${runId}`);
   return lost ? { ok: true, message: `Sent to ${email}, but the run could not record it (${lost}).` }
     : { ok: true, message: `Sent to ${email}.` };
+}
+
+/* ----------------------------------------------- the agent paid by check (their list) */
+
+/** What the run keeps of the agent's step, on its guide row. */
+async function changeAgent(sb: any, runId: string, change: (a: any) => any): Promise<string | null> {
+  const { changeGuideState } = await import('@/lib/payroll-guide-state');
+  const { tableReader } = await import('@/lib/permissions/pay-reader');
+  return changeGuideState((await tableReader(sb, 'payroll_run_guide')).db, runId, (s) => {
+    s.commission = { ...(s.commission ?? {}), agent: change(s.commission?.agent ?? {}) };
+  });
+}
+async function agentUnits(db: any): Promise<Map<string, AgentUnit>> {
+  const { loadReference } = await import('@/lib/payroll-load');
+  const { todayNY } = await import('@/lib/dates');
+  return (await loadReference(todayNY(), db)).units as Map<string, AgentUnit>;
+}
+const agentLogged = async (sb: any, runId: string, userId: string | null, text: string) => {
+  const { logEvent } = await import('@/lib/payroll-notify');
+  await logEvent(sb, runId, userId, 'agent', 'agent', text);
+};
+const NOT_KEPT = (why: string): Result => ({ ok: false, error: `The run could not record it (${why}). Try again.` });
+/** The list says what the agent is paid, so it needs Edit on commission amounts, as the commission file does. */
+async function agentEditor(runId: string) {
+  const c = await commissionEditor(runId);
+  if ('error' in c) return c;
+  const { fileEditRefusal } = await import('@/lib/permissions/pay-reader');
+  const locked = await fileEditRefusal(c.sb, 'commission');
+  return locked ? { error: locked } as const : c;
+}
+
+/**
+ * The agent's list for this run: pasted, or a PDF or photo of it. A new list starts the step again: what
+ * Rent Manager said, and what was decided, was about the old one.
+ */
+export async function loadAgentList(runId: string, from: { text?: string; base64?: string; name?: string }): Promise<Result> {
+  const c = await agentEditor(runId);
+  if ('error' in c) return { ok: false, error: c.error as string };
+  let text = String(from?.text ?? '').slice(0, 20_000);
+  if (from?.base64) {
+    const { readAgentFile } = await import('@/lib/payroll-commission-agent-read');
+    try { text = await readAgentFile(c.sb, new Uint8Array(Buffer.from(from.base64, 'base64')), runId); }
+    catch (e: any) { return { ok: false, error: `${e?.message ?? 'That file could not be read.'} You can paste the list instead.` }; }
+  }
+  const list = parseAgentList(text, await agentUnits(c.db));
+  if (!list.lines.length) return { ok: false, error: 'No unit was found on that list. Each line should have a unit on it, like 50-N415.' };
+  if (list.lines.length > 200) return { ok: false, error: 'That is over 200 units, which is not one month’s list.' };
+  const lost = await changeAgent(c.sb, runId, () => ({ list: { ...list, at: new Date().toISOString(), by: c.userId,
+    fileName: from?.base64 ? String(from.name ?? 'The list').slice(0, 200) : null } }));
+  if (lost) return NOT_KEPT(lost);
+  await agentLogged(c.sb, runId, c.userId, `Loaded the list from the agent paid by check: ${list.lines.length} unit${list.lines.length === 1 ? '' : 's'}`);
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: `Read ${list.lines.length} unit${list.lines.length === 1 ? '' : 's'} from the list.` };
+}
+
+/** Corrects one line's unit: a slip on the list, or a character read wrong. The line itself is kept as it was sent. */
+export async function fixAgentUnit(runId: string, i: number, was: string, code: string): Promise<Result> {
+  const c = await agentEditor(runId);
+  if ('error' in c) return { ok: false, error: c.error as string };
+  const unit = (await agentUnits(c.db)).get(codeKey(code));
+  if (!unit) return { ok: false, error: `There is no unit ${String(code).trim().slice(0, 40) || '(nothing typed)'} on the listing.` };
+  let took = false;
+  const lost = await changeAgent(c.sb, runId, (a) => {
+    const line = a.list?.lines?.[i];
+    took = Boolean(line && line.code === was);
+    if (!took) return a;
+    const lines = a.list.lines.map((l: any, j: number) => (j === i ? { ...l, code: unit.code } : l));
+    // Rent Manager was not asked about this unit, so the list is checked again.
+    return { ...a, list: { ...a.list, lines, at: new Date().toISOString() } };
+  });
+  if (lost) return NOT_KEPT(lost);
+  if (!took) return { ok: false, error: 'The list changed since this page was opened. Look at it again.' };
+  await agentLogged(c.sb, runId, c.userId, `Read ${was} on the agent’s list as ${unit.code}`);
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: `Read as ${unit.code}. Check the list in Rent Manager again.` };
+}
+
+/** Checks every unit on the list in Rent Manager: the move-in, what its owner was charged, and what the agent was already paid. */
+export async function checkAgentList(runId: string): Promise<Result> {
+  const c = await agentEditor(runId);
+  if ('error' in c) return { ok: false, error: c.error as string };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not set up on this portal, so nothing could be checked.' };
+  const [{ data: g }, { data: setting }] = await Promise.all([
+    c.db.from('payroll_run_guide').select('state').eq('run_id', runId).maybeSingle(),
+    c.db.from('payroll_settings').select('value').eq('key', AGENT_SETTING).maybeSingle(),
+  ]);
+  const who = readAgentSetting((setting as any)?.value);
+  if (!who) return { ok: false, error: 'Say who is paid by check first.' };
+  const list = (g as any)?.state?.commission?.agent?.list;
+  if (!list?.lines?.length) return { ok: false, error: 'Load the agent’s list first.' };
+
+  const per = (c.run as any).payroll_periods;
+  const period = { startsOn: per.starts_on as string, endsOn: per.ends_on as string };
+  const units = await agentUnits(c.db);
+  const { rmOf, portfolio, shortAt, locations } = await rmPlaces(c.db);
+  const mine = [...new Map((list.lines as any[]).map((l) => units.get(codeKey(l.code))).filter(Boolean)
+    .map((u: any) => [codeKey(u.code), u as AgentUnit])).values()];
+  const targets: LineTarget[] = mine.map((u) => ({ key: codeKey(u.code), code: u.code, typeCode: 'MI', unitName: u.rmUnit ?? null,
+    shortName: u.shortName, portfolio: u.shortName ? portfolio.get(u.shortName) ?? null : null,
+    rm: u.shortName ? rmOf.get(u.shortName) ?? null : null,
+    why: u.shortName ? `${u.shortName} is not tied to a Rent Manager property yet (Administration › Properties).` : 'The unit has no property on the listing.' }));
+
+  const at = new Date().toISOString();
+  let findings, payments, errors: string[];
+  try {
+    const { readCommissionRm } = await import('@/lib/payroll-commission-rm-read');
+    const { readAgentPayments } = await import('@/lib/payroll-commission-agent-rm');
+    const read = await readCommissionRm(targets, period, locations);
+    const needed = new Set(targets.filter((t) => t.rm).map((t) => locations.find((l) => l.id === t.rm!.locationId)?.name));
+    const failed = read.errors.filter((e) => [...needed].some((n) => e.startsWith(`${n}:`)));
+    if (failed.length) return { ok: false, error: `Rent Manager could not be read for ${failed.join('; ')}. The last check stands.` };
+    errors = read.errors;
+    findings = Object.fromEntries(analyseCommission(targets, read.reads, period,
+      (loc, prop) => { const s = shortAt.get(`${loc}|${prop}`); return s ? portfolio.get(s) ?? null : null; }).map((f) => [f.key, f]));
+    payments = await readAgentPayments(who, period);
+  } catch (e: any) {
+    return { ok: false, error: `Rent Manager could not be read: ${e?.message ?? String(e)}. The last check stands.` };
+  }
+  // Read about the list as it was: one changed meanwhile shows as not checked (its time is later).
+  const lost = await changeAgent(c.sb, runId, (a) => ({ ...a, rm: { at, by: c.userId, findings, payments, errors } }));
+  if (lost) return NOT_KEPT(lost);
+  await agentLogged(c.sb, runId, c.userId, `Checked the agent’s list in Rent Manager: ${mine.length} unit${mine.length === 1 ? '' : 's'}`);
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: `Checked ${mine.length} unit${mine.length === 1 ? '' : 's'} and what the agent was already paid in Rent Manager.` };
+}
+
+/** Pay a unit the check would not, with the reason, or leave one off. Null takes the decision back. */
+export async function decideAgentUnit(runId: string, code: string, pay: boolean | null, reason: string | null): Promise<Result> {
+  const c = await agentEditor(runId);
+  if ('error' in c) return { ok: false, error: c.error as string };
+  const why = String(reason ?? '').trim();
+  const { isHiddenText, noteTooLong } = await import('@/lib/permissions/redact');
+  if (pay && (!why || isHiddenText(why))) return { ok: false, error: 'Say why it is paid. The reason is kept with the run.' };
+  const long = noteTooLong(why);
+  if (long) return { ok: false, error: long };
+  const key = codeKey(code);
+  let took = false;
+  const lost = await changeAgent(c.sb, runId, (a) => {
+    took = (a.list?.lines ?? []).some((l: any) => codeKey(l.code) === key);
+    if (!took) return a;
+    const decisions = { ...(a.decisions ?? {}) };
+    if (pay === null) delete decisions[key];
+    else decisions[key] = { pay, reason: why || null, at: new Date().toISOString(), by: c.userId };
+    return { ...a, decisions };
+  });
+  if (lost) return NOT_KEPT(lost);
+  if (!took) return { ok: false, error: 'That unit is not on the list any more. Look at it again.' };
+  await agentLogged(c.sb, runId, c.userId, pay === null ? `Took back the decision on ${key.toUpperCase()} on the agent’s list`
+    : pay ? `Decided to pay the agent for ${key.toUpperCase()}` : `Left ${key.toUpperCase()} off the agent’s check`);
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: pay === null ? 'Taken back.' : pay ? 'It goes on the check.' : 'Left off the check.' };
+}
+
+/** They sent no list this month (or did after all). */
+export async function noAgentList(runId: string, none: boolean): Promise<Result> {
+  const c = await agentEditor(runId);
+  if ('error' in c) return { ok: false, error: c.error as string };
+  let has = false;
+  const lost = await changeAgent(c.sb, runId, (a) => {
+    has = Boolean(a.list);
+    if (has) return a;
+    return none ? { none: { at: new Date().toISOString(), by: c.userId } } : {};
+  });
+  if (lost) return NOT_KEPT(lost);
+  if (has) return { ok: false, error: 'This run has the list already.' };
+  await agentLogged(c.sb, runId, c.userId, none ? 'Nothing for the agent paid by check this month' : 'Waiting for the agent’s list again');
+  revalidatePath(`/payroll/runs/${runId}`);
+  return { ok: true, message: none ? 'Nothing to pay the agent this month.' : 'Waiting for the list.' };
+}
+
+/** Who is paid by check, for every run from now on: a vendor in one Rent Manager location, and what a move-in pays. */
+export async function setCommissionAgent(v: { locationId: number; vendorId: number; amount: string }): Promise<Result> {
+  const sb = await supabaseServer();
+  const refused = await refusalAll(sb, [['payroll.setup.emails', 'edit'], ['payroll.runs', 'edit']]);
+  if (refused) return { ok: false, error: refused };
+  const vendorId = Number(v?.vendorId); const locationId = Number(v?.locationId);
+  const amountCents = Math.round(Number(String(v?.amount ?? '').replace(/[$,\s]/g, '')) * 100);
+  if (!Number.isInteger(vendorId) || vendorId <= 0) return { ok: false, error: 'Give the agent’s vendor number in Rent Manager.' };
+  if (!Number.isInteger(amountCents) || amountCents <= 0 || amountCents > 100_000) return { ok: false, error: 'Give what one move-in pays, in dollars.' };
+  if (!rmConfigured()) return { ok: false, error: 'Rent Manager is not set up on this portal, so the vendor could not be looked up.' };
+  const { db } = await payReader(sb);
+  const loc = (await rmPlaces(db)).locations.find((l) => l.id === locationId);
+  if (!loc) return { ok: false, error: 'Choose the Rent Manager location the vendor record is in.' };
+  const { readAgentVendor } = await import('@/lib/payroll-commission-agent-rm');
+  let vendorName: string | null;
+  try { vendorName = await readAgentVendor(locationId, vendorId); }
+  catch (e: any) { return { ok: false, error: `Rent Manager could not be read: ${e?.message ?? String(e)}. Nothing was saved.` }; }
+  if (!vendorName) return { ok: false, error: `${loc.name} has no vendor ${vendorId}.` };
+  const { data: { user } } = await sb.auth.getUser();
+  const { error } = await sb.from('payroll_settings').upsert({ key: AGENT_SETTING,
+    value: JSON.stringify({ locationId, locationName: loc.name, vendorId, vendorName, amountCents }),
+    updated_by: user?.id ?? null, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath('/payroll/runs', 'layout');
+  return { ok: true, message: `Saved: ${vendorName}, ${loc.name}.` };
 }
