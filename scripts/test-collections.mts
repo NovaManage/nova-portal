@@ -12,6 +12,7 @@ import { identityOpen, identityFrom, fmtSsn, fmtDob, ssnMasked, identityText, un
 import { readFileSync } from 'node:fs';
 import { caseAsSeen, eventsAsSeen } from '@/lib/collections-parts';
 import * as collectionsLib from '@/lib/collections';
+import * as registersLib from '@/lib/collections-registers';
 import { allocate, kindOf, issuesOf, scanLocation, fixRows } from '@/lib/collections-alloc';
 import { dayWords } from '@/lib/dates';
 import {
@@ -1728,9 +1729,10 @@ t('the attorney email ticks the ledger and lease; PM outreach never holds a case
   assert.equal(fileReady(sent), false, 'without the email the file is not complete');
   assert.equal(fileReady({ ...sent, auto: { ...sent.auto, ledger: true, lease: true } }), true, 'the email\'s two ticks complete it');
   assert.equal(fileReady({ ...sent, auto: { ...sent.auto, served_ntq: false, ntq_checked: false, ledger: true, lease: true } }), false, 'no served NTQ: still incomplete');
+  const tick = a.slice(a.indexOf('async function tickAttorneyFile'));
+  assert.match(tick, /ledger: true, \.\.\.\(leaseDone \? \{ lease: true \} : \{\}\)/);
   const mail = a.slice(a.indexOf('export async function sendCaseEmail'));
-  assert.match(mail, /ledger: true, \.\.\.\(leaseDone \? \{ lease: true \} : \{\}\)/);
-  assert.match(mail, /const leaseDone = rmFiles\.length > 0 \|\| Boolean\(opts\.noLease\)/);
+  assert.match(mail, /tickAttorneyFile\(caseId, rmFiles\.length > 0 \|\| Boolean\(opts\.noLease\)\)/);
   assert.match(a, /noServed = key === 'attorney' && !c\.intake/, 'the preview says when no served NTQ goes');
   // The outreach audit is said on the case, never asks for a reason.
   const goAt = a.indexOf("case 'attorney_go': {");
@@ -1750,6 +1752,50 @@ t('the attorney email ticks the ledger and lease; PM outreach never holds a case
   const re = a.slice(reAt, a.indexOf("case 'attorney_go'", reAt));
   assert.match(re, /if \(owes && !lowBalance\(c\)\) return \{ ok: false/);
   assert.match(re, /if \(owes && plan\.kind !== 'recheck'\) return \{ ok: false/);
+});
+
+// The collections lead's note of Dec 30 2026: sending a month's NTQs to legal "still takes VERY long, even longer than in the past".
+t('sending to the attorney is one press that runs on the server, and no read holds back a press', () => {
+  const a = readFileSync('lib/collections-actions.ts', 'utf8');
+  const view = readFileSync('app/collections/cases/[id]/CaseView.tsx', 'utf8');
+  const extras = readFileSync('components/collections/CaseExtras.tsx', 'utf8');
+  // The browser sends server actions one at a time: the reads a case makes by itself go through their own requests.
+  assert.match(view, /fetch\(`\/api\/collections\/cases\/\$\{c\.id\}\/read`/, 'the read on opening a case is a request, not a server action');
+  assert.doesNotMatch(view, /useRmRead\(\(\) => refreshNow/);
+  assert.match(extras, /fetch\(`\/api\/collections\/cases\/\$\{caseId\}\/mail\?key=/, 'the email preview is read through its own request');
+  assert.doesNotMatch(extras, /previewCaseEmail\(/);
+  for (const r of ['app/api/collections/cases/[id]/read/route.ts', 'app/api/collections/cases/[id]/mail/route.ts']) {
+    assert.match(readFileSync(r, 'utf8'), /refusal(All)?\(sb, /, `${r} checks permissions before it reads`);
+  }
+  // A case step re-renders in its own answer (done()); the page does not refresh again after it.
+  assert.match(view, /run\(\(\) => caseAction\(c\.id, a, note\), false\)/);
+  // The hand-off answers at once and does the work after the answer, in order: prep, email, record, Rent Manager's stage.
+  const h = a.slice(a.indexOf('export async function handOffToAttorney'), a.indexOf('async function runHandOff'));
+  assert.match(h, /after\(\(\) => runHandOff\(/);
+  assert.doesNotMatch(h, /revalidatePath|done\(/, 'the answer does not wait for a re-render');
+  assert.match(h, /\['collections\.write_rm', 'allow'\]|HAND_OFF\)/);
+  assert.match(a, /const HAND_OFF: Array<\[string, Need\]> = \[\.\.\.EMAIL, \['collections\.send_attorney', 'allow'\], \['collections\.cases\.balances', 'view'\], \['collections\.write_rm', 'allow'\]\]/);
+  assert.match(h, /if \(\(noSigned \|\| paid\) && !note\) return \{ ok: false, field: 'note'/, 'a reason only without a signed NTQ or with a paid balance');
+  assert.match(h, /h\?\.state === 'running' && Date\.now\(\) - Date\.parse\(h\.at\) < HAND_OFF_STALE_MS/, 'a second press while it runs is refused');
+  const run = a.slice(a.indexOf('async function runHandOff'));
+  const order = ['wr.attorneyPrep()', "deliverCaseEmail(admin, c, 'attorney'", 'sent_attorney_on: today', 'wr.setStage(', "state: 'done'"].map((x) => run.indexOf(x));
+  assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'prep, email, record, stage, done: in that order');
+  // A stop is resumed, not repeated: a prepared ledger is not prepared again, an email already sent is not sent again.
+  assert.match(run, /if \(!c\.rm_sync\?\.prep\)/);
+  assert.match(run, /if \(!c\.checks\?\.handoff\?\.emailed_at\)/);
+  assert.match(run, /state: 'failed', step, error: msg/);
+  // Both the email button and the hand-off send the one same email.
+  assert.equal((a.match(/await sendMail\(/g) ?? []).filter(Boolean).length >= 1, true);
+  assert.match(a.slice(a.indexOf('export async function sendCaseEmail'), a.indexOf('/* ------------------------------------------------------------ the hand-off')), /deliverCaseEmail\(sb, c, key/);
+  // The NTQ lists say a case is being sent, or was not.
+  const { ntqRowOf } = registersLib;
+  const s0 = collectionsLib.DEFAULT_SETTINGS;
+  const g = () => ({ portfolio: '', group: '' });
+  const base = { id: 'x', status: 'open', approved_on: '2026-11-15', checks: {} };
+  assert.equal(ntqRowOf({ ...base, checks: { handoff: { state: 'running', at: new Date().toISOString() } } }, s0, '2026-12-30', g as any).sending, 'running');
+  assert.equal(ntqRowOf({ ...base, checks: { handoff: { state: 'running', at: '2026-12-30T00:00:00Z' } } }, s0, '2026-12-30', g as any).sending, null, 'a stale run is not shown as sending');
+  assert.equal(ntqRowOf({ ...base, checks: { handoff: { state: 'failed' } } }, s0, '2026-12-30', g as any).sending, 'failed');
+  assert.equal(ntqRowOf({ ...base, sent_attorney_on: '2026-12-30', checks: { handoff: { state: 'failed' } } }, s0, '2026-12-30', g as any).sending, null);
 });
 
 // Who still owes, the 11th and the 14th (owner, Dec 15 2026): to the supervisor, the Monday after on a weekend.

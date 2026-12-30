@@ -52,7 +52,8 @@ function NtqRegList({ rows, stages, foundation, owedHidden, currentId }: { rows:
   const items: RegItem[] = rows.map((r) => ({
     id: r.id, href: `/collections/cases/${r.id}`, a: r.name, b: owedOf(owedHidden, r.owed),
     c: `${r.where} · ${r.stageLabel}${r.test ? ' · test' : ''}`,
-    d: r.late ? <Badge tone="stop">Late</Badge> : r.due ? fmtDate(r.due, { year: false }) : '',
+    d: r.sending === 'running' ? <Badge tone="info">Sending</Badge> : r.sending === 'failed' ? <Badge tone="stop">Not sent</Badge>
+      : r.late ? <Badge tone="stop">Late</Badge> : r.due ? fmtDate(r.due, { year: false }) : '',
     // The register's own search: name, property, unit, PM and location.
     text: `${r.name} ${r.where} ${r.propertySort} ${r.pm ?? ''} ${r.location ?? ''}`,
   }));
