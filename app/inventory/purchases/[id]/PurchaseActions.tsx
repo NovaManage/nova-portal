@@ -8,11 +8,13 @@ import { checkPostingNow } from '@/lib/inventory-billing-actions';
 import { plainError } from '@/lib/plain-error';
 
 /**
- * A saved purchase's own actions (owner, Dec 29 2026): edit it or delete it while nothing from it has gone
- * anywhere (`lock` says why not), and look in Rent Manager for a posting whose answer was lost.
+ * A saved purchase's own actions (owner, Dec 29 2026): delete it while nothing from it has gone anywhere
+ * (`lock` says why not); edit it also once it is in Rent Manager, until its bill is paid (`editLock`, Dec 30
+ * 2026); and look in Rent Manager for a posting whose answer was lost.
  */
-export default function PurchaseActions({ purchaseId, lock, canEdit, lost }: {
-  purchaseId: string; lock: string | null; canEdit: boolean;
+export default function PurchaseActions({ purchaseId, lock, editLock, canEdit, lost }: {
+  /** Why it can't be deleted; why it can't be edited (once in Rent Manager, an edit goes there too until the bill is paid). */
+  purchaseId: string; lock: string | null; editLock: string | null; canEdit: boolean;
   /** Postings whose answer was lost, to look for in Rent Manager (needs the posting permission). */
   lost: { id: string; label: string }[];
 }) {
@@ -32,11 +34,15 @@ export default function PurchaseActions({ purchaseId, lock, canEdit, lost }: {
     <div className="n-stack">
       {said && <Alert tone={said.tone} slim title={said.text} />}
       {lost.map((p) => <Button key={p.id} size="sm" busy={busy === p.id} onClick={() => look(p.id)}>Look for the {p.label.toLowerCase()} in Rent Manager</Button>)}
-      {canEdit && (lock ? <p className="n-muted">It can’t be edited or deleted: {lock}</p> : (
-        <div className="n-row">
-          <LinkButton href={`/inventory/purchases/${purchaseId}/edit`}>Edit</LinkButton>
-          <TextButton onClick={() => setAsking(true)}>Delete</TextButton>
-        </div>
+      {canEdit && (lock && editLock ? <p className="n-muted">It can’t be edited or deleted: {editLock}</p> : (
+        <>
+          <div className="n-row">
+            {!editLock && <LinkButton href={`/inventory/purchases/${purchaseId}/edit`}>Edit</LinkButton>}
+            {!lock && <TextButton onClick={() => setAsking(true)}>Delete</TextButton>}
+          </div>
+          {lock && !editLock && <p className="n-muted">It can’t be deleted: {lock}</p>}
+          {editLock && !lock && <p className="n-muted">It can’t be edited: {editLock}</p>}
+        </>
       ))}
       {asking && <Confirm danger title="Delete this purchase?" confirmLabel="Delete it" busy={busy === 'delete'} onClose={() => setAsking(false)}
         onConfirm={async () => {

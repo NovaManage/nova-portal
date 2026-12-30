@@ -16,10 +16,11 @@
  */
 import { RmError, rmConfigured, rmPostingEnabled, withRm, type RmClient } from '@/lib/rm-client';
 import { todayNY } from '@/lib/dates';
+import { fmtMoney } from '@/components/ui/format';
 import { statementPdf, type StatementLine } from '@/lib/inventory-statement';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { nodeOf } from '@/lib/property-foundation';
-import { documentName, linkDetails, orderSteps, type OrderStep } from '@/lib/inventory-rm-setup';
+import { documentName, linkDetails, orderSteps, planBillLines, planOrderLines, type OrderStep } from '@/lib/inventory-rm-setup';
 
 type Kind = 'purchase_order' | 'vendor_bill' | 'invoice' | 'location_bill' | 'attachment';
 type Posting = { id: string; doc_key: string; kind: Kind; location_id: number; state: string; rm_id: number | null; rm_ref: string | null; tries: number };
@@ -153,6 +154,10 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
   if (missing.length) return { ...out, stopped: [`Set the Rent Manager item and stock account for: ${missing.map((l: any) => l.inventory_items?.name).join(', ')}.`] };
 
   return withRm(async (rm) => {
+    // An edit made after it went to Rent Manager is carried there first.
+    const update = await updatePosted(db, rm, purchaseId);
+    out.stopped.push(...update.stopped);
+    if (update.updated) out.posted += update.updated;
     let vendor = p.rm_vendor_id as number | null;
     if (!vendor) {
       const found = (await rm.request('GET', 'Vendors', { locationId: billing, query: { filters: `Name,eq,${p.vendor_name}`, fields: 'VendorID,Name' } })).data ?? [];
@@ -161,9 +166,7 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
       await db.from('inventory_purchases').update({ rm_vendor_id: vendor }).eq('id', purchaseId);
     }
     const tag = tagOf(purchaseId);
-    const details = (lines ?? []).flatMap((l: any) => [[l.hi_qty, l.hi_cents], [l.lo_qty, l.lo_cents]].filter(([q]) => q > 0).map(([q, c]) => ({
-      PropertyID: property, InventoryItemID: l.inventory_items.rm_item_id, Quantity: q, Cost: dollars(c), Comment: l.inventory_items.name,
-    })));
+    const details = orderLinesOf(lines ?? [], property);
     const po = await claim(db, { doc_key: `purchase:${purchaseId}:po`, kind: 'purchase_order', location_id: billing, purchase_id: purchaseId, amount_cents: p.total_cents });
     if ('stop' in po) return { ...out, stopped: [po.stop] };
     let poRow: { id: number; ref: string | null } | null = 'done' in po ? { id: po.done.rm_id!, ref: po.done.rm_ref } : null;
@@ -187,8 +190,7 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
       const body = { AccountID: vendor, AccountType: 'Vendor', ...(p.doc_number ? { Reference: String(p.doc_number).slice(0, 50) } : {}),
         TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date,
         Comment: `PO #${poRow!.ref} - ${p.doc_number ?? ''} ${tag}`.trim(), ...(p.pay_bank_id ? { BankID: p.pay_bank_id } : {}),
-        BillDetails: (lines ?? []).map((l: any, i: number) => ({ PropertyID: property, Amount: dollars(l.total_cents),
-          GLAccountID: home.gl[`stock_${l.inventory_items.category}`], Comment: l.inventory_items.name, SortOrder: i + 1 })) };
+        BillDetails: billLinesOf(lines ?? [], property, home.gl) };
       const made = await write(db, rm, bill.go, { path: 'Bills', body, payload: body, idField: 'ID',
         find: async () => ((await rm.request('GET', 'Bills', { locationId: billing, query: { filters: `AccountID,eq,${vendor};Comment,ct,${tag}` } })).data ?? [])[0] ?? null });
       if (made) out.posted++; else { out.stopped.push('The vendor bill wasn’t posted: see Purchases.'); return out; }
@@ -217,6 +219,113 @@ export async function postPurchase(db: any, purchaseId: string): Promise<PostRes
   }, { patient: true });
 }
 
+/** The purchase's order lines: one per piece price, at the landed cost, as the office enters them. */
+function orderLinesOf(lines: any[], property: number) {
+  return lines.flatMap((l: any) => [[l.hi_qty, l.hi_cents], [l.lo_qty, l.lo_cents]].filter(([q]) => q > 0).map(([q, c]) => ({
+    PropertyID: property, InventoryItemID: l.inventory_items.rm_item_id as number, Quantity: q as number, Cost: dollars(c), Comment: l.inventory_items.name as string,
+  })));
+}
+
+/** The purchase's bill lines: one per stock line, to the stock account for its item type. */
+function billLinesOf(lines: any[], property: number, gl: any) {
+  return lines.map((l: any, i: number) => ({ PropertyID: property, Amount: dollars(l.total_cents),
+    GLAccountID: gl[`stock_${l.inventory_items.category}`] as number, Comment: l.inventory_items.name as string, SortOrder: i + 1 }));
+}
+
+const BILL_FIELDS = 'ID,ConcurrencyID,AccountID,AccountType,Reference,Comment,Amount,TransactionDate,PostDate,DueDate,BankID,DefaultBankOption,'
+  + 'AvidInvoiceURL,PayeeAddress,EcheckEmail,UpdateDate,IsFullyAllocated,AmountAllocated,ReversalDate,BillDetails';
+const ORDER_LINE_FIELDS = 'PurchaseOrderDetailID,ConcurrencyID,PropertyID,UnitID,JobID,InventoryItemID,IsInventory,Quantity,BilledQuantity,'
+  + 'QuantityReceived,Cost,Comment,IsTaxable,IsNote,SortOrder,UpdateDate';
+
+/**
+ * A purchase edited after it went to Rent Manager (owner, Dec 30 2026), carried there: its postings marked
+ * needs_update_at by the edit's save. Each is read first and cleared only once Rent Manager took the change.
+ * - The order: while it is Pending or Approved and nothing on it is received, its lines are changed in place,
+ *   added or deleted (planOrderLines), and what is left to bill is linked to the bill. Once received, Rent
+ *   Manager locks it: it is left as it is and the page says so.
+ * - The bill: while nothing is paid on it, saved whole as read (the collection save, with its ConcurrencyID)
+ *   with the new invoice number, dates, bank and lines (planBillLines). Once paid, the edit was refused already.
+ */
+export async function updatePosted(db: any, rm: RmClient, purchaseId: string): Promise<{ updated: number; stopped: string[] }> {
+  const out = { updated: 0, stopped: [] as string[] };
+  const { data: rows } = await db.from('inventory_rm_postings').select('id, kind, rm_id, location_id, payload, needs_update_at')
+    .eq('purchase_id', purchaseId).in('kind', ['purchase_order', 'vendor_bill']).not('rm_id', 'is', null);
+  const po = (rows ?? []).find((r: any) => r.kind === 'purchase_order');
+  const bill = (rows ?? []).find((r: any) => r.kind === 'vendor_bill');
+  if (!po?.needs_update_at && !bill?.needs_update_at) return out;
+  const { billing, map } = await mapOf(db);
+  const home = billing != null ? map.get(billing) : null;
+  const property = Number(home?.gl?.nova_property);
+  const { data: p } = await db.from('inventory_purchases').select('*').eq('id', purchaseId).maybeSingle();
+  const { data: lines } = await db.from('inventory_purchase_lines').select('*, inventory_items(name, category, rm_item_id)').eq('purchase_id', purchaseId).eq('stock', true).order('sort');
+  if (!p || !home || !Number.isInteger(property)) return { ...out, stopped: ['The edit can’t go to Rent Manager: the billing location isn’t set up (Inventory setup).'] };
+  const location = (po ?? bill).location_id as number;
+  const done = (row: any, note: Record<string, unknown> = {}) => db.from('inventory_rm_postings')
+    .update({ needs_update_at: null, error: null, payload: { ...(row.payload ?? {}), ...note, rm_updated_at: new Date().toISOString() } }).eq('id', row.id);
+  const said = (e: any) => String(e?.message ?? e).slice(0, 300);
+
+  if (po?.needs_update_at) {
+    try {
+      const order = ((await rm.request('GET', 'PurchaseOrders', { locationId: location, query: { filters: `PurchaseOrderID,eq,${po.rm_id}`,
+        fields: 'PurchaseOrderID,PurchaseOrderNumber,StatusMessage,IsClosed,BillID' } })).data ?? [])[0];
+      if (!order) throw new RmError(`purchase order ${po.rm_id} isn’t there`);
+      const old = (await rm.request('GET', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: location, query: { fields: ORDER_LINE_FIELDS } })).data ?? [];
+      const status = String(order.StatusMessage ?? '');
+      const open = !order.IsClosed && (status === 'Pending' || status === 'Approved') && !(old as any[]).some((l) => Number(l.QuantityReceived ?? 0) > 0);
+      if (!open) {
+        await done(po, { rm_locked: status || 'locked' });
+        out.stopped.push(`Purchase order ${order.PurchaseOrderNumber ?? po.rm_id} is ${status.toLowerCase() || 'locked'} in Rent Manager, which locks it: only the bill was changed.`);
+      } else {
+        const plan = planOrderLines(old as any[], orderLinesOf(lines ?? [], property));
+        if (plan.save.length) await rm.request('POST', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: location, body: plan.save, scope: 'inventory' });
+        if (plan.remove.length) await rm.request('DELETE', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: location, query: { ids: plan.remove.join(',') }, scope: 'inventory' });
+        // What is left to bill, linked to the purchase's own bill, when the order is tied to it.
+        const now = (await rm.request('GET', `PurchaseOrders/${po.rm_id}/PurchaseOrderDetails`, { locationId: location, query: { fields: ORDER_LINE_FIELDS } })).data ?? [];
+        const linked = bill?.rm_id ? (await linkedBills(rm, location, order)).includes(bill.rm_id) : false;
+        const rest = linkDetails(now as any[]);
+        if (linked && rest.length) {
+          await rm.request('POST', `PurchaseOrders/${po.rm_id}/LinkToBill`, { locationId: location, query: { billID: bill.rm_id }, body: { Details: rest }, scope: 'inventory' });
+        }
+        // Read back: the order must now hold the purchase's lines.
+        const want = orderLinesOf(lines ?? [], property);
+        const sum = (ls: any[]) => ls.filter((l) => !l.IsNote).reduce((t, l) => t + Math.round(Number(l.Quantity) * Number(l.Cost) * 100), 0);
+        if (sum(now as any[]) !== sum(want)) throw new RmError(`it holds ${fmtCents(sum(now as any[]))} after the change, not ${fmtCents(sum(want))}`);
+        await done(po);
+        if (plan.save.length || plan.remove.length) out.updated++;
+      }
+    } catch (e: any) {
+      await db.from('inventory_rm_postings').update({ error: `Not updated: ${said(e)}` }).eq('id', po.id);
+      out.stopped.push(`Purchase order ${po.rm_id} wasn’t updated in Rent Manager: ${said(e)}`);
+    }
+  }
+
+  if (bill?.needs_update_at) {
+    try {
+      const was = ((await rm.request('GET', 'Bills', { locationId: location, query: { filters: `ID,eq,${bill.rm_id}`, fields: BILL_FIELDS, embeds: 'BillDetails' } })).data ?? [])[0];
+      if (!was) throw new RmError(`bill ${bill.rm_id} isn’t there`);
+      if (was.ReversalDate) throw new RmError('it is reversed in Rent Manager');
+      if (was.IsFullyAllocated || Number(was.AmountAllocated ?? 0) > 0) throw new RmError('something is paid on it in Rent Manager, so it can’t change from here');
+      const { IsFullyAllocated, AmountAllocated, ReversalDate, ...record } = was;
+      void IsFullyAllocated; void AmountAllocated; void ReversalDate;
+      const body = { ...record, Reference: p.doc_number ? String(p.doc_number).slice(0, 50) : record.Reference,
+        TransactionDate: p.doc_date, PostDate: p.doc_date, DueDate: p.doc_date, ...(p.pay_bank_id ? { BankID: p.pay_bank_id } : {}),
+        BillDetails: planBillLines(was.BillDetails ?? [], billLinesOf(lines ?? [], property, home.gl), p.doc_date) };
+      await rm.request('POST', 'Bills', { locationId: location, body: [body], scope: 'inventory' });
+      const now = ((await rm.request('GET', 'Bills', { locationId: location, query: { filters: `ID,eq,${bill.rm_id}`, fields: 'ID,Amount' } })).data ?? [])[0];
+      if (Math.round(Number(now?.Amount) * 100) !== p.total_cents) throw new RmError(`it comes to ${fmtCents(Math.round(Number(now?.Amount) * 100))} after the change, not ${fmtCents(p.total_cents)}`);
+      await db.from('inventory_rm_postings').update({ amount_cents: p.total_cents }).eq('id', bill.id);
+      await done(bill);
+      out.updated++;
+    } catch (e: any) {
+      await db.from('inventory_rm_postings').update({ error: `Not updated: ${said(e)}` }).eq('id', bill.id);
+      out.stopped.push(`Bill ${bill.rm_id} wasn’t updated in Rent Manager: ${said(e)}`);
+    }
+  }
+  return out;
+}
+
+const fmtCents = (c: number) => fmtMoney(c / 100);
+
 const STEP_SAID: Record<OrderStep, string> = { approve: 'approved', receive: 'received', close: 'closed' };
 
 /**
@@ -238,7 +347,8 @@ export async function advanceOrder(db: any, rm: RmClient, purchaseId: string): P
     const order = ((await rm.request('GET', 'PurchaseOrders', { locationId: po.location_id, query: { filters: `PurchaseOrderID,eq,${po.rm_id}`,
       fields: 'PurchaseOrderID,PurchaseOrderNumber,StatusMessage,IsClosed,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
     if (!order) return `Purchase order ${po.rm_id} isn’t in Rent Manager.`;
-    const steps = orderSteps(order, { billId: bill?.rm_id ?? null, allIn: !open?.length });
+    const linked = bill?.rm_id ? (await linkedBills(rm, po.location_id, order)).includes(bill.rm_id) : false;
+    const steps = orderSteps(order, { linked, allIn: !open?.length });
     const done: Record<string, string> = {};
     for (step of steps) {
       // Approve and Receive take optional fields only: empty, they approve, or receive every line in full.
@@ -279,6 +389,18 @@ export async function advanceOrders(db: any, rmOpts: Parameters<typeof withRm>[1
 }
 
 /**
+ * The bills an order is linked to. `PurchaseOrders/{id}/Bills` is the list Rent Manager keeps (an order can
+ * have several bills; the order's own BillID is deprecated since Sept 1 2024). It answers 500 when there is
+ * none, so a refusal counts as none; the old BillID is still taken when it names one.
+ */
+async function linkedBills(rm: RmClient, location: number, po: { PurchaseOrderID: number; BillID?: number | null }): Promise<number[]> {
+  const listed = await rm.request('GET', `PurchaseOrders/${po.PurchaseOrderID}/Bills`, { locationId: location, query: { fields: 'ID' } })
+    .then((r) => ((r.data ?? []) as any[]).map((b) => Number(b.ID)).filter((n) => n > 0)).catch(() => [] as number[]);
+  const old = Number(po.BillID);
+  return [...new Set([...listed, ...(old > 0 ? [old] : [])])];
+}
+
+/**
  * Ties a vendor bill to its purchase order: `LinkToBill` on the order, the bill in the query string, each
  * order line with the units it still has to bill (docs/rent-manager-api.md). The order is read first: already
  * tied to this bill, nothing is sent; tied to another, it stops and says so. Returns why it didn't link, or null.
@@ -288,9 +410,9 @@ async function linkBill(rm: RmClient, location: number, poId: number, billId: nu
     const po = ((await rm.request('GET', 'PurchaseOrders', { locationId: location,
       query: { filters: `PurchaseOrderID,eq,${poId}`, fields: 'PurchaseOrderID,PurchaseOrderNumber,BillID,PurchaseOrderDetails', embeds: 'PurchaseOrderDetails' } })).data ?? [])[0];
     if (!po) return `Purchase order ${poId} isn’t in Rent Manager: tie bill ${billId} to its order there.`;
-    const linked = Number(po.BillID);
-    if (linked === billId) return null;
-    if (linked > 0) return `Purchase order ${po.PurchaseOrderNumber ?? poId} is already tied to bill ${linked} in Rent Manager, not to bill ${billId}: check it there.`;
+    const linked = await linkedBills(rm, location, po);
+    if (linked.includes(billId)) return null;
+    if (linked.length) return `Purchase order ${po.PurchaseOrderNumber ?? poId} is already tied to bill ${linked.join(', ')} in Rent Manager, not to bill ${billId}: check it there.`;
     const Details = linkDetails(po.PurchaseOrderDetails ?? []);
     if (!Details.length) return `Purchase order ${po.PurchaseOrderNumber ?? poId} has nothing left to bill: tie bill ${billId} to it in Rent Manager.`;
     await rm.request('POST', `PurchaseOrders/${poId}/LinkToBill`, { locationId: location, query: { billID: billId }, body: { Details }, scope: 'inventory' });

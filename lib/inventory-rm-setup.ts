@@ -200,12 +200,13 @@ export type OrderStep = 'approve' | 'receive' | 'close';
  * - receive: every appliance of the purchase is scanned in and Rent Manager hasn't received it yet. Receive
  *   takes the whole order (an empty body receives every line in full, docs/rent-manager-api.md), so it waits
  *   for the last piece; and Rent Manager receives only a Pending or Approved order;
- * - close: every line received and the order tied to this purchase's own bill. Tying it doesn't close it.
+ * - close: every line received and the order tied to this purchase's own bill (o.linked, read from the
+ *   order's Bills list). Rent Manager never closes an order by itself.
  * A closed order needs nothing.
  */
-export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boolean | null; BillID?: number | null;
+export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boolean | null;
   PurchaseOrderDetails?: { Quantity?: number | null; QuantityReceived?: number | null; IsNote?: boolean | null }[] | null },
-  o: { billId: number | null; allIn: boolean }): OrderStep[] {
+  o: { linked: boolean; allIn: boolean }): OrderStep[] {
   const status = String(po.StatusMessage ?? '').trim();
   if (po.IsClosed || /closed/i.test(status)) return [];
   const steps: OrderStep[] = [];
@@ -214,7 +215,56 @@ export function orderSteps(po: { StatusMessage?: string | null; IsClosed?: boole
   const lines = (po.PurchaseOrderDetails ?? []).filter((l) => !l.IsNote && Number(l.Quantity ?? 0) > 0);
   let received = lines.length > 0 && lines.every((l) => Number(l.QuantityReceived ?? 0) >= Number(l.Quantity ?? 0));
   if (!received && o.allIn && (pending || status === 'Approved')) { steps.push('receive'); received = true; }
-  const linked = o.billId != null && o.billId > 0 && Number(po.BillID) === o.billId;
-  if (received && linked) steps.push('close');
+  // Closed only once every appliance is scanned in too: an order received in Rent Manager before they came
+  // (NS69, Dec 29 2026) stays open until they do (owner, Dec 30 2026).
+  if (received && o.linked && o.allIn) steps.push('close');
   return steps;
+}
+
+export type OrderLine = { PurchaseOrderDetailID?: number; InventoryItemID: number; Quantity: number; Cost: number; Comment?: string | null;
+  PropertyID: number; BilledQuantity?: number | null; QuantityReceived?: number | null; IsNote?: boolean | null; SortOrder?: number | null; [k: string]: unknown };
+
+/**
+ * An edited purchase's order lines in Rent Manager (owner, Dec 30 2026): each wanted line takes an old line of
+ * the same item (the same cost first), which is saved whole as read with the new quantity, cost and comment;
+ * a wanted line with none is added; old lines nothing took are deleted. A line's billed quantity is only ever
+ * lowered here (Rent Manager warns when it is above the quantity); what is left to bill is linked to the bill
+ * afterwards, with LinkToBill. Lines already right are left alone.
+ */
+export type WantedLine = { InventoryItemID: number; Quantity: number; Cost: number; Comment?: string | null; PropertyID: number };
+export function planOrderLines(old: OrderLine[], want: WantedLine[]) {
+  const pool = old.filter((l) => !l.IsNote && Number(l.PurchaseOrderDetailID) > 0);
+  const used = new Set<number>();
+  const take = (pick: (l: OrderLine) => boolean) => {
+    const l = pool.find((o) => !used.has(Number(o.PurchaseOrderDetailID)) && pick(o));
+    if (l) used.add(Number(l.PurchaseOrderDetailID));
+    return l;
+  };
+  const cents = (n: unknown) => Math.round(Number(n ?? 0) * 100);
+  const save: OrderLine[] = [];
+  want.forEach((w, i) => {
+    const o = take((l) => l.InventoryItemID === w.InventoryItemID && cents(l.Cost) === cents(w.Cost)) ?? take((l) => l.InventoryItemID === w.InventoryItemID);
+    if (!o) { save.push({ ...w, SortOrder: i + 1 }); return; }
+    const billed = Math.min(Number(o.BilledQuantity ?? 0), w.Quantity);
+    const same = Number(o.Quantity) === w.Quantity && cents(o.Cost) === cents(w.Cost) && (o.Comment ?? '') === (w.Comment ?? '')
+      && Number(o.PropertyID) === w.PropertyID && billed === Number(o.BilledQuantity ?? 0);
+    if (!same) save.push({ ...o, Quantity: w.Quantity, Cost: w.Cost, Comment: w.Comment, PropertyID: w.PropertyID, BilledQuantity: billed });
+  });
+  const remove = pool.filter((l) => !used.has(Number(l.PurchaseOrderDetailID))).map((l) => Number(l.PurchaseOrderDetailID));
+  return { save, remove };
+}
+
+export type BillLine = { BillDetailID?: number; PropertyID: number; Amount: number; GLAccountID: number; Comment?: string | null; SortOrder: number; [k: string]: unknown };
+
+/**
+ * An edited purchase's bill lines: the bill is saved whole (a collection save replaces what it leaves out), so
+ * each wanted line keeps the old line in its place (same SortOrder), as read, with the new amount, account and
+ * comment; a new place is a new line; an old line left over is left out, which removes it.
+ */
+export function planBillLines(old: BillLine[], want: BillLine[], postDate: unknown): BillLine[] {
+  return want.map((w) => {
+    const o = old.find((l) => Number(l.SortOrder) === w.SortOrder);
+    return o ? { ...o, PropertyID: w.PropertyID, Amount: w.Amount, GLAccountID: w.GLAccountID, Comment: w.Comment, SortOrder: w.SortOrder }
+      : { ...w, PostDate: postDate };
+  });
 }

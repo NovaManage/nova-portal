@@ -98,7 +98,7 @@ const COLLECTIONS_WRITABLE: { method: 'POST' | 'DELETE'; path: RegExp }[] = [
  * location, and a new inventory item for an appliance size the catalog didn't have. Never a payment (ePay makes the
  * deposits), never an edit or a delete.
  */
-const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
+const INVENTORY_WRITABLE: { method: 'POST' | 'DELETE'; path: RegExp }[] = [
   { method: 'POST', path: /^PurchaseOrders$/ },
   { method: 'POST', path: /^Bills$/ },
   { method: 'POST', path: /^Invoices$/ },
@@ -114,6 +114,10 @@ const INVENTORY_WRITABLE: { method: 'POST'; path: RegExp }[] = [
   // The order moved on as the office does it (owner, Dec 29 2026): approved when created, received when its
   // appliances are scanned in, closed once received and billed. Never reopened, unlinked or edited.
   { method: 'POST', path: /^PurchaseOrders\/\d+\/(Approve|Receive|Close)$/ },
+  // A purchase edited after posting (owner, Dec 30 2026): the order's lines changed, added or deleted while
+  // it is Pending or Approved; the bill itself is saved again through `Bills` above, while nothing is paid.
+  { method: 'POST', path: /^PurchaseOrders\/\d+\/PurchaseOrderDetails$/ },
+  { method: 'DELETE', path: /^PurchaseOrders\/\d+\/PurchaseOrderDetails$/ },
 ];
 
 /**

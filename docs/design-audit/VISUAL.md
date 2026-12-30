@@ -1554,6 +1554,15 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 |---|---|---|
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |
 
+## Inventory: editing a purchase that is in Rent Manager (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, on a seeded purchase given a made-up posted purchase order and a vendor bill marked as edited (removed afterwards).
+
+| Page | Score | What changed |
+|---|---|---|
+| A purchase `/inventory/purchases/[id]` | good (g g g g g g g g) | Rent Manager card: a document edited since it posted reads "edited here, not updated there yet", and the button reads "Update Rent Manager with the changes". Change it: Edit stays while the bill is unpaid; Delete gives way to a line saying why it can't be deleted. No layout change. |
+| Editing a purchase `/inventory/purchases/[id]/edit` | good (g g g g g g g g) | For a purchase in Rent Manager, the lede and an info note above Save say the order and bill there change too, and that a received order stays as it is. No layout change. |
+
 ## Insurance: the rewrite review shows the credit typed (Dec 30 2026)
 
 Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with Rewrite with a new carrier open at its review step (nothing posted).

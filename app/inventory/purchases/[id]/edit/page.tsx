@@ -19,13 +19,14 @@ export default async function EditPurchasePage({ params }: { params: Promise<{ i
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const found = await loadPurchase(sb, id);
   if (!found || found.purchase.status === 'void') notFound();
-  const { data: lock } = await sb.rpc('inventory_purchase_lock', { pid: id });
+  const { data: lock } = await sb.rpc('inventory_purchase_edit_lock', { pid: id });
   if (lock) redirect(`/inventory/purchases/${id}`);
   const { purchase: p, lines } = found;
-  const [items, settings, maps, perms, { data: pieces }, { data: doc }] = await Promise.all([
+  const [items, settings, maps, perms, { data: pieces }, { data: doc }, { data: inRm }] = await Promise.all([
     loadItems(sb), loadSettings(sb), loadRmMap(sb), myPermissions(),
     sb.from('inventory_pieces').select('id, serial, brand, purchase_line_id, intended_unit_id').in('purchase_line_id', lines.map((l) => l.id)),
     p.document_id ? sb.from('inventory_documents').select('file_path, file_name').eq('id', p.document_id).maybeSingle() : Promise.resolve({ data: null }),
+    sb.from('inventory_rm_postings').select('id').eq('purchase_id', id).not('rm_id', 'is', null).limit(1),
   ]);
   const units = await loadUnitsById(sb, [...new Set((pieces ?? []).map((pc: any) => pc.intended_unit_id).filter(Boolean))] as string[]);
   const banks = maps.find((m) => m.location_id === settings.billing_location)?.pay_banks ?? [];
@@ -50,5 +51,5 @@ export default async function EditPurchasePage({ params }: { params: Promise<{ i
 
   return <ReviewForm draft={draft} fileName={doc?.file_name ?? `${p.vendor_name} ${p.doc_number ?? ''}`.trim()} fileUrl={link} doubts={[]} problem={null}
     paidWith={null} banks={banks} items={items.map((i) => ({ id: i.id, name: i.name, tracked: i.tracked, category: i.category }))}
-    canEdit canPlanNoSerial={holds(perms, 'inventory.bill_planned', 'allow')} canCatalog={holds(perms, 'inventory.setup.catalog', 'edit')} replaceId={p.id} />;
+    canEdit canPlanNoSerial={holds(perms, 'inventory.bill_planned', 'allow')} canCatalog={holds(perms, 'inventory.setup.catalog', 'edit')} replaceId={p.id} inRm={(inRm?.length ?? 0) > 0} />;
 }

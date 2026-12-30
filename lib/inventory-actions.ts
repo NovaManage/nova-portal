@@ -25,7 +25,8 @@ import { todayNY } from '@/lib/dates';
 import { costDocument, type ExtraKind } from '@/lib/inventory-money';
 import { plansBareAppliance } from '@/lib/inventory-run-core';
 import { lineKey, vendorKey } from '@/lib/inventory-classify';
-import { settleLostPostings } from '@/lib/inventory-rm';
+import { postingReady, settleLostPostings, updatePosted } from '@/lib/inventory-rm';
+import { withRm } from '@/lib/rm-client';
 import type { Result as Done } from '@/lib/actions';
 
 // The error fields are named on success too: with strict off, TypeScript can't narrow on `ok` alone.
@@ -416,8 +417,20 @@ export async function savePurchase(x: PurchaseInput): Promise<Result<{ id: strin
     pay_bank_id: isInt(x.payBankId) ? x.payBankId : null, lines, learn, ...(replaceId ? { replace_id: replaceId } : {}),
   } });
   if (error) return { ok: false, error: error.message };
+  // An edit of a purchase already in Rent Manager goes there now, when the person may post to it; otherwise
+  // (or when Rent Manager refuses) the purchase page says it is waiting, and its Update button sends it.
+  if (replaceId && isId(data)) await carryEdit(data as string);
   touch();
   return { ok: true, id: data as string };
+}
+
+/** Sends an edit to Rent Manager (lib/inventory-rm.ts updatePosted); what it couldn't do stays on the postings. */
+async function carryEdit(purchaseId: string) {
+  const db = supabaseAdmin();
+  if (!db || postingReady() || !holds(await myPermissions(), 'inventory.post_rm', 'allow')) return;
+  const { data } = await db.from('inventory_rm_postings').select('id').eq('purchase_id', purchaseId).not('needs_update_at', 'is', null).limit(1);
+  if (!data?.length) return;
+  await withRm((rm) => updatePosted(db, rm, purchaseId), { patient: true }).catch(() => null);
 }
 
 /** Looks in Rent Manager for the purchase's postings whose answer was lost; why it can't change, or null. */

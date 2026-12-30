@@ -35,7 +35,13 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
 - **What the portal does with an order** (`advanceOrder` in `lib/inventory-rm.ts`, from the purchase's Post and the two-hourly watch; owner's choices, Dec 29 2026). It reads the order first and sends only what it still needs:
   - `Approve` with `{}` while it is Pending, once a person has checked the order in Rent Manager.
   - `Receive` with `{}` once every appliance of the purchase is scanned in, and only on a Pending or Approved order. It never receives part of an order: how to receive only some lines isn't known yet.
-  - `Close` (no body) once every line is received and the order is linked to the purchase's own bill, after a person has checked that bill.
+  - `Close` (no body) once every line is received, every appliance is scanned in, and the order is linked to the purchase's own bill, after a person has checked that bill.
+- **A purchase edited after posting** (`updatePosted` in `lib/inventory-rm.ts`; owner, Dec 30 2026; not tried on live books yet, so the first real edit is its test: read the order and bill back afterwards):
+  - The order, only while it is Pending or Approved and nothing on it is received: each line is saved whole as read with the new quantity, cost and comment (`POST PurchaseOrders/{id}/PurchaseOrderDetails`), new lines are added in the same call, and lines that are gone are deleted (`DELETE PurchaseOrders/{id}/PurchaseOrderDetails?ids=`). A line's `BilledQuantity` is only lowered; what is left to bill is linked to the bill again with `LinkToBill`. Then the order is read back and must come to the purchase's total.
+  - Once the order is received (Fulfilled), it is locked, as in the web app: only the bill changes, and the purchase page says so.
+  - The bill, only while nothing is paid on it (`AmountAllocated` 0) and it isn't reversed: saved whole with `POST Bills` as read (with `ConcurrencyID`), with the new invoice number, dates, bank and lines. Then it is read back and must come to the purchase's total.
+  - Once the bill is paid (`paid_at`, set by the watch from `IsFullyAllocated`), the purchase can't be edited in the portal.
+- **An order closes only once every appliance is scanned in** (and it is received and linked), so an order received early in Rent Manager, like NS69, stays open until then (owner, Dec 30 2026).
 - **Endpoints that exist** (GET answers 405, so they take POST):
   - `PurchaseOrders/{id}/Approve`
   - `PurchaseOrders/{id}/Receive`
@@ -52,13 +58,178 @@ Rent Manager's own guides (the *Quick Start* and *Overview*, version 12.2611) we
 - **`PurchaseOrders/{id}/Bills`** (GET) lists the PO's bills (it answers 500 "Input string was not in a correct format" when there is none). POST to it is refused (405); so is POST to `Bills/{id}/PurchaseOrder`.
 - `PurchaseOrders/{id}/Bill` (GET) lists the PO's bill; it is empty when there is none. `PurchaseOrders/{id}/CreateBill` doesn't exist.
 
+### Purchase orders, receiving and stock: the full API (help site and web app, Dec 30 2026)
+
+Read on Dec 30 2026. Nothing was sent to Rent Manager that changes data. In our own words.
+
+How each fact is known:
+- **Help**: Rent Manager's API help site, `https://redev.api.rentmanager.com/Help`. The page is named after each fact, as a path under `/Help/`.
+- **Web app**: the code of Rent Manager's own web app. It shows what their screens allow. The API may be looser or stricter.
+- **Read live**: a GET in location 3 (Nova South). Check any other location separately.
+- **Not tried**: nobody has sent it through our login.
+
+#### What changes for the Inventory module
+
+1. **`Receive` also adds stock.** It creates an inventory increase in Rent Manager for every line. NS69's mistaken receipt put 13 units ($6,486.29) into stock that hadn't arrived.
+2. **`Receive` can't take lines or quantities.** To receive part of an order, save `QuantityReceived` on its lines while the order is Approved (not tried).
+3. **No documented call undoes a receipt.**
+4. **An order never closes itself.** PO 73's history shows a person closed it. Keep sending `Close`.
+5. **An order can have several bills.** `BillID` on the order has been deprecated since Sept 1 2024. Read `PurchaseOrders/{id}/Bills`.
+
+#### 1. Every subresource and action
+
+Source: `Resource/PurchaseOrders` and each `Subresource/PurchaseOrders/<Name>`.
+
+**The resource itself**
+
+| Call | URL |
+|---|---|
+| List | `GET PurchaseOrders?filters=&embeds=&orderingOptions=&fields=&getOptions=&pageSize=&pageNumber=` |
+| Read one | `GET PurchaseOrders/{id}?embeds=&fields=&getOptions=` |
+| Save (create or update) | `POST PurchaseOrders?saveOptions=&fields=&embeds=`, body is a list of orders |
+| Delete several / one | `DELETE PurchaseOrders` (list of IDs), `DELETE PurchaseOrders/{id}?deleteOptions=` |
+
+The help lists only the collection save, not a POST to `PurchaseOrders/{id}`.
+
+**Actions**
+
+| Call | Body (every field optional) |
+|---|---|
+| `POST PurchaseOrders/{id}/Approve` | `AssignedToUserID`, `IgnoreBudgetWarning` |
+| `POST PurchaseOrders/{id}/Reject` | none |
+| `POST PurchaseOrders/{id}/Advance` (next workflow step) | `AssignedToUserID` |
+| `POST PurchaseOrders/{id}/Reply` | `ReplyMessage` |
+| `POST PurchaseOrders/{id}/Receive` | `AssignedToUserID`, `IgnoreHardClose`, `IgnoreReconcileWarning`, `IgnoreCOGSJournalImpacted`, `CreateCOGSJournalTodaysDate`, `IgnoreQuantityReceivedUpdate`, `IgnoreModifyRentableCharge` |
+| `POST PurchaseOrders/{id}/Close` | none |
+| `POST PurchaseOrders/{id}/Reopen` | none; for a closed order |
+| `POST PurchaseOrders/{id}/LinkToBill?billID=&saveOptions=` | `Details`, `FileAttachments` |
+| `DELETE PurchaseOrders/{id}/UnlinkBill?billID=` | none |
+
+Approve, Reject, Advance, Reply, Receive, Close and Reopen also take `embeds` and `fields` in the URL and return the order. They have no `saveOptions`: their Ignore flags go in the body.
+
+**Lines: `PurchaseOrderDetails`**
+
+This is only a subresource of an order. `/Help/Resource/PurchaseOrderDetails` does not exist.
+
+| Call | URL |
+|---|---|
+| List | `GET PurchaseOrders/{id}/PurchaseOrderDetails?filters=&embeds=&orderingOptions=&fields=&getOptions=` |
+| Read one | `GET PurchaseOrders/{id}/PurchaseOrderDetails?itemID={detail ID}&embeds=&fields=&getOptions=` |
+| Add or update | `POST PurchaseOrders/{id}/PurchaseOrderDetails?saveOptions=&fields=&embeds=`, body is a list of lines |
+| Delete | `DELETE PurchaseOrders/{id}/PurchaseOrderDetails?ids=&deleteOptions=` |
+
+- Lines have no subresources or actions of their own. Embeds: `InventoryItem`, `Job`, `Property` (and its addresses), `Unit`, `CreateUser`, `UpdateUser`.
+- Fields not marked read-only: `PropertyID`, `UnitID`, `JobID`, `InventoryItemID`, `IsInventory`, `Quantity`, `BilledQuantity`, `QuantityReceived`, `Cost`, `Comment`, `IsTaxable`, `IsNote`, `SortOrder`.
+- Read-only: `Total`, `QuantityRemaining`, `CostRemaining`.
+
+**Other subresources**
+
+- One record, GET only: `Account`, `ApprovedByUser`, `AssignedToUser`, `CreateUser`, `UpdateUser`, `RequestUser`, `Vendor`, `Tenant`, `Owner`, `Prospect`, `Estimate`, `Invoice`, `ServiceManagerIssue`, `PurchaseOrderWorkFlow`.
+- Lists, GET only: `Bills`, `History`, `PurchaseOrderAssignUserHistory`.
+- `HistoryNotes`: GET and DELETE under the order; the save is `POST PurchaseOrders/HistoryNotes` (no order ID in the URL).
+- `HistorySystemNotes`: GET, POST and DELETE. A GET is the easiest way to see who approved, fulfilled or closed an order, and when.
+- `Bill`: GET, POST and DELETE, all deprecated since Sept 1 2024. Its DELETE deletes the bill itself, not the link. Don't use it.
+- `GET PurchaseOrders/GetNextPurchaseOrderNumber`; `GET PurchaseOrders/QuickSearch?searchText=`; `Search` (GET and POST); `POST PurchaseOrders/GetByPost` (by its name, a read sent as a POST).
+
+**`saveOptions`** (`Name,true`, joined by `;`; all default to false)
+
+| Option | Saving an order | Saving lines |
+|---|---|---|
+| `AutomaticallyAssignPONumber` | yes | no |
+| `IgnoreModifyRentableCharge` | no | yes |
+| `CreateCOGSJournalTodaysDate`, `IgnoreBudgetWarning`, `IgnoreCOGSJournalImpacted`, `IgnoreHardClose`, `IgnoreReconcileWarning` | yes | yes |
+| `IgnorePurchaseOrderStatusResetWarning`, `IgnorePurchaseOrderWorkFlowAssignmentWarning`, `IgnorePurchaseOrderWorkFlowChangeWarning` | yes | yes |
+
+Send one only after Rent Manager asks for it and a person agrees.
+
+#### 2. Receiving part of an order
+
+- `Receive` has no field for lines or quantities (help: `Model/PurchaseOrderReceiveModel/PurchaseOrders-Receive-Save`).
+- How the web app does it:
+  1. While the order is **Approved**, not Fulfilled or closed, the Received column can be edited. Saving the order saves each line's `QuantityReceived`.
+  2. It then asks whether to mark the order fulfilled. "No" leaves it open to receive more.
+  3. "Yes" calls `Receive` with `IgnoreQuantityReceivedUpdate: true`, so the quantities typed in are kept. The plain Receive button sends `false`.
+  4. If some units are missing, it warns that nothing more can be received afterwards.
+- So the likely API steps are (**not tried**):
+  1. At each scan: `POST PurchaseOrders/{id}/PurchaseOrderDetails` with the whole line as read and the new **running total** in `QuantityReceived`.
+  2. When everything is in: `POST PurchaseOrders/{id}/Receive` with `{"IgnoreQuantityReceivedUpdate": true}`.
+- To find out in the first test, on one small order:
+  - whether a line save adds stock straight away, or only `Receive` does;
+  - whether the order stays Approved after a line save;
+  - whether step 2 adds stock a second time.
+- **Until that test passes, keep the current flow**: one `Receive` with `{}` after the last scan. It is the only one known to work. Never send `{}` for a short order, because it receives every line in full.
+- All 65 closed orders in location 3 were received and billed in full, so there is no partial receipt to copy (read live).
+
+#### 3. Undoing a receipt
+
+- **The help lists no action for it.** `Reopen` is described only for a closed order, and NS69 is not closed.
+- The web app warns that fulfilling can't be undone, and it locks a Fulfilled order.
+- What a receipt leaves behind (read live, NS69): status Fulfilled, each line's `QuantityReceived`, and one inventory increase per line with the note "Received through Purchase Order NS69".
+
+| Item | Increase ID (units) |
+|---|---|
+| 61, 14 CF fridge | 128 (4), 129 (1) |
+| 68, 8.6 CF fridge | 130 (1), 131 (1) |
+| 58, stove 30" electric | 132 (1) |
+| 62, stove 30" gas | 133 (2) |
+| 57, stove 20" electric | 134 (2), 135 (1) |
+
+- Calls that might undo parts of it, **none tried**:
+  - Save the lines with `QuantityReceived` 0. The help doesn't mark the field read-only, but doesn't say whether a Fulfilled order accepts it or whether the stock goes with it.
+  - `DELETE InventoryItems/{itemID}/Increases?ids=` removes stock entries. It may leave `QuantityReceived` and the status as they are.
+  - Save the order with a different `PurchaseOrderStatusID`. It isn't marked read-only either. `IgnorePurchaseOrderStatusResetWarning` belongs to a warning the web app titles "Workflow Reset", so it may only concern workflows.
+- **NS69: the safest choice is to leave it.** If all 13 appliances arrive as ordered, the receipt and the stock become right by themselves. Don't send `Receive` for it again; record the scans in the portal only. If some never arrive, ask Rent Manager API Support before trying any of the calls above.
+- Until they arrive, Rent Manager's stock in location 3 is 13 units too high.
+
+#### 4. Editing an order
+
+| Status | In the web app |
+|---|---|
+| Pending | Editable; with a workflow that has approvers, it needs "Edit approved purchase orders" |
+| Approved | Editable with the permission "Edit approved purchase orders" |
+| Fulfilled, or closed | Locked: items, quantities and costs can't be changed |
+
+- **How:** `POST PurchaseOrders/{id}/PurchaseOrderDetails` for lines, or the collection save `POST PurchaseOrders` for the whole order. The order has no `ConcurrencyID` in the help, only `UpdateDate`. Whether a line save may be partial is not stated: send the whole line. Not tried.
+- **A linked bill does not have to be unlinked first** in the web app. It warns that the bill won't be updated with the change, and it warns when a line's billed quantity is above its quantity. So the portal has to change the bill itself.
+- Whether the API applies the same lock to a Fulfilled order is not stated. Treat it as locked.
+- Our API user in location 3 has the permissions to add, edit and delete orders, approve, fulfill, edit approved orders, and act for the assigned workflow user (read live).
+
+#### 5. Editing a bill that is linked to an order
+
+- The help names no rule against it. `POST Bills` has the save option `IgnoreAmountExceedsPurchaseOrderTotalWarning` (`Model/BillSaveOptions/Bills-Save`).
+- The rule behind it: Rent Manager warns when the **total of all bills linked to the order** is more than the order's total. A person can say yes in the web app; the API equivalent is the save option.
+- The web app has a similar warning when **paying** a bill that goes over its order.
+- Not stated: whether changing a bill's amount changes the order's `BilledQuantity`. After an edit, read both back.
+- Another session reported that a bill with a payment on it can't be edited (location 17, Dec 2026). Not checked in location 3.
+- There is a second link call, `POST Bills/{id}/LinkToPurchaseOrder?purchaseOrderID=`. It takes no quantities, so prefer `LinkToBill`. Not tried.
+
+#### 6. Telling whether a bill is paid
+
+- **`IsFullyAllocated` is the right field.** `AmountAllocated` is how much has been applied so far. Open amount = `Amount` minus `AmountAllocated`, which is also how the web app works it out.
+- `AmountPaid`, `Balance` and `IsPaid` don't exist on a bill: they are not in the help, and Rent Manager dropped them when asked for (read live).
+- Read live: bill 13836 has 8,371.87 of 8,371.87 allocated, true. Bill 13940 has 0 of 6,486.29, false.
+- Part paid: `AmountAllocated` above 0 with `IsFullyAllocated` false.
+- Ignore a bill that has a `ReversalDate`.
+- Allocated can also mean covered by a vendor credit. For the check itself, embed `BillDetails.CheckDetails.Check`; for credits, `BillDetails.VendorCreditDetails`.
+- `IsApproved` is about approving the bill, not paying it.
+
+#### 7. Approve
+
+- **An empty body fits the help**: neither field is marked required. The help doesn't say outright that `{}` approves. NS69 was approved by a person, so these notes hold no proof of an API approval yet; read back `ApprovedByUserID` and the status.
+- The web app sends only `AssignedToUserID`, the next user in a workflow.
+- What can stop it:
+  - **Permission**: "Approve purchase orders". Our API user has it in location 3 (read live).
+  - **Budget**: a budget-exceeded error. The web app offers to continue only when Rent Manager says the user may override it; the API equivalent is `IgnoreBudgetWarning: true` in the body. Ask a person first.
+  - **Workflow**: approval limits (`MaxApprovalAmount`) are set per user on a PO workflow, not on the user. They matter only for an order that has a workflow.
+- Location 3 has one workflow, `<New PO Workflow>`. It has a single Fulfill step (user 71) and no approver. The seven appliance items used on NS68 and NS69 are not tied to a workflow (read live). An inventory item can carry a `PurchaseOrderWorkFlowID`, so check any new item.
+
 ### Bills
 - **Create** with `POST Bills`:
   - `AccountType: 'Vendor'` is required. Without it you get HTTP 500 "Can't post to this account type".
   - `Reference` is the bill's **invoice number** field.
   - Also: `AccountID`, `TransactionDate`, `PostDate`, `DueDate`, `Comment`, optional `BankID`, and `BillDetails` (`PropertyID`, `GLAccountID`, `Amount`, `Comment`, `SortOrder`).
 - **Linking to a PO:**
-  - A bill the office makes from a PO shows `PurchaseOrderID` on the bill and `BillID` on the PO (Bill 13836 ↔ PO 73).
+  - A bill the office makes from a PO shows `PurchaseOrderID` on the bill and `BillID` on the PO (Bill 13836 ↔ PO 73). The order's `BillID` is deprecated (an order can have several bills): read `PurchaseOrders/{id}/Bills`, as the portal does (`linkedBills` in `lib/inventory-rm.ts`).
   - **`PurchaseOrderID` sent when the bill is created is ignored** (Bill 13940, Dec 29 2026: it saved as -1). It is also ignored on a full save of the bill, and the PO's `BillID` is ignored on a full save of the PO: both are read-only.
   - **Link an existing bill:** `POST PurchaseOrders/{PurchaseOrderID}/LinkToBill?billID={bill ID}`
     - Body: `{"Details": [{"PurchaseOrderDetailID": 138, "BillingQuantity": 4}, ...]}`, one entry per PO line this bill covers. `FileAttachments` is optional.
