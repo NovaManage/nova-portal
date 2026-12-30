@@ -1523,3 +1523,11 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | Make-ready `/compliance/make-ready` | good (g g g g g g g g) | "Every vacant unit" counts ready units too, as Rent Manager does, and a "Still to turn" pill beside it lists those with work left. The line under the title gives both numbers. Sheet units Rent Manager doesn't have, or has lived in, are off the page. |
+
+## Insurance: the rewrite review shows the credit typed (Dec 30 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with Rewrite with a new carrier open at its review step (nothing posted).
+
+| Page | Score | What changed |
+|---|---|---|
+| A policy `/policies/[id]` | good (g g g g g g g g) | In the rewrite's review, Credit applied is the credit typed ($0.00 when blank), no longer the refund a cancellation would expect, and a total of nothing written off reads $0.00, not ($0.00). No layout change. |
