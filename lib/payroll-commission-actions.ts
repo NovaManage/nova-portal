@@ -336,9 +336,11 @@ export async function checkAgentList(runId: string): Promise<Result> {
   // Read about the list as it was: one changed meanwhile shows as not checked (its time is later).
   const lost = await changeAgent(c.sb, runId, (a) => ({ ...a, rm: { at, by: c.userId, findings, payments, errors } }));
   if (lost) return NOT_KEPT(lost);
-  await agentLogged(c.sb, runId, c.userId, `Checked the agent’s list in Rent Manager: ${mine.length} unit${mine.length === 1 ? '' : 's'}`);
+  // Counted as the list has them: a unit name two buildings share is looked up in both, but is one unit on the list.
+  const n = list.lines.length;
+  await agentLogged(c.sb, runId, c.userId, `Checked the agent’s list in Rent Manager: ${n} unit${n === 1 ? '' : 's'}`);
   revalidatePath(`/payroll/runs/${runId}`);
-  return { ok: true, message: `Checked ${mine.length} unit${mine.length === 1 ? '' : 's'} and what the agent was already paid in Rent Manager.` };
+  return { ok: true, message: `Checked ${n} unit${n === 1 ? '' : 's'} and what the agent was already paid in Rent Manager.` };
 }
 
 /** Pay a unit the check would not, with the reason, or leave one off. Null takes the decision back. */
