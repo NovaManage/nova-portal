@@ -73,6 +73,7 @@ jobs:
       - name: Shared services and the property structure
         run: |
           npm run test:shared
+          npm run test:phone-repairs
           npm run test:property-structure
 
       - name: Permission model tests
