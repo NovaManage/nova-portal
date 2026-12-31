@@ -1,7 +1,7 @@
 import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { boardConfigured } from '@/lib/appwork-board';
+import { boardConfigured, boardSession, logTechFields } from '@/lib/appwork-board';
 import { checkBoard } from '@/lib/compliance-make-ready-run';
 
 export const dynamic = 'force-dynamic';
@@ -19,5 +19,7 @@ export async function GET(req: NextRequest) {
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   const out = await checkBoard(db);
+  // Temporary: see logTechFields. After the board is kept, so it can't hold the board up.
+  if (out.result?.ok) await boardSession(db).then(logTechFields).catch(() => {});
   return NextResponse.json(out, { status: out.result && out.result.ok === false ? 500 : 200 });
 }
