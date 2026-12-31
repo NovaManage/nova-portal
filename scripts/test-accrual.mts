@@ -630,5 +630,34 @@ check('a draft premium change moves its own one-policy plan, and nothing a perso
   });
 }
 
+/* A property added at $0, then the premium corrected and split between the two: Rebuild refused it. */
+{
+  const months = Array.from({ length: 12 }, (_, i) => `${2026 + Math.floor(i / 12)}-${String(i + 1).padStart(2, '0')}-01`);
+  const of = (id: string, ms: string[], amount: number) => ms.map((m) => ({ id: `${id}${m}`, allocationId: id, periodMonth: m, amount }));
+  const after = (rows: any[], r: { changes: { id: string; amount: number }[] }) => {
+    const to = new Map(r.changes.map((x) => [x.id, x.amount]));
+    return rows.map((x) => ({ ...x, amount: to.get(x.id) ?? x.amount }));
+  };
+  check('re-laying a corrected premium ties each property, one added at $0 included, and a second run changes nothing', () => {
+    const rows = [...of('a', months, 100), ...of('b', months, 0)];
+    const lines = [{ id: 'a', premium: 400.01 }, { id: 'b', premium: 750.06 }];
+    const r = A.relayPremium(rows, lines);
+    const now = after(rows, r);
+    assert.deepEqual(r.missing, []);
+    assert.equal(sum(now.filter((x) => x.allocationId === 'a').map((x) => x.amount)), 40001);
+    assert.equal(sum(now.filter((x) => x.allocationId === 'b').map((x) => x.amount)), 75006);
+    assert.equal(A.relayPremium(now, lines).changes.length, 0);
+  });
+  check('a property added mid-term keeps the months it was added for, the last taking the odd cents', () => {
+    const rows = [...of('b', months.slice(9), 10)].reverse();
+    const now = after(rows, A.relayPremium(rows, [{ id: 'b', premium: 100 }]));
+    assert.deepEqual(now.map((x) => [x.periodMonth, x.amount]).sort(), [['2026-10-01', 33.33], ['2026-11-01', 33.33], ['2026-12-01', 33.34]]);
+  });
+  check('a property with premium and no entries is named, not skipped; one at $0 or not entered is fine', () => {
+    const r = A.relayPremium([], [{ id: 'x', premium: 5 }, { id: 'y', premium: 0 }, { id: 'z', premium: null }]);
+    assert.deepEqual(r, { changes: [], missing: ['x'] });
+  });
+}
+
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
 else console.log('\nall passed');

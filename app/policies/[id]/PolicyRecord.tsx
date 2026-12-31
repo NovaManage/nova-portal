@@ -623,7 +623,7 @@ export default function PolicyRecord(props: any) {
                     premium was changed after the schedule was generated.
                   </p>
                   <p className="n-sub">
-                    Rebuilding regenerates the twelve months from the current figures.
+                    Rebuilding works out each property’s months again from the current figures.
                     Endorsements, write-offs and anything else recorded later are left
                     alone.
                   </p>
@@ -633,8 +633,8 @@ export default function PolicyRecord(props: any) {
                         title: 'Rebuild the schedule',
                         body: (<>
                           <p>
-                            The entries created when this policy went live are replaced with
-                            the same calculation at the current premium of{' '}
+                            The premium entries, those of a property added since included, are
+                            worked out again at the current premium of{' '}
                             <strong>{fmtMoney(allocSum)}</strong>.
                           </p>
                           <p>

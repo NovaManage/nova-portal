@@ -14,7 +14,7 @@ import { pastPolicyDatesProblem, pastLinkProblem } from '@/lib/past-policy';
 import {
   generatePremiumAccrual, generateFinanceChargeAccrual, generateCashEvents,
   generateCancellation, planEnding, planRefundDifference, spreadFromMonth, allocationsTie, scheduleTies,
-  noteShareOf, noteGap, noteSchedule, planFollowingPremium,
+  noteShareOf, noteGap, noteSchedule, planFollowingPremium, relayPremium,
   type Policy, type Allocation, type FinanceTerms, type NoteMember, type NotePayment,
   type AccrualEntry, type PolicyRemovals,
 } from '@/lib/accrual';
@@ -204,33 +204,31 @@ export async function saveAllocations(policyId: string, fd: FormData): Promise<R
  * Each property's premium journals re-laid on a new breakdown (owner, Nov 30 2026): the same rows and
  * months it went live with, each property's new share in even twelfths (the last month takes the odd
  * cents), updated in place, so go-live's record of its rows still holds and Undo still works. Only the
- * premium rows: finance charges and fees stay as they are. A policy with a later change on record (a
- * property added or taken off, an endorsement, a cancellation) is left for Rebuild the schedule, which
- * works those out; the reason comes back. Returns null when done.
+ * premium rows: finance charges and fees stay as they are. A property added since has its own entries,
+ * over the months it was added for, so it is re-laid the same way. A policy with any other later change
+ * (a property taken off, an endorsement, a cancellation) is left for Rebuild the schedule, which says
+ * what to do; the reason comes back. Returns null when done.
  */
 async function relayPremiumJournals(sb: any, policyId: string): Promise<string | null> {
-  const { data: later } = await sb.from('policy_actions_seen').select('kind').eq('policy_id', policyId).is('undone_at', null)
-    .in('kind', ['add_property', 'remove_property', 'endorse_premium', 'cancel', 'rewrite', 'return_premium']);
+  const { data: later, error: eL } = await sb.from('policy_actions_seen').select('kind').eq('policy_id', policyId).is('undone_at', null)
+    .in('kind', ['remove_property', 'endorse_premium', 'cancel', 'rewrite', 'return_premium']);
+  if (eL) return `The journals still follow the old breakdown: ${eL.message}`;
   if (later?.length) return 'The journals still follow the old breakdown: this policy has later changes on record, so use Rebuild the schedule on its Journal tab.';
-  const [{ data: rows, error }, { data: lines }] = await Promise.all([
-    sb.from('accrual_entries').select('id, allocation_id, period_month, amount')
-      .eq('policy_id', policyId).eq('category', 'premium').eq('source', 'schedule').order('period_month'),
+  const [{ data: rows, error }, { data: lines, error: eA }] = await Promise.all([
+    readAll(() => sb.from('accrual_entries').select('id, allocation_id, period_month, amount')
+      .eq('policy_id', policyId).eq('category', 'premium').eq('source', 'schedule').order('period_month').order('id')),
     sb.from('policy_allocations_seen').select('id, premium').eq('policy_id', policyId),
   ]);
-  if (error) return `The journals still follow the old breakdown: ${error.message}`;
-  const byLine = new Map<string, any[]>();
-  for (const r of (rows ?? []) as any[]) byLine.set(r.allocation_id, [...(byLine.get(r.allocation_id) ?? []), r]);
-  for (const l of (lines ?? []) as any[]) {
-    const mine = byLine.get(l.id) ?? [];
-    if (!mine.length || l.premium == null) continue;
-    const total = Math.round(Number(l.premium) * 100);
-    const base = Math.trunc(total / mine.length);
-    for (let i = 0; i < mine.length; i++) {
-      const cents = i === mine.length - 1 ? total - base * (mine.length - 1) : base;
-      if (Math.round(Number(mine[i].amount) * 100) === cents) continue;
-      const { error: e } = await sb.from('accrual_entries').update({ amount: cents / 100 }).eq('id', mine[i].id);
-      if (e) return `The journals were only partly re-laid (${e.message}): use Rebuild the schedule on the Journal tab.`;
-    }
+  if (error || eA) return `The journals still follow the old breakdown: ${(error ?? eA).message}`;
+  const { changes, missing } = relayPremium(
+    (rows ?? []).map((r: any) => ({ id: r.id, allocationId: r.allocation_id, periodMonth: r.period_month, amount: Number(r.amount) })),
+    (lines ?? []).map((l: any) => ({ id: l.id, premium: l.premium == null ? null : Number(l.premium) })));
+  if (missing.length) {
+    return 'The journals still follow the old breakdown: a property on it has no entries of its own to put its premium on. Nothing in the journals was changed.';
+  }
+  for (const c of changes) {
+    const { data: took, error: e } = await sb.from('accrual_entries').update({ amount: c.amount }).eq('id', c.id).select('id');
+    if (e || !took?.length) return `The journals were only partly re-laid (${e?.message ?? 'an entry could not be changed'}): use Rebuild the schedule on the Journal tab.`;
   }
   return null;
 }
@@ -1930,7 +1928,8 @@ export async function setGroupMembers(groupId: string, propertyIds: string[]): P
  * posted were worked out from the old figure. Rather than guessing which rows
  * to touch, this rebuilds exactly what go-live created — the manifest says
  * which rows those were — and leaves endorsements, write-offs and every other
- * later correction alone.
+ * later correction alone. Once a property has been added, the entries stay and
+ * only their amounts follow the breakdown (relayPremiumJournals).
  */
 export async function rebuildSchedule(policyId: string): Promise<Result> {
   const sb = await supabaseServer();
@@ -1954,17 +1953,18 @@ export async function rebuildSchedule(policyId: string): Promise<Result> {
       + 'schedule cannot be rebuilt safely. Nothing was changed.' };
   }
 
-  /* Anything done since go-live — a property added or taken off, an endorsement,
-     a cancellation — wrote its own entries from the figures of the day. The
-     premium on the policy now includes them, so rebuilding from it would count
-     them twice. Those are undone first, newest first, and done again after. */
+  /* Anything done since go-live wrote its own entries from the figures of the day, and the premium on
+     the policy now includes them, so rebuilding from it would count them twice. An endorsement, a
+     property taken off or a cancellation is undone first, newest first, and done again after. A property
+     added since is not: its entries are its own, so each property is re-laid on its share as it stands. */
   const { data: later, error: eL } = await sb.from('policy_actions_seen')
     .select('kind, summary').eq('policy_id', policyId).is('undone_at', null)
     .in('kind', ['add_property', 'remove_property', 'endorse_premium', 'cancel', 'rewrite', 'return_premium']);
   if (eL) return fail(eL);
-  if (later?.length) {
-    return { ok: false, error: `This policy has ${later.length} later change${later.length === 1 ? '' : 's'} `
-      + `on record (${later.slice(0, 3).map((a: any) => a.summary).join('; ')}${later.length > 3 ? '; …' : ''}). `
+  const blocking = (later ?? []).filter((a: any) => a.kind !== 'add_property');
+  if (blocking.length) {
+    return { ok: false, error: `This policy has ${blocking.length} later change${blocking.length === 1 ? '' : 's'} `
+      + `on record (${blocking.slice(0, 3).map((a: any) => a.summary).join('; ')}${blocking.length > 3 ? '; …' : ''}). `
       + 'Rebuilding now would count them twice. Undo them from the history, rebuild, then enter them again. '
       + 'Nothing was changed.' };
   }
@@ -1985,6 +1985,14 @@ export async function rebuildSchedule(policyId: string): Promise<Result> {
   if (!allocationsTie(policy, allocations)) {
     return { ok: false,
       error: 'The property breakdown does not add up to the premium — fix that first.' };
+  }
+
+  if (later?.length) {
+    const problem = await relayPremiumJournals(sb, policyId);
+    if (problem) return { ok: false, error: problem };
+    revalidatePath(`/policies/${policyId}`); revalidatePath('/insurance'); revalidatePath('/analytics');
+    return { ok: true, message: `Schedule rebuilt: each property’s entries now follow its share of ${money(pol.total_premium)}. `
+      + 'Finance charges and fees were left as they are.' };
   }
 
   // Through the same loader go-live uses: a note shared with other policies
