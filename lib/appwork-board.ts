@@ -245,6 +245,42 @@ export async function boardPeople(b: Board): Promise<Person[]> {
   return out.sort((x, y) => x.name.localeCompare(y.name));
 }
 
+/**
+ * TEMPORARY (owner, Dec 31 2026: show when each technician last used the AppWork app). AppWork's admin site
+ * shows it but its public API does not describe it, so this writes to the server log which fields AppWork's
+ * answers about a technician have: their names, and the newest date in those that look like a last use. No
+ * technician's name, email, phone or id is written. Taken out once the field is known.
+ */
+export async function logTechFields(b: Board): Promise<void> {
+  const say = (what: string, v: unknown) => console.log(`tech-fields ${what}: ${JSON.stringify(v).slice(0, 3500)}`);
+  const looks = /log|seen|activ|sign|session|device|version|online|last|_at$/i;
+  const shape = (rows: any[]) => {
+    const keys = [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))];
+    const dates = Object.fromEntries(keys.filter((k) => looks.test(k)).map((k) => {
+      const vals = rows.map((r) => r?.[k]).filter((v) => v != null);
+      const days = vals.filter((v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)).sort();
+      return [k, { filled: vals.length, type: typeof vals[0], newest: days.at(-1) ?? null, oldest: days[0] ?? null }];
+    }));
+    return { rows: rows.length, keys, dates };
+  };
+  let id: number | null = null;
+  for (const path of ['/api/techs', '/api/techs?assign=true', '/api/techs?active=true']) {
+    try {
+      const v = await b.call('GET', path);
+      const rows = Array.isArray(v) ? v : Array.isArray(v?.entries) ? v.entries : [];
+      id ??= rows.find((r: any) => r?.active !== false && r?.id != null)?.id ?? null;
+      say(path, shape(rows));
+    } catch (e: any) { say(path, `failed ${e?.status ?? ''}`); }
+  }
+  if (id != null) for (const [label, path] of [['one', `/api/techs/${id}`], ['detailed', `/api/techs/${id}?detailed_info=true`], ['detailed_info', `/api/techs/${id}/detailed_info`]]) {
+    try { say(label, shape([await b.call('GET', path)])); } catch (e: any) { say(label, `failed ${e?.status ?? ''}`); }
+  }
+  // The admin site's own scripts (public files) say how its technician page reads it.
+  for (const path of ['/techs', '/make_ready']) {
+    try { say(`scripts ${path}`, [...(await b.page(path)).matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1])); } catch (e: any) { say(`scripts ${path}`, `failed ${e?.status ?? ''}`); }
+  }
+}
+
 /** Add an item to a card. AppWork answers {}; the card is read again to find it. */
 export async function addItem(b: Board, x: { cardId: number; categoryId: number; name: string; scheduled: string | null }) {
   await b.call('POST', '/api/card_items', { card_item: {
