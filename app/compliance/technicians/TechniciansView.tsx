@@ -9,11 +9,11 @@ import {
   JOB_HOURS_CAP, addDays, daysBetween, dayMinutes, feedOrders, hoursText, lastWorkedDay, minutesText, openTone, periodFor, shiftPeriod, techTable, waitingDays,
   type Feed, type Grain, type Period, type TechRow, type TechSettings, type WorkOrder,
 } from '@/lib/compliance-core';
-import type { TechOrder } from '@/lib/compliance-data';
+import type { LastInApp, TechOrder } from '@/lib/compliance-data';
 import AssignedSection from './AssignedSection';
 import {
   Alert, Badge, Button, Card, CardBody, CardHead, DataTable, DatePicker, Drawer, Empty, Figures, Footnote, Icon, Page, PageHead, Seg,
-  CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, plural, useSticky, type Column,
+  CountSpark, Skeleton, Toolbar, fmtDate, fmtDateTime, fmtTime, plural, useSticky, type Column,
 } from '@/components/ui';
 import { dtf } from '@/lib/dates';
 
@@ -40,12 +40,20 @@ function label(mode: Mode, p: Period, yesterday: string) {
   return `${fmtDate(p.from)} to ${fmtDate(p.to)}`;
 }
 
+/** The day and the time someone last used the AppWork app, as two short lines; in words when never, or when AppWork has nobody by that name. */
+function lastInAppText(at: string | null | undefined, today: string): { day: string; time: string | null } {
+  if (at === undefined) return { day: 'Not known', time: null };
+  if (!at) return { day: 'Never', time: null };
+  const d = nyDay(Date.parse(at));
+  return { day: d === today ? 'Today' : d === addDays(today, -1) ? 'Yesterday' : fmtDate(at, { year: d.slice(0, 4) !== today.slice(0, 4) }), time: fmtTime(at) };
+}
+
 type Row = TechRow & { trend: number[] | null };
 
-export default function TechniciansView({ feed, hasRun, good, last, today, yesterday, settings, canRefresh, canAccept, start }: {
+export default function TechniciansView({ feed, lastInApp, hasRun, good, last, today, yesterday, settings, canRefresh, canAccept, start }: {
   /** What the address asked for when the page opened. */
   start: { grain: string | null; day: string | null; from: string | null; to: string | null; open: string | null };
-  feed: Feed; hasRun: boolean; good: RunInfo; last: RunInfo; today: string; yesterday: string; canAccept: boolean;
+  lastInApp: LastInApp; feed: Feed; hasRun: boolean; good: RunInfo; last: RunInfo; today: string; yesterday: string; canAccept: boolean;
   settings: TechSettings; canRefresh: boolean;
 }) {
   const [keptMode, setMode] = useSticky<Mode>('cm.tech.mode', 'day');
@@ -175,7 +183,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
     { key: 'completed', label: 'Jobs done', kind: 'num', total: 'sum',
       render: (r) => <><span className="n-share" aria-hidden="true"><span style={{ '--w': `${(r.completed / maxDone) * 100}%` } as React.CSSProperties} /></span>{r.completed}</> },
     { key: 'leadHours', label: 'Tenant waited', kind: 'num', render: (r) => (r.leadHours != null ? hoursText(r.leadHours) : 'Not known') },
-    { key: 'workMinutes', label: 'Job took', kind: 'num', render: (r) => (r.workMinutes != null ? minutesText(r.workMinutes) : noTime(r.completed)) },
+    // Two words, as in the record: a long phrase in a column that never wraps took the room of the names (Dec 31 2026).
+    { key: 'workMinutes', label: 'Job took', kind: 'num', render: (r) => (r.workMinutes != null ? minutesText(r.workMinutes) : <span className="n-muted">Not timed</span>) },
     /* Time on jobs not finished yet is in the hours, and said under them (owner, Dec 3 2026: technicians were
        held to account for days they worked on jobs they had not finished). */
     { key: 'hours', label: 'Hours worked', kind: 'num', total: `${hoursOf(active).toFixed(1)} h`, sortValue: (r) => r.hours ?? 0, render: (r) => (
@@ -185,14 +194,19 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       return <Badge tone={t}>{r.open}</Badge>;
     } },
     { key: 'oldestOpenDays', label: 'Oldest open', kind: 'num', render: (r) => (r.oldestOpenDays != null ? plural(r.oldestOpenDays, 'day') : 'none') },
+    // Beside the open work: who has work waiting and has not opened the app (owner, Dec 31 2026).
+    { key: 'lastInApp', label: 'Last in the app', kind: 'date', sortValue: (r) => { const at = lastInApp.at[r.name]; return at === undefined ? null : at ?? ''; }, render: (r) => {
+      const t = lastInAppText(lastInApp.at[r.name], today);
+      return t.time ? <>{t.day}<span className="n-sub">{t.time}</span></> : <span className="n-muted">{t.day}</span>;
+    } },
     { key: 'trend', label: 'Last 12 weeks', sortValue: (r) => (r.trend ? r.trend.reduce((a, b) => a + b, 0) : 0), render: (r) => (r.trend ? <CountSpark values={r.trend} label="Jobs done per week, last 12 weeks" /> : 'none') },
   ];
   /* Those with nothing completed in the period have their own list, with only the columns that say something of
      them: in the one table their jobs, wait and job time were blank, row after row (owner, Dec 28 2026). */
   const idleHours = hoursOf(idle);
-  const idleWidths: Record<string, number> = { open: 200, oldestOpenDays: 220, trend: 260 };
+  const idleWidths: Record<string, number> = { open: 160, oldestOpenDays: 180, lastInApp: 200, trend: 260 };
   const idleColumns: Column<Row>[] = [
-    { key: 'name', label: 'Technician', width: 520, render: (r) => <><span className="n-strong">{r.name}</span>{r.flags.length > 0 && <> <Badge tone="stop">Flagged</Badge></>}</> },
+    { key: 'name', label: 'Technician', width: 420, render: (r) => <><span className="n-strong">{r.name}</span>{r.flags.length > 0 && <> <Badge tone="stop">Flagged</Badge></>}</> },
     ...(idleHours > 0 ? [{ key: 'hours', label: 'Hours worked', kind: 'num', total: `${idleHours.toFixed(1)} h`, sortValue: (r: Row) => r.hours ?? 0, render: (r: Row) => `${(r.hours ?? 0).toFixed(1)} h` } as Column<Row>] : []),
     // The room goes to the name: a column of two-digit counts is narrow.
     ...columns.filter((c) => idleWidths[c.key]).map((c) => ({ ...c, width: idleWidths[c.key] })),
@@ -261,6 +275,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
                 until someone who can change the technicians’ hours accepts it as real time in the technician’s record. Work never timed in the app has no hours,
                 and an inspection adds none (AppWork does not give its time to the portal).</p>
               <p><span className="n-strong">Job took</span> is separate: for each finished job, from the first Start to Complete.</p>
+              <p><span className="n-strong">Last in the app</span> is when the technician was last active in the AppWork app, as AppWork’s own Technicians page has it (Last Activity there), whatever
+                period is shown. It is read about every half hour{lastInApp.readAt ? `, last ${fmtDateTime(lastInApp.readAt)}` : ''}. It does not count in the ranking.</p>
               <p><span className="n-strong">Flagged</span>: more than {settings.openLimit} open work orders and inspections, or any open longer than {plural(settings.staleDays, 'day')}.
                 Open counts are as of today, whatever period is shown. The limits are on <Link href="/compliance/setup">Setup</Link>.</p>
             </div>
@@ -277,8 +293,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
             {idle.length > 0 && ' The open work each technician has is in the list below.'}</Empty>} />
         {active.length > 0 && (
           <CardBody>
-            <Footnote>Tenant waited and Job took are the typical job of the period. Hours worked is the period’s total. Open now and Oldest open are as of today.
-              The 12 weeks line is jobs done per week up to the end of the period.</Footnote>
+            <Footnote>Tenant waited and Job took are the typical job of the period; Not timed means none of the jobs was started in the AppWork app. Hours worked is the period’s total. Open now and Oldest open are as of today.
+              Last in the app is when AppWork last had them active in its app{lastInApp.readAt ? `, read ${fmtDateTime(lastInApp.readAt)}` : ''}. The 12 weeks line is jobs done per week up to the end of the period.</Footnote>
           </CardBody>
         )}
       </Card>
@@ -297,7 +313,7 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
       )}
 
       {openRow && (
-        <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)} period={period}
+        <TechRecord r={openRow} today={today} when={when} settings={settings} periodLabel={label(mode, period, yesterday)} period={period} lastInApp={lastInAppText(lastInApp.at[openRow.name], today)}
           data={here && 'open' in here ? { open: here.open[openRow.name] ?? [], done: here.done[openRow.name] ?? [] } : null}
           error={here && 'error' in here ? here.error : null} onClose={() => setOpen(null)} canAccept={canAccept}
           onChanged={() => { setDetails((m) => { const n = { ...m }; delete n[pkey]; return n; }); setReread((x) => x + 1); }} />
@@ -306,7 +322,8 @@ export default function TechniciansView({ feed, hasRun, good, last, today, yeste
   );
 }
 
-function TechRecord({ r, today, data, error: err, when, settings, periodLabel, period, onClose, canAccept, onChanged }: {
+function TechRecord({ r, today, data, error: err, when, settings, periodLabel, period, lastInApp, onClose, canAccept, onChanged }: {
+  lastInApp: { day: string; time: string | null };
   r: TechRow; today: string; data: { open: TechOrder[]; done: TechOrder[] } | null; error: string | null; when: string;
   settings: TechSettings; periodLabel: string; period: Period; onClose: () => void; canAccept: boolean; onChanged: () => void;
 }) {
@@ -382,6 +399,7 @@ function TechRecord({ r, today, data, error: err, when, settings, periodLabel, p
         { label: 'Hours worked', value: `${(r.hours ?? 0).toFixed(1)} h`, sub: [r.openHours > 0 ? `${r.openHours.toFixed(1)} h on jobs not finished yet` : 'When the timers ran, day by day',
           r.hoursLeftOut ? `${plural(r.hoursLeftOut, 'timer')} left running, not counted` : ''].filter(Boolean).join('; ') },
         { label: 'Open now', value: r.open, tone: r.open > settings.openLimit ? 'stop' : undefined, sub: r.oldestOpenDays != null ? `Oldest ${plural(r.oldestOpenDays, 'day')}` : 'Nothing open' },
+        { label: 'Last in the app', value: lastInApp.day, word: true, sub: lastInApp.time ? `${lastInApp.time}, in the AppWork app` : lastInApp.day === 'Never' ? 'AppWork has no activity in its app' : 'AppWork has no technician by this name' },
       ]} />
       {err && <Alert tone="stop" title="This technician's work orders and inspections could not be read">{err}</Alert>}
       {!data && !err && <Skeleton lines={4} />}

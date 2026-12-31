@@ -134,6 +134,18 @@ export async function loadTechFeed(db: Db, sinceDay = addDays(todayNY(), -400)):
   return { n: data?.n ?? [], r: data?.r ?? [] };
 }
 
+/** When each technician, by name as their work carries it, last used the AppWork app; null is never, no entry is not known. */
+export type LastInApp = { at: Record<string, string | null>; readAt: string | null };
+
+export async function loadLastInApp(db: Db): Promise<LastInApp> {
+  const { data, error } = await db.from('compliance_tech_activity').select('name, last_activity_at, seen_at').order('tech_id');
+  if (error) console.error(`Technicians: the last activity could not be read: ${error.message}`);
+  const at: Record<string, string | null> = {};
+  // Two technicians AppWork has under one name are one row on the page: the later time is theirs.
+  for (const r of data ?? []) if (!at[r.name] || (r.last_activity_at && r.last_activity_at > at[r.name]!)) at[r.name] = r.last_activity_at;
+  return { at, readAt: (data ?? []).reduce((a: string | null, r: any) => (!a || r.seen_at > a ? r.seen_at : a), null) };
+}
+
 export { feedOrders } from '@/lib/compliance-core';
 
 /** Who is signed in, checked locally against Supabase's published key: no round trip to Supabase on every page. */

@@ -5,7 +5,7 @@
  *   compliance_inspections (AppWork move-out inspections), compliance_tech_inspections (every
  *   template, for the Technicians page), compliance_work_orders (the full live volume, 11,047,
  *   written in batches; about two in five open ones a technician has carry their timers' stretches), each order's history
- *   (compliance_order_assignments: given, handed over, completed, reopened, cancelled) and compliance_runs (a week of morning reads and one failed refresh).
+ *   (compliance_order_assignments: given, handed over, completed, reopened, cancelled), compliance_tech_activity (when each last used the AppWork app) and compliance_runs (a week of morning reads and one failed refresh).
  *
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts
  *   node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-data/seed-compliance.mts --remove
@@ -52,6 +52,7 @@ async function remove() {
   out.compliance_inspections = await removeWhere(db, 'compliance_inspections', (q) => q.gt('inspection_id', INSP0).lt('inspection_id', INSP0 + 1_000_000));
   out.compliance_move_outs = await removeWhere(db, 'compliance_move_outs', (q) => q.eq('location_id', RM_LOCATION).gt('lease_id', LEASE0).lt('lease_id', LEASE0 + 10_000));
   out.compliance_runs = await removeWhere(db, 'compliance_runs', bySid(T.run));
+  out.compliance_tech_activity = await removeWhere(db, 'compliance_tech_activity', (q) => q.gte('tech_id', 9_500).lt('tech_id', 9_800));
   await removeChangeLog(db, ['compliance_runs']);
   return out;
 }
@@ -281,6 +282,13 @@ async function seed() {
   }
   counts.compliance_work_orders = await insertAll(db, 'compliance_work_orders', orders, 1000);
   counts.compliance_order_assignments = await insertAll(db, 'compliance_order_assignments', events, 1000);
+
+  /* When each technician last used the AppWork app: most today or yesterday, a few not for days or weeks, one last
+     year, one never, and one AppWork has nobody by the name of (left out: the page says Not known). */
+  const daysAgo = [0, 0, 1, 0, 0, 3, 0, 1, 0, 12, 0, 0, 1, 0, 0, 41, 0, 2, 0, 0, 345, null] as const;
+  counts.compliance_tech_activity = await insertAll(db, 'compliance_tech_activity', daysAgo.map((d, i) => ({
+    tech_id: techId(TECHS[i]), name: TECHS[i], active: d == null || d < 300, last_activity_at: d == null ? null : nyAt(addDays(TODAY, -d), 7 + (i * 5) % 11, (i * 17) % 60),
+    seen_at: nyAt(TODAY, 18, 0) })));
 
   /* -------------------------------------------------------------------- runs */
   const runs: any[] = [];

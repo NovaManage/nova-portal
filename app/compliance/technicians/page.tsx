@@ -1,6 +1,6 @@
 import { supabaseServer } from '@/lib/supabase/server';
 import { holds, myPermissions } from '@/lib/permissions/server';
-import { lastRuns, loadSettingsFor, loadTechFeed, signedIn } from '@/lib/compliance-data';
+import { lastRuns, loadLastInApp, loadSettingsFor, loadTechFeed, signedIn } from '@/lib/compliance-data';
 import { addDays } from '@/lib/compliance-core';
 import { todayNY } from '@/lib/dates';
 import TechniciansView from './TechniciansView';
@@ -17,11 +17,11 @@ export default async function TechniciansPage({ searchParams }: { searchParams: 
   const [q, sb] = await Promise.all([searchParams, supabaseServer()]);
   const one = (k: string) => (typeof q[k] === 'string' ? (q[k] as string) : null);
   const id = await signedIn(sb);
-  const [settings, runs, p, feed] = await Promise.all([
-    loadSettingsFor(sb), lastRuns(sb), myPermissions(), loadTechFeed(sb),
+  const [settings, runs, p, feed, lastInApp] = await Promise.all([
+    loadSettingsFor(sb), lastRuns(sb), myPermissions(), loadTechFeed(sb), loadLastInApp(sb),
   ]);
   const today = todayNY();
-  return <TechniciansView feed={feed} hasRun={!!runs.good} good={runs.good} last={runs.last} today={today}
+  return <TechniciansView feed={feed} lastInApp={lastInApp} hasRun={!!runs.good} good={runs.good} last={runs.last} today={today}
     // The period the address asks for, so the page's first drawing is already that period (nothing jumps, and nothing is read twice).
     start={{ grain: one('grain'), day: one('day'), from: one('from'), to: one('to'), open: one('open') }} yesterday={addDays(today, -1)}
     settings={{ openLimit: settings.open_limit, staleDays: settings.stale_days, minToRank: settings.min_to_rank, exclude: settings.exclude_techs }}
