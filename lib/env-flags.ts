@@ -15,7 +15,7 @@ export const FLAGS = {
   FINGERCHECK_ENABLE_WRITES: { on: false, what: 'Fingercheck punch changes from the time card' },
   TELEBROAD_ENABLE_SMS: { on: true, what: 'Texts sent through Telebroad (Leasing)' },
   GMAIL_ENABLE_SEND: { on: true, what: 'Emails sent from the leasing inbox through Gmail' },
-  APPWORK_ENABLE_ORDERS: { on: false, what: 'AppWork work orders and notes (Compliance › Violations)' },
+  APPWORK_ENABLE_ORDERS: { on: false, what: 'AppWork work orders and notes (Compliance › Violations, repairs taken by phone)' },
 } as const;
 export type FlagName = keyof typeof FLAGS;
 

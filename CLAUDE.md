@@ -40,6 +40,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 | Payroll exceptions / demo / next run / wire | `npm run test:exceptions`, `npm run test:demo`, `npm run test:next-run`, `npm run test:wire` |
 | Collections | `npm run test:collections`, `npm run test:dashboard` |
 | Compliance / AppWork | `npm run test:compliance`, `npm run test:make-ready`, `npm run test:tubs` |
+| Phone repairs and All PM voicemail (exact apartment, one order, one email) | `npm run test:phone-repairs` |
 | Leasing (Zillow emails) | `npm run test:leasing` |
 | Inventory (costs, reading, Spanish words, weekly run) | `npm run test:inventory` |
 | Auth / scheduler | `npm run test:password`, `npm run test:register`, `npm run test:scheduler` |

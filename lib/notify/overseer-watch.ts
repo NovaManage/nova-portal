@@ -47,6 +47,7 @@ export const JOB_NAMES: Record<string, { area: string; name: string }> = {
   '/api/cron/leasing-sync': { area: 'Leasing', name: 'The leasing sync' },
   '/api/cron/inventory-weekly': { area: 'Inventory', name: 'The weekly Inventory run' },
   '/api/cron/inventory-watch': { area: 'Inventory', name: 'The Inventory watcher' },
+  '/api/cron/phone-watch': { area: 'Phones', name: 'The phone watcher (after-hours repairs, All PM voicemail)' },
   '/api/cron/overseer-watch': { area: 'Administration', name: 'This watcher' },
 };
 

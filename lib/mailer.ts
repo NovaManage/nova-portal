@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { dayWords } from '@/lib/dates';
-import { fmtMoney } from '@/components/ui/format';
+import { fmtDateTime, fmtMoney } from '@/components/ui/format';
+import { phoneWords, voicemailTranscript } from '@/lib/phone-repairs-core';
 import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
 import { NOVA_LOGO_BASE64 } from '@/lib/email-logo';
 import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from '@/lib/signature';
@@ -77,6 +78,9 @@ function shell(heading: string, body: string, cta?: { label: string; href: strin
   </td></tr>
 </table>`;
 }
+
+/** Said on every email the All PM group gets, so five people don't all call the same person (owner, Dec 31 2026). */
+const ALL_PM_NOTE = 'Everyone on All PM got this email. Only one person should call back: reply all with \u201cI\u2019ve got it\u201d first, then call.';
 
 export type MailFile = { filename: string; content: Buffer | Uint8Array; contentType?: string };
 
@@ -264,6 +268,37 @@ export const emails = {
            <ul style="margin:0;padding-left:18px">${g.lines.map((l) => `<li style="margin:0 0 8px">${escHtml(l)}</li>`).join('')}</ul>`).join(''),
       { label: 'Open the portal', href: url },
       'Sent by the portal when something goes wrong, to whoever holds the Overseer job (Permissions › Jobs). It looks every half hour and tells each thing once.',
+    ),
+  }),
+
+  /** A repair taken by phone after hours that could not be made a work order by itself (lib/phone-watch). */
+  phoneRepair: (r: { caller_name: string | null; callback_number: string | null; street_address: string; city: string | null; unit: string | null;
+    problem: string; location_in_unit: string | null; permission_to_enter: string | null }, why: string) => ({
+    subject: `Repair needs a work order: ${[r.street_address, r.unit].filter(Boolean).join(', ')}`,
+    html: shell(
+      'This repair needs a work order',
+      `<p style="margin:0 0 12px">${escHtml(ALL_PM_NOTE)}</p>
+       <p style="margin:0 0 12px">The after-hours receptionist took this repair, but no work order was made: ${escHtml(why)}</p>
+       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+         ${row('Address', escHtml([r.street_address, r.unit ? `Apt ${r.unit}` : '', r.city].filter(Boolean).join(', ')))}
+         ${row('Problem', escHtml(r.problem))}${row('Where', escHtml(r.location_in_unit ?? ''))}
+         ${row('Caller', escHtml(r.caller_name ?? ''))}${row('Phone', escHtml(phoneWords(r.callback_number)))}
+         ${row('May enter', escHtml(r.permission_to_enter || 'Not given'))}
+       </table>`,
+    ),
+  }),
+
+  /** A voicemail left for All PM, to the whole group at once (lib/phone-watch). */
+  allPmVoicemail: (v: { name: string; phone: string; at: Date; html: string | null; text: string | null }, attached: boolean) => ({
+    subject: `All PM voicemail from ${[v.name, v.phone].filter(Boolean).join(' ') || 'an unknown number'} - one person please call back`,
+    html: shell(
+      'New All PM voicemail',
+      `<p style="margin:0 0 12px;font-weight:600">${escHtml(ALL_PM_NOTE)}</p>
+       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+         ${row('Caller', escHtml(v.name))}${row('Phone', escHtml(v.phone || 'Not shown'))}${row('Left', escHtml(fmtDateTime(v.at.toISOString())))}
+         ${row('Message', escHtml(voicemailTranscript(v)))}
+       </table>
+       <p style="margin:12px 0 0">${attached ? 'The recording is attached.' : 'Listen to it in mailbox 302 in Telebroad.'}</p>`,
     ),
   }),
 

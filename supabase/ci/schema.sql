@@ -4801,7 +4801,8 @@ begin
     '/api/cron/collections-stipulations',
     '/api/cron/compliance-daytime',
     '/api/cron/overseer-watch',
-    '/api/cron/move-out-report'
+    '/api/cron/move-out-report',
+    '/api/cron/phone-watch'
   ) then
     raise exception 'cron_call: not a scheduled job path';
   end if;
@@ -6053,6 +6054,17 @@ CREATE FUNCTION public.trigger_payroll_watch() RETURNS void
     AS $$ begin perform public.cron_call('/api/cron/payroll-watch', 290000); end; $$;
 
 ALTER FUNCTION public.trigger_payroll_watch() OWNER TO postgres;
+
+--
+-- Name: trigger_phone_watch(); Type: FUNCTION; Schema: public; Owner: postgres
+--
+
+CREATE FUNCTION public.trigger_phone_watch() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$ begin perform public.cron_call('/api/cron/phone-watch', 120000); end; $$;
+
+ALTER FUNCTION public.trigger_phone_watch() OWNER TO postgres;
 
 --
 -- Name: trigger_renewal_reminders(); Type: FUNCTION; Schema: public; Owner: postgres
@@ -10802,6 +10814,160 @@ CREATE TABLE public.perm_templates (
 ALTER TABLE public.perm_templates OWNER TO postgres;
 
 --
+-- Name: phone_events; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_events (
+    id bigint NOT NULL,
+    call_id text NOT NULL,
+    kind text NOT NULL,
+    party text,
+    queue_id text,
+    outcome text,
+    answered boolean DEFAULT false NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT phone_events_kind_check CHECK ((kind = ANY (ARRAY['incoming'::text, 'outgoing'::text, 'queue'::text])))
+);
+
+ALTER TABLE public.phone_events OWNER TO postgres;
+
+--
+-- Name: phone_events_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_events ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.phone_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+--
+-- Name: phone_hook_config; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_hook_config (
+    id boolean DEFAULT true NOT NULL,
+    path_key text DEFAULT replace((gen_random_uuid())::text, '-'::text, ''::text) NOT NULL,
+    CONSTRAINT phone_hook_config_id_check CHECK (id)
+);
+
+ALTER TABLE public.phone_hook_config OWNER TO postgres;
+
+--
+-- Name: phone_maintenance_requests; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_maintenance_requests (
+    id bigint NOT NULL,
+    caller_name text,
+    callback_number text,
+    street_address text NOT NULL,
+    city text,
+    unit text,
+    problem text NOT NULL,
+    location_in_unit text,
+    permission_to_enter text,
+    status text DEFAULT 'new'::text NOT NULL,
+    appwork_ref text,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    aw_property integer,
+    CONSTRAINT phone_maintenance_requests_status_check CHECK ((status = ANY (ARRAY['new'::text, 'sending'::text, 'created'::text, 'duplicate'::text, 'needs_person'::text, 'test'::text])))
+);
+
+ALTER TABLE public.phone_maintenance_requests OWNER TO postgres;
+
+--
+-- Name: phone_maintenance_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_maintenance_requests ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.phone_maintenance_requests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+--
+-- Name: phone_repair_writes; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_repair_writes (
+    id bigint NOT NULL,
+    request_id bigint NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    request jsonb NOT NULL,
+    ok boolean,
+    status integer,
+    response jsonb
+);
+
+ALTER TABLE public.phone_repair_writes OWNER TO postgres;
+
+--
+-- Name: phone_repair_writes_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_repair_writes ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.phone_repair_writes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+--
+-- Name: phone_route_checks; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_route_checks (
+    id bigint NOT NULL,
+    caller text,
+    pm text,
+    result text,
+    reason text,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.phone_route_checks OWNER TO postgres;
+
+--
+-- Name: phone_route_checks_id_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_route_checks ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.phone_route_checks_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+--
+-- Name: phone_settings; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.phone_settings (
+    id boolean DEFAULT true NOT NULL,
+    all_pm_emails text[] DEFAULT '{}'::text[] NOT NULL,
+    voicemail_mailbox text,
+    voicemail_box text,
+    CONSTRAINT phone_settings_id_check CHECK (id)
+);
+
+ALTER TABLE public.phone_settings OWNER TO postgres;
+
+--
 -- Name: policies; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -14947,6 +15113,48 @@ ALTER TABLE ONLY public.perm_templates
     ADD CONSTRAINT perm_templates_pkey PRIMARY KEY (key);
 
 --
+-- Name: phone_events phone_events_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_events
+    ADD CONSTRAINT phone_events_pkey PRIMARY KEY (id);
+
+--
+-- Name: phone_hook_config phone_hook_config_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_hook_config
+    ADD CONSTRAINT phone_hook_config_pkey PRIMARY KEY (id);
+
+--
+-- Name: phone_maintenance_requests phone_maintenance_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_maintenance_requests
+    ADD CONSTRAINT phone_maintenance_requests_pkey PRIMARY KEY (id);
+
+--
+-- Name: phone_repair_writes phone_repair_writes_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_repair_writes
+    ADD CONSTRAINT phone_repair_writes_pkey PRIMARY KEY (id);
+
+--
+-- Name: phone_route_checks phone_route_checks_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_route_checks
+    ADD CONSTRAINT phone_route_checks_pkey PRIMARY KEY (id);
+
+--
+-- Name: phone_settings phone_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_settings
+    ADD CONSTRAINT phone_settings_pkey PRIMARY KEY (id);
+
+--
 -- Name: policies policies_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -16311,6 +16519,30 @@ CREATE INDEX payroll_units_short ON public.payroll_units USING btree (short_name
 --
 
 CREATE INDEX perm_catalog_area_idx ON public.perm_catalog USING btree (area_key);
+
+--
+-- Name: phone_events_call_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX phone_events_call_idx ON public.phone_events USING btree (call_id);
+
+--
+-- Name: phone_events_party_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX phone_events_party_idx ON public.phone_events USING btree (party, started_at DESC);
+
+--
+-- Name: phone_maintenance_requests_status_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX phone_maintenance_requests_status_idx ON public.phone_maintenance_requests USING btree (status, created_at);
+
+--
+-- Name: phone_repair_writes_request_idx; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX phone_repair_writes_request_idx ON public.phone_repair_writes USING btree (request_id);
 
 --
 -- Name: policies_draft_status; Type: INDEX; Schema: public; Owner: postgres
@@ -19666,6 +19898,13 @@ ALTER TABLE ONLY public.perm_template_grants
 
 ALTER TABLE ONLY public.perm_templates
     ADD CONSTRAINT perm_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id);
+
+--
+-- Name: phone_repair_writes phone_repair_writes_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.phone_repair_writes
+    ADD CONSTRAINT phone_repair_writes_request_id_fkey FOREIGN KEY (request_id) REFERENCES public.phone_maintenance_requests(id) ON DELETE CASCADE;
 
 --
 -- Name: policies policies_broker_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: postgres
@@ -25528,6 +25767,42 @@ CREATE POLICY perm_templates_read ON public.perm_templates FOR SELECT TO authent
 CREATE POLICY perm_templates_write ON public.perm_templates TO authenticated USING (( SELECT private.is_perm_admin() AS is_perm_admin)) WITH CHECK (( SELECT private.is_perm_admin() AS is_perm_admin));
 
 --
+-- Name: phone_events; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_hook_config; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_hook_config ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_maintenance_requests; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_maintenance_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_repair_writes; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_repair_writes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_route_checks; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_route_checks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: phone_settings; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.phone_settings ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: policies; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
@@ -28744,6 +29019,13 @@ REVOKE ALL ON FUNCTION public.trigger_payroll_watch() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.trigger_payroll_watch() TO service_role;
 
 --
+-- Name: FUNCTION trigger_phone_watch(); Type: ACL; Schema: public; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION public.trigger_phone_watch() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trigger_phone_watch() TO service_role;
+
+--
 -- Name: FUNCTION trigger_renewal_reminders(); Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -31224,6 +31506,74 @@ GRANT ALL ON TABLE public.perm_template_grants TO service_role;
 
 GRANT SELECT,INSERT,DELETE,MAINTAIN,UPDATE ON TABLE public.perm_templates TO authenticated;
 GRANT ALL ON TABLE public.perm_templates TO service_role;
+
+--
+-- Name: TABLE phone_events; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_events TO service_role;
+
+--
+-- Name: SEQUENCE phone_events_id_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.phone_events_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.phone_events_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.phone_events_id_seq TO service_role;
+
+--
+-- Name: TABLE phone_hook_config; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_hook_config TO service_role;
+
+--
+-- Name: TABLE phone_maintenance_requests; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_maintenance_requests TO service_role;
+
+--
+-- Name: SEQUENCE phone_maintenance_requests_id_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.phone_maintenance_requests_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.phone_maintenance_requests_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.phone_maintenance_requests_id_seq TO service_role;
+
+--
+-- Name: TABLE phone_repair_writes; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_repair_writes TO service_role;
+
+--
+-- Name: SEQUENCE phone_repair_writes_id_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.phone_repair_writes_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.phone_repair_writes_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.phone_repair_writes_id_seq TO service_role;
+
+--
+-- Name: TABLE phone_route_checks; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_route_checks TO service_role;
+
+--
+-- Name: SEQUENCE phone_route_checks_id_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.phone_route_checks_id_seq TO anon;
+GRANT ALL ON SEQUENCE public.phone_route_checks_id_seq TO authenticated;
+GRANT ALL ON SEQUENCE public.phone_route_checks_id_seq TO service_role;
+
+--
+-- Name: TABLE phone_settings; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON TABLE public.phone_settings TO service_role;
 
 --
 -- Name: TABLE policies; Type: ACL; Schema: public; Owner: postgres
