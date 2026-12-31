@@ -84,15 +84,14 @@ create table if not exists public.phone_settings (
   voicemail_box     text
 );
 
-do $$
-declare t text;
-begin
-  foreach t in array array['phone_events', 'phone_route_checks', 'phone_hook_config', 'phone_maintenance_requests', 'phone_repair_writes', 'phone_settings'] loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('revoke all on public.%I from public, anon, authenticated', t);
-    execute format('grant select, insert, update, delete on public.%I to service_role', t);
-  end loop;
-end $$;
+alter table public.phone_events enable row level security;
+alter table public.phone_route_checks enable row level security;
+alter table public.phone_hook_config enable row level security;
+alter table public.phone_maintenance_requests enable row level security;
+alter table public.phone_repair_writes enable row level security;
+alter table public.phone_settings enable row level security;
+revoke all on public.phone_events, public.phone_route_checks, public.phone_hook_config, public.phone_maintenance_requests, public.phone_repair_writes, public.phone_settings from public, anon, authenticated;
+grant select, insert, update, delete on public.phone_events, public.phone_route_checks, public.phone_hook_config, public.phone_maintenance_requests, public.phone_repair_writes, public.phone_settings to service_role;
 
 -- cron_call's fixed list gains /api/cron/phone-watch; otherwise unchanged from 2027-02-12-compliance-move-out-report.sql.
 create or replace function public.cron_call(path text, timeout_ms int default 290000)
