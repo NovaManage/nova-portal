@@ -816,3 +816,30 @@ export function spreadFromMonth(
   const parts = splitEvenly(toCents(amount), months.length);
   return months.map((periodMonth, i) => ({ periodMonth, amount: parts[i] / 100 }));
 }
+
+/**
+ * Each property's premium entries re-laid on its share of the premium as it stands now: the same
+ * entries and months, evenly, the last one taking the odd cents. A property added mid-term keeps
+ * the months it was added for. Gives only the entries whose amount changes, and the properties
+ * that carry premium with no entry to put it on.
+ */
+export function relayPremium(
+  rows: { id: string; allocationId: string; periodMonth: string; amount: number }[],
+  lines: { id: string; premium: number | null }[],
+): { changes: { id: string; amount: number }[]; missing: string[] } {
+  const changes: { id: string; amount: number }[] = [];
+  const missing: string[] = [];
+  for (const line of lines) {
+    if (line.premium === null) continue;
+    const mine = rows.filter((r) => r.allocationId === line.id)
+      .sort((a, b) => a.periodMonth.localeCompare(b.periodMonth));
+    if (!mine.length) {
+      if (toCents(line.premium) !== 0) missing.push(line.id);
+      continue;
+    }
+    splitEvenly(toCents(line.premium), mine.length).forEach((cents, i) => {
+      if (toCents(mine[i].amount) !== cents) changes.push({ id: mine[i].id, amount: toDollars(cents) });
+    });
+  }
+  return { changes, missing };
+}
