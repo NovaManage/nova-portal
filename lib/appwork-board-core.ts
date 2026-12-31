@@ -10,6 +10,8 @@
  * those calls to its public API (asked for on Nov 18 2026).
  */
 
+import { ts } from '@/lib/compliance-core';
+
 /** Cookies by name. AppWork's are `_app_count_web_key` (the session) and `admin_token`, which it re-signs on almost every answer. */
 export type Jar = Record<string, string>;
 
@@ -71,4 +73,24 @@ export function activePropertiesFrom(html: string): number[] | null {
   try { list = JSON.parse(m[1]); } catch { return null; }
   if (!Array.isArray(list)) return null;
   return list.filter((p) => p && p.id != null && p.active !== false).map((p) => Number(p.id)).filter(Number.isFinite);
+}
+
+/** A technician as AppWork's Technicians page has them: when they last used the AppWork app, null when never. */
+export type TechActivity = { tech_id: number; name: string; active: boolean; last_activity_at: string | null };
+
+/** AppWork sends some times with no zone; they are UTC. */
+const utc = (v: unknown) => (typeof v === 'string' && /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(v) ? `${v}Z` : v);
+
+/**
+ * AppWork's technicians with their last activity in the app. AppWork leaves it empty for one who has never used
+ * the app; an answer where no technician even has the field means AppWork changed it, and must not read as
+ * nobody ever having used the app.
+ */
+export function techActivityFrom(rows: any[]): TechActivity[] {
+  const techs = rows.filter((t) => t?.id != null && String(t?.name ?? '').trim());
+  if (!techs.length) throw new Error('AppWork gave no technicians.');
+  if (!techs.some((t) => 'last_activity_at' in t)) throw new Error('AppWork’s technicians no longer carry their last activity.');
+  return [...new Map(techs.map((t) => [Number(t.id), {
+    tech_id: Number(t.id), name: String(t.name).trim(), active: t.active !== false, last_activity_at: ts(utc(t.last_activity_at)),
+  }])).values()];
 }

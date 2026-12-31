@@ -15,6 +15,7 @@ import { appworkConfigured, awChatter, awEventKind, awInspection, awInspections,
 import { todayNY } from '@/lib/dates';
 import { checkBoardAgainstAppWork, tieInspections } from '@/lib/compliance-make-ready-run';
 import { boardConfigured } from '@/lib/appwork-board';
+import { readTechActivity } from '@/lib/compliance-tech-activity';
 import { readAll, readAllByKey, retryTimeout } from '@/lib/supabase/read-all';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import {
@@ -711,6 +712,10 @@ export async function runCompliance(db: Db, opts: { asOf?: string; trigger: Read
         await db.from('compliance_move_outs').delete().eq('location_id', r.location_id).eq('lease_id', r.lease_id);
       }
     }
+
+    // When each technician last used the AppWork app; the make-ready board's read, every half hour, does it too.
+    const activityTrouble = await readTechActivity(db);
+    if (activityTrouble) issues.push(activityTrouble);
 
     // The make-ready board takes each unit's inspection from these move-outs; its own next read does it too.
     await tieInspections(db, today).catch((e: any) => console.error(`Compliance: the make-ready units' inspections could not be kept: ${e?.message ?? e}`));

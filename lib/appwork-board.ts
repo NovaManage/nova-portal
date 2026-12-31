@@ -24,7 +24,8 @@
  * again once. AppWork's tokens stay out of every message.
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies, type Jar } from '@/lib/appwork-board-core';
+import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies, techActivityFrom, type Jar, type TechActivity } from '@/lib/appwork-board-core';
+import { addDays } from '@/lib/compliance-core';
 
 type Db = any;
 
@@ -246,40 +247,16 @@ export async function boardPeople(b: Board): Promise<Person[]> {
 }
 
 /**
- * TEMPORARY (owner, Dec 31 2026: show when each technician last used the AppWork app). AppWork's admin site
- * shows it but its public API does not describe it, so this writes to the server log which fields AppWork's
- * answers about a technician have: their names, and the newest date in those that look like a last use. No
- * technician's name, email, phone or id is written. Taken out once the field is known.
+ * When each technician last used the AppWork app (owner, Dec 31 2026): AppWork's own "Last Activity" column on
+ * its Technicians page, read with that page's own call, for technicians it has active and those it has disabled.
+ * AppWork's public API does not give it. Names and times only: the emails, phone numbers and pass codes that come
+ * with them are not kept. AppWork wants a span of days for the figures beside it; the last activity does not depend on it.
  */
-export async function logTechFields(b: Board): Promise<void> {
-  const say = (what: string, v: unknown) => console.log(`tech-fields ${what}: ${JSON.stringify(v).slice(0, 3500)}`);
-  const looks = /log|seen|activ|sign|session|device|version|online|last|_at$/i;
-  const shape = (rows: any[]) => {
-    const keys = [...new Set(rows.flatMap((r) => Object.keys(r ?? {})))];
-    const dates = Object.fromEntries(keys.filter((k) => looks.test(k)).map((k) => {
-      const vals = rows.map((r) => r?.[k]).filter((v) => v != null);
-      const days = vals.filter((v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)).sort();
-      return [k, { filled: vals.length, type: typeof vals[0], newest: days.at(-1) ?? null, oldest: days[0] ?? null }];
-    }));
-    return { rows: rows.length, keys, dates };
-  };
-  let id: number | null = null;
-  for (const path of ['/api/techs', '/api/techs?assign=true', '/api/techs?active=true']) {
-    try {
-      const v = await b.call('GET', path);
-      const rows = Array.isArray(v) ? v : Array.isArray(v?.entries) ? v.entries : [];
-      id ??= rows.find((r: any) => r?.active !== false && r?.id != null)?.id ?? null;
-      say(path, shape(rows));
-    } catch (e: any) { say(path, `failed ${e?.status ?? ''}`); }
-  }
-  if (id != null) for (const [label, path] of [['one', `/api/techs/${id}`], ['detailed', `/api/techs/${id}?detailed_info=true`], ['detailed_info', `/api/techs/${id}/detailed_info`]]) {
-    try { say(label, shape([await b.call('GET', path)])); } catch (e: any) { say(label, `failed ${e?.status ?? ''}`); }
-  }
-  // The admin site's own scripts (public files) say how its technician page reads it.
-  for (const path of ['/techs', '/make_ready']) {
-    try { say(`scripts ${path}`, [...(await b.page(path)).matchAll(/<script[^>]+src="([^"]+)"/g)].map((m) => m[1])); } catch (e: any) { say(`scripts ${path}`, `failed ${e?.status ?? ''}`); }
-  }
+export async function boardTechActivity(b: Board, today: string): Promise<TechActivity[]> {
+  const ask = (active: boolean) => b.call('GET', `/api/techs?tech=true&active=${active}&start_date=${addDays(today, -30)}&end_date=${today}`);
+  return techActivityFrom([...asList(await ask(true)), ...asList(await ask(false))]);
 }
+const asList = (x: any): any[] => (Array.isArray(x) ? x : []);
 
 /** Add an item to a card. AppWork answers {}; the card is read again to find it. */
 export async function addItem(b: Board, x: { cardId: number; categoryId: number; name: string; scheduled: string | null }) {

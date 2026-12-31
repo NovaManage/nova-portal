@@ -5,7 +5,7 @@
  */
 import { buildFoundation } from '@/lib/property-foundation';
 import assert from 'node:assert/strict';
-import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies } from '@/lib/appwork-board-core';
+import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies, techActivityFrom } from '@/lib/appwork-board-core';
 import {
   addDays, currentTurn, livedIn, sheetOut, sheetUnitsInRm, unitOf, categoryOf, costOf, costFromTask, counts, expectedMoveIn, flagsFor, movedInDay, weekUnits, fromPublicMakeReady, isReady, itemState, matchCard, unitScope, mondayOf, nyDay, occupied, parseCard, priorityLabel, isSetAside, isGone, isTurnable, rmOccupancy, sheetPlan, startsBoard, unitKey, weekDays,
   compareBoard, earlierTurn, inspectedAs, makeReadyFor, moveOutsByUnit, waitsForInspection,
@@ -41,6 +41,21 @@ t('a lapsed session is told apart from an error', () => {
   assert.equal(signedOut(200, null, 'text/html; charset=utf-8'), true);
   assert.equal(signedOut(200, null, 'application/json; charset=utf-8'), false);
   assert.equal(signedOut(422, null, 'application/json'), false);
+});
+
+t('a technician’s last activity is read; never is never, and a missing field is trouble, not never', () => {
+  const at = '2026-12-31T18:05:00Z';
+  assert.deepEqual(techActivityFrom([
+    { id: 7, name: ' Tech One ', active: true, last_activity_at: at, email: 'x', pass_code: '1' },
+    { id: 8, name: 'Tech Two', active: false, last_activity_at: null }, { id: null, name: 'Nobody' },
+    { id: 7, name: 'Tech One', active: true, last_activity_at: at },
+  ]).map((r) => ({ ...r, last_activity_at: r.last_activity_at && new Date(r.last_activity_at).toISOString() })), [
+    { tech_id: 7, name: 'Tech One', active: true, last_activity_at: '2026-12-31T18:05:00.000Z' },
+    { tech_id: 8, name: 'Tech Two', active: false, last_activity_at: null }]);
+  // AppWork's times without a zone are UTC, as everywhere else.
+  assert.equal(new Date(techActivityFrom([{ id: 7, name: 'A', last_activity_at: '2026-12-31T18:05:00' }])[0].last_activity_at!).toISOString(), '2026-12-31T18:05:00.000Z');
+  assert.throws(() => techActivityFrom([{ id: 7, name: 'A' }]), /no longer carry/);
+  assert.throws(() => techActivityFrom([]), /no technicians/);
 });
 
 t('the active properties are read from the board page, the inactive left out', () => {

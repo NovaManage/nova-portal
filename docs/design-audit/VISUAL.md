@@ -1634,3 +1634,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | A policy `/policies/[id]` | good (g g g g g g g g) | A live policy with one property shows its Property card, "Off by" and Edit included, when that share differs from the premium; otherwise it stays hidden, as before. The card is the one a draft already shows; on the phone its table scrolls inside the card and the page does not run sideways. |
+
+
+## Technicians: when each was last in the AppWork app (Dec 31 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project: a month with the ranking, a day with nothing completed, and a technician's record.
+
+| Page | Score | What changed |
+|---|---|---|
+| Technicians `/compliance/technicians` | good (g g g g g g g g) | "Last in the app" is a column beside the open work, in the ranking and in the list of those with nothing completed, and a figure in the record: the day with the time under it, or Never, or Not known. Job took says "Not timed" instead of a long phrase, so at 1440 the names keep the width they had. Nothing runs sideways. |
