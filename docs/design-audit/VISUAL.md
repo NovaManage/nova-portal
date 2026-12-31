@@ -1616,3 +1616,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | Technicians `/compliance/technicians` | good (g g g g g g g g) | Assigned and completed leaves cancelled work orders out of every number, so their lines are gone from Compare and from a technician's record. Moved away is a column of the table, beside Assigned, and the list behind it says who each work order is with now. The six columns fit at every width; on the phone the rows stack and nothing runs sideways. |
+
+
+## A policy: Rebuild the schedule after a property was added (Dec 31 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with the journals out of date.
+
+| Page | Score | What changed |
+|---|---|---|
+| A policy `/policies/[id]` | good (g g g g g g g g) | On the Journal tab, the "out of date" notice and the Rebuild question say that each property's months are worked out again, one added since included. Words only, no layout change. |
