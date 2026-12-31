@@ -7582,6 +7582,20 @@ ALTER TABLE public.compliance_settings OWNER TO postgres;
 COMMENT ON COLUMN public.compliance_settings.excluded_properties IS 'Rent Manager properties ("location:PropertyID") whose move-outs are not read: the management company''s own, and the like.';
 
 --
+-- Name: compliance_tech_activity; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE public.compliance_tech_activity (
+    tech_id integer NOT NULL,
+    name text NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    last_activity_at timestamp with time zone,
+    seen_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE public.compliance_tech_activity OWNER TO postgres;
+
+--
 -- Name: compliance_tech_inspections; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -13762,6 +13776,13 @@ ALTER TABLE ONLY public.compliance_runs
 
 ALTER TABLE ONLY public.compliance_settings
     ADD CONSTRAINT compliance_settings_pkey PRIMARY KEY (id);
+
+--
+-- Name: compliance_tech_activity compliance_tech_activity_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE ONLY public.compliance_tech_activity
+    ADD CONSTRAINT compliance_tech_activity_pkey PRIMARY KEY (tech_id);
 
 --
 -- Name: compliance_tech_inspections compliance_tech_inspections_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
@@ -21836,6 +21857,18 @@ CREATE POLICY compliance_settings_read ON public.compliance_settings FOR SELECT 
 --
 
 CREATE POLICY compliance_settings_update ON public.compliance_settings FOR UPDATE TO authenticated USING (( SELECT private.can_any(ARRAY['compliance.settings.move_outs'::text, 'compliance.settings.technicians'::text], 'edit'::text) AS can)) WITH CHECK (( SELECT private.can_any(ARRAY['compliance.settings.move_outs'::text, 'compliance.settings.technicians'::text], 'edit'::text) AS can));
+
+--
+-- Name: compliance_tech_activity; Type: ROW SECURITY; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.compliance_tech_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: compliance_tech_activity compliance_tech_activity_read; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY compliance_tech_activity_read ON public.compliance_tech_activity FOR SELECT TO authenticated USING (( SELECT private.can_any(ARRAY['compliance.technicians.ranking'::text, 'compliance.technicians.jobs'::text], 'view'::text) AS can_any));
 
 --
 -- Name: compliance_tech_inspections; Type: ROW SECURITY; Schema: public; Owner: postgres
@@ -29939,6 +29972,13 @@ GRANT UPDATE(inspect_days) ON TABLE public.compliance_settings TO authenticated;
 --
 
 GRANT UPDATE(move_out_templates) ON TABLE public.compliance_settings TO authenticated;
+
+--
+-- Name: TABLE compliance_tech_activity; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT SELECT,MAINTAIN ON TABLE public.compliance_tech_activity TO authenticated;
+GRANT ALL ON TABLE public.compliance_tech_activity TO service_role;
 
 --
 -- Name: TABLE compliance_tech_inspections; Type: ACL; Schema: public; Owner: postgres
