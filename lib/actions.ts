@@ -14,7 +14,7 @@ import { pastPolicyDatesProblem, pastLinkProblem } from '@/lib/past-policy';
 import {
   generatePremiumAccrual, generateFinanceChargeAccrual, generateCashEvents,
   generateCancellation, planEnding, planRefundDifference, spreadFromMonth, allocationsTie, scheduleTies,
-  noteShareOf, noteGap, noteSchedule, planFollowingPremium, relayPremium,
+  noteShareOf, noteGap, noteSchedule, planFollowingPremium, relayPremium, soleLineToMove,
   type Policy, type Allocation, type FinanceTerms, type NoteMember, type NotePayment,
   type AccrualEntry, type PolicyRemovals,
 } from '@/lib/accrual';
@@ -128,7 +128,29 @@ export async function savePolicy(policyId: string, fd: FormData): Promise<Result
         + ' payment schedule from the terms on the Schedule tab.';
     }
   }
-  return { ok: true, message: 'Policy saved.' + planNote };
+
+  // The only property carries the whole premium, so its share moves too, and a live policy's journals with
+  // it. Left behind, the breakdown read as off, with no breakdown on the page to correct (owner, Dec 31 2026).
+  let lineNote = '';
+  if (before && patch.total_premium != null) {
+    const { data: lines, error: eL } = await sb.from('policy_allocations_seen')
+      .select('id, premium, ended_date').eq('policy_id', policyId);
+    if (eL) return { ok: false, error: `Policy saved, but its property's share could not be read: ${eL.message}` };
+    const move = soleLineToMove((lines ?? []).map((l: any) => ({
+      id: l.id, premium: l.premium == null ? null : Number(l.premium), ended: Boolean(l.ended_date) })),
+      before.total_premium == null ? null : Number(before.total_premium), patch.total_premium, before.is_draft);
+    if (move) {
+      const { error: eS } = await sb.rpc('save_allocation_premiums',
+        { p_policy: policyId, p_lines: [{ id: move, premium: patch.total_premium }] });
+      if (eS) return { ok: false, error: `Policy saved, but its property still carries the old premium: ${eS.message}` };
+      if (!before.is_draft && !kind?.record_only) {
+        const relaid = await relayPremiumJournals(sb, policyId);
+        lineNote = relaid ? ` ${relaid}` : ' Its property’s share and premium journals follow the new premium.';
+        revalidatePath('/insurance'); revalidatePath('/analytics');
+      }
+    }
+  }
+  return { ok: true, message: 'Policy saved.' + planNote + lineNote };
 }
 
 /**

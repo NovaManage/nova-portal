@@ -843,3 +843,20 @@ export function relayPremium(
   }
   return { changes, missing };
 }
+
+/**
+ * A policy with one property has no split to enter: that property carries the whole premium. Gives the
+ * line to move to a premium just saved, or null when there is nothing to move (several properties, one
+ * taken off, or a share that already matches). On a draft, a share a person set to something else on
+ * purpose, with more properties still to add, is left alone.
+ */
+export function soleLineToMove(
+  lines: { id: string; premium: number | null; ended: boolean }[],
+  oldPremium: number | null, newPremium: number, isDraft: boolean,
+): string | null {
+  if (lines.length !== 1 || lines[0].ended) return null;
+  const at = lines[0].premium === null ? null : toCents(lines[0].premium);
+  if (at === toCents(newPremium)) return null;
+  if (isDraft && at !== null && (oldPremium === null || at !== toCents(oldPremium))) return null;
+  return lines[0].id;
+}
