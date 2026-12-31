@@ -211,7 +211,8 @@
     "2027-02-17-leasing-reservations-read.sql",
     "2027-02-18-leasing-specials-per-broker.sql",
     "2027-02-19-leasing-rm-writes-ssn.sql",
-    "2027-02-20-compliance-tech-activity.sql"
+    "2027-02-20-compliance-tech-activity.sql",
+    "2027-02-21-compliance-tech-activity-change-log.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
