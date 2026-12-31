@@ -1625,3 +1625,12 @@ Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test 
 | Page | Score | What changed |
 |---|---|---|
 | A policy `/policies/[id]` | good (g g g g g g g g) | On the Journal tab, the "out of date" notice and the Rebuild question say that each property's months are worked out again, one added since included. Words only, no layout change. |
+
+
+## A policy with one property whose share is off (Dec 31 2026)
+
+Read at 1440, 2752 and a phone at 160% text, signed in as the admin on the test project, with the share set apart from the premium.
+
+| Page | Score | What changed |
+|---|---|---|
+| A policy `/policies/[id]` | good (g g g g g g g g) | A live policy with one property shows its Property card, "Off by" and Edit included, when that share differs from the premium; otherwise it stays hidden, as before. The card is the one a draft already shows; on the phone its table scrolls inside the card and the page does not run sideways. |

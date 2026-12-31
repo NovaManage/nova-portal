@@ -506,7 +506,8 @@ export default function PolicyRecord(props: any) {
                 </Card>
               )}
 
-              {(allocRows.length > 1 || policy.is_draft) && (
+              {/* One property carries the whole premium, so a live policy shows no split, unless its share is off. */}
+              {(allocRows.length > 1 || policy.is_draft || (seesMoney && allocRows.length === 1 && !ties)) && (
                 <div className="n-card">
                   <div className="n-card-head">
                     <h2>{allocRows.length > 1 ? 'Premium breakdown' : 'Property'}</h2>

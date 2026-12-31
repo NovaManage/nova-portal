@@ -659,5 +659,17 @@ check('a draft premium change moves its own one-policy plan, and nothing a perso
   });
 }
 
+check('the only property follows the premium saved; several, one taken off, or a draft share set on purpose do not', () => {
+  const l = (premium: number | null, ended = false) => [{ id: 'a', premium, ended }];
+  assert.equal(A.soleLineToMove(l(700.5), 700.5, 650.25, false), 'a');
+  assert.equal(A.soleLineToMove(l(700.5), 650.25, 650.25, false), 'a', 'already apart: put right on the next save');
+  assert.equal(A.soleLineToMove(l(650.25), 700.5, 650.25, false), null);
+  assert.equal(A.soleLineToMove(l(700.5, true), 700.5, 650.25, false), null);
+  assert.equal(A.soleLineToMove([...l(1), ...l(2)], 3, 4, false), null);
+  assert.equal(A.soleLineToMove(l(null), null, 5, true), 'a');
+  assert.equal(A.soleLineToMove(l(700.5), 700.5, 650.25, true), 'a');
+  assert.equal(A.soleLineToMove(l(300), 700.5, 650.25, true), null);
+});
+
 if (failures) { console.log(`\n${failures} failed`); process.exitCode = 1; }
 else console.log('\nall passed');
