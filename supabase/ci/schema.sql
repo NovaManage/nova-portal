@@ -26061,6 +26061,12 @@ ALTER TABLE public.phone_route_checks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.phone_sends ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: phone_sends phone_sends_scope; Type: POLICY; Schema: public; Owner: postgres
+--
+
+CREATE POLICY phone_sends_scope ON public.phone_sends AS RESTRICTIVE TO authenticated USING (false) WITH CHECK (false);
+
+--
 -- Name: phone_settings; Type: ROW SECURITY; Schema: public; Owner: postgres
 --
 
