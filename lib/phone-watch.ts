@@ -1,11 +1,12 @@
 /**
  * What the phones hand to the portal, looked at every two minutes by /api/cron/phone-watch (owner, Dec 31 2026):
  *
- *   - a repair the after-hours receptionist took (phone_maintenance_requests, status "new") becomes an AppWork
+ *   - a repair the receptionist took (phone_maintenance_requests, status "new") becomes an AppWork
  *     work order, when it fits exactly one apartment (matchUnit); otherwise the All PM group is emailed;
  *   - a voicemail in the All PM mailbox is emailed to the whole group in one email that says all of them have it
- *     and only one should call back. Telebroad's own voicemail email can't say that, and its address box doesn't
- *     hold them all, so it goes to the mailbox in phone_settings and this passes it on.
+ *     and only one should call back. It is read from Telebroad itself, so it passes through nobody's inbox
+ *     (owner, Jan 1 2027). Until the API key may read voicemails, phone_settings.voicemail_mailbox names the
+ *     mailbox Telebroad emails them to, and they are read there instead.
  *
  * Who is in the group is data (phone_settings), never here. Every AppWork write is logged in phone_repair_writes.
  * Server only: `db` is the service-role client, which the route has guarded with the scheduler's secret.
@@ -17,10 +18,11 @@ import { excludedFrom, nodeOf } from '@/lib/property-foundation';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { readAll } from '@/lib/supabase/read-all';
 import { todayNY } from '@/lib/dates';
-import { appworkUnit, hasMark, matchUnit, mayEnter, orderText, sameRepair, voicemailBox, voicemailCaller, type KnownUnit, type RepairRequest } from '@/lib/phone-repairs-core';
+import { voicemailAudio, voicemails } from '@/lib/telebroad';
+import { appworkUnit, hasMark, matchUnit, mayEnter, orderText, phoneWords, sameRepair, voicemailBox, voicemailCaller, type KnownUnit, type RepairRequest } from '@/lib/phone-repairs-core';
 import type { MailFile } from '@/lib/mailer';
 
-export type PhoneSettings = { all_pm_emails: string[]; voicemail_mailbox: string | null; voicemail_box: string | null };
+export type PhoneSettings = { all_pm_emails: string[]; voicemail_mailbox: string | null; voicemail_box: string | null; sends_to?: string | null };
 export type PhoneMail = {
   repair: (to: string, r: RepairRequest, why: string) => Promise<void>;
   voicemail: (to: string, v: { name: string; phone: string; at: Date; html: string | null; text: string | null }, files: MailFile[]) => Promise<void>;
@@ -29,9 +31,9 @@ const HOUR = 3600_000;
 const dayNY = (msAgo: number) => todayNY(new Date(Date.now() - msAgo));
 
 export async function phoneSettings(db: any): Promise<PhoneSettings> {
-  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box').eq('id', true).maybeSingle();
+  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box, sends_to').eq('id', true).maybeSingle();
   if (error) throw new Error(`The phone settings could not be read: ${error.message}`);
-  return { all_pm_emails: data?.all_pm_emails ?? [], voicemail_mailbox: data?.voicemail_mailbox ?? null, voicemail_box: data?.voicemail_box ?? null };
+  return { all_pm_emails: data?.all_pm_emails ?? [], voicemail_mailbox: data?.voicemail_mailbox ?? null, voicemail_box: data?.voicemail_box ?? null, sends_to: data?.sends_to ?? null };
 }
 
 /* ------------------------------------------------------------------ repairs */
@@ -43,10 +45,10 @@ const recentOrders = (prop: number) => awOrders(prop, dayNY(4 * 24 * HOUR), dayN
 const isOpen = (o: any) => !o.completed_at && !/complet|cancel/i.test(String(o.status ?? ''));
 
 /** Every unit a caller could mean, and the AppWork property each is under. */
-async function places(db: any) {
+export async function places(db: any) {
   const [f, units, { data: links, error }] = await Promise.all([
     loadPropertyFoundation(db),
-    readAll(() => db.from('leasing_units').select('name, street, city, property_id').is('gone_at', null).order('rm_location_id').order('rm_unit_id')),
+    readAll(() => db.from('leasing_units').select('name, street, city, property_id, rm_location_id, rm_unit_id').is('gone_at', null).order('rm_location_id').order('rm_unit_id')),
     db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
   ]);
   if (units.error || error) throw new Error(`The units could not be read: ${(units.error ?? error).message}`);
@@ -116,7 +118,7 @@ export async function handleRepairs(db: any, settings: PhoneSettings, mail: Phon
         .update({ status: 'sending', aw_property: prop, processed_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'new').select('id');
       if (claim) throw new Error(claim.message);
       if (!mine?.length) continue;
-      const order = { property_id: prop, unit_id: unit.id, description: orderText(row), entry_allowed: mayEnter(row.permission_to_enter), created_by: 'Nova portal (after-hours receptionist)' };
+      const order = { property_id: prop, unit_id: unit.id, description: orderText(row), entry_allowed: mayEnter(row.permission_to_enter), created_by: 'Nova portal (phone receptionist)' };
       const { data: log, error: noLog } = await db.from('phone_repair_writes').insert({ request_id: row.id, request: order }).select('id').single();
       if (noLog) {   // nothing is sent that can't be logged
         await db.from('phone_maintenance_requests').update({ status: 'new' }).eq('id', row.id);
@@ -152,10 +154,36 @@ async function attachments(mailbox: string, m: GmailMessage): Promise<MailFile[]
   return out.filter((f) => /^audio\//.test(f.contentType ?? '') || /\.(mp3|wav|ogg|m4a)$/i.test(f.filename));
 }
 
-/** Each new voicemail in the All PM mailbox, to the whole group in one email, once (notify_sent). Only Telebroad's emails for that mailbox are opened. */
-export async function shareVoicemails(db: any, s: PhoneSettings, mail: PhoneMail): Promise<{ sent: number; failed: string[] }> {
+export type VoicemailLink = { list: typeof voicemails; audio: typeof voicemailAudio };
+/** The same, read from Telebroad itself: nothing lands in anyone's inbox but the group's. */
+async function shareFromTelebroad(db: any, s: PhoneSettings, mail: PhoneMail, from: VoicemailLink): Promise<{ sent: number; failed: string[] }> {
   const out = { sent: 0, failed: [] as string[] };
-  if (!s.voicemail_mailbox || !s.voicemail_box || !s.all_pm_emails.length) return out;
+  const since = Date.now() - 3 * 24 * HOUR;
+  const rows = (await from.list(s.voicemail_box!)).filter((v) => v.mailbox === s.voicemail_box && v.at.getTime() > since);
+  if (!rows.length) return out;
+  const key = (v: { name: string }) => `all-pm-voicemail:tb:${v.name}`;
+  const { data: had, error } = await db.from('notify_sent').select('key').in('key', rows.map(key));
+  if (error) throw new Error(`What was sent already could not be read: ${error.message}`);
+  const done = new Set((had ?? []).map((x: any) => x.key));
+  for (const v of rows.filter((x) => !done.has(key(x))).reverse()) {
+    try {
+      // Its words may still be on the way: it waits a few minutes for them, then goes without.
+      if (!v.transcript && Date.now() - v.at.getTime() < 5 * 60_000) continue;
+      const wav = await from.audio(v.mailbox, v.name);
+      const files: MailFile[] = wav ? [{ filename: 'voicemail.wav', content: wav, contentType: 'audio/wav' }] : [];
+      const r = await sendOnce(db, key(v), [s.all_pm_emails.join(',')], (to) => mail.voicemail(to, { name: v.callerName, phone: phoneWords(v.callerNumber), at: v.at, html: null, text: v.transcript ? `Transcript: ${v.transcript.replace(/[\s|]+/g, ' ')}` : null }, files));
+      out.sent += r.sent.length;
+      out.failed.push(...r.failed.map((f) => `Voicemail: ${f.error}`));
+    } catch (e: any) { out.failed.push(`Voicemail: ${String(e?.message ?? e).slice(0, 300)}`); }
+  }
+  return out;
+}
+
+/** Each new voicemail in the All PM mailbox, to the whole group in one email, once (notify_sent). Only Telebroad's emails for that mailbox are opened. */
+export async function shareVoicemails(db: any, s: PhoneSettings, mail: PhoneMail, from: VoicemailLink = { list: voicemails, audio: voicemailAudio }): Promise<{ sent: number; failed: string[] }> {
+  const out = { sent: 0, failed: [] as string[] };
+  if (!s.voicemail_box || !s.all_pm_emails.length) return out;
+  if (!s.voicemail_mailbox) return shareFromTelebroad(db, s, mail, from);
   const ids = await gmailSearch(s.voicemail_mailbox, `from:telebroad.com subject:"new voicemail" subject:"mailbox ${s.voicemail_box}" newer_than:3d`, 50);
   if (!ids.length) return out;
   const { data: had, error } = await db.from('notify_sent').select('key').in('key', ids.map((id) => `all-pm-voicemail:${id}`));

@@ -1,8 +1,10 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { dayWords, todayNY } from '@/lib/dates';
-import { fmtDateTime, fmtMoney, fmtTime, plural } from '@/components/ui/format';
+import { fmtDate, fmtDateTime, fmtMoney, fmtTime, plural } from '@/components/ui/format';
 import type { Waiting } from '@/lib/phone-unreturned-core';
 import { phoneWords, voicemailTranscript } from '@/lib/phone-repairs-core';
+import type { Sent } from '@/lib/phone-sends';
+import { SEND_WORDS, type SendRequest } from '@/lib/phone-sends-core';
 import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
 import { NOVA_LOGO_BASE64 } from '@/lib/email-logo';
 import { signatureHtml, signatureText, SIGNATURE_LOGO_CID, type Signer } from '@/lib/signature';
@@ -279,7 +281,7 @@ export const emails = {
     html: shell(
       'This repair needs a work order',
       `<p style="margin:0 0 12px">${escHtml(ALL_PM_NOTE)}</p>
-       <p style="margin:0 0 12px">The after-hours receptionist took this repair, but no work order was made: ${escHtml(why)}</p>
+       <p style="margin:0 0 12px">The phone receptionist took this repair, but no work order was made: ${escHtml(why)}</p>
        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
          ${row('Address', escHtml([r.street_address, r.unit ? `Apt ${r.unit}` : '', r.city].filter(Boolean).join(', ')))}
          ${row('Problem', escHtml(r.problem))}${row('Where', escHtml(r.location_in_unit ?? ''))}
@@ -287,6 +289,32 @@ export const emails = {
          ${row('May enter', escHtml(r.permission_to_enter || 'Not given'))}
        </table>`,
     ),
+  }),
+
+  /** What a resident asked the receptionist for, to the email on file (lib/phone-sends). */
+  phoneSend: (s: Sent) => {
+    const hello = `<p style="margin:0 0 12px">Hello${s.resident.firstName ? ` ${escHtml(s.resident.firstName)}` : ''},</p>`;
+    const end = '<p style="margin:12px 0 0">Questions? Call us at 860-256-8000. If you did not ask for this, someone else in your home may have, or you can ignore it.</p>';
+    const pay = `<ul style="margin:0;padding-left:18px"><li>The Rent Manager app, or online</li><li>ACH, check or money order: free</li><li>Credit card: 3.09% fee. Debit card: $7.12 fee</li>
+      <li>Check or money order at 36 Forest Street, Hartford, Monday to Friday, 9 AM to 5 PM</li><li>CashPay, for cash at a store: your property manager sets it up. We don't take cash at the office or by mail</li><li>Flex, to split the rent into smaller payments</li></ul>`;
+    const b = s.balanceCents ?? 0;
+    const body = s.kind === 'statement'
+      ? `<p style="margin:0 0 12px">${b > 0 ? `Your balance today is <b>${fmtMoney(b / 100)}</b>.` : b < 0 ? `You have a credit of <b>${fmtMoney(-b / 100)}</b>.` : 'Your balance today is <b>$0.00</b>.'} Your full statement is attached.</p><p style="margin:0 0 6px">Ways to pay:</p>${pay}`
+      : s.kind === 'lease' ? '<p style="margin:0">The lease we have on file for you is attached.</p>'
+      : s.kind === 'payment_options' ? `<p style="margin:0 0 6px">Here are the ways to pay your rent:</p>${pay}`
+      : s.repairs?.length ? `<p style="margin:0 0 6px">Your open repairs:</p><ul style="margin:0;padding-left:18px">${s.repairs.map((r) => `<li>Work order ${r.number}, opened ${escHtml(fmtDate(r.opened))}: ${escHtml(r.status)}</li>`).join('')}</ul>`
+      : '<p style="margin:0">We have no open repairs for your apartment. If something needs fixing, call us and we will record it.</p>';
+    const title = { statement: 'Your account statement', lease: 'Your lease', repairs: 'Your repairs', payment_options: 'Ways to pay your rent' }[s.kind];
+    return { subject: `${title} - Nova Management`, html: shell(title, hello + body + end) };
+  },
+  /** The same, when it could not be sent by itself. */
+  phoneSendPerson: (r: SendRequest, why: string) => ({
+    subject: `Resident asked for a ${SEND_WORDS[r.what]}: ${[r.street_address, r.unit].filter(Boolean).join(', ')}`,
+    html: shell('A resident is waiting for something', `<p style="margin:0 0 12px">${escHtml(ALL_PM_NOTE)}</p>
+       <p style="margin:0 0 12px">They asked the phone receptionist for a ${escHtml(SEND_WORDS[r.what])}, and it was not sent: ${escHtml(why)} Check who you are speaking with before sharing anything.</p>
+       <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+         ${row('Address', escHtml([r.street_address, r.unit ? `Apt ${r.unit}` : '', r.city].filter(Boolean).join(', ')))}${row('Caller', escHtml(r.caller_name ?? ''))}${row('Phone', escHtml(phoneWords(r.callback_number)))}
+       </table>`),
   }),
 
   /** Callers nobody has got back to, only when there are some (lib/phone-unreturned). */

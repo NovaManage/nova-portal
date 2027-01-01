@@ -23,6 +23,7 @@ const UNITS: KnownUnit[] = [
   u('4-1N', '4 Lisbon Street Unit 1N'), u('4-1S', '4 Lisbon Street Unit 1S'), u('428-1', '428 West Main Street Unit 1\r\n1st Floor'),
   u('554-A2', '554 Silas Deane Hwy Unit A2'), u('41-2', null, null, '41-43 Shultas Place'), u('41-3', '43 Shultas Place Unit 3'), u('43-3', '43 Shultas Place Unit 3'), u('430 Store', '430 West Main Street'),
   u('9-5', '9 Twin Street Unit 5'), u('9-05', '9 Twin Street Unit 05'),
+  u('97-301', '97 Wyllys Street Unit 301'), u('12-1', '12 Wyllys Street Unit 1'), u('12-2', '12 Willys Street Unit 2'),
 ];
 const go = (street_address: string, unit: string | null, city: string | null = null) => matchUnit({ street_address, unit, city }, UNITS);
 const hit = (a: string, b: string | null, c?: string | null) => go(a, b, c ?? null).unit?.name ?? null;
@@ -43,6 +44,13 @@ await check('the exact apartment is found however it is said', () => {
   assert.equal(hit('41 Shultas Place', '3'), '41-3');      // its street says 43 in Rent Manager
   assert.equal(hit('43 Shultas Place', '3'), '43-3');
 });
+await check('a street written the way it sounds is found', () => {
+  assert.equal(hit('97 Willis Street', '301', 'Sampleton'), '97-301');
+  assert.equal(hit('97 Willis', '97-301'), '97-301');
+  assert.equal(hit('36 Forrest Street', '4'), '36-4');
+  assert.equal(hit('186 Colins Street', 'A1'), '186-A01');
+  assert.equal(hit('97 Willis Street', '302'), null);
+});
 await check('the same apartment number at two buildings follows the building', () => {
   assert.equal(hit('101 Benton Street', '101'), '101-101');
   assert.equal(hit('100 Benton Street', '101'), '100-101');
@@ -55,7 +63,8 @@ await check('anything short of exact goes to a person, with why', () => {
   no('36 Forest Street', '', null, /gave no apartment/);
   no('36 Forest Street', null, null, /gave no apartment/);
   no('38 Forest Street', '4', null, /No Nova building/);
-  no('36 Forrest Street', '4', null, /No Nova building/);
+  no('36 Florist Street', '4', null, /No Nova building/);           // sounds different
+  no('12 Willis Street', '1', null, /No Nova building/);            // two streets there sound the same
   no('Forest Street', '4', null, /not one building number/);
   no('36-38 Forest Street', '4', null, /not one building number/);
   no('31 Vine Street', '2nd floor', 'Sampleton', /is in Otherville/);

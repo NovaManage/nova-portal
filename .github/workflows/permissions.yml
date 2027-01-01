@@ -74,6 +74,7 @@ jobs:
         run: |
           npm run test:shared
           npm run test:phone-repairs
+          npm run test:phone-sends
           npm run test:phone-unreturned
           npm run test:property-structure
 

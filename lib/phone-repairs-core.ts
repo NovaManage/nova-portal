@@ -1,5 +1,5 @@
 /**
- * Repairs the after-hours receptionist takes by phone: which apartment a caller means, and the words on the
+ * Repairs the receptionist takes by phone: which apartment a caller means, and the words on the
  * work order (owner, Dec 31 2026). Pure, tested in scripts/test-phone-repairs.mts.
  *
  * An order made on the wrong apartment emails the wrong resident and sends a technician to the wrong door, so
@@ -12,7 +12,7 @@ export type RepairRequest = {
   unit: string | null; problem: string; location_in_unit: string | null; permission_to_enter: string | null; created_at: string;
 };
 /** A Rent Manager unit as the portal keeps it (leasing_units), with its property's name. */
-export type KnownUnit = { name: string; street: string | null; city: string | null; property_id: string | null; property_name: string | null };
+export type KnownUnit = { name: string; street: string | null; city: string | null; property_id: string | null; property_name: string | null; rm_location_id?: number | null; rm_unit_id?: number | null };
 
 const SUFFIX = new Set(['street', 'st', 'str', 'avenue', 'ave', 'av', 'road', 'rd', 'place', 'pl', 'highway', 'hwy', 'boulevard', 'blvd', 'drive', 'dr', 'lane', 'ln', 'court', 'ct']);
 const WAY: Record<string, string> = { n: 'north', s: 'south', e: 'east', w: 'west' };
@@ -65,13 +65,28 @@ function placeOf(u: KnownUnit) {
 const sameStreet = (ours: string[], said: string[]) =>
   said.every((x, i) => ours[i] === x) && (ours.length === said.length || (ours.length === said.length + 1 && /^st/.test(ours[ours.length - 1])));
 
+/**
+ * How a street sounds. The phone writes what it hears, and a street with an unusual spelling comes back as the
+ * usual one ("Wyllys" as "Willis", owner's test call, Jan 1 2027). Only spellings that are said the same are
+ * joined; two streets that sound different never are.
+ */
+const soundOf = (street: string[]) => street.map((w) => w
+  .replace(/^wh/, 'w').replace(/^wr/, 'r').replace(/^kn/, 'n').replace(/ph/g, 'f').replace(/ck|q/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/c(?!h)/g, 'k')
+  .replace(/y/g, 'i').replace(/z/g, 's').replace(/(.)\1+/g, '$1').replace(/(?<=..)e$/, '').replace(/te$/, 't')).join(' ');
+
 export type Match = { unit: KnownUnit; why?: undefined } | { unit: null; why: string };
 
 /** The one unit a caller means, or why a person must look. */
 export function matchUnit(r: Pick<RepairRequest, 'street_address' | 'city' | 'unit'>, units: KnownUnit[]): Match {
   const said = addressOf(r.street_address);
   if (!said) return { unit: null, why: `“${r.street_address}” is not one building number and a street.` };
-  const building = units.filter((u) => { const p = placeOf(u); return p && p.building === said.building && sameStreet(p.street, said.street); });
+  const there = units.map((u) => ({ u, p: placeOf(u) })).filter((x) => x.p?.building === said.building);
+  let building = there.filter((x) => sameStreet(x.p!.street, said.street)).map((x) => x.u);
+  if (!building.length) {
+    // No street spelled that way at this number: one that sounds the same is meant, if it is the only one.
+    const alike = there.filter((x) => soundOf(x.p!.street) === soundOf(said.street));
+    if (new Set(alike.map((x) => `${x.p!.street.join(' ')}|${words(x.u.city).join(' ')}`)).size === 1) building = alike.map((x) => x.u);
+  }
   if (!building.length) return { unit: null, why: `No Nova building is at “${r.street_address}”.` };
   const city = words(r.city).join(' ');
   if (city && building.some((u) => u.city && words(u.city).join(' ') !== city)) {
@@ -110,7 +125,7 @@ export function orderText(r: RepairRequest): string {
     r.location_in_unit ? `Where: ${r.location_in_unit}` : '',
     `Permission to enter: ${mayEnter(r.permission_to_enter) ? 'yes' : r.permission_to_enter || 'not given'}`,
     who ? `Called in by ${who}` : '',
-    `Taken by the after-hours receptionist. ${orderMark(r.id)}`,
+    `Taken by the phone receptionist. ${orderMark(r.id)}`,
   ].filter(Boolean).join('\n');
 }
 

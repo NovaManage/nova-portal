@@ -232,3 +232,26 @@ export async function smsLines(): Promise<{ number: string; name: string }[]> {
   const rows = list(await rest('/sms/lines', 'sms:read')).filter(Boolean);
   return rows.map((x: any) => ({ number: String(x.number ?? '').replace(/\D/g, ''), name: String(x.name ?? '') })).filter((x) => x.number);
 }
+
+export type TbVoicemail = { mailbox: string; name: string; callerName: string; callerNumber: string; at: Date; transcript: string };
+/** The latest voicemails of one mailbox, newest first (GET /voicemails, scope voicemails:read). Reading never marks one as heard. */
+export async function voicemails(mailbox: string): Promise<TbVoicemail[]> {
+  const r = await rest(`/voicemails?mailbox=${encodeURIComponent(mailbox)}&limit=100`, 'voicemails:read');
+  const rows = r?.data?.voicemails ?? r?.voicemails ?? r?.data;
+  if (!Array.isArray(rows)) throw new TelebroadError('Telebroad sent its voicemails in a shape the portal could not read.');
+  return rows.map((v: any) => ({ mailbox: String(v.mailbox ?? ''), name: String(v.name ?? ''), callerName: String(v.callerName ?? ''), callerNumber: String(v.callerNumber ?? ''),
+    at: new Date(typeof v.createdAt === 'number' ? v.createdAt * (v.createdAt < 1e11 ? 1000 : 1) : v.createdAt), transcript: String(v.transcription ?? '').trim() }))
+    .filter((v: TbVoicemail) => v.name && !Number.isNaN(v.at.getTime()));
+}
+/** One voicemail's recording (WAV), or null when it is gone. */
+export async function voicemailAudio(mailbox: string, name: string): Promise<Uint8Array | null> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 60_000);
+  try {
+    const r = await fetch(`${PUBLIC}/voicemails/${encodeURIComponent(mailbox)}/${encodeURIComponent(name)}/audio`, { signal: ctl.signal, cache: 'no-store',
+      headers: { Authorization: `Bearer ${process.env.TELEBROAD_API_KEY}` } });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new TelebroadError(`Telebroad answered HTTP ${r.status} for a voicemail's recording.`);
+    return new Uint8Array(await r.arrayBuffer());
+  } finally { clearTimeout(t); }
+}
