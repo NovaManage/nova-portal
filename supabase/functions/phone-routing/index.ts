@@ -100,8 +100,9 @@ async function saveRepair(b: any) {
   const street = clean(b.street_address, 160), problem = clean(b.problem, 1000), unit = clean(b.unit, 40), city = clean(b.city, 60);
   if (!street || !problem) return json({ saved: false, tell_caller: 'Ask for the street address and what needs fixing, then try again.' });
   const { data: setting } = await db.from('phone_settings').select('*').eq('id', true).maybeSingle();
-  const status = setting?.repairs_live === true ? 'new' : 'test';
   const phone = norm(b.callback_number);
+  // A test caller stands in for a real tenant: what they report never becomes a real work order, also once it is live.
+  const status = setting?.repairs_live === true && !(phone in (setting?.test_callers ?? {})) ? 'new' : 'test';
   const row = { caller_name: clean(b.caller_name, 120), callback_number: phone, street_address: street, city, unit, problem,
     location_in_unit: clean(b.location_in_unit, 80), permission_to_enter: clean(b.permission_to_enter, 40) };
   const wrong = await checkUnit(street, unit, city);
