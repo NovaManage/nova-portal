@@ -121,10 +121,12 @@ export const phoneWords = (v: string | null | undefined) => {
   return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : '';
 };
 
-export function orderText(r: RepairRequest): string {
+/** `english`: the problem in English, when it was told in another language. AppWork picks the kind of repair from the words, and filed a refrigerator told in Spanish under air conditioning (Jan 1 2027). */
+export function orderText(r: RepairRequest, english?: string | null): string {
   const who = [r.caller_name, phoneWords(r.callback_number)].filter(Boolean).join(', ');
   return [
-    r.problem.trim(),
+    english?.trim() || r.problem.trim(),
+    english?.trim() ? `In the caller's words: ${r.problem.trim()}` : '',
     r.location_in_unit ? `Where: ${r.location_in_unit}` : '',
     `Permission to enter: ${mayEnter(r.permission_to_enter) ? 'yes' : r.permission_to_enter || 'not given'}`,
     who ? `Called in by ${who}` : '',

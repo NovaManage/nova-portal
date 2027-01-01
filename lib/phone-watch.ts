@@ -19,6 +19,7 @@ import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { readAll } from '@/lib/supabase/read-all';
 import { todayNY } from '@/lib/dates';
 import { voicemailAudio, voicemails } from '@/lib/telebroad';
+import { looksEnglish, translateAll } from '@/lib/translate';
 import { appworkUnit, hasMark, matchUnit, mayEnter, orderText, phoneWords, sameRepair, voicemailBox, voicemailCaller, type KnownUnit, type RepairRequest } from '@/lib/phone-repairs-core';
 import type { MailFile } from '@/lib/mailer';
 
@@ -77,8 +78,18 @@ export async function places(db: any) {
 export type AppworkLink = {
   on: () => boolean; places: (db: any) => Promise<{ known: KnownUnit[]; appworkProperty: (propertyId: string) => number | null }>;
   units: typeof awUnits; orders: (property: number) => Promise<any[]>; create: typeof awCreateOrder;
+  /** The problem in English, or null when it is English already or can't be translated now. */
+  english: (db: any, text: string) => Promise<string | null>;
 };
-const LIVE: AppworkLink = { on: appworkWritesOn, places, units: awUnits, orders: recentOrders, create: awCreateOrder };
+async function inEnglish(db: any, text: string): Promise<string | null> {
+  const said = text.trim();
+  if (!said || looksEnglish(said)) return null;
+  const { map, error } = await translateAll(db, [said]);
+  if (error) console.error('phone repair not translated:', error);
+  const en = map.get(said)?.translated.trim();
+  return en && en.toLowerCase() !== said.toLowerCase() ? en : null;
+}
+const LIVE: AppworkLink = { on: appworkWritesOn, places, units: awUnits, orders: recentOrders, create: awCreateOrder, english: inEnglish };
 
 export type RepairsResult = { created: number; duplicate: number; person: number; waiting: number; failed: string[] };
 
@@ -119,7 +130,9 @@ export async function handleRepairs(db: any, settings: PhoneSettings, mail: Phon
       if (!prop) { await toPerson(row, `${m.unit.name} is at a property that is not in AppWork.`); continue; }
       const unit = appworkUnit(await aw.units(prop), m.unit.name);
       if (!unit) { await toPerson(row, `AppWork has no single unit named ${m.unit.name}.`); continue; }
-      const already = (await aw.orders(prop)).find((o) => Number(o.unit_id) === unit.id && isOpen(o) && sameRepair(row.problem, String(o.description ?? '')));
+      // A translator that is down never holds up a repair: it goes as it was said.
+      const english = await aw.english(db, row.problem).catch(() => null);
+      const already = (await aw.orders(prop)).find((o) => Number(o.unit_id) === unit.id && isOpen(o) && [row.problem, english].some((p) => p && sameRepair(p, String(o.description ?? ''))));
       if (already) { await settle(row, 'duplicate', Number(already.id), `The same repair is already open for ${m.unit.name}.`); continue; }
 
       // Claimed before it is sent, so two runs at once can't both send it.
@@ -127,7 +140,7 @@ export async function handleRepairs(db: any, settings: PhoneSettings, mail: Phon
         .update({ status: 'sending', aw_property: prop, processed_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'new').select('id');
       if (claim) throw new Error(claim.message);
       if (!mine?.length) continue;
-      const order = { property_id: prop, unit_id: unit.id, description: orderText(row), entry_allowed: mayEnter(row.permission_to_enter), created_by: 'Nova portal (phone receptionist)' };
+      const order = { property_id: prop, unit_id: unit.id, description: orderText(row, english), entry_allowed: mayEnter(row.permission_to_enter), created_by: 'Nova portal (phone receptionist)' };
       const { data: log, error: noLog } = await db.from('phone_repair_writes').insert({ request_id: row.id, request: order }).select('id').single();
       if (noLog) {   // nothing is sent that can't be logged
         await db.from('phone_maintenance_requests').update({ status: 'new' }).eq('id', row.id);
