@@ -15,7 +15,7 @@ import { rmManagers } from '@/lib/rm-managers';
 import { rmReadAllById, withRm, type RmClient } from '@/lib/rm-client';
 import { readAll } from '@/lib/supabase/read-all';
 import { appworkUnit } from '@/lib/phone-repairs-core';
-import { repairLines } from '@/lib/phone-sends-core';
+import { finishedLines, repairLines } from '@/lib/phone-sends-core';
 import { places } from '@/lib/phone-watch';
 import { emailHint, tenDigits, type BuildingIssue, type HistoryLine, type AccountData, type AccountRepair, type AccountRow } from '@/lib/phone-account-core';
 import { isEmail } from '@/lib/notify/address';
@@ -30,13 +30,18 @@ export const accountHolder = (c: any) => c?.IsActive !== false && (c?.IsPrimary 
 export const paidHow = (ref: unknown) => { const r = String(ref ?? '').trim();
   return /^cashpay/i.test(r) ? 'CashPay' : /^(web pay|epay|auto pay)\b/i.test(r) ? (/\b(chk|sav)\b/i.test(r) ? 'by bank account' : /\b(visa|mc|disc|amex)\b/i.test(r) ? 'by card' : '') : /^(e?mo)\b/i.test(r) ? 'money order' : /^flex/i.test(r) ? 'Flex' : ''; };
 
+/** The number a tenant knows their own payment by: the money order or check, or the card confirmation. Nothing else in Rent Manager's comment is taken. */
+export const paidRef = (ref: unknown, comment: unknown): string | undefined => {
+  const r = String(ref ?? '').trim(), paper = /^(e?mo|eck)\s*-\s*(?=.*\d{3})([\w-]+)$/i.exec(r), auth = /\bAuth\s*#\s*-?\s*(\d{6,})/i.exec(String(comment ?? ''));
+  return paper ? `${/mo$/i.test(paper[1]) ? 'money order' : 'check or money order'} number ${paper[2]}` : auth ? `confirmation number ${auth[1]}` : undefined; };
+
 export type LocationRead = {
-  tenants: any[]; payments: any[]; charges: any[];
+  tenants: any[]; payments: any[]; charges: any[]; credits?: any[];
   /** ChargeTypeID → its name and words, in this location. */
   types: Map<number, { name: string; words: string }>;
   manager: (unitId: number, propertyId: number) => string | null;
 };
-export type HomeOf = (loc: number, unitId: number) => { street: string; unit: string; repairs: AccountRepair[] | null; building?: BuildingIssue[] } | null;
+export type HomeOf = (loc: number, unitId: number) => { street: string; unit: string; repairs: AccountRepair[] | null; done?: AccountData['repairs_done']; building?: BuildingIssue[] } | null;
 /** The newest days are read every run; the thirteen months behind them once a night, and kept with the row. */
 const NEW_DAYS = 60, HISTORY_DAYS = 396;
 export type Earlier = (loc: number, tenantId: number) => { history?: HistoryLine[]; history_from?: string | null } | null;
@@ -66,7 +71,10 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
   const today = todayNY(now), since = (n: number) => todayNY(new Date(now.getTime() - n * DAY));
   const isHousing = (id: unknown) => r.types.get(Number(id))?.name.toUpperCase() === 'SEC8', isRent = (id: unknown) => r.types.get(Number(id))?.name.toUpperCase() === 'RC';
   const by = (rows: any[]) => { const m = new Map<number, any[]>(); for (const x of rows) { const k = Number(x.AccountID); m.set(k, [...(m.get(k) ?? []), x]); } return m; };
-  const pays = by(r.payments), charges = by(r.charges);
+  const pays = by(r.payments), charges = by(r.charges), credits = by(r.credits ?? []);
+  const wordsOf = (id: unknown) => r.types.get(Number(id))?.words || 'Charge';
+  /** Money between Nova and a housing program is never told as the tenant's. */
+  const aboutHousing = (id: unknown) => isHousing(id) || /section 8|subsidy/i.test(wordsOf(id));
   const out: AccountRow[] = [];
   for (const t of r.tenants) {
     if (t.Status !== 'Current' || t.Balance == null) continue;
@@ -86,20 +94,30 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
     const readFrom = since(o.readDays ?? NEW_DAYS);
     const fresh: HistoryLine[] = [
       ...(pays.get(id) ?? []).filter((p) => day(p.TransactionDate) >= readFrom && cents(p.Amount) > 0 && !/^(transfer|dd\b)/i.test(String(p.Reference ?? '')))
-        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), what: `Payment${paidHow(p.Reference) ? ` ${paidHow(p.Reference).replace(/^(CashPay|Flex|money order)$/, 'by $1')}` : ''}`, kind: back.has(Number(p.PaymentID ?? p.ID)) ? 'returned' as const : 'payment' as const })),
+        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), what: `Payment${paidHow(p.Reference) ? ` ${paidHow(p.Reference).replace(/^(CashPay|Flex|money order)$/, 'by $1')}` : ''}`, kind: back.has(Number(p.PaymentID ?? p.ID)) ? 'returned' as const : 'payment' as const, ...(paidRef(p.Reference, p.Comment) ? { ref: paidRef(p.Reference, p.Comment) } : {}) })),
       ...mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= readFrom && cents(c.Amount) > 0)
-        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))?.words || 'Charge', kind: 'charge' as const }))];
+        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))?.words || 'Charge', kind: 'charge' as const })),
+      ...(credits.get(id) ?? []).filter((c) => !aboutHousing(c.ChargeTypeID) && day(c.TransactionDate) >= readFrom && cents(c.Amount) > 0)
+        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: `Credit for ${wordsOf(c.ChargeTypeID)}`, kind: 'credit' as const }))];
+    // Every term on record, across apartments; a term entered again from the same day replaces the one before it.
+    const terms = new Map<string, { from: string; to: string | null; made: string }>();
+    for (const l of t.Leases ?? []) for (const x of [...(l.LeaseRenewals ?? []), ...((l.LeaseRenewals ?? []).length ? [] : [l])]) { const f = day(x.StartDate), made = String(x.CreateDate ?? ''); if (f && (!terms.has(f) || terms.get(f)!.made < made)) terms.set(f, { from: f, to: day(x.EndDate) || null, made }); }
+    const movedIn = (t.Leases ?? []).map((l: any) => day(l.MoveInDate)).filter(Boolean).sort();
     const data: AccountData = {
       names: [...new Set<string>(people.map((c: any) => String(c.FirstName ?? '').trim()).filter(Boolean))], street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
       has_email: isEmail(String(main?.Email ?? '').trim()),
       balance: cents(t.Balance), housing: mine.filter((c) => isHousing(c.ChargeTypeID)).reduce((s, c) => s + Math.max(0, cents(c.Amount) - cents(c.AmountAllocated)), 0),
       rent: rents.length === 1 ? cents(rents[0].Amount) : null, lease_end: day(leases[0].EndDate) || null,
       payments: (pays.get(id) ?? []).filter((p) => !back.has(Number(p.PaymentID ?? p.ID)) && day(p.TransactionDate) >= since(60) && cents(p.Amount) > 0 && !/^(transfer|dd\b)/i.test(String(p.Reference ?? '')))
-        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), how: paidHow(p.Reference) })).sort(newest).slice(0, 3),
+        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), how: paidHow(p.Reference), ...(paidRef(p.Reference, p.Comment) ? { ref: paidRef(p.Reference, p.Comment) } : {}) })).sort(newest).slice(0, 3),
       charges: mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= since(35) && cents(c.Amount) > 0 && r.types.get(Number(c.ChargeTypeID))?.words)
         .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))!.words })).sort(newest).slice(0, 6),
       in_collections: inCollections.has(`${loc}:${id}`), repairs: home.repairs, building: home.building ?? [],
       ...joinHistory(fresh, readFrom, o.earlier?.(loc, id) ?? null),
+      monthly: (t.RecurringCharges ?? []).filter((c: any) => !aboutHousing(c.ChargeTypeID) && cents(c.Amount) > 0 && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today)).map((c: any) => ({ what: wordsOf(c.ChargeTypeID), cents: cents(c.Amount) })),
+      deposits: (t.SecurityDepositSummaries ?? []).filter((x: any) => cents(x.Amount) > 0).map((x: any) => ({ what: wordsOf(x.ChargeTypeID).replace(/^Security Deposits$/i, 'Security deposit'), cents: cents(x.Amount) })),
+      terms: [...terms.values()].sort((a, b) => b.from.localeCompare(a.from)).map(({ from, to }) => ({ from, to })), moved_in: day(leases[0].MoveInDate) || null, with_nova_since: movedIn[0] ?? null, due_day: Number(t.RentDueDay) || null,
+      repairs_done: home.done ?? null,
       reach: { phones: [...new Set<string>(phones.map((p: any) => p.n.slice(-4)))], email: emailHint(main?.Email) },
     };
     const uniq = (xs: string[]) => [...new Set(xs)];
@@ -114,14 +132,15 @@ async function readLocation(rm: RmClient, loc: number, now: Date, days: number):
   const types = await rm.getAll('ChargeTypes', loc, { fields: 'ChargeTypeID,Name,Description' });
   const housing = types.filter((t) => /^sec8$/i.test(String(t.Name ?? '').trim())).map((t) => Number(t.ChargeTypeID));
   const CHARGE = { fields: 'ChargeID,AccountID,AccountType,ChargeTypeID,Amount,AmountAllocated,TransactionDate' };
-  const tenants = await rmReadAllById(rm, 'Tenants', loc, 'TenantID', { filters: 'Status,eq,Current', fields: 'TenantID,Status,Balance,Contacts,Leases,RecurringCharges,PaymentReversals', embeds: 'Balance,Contacts,Contacts.PhoneNumbers,Leases,Leases.LeaseRenewals,RecurringCharges,PaymentReversals' });
-  const payments = await rmReadAllById(rm, 'Payments', loc, 'PaymentID', { filters: `TransactionDate,ge,${since(Math.max(60, days))}`, fields: 'PaymentID,AccountID,Reference,Amount,TransactionDate' });
+  const tenants = await rmReadAllById(rm, 'Tenants', loc, 'TenantID', { filters: 'Status,eq,Current', fields: 'TenantID,Status,Balance,Contacts,Leases,RecurringCharges,PaymentReversals,SecurityDepositSummaries,RentDueDay', embeds: 'Balance,Contacts,Contacts.PhoneNumbers,Leases,Leases.LeaseRenewals,RecurringCharges,PaymentReversals,SecurityDepositSummaries' });
+  const payments = await rmReadAllById(rm, 'Payments', loc, 'PaymentID', { filters: `TransactionDate,ge,${since(Math.max(60, days))}`, fields: 'PaymentID,AccountID,Reference,Comment,Amount,TransactionDate' });
+  const credits = await rmReadAllById(rm, 'Credits', loc, 'CreditID', { filters: `TransactionDate,ge,${since(Math.max(60, days))};AccountType,eq,Customer`, fields: 'CreditID,AccountID,AccountType,ChargeTypeID,Amount,TransactionDate' });
   const recent = await rmReadAllById(rm, 'Charges', loc, 'ChargeID', { filters: `TransactionDate,ge,${since(Math.max(60, days))};AccountType,eq,Customer`, ...CHARGE });
   const open: any[] = [];
   for (const id of housing) open.push(...await rmReadAllById(rm, 'Charges', loc, 'ChargeID', { filters: `ChargeTypeID,eq,${id};IsFullyAllocated,eq,false;AccountType,eq,Customer`, ...CHARGE }));
   const charges = [...new Map([...recent, ...open].map((c) => [Number(c.ChargeID), c])).values()];
   const manager = await rmManagers(rm, loc);
-  return { tenants, payments, charges, manager, types: new Map(types.map((t) => [Number(t.ChargeTypeID), { name: String(t.Name ?? '').trim(), words: String(t.Description ?? '').replace(/\s+/g, ' ').trim() }])) };
+  return { tenants, payments, charges, credits, manager, types: new Map(types.map((t) => [Number(t.ChargeTypeID), { name: String(t.Name ?? '').trim(), words: String(t.Description ?? '').replace(/\s+/g, ' ').trim() }])) };
 }
 
 export type DirectoryResult = { saved: number; removed: number; orders: number; failed: string[];
@@ -140,13 +159,14 @@ export async function refreshDirectory(db: any, now: Date = new Date()): Promise
   const props = [...new Set([...units.values()].map((u) => appworkProperty(u.property_id!)).filter((x): x is number => !!x))];
   const orders = new Map<number, any[]>();
   await inBatches(props, 4, async (p) => { try { orders.set(p, await awOrders(p, todayNY(new Date(now.getTime() - 60 * DAY)), todayNY(new Date(now.getTime() + DAY)))); } catch (e: any) { const why = String(e?.message ?? e); if (saysAppworkDown(why)) out.appworkDown = true; else out.failed.push(`AppWork property ${p}: ${why.slice(0, 160)}`); } });
-  const openOf = new Map<string, AccountRepair[]>();
+  const openOf = new Map<string, AccountRepair[]>(), doneOf = new Map<string, NonNullable<AccountData['repairs_done']>>();
   for (const [p, list] of orders) {
     const names = [...new Map(list.filter((o) => o.unit_id).map((o) => [Number(o.unit_id), { id: Number(o.unit_id), number: String(o.unit_number ?? '') }])).values()];
     for (const [key, u] of units) {
       if (appworkProperty(u.property_id!) !== p) continue;
       const unit = appworkUnit(names, u.name);
       const lines = unit ? repairLines(list, unit.id) : [];
+      if (unit) doneOf.set(key, finishedLines(list, unit.id).slice(0, 5));
       openOf.set(key, lines.slice(0, 5).map((l) => ({ number: l.number, what: l.what, opened: l.opened, status: l.status })));
     }
   }
@@ -155,7 +175,7 @@ export async function refreshDirectory(db: any, now: Date = new Date()): Promise
   const homes = [...units].map(([key, u]) => ({ key, street: `${u.rm_location_id}:${streetOf(u as any).toLowerCase()}`, repairs: openOf.get(key) ?? [] }));
   const homeOf: HomeOf = (loc, unitId) => { const u = units.get(`${loc}:${unitId}`); if (!u) return null;
     const street = streetOf(u as any), i = u.name.indexOf('-');
-    return street && i >= 0 ? { street, unit: u.name.slice(i + 1), repairs: openOf.get(`${loc}:${unitId}`) ?? null, building: buildingIssues(homes, `${loc}:${unitId}`, todayNY(now)) } : null; };
+    return street && i >= 0 ? { street, unit: u.name.slice(i + 1), repairs: openOf.get(`${loc}:${unitId}`) ?? null, done: doneOf.get(`${loc}:${unitId}`) ?? null, building: buildingIssues(homes, `${loc}:${unitId}`, todayNY(now)) } : null; };
 
   const locs = [...new Set([...units.values()].map((u) => Number(u.rm_location_id)))].sort((a, b) => a - b);
   for (const loc of locs) {
@@ -166,7 +186,7 @@ export async function refreshDirectory(db: any, now: Date = new Date()): Promise
       for (const k of had.data as any[]) kept.set(Number(k.tenant_id), k.data);
       // All thirteen months once a night, and whenever a location has none yet; older lines are kept in between.
       const night = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(now) === '04' && now.getUTCMinutes() < 20;
-      const days = night || ![...kept.values()].some((d) => d?.history_from) ? HISTORY_DAYS : NEW_DAYS;
+      const days = night || ![...kept.values()].some((d) => d?.history_from && d?.terms) ? HISTORY_DAYS : NEW_DAYS;
       const rows = accountRows(loc, await withRm((rm) => readLocation(rm, loc, now, days), { waitMs: 60_000, until: now.getTime() + 250_000 }), homeOf, inCollections, now, { readDays: days, earlier: (_l, t) => kept.get(t) ?? null });
       if (!rows.length) throw new Error('no tenants came back, so the last copy is kept');
       for (let i = 0; i < rows.length; i += 200) {

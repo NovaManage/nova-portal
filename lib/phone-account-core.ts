@@ -16,7 +16,7 @@ export type AccountData = {
   names: string[]; street: string; unit: string; manager: string | null; has_email: boolean;
   /** Cents. `housing` is the open Section 8 charges, which the housing program pays and the tenant does not owe. */
   balance: number; housing: number; rent: number | null; lease_end: string | null;
-  payments: Array<{ date: string; cents: number; how: string }>; charges: Array<{ date: string; cents: number; what: string }>;
+  payments: Array<{ date: string; cents: number; how: string; ref?: string }>; charges: Array<{ date: string; cents: number; what: string }>;
   /** An open collections case: money is the manager's to talk about. */
   in_collections: boolean; repairs: AccountRepair[] | null;
   /** Thirteen months of the tenant's own charges and payments, newest first, and the first day it covers (owner, Jan 1 2027:
@@ -24,10 +24,16 @@ export type AccountData = {
   history?: HistoryLine[]; history_from?: string | null;
   /** What several apartments in the building reported in the last days and is still open, such as no heat. */
   building?: BuildingIssue[];
+  /** Every charge that repeats each month, the deposits held, the lease terms on record (newest first) and the day they moved
+   *  in: asked on the owner's test call, and all of it was in Rent Manager (Jan 1 2027: "Give her EVERYTHING"). */
+  monthly?: Array<{ what: string; cents: number }>; deposits?: Array<{ what: string; cents: number }>;
+  terms?: Array<{ from: string; to: string | null }>; moved_in?: string | null; with_nova_since?: string | null; due_day?: number | null;
+  /** Repairs finished in the last 60 days, newest first. */
+  repairs_done?: Array<{ number: number; what: string; opened: string; done: string }> | null;
   /** How the office can reach them, as little as tells them it is right: last digits, and the email's first letter and end. */
   reach?: { phones: string[]; email: string | null };
 };
-export type HistoryLine = { date: string; cents: number; what: string; kind: 'charge' | 'payment' | 'returned' };
+export type HistoryLine = { date: string; cents: number; what: string; kind: 'charge' | 'payment' | 'returned' | 'credit'; /** The money order, check or card confirmation number of the tenant's own payment. */ ref?: string };
 export type BuildingIssue = { what: string; since: string; units: number };
 export type AccountRow = { location_id: number; tenant_id: number; phones: string[]; text_phones: string[]; data: AccountData; read_at: string };
 
@@ -97,7 +103,7 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
         balance: `${balanceWords(d)} As of ${clock(read_at)} today. A payment made since then may not show yet.`,
         newest_only: 'The charges and payments below are only the newest. For any month, or if they question an amount, use account_history before answering.',
         recent_charges: d.charges.length ? d.charges.map((c) => `${c.what}, ${dollars(c.cents)}, ${day(c.date)}`) : 'None in the last 35 days.',
-        last_payments: d.payments.length ? d.payments.map((p) => `${dollars(p.cents)} on ${day(p.date)}${p.how ? `, ${p.how}` : ''}`) : 'None in the last 60 days.',
+        last_payments: d.payments.length ? d.payments.map((p) => `${dollars(p.cents)} on ${day(p.date)}${p.how ? `, ${p.how}` : ''}${p.ref ? `, ${p.ref}` : ''}`) : 'None in the last 60 days.',
       };
   const fresh = d.repairs && age < REPAIRS_STALE_MS ? d.repairs : null;
   return {
@@ -106,9 +112,16 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
     first_ask: names.length ? `Before anything about the account, ask “Who am I speaking with?”, unless they already said. Go on only if it is ${names.join(' or ')}, a short form of it, or a name that sounds like it. Never say the name before they do. If it is anyone else, say nothing about the account, don’t say whose it is, and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
     street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
     ...money,
+    ...(d.monthly?.length && !d.in_collections ? { charged_every_month: d.monthly.map((m) => `${m.what}, ${dollars(m.cents)}`) } : {}),
+    ...(d.due_day ? { rent_due: `On the ${d.due_day}${d.due_day === 1 ? 'st' : d.due_day === 2 ? 'nd' : d.due_day === 3 ? 'rd' : 'th'} of the month. Paid before the 10th, there is no late fee.` } : {}),
+    ...(d.deposits?.length && !d.in_collections ? { deposit_held: `${d.deposits.map((x) => `${x.what}, ${dollars(x.cents)}`).join('; ')}. What comes back after moving out is the manager’s to say.` } : {}),
     ...(d.rent ? { monthly_rent: `${dollars(d.rent)}${d.housing > 0 ? ' is their own part' : ''}` } : {}),
     lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${fullDay(d.lease_end)}.` : `The last lease on file ended ${fullDay(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
+    ...(d.terms?.length ? { lease_started: ((t) => (t ? `The current term started ${fullDay(t.from)}.` : 'No term has started yet.'))(d.terms.find((t) => t.from <= today)),
+      lease_terms: `${d.terms.length} term${d.terms.length === 1 ? '' : 's'} on file${d.terms.length > 1 ? `, so renewed ${d.terms.length === 2 ? 'once' : `${d.terms.length - 1} times`} that we can see` : ''}: ${d.terms.map((t) => `${fullDay(t.from)} to ${t.to ? fullDay(t.to) : 'no end date'}`).join('; ')}.${d.with_nova_since && d.with_nova_since < d.terms[d.terms.length - 1].from ? ' Earlier ones may not be on file.' : ''}` } : {}),
+    ...(d.moved_in ? { moved_in: `${fullDay(d.moved_in)}${d.with_nova_since && d.with_nova_since < d.moved_in ? ` to this apartment; on our books since ${fullDay(d.with_nova_since)}` : ''}.` } : {}),
     open_repairs: fresh ? (fresh.length ? fresh.map((r) => `${r.what}, opened ${day(r.opened)}, work order ${r.number}: ${r.status}`) : 'None open.') : 'Can’t be seen right now. Offer a message to their manager.',
+    ...(d.repairs_done?.length && fresh ? { finished_repairs: d.repairs_done.map((r) => `${r.what}, work order ${r.number}, opened ${day(r.opened)}, marked finished ${day(r.done)}`), if_not_fixed: 'If they say a finished one isn’t fixed, believe them: record it again and say it came back.' } : {}),
     ...(d.building?.length ? { building: d.building.map((b) => `${b.what}: ${b.units} other apartments in the building reported it too, since ${day(b.since)}, and it is with maintenance. Tell them if that is what they are calling about.`) } : {}),
     ...(d.reach ? { contact_on_file: `Phone${d.reach.phones.length === 1 ? '' : 's'} ending ${d.reach.phones.join(', ') || 'none'}; email ${d.reach.email ?? 'none'}. Only if they ask, and only this much. A change goes to their manager.` } : {}),
     can_text: text_phones.includes(tenDigits(number)), can_email: d.has_email,
@@ -127,42 +140,17 @@ export function historyFor(number: string, rows: AccountRow[], month: unknown, n
   const sum = (x: HistoryLine[], k: HistoryLine['kind']) => x.filter((l) => l.kind === k).reduce((s, l) => s + l.cents, 0);
   const name = (ym: string) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
   const limits = `This covers ${fullDay(from)} to today. Anything before that is their manager’s to look up.`;
+  const say = (l: HistoryLine) => `${l.what}, ${dollars(l.cents)}, ${spokenDay(l.date, today)}${l.ref ? `, ${l.ref}` : ''}`;
+  const lines = (ym: string) => { const x = d.history!.filter((l) => l.date.startsWith(ym)).sort((p, q) => p.date.localeCompare(q.date)), of = (k: HistoryLine['kind']) => x.filter((l) => l.kind === k).map(say);
+    return { month: name(ym), complete: ym > from.slice(0, 7), charges: of('charge'), charged: dollars(sum(x, 'charge')), payments: of('payment'), paid: dollars(sum(x, 'payment')),
+      ...(of('credit').length ? { credits: of('credit'), credited: dollars(sum(x, 'credit')) } : {}), ...(of('returned').length ? { came_back_unpaid: of('returned') } : {}) }; };
+  const ALL = 'These are all the tenant’s own. What a housing program or agency paid isn’t in here; if they ask about that, it goes to their manager. If they still see it differently, a message goes to their manager with what they say is missing.';
   if (m) {
     if (m < from.slice(0, 7) || m > today.slice(0, 7)) return { known: true, tell: `That month isn’t covered. ${limits}` };
-    const x = d.history.filter((l) => l.date.startsWith(m)).sort((p, q) => p.date.localeCompare(q.date));
-    const say = (l: HistoryLine) => `${l.what}, ${dollars(l.cents)}, ${spokenDay(l.date, today)}`;
-    return { known: true, month: name(m), complete: m > from.slice(0, 7),
-      charges: x.filter((l) => l.kind === 'charge').map(say), charged: dollars(sum(x, 'charge')),
-      payments: x.filter((l) => l.kind === 'payment').map(say), paid: dollars(sum(x, 'payment')),
-      ...(x.some((l) => l.kind === 'returned') ? { came_back_unpaid: x.filter((l) => l.kind === 'returned').map(say) } : {}),
-      tell: 'Say how many charges or payments there were, then each one. These are all the tenant’s own for the month. What a housing program or agency paid isn’t in here; if they ask about that, it goes to their manager. If they still see it differently, a message goes to their manager with what they say is missing.' };
+    return { known: true, ...lines(m), tell: `Say how many charges or payments there were, then each one. Say a money order, check or confirmation number only if they ask for it. ${ALL}` };
   }
   const months = [...new Set(d.history.map((l) => l.date.slice(0, 7)))].sort().reverse();
-  return { known: true, months: months.map((ym) => { const x = d.history!.filter((l) => l.date.startsWith(ym)); return `${name(ym)}: charged ${dollars(sum(x, 'charge'))}, paid ${dollars(sum(x, 'payment'))}`; }), limits,
-    tell: 'Answer only what they asked. Ask which month they mean before reading any out.' };
-}
-
-/* ------------------------------------------------------------------ apartments to rent */
-
-/** Apartments the leasing team offers, by building and bedrooms. Never a unit number and never how many. */
-export type Offered = { street: string; city: string | null; bedrooms: number; rent_from: number; rent_to: number; facts: string[] };
-export type LeasingFacts = { apply_url: string | null; fee: string | null; showings: string | null; documents: string | null; move_in: string | null };
-const beds = (n: number) => (n === 0 ? 'studio' : n === 1 ? 'one-bedroom' : n === 2 ? 'two-bedroom' : n === 3 ? 'three-bedroom' : `${n}-bedroom`);
-const ASK = { studio: 0, one: 1, two: 2, three: 3, four: 4, five: 5 } as Record<string, number>;
-/** What to say to someone looking to rent. Same answer for everyone who asks the same thing. */
-export function apartmentsFor(ask: { bedrooms?: unknown; town?: unknown; max_rent?: unknown }, list: Offered[], facts: LeasingFacts): Record<string, unknown> {
-  const w = String(ask.bedrooms ?? '').toLowerCase(), digit = /\d/.exec(w)?.[0], word = Object.keys(ASK).find((k) => w.includes(k));
-  const want = digit !== undefined ? Number(digit) : word !== undefined ? ASK[word] : null;
-  const town = String(ask.town ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').trim(), max = Math.round(Number(String(ask.max_rent ?? '').replace(/[^\d.]/g, '')) * 100) || null;
-  const cities = [...new Set(list.map((x) => x.city).filter((c): c is string => !!c))], inTown = cities.find((c) => town && town.includes(c.toLowerCase()));
-  const fit = list.filter((x) => (want === null || x.bedrooms === want) && (!inTown || x.city === inTown));
-  const under = max ? fit.filter((x) => x.rent_from <= max) : fit;
-  const show = (under.length ? under : fit).sort((a, b) => a.rent_from - b.rent_from);
-  const line = (x: Offered) => `${beds(x.bedrooms)} at ${x.street}${x.city ? `, ${x.city}` : ''}, ${x.rent_from === x.rent_to ? dollars(x.rent_from) : `from ${dollars(x.rent_from)}`} a month${x.facts.length ? `. ${x.facts.join(' ')}` : ''}`;
-  return { found: show.length > 0, ...(show.length ? { apartments: show.slice(0, 6).map(line), more: show.length > 6 } : { other_sizes: [...new Set(list.map((x) => beds(x.bedrooms)))], towns: cities }),
-    ...(max && !under.length && fit.length ? { over_budget: 'Nothing is at or under what they want to pay. These are the closest. Say so plainly.' } : {}),
-    application_fee: facts.fee, showings: facts.showings, documents: facts.documents, money_to_move_in: facts.move_in, can_text_application: !!facts.apply_url,
-    tell: `${show.length ? 'Give the one or two that fit best, by street and rent, and let them react. Don’t read the list.' : 'Nothing like that is open right now. Say so, and say what sizes or towns there are.'} Say rents exactly. Availability changes, so never promise one is held for them. To see one: take their name, number and two days and times that suit them, and send it to Leasing.` };
+  return { known: true, months: months.map(lines), limits, tell: `Answer only what they asked, for the months they named, and keep the rest for their next question: no need to look again. ${ALL}` };
 }
 
 /* ------------------------------------------------------------------ texts */

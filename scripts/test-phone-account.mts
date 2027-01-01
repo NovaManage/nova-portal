@@ -6,9 +6,10 @@
  * Run with: npm run test:phone-account
  */
 import assert from 'node:assert/strict';
-import { ASK_AGAIN, accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberMissing, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
-import { accountHolder, accountRows, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
+import { ASK_AGAIN, accountFor, answerFor, emailHint, historyFor, balanceWords, numberMissing, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
+import { accountHolder, accountRows, paidRef, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
 
+import { apartmentsFor, placesSaid, streetName } from '@/lib/phone-apartments-core';
 import { factFits, leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
 
 let failures = 0;
@@ -71,7 +72,7 @@ check('a month of the account is all of it, with its sums', () => {
     { date: '2026-11-09', cents: 100000, what: 'Payment by money order', kind: 'payment' as const }, { date: '2026-11-09', cents: 32000, what: 'Payment by money order', kind: 'payment' as const }, { date: '2026-11-05', cents: 5000, what: 'Payment', kind: 'returned' as const }];
   const r = row({ data: data({ history: h, history_from: '2025-12-04' }) }), ask = (m: unknown, x = r) => historyFor('2025550123', [x], m, NOW) as any;
   const n = ask('2026-11'); assert.equal(n.charged, '$1,320.00'); assert.equal(n.paid, '$1,320.00'); assert.equal(n.payments.length, 2); assert.equal(n.charges.length, 2); assert.equal(n.complete, true); assert.equal(n.came_back_unpaid.length, 1);
-  assert.deepEqual(ask('').months, ['November 2026: charged $1,320.00, paid $1,320.00']);
+  assert.equal(ask('').months.length, 1); assert.equal(ask('').months[0].payments.length, 2, 'every line comes with every month');
   assert.match(ask('2025-01').tell, /isn’t covered.*December 4, 2025/); assert.match(ask('2027-02').tell, /isn’t covered/);
   assert.equal(historyFor('2025550199', [r], '2026-11', NOW).known, false);
   assert.ok(!/\$/.test(JSON.stringify(ask('2026-11', row({ data: data({ in_collections: true, history: h, history_from: '2025-12-04' }) })))));
@@ -93,16 +94,39 @@ check('what is on file is only hinted at', () => {
   assert.equal(emailHint('sample@example.com'), 'starts with s, at example.com'); assert.equal(emailHint('none'), null);
   const a = said(row({ data: data({ reach: { phones: ['0123'], email: 'starts with s, at example.com' } }) })); assert.match(a.contact_on_file, /ending 0123; email starts with s/); assert.ok(!/2025550123|sample@/.test(JSON.stringify(a)));
 });
-check('apartments to rent: by building and size, never a unit or how many', () => {
+check('apartments to rent: by building and size, with how many, never a unit', () => {
   const facts = [{ place_id: 'p1', topic: 'heat', answer: 'Heat is included.' }, { place_id: null, topic: 'application', answer: 'Apply at https://apply.example.com/abc, online.' }, { place_id: null, topic: 'application_fee', answer: 'The fee is $50.' }];
   const u = (street: string, bedrooms: number | null, rent: number | null, city = 'Sampletown', place_id = 'p1') => ({ street, bedrooms, rent_cents: rent, city, place_id });
   const list = offeredRows([u('12 Sample Street Apt 4', 1, 119500), u('12 Sample Street Apt 9', 1, 129500), u('20 Other Street', 2, 140000, 'Elsewhere', 'p2'), u('12 Sample Street Apt 5', null, 1), u('12 Sample Street Apt 6', 1, null)], facts);
   assert.equal(list.length, 2); assert.deepEqual([list[0].street, list[0].rent_from, list[0].rent_to, list[0].facts], ['12 Sample Street', 119500, 129500, ['Heat is included.']]);
   const f = leasingFactsOf(facts); assert.equal(f.apply_url, 'https://apply.example.com/abc');
-  const one = apartmentsFor({ bedrooms: 'one bedroom' }, list, f) as any; assert.deepEqual(one.apartments, ['one-bedroom at 12 Sample Street, Sampletown, from $1,195.00 a month. Heat is included.']); assert.ok(!/Apt|unit number/.test(JSON.stringify(one.apartments)));
-  assert.match((apartmentsFor({ bedrooms: '2', max_rent: '$1,000' }, list, f) as any).over_budget, /closest/); assert.equal((apartmentsFor({ bedrooms: 3 }, list, f) as any).found, false);
-  assert.equal((apartmentsFor({ town: 'in Elsewhere, please' }, list, f) as any).apartments.length, 1);
+  const one = apartmentsFor({ bedrooms: 'one bedroom' }, list, f) as any; assert.deepEqual(one.everything_open, ['2 one-bedrooms at 12 Sample Street, Sampletown: $1,195 to $1,295 a month. Heat is included.']); assert.ok(!/Apt|unit number/.test(JSON.stringify(one)));
+  assert.match((apartmentsFor({ bedrooms: '2', max_rent: '$1,000' }, list, f) as any).how_many, /None at or under \$1,000/); assert.equal((apartmentsFor({ bedrooms: 3 }, list, f) as any).found, false);
+  assert.equal((apartmentsFor({ town: 'in Elsewhere, please' }, list, f) as any).everything_open.length, 1);
   assert.match(textFor('apply', { applyUrl: f.apply_url, applyFee: f.fee })!, /https:\/\/apply\.example\.com\/abc The fee is \$50\./); assert.equal(textFor('apply', {}), null);
+});
+check('apartments are found the way people ask (owner\'s call, Jan 1 2027: Wethersfield and Alden were said to have nothing)', () => {
+  const at = (street: string, city: string, lat: number, lng: number, group: string) => ({ street, city, lat, lng, group });
+  const places = [at('7 Alden Street', 'Hartford', 41.7518, -72.6743, 'South Group'), at('46 Dean Street', 'Hartford', 41.7508, -72.6767, 'South Group'), at('103 Wyllys Street', 'Hartford', 41.7569, -72.672, 'South Group'), at('217 Wethersfield Ave', 'Hartford', 41.7498, -72.6739, 'South Group'),
+    at('554 Silas Deane Hwy', 'Wethersfield', 41.7103, -72.6628, 'South Group'), at('101 Vine Street', 'Hartford', 41.7826, -72.6883, 'Other Group'), at('9 Vine Street', 'New Britain', 41.6653, -72.7932, 'Other Group'), at('100 Benton Street', 'Hartford', 41.747, -72.6785, 'Other Group'),
+    at('866-872 Park Avenue', 'Bridgeport', 41.1734, -73.1974, 'Other Group'), at('426 West Main Street', 'New Britain', 41.6651, -72.796, 'South Group'), at('2445 Main Street', 'Bridgeport', 41.1961, -73.2, 'Other Group'), at('9 Fales Street', 'Hartford', 41.7651, -72.7074, 'Other Group')];
+  const unit = (i: number, bedrooms: number, rent_cents: number, more: object = {}) => ({ ...places[i], bedrooms, rent_cents, place_id: `p${i}`, ...more });
+  const list = offeredRows([unit(0, 2, 135000), unit(2, 0, 99500), unit(2, 0, 99500), unit(3, 2, 120000), unit(4, 1, 139500), unit(6, 1, 110000), unit(7, 1, 99500, { heat: true, sqft: 611 }), unit(8, 1, 135000), unit(11, 1, 100000)],
+    [{ place_id: 'p3', topic: 'heat', answer: 'Cold flat' }, { place_id: 'p3', topic: 'parking', answer: 'Parking is available.' }, { place_id: 'p11', topic: 'heat', answer: 'Heat is included in the rent.' }, { place_id: 'p11', topic: 'hot_water', answer: 'Hot water is included in the rent.' }]);
+  const facts = { ...leasingFactsOf([]), places }, find = (q: object) => apartmentsFor(q, list, facts) as any;
+  assert.match(find({ near: 'Wethersfield Avenue' }).on_what_they_named['Wethersfield Avenue'][0], /two-bedroom at 217 Wethersfield Avenue, Hartford: \$1,200 a month\. Heat and hot water are not included\. Parking is available\./);
+  assert.match(find({ near: 'Alden Street', bedrooms: 'one' }).on_what_they_named['Alden Street'][0], /^No one-bedroom there right now, but there is: two-bedroom at 7 Alden/);
+  const w = find({ near: 'the area of Willis Street in Hartford' }); assert.match(w.on_what_they_named['Wyllys Street'][0], /^2 studios at 103 Wyllys/); assert.match(w.closest_to_there[0], /Alden Street.*about half a mile away/);
+  assert.match(find({ near: 'Sayless Street' }).on_what_they_named['Fales Street'][0], /Heat and hot water are included\.$/);
+  assert.match(find({ near: 'South Group' }).how_many, /^5 apartments open in South Group, in 4 buildings/); assert.equal(find({ near: 'South Group' }).everything_open.length, 4);
+  // One town in a list of streets hides none of the others.
+  const many = find({ near: 'alden, dean, wethersfield, willis, silas dean highway, west main street in new britain' }).on_what_they_named;
+  assert.deepEqual(Object.entries(many).filter(([, v]: any) => !/^Nothing/.test(v[0])).map(([k]) => k).sort(), ['Alden Street', 'Silas Deane Highway', 'Wethersfield Avenue', 'Wyllys Street']);
+  assert.match(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].join(), /New Britain/); assert.equal(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].length, 1);
+  assert.match(find({ town: 'Wethersfield' }).how_many, /^1 apartment open in Wethersfield/); assert.equal(find({ near: 'Bushnell Park' }).on_what_they_named, undefined);
+  assert.match(find({ bedrooms: '1', max_rent: '$1,000' }).how_many, /2 at or under \$1,000\./); assert.match(find({ near: 'the moon' }).place_not_known, /what it’s close to/);
+  assert.equal(find({ bedrooms: 'four' }).found, false); assert.ok(find({ bedrooms: 'four' }).everything_open.length > 0, 'the other sizes are there to offer');
+  assert.ok(!/undefined|NaN/.test(JSON.stringify(find({ near: 'Hartford Hospital', max_rent: 1200 })))); assert.equal(streetName('858-860 & 866-872 Park Avenue'), 'park'); assert.deepEqual(placesSaid('West Main Street', places).streets, ['west main']);
 });
 check('a fact about one size is never said of another', () => {
   for (const [f, n, ok] of [['Heat is included in the studio rent.', 1, false], ['Heat is included in the studio rent.', 0, true], ['Garage parking is included with two-bedroom apartments.', 1, false],
@@ -131,6 +155,24 @@ check('nobody without one home today, a number and a balance', () => {
   none({ Status: 'Past' }); none({ Balance: undefined }); none({ Contacts: [] }); none({ Leases: [{ UnitID: 7, MoveInDate: '2020-01-01', MoveOutDate: '2026-12-31' }] }); none({ Leases: [{ UnitID: 7, MoveInDate: '2020-01-01' }, { UnitID: 8, MoveInDate: '2021-01-01' }] });
   assert.equal(accountRows(900, read(), () => null, new Set(), NOW).length, 0);
   assert.equal(accountRows(900, read({ tenants: [tenant({ RecurringCharges: [{ ChargeTypeID: 2, Amount: 1 }, { ChargeTypeID: 2, Amount: 2 }] })] }), home, new Set(), NOW)[0].data.rent, null, 'two rents are not added up');
+});
+check('everything about their own account: numbers on payments, lease terms, deposit, credits, finished repairs', () => {
+  assert.deepEqual([['EMO - 22-149630809', ''], ['ECK - 495106', ''], ['ECK - ', ''], ['Web Pay VISA', 'Paid By: Sample Person (s@example.com). Auth # - 8570100113001177'], ['EMO', 'call the manager']].map(([r, c]) => paidRef(r, c)),
+    ['money order number 22-149630809', 'check or money order number 495106', undefined, 'confirmation number 8570100113001177', undefined]);
+  const t = tenant({ RentDueDay: 1, SecurityDepositSummaries: [{ ChargeTypeID: 4, Amount: 1100 }], RecurringCharges: [{ ChargeTypeID: 2, Amount: 300, FromDate: '2026-01-01' }, { ChargeTypeID: 71, Amount: 900 }],
+    Leases: [{ UnitID: 6, PropertyID: 3, MoveInDate: '2021-02-15T00:00:00', MoveOutDate: '2026-07-31T00:00:00', StartDate: '2023-06-01', EndDate: '2026-07-31', LeaseRenewals: [{ StartDate: '2023-06-01T00:00:00', EndDate: '2024-11-30T00:00:00', CreateDate: '2023' }, { StartDate: '2024-12-01T00:00:00', EndDate: '2025-05-31T00:00:00', CreateDate: '2024-06' }, { StartDate: '2024-12-01T00:00:00', EndDate: '2026-07-31T00:00:00', CreateDate: '2024-12' }] },
+      { UnitID: 7, PropertyID: 3, MoveInDate: '2026-08-01T00:00:00', MoveOutDate: null, StartDate: '2026-08-01', EndDate: '2027-07-31T00:00:00', LeaseRenewals: [{ StartDate: '2026-08-01T00:00:00', EndDate: '2027-07-31T00:00:00', CreateDate: '2026' }] }] });
+  const types = new Map([[2, { name: 'RC', words: 'Rent Charge' }], [4, { name: 'DP', words: 'Security Deposits' }], [10, { name: 'LC', words: 'Late Charge' }], [59, { name: 'SCR', words: 'Subsidy Credit' }], [71, { name: 'SEC8', words: 'Section 8 Rent Charge' }]]);
+  const [r] = accountRows(900, read({ tenants: [t], types, credits: [{ AccountID: 1, ChargeTypeID: 10, Amount: 50, TransactionDate: '2026-12-12', Comment: 'not for the phone' }, { AccountID: 1, ChargeTypeID: 59, Amount: 80, TransactionDate: '2026-12-12' }],
+    payments: [{ PaymentID: 11, AccountID: 1, Amount: 300, TransactionDate: '2026-12-05', Reference: 'EMO - 22-149630809', Comment: 'staff note' }] }), () => ({ ...home(), done: [{ number: 9, what: 'Clogged Drain', opened: '2026-12-20', done: '2026-12-22' }] }), new Set(), NOW);
+  assert.deepEqual(r.data.terms!.map((x) => x.from), ['2026-08-01', '2024-12-01', '2023-06-01']); assert.equal(r.data.terms![1].to, '2026-07-31', 'the later entry of a term counts');
+  assert.deepEqual([r.data.moved_in, r.data.with_nova_since, r.data.monthly, r.data.deposits], ['2026-08-01', '2021-02-15', [{ what: 'Rent Charge', cents: 30000 }], [{ what: 'Security deposit', cents: 110000 }]]);
+  const a = answerFor('2025550123', [{ ...r, read_at: '2027-01-04T15:08:00Z' }], NOW) as any;
+  assert.match(a.lease_started, /August 1, 2026/); assert.match(a.lease_terms, /^3 terms on file, so renewed 2 times that we can see: .*Earlier ones may not be on file\.$/); assert.match(a.moved_in, /^August 1, 2026 to this apartment; on our books since February 15, 2021\.$/);
+  assert.match(a.deposit_held, /\$1,100\.00/); assert.match(a.last_payments[0], /money order number 22-149630809/); assert.match(a.finished_repairs[0], /Clogged Drain, work order 9, .*December 22, 2026/);
+  const h = historyFor('2025550123', [r], '2026-12', NOW) as any; assert.deepEqual(h.credits, ['Credit for Late Charge, $50.00, December 12, 2026']); assert.match(h.payments[0], /money order number/);
+  assert.ok(!/staff note|not for the phone|Subsidy/.test(JSON.stringify([a, h, r.data])), 'staff notes and program money stay out');
+  const c = answerFor('2025550123', [{ ...r, read_at: '2027-01-04T15:08:00Z', data: { ...r.data, in_collections: true } }], NOW) as any; assert.ok(!c.deposit_held && !c.last_payments && !c.charged_every_month);
 });
 check('whose phone counts, and how a payment came', () => {
   assert.equal(accountHolder({ IsPrimary: false, ApplicantType: 'CoApplicant' }), true); for (const t of ['Occupant', 'Guarantor', 'Partner', 'NotSet']) assert.equal(accountHolder({ IsPrimary: false, ApplicantType: t }), false);

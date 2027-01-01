@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { ASK_AGAIN, accountFor, answerFor, apartmentsFor, historyFor, numberMissing, numberOnLine, spokenDay, tenDigits, TEXT_KINDS, type AccountRow } from '../../../lib/phone-account-core.ts';
+import { ASK_AGAIN, accountFor, answerFor, historyFor, numberMissing, numberOnLine, spokenDay, tenDigits, TEXT_KINDS, type AccountRow } from '../../../lib/phone-account-core.ts';
+import { apartmentsFor } from '../../../lib/phone-apartments-core.ts';
 
 // Who is on the line, what they may hear about their own account, and what is texted or emailed to them.
 // Telebroad does not sign its requests, so the unguessable path key is the check.
@@ -91,7 +92,7 @@ async function history(b: any) {
 async function apartments(b: any) {
   const { data, error } = await db.from('phone_apartments').select('apartments, facts, read_at').eq('id', true).maybeSingle();
   if (error || !data || Date.now() - Date.parse(data.read_at) > 6 * 60 * MIN) return json({ found: false, tell: 'The open apartments can\u2019t be seen right now. Take their name, number, how many bedrooms, where and by when, and send it to Leasing.' });
-  return json(apartmentsFor({ bedrooms: clean(b.bedrooms, 30), town: clean(b.town, 60), max_rent: clean(b.max_rent, 20) }, data.apartments, data.facts));
+  return json(apartmentsFor({ near: clean(b.near, 200), bedrooms: clean(b.bedrooms, 30), town: clean(b.town, 60), max_rent: clean(b.max_rent, 20) }, data.apartments, data.facts));
 }
 
 async function account(b: any) {

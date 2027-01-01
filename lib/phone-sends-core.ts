@@ -48,9 +48,15 @@ export function senderFor(manager: string | null, s: { manager_emails?: Record<s
 
 /** An open repair as the resident may read it: its number, kind, day and where it stands, and never the staff's own notes. */
 export type RepairLine = { number: number; what: string; opened: string; status: string };
+const kindOf = (o: any) => [o.subcategory, o.category].map((x) => String(x ?? '').replace(/\s+/g, ' ').trim()).find((x) => x && !/^general$/i.test(x)) ?? 'Repair';
+/** The ones marked finished, newest first. */
+export function finishedLines(orders: any[], unitId: number): Array<{ number: number; what: string; opened: string; done: string }> {
+  return orders.filter((o) => Number(o.unit_id) === unitId && o.completed_at && !/cancel/i.test(String(o.status ?? '')))
+    .map((o) => ({ number: Number(o.id), what: kindOf(o), opened: String(o.created_at ?? '').slice(0, 10), done: String(o.completed_at).slice(0, 10) })).sort((a, b) => b.done.localeCompare(a.done));
+}
 export function repairLines(orders: any[], unitId: number): RepairLine[] {
   const word = (o: any) => (o.scheduled_at || o.scheduled_date ? 'Scheduled' : /unassigned|new|open/i.test(String(o.status ?? '')) ? 'Received' : /hold/i.test(String(o.status ?? '')) ? 'On hold' : 'With maintenance');
   return orders.filter((o) => Number(o.unit_id) === unitId && !o.completed_at && !/complet|cancel/i.test(String(o.status ?? '')))
-    .map((o) => ({ number: Number(o.id), what: [o.subcategory, o.category].map((x) => String(x ?? '').replace(/\s+/g, ' ').trim()).find((x) => x && !/^general$/i.test(x)) ?? 'Repair', opened: String(o.created_at ?? '').slice(0, 10), status: word(o) }))
+    .map((o) => ({ number: Number(o.id), what: kindOf(o), opened: String(o.created_at ?? '').slice(0, 10), status: word(o) }))
     .sort((a, b) => b.opened.localeCompare(a.opened));
 }
