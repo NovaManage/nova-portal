@@ -1,7 +1,7 @@
 import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
-import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
+import { emails, mailerConfigured, sendMail, sendMailAs } from '@/lib/mailer';
 import { handleSends, type SendsMail } from '@/lib/phone-sends';
 import { handleRepairs, phoneSettings, shareVoicemails, type PhoneMail } from '@/lib/phone-watch';
 
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   try { settings = await phoneSettings(db); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
   const repairs = await part(() => handleRepairs(db, settings, mail));
   const sendsMail: SendsMail = {
-    resident: async (to, s, files, replyTo) => { const m = emails.phoneSend(s); await sendMail(to, m.subject, m.html, files, undefined, replyTo); },
+    resident: async (to, s, files, from) => { const m = emails.phoneSend(s); await sendMailAs(from, to, m.subject, m.html, files); },
     person: async (to, r, why) => { const m = emails.phoneSendPerson(r, why); await sendMail(to, m.subject, m.html, [], undefined, to); },
   };
   const sends = await part(() => handleSends(db, settings, sendsMail));

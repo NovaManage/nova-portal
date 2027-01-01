@@ -17,9 +17,10 @@ export type SendRequest = { id: number; what: SendKind; caller_name: string | nu
 export type RmResident = {
   TenantID: number; TenantDisplayID?: number | string; Name?: string; Status?: string;
   Contacts?: Array<{ FirstName?: string; Email?: string | null; IsPrimary?: boolean }>;
+  UserDefinedValues?: Array<{ Name?: unknown; Value?: unknown }>;
   Leases?: Array<{ UnitID: number; MoveInDate?: string | null; MoveOutDate?: string | null }>;
 };
-export type Resident = { tenantId: number; displayId: string; name: string; firstName: string; email: string };
+export type Resident = { tenantId: number; displayId: string; name: string; firstName: string; email: string; twaId: string };
 
 /** The one person living in the apartment today and their email, or why a person must handle it. */
 export function residentOf(rows: RmResident[], unitId: number, today: string): { resident: Resident; why?: undefined } | { resident: null; why: string } {
@@ -31,7 +32,16 @@ export function residentOf(rows: RmResident[], unitId: number, today: string): {
   const main = (here[0].Contacts ?? []).filter((c) => c.IsPrimary);
   const email = String(main[0]?.Email ?? '').trim();
   if (main.length !== 1 || !isEmail(email)) return { resident: null, why: 'The tenant has no working email in Rent Manager.' };
-  return { resident: { tenantId: Number(here[0].TenantID), displayId: String(here[0].TenantDisplayID ?? here[0].TenantID), name: String(here[0].Name ?? ''), firstName: String(main[0].FirstName ?? '').trim(), email } };
+  return { resident: { tenantId: Number(here[0].TenantID), displayId: String(here[0].TenantDisplayID ?? here[0].TenantID), name: String(here[0].Name ?? ''), firstName: String(main[0].FirstName ?? '').trim(), email,
+    twaId: String((here[0].UserDefinedValues ?? []).find((x) => String(x.Name ?? '').trim() === 'TWA ID')?.Value ?? '').trim() } };
+}
+
+/** Whose address an email to a resident carries, and the mailbox it is sent from. Never the portal's own (owner, Jan 1 2027). */
+export type From = { address: string; name: string; mailbox: string };
+export function senderFor(manager: string | null, s: { manager_emails?: Record<string, string>; service_email?: string | null; service_mailbox?: string | null }): From | null {
+  const hit = Object.entries(s.manager_emails ?? {}).find(([k]) => k.toLowerCase() === String(manager ?? '').toLowerCase());
+  if (hit && isEmail(hit[1])) return { address: hit[1], name: hit[0], mailbox: hit[1] };
+  return isEmail(s.service_email) && isEmail(s.service_mailbox) ? { address: s.service_email!, name: 'Nova Management', mailbox: s.service_mailbox! } : null;
 }
 
 /** An open repair as the resident may read it: its number, day and where it stands, and never the staff's own notes. */
