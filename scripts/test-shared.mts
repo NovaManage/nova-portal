@@ -18,7 +18,8 @@ import { rmReadAllById, rmGetWithRetry } from '@/lib/rm-client';
 import { readAll } from '@/lib/supabase/read-all';
 import { unitPmField, pmOf, rmManagers } from '@/lib/rm-managers';
 import { NAV } from '@/lib/modules';
-import { troubleFrom, describeTrouble, callFailure, lookForTrouble } from '@/lib/notify/overseer-watch';
+import { troubleFrom, describeTrouble, callFailure, lookForTrouble, outageFrom } from '@/lib/notify/overseer-watch';
+import { appworkDown, saysAppworkDown } from '@/lib/appwork-down';
 
 let failures = 0;
 const pending: Promise<void>[] = [];
@@ -175,18 +176,16 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
     assert.deepEqual(n.groups.map((g) => [g.title, g.lines.length]), [['Compliance', 2], ['Leasing', 1]]);
   });
 
-  check('the watcher tells the Overseer each thing once, and gives it back when the email fails', async () => {
-    // A stand-in for the few queries the watcher makes.
-    const tables: Record<string, any[]> = {
-      cron_calls: [call(4, '/api/cron/compliance', 500), call(1, '/api/cron/compliance', 200)],
-      compliance_runs: [run(3, 'done', { counts: { aw_check: { mismatches: [diff] } } })],
-      job_assignments: [{ job_key: 'overseer', external_email: null, profiles: { email: 'boss@example.com', active: true } }],
-      notify_sent: [],
-    };
+  // A stand-in for the few queries the watcher makes.
+  const fakeDb = (tables: Record<string, any[]>) => {
     const q = (t: string) => {
-      let rows = () => tables[t]; const f: Array<(r: any) => boolean> = []; let op: 'select' | 'delete' = 'select'; let ins: any[] | null = null;
+      let rows = () => tables[t] ?? []; const f: Array<(r: any) => boolean> = []; let op: 'select' | 'delete' = 'select'; let ins: any[] | null = null;
       const b: any = {
-        select: () => b, order: () => b, gte: () => b, not: () => b,
+        select: () => b, gte: () => b, not: () => b,
+        order: (k: string, o?: any) => { const was = rows; rows = () => [...was()].sort((x, y) => String(x[k]).localeCompare(String(y[k])) * (o?.ascending === false ? -1 : 1)); return b; },
+        gt: (k: string, v: any) => { f.push((r) => r[k] > v); return b; },
+        like: (k: string, v: string) => { f.push((r) => String(r[k]).startsWith(v.replace('%', ''))); return b; },
+        limit: () => b, maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
         eq: (k: string, v: any) => { f.push((r) => r[k] === v); return b; },
         in: (k: string, v: any[]) => { if (k !== 'status') f.push((r) => v.includes(r[k])); return b; },
         upsert: (rs: any[]) => { ins = rs.filter((r) => !tables[t].some((x) => x.key === r.key && x.address === r.address)); tables[t].push(...ins); return b; },
@@ -199,7 +198,17 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
       };
       return b;
     };
-    const db = { from: q };
+    return { from: q };
+  };
+  const boss = { job_key: 'overseer', external_email: null, profiles: { email: 'boss@example.com', active: true } };
+
+  check('the watcher tells the Overseer each thing once, and gives it back when the email fails', async () => {
+    const tables: Record<string, any[]> = {
+      cron_calls: [call(4, '/api/cron/compliance', 500), call(1, '/api/cron/compliance', 200)],
+      compliance_runs: [run(3, 'done', { counts: { aw_check: { mismatches: [diff] } } })],
+      job_assignments: [boss], notify_sent: [],
+    };
+    const db = fakeDb(tables);
     const mailed: any[] = [];
     const looked = await lookForTrouble(db, { send: false, mail: async () => { throw new Error('send=0 sends nothing'); } });
     assert.equal(looked.found, 2); assert.deepEqual(looked.to, ['boss@example.com']); assert.equal(tables.notify_sent.length, 0, 'a look without sending claims nothing');
@@ -212,6 +221,66 @@ check('the shared routes use one way: the Overseer job, sent once per run', () =
     tables.cron_calls.push(call(7, '/api/cron/collections', null, 'Timeout of 290000 ms reached.'));
     await lookForTrouble(db, { send: true, mail: async (to, n) => { mailed.push([to, n.subject, n.groups.flatMap((g) => g.lines).length]); } });
     assert.deepEqual(mailed[1], ['boss@example.com', 'Portal: 1 thing went wrong (Collections)', 1], 'only what is new');
+  });
+
+  check('AppWork being down is one email when it stops and one when it is back, however many reads fail (owner, Jan 1 2027)', async () => {
+    const board = '/api/cron/make-ready', down = appworkDown('its servers answered 403');
+    const tables: Record<string, any[]> = {
+      cron_calls: [call(1, board, 200), call(5, board, 500), call(10, board, 500), call(11, '/api/cron/leasing-sync', 500)],
+      compliance_runs: [run(1, 'failed', { error: down })],
+      compliance_mr_state: [{ read_ok: false, read_at: '2026-12-22T11:10:00Z', error: down }],
+      job_assignments: [boss], notify_sent: [],
+    };
+    const db = fakeDb(tables); let mailed: any[] = [];
+    const look = async (send = true) => { mailed = []; const r = await lookForTrouble(db, { send, mail: async (_to, n) => { mailed.push(n); } }); return { r, subjects: mailed.map((n) => n.subject) }; };
+    const failing = await lookForTrouble(db, { send: true, mail: async () => { throw new Error('SMTP down'); } });
+    assert.equal(failing.told, 0); assert.equal(tables.notify_sent.length, 0, 'a failed email gives its claims back, the reads it covers too');
+    assert.deepEqual((await look(false)).subjects, []); assert.equal(tables.notify_sent.length, 0);
+
+    assert.deepEqual((await look()).subjects, ['Portal: AppWork is not answering', 'Portal: 1 thing went wrong (Leasing)'], 'anything else that failed is still told');
+    assert.match(mailed[0].intro, /^Since about Dec 22, 6:05 AM,/, 'since the first read that failed');
+    assert.doesNotMatch(JSON.stringify(mailed[0]), /Vercel|APPWORK_/, 'nobody is sent to change the tokens');
+
+    tables.cron_calls.push(call(15, board, 500), call(20, board, 500));
+    assert.deepEqual((await look()).subjects, [], 'still down: nothing more');
+
+    // Back at 11:30; the read at 11:25 failed after the last look.
+    tables.cron_calls.push(call(25, board, 500), call(30, board, 200));
+    tables.compliance_mr_state = [{ read_ok: true, read_at: '2026-12-22T11:30:01Z', error: null }];
+    assert.deepEqual((await look()).subjects, ['Portal: AppWork is answering again']);
+    assert.deepEqual((await look()).subjects, [], 'back is told once');
+
+    // A board read failing for its own reason is told as before, and a second outage is a new one.
+    tables.cron_calls.push(call(35, board, 500));
+    tables.compliance_mr_state = [{ read_ok: false, read_at: '2026-12-22T11:35:01Z', error: 'AppWork refused the portal’s sign-in.' }];
+    assert.deepEqual((await look()).subjects, ['Portal: 1 thing went wrong (Compliance)']);
+    tables.cron_calls.push(call(40, board, 200), call(45, board, 500));
+    tables.compliance_mr_state = [{ read_ok: false, read_at: '2026-12-22T11:45:01Z', error: down }];
+    assert.deepEqual((await look()).subjects, ['Portal: AppWork is not answering']);
+    assert.equal(outageFrom({ read_ok: false, read_at: 'x', error: 'AppWork refused the portal’s sign-in.' }, null), null);
+  });
+
+  check('AppWork turning everyone away is said as AppWork being down; AppWork refusing a token is still said as that', async () => {
+    const page = '<html>\n<head><title>403 Forbidden</title></head>\n<body></body>\n</html>';
+    const was = { fetch: globalThis.fetch, env: { ...process.env } };
+    const { awProperties } = await import('@/lib/appwork'); const { boardSession } = await import('@/lib/appwork-board');
+    const said = async (run: () => Promise<any>) => { try { await run(); return ''; } catch (e: any) { return String(e.message); } };
+    const noSession = { from: () => { const b: any = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: null }), upsert: async () => ({}) }; return b; } };
+    const board = async () => (await boardSession(noSession)).call('GET', '/api/cards');
+    Object.assign(process.env, { APPWORK_API_TOKEN: 'made-up-one', APPWORK_CLIENT_TOKEN: 'made-up-two', APPWORK_ADMIN_EMAIL: 'a@example.com', APPWORK_ADMIN_PASSWORD: 'made-up' });
+    try {
+      globalThis.fetch = (async () => new Response(page, { status: 403, headers: { 'content-type': 'text/html' } })) as any;
+      for (const m of [await said(() => awProperties()), await said(board)]) { assert.ok(saysAppworkDown(m), m); assert.doesNotMatch(m, /Vercel|APPWORK_|<html/); }
+      globalThis.fetch = (async () => { throw new Error('fetch failed'); }) as any;
+      assert.ok(saysAppworkDown(await said(board)));
+      globalThis.fetch = (async () => Response.json({ error: 'Invalid Token/Cipher' }, { status: 403 })) as any;
+      assert.match(await said(() => awProperties()), /^AppWork refused the tokens with “Invalid Token\/Cipher”/);
+      globalThis.fetch = (async () => new Response('<html><body>A new page</body></html>', { status: 200 })) as any;
+      assert.match(await said(board), /sign-in page has changed/);
+    } finally {
+      globalThis.fetch = was.fetch;
+      for (const k of ['APPWORK_API_TOKEN', 'APPWORK_CLIENT_TOKEN', 'APPWORK_ADMIN_EMAIL', 'APPWORK_ADMIN_PASSWORD']) if (was.env[k] === undefined) delete process.env[k]; else process.env[k] = was.env[k];
+    }
   });
 
   check('the watcher is on cron_call\'s list, every half hour, and the Collections morning is waited for', () => {

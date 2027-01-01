@@ -25,6 +25,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { activePropertiesFrom, cookieHeader, csrfFrom, signedOut, takeCookies, techActivityFrom, type Jar, type TechActivity } from '@/lib/appwork-board-core';
+import { appworkDown } from '@/lib/appwork-down';
 import { addDays } from '@/lib/compliance-core';
 
 type Db = any;
@@ -85,25 +86,34 @@ export async function boardSession(db: Db): Promise<Board> {
     if (set.length) { jar = takeCookies(jar, set); dirty = true; }
   };
 
+  /** No answer at all is AppWork being down, said as such. */
+  const reach = async (ask: () => Promise<Response>): Promise<Response> => {
+    try { return await ask(); } catch (e: any) { throw new BoardError(appworkDown(String(e?.message ?? e).slice(0, 120))); }
+  };
+
   async function signIn() {
     jar = {};
-    const form = await fetch(`${ORIGIN}/sessions`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(25_000) });
+    const form = await reach(() => fetch(`${ORIGIN}/sessions`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(25_000) }));
+    // Anyone may open the sign-in page, so a refusal of it is AppWork's servers turning everyone away.
+    if (form.status === 403 || form.status >= 500) throw new BoardError(appworkDown(`its servers answered ${form.status}`), form.status);
     take(form);
     const token = csrfFrom(await form.text());
     if (!token) throw new BoardError('AppWork’s sign-in page has changed: the portal could not find its form. The board can’t be read or changed until the portal is updated.');
-    const res = await fetch(`${ORIGIN}/sessions`, {
+    const res = await reach(() => fetch(`${ORIGIN}/sessions`, {
       method: 'POST', redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(25_000),
       headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookieHeader(jar), origin: ORIGIN, referer: `${ORIGIN}/sessions` },
       body: new URLSearchParams({ _csrf_token: token, 'create[email]': email(), 'create[password]': password() }).toString(),
-    });
+    }));
     take(res);
+    if (res.status >= 500) throw new BoardError(appworkDown(`its servers answered ${res.status}`), res.status);
     // Signed in, AppWork sends the browser on to its home page, which issues admin_token.
     const loc = res.headers.get('location') ?? '';
     if (res.status < 300 || res.status >= 400 || /sessions|login/i.test(loc)) {
       throw new BoardError('AppWork refused the portal’s sign-in. Check APPWORK_ADMIN_EMAIL and APPWORK_ADMIN_PASSWORD in Vercel (the Nova Portal user in AppWork).', res.status);
     }
-    const home = await fetch(`${ORIGIN}/`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(25_000), headers: { cookie: cookieHeader(jar) } });
+    const home = await reach(() => fetch(`${ORIGIN}/`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(25_000), headers: { cookie: cookieHeader(jar) } }));
     take(home);
+    if (home.status >= 500) throw new BoardError(appworkDown(`its servers answered ${home.status}`), home.status);
     if (!jar.admin_token) throw new BoardError('AppWork accepted the sign-in but gave no session. The board can’t be read or changed until the portal is updated.');
     await keep();
   }
@@ -122,11 +132,13 @@ export async function boardSession(db: Db): Promise<Board> {
 
   async function call(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<any> {
     if (!jar.admin_token) await signIn();
+    let fault = 0; // the last 5xx a read was given
     for (let attempt = 0; attempt < 3; attempt++) {
       let res: Response;
       try { res = await once(method, path, body); } catch (e: any) {
         // A write is never sent twice blind: it may have reached AppWork.
-        if (method !== 'GET' || attempt === 2) throw new BoardError(`AppWork did not answer (${String(e?.message ?? e).slice(0, 120)}).`);
+        if (method !== 'GET') throw new BoardError(`AppWork did not answer (${String(e?.message ?? e).slice(0, 120)}).`);
+        if (attempt === 2) throw new BoardError(appworkDown(String(e?.message ?? e).slice(0, 120)));
         await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
         continue;
       }
@@ -136,7 +148,7 @@ export async function boardSession(db: Db): Promise<Board> {
         await signIn();
         continue;
       }
-      if (res.status === 429 || (res.status >= 500 && method === 'GET')) { await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); continue; }
+      if (res.status === 429 || (res.status >= 500 && method === 'GET')) { fault = res.status >= 500 ? res.status : 0; await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); continue; }
       const raw = await res.text();
       await keep();
       if (!res.ok) {
@@ -146,15 +158,17 @@ export async function boardSession(db: Db): Promise<Board> {
       }
       try { return raw ? JSON.parse(raw) : null; } catch { throw new BoardError('AppWork answered with something other than data.', res.status); }
     }
+    if (fault) throw new BoardError(appworkDown(`its servers answered ${fault}`), fault);
     throw new BoardError('AppWork is busy; try again in a minute.');
   }
 
   async function page(path: string): Promise<string> {
     if (!jar.admin_token) await signIn();
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await fetch(`${ORIGIN}${path}`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(30_000),
-        headers: { cookie: cookieHeader(jar), accept: 'text/html' } });
+      const res = await reach(() => fetch(`${ORIGIN}${path}`, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(30_000),
+        headers: { cookie: cookieHeader(jar), accept: 'text/html' } }));
       take(res);
+      if (res.status >= 500) throw new BoardError(appworkDown(`its servers answered ${res.status}`), res.status);
       // A page is HTML by nature, so only a refusal or a trip to the sign-in page means the session lapsed.
       if (signedOut(res.status, res.headers.get('location'), null)) { if (attempt) break; await signIn(); continue; }
       if (!res.ok) throw new BoardError(`AppWork answered ${res.status} for its board page.`, res.status);
