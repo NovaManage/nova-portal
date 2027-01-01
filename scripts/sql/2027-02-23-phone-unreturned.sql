@@ -10,6 +10,8 @@ alter table public.job_assignments add constraint job_assignments_job_key_check
   check (job_key in ('exception_reviewer', 'run_preparer', 'approver', 'overseer', 'inventory_lead', 'move_out_report', 'unreturned_callers'));
 
 -- Telebroad's queue ids and what people call them, the queues whose day is shown, our own numbers, the closed days.
+-- Repairs taken by phone are kept as tests until this is on (read by the phone service as each one is saved).
+alter table public.phone_settings add column if not exists repairs_live boolean not null default false;
 alter table public.phone_settings add column if not exists queue_names jsonb not null default '{}';
 alter table public.phone_settings add column if not exists watched_queues text[] not null default '{}';
 alter table public.phone_settings add column if not exists own_numbers text[] not null default '{}';
