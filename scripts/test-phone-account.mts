@@ -126,7 +126,7 @@ check('apartments are found the way people ask (owner\'s call, Jan 1 2027: Wethe
   const many = find({ near: 'alden, dean, wethersfield, willis, silas dean highway, west main street in new britain' }).on_what_they_named;
   assert.deepEqual(Object.entries(many).filter(([, v]: any) => !/^Nothing/.test(v[0])).map(([k]) => k).sort(), ['Alden Street', 'Silas Deane Highway', 'Wethersfield Avenue', 'Wyllys Street']);
   assert.match(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].join(), /New Britain/); assert.equal(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].length, 1);
-  assert.match(find({ town: 'Wethersfield' }).how_many, /^1 apartment open in Wethersfield/); assert.equal(find({ near: 'Bushnell Park' }).on_what_they_named, undefined);
+  assert.match(find({ town: 'Wethersfield' }).how_many, /^1 open apartment in Wethersfield, in 1 building, at \$1,395 a month/); assert.equal(find({ near: 'Bushnell Park' }).on_what_they_named, undefined);
   assert.match(find({ bedrooms: '1', max_rent: '$1,000' }).how_many, /2 at or under \$1,000\./); assert.match(find({ near: 'the moon' }).place_not_known, /what it’s close to/);
   assert.equal(find({ bedrooms: 'four' }).found, false); assert.ok(find({ bedrooms: 'four' }).everything_open.length > 0, 'the other sizes are there to offer');
   assert.ok(!/undefined|NaN/.test(JSON.stringify(find({ near: 'Hartford Hospital', max_rent: 1200 })))); assert.equal(streetName('858-860 & 866-872 Park Avenue'), 'park'); assert.deepEqual(placesSaid('West Main Street', places).streets, ['west main']);

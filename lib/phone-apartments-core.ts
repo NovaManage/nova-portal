@@ -120,7 +120,7 @@ export function apartmentsFor(ask: { near?: unknown; bedrooms?: unknown; town?: 
   const where = said.group ?? (said.towns.length && !said.streets.length ? said.towns.join(' and ') : null);
   return {
     found: fits.length > 0,
-    how_many: fits.length ? `${sum(fits)} open ${want === null ? '' : `${size} `}apartment${sum(fits) === 1 ? '' : 's'} in ${where ?? 'all our towns'}, in ${new Set(fits.map((x) => x.street)).size} building${new Set(fits.map((x) => x.street)).size === 1 ? '' : 's'}, from ${dollars(tens(fits)[0])} to ${dollars(tens(fits)[1])} a month.${max ? ` ${sum(within) || 'None'} at or under ${dollars(max)}.` : ''}`
+    how_many: fits.length ? `${sum(fits)} open ${want === null ? '' : `${size} `}apartment${sum(fits) === 1 ? '' : 's'} in ${where ?? 'all our towns'}, in ${new Set(fits.map((x) => x.street)).size} building${new Set(fits.map((x) => x.street)).size === 1 ? '' : 's'}, ${tens(fits)[0] === tens(fits)[1] ? `at ${dollars(tens(fits)[0])}` : `from ${dollars(tens(fits)[0])} to ${dollars(tens(fits)[1])}`} a month.${max ? ` ${sum(within) || 'None'} at or under ${dollars(max)}.` : ''}`
       : `No open ${want === null ? '' : `${size} `}apartment${where ? ` in ${where}` : ''} right now.`,
     ...(said.streets.length ? { on_what_they_named: onStreet } : {}),
     ...(closest.length ? { closest_to_there: closest.map(line) } : {}),
