@@ -18,6 +18,10 @@ export type Fact = { place_id: string | null; topic: string; answer: string | nu
 const TOPICS = ['heat', 'hot_water', 'electricity', 'parking', 'laundry', 'elevator'];
 const streetOf = (v: string | null) => String(v ?? '').split(/\b(?:unit|apt|apartment)\b/i)[0].trim();
 
+const SIZES: [RegExp, number][] = [[/\bstudios?\b/i, 0], [/\b(?:one|1)[- ]?(?:bed|br\b)/i, 1], [/\b(?:two|2)[- ]?(?:bed|br\b)/i, 2], [/\b(?:three|3)[- ]?(?:bed|br\b)/i, 3], [/\b(?:four|4)[- ]?(?:bed|br\b)/i, 4]];
+/** Leasing keeps facts by building, and some speak of one size ("included for two-bedrooms"): never said of another. Pure. */
+export function factFits(fact: string, bedrooms: number): boolean { const named = SIZES.filter(([re]) => re.test(fact)).map(([, n]) => n); return !named.length || named.includes(bedrooms); }
+
 /** One line for each building and size. Pure. */
 export function offeredRows(units: OfferedUnit[], facts: Fact[]): Offered[] {
   const by = new Map<string, Offered>();
@@ -26,7 +30,7 @@ export function offeredRows(units: OfferedUnit[], facts: Fact[]): Offered[] {
     if (!street || u.bedrooms === null || !u.rent_cents) continue;
     const key = `${street.toLowerCase()}|${u.city ?? ''}|${u.bedrooms}`, had = by.get(key);
     if (had) { had.rent_from = Math.min(had.rent_from, u.rent_cents); had.rent_to = Math.max(had.rent_to, u.rent_cents); continue; }
-    const known = TOPICS.map((t) => facts.find((f) => f.topic === t && f.place_id && f.place_id === u.place_id)?.answer?.trim()).filter((x): x is string => !!x);
+    const known = TOPICS.map((t) => facts.find((f) => f.topic === t && f.place_id && f.place_id === u.place_id)?.answer?.trim()).filter((x): x is string => !!x && factFits(x, u.bedrooms!));
     by.set(key, { street, city: u.city, bedrooms: u.bedrooms, rent_from: u.rent_cents, rent_to: u.rent_cents, facts: [...new Set(known)] });
   }
   return [...by.values()].sort((a, b) => a.bedrooms - b.bedrooms || a.rent_from - b.rent_from);

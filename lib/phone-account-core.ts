@@ -135,7 +135,7 @@ export function historyFor(number: string, rows: AccountRow[], month: unknown, n
       charges: x.filter((l) => l.kind === 'charge').map(say), charged: dollars(sum(x, 'charge')),
       payments: x.filter((l) => l.kind === 'payment').map(say), paid: dollars(sum(x, 'payment')),
       ...(x.some((l) => l.kind === 'returned') ? { came_back_unpaid: x.filter((l) => l.kind === 'returned').map(say) } : {}),
-      tell: 'Say how many charges or payments there were, then each one. These are all of them for the month. If they still see it differently, a message goes to their manager with what they say is missing.' };
+      tell: 'Say how many charges or payments there were, then each one. These are all the tenant’s own for the month. What a housing program or agency paid isn’t in here; if they ask about that, it goes to their manager. If they still see it differently, a message goes to their manager with what they say is missing.' };
   }
   const months = [...new Set(d.history.map((l) => l.date.slice(0, 7)))].sort().reverse();
   return { known: true, months: months.map((ym) => { const x = d.history!.filter((l) => l.date.startsWith(ym)); return `${name(ym)}: charged ${dollars(sum(x, 'charge'))}, paid ${dollars(sum(x, 'payment'))}`; }), limits,
