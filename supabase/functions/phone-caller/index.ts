@@ -74,7 +74,8 @@ async function before(n: string): Promise<Record<string, string>> {
   ]);
   const out: Record<string, string> = {}, missed: string[] = [];
   for (const c of calls.data ?? []) { if (c.answered) break; if (c.kind === 'incoming') missed.push(c.started_at); }
-  if (missed.length) out.called_before = `They called ${missed.length === 1 ? 'once' : `${missed.length} times`} since ${day(missed.at(-1)!)} and nobody spoke with them. If it fits, say you're sorry they had to call again, once.`;
+  // `answered` is about a person: a call the receptionist took herself counts here too, so it never says nobody picked up.
+  if (missed.length > 1) out.called_before = `On their last ${missed.length} calls since ${day(missed.at(-1)!)} they didn’t reach a person. If they say they keep calling, believe them and say you’re sorry, once. If they want a person, don’t ask them why.`;
   const real = (asked.data ?? []).filter((r: any) => r.status !== 'test');
   if (real.length) out.repairs_taken_by_phone = real.map((r: any) => `Request ${r.id} on ${day(r.created_at)}: ${String(r.problem).slice(0, 140)}`).join(' | ');
   return out;
