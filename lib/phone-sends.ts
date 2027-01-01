@@ -95,7 +95,8 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
       let files: MailFile[] = [];
       if (r.what === 'statement') {
         // Money with the attorney is the manager's to talk about, never an automatic email.
-        const { data: open, error: e } = await db.from('collections_cases').select('id').eq('location_id', p.location).eq('tenant_id', who.resident.tenantId).eq('status', 'open').limit(1);
+        const admin = db;   // the server's own client: whether a case is open, and nothing else about it
+        const { data: open, error: e } = await admin.from('collections_cases').select('id').eq('location_id', p.location).eq('tenant_id', who.resident.tenantId).eq('status', 'open').limit(1);
         if (e) throw new Error(`Collections could not be read: ${e.message}`);
         if (open?.length) { await toPerson(r, 'The tenant has an open collections case, so the statement is the manager’s to send.'); continue; }
         const s = await link.statement(p, who.resident);
