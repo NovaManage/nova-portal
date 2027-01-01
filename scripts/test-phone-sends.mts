@@ -112,7 +112,7 @@ await check('the emails say what they are and keep money right', () => {
   assert.match(emails.phoneSend({ kind: 'repairs', resident, place: '', repairs: [] }).html, /no open repairs/);
 });
 const account = (o: any = {}) => ({ location_id: 900, tenant_id: 50, phones: ['2025550123'], text_phones: ['2025550123'], read_at: new Date().toISOString(),
-  data: { first_name: 'Sample', street: '12 Sample Street', unit: '4', manager: null, has_email: true, balance: 50000, housing: 20000, rent: null, lease_end: null, payments: [], charges: [], in_collections: false, repairs: [], ...o } });
+  data: { names: ['Sample'], street: '12 Sample Street', unit: '4', manager: null, has_email: true, balance: 50000, housing: 20000, rent: null, lease_end: null, payments: [], charges: [], in_collections: false, repairs: [], ...o } });
 const textAsk = (o: any = {}) => ask({ via: 'text', to_phone: '2025550123', location_id: 900, tenant_id: 50, ...o });
 await check('a text goes once to the number on the line, from our line', async () => {
   const db = fakeDb([textAsk()], [], [account()]), w = world();

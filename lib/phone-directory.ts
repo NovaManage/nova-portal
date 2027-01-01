@@ -9,6 +9,7 @@
  * money from it). Server only: `db` is the service-role client, which the route has guarded.
  */
 import { awOrders, inBatches } from '@/lib/appwork';
+import { saysAppworkDown } from '@/lib/appwork-down';
 import { todayNY } from '@/lib/dates';
 import { rmManagers } from '@/lib/rm-managers';
 import { rmReadAllById, withRm, type RmClient } from '@/lib/rm-client';
@@ -60,7 +61,7 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
     const rents = (t.RecurringCharges ?? []).filter((c: any) => isRent(c.ChargeTypeID) && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today));
     const newest = (a: { date: string }, b: { date: string }) => b.date.localeCompare(a.date);
     const data: AccountData = {
-      first_name: String(main?.FirstName ?? '').trim(), street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
+      names: [...new Set<string>(people.map((c: any) => String(c.FirstName ?? '').trim()).filter(Boolean))], street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
       has_email: isEmail(String(main?.Email ?? '').trim()),
       balance: cents(t.Balance), housing: mine.filter((c) => isHousing(c.ChargeTypeID)).reduce((s, c) => s + Math.max(0, cents(c.Amount) - cents(c.AmountAllocated)), 0),
       rent: rents.length === 1 ? cents(rents[0].Amount) : null, lease_end: day(leases[0].EndDate) || null,
@@ -92,7 +93,9 @@ async function readLocation(rm: RmClient, loc: number, now: Date): Promise<Locat
   return { tenants, payments, charges, manager, types: new Map(types.map((t) => [Number(t.ChargeTypeID), { name: String(t.Name ?? '').trim(), words: String(t.Description ?? '').replace(/\s+/g, ' ').trim() }])) };
 }
 
-export type DirectoryResult = { saved: number; removed: number; orders: number; failed: string[] };
+export type DirectoryResult = { saved: number; removed: number; orders: number; failed: string[];
+  /** AppWork's own outage is the Overseer's to tell, once; until it is back the receptionist says repairs can't be seen. */
+  appworkDown?: boolean };
 export async function refreshDirectory(db: any, now: Date = new Date()): Promise<DirectoryResult> {
   const out: DirectoryResult = { saved: 0, removed: 0, orders: 0, failed: [] };
   const admin = db;   // the server's own client: which tenants have a case open, and nothing else about it
@@ -105,7 +108,7 @@ export async function refreshDirectory(db: any, now: Date = new Date()): Promise
   // AppWork first: it is slow, and Rent Manager's one login should be held as short as possible.
   const props = [...new Set([...units.values()].map((u) => appworkProperty(u.property_id!)).filter((x): x is number => !!x))];
   const orders = new Map<number, any[]>();
-  await inBatches(props, 4, async (p) => { try { orders.set(p, await awOrders(p, todayNY(new Date(now.getTime() - 60 * DAY)), todayNY(new Date(now.getTime() + DAY)))); } catch (e: any) { out.failed.push(`AppWork property ${p}: ${String(e?.message ?? e).slice(0, 160)}`); } });
+  await inBatches(props, 4, async (p) => { try { orders.set(p, await awOrders(p, todayNY(new Date(now.getTime() - 60 * DAY)), todayNY(new Date(now.getTime() + DAY)))); } catch (e: any) { const why = String(e?.message ?? e); if (saysAppworkDown(why)) out.appworkDown = true; else out.failed.push(`AppWork property ${p}: ${why.slice(0, 160)}`); } });
   const openOf = new Map<string, AccountRepair[]>();
   for (const [p, list] of orders) {
     const names = [...new Map(list.filter((o) => o.unit_id).map((o) => [Number(o.unit_id), { id: Number(o.unit_id), number: String(o.unit_number ?? '') }])).values()];
