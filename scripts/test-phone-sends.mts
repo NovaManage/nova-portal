@@ -50,7 +50,7 @@ function fakeDb(rows: any[], cases: any[] = [], accounts: any[] = []) {
     return q;
   } };
 }
-const ask = (o: any = {}) => ({ id: 3, what: 'statement', caller_name: 'Sample Caller', callback_number: '2025550123', street_address: '12 Sample Street', city: '', unit: '4', status: 'new', created_at: new Date().toISOString(), ...o });
+const ask = (o: any = {}) => ({ id: 3, what: 'statement', caller_name: 'Sample Caller', callback_number: '2025550188', street_address: '12 Sample Street', city: '', unit: '4', status: 'new', created_at: new Date().toISOString(), ...o });
 const world = (o: Partial<SendsLink> = {}) => {
   const sent: Array<{ to: string; s: Sent; files: number; from: string }> = [], told: Array<{ to: string; why: string }> = [], texts: Array<{ from: string; to: string; body: string }> = [];
   const link: SendsLink = { places: async () => ({ known: [{ name: '12-4', street: '12 Sample Street Unit 4', city: 'Sampleton', property_id: 'p', property_name: 'Sample', rm_location_id: 900, rm_unit_id: 7 }], appworkProperty: () => 8 }),
@@ -122,13 +122,18 @@ await check('a text goes once to the number on the line, from our line', async (
   assert.match(c.texts[0].body, /community Sample South.*account 40, TWA ID Sample Portal/);
   const g = world(); await handleSends(fakeDb([textAsk({ what: 'office', tenant_id: null, location_id: null, street_address: null })]), SET('resident'), g.mail, g.link); assert.match(g.texts[0].body, /36 Forest Street/);
 });
+await check('once it is live, what a test caller asks for never reaches the tenant they stand in for, or the managers', async () => {
+  const w = world(); await handleSends(fakeDb([ask({ what: 'payment_options', callback_number: '2025550123' })]), SET('resident'), w.mail, w.link); assert.deepEqual(w.sent.map((x: any) => x.to), ['desk@example.com']);
+  const g = world(); await handleSends(fakeDb([ask({ unit: '99', callback_number: '2025550123' })]), SET('resident'), g.mail, g.link); assert.deepEqual(g.told.map((x: any) => x.to), ['desk@example.com']);
+  const real = world(); await handleSends(fakeDb([ask({ what: 'payment_options' })]), SET('resident'), real.mail, real.link); assert.equal(real.sent[0].to, 'resident@example.com');
+});
 await check('trying it out texts only the test callers', async () => {
   const w = world(), db = fakeDb([textAsk({ what: 'office' }), textAsk({ id: 4, what: 'office', to_phone: '2025550199' })]); await handleSends(db, SET('tester@example.com'), w.mail, w.link);
   assert.deepEqual(w.texts.map((x) => x.to), ['2025550123']); assert.equal(db.t.phone_sends[1].status, 'test');
 });
 await check('a text that fails becomes the email, and one with nothing to say goes to a person', async () => {
   const no = { text: async () => { throw new Error('landline'); } };
-  const db = fakeDb([textAsk({ what: 'cashpay' })], [], [account()]), w = world(no); await handleSends(db, SET('resident'), w.mail, w.link);
+  const db = fakeDb([textAsk({ what: 'cashpay', to_phone: '2025550188' })], [], [account()]), w = world(no); await handleSends(db, SET('resident'), w.mail, w.link);
   assert.deepEqual([db.t.phone_sends[0].status, db.t.phone_sends[0].via, db.t.phone_sends[0].what], ['new', 'email', 'payment_options']);
   await handleSends(db, SET('resident'), w.mail, w.link); assert.equal(w.sent[0].to, 'resident@example.com');
   const g = fakeDb([textAsk({ what: 'office', tenant_id: null })]), x = world(no); const r = await handleSends(g, SET('resident'), x.mail, x.link); assert.equal(g.t.phone_sends[0].status, 'failed'); assert.equal(r.failed.length, 1); assert.equal(x.told.length, 0);

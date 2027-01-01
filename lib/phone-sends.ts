@@ -104,12 +104,16 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
   if (!data?.length) return out;
   const { known, appworkProperty } = await link.places(db);
 
+  // A test caller stands in for a real tenant, so nothing they ask for reaches that tenant or the managers, also once it is live.
+  const tester = (r: SendRequest) => [r.to_phone, r.callback_number].some((n) => !!n && n in (settings.test_callers ?? {}));
+  const goesTo = (r: SendRequest, live: string) => (mode !== 'resident' ? mode : tester(r) ? settings.service_mailbox ?? '' : live);
+
   const settle = async (r: SendRequest, status: 'sent' | 'needs_person' | 'failed' | 'test', note: string) => {
     const { error: e } = await db.from('phone_sends').update({ status, note: note.slice(0, 500), processed_at: new Date().toISOString() }).eq('id', r.id);
     if (e) out.failed.push(`Send ${r.id}: done, but could not be marked (${e.message})`);
   };
   const toPerson = async (r: SendRequest, why: string) => {
-    const group = mode === 'resident' ? settings.all_pm_emails.join(',') : mode;
+    const group = goesTo(r, settings.all_pm_emails.join(','));
     if (!group) { out.failed.push(`Send ${r.id}: nobody is set to be told (phone_settings.all_pm_emails). ${why}`); return; }
     const s = await sendOnce(db, `phone-send-person:${r.id}`, [group], (to) => mail.person(to, r, why));
     if (s.failed.length) { out.failed.push(`Send ${r.id}: ${s.failed[0].error}`); return; }
@@ -186,9 +190,11 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
       // From the apartment's own manager, or Nova's service address; the resident never sees anyone else's.
       const from = senderFor(await link.manager(p), settings);
       if (!from) { await toPerson(r, 'No address is set to send from for that apartment.'); continue; }
-      const s = await sendOnce(db, `phone-send:${r.id}`, [mode === 'resident' ? who.resident.email : mode], (to) => mail.resident(to, sent, files, from));
+      const to = goesTo(r, who.resident.email);
+      if (!to) { await settle(r, 'test', 'A test caller asked, and no mailbox is set for tests.'); continue; }
+      const s = await sendOnce(db, `phone-send:${r.id}`, [to], (to) => mail.resident(to, sent, files, from));
       if (s.failed.length) throw new Error(s.failed[0].error);
-      await settle(r, 'sent', mode === 'resident' ? 'Sent to the email on file.' : 'Trying it out: sent to the test address.'); out.sent++;
+      await settle(r, 'sent', to === who.resident.email ? 'Sent to the email on file.' : 'Trying it out: sent to the test address.'); out.sent++;
     } catch (e: any) {
       const why = String(e?.message ?? e).slice(0, 300);
       if (Date.now() - Date.parse(r.created_at) > GIVE_UP_MS) await toPerson(r, `The portal could not send it: ${why}`);
