@@ -2,6 +2,7 @@ import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { refreshDirectory } from '@/lib/phone-directory';
+import { refreshApartments } from '@/lib/phone-apartments';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -17,7 +18,11 @@ export async function GET(req: NextRequest) {
   const db = supabaseAdmin();
   if (!db) return NextResponse.json({ error: 'No service key' }, { status: 500 });
   try {
-    const out = await refreshDirectory(db);
+    // The apartments first: they need only the portal's own tables, and the accounts can take minutes.
+    let apartments: number | null = null, wrong: string | null = null;
+    try { apartments = await refreshApartments(db); } catch (e: any) { wrong = String(e?.message ?? e).slice(0, 200); }
+    const out = { ...await refreshDirectory(db), apartments };
+    if (wrong) out.failed.push(wrong);
     if (out.failed.length) console.error('phone-directory:', out.failed.join(' | '));
     return NextResponse.json(out, { status: out.failed.length ? 500 : 200 });
   } catch (e: any) {

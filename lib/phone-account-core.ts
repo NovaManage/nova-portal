@@ -19,11 +19,22 @@ export type AccountData = {
   payments: Array<{ date: string; cents: number; how: string }>; charges: Array<{ date: string; cents: number; what: string }>;
   /** An open collections case: money is the manager's to talk about. */
   in_collections: boolean; repairs: AccountRepair[] | null;
+  /** Thirteen months of the tenant's own charges and payments, newest first, and the first day it covers (owner, Jan 1 2027:
+   *  asked about November, she had only the last three payments and said one of two as if it were all). */
+  history?: HistoryLine[]; history_from?: string | null;
+  /** What several apartments in the building reported in the last days and is still open, such as no heat. */
+  building?: BuildingIssue[];
+  /** How the office can reach them, as little as tells them it is right: last digits, and the email's first letter and end. */
+  reach?: { phones: string[]; email: string | null };
 };
+export type HistoryLine = { date: string; cents: number; what: string; kind: 'charge' | 'payment' | 'returned' };
+export type BuildingIssue = { what: string; since: string; units: number };
 export type AccountRow = { location_id: number; tenant_id: number; phones: string[]; text_phones: string[]; data: AccountData; read_at: string };
 
 /** Ten digits, or '' when it is not a US number. */
 export const tenDigits = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 10 ? d : d.length === 11 && d[0] === '1' ? d.slice(1) : ''; };
+/** "m…@gmail.com": enough for its owner to know it, and not enough to write to. */
+export const emailHint = (v: unknown) => { const m = /^([^@\s])[^@\s]*@([^@\s]+\.[^@\s]+)$/.exec(String(v ?? '').trim()); return m ? `starts with ${m[1].toLowerCase()}, at ${m[2].toLowerCase()}` : null; };
 /** An amount without its sign: the words around it say which way it goes. */
 export const dollars = (cents: number) => fmtMoney(Math.abs(cents) / 100);
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -32,6 +43,8 @@ export function spokenDay(iso: string, today: string): string {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return `${MONTHS[m - 1]} ${d}${y === Number(today.slice(0, 4)) ? '' : `, ${y}`}`;
 }
+/** A day with its year, always: a lease is asked about by year. */
+const fullDay = (iso: string) => spokenDay(iso, '0000');
 const clock = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\u202f/g, ' ');
 const dayOfNY = (iso: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
 
@@ -58,7 +71,7 @@ export function accountFor(number: string, rows: AccountRow[]): Known | Unknown 
   return hits.length === 1 ? { known: true, row: hits[0] } : { known: false, why: 'more-than-one' };
 }
 
-const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or their manager can call them.';
+const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or a message can go to their manager.';
 
 /** The answer she gets, every line ready to say. */
 export function answerFor(number: string, rows: AccountRow[], now: Date = new Date()): Record<string, unknown> {
@@ -73,6 +86,7 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
       ? { balance: 'The balance can’t be seen right now. Offer to send the statement, or a message to their manager.' }
       : {
         balance: `${balanceWords(d)} As of ${clock(read_at)} today. A payment made since then may not show yet.`,
+        newest_only: 'The charges and payments below are only the newest. For any month, or if they question an amount, use account_history before answering.',
         recent_charges: d.charges.length ? d.charges.map((c) => `${c.what}, ${dollars(c.cents)}, ${day(c.date)}`) : 'None in the last 35 days.',
         last_payments: d.payments.length ? d.payments.map((p) => `${dollars(p.cents)} on ${day(p.date)}${p.how ? `, ${p.how}` : ''}`) : 'None in the last 60 days.',
       };
@@ -84,17 +98,68 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
     street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
     ...money,
     ...(d.rent ? { monthly_rent: `${dollars(d.rent)}${d.housing > 0 ? ' is their own part' : ''}` } : {}),
-    lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${day(d.lease_end)}.` : `The last lease on file ended ${day(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
+    lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${fullDay(d.lease_end)}.` : `The last lease on file ended ${fullDay(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
     open_repairs: fresh ? (fresh.length ? fresh.map((r) => `${r.what}, opened ${day(r.opened)}, work order ${r.number}: ${r.status}`) : 'None open.') : 'Can’t be seen right now. Offer a message to their manager.',
+    ...(d.building?.length ? { building: d.building.map((b) => `${b.what}: ${b.units} other apartments in the building reported it too, since ${day(b.since)}, and it is with maintenance. Tell them if that is what they are calling about.`) } : {}),
+    ...(d.reach ? { contact_on_file: `Phone${d.reach.phones.length === 1 ? '' : 's'} ending ${d.reach.phones.join(', ') || 'none'}; email ${d.reach.email ?? 'none'}. Only if they ask, and only this much. A change goes to their manager.` } : {}),
     can_text: text_phones.includes(tenDigits(number)), can_email: d.has_email,
-    tell: 'Answer only what they asked, in one short sentence, then ask what else they need. Say amounts and dates exactly as written here. Never say there is a list, a record or a system.',
+    tell: 'Answer what they asked, in a sentence or two, and stop there so they can talk. Say amounts and dates exactly as written here. Never say there is a list, a record or a system.',
   };
+}
+
+/** One month of the account, or a line for each month, with the sums worked out. `month` is "2026-11", or empty. */
+export function historyFor(number: string, rows: AccountRow[], month: unknown, now: Date = new Date()): Record<string, unknown> {
+  const a = accountFor(number, rows);
+  if (!a.known) return { known: false, tell: CANNOT };
+  const d = a.row.data, today = dayOfNY(now.toISOString());
+  if (d.in_collections) return { known: true, tell: 'Their property manager has to go over the account with them. Offer to connect them or take a message. Don’t say why.' };
+  if (!d.history || !d.history_from) return { known: true, tell: 'Earlier months can’t be seen right now. Offer a message to their manager.' };
+  const m = /^(20\d\d)-(0[1-9]|1[0-2])$/.exec(String(month ?? '').trim())?.[0] ?? '', from = d.history_from;
+  const sum = (x: HistoryLine[], k: HistoryLine['kind']) => x.filter((l) => l.kind === k).reduce((s, l) => s + l.cents, 0);
+  const name = (ym: string) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}`;
+  const limits = `This covers ${fullDay(from)} to today. Anything before that is their manager’s to look up.`;
+  if (m) {
+    if (m < from.slice(0, 7) || m > today.slice(0, 7)) return { known: true, tell: `That month isn’t covered. ${limits}` };
+    const x = d.history.filter((l) => l.date.startsWith(m)).sort((p, q) => p.date.localeCompare(q.date));
+    const say = (l: HistoryLine) => `${l.what}, ${dollars(l.cents)}, ${spokenDay(l.date, today)}`;
+    return { known: true, month: name(m), complete: m > from.slice(0, 7),
+      charges: x.filter((l) => l.kind === 'charge').map(say), charged: dollars(sum(x, 'charge')),
+      payments: x.filter((l) => l.kind === 'payment').map(say), paid: dollars(sum(x, 'payment')),
+      ...(x.some((l) => l.kind === 'returned') ? { came_back_unpaid: x.filter((l) => l.kind === 'returned').map(say) } : {}),
+      tell: 'Say how many charges or payments there were, then each one. These are all of them for the month. If they still see it differently, a message goes to their manager with what they say is missing.' };
+  }
+  const months = [...new Set(d.history.map((l) => l.date.slice(0, 7)))].sort().reverse();
+  return { known: true, months: months.map((ym) => { const x = d.history!.filter((l) => l.date.startsWith(ym)); return `${name(ym)}: charged ${dollars(sum(x, 'charge'))}, paid ${dollars(sum(x, 'payment'))}`; }), limits,
+    tell: 'Answer only what they asked. Ask which month they mean before reading any out.' };
+}
+
+/* ------------------------------------------------------------------ apartments to rent */
+
+/** Apartments the leasing team offers, by building and bedrooms. Never a unit number and never how many. */
+export type Offered = { street: string; city: string | null; bedrooms: number; rent_from: number; rent_to: number; facts: string[] };
+export type LeasingFacts = { apply_url: string | null; fee: string | null; showings: string | null; documents: string | null; move_in: string | null };
+const beds = (n: number) => (n === 0 ? 'studio' : n === 1 ? 'one-bedroom' : n === 2 ? 'two-bedroom' : n === 3 ? 'three-bedroom' : `${n}-bedroom`);
+const ASK = { studio: 0, one: 1, two: 2, three: 3, four: 4, five: 5 } as Record<string, number>;
+/** What to say to someone looking to rent. Same answer for everyone who asks the same thing. */
+export function apartmentsFor(ask: { bedrooms?: unknown; town?: unknown; max_rent?: unknown }, list: Offered[], facts: LeasingFacts): Record<string, unknown> {
+  const w = String(ask.bedrooms ?? '').toLowerCase(), digit = /\d/.exec(w)?.[0], word = Object.keys(ASK).find((k) => w.includes(k));
+  const want = digit !== undefined ? Number(digit) : word !== undefined ? ASK[word] : null;
+  const town = String(ask.town ?? '').toLowerCase().replace(/[^a-z ]/g, ' ').trim(), max = Math.round(Number(String(ask.max_rent ?? '').replace(/[^\d.]/g, '')) * 100) || null;
+  const cities = [...new Set(list.map((x) => x.city).filter((c): c is string => !!c))], inTown = cities.find((c) => town && town.includes(c.toLowerCase()));
+  const fit = list.filter((x) => (want === null || x.bedrooms === want) && (!inTown || x.city === inTown));
+  const under = max ? fit.filter((x) => x.rent_from <= max) : fit;
+  const show = (under.length ? under : fit).sort((a, b) => a.rent_from - b.rent_from);
+  const line = (x: Offered) => `${beds(x.bedrooms)} at ${x.street}${x.city ? `, ${x.city}` : ''}, ${x.rent_from === x.rent_to ? dollars(x.rent_from) : `from ${dollars(x.rent_from)}`} a month${x.facts.length ? `. ${x.facts.join(' ')}` : ''}`;
+  return { found: show.length > 0, ...(show.length ? { apartments: show.slice(0, 6).map(line), more: show.length > 6 } : { other_sizes: [...new Set(list.map((x) => beds(x.bedrooms)))], towns: cities }),
+    ...(max && !under.length && fit.length ? { over_budget: 'Nothing is at or under what they want to pay. These are the closest. Say so plainly.' } : {}),
+    application_fee: facts.fee, showings: facts.showings, documents: facts.documents, money_to_move_in: facts.move_in, can_text_application: !!facts.apply_url,
+    tell: `${show.length ? 'Give the one or two that fit best, by street and rent, and let them react. Don’t read the list.' : 'Nothing like that is open right now. Say so, and say what sizes or towns there are.'} Say rents exactly. Availability changes, so never promise one is held for them. To see one: take their name, number and two days and times that suit them, and send it to Leasing.` };
 }
 
 /* ------------------------------------------------------------------ texts */
 
 /** What can be texted. `generic` ones say nothing about an account, so they may go to any caller's own number. */
-export const TEXT_KINDS = { statement: false, repairs: false, app_setup: false, payment_options: true, cashpay: true, office: true } as const;
+export const TEXT_KINDS = { statement: false, repairs: false, app_setup: false, payment_options: true, cashpay: true, office: true, apply: true } as const;
 export type TextKind = keyof typeof TEXT_KINDS;
 
 /**
@@ -102,7 +167,7 @@ export type TextKind = keyof typeof TEXT_KINDS;
  */
 export const FEES = { credit: '3.09%', debit: '$7.12', cashpay: '$4.00' } as const;
 const PHONE = '860-256-8000';
-export function textFor(kind: TextKind, x: { account?: AccountData | null; code?: string | null; app?: { community: string; account: string; twaId: string } | null; readAt?: string | null }): string | null {
+export function textFor(kind: TextKind, x: { account?: AccountData | null; code?: string | null; app?: { community: string; account: string; twaId: string } | null; readAt?: string | null; applyUrl?: string | null; applyFee?: string | null }): string | null {
   const site = x.code ? `${x.code}.twa.rentmanager.com` : null, d = x.account;
   const end = ` Questions? Call ${PHONE}.`;
   switch (kind) {
@@ -123,6 +188,8 @@ export function textFor(kind: TextKind, x: { account?: AccountData | null; code?
       return `Nova Management: ways to pay rent. App: rmResident, company code ${x.code}. Online: ${site}. Bank account free, credit card ${FEES.credit}, debit ${FEES.debit}. Check or money order: 36 Forest St, Hartford, Mon-Fri 9-5. Cash: CashPay, ${FEES.cashpay}.${end}`;
     case 'cashpay':
       return `Nova Management: CashPay. 1) Get your CashPay number from your property manager. 2) Find a store: paylease.com/cashpay/locations. 3) Say it is a bill payment to PayLease through CheckFreePay, not MoneyGram. No PIN. Fee ${FEES.cashpay}. Keep the receipt.${end}`;
+    case 'apply':
+      return x.applyUrl ? `Nova Management: apply for an apartment here: ${x.applyUrl}${x.applyFee ? ` ${x.applyFee}` : ''} Have recent pay stubs ready.${end}` : null;
     case 'office':
       return `Nova Management main office: 36 Forest Street, Hartford, CT 06105. Monday to Friday, 9 AM to 5 PM.${end}`;
   }

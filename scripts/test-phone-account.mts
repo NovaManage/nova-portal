@@ -6,8 +6,10 @@
  * Run with: npm run test:phone-account
  */
 import assert from 'node:assert/strict';
-import { accountFor, answerFor, balanceWords, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
-import { accountHolder, accountRows, paidHow, type LocationRead } from '@/lib/phone-directory';
+import { accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
+import { accountHolder, accountRows, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
+
+import { leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => { try { fn(); console.log('ok  ', name); } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); } };
@@ -40,7 +42,7 @@ check('the answer is ready to say, and asks who it is first', () => {
   assert.match(a.first_ask, /Who am I speaking with\?.*Sample or Other.*Never say the name/); assert.equal(a.name, undefined);
   assert.equal(a.balance, 'They owe $1,300.00. As of 10:08 AM today. A payment made since then may not show yet.');
   assert.deepEqual(a.last_payments, ['$500.00 on December 3, 2026, CashPay']); assert.deepEqual(a.recent_charges, ['Rent Charge, $1,100.00, January 1']);
-  assert.match(a.lease, /runs to May 31\./); assert.deepEqual(a.open_repairs, ['Ceiling Leak, opened January 2, work order 7: Scheduled']);
+  assert.match(a.lease, /runs to May 31, 2027\./, 'always with its year'); assert.deepEqual(a.open_repairs, ['Ceiling Leak, opened January 2, work order 7: Scheduled']);
   assert.equal(a.can_text, true); assert.match(said(row({ data: data({ lease_end: '2026-10-31' }) })).lease, /ended October 31, 2026/);
   assert.equal(said(row({ text_phones: [] })).can_text, false);
 });
@@ -63,6 +65,44 @@ check('a text fits, and the ones for anybody say nothing about an account', () =
   assert.equal(textFor('app_setup', { code: 'sample', app: null }), null);
   assert.match(textFor('app_setup', { code: 'sample', app: { community: 'Sample South', account: '40', twaId: 'Sample Portal' } })!, /account 40, TWA ID Sample Portal/);
   assert.match(textFor('repairs', { account: data() })!, /#7 Ceiling Leak \(Scheduled\)/);
+});
+check('a month of the account is all of it, with its sums', () => {
+  const h = [{ date: '2026-11-02', cents: 2000, what: 'Risk Protection', kind: 'charge' as const }, { date: '2026-11-01', cents: 130000, what: 'Rent Charge', kind: 'charge' as const },
+    { date: '2026-11-09', cents: 100000, what: 'Payment by money order', kind: 'payment' as const }, { date: '2026-11-09', cents: 32000, what: 'Payment by money order', kind: 'payment' as const }, { date: '2026-11-05', cents: 5000, what: 'Payment', kind: 'returned' as const }];
+  const r = row({ data: data({ history: h, history_from: '2025-12-04' }) }), ask = (m: unknown, x = r) => historyFor('2025550123', [x], m, NOW) as any;
+  const n = ask('2026-11'); assert.equal(n.charged, '$1,320.00'); assert.equal(n.paid, '$1,320.00'); assert.equal(n.payments.length, 2); assert.equal(n.charges.length, 2); assert.equal(n.complete, true); assert.equal(n.came_back_unpaid.length, 1);
+  assert.deepEqual(ask('').months, ['November 2026: charged $1,320.00, paid $1,320.00']);
+  assert.match(ask('2025-01').tell, /isn’t covered.*December 4, 2025/); assert.match(ask('2027-02').tell, /isn’t covered/);
+  assert.equal(historyFor('2025550199', [r], '2026-11', NOW).known, false);
+  assert.ok(!/\$/.test(JSON.stringify(ask('2026-11', row({ data: data({ in_collections: true, history: h, history_from: '2025-12-04' }) })))));
+  assert.match(ask('2026-11', row()).tell, /can’t be seen/);
+});
+check('older lines are kept between the nightly reads, and never doubled', () => {
+  const l = (date: string) => ({ date, cents: 1, what: 'x', kind: 'charge' as const });
+  assert.deepEqual(joinHistory([l('2026-12-01')], '2026-11-05', { history: [l('2026-12-01'), l('2026-11-05'), l('2026-10-01')], history_from: '2025-12-01' }), { history: [l('2026-12-01'), l('2026-10-01')], history_from: '2025-12-01' });
+  assert.equal(joinHistory([], '2026-11-05', null).history_from, '2026-11-05');
+});
+check('a problem is the building’s only when others reported it', () => {
+  const o = (what: string, opened: string) => ({ number: 1, what, opened, status: 'Received' }), h = (key: string, street: string, ...r: any[]) => ({ key, street, repairs: r });
+  const homes = [h('a', 's1'), h('b', 's1', o('No Heat', '2027-01-02'), o('No Heat', '2027-01-03')), h('c', 's1', o('No Heat', '2027-01-01'), o('Mice', '2027-01-01')), h('d', 's2', o('No Heat', '2027-01-02')), h('e', 's1', o('No Heat', '2026-12-01'))];
+  assert.deepEqual(buildingIssues(homes, 'a', '2027-01-04'), [{ what: 'No Heat', units: 2, since: '2027-01-01' }]);
+  assert.deepEqual(buildingIssues(homes, 'b', '2027-01-04'), [], 'one other apartment is not the building'); assert.deepEqual(buildingIssues(homes, 'd', '2027-01-04'), []);
+  assert.match(said(row({ data: data({ building: [{ what: 'No Heat', units: 2, since: '2027-01-01' }] }) })).building[0], /No Heat: 2 other apartments.*since January 1/);
+});
+check('what is on file is only hinted at', () => {
+  assert.equal(emailHint('sample@example.com'), 'starts with s, at example.com'); assert.equal(emailHint('none'), null);
+  const a = said(row({ data: data({ reach: { phones: ['0123'], email: 'starts with s, at example.com' } }) })); assert.match(a.contact_on_file, /ending 0123; email starts with s/); assert.ok(!/2025550123|sample@/.test(JSON.stringify(a)));
+});
+check('apartments to rent: by building and size, never a unit or how many', () => {
+  const facts = [{ place_id: 'p1', topic: 'heat', answer: 'Heat is included.' }, { place_id: null, topic: 'application', answer: 'Apply at https://apply.example.com/abc, online.' }, { place_id: null, topic: 'application_fee', answer: 'The fee is $50.' }];
+  const u = (street: string, bedrooms: number | null, rent: number | null, city = 'Sampletown', place_id = 'p1') => ({ street, bedrooms, rent_cents: rent, city, place_id });
+  const list = offeredRows([u('12 Sample Street Apt 4', 1, 119500), u('12 Sample Street Apt 9', 1, 129500), u('20 Other Street', 2, 140000, 'Elsewhere', 'p2'), u('12 Sample Street Apt 5', null, 1), u('12 Sample Street Apt 6', 1, null)], facts);
+  assert.equal(list.length, 2); assert.deepEqual([list[0].street, list[0].rent_from, list[0].rent_to, list[0].facts], ['12 Sample Street', 119500, 129500, ['Heat is included.']]);
+  const f = leasingFactsOf(facts); assert.equal(f.apply_url, 'https://apply.example.com/abc');
+  const one = apartmentsFor({ bedrooms: 'one bedroom' }, list, f) as any; assert.deepEqual(one.apartments, ['one-bedroom at 12 Sample Street, Sampletown, from $1,195.00 a month. Heat is included.']); assert.ok(!/Apt|unit number/.test(JSON.stringify(one.apartments)));
+  assert.match((apartmentsFor({ bedrooms: '2', max_rent: '$1,000' }, list, f) as any).over_budget, /closest/); assert.equal((apartmentsFor({ bedrooms: 3 }, list, f) as any).found, false);
+  assert.equal((apartmentsFor({ town: 'in Elsewhere, please' }, list, f) as any).apartments.length, 1);
+  assert.match(textFor('apply', { applyUrl: f.apply_url, applyFee: f.fee })!, /https:\/\/apply\.example\.com\/abc The fee is \$50\./); assert.equal(textFor('apply', {}), null);
 });
 check('days are said as a person says them', () => { assert.equal(spokenDay('2027-01-01', '2027-01-04'), 'January 1'); assert.equal(spokenDay('2026-12-31', '2027-01-04'), 'December 31, 2026'); });
 

@@ -17,7 +17,7 @@ import { readAll } from '@/lib/supabase/read-all';
 import { appworkUnit } from '@/lib/phone-repairs-core';
 import { repairLines } from '@/lib/phone-sends-core';
 import { places } from '@/lib/phone-watch';
-import { tenDigits, type AccountData, type AccountRepair, type AccountRow } from '@/lib/phone-account-core';
+import { emailHint, tenDigits, type BuildingIssue, type HistoryLine, type AccountData, type AccountRepair, type AccountRow } from '@/lib/phone-account-core';
 import { isEmail } from '@/lib/notify/address';
 
 const DAY = 86_400_000;
@@ -36,10 +36,33 @@ export type LocationRead = {
   types: Map<number, { name: string; words: string }>;
   manager: (unitId: number, propertyId: number) => string | null;
 };
-export type HomeOf = (loc: number, unitId: number) => { street: string; unit: string; repairs: AccountRepair[] | null } | null;
+export type HomeOf = (loc: number, unitId: number) => { street: string; unit: string; repairs: AccountRepair[] | null; building?: BuildingIssue[] } | null;
+/** The newest days are read every run; the thirteen months behind them once a night, and kept with the row. */
+const NEW_DAYS = 60, HISTORY_DAYS = 396;
+export type Earlier = (loc: number, tenantId: number) => { history?: HistoryLine[]; history_from?: string | null } | null;
+/** This read's lines, with the older ones already kept. */
+export function joinHistory(fresh: HistoryLine[], readFrom: string, kept: { history?: HistoryLine[]; history_from?: string | null } | null): { history: HistoryLine[]; history_from: string } {
+  const old = kept?.history_from && kept.history_from < readFrom ? (kept.history ?? []).filter((l) => l.date < readFrom) : [];
+  return { history: [...fresh, ...old].sort((a, b) => b.date.localeCompare(a.date)), history_from: kept?.history_from && kept.history_from < readFrom ? kept.history_from : readFrom };
+}
+/** Trouble the whole building may share: the same kind reported by several apartments in the last week and still open. */
+const SHARED = /heat|hot water|no water|boiler|elevator|power/i;
+export function buildingIssues(homes: Array<{ key: string; street: string; repairs: AccountRepair[] }>, key: string, today: string): BuildingIssue[] {
+  const me = homes.find((h) => h.key === key);
+  if (!me) return [];
+  const week = new Date(Date.parse(`${today}T12:00:00Z`) - 7 * DAY).toISOString().slice(0, 10), out = new Map<string, BuildingIssue>();
+  for (const h of homes) {
+    if (h.key === key || h.street !== me.street) continue;
+    for (const what of new Set(h.repairs.filter((r) => SHARED.test(r.what) && r.opened >= week).map((r) => r.what))) {
+      const since = h.repairs.filter((r) => r.what === what && r.opened >= week).map((r) => r.opened).sort()[0], had = out.get(what);
+      out.set(what, { what, units: (had?.units ?? 0) + 1, since: had && had.since < since ? had.since : since });
+    }
+  }
+  return [...out.values()].filter((b) => b.units >= 2);
+}
 
 /** One location's tenants as rows. Pure; a tenant without one home today is left out. */
-export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inCollections: Set<string>, now: Date): AccountRow[] {
+export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inCollections: Set<string>, now: Date, o: { readDays?: number; earlier?: Earlier } = {}): AccountRow[] {
   const today = todayNY(now), since = (n: number) => todayNY(new Date(now.getTime() - n * DAY));
   const isHousing = (id: unknown) => r.types.get(Number(id))?.name.toUpperCase() === 'SEC8', isRent = (id: unknown) => r.types.get(Number(id))?.name.toUpperCase() === 'RC';
   const by = (rows: any[]) => { const m = new Map<number, any[]>(); for (const x of rows) { const k = Number(x.AccountID); m.set(k, [...(m.get(k) ?? []), x]); } return m; };
@@ -60,6 +83,12 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
     const mine = charges.get(id) ?? [];
     const rents = (t.RecurringCharges ?? []).filter((c: any) => isRent(c.ChargeTypeID) && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today));
     const newest = (a: { date: string }, b: { date: string }) => b.date.localeCompare(a.date);
+    const readFrom = since(o.readDays ?? NEW_DAYS);
+    const fresh: HistoryLine[] = [
+      ...(pays.get(id) ?? []).filter((p) => day(p.TransactionDate) >= readFrom && cents(p.Amount) > 0 && !/^(transfer|dd\b)/i.test(String(p.Reference ?? '')))
+        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), what: `Payment${paidHow(p.Reference) ? ` ${paidHow(p.Reference).replace(/^(CashPay|Flex|money order)$/, 'by $1')}` : ''}`, kind: back.has(Number(p.PaymentID ?? p.ID)) ? 'returned' as const : 'payment' as const })),
+      ...mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= readFrom && cents(c.Amount) > 0)
+        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))?.words || 'Charge', kind: 'charge' as const }))];
     const data: AccountData = {
       names: [...new Set<string>(people.map((c: any) => String(c.FirstName ?? '').trim()).filter(Boolean))], street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
       has_email: isEmail(String(main?.Email ?? '').trim()),
@@ -69,7 +98,9 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
         .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), how: paidHow(p.Reference) })).sort(newest).slice(0, 3),
       charges: mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= since(35) && cents(c.Amount) > 0 && r.types.get(Number(c.ChargeTypeID))?.words)
         .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))!.words })).sort(newest).slice(0, 6),
-      in_collections: inCollections.has(`${loc}:${id}`), repairs: home.repairs,
+      in_collections: inCollections.has(`${loc}:${id}`), repairs: home.repairs, building: home.building ?? [],
+      ...joinHistory(fresh, readFrom, o.earlier?.(loc, id) ?? null),
+      reach: { phones: [...new Set<string>(phones.map((p: any) => p.n.slice(-4)))], email: emailHint(main?.Email) },
     };
     const uniq = (xs: string[]) => [...new Set(xs)];
     const stop = new Set(phones.filter((p: any) => p.no).map((p: any) => p.n));
@@ -78,14 +109,14 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
   return out;
 }
 
-async function readLocation(rm: RmClient, loc: number, now: Date): Promise<LocationRead> {
+async function readLocation(rm: RmClient, loc: number, now: Date, days: number): Promise<LocationRead> {
   const since = (n: number) => todayNY(new Date(now.getTime() - n * DAY));
   const types = await rm.getAll('ChargeTypes', loc, { fields: 'ChargeTypeID,Name,Description' });
   const housing = types.filter((t) => /^sec8$/i.test(String(t.Name ?? '').trim())).map((t) => Number(t.ChargeTypeID));
   const CHARGE = { fields: 'ChargeID,AccountID,AccountType,ChargeTypeID,Amount,AmountAllocated,TransactionDate' };
   const tenants = await rmReadAllById(rm, 'Tenants', loc, 'TenantID', { filters: 'Status,eq,Current', fields: 'TenantID,Status,Balance,Contacts,Leases,RecurringCharges,PaymentReversals', embeds: 'Balance,Contacts,Contacts.PhoneNumbers,Leases,Leases.LeaseRenewals,RecurringCharges,PaymentReversals' });
-  const payments = await rmReadAllById(rm, 'Payments', loc, 'PaymentID', { filters: `TransactionDate,ge,${since(60)}`, fields: 'PaymentID,AccountID,Reference,Amount,TransactionDate' });
-  const recent = await rmReadAllById(rm, 'Charges', loc, 'ChargeID', { filters: `TransactionDate,ge,${since(35)};AccountType,eq,Customer`, ...CHARGE });
+  const payments = await rmReadAllById(rm, 'Payments', loc, 'PaymentID', { filters: `TransactionDate,ge,${since(Math.max(60, days))}`, fields: 'PaymentID,AccountID,Reference,Amount,TransactionDate' });
+  const recent = await rmReadAllById(rm, 'Charges', loc, 'ChargeID', { filters: `TransactionDate,ge,${since(Math.max(60, days))};AccountType,eq,Customer`, ...CHARGE });
   const open: any[] = [];
   for (const id of housing) open.push(...await rmReadAllById(rm, 'Charges', loc, 'ChargeID', { filters: `ChargeTypeID,eq,${id};IsFullyAllocated,eq,false;AccountType,eq,Customer`, ...CHARGE }));
   const charges = [...new Map([...recent, ...open].map((c) => [Number(c.ChargeID), c])).values()];
@@ -120,14 +151,23 @@ export async function refreshDirectory(db: any, now: Date = new Date()): Promise
     }
   }
   out.orders = [...orders.values()].reduce((s, x) => s + x.length, 0);
+  const streetOf = (u: { street: string }) => String(u.street ?? '').split(/\b(?:unit|apt|apartment)\b/i)[0].trim();
+  const homes = [...units].map(([key, u]) => ({ key, street: `${u.rm_location_id}:${streetOf(u as any).toLowerCase()}`, repairs: openOf.get(key) ?? [] }));
   const homeOf: HomeOf = (loc, unitId) => { const u = units.get(`${loc}:${unitId}`); if (!u) return null;
-    const street = String(u.street ?? '').split(/\b(?:unit|apt|apartment)\b/i)[0].trim(), i = u.name.indexOf('-');
-    return street && i >= 0 ? { street, unit: u.name.slice(i + 1), repairs: openOf.get(`${loc}:${unitId}`) ?? null } : null; };
+    const street = streetOf(u as any), i = u.name.indexOf('-');
+    return street && i >= 0 ? { street, unit: u.name.slice(i + 1), repairs: openOf.get(`${loc}:${unitId}`) ?? null, building: buildingIssues(homes, `${loc}:${unitId}`, todayNY(now)) } : null; };
 
   const locs = [...new Set([...units.values()].map((u) => Number(u.rm_location_id)))].sort((a, b) => a - b);
   for (const loc of locs) {
     try {
-      const rows = accountRows(loc, await withRm((rm) => readLocation(rm, loc, now), { waitMs: 60_000, until: now.getTime() + 250_000 }), homeOf, inCollections, now);
+      const kept = new Map<number, any>();
+      const had = await readAll(() => db.from('phone_accounts').select('tenant_id, data').eq('location_id', loc).order('tenant_id'));
+      if (had.error) throw new Error(had.error.message);
+      for (const k of had.data as any[]) kept.set(Number(k.tenant_id), k.data);
+      // All thirteen months once a night, and whenever a location has none yet; older lines are kept in between.
+      const night = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(now) === '04' && now.getUTCMinutes() < 20;
+      const days = night || ![...kept.values()].some((d) => d?.history_from) ? HISTORY_DAYS : NEW_DAYS;
+      const rows = accountRows(loc, await withRm((rm) => readLocation(rm, loc, now, days), { waitMs: 60_000, until: now.getTime() + 250_000 }), homeOf, inCollections, now, { readDays: days, earlier: (_l, t) => kept.get(t) ?? null });
       if (!rows.length) throw new Error('no tenants came back, so the last copy is kept');
       for (let i = 0; i < rows.length; i += 200) {
         const { error } = await db.from('phone_accounts').upsert(rows.slice(i, i + 200), { onConflict: 'location_id,tenant_id' });
