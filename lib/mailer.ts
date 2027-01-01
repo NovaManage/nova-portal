@@ -1,4 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
+import MailComposer from 'nodemailer/lib/mail-composer';
+import { flagOn, flagOffMessage } from '@/lib/env-flags';
+import { gapi, GMAIL_SCOPE } from '@/lib/google-workspace';
 import { dayWords, todayNY } from '@/lib/dates';
 import { fmtDate, fmtDateTime, fmtMoney, fmtTime, plural } from '@/components/ui/format';
 import type { Waiting } from '@/lib/phone-unreturned-core';
@@ -86,6 +89,25 @@ function shell(heading: string, body: string, cta?: { label: string; href: strin
 const ALL_PM_NOTE = 'Everyone on All PM got this email. Only one person should call back: reply all with \u201cI\u2019ve got it\u201d first, then call.';
 
 export type MailFile = { filename: string; content: Buffer | Uint8Array; contentType?: string };
+
+/**
+ * One email from a colleague's own address, through Gmail as their mailbox, so the person who gets it sees that
+ * address and nobody else's (owner, Jan 1 2027: residents see their manager's). An address the mailbox may not
+ * send as is refused here: Gmail would quietly put the mailbox's own in its place. Sent once, never retried.
+ */
+export async function sendMailAs(from: { address: string; name: string; mailbox: string }, to: string, subject: string, html: string, files: MailFile[] = []) {
+  if (!flagOn('GMAIL_ENABLE_SEND')) throw new Error(flagOffMessage('GMAIL_ENABLE_SEND'));
+  const api = 'https://gmail.googleapis.com/gmail/v1/users/me';
+  if (from.address.toLowerCase() !== from.mailbox.toLowerCase()) {
+    const r = await gapi<{ sendAs?: Array<{ sendAsEmail: string; verificationStatus?: string }> }>(from.mailbox, GMAIL_SCOPE, `${api}/settings/sendAs`);
+    const a = (r?.sendAs ?? []).find((x) => x.sendAsEmail.toLowerCase() === from.address.toLowerCase());
+    if (!a || a.verificationStatus !== 'accepted') throw new Error('The service address is not set up under "Send mail as" in the mailbox that sends for it.');
+  }
+  const raw = await new MailComposer({ from: { name: from.name, address: from.address }, to, subject, html,
+    attachments: [...files.map((f) => ({ filename: f.filename, content: Buffer.from(f.content), contentType: f.contentType ?? 'application/pdf' })),
+      { filename: 'nova.png', content: Buffer.from(NOVA_LOGO_BASE64, 'base64'), cid: 'novalogo', contentType: 'image/png', contentDisposition: 'inline' as const }] }).compile().build();
+  await gapi(from.mailbox, GMAIL_SCOPE, `${api}/messages/send`, { method: 'POST', body: { raw: raw.toString('base64url') } }, 1);
+}
 
 export async function sendMail(to: string, subject: string, html: string, files: MailFile[] = [], cc?: string,
   /** Where replies go, when not Nova's sending address (collections' attorney and marshal emails). */
@@ -295,13 +317,33 @@ export const emails = {
   phoneSend: (s: Sent) => {
     const hello = `<p style="margin:0 0 12px">Hello${s.resident.firstName ? ` ${escHtml(s.resident.firstName)}` : ''},</p>`;
     const end = '<p style="margin:12px 0 0">Questions? Reply to this email, or call us at 860-256-8000. If you did not ask for this, someone else in your home may have, or you can ignore it.</p>';
-    const pay = `<ul style="margin:0;padding-left:18px"><li>The Rent Manager app, or online</li><li>ACH, check or money order: free</li><li>Credit card: 3.09% fee. Debit card: $7.12 fee</li>
-      <li>Check or money order at 36 Forest Street, Hartford, Monday to Friday, 9 AM to 5 PM</li><li>CashPay, for cash at a store: your property manager sets it up. We don't take cash at the office or by mail</li><li>Flex, to split the rent into smaller payments</li></ul>`;
+    const li = (t: string) => `<li style="margin:0 0 4px">${t}</li>`;
+    const part = (t: string, steps: string[], ordered = true) => `<p style="margin:14px 0 4px;font-weight:600;color:#240c04">${t}</p><${ordered ? 'ol' : 'ul'} style="margin:0;padding-left:20px">${steps.map(li).join('')}</${ordered ? 'ol' : 'ul'}>`;
+    const app = s.app;
+    // Fees: Nova's own for cards (owner); CashPay's from Zego's resident help, Flex's from Flex's (both read Jan 1 2027).
+    const pay = part('In the app or online', [
+      'Get the free <b>rmResident</b> app from Google Play or the App Store.',
+      app ? `Company code: <b>${escHtml(app.code)}</b>. Community: <b>${escHtml(app.community)}</b>.` : 'Ask us for your company code and community.',
+      app ? `New to it? Tap Sign Up. Your account number is <b>${escHtml(app.account)}</b> and your TWA ID is <b>${escHtml(app.twaId)}</b>. Use this same email address, then open the email you get to set your password.` : 'New to it? Tap Sign Up with your account number. Ask us for it.',
+      'Choose to make a payment, then the amount and how to pay. You see any fee before you confirm.',
+      ...(app ? [`On a computer, do the same at <a href="https://${escHtml(app.code)}.twa.rentmanager.com">${escHtml(app.code)}.twa.rentmanager.com</a>.`] : []),
+      'Bank account (ACH): free. Credit card: 3.09%. Debit card: $7.12.'])
+      + part('With cash, at a store (CashPay)', [
+        'Reply to this email and ask for your CashPay number. It is not the same as your account number.',
+        'Find a store near you, such as Walmart, at <a href="https://www.paylease.com/cashpay/locations">paylease.com/cashpay/locations</a>.',
+        'Tell the clerk you are paying a bill to <b>PayLease</b> through <b>CheckFreePay</b>. Not MoneyGram, and not the building\u2019s name. There is no PIN.',
+        'Give them your CashPay number and the cash. There is a $4.00 fee each time. One payment can be up to $6,500.',
+        'Keep the receipt.'])
+      + part('Check or money order', ['Free. Bring it to 36 Forest Street, Hartford, Monday to Friday, 9 AM to 5 PM. We don\u2019t take cash at the office or by mail.'], false)
+      + part('Split your rent in two (Flex)', [
+        'Sign up in the Flex app or at <a href="https://getflex.com">getflex.com</a>. Flex decides if you are approved.',
+        'You pay Flex the first part when rent is due. Flex sends us the full rent, and you pay Flex the rest later in the month.',
+        'Flex charges its own fees: $5.99 a month, 0.6% of your rent, and up to 3% of the part you pay later. A credit card adds 2.5%. Flex can change these; the app shows yours.']);
     const b = s.balanceCents ?? 0;
     const body = s.kind === 'statement'
-      ? `<p style="margin:0 0 12px">${b > 0 ? `Your balance today is <b>${fmtMoney(b / 100)}</b>.` : b < 0 ? `You have a credit of <b>${fmtMoney(-b / 100)}</b>.` : 'Your balance today is <b>$0.00</b>.'} Your full statement is attached.</p><p style="margin:0 0 6px">Ways to pay:</p>${pay}`
+      ? `<p style="margin:0 0 12px">${b > 0 ? `Your balance today is <b>${fmtMoney(b / 100)}</b>.` : b < 0 ? `You have a credit of <b>${fmtMoney(-b / 100)}</b>.` : 'Your balance today is <b>$0.00</b>.'} Your full statement is attached.</p><p style="margin:0">Ways to pay:</p>${pay}`
       : s.kind === 'lease' ? '<p style="margin:0">The lease we have on file for you is attached.</p>'
-      : s.kind === 'payment_options' ? `<p style="margin:0 0 6px">Here are the ways to pay your rent:</p>${pay}`
+      : s.kind === 'payment_options' ? `<p style="margin:0">Here is how to pay your rent, step by step.</p>${pay}`
       : s.repairs?.length ? `<p style="margin:0 0 6px">Your open repairs:</p><ul style="margin:0;padding-left:18px">${s.repairs.map((r) => `<li>Work order ${r.number}, opened ${escHtml(fmtDate(r.opened))}: ${escHtml(r.status)}</li>`).join('')}</ul>`
       : '<p style="margin:0">We have no open repairs for your apartment. If something needs fixing, call us and we will record it.</p>';
     const title = { statement: 'Your account statement', lease: 'Your lease', repairs: 'Your repairs', payment_options: 'Ways to pay your rent' }[s.kind];

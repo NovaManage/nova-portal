@@ -12,15 +12,17 @@ import { sendOnce } from '@/lib/notify/send';
 import { isEmail } from '@/lib/notify/address';
 import { appworkUnit, matchUnit } from '@/lib/phone-repairs-core';
 import { places, type PhoneSettings } from '@/lib/phone-watch';
-import { repairLines, residentOf, type RepairLine, type Resident, type RmResident, type SendRequest } from '@/lib/phone-sends-core';
+import { repairLines, residentOf, senderFor, type From, type RepairLine, type Resident, type RmResident, type SendRequest } from '@/lib/phone-sends-core';
 
 const MINUTE = 60_000, DAY = 86_400_000;
 /** Past this, a request that keeps failing is given to a person: the caller was told it was on its way. */
 const GIVE_UP_MS = 30 * MINUTE;
 
-export type Sent = { kind: SendRequest['what']; resident: Resident; place: string; balanceCents?: number; repairs?: RepairLine[] };
+export type Sent = { kind: SendRequest['what']; resident: Resident; place: string; balanceCents?: number; repairs?: RepairLine[];
+  /** What the tenant app asks for, when all of it is known. */
+  app?: { code: string; community: string; account: string; twaId: string } };
 export type SendsMail = {
-  resident: (to: string, s: Sent, files: MailFile[], replyTo: string) => Promise<void>;
+  resident: (to: string, s: Sent, files: MailFile[], from: From) => Promise<void>;
   person: (to: string, r: SendRequest, why: string) => Promise<void>;
 };
 type Place = { location: number; rmPropertyId: number; unitId: number; unitName: string; property: string; propertyId: string };
@@ -38,7 +40,7 @@ const LIVE: SendsLink = {
   places,
   residents: async (p) => {
     const { withRm } = await import('@/lib/rm-client');
-    return withRm((rm) => rm.getAll('Tenants', p.location, { filters: `Leases.UnitID,eq,${p.unitId};Status,eq,Current`, embeds: 'Contacts,Leases', fields: 'TenantID,TenantDisplayID,Name,Status,Contacts,Leases' })) as Promise<RmResident[]>;
+    return withRm((rm) => rm.getAll('Tenants', p.location, { filters: `Leases.UnitID,eq,${p.unitId};Status,eq,Current`, embeds: 'Contacts,Leases,UserDefinedValues', fields: 'TenantID,TenantDisplayID,Name,Status,Contacts,Leases,UserDefinedValues' })) as Promise<RmResident[]>;
   },
   manager: async (p) => {
     const [{ withRm }, { rmManagers }] = await Promise.all([import('@/lib/rm-client'), import('@/lib/rm-managers')]);
@@ -97,6 +99,8 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
       const who = residentOf(await link.residents(p), p.unitId, todayNY());
       if (!who.resident) { await toPerson(r, who.why); continue; }
       const sent: Sent = { kind: r.what, resident: who.resident, place: [r.street_address, r.unit].filter(Boolean).join(', ') };
+      const code = settings.app_code, community = settings.communities?.[String(p.location)], { twaId, displayId } = who.resident;
+      if (code && community && twaId) sent.app = { code, community, account: displayId, twaId };
       let files: MailFile[] = [];
       if (r.what === 'statement') {
         // Money with the attorney is the manager's to talk about, never an automatic email.
@@ -116,12 +120,10 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
         if (!lines) { await toPerson(r, `AppWork has no single unit named ${p.unitName}.`); continue; }
         sent.repairs = lines;
       }
-      // A reply reaches the apartment's own manager; one the settings don't know, the All PM group.
-      const name = (await link.manager(p))?.toLowerCase() ?? '';
-      const own = Object.entries(settings.manager_emails ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
-      const replyTo = own && isEmail(own) ? own : settings.all_pm_emails.join(',');
-      if (!replyTo) throw new Error('nobody is set to get the reply (phone_settings)');
-      const s = await sendOnce(db, `phone-send:${r.id}`, [mode === 'resident' ? who.resident.email : mode], (to) => mail.resident(to, sent, files, replyTo));
+      // From the apartment's own manager, or Nova's service address; the resident never sees anyone else's.
+      const from = senderFor(await link.manager(p), settings);
+      if (!from) { await toPerson(r, 'No address is set to send from for that apartment.'); continue; }
+      const s = await sendOnce(db, `phone-send:${r.id}`, [mode === 'resident' ? who.resident.email : mode], (to) => mail.resident(to, sent, files, from));
       if (s.failed.length) throw new Error(s.failed[0].error);
       await settle(r, 'sent', mode === 'resident' ? 'Sent to the email on file.' : 'Trying it out: sent to the test address.'); out.sent++;
     } catch (e: any) {

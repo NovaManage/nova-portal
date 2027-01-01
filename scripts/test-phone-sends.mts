@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { handleSends, type Sent, type SendsLink } from '@/lib/phone-sends';
-import { repairLines, residentOf, type RmResident } from '@/lib/phone-sends-core';
+import { repairLines, residentOf, senderFor, type RmResident } from '@/lib/phone-sends-core';
 import { shareVoicemails } from '@/lib/phone-watch';
 import { emails } from '@/lib/mailer';
 
@@ -15,6 +15,7 @@ const check = async (name: string, fn: () => void | Promise<void>) => { try { aw
 
 const tenant = (o: Partial<RmResident> = {}): RmResident => ({ TenantID: 50, TenantDisplayID: 40, Name: 'Sample Resident', Status: 'Current',
   Contacts: [{ FirstName: 'Sample', Email: 'resident@example.com', IsPrimary: true }, { FirstName: 'Other', Email: 'other@example.com', IsPrimary: false }],
+  UserDefinedValues: [{ Name: 'TWA ID', Value: 'Sample Portal' }],
   Leases: [{ UnitID: 7, MoveInDate: '2026-08-01T00:00:00', MoveOutDate: null }], ...o });
 const TODAY = '2027-01-04';
 
@@ -51,13 +52,13 @@ function fakeDb(rows: any[], cases: any[] = []) {
 }
 const ask = (o: any = {}) => ({ id: 3, what: 'statement', caller_name: 'Sample Caller', callback_number: '2025550123', street_address: '12 Sample Street', city: '', unit: '4', status: 'new', created_at: new Date().toISOString(), ...o });
 const world = (o: Partial<SendsLink> = {}) => {
-  const sent: Array<{ to: string; s: Sent; files: number; replyTo: string }> = [], told: Array<{ to: string; why: string }> = [];
+  const sent: Array<{ to: string; s: Sent; files: number; from: string }> = [], told: Array<{ to: string; why: string }> = [];
   const link: SendsLink = { places: async () => ({ known: [{ name: '12-4', street: '12 Sample Street Unit 4', city: 'Sampleton', property_id: 'p', property_name: 'Sample', rm_location_id: 900, rm_unit_id: 7 }], appworkProperty: () => 8 }),
     residents: async () => [tenant({ Leases: [{ UnitID: 7, MoveInDate: '2020-01-01' }] })], statement: async () => ({ balanceCents: 12345, ties: true, file: { filename: 's.pdf', content: new Uint8Array() } }),
     lease: async () => [], repairs: async () => [], manager: async () => 'Sample Manager', ...o };
-  return { link, sent, told, mail: { resident: async (to: string, s: Sent, f: any[], replyTo: string) => { sent.push({ to, s, files: f.length, replyTo }); }, person: async (to: string, _r: any, why: string) => { told.push({ to, why }); } } };
+  return { link, sent, told, mail: { resident: async (to: string, s: Sent, f: any[], from: any) => { sent.push({ to, s, files: f.length, from: `${from.address} via ${from.mailbox}` }); }, person: async (to: string, _r: any, why: string) => { told.push({ to, why }); } } };
 };
-const SET = (sends_to: string | null) => ({ all_pm_emails: ['one@example.com', 'two@example.com'], voicemail_mailbox: null, voicemail_box: null, sends_to, manager_emails: { 'sample manager': 'manager@example.com' } });
+const SET = (sends_to: string | null) => ({ all_pm_emails: ['one@example.com', 'two@example.com'], voicemail_mailbox: null, voicemail_box: null, sends_to, manager_emails: { 'sample manager': 'manager@example.com' }, service_email: 'service@example.com', service_mailbox: 'desk@example.com', app_code: 'sample', communities: { '900': 'Sample South' } });
 
 await check('a statement goes once, to the email on file', async () => {
   const db = fakeDb([ask()]), w = world();
@@ -65,9 +66,19 @@ await check('a statement goes once, to the email on file', async () => {
   assert.deepEqual(w.sent.map((x) => [x.to, x.s.balanceCents, x.files]), [['resident@example.com', 12345, 1]]);
   assert.equal(db.t.phone_sends[0].status, 'sent');
 });
-await check('a reply goes to the apartment’s own manager, else the group', async () => {
-  const a = world(); await handleSends(fakeDb([ask()]), SET('resident'), a.mail, a.link); assert.equal(a.sent[0].replyTo, 'manager@example.com');
-  for (const name of ['Somebody New', null]) { const b = world({ manager: async () => name }); await handleSends(fakeDb([ask()]), SET('resident'), b.mail, b.link); assert.equal(b.sent[0].replyTo, 'one@example.com,two@example.com'); }
+await check('it comes from the apartment’s own manager, else the service address, never anyone else', async () => {
+  const a = world(); await handleSends(fakeDb([ask()]), SET('resident'), a.mail, a.link); assert.equal(a.sent[0].from, 'manager@example.com via manager@example.com');
+  for (const name of ['Somebody New', null]) { const b = world({ manager: async () => name }); await handleSends(fakeDb([ask()]), SET('resident'), b.mail, b.link); assert.equal(b.sent[0].from, 'service@example.com via desk@example.com'); }
+  assert.equal(senderFor(null, {}), null);
+  const c = world({ manager: async () => null }); await handleSends(fakeDb([ask()]), { ...SET('resident'), service_email: null }, c.mail, c.link); assert.equal(c.sent.length, 0); assert.match(c.told[0].why, /No address is set/);
+});
+await check('the ways to pay carry the resident’s own app details, and only when all are known', async () => {
+  const a = world(); await handleSends(fakeDb([ask({ what: 'payment_options' })]), SET('resident'), a.mail, a.link);
+  assert.deepEqual(a.sent[0].s.app, { code: 'sample', community: 'Sample South', account: '40', twaId: 'Sample Portal' });
+  const html = emails.phoneSend(a.sent[0].s).html;
+  for (const x of ['Sample South', '<b>40</b>', 'sample.twa.rentmanager.com', '$4.00', '$6,500', '3.09%', '$7.12', '$5.99', 'CheckFreePay']) assert.ok(html.includes(x), x);
+  const b = world({ residents: async () => [tenant({ UserDefinedValues: [], Leases: [{ UnitID: 7, MoveInDate: '2020-01-01' }] })] }); await handleSends(fakeDb([ask({ what: 'payment_options' })]), SET('resident'), b.mail, b.link);
+  assert.equal(b.sent[0].s.app, undefined); assert.match(emails.phoneSend(b.sent[0].s).html, /Ask us for your company code/);
 });
 await check('switched off sends nothing; trying it out never reaches the resident or the group', async () => {
   const off = fakeDb([ask()]), a = world(); await handleSends(off, SET(null), a.mail, a.link); assert.equal(a.sent.length + a.told.length, 0);
@@ -94,7 +105,7 @@ await check('a failure is tried again, then given to a person', async () => {
   assert.match(w.told[0].why, /could not send/);
 });
 await check('the emails say what they are and keep money right', () => {
-  const resident = { tenantId: 1, displayId: '1', name: '', firstName: 'Sample', email: '' };
+  const resident = { tenantId: 1, displayId: '1', name: '', firstName: 'Sample', email: '', twaId: '' };
   assert.match(emails.phoneSend({ kind: 'statement', resident, place: '', balanceCents: 12345 }).html, /\$123\.45/);
   assert.match(emails.phoneSend({ kind: 'statement', resident, place: '', balanceCents: -500 }).html, /credit of <b>\$5\.00/);
   assert.match(emails.phoneSend({ kind: 'statement', resident, place: '', balanceCents: 0 }).html, /\$0\.00/);
