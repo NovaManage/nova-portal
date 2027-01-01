@@ -1,17 +1,19 @@
 /**
  * What the receptionist can have sent to a resident (owner, Jan 1 2027: "send stuff to the phone or email on
- * file"). Nothing about an account is ever said on the call: the caller gives an address, and the answer goes
- * only to the email Rent Manager holds for that apartment's one current resident. Whoever called, the resident
- * is the one who gets it. Pure, tested in scripts/test-phone-sends.mts.
+ * file"). The caller gives an address, or calls from the number on the account (lib/phone-account-core). An email goes
+ * only to the address Rent Manager holds for that apartment's one current resident; a text, only to the number that
+ * is on the line. Pure, tested in scripts/test-phone-sends.mts.
  */
 import { isEmail } from '@/lib/notify/address';
+import type { TextKind } from '@/lib/phone-account-core';
 
 export const SEND_KINDS = ['statement', 'lease', 'repairs', 'payment_options'] as const;
 export type SendKind = (typeof SEND_KINDS)[number];
-export const SEND_WORDS: Record<SendKind, string> = {
+export const SEND_WORDS: Record<SendKind | TextKind, string> = {
   statement: 'account statement', lease: 'copy of the lease', repairs: 'repair update', payment_options: 'ways to pay',
+  app_setup: 'tenant app setup', cashpay: 'CashPay steps', office: 'office address',
 };
-export type SendRequest = { id: number; what: SendKind; caller_name: string | null; callback_number: string | null; street_address: string; city: string | null; unit: string | null; created_at: string };
+export type SendRequest = { id: number; what: SendKind | TextKind; via?: 'email' | 'text' | null; to_phone?: string | null; location_id?: number | null; tenant_id?: number | null; caller_name: string | null; callback_number: string | null; street_address: string; city: string | null; unit: string | null; created_at: string };
 
 /** A current tenant as Rent Manager gives one, with its contacts and leases. */
 export type RmResident = {
@@ -44,11 +46,11 @@ export function senderFor(manager: string | null, s: { manager_emails?: Record<s
   return isEmail(s.service_email) && isEmail(s.service_mailbox) ? { address: s.service_email!, name: 'Nova Management', mailbox: s.service_mailbox! } : null;
 }
 
-/** An open repair as the resident may read it: its number, day and where it stands, and never the staff's own notes. */
-export type RepairLine = { number: number; opened: string; status: string };
+/** An open repair as the resident may read it: its number, kind, day and where it stands, and never the staff's own notes. */
+export type RepairLine = { number: number; what: string; opened: string; status: string };
 export function repairLines(orders: any[], unitId: number): RepairLine[] {
   const word = (o: any) => (o.scheduled_at || o.scheduled_date ? 'Scheduled' : /unassigned|new|open/i.test(String(o.status ?? '')) ? 'Received' : /hold/i.test(String(o.status ?? '')) ? 'On hold' : 'With maintenance');
   return orders.filter((o) => Number(o.unit_id) === unitId && !o.completed_at && !/complet|cancel/i.test(String(o.status ?? '')))
-    .map((o) => ({ number: Number(o.id), opened: String(o.created_at ?? '').slice(0, 10), status: word(o) }))
+    .map((o) => ({ number: Number(o.id), what: [o.subcategory, o.category].map((x) => String(x ?? '').replace(/\s+/g, ' ').trim()).find((x) => x && !/^general$/i.test(x)) ?? 'Repair', opened: String(o.created_at ?? '').slice(0, 10), status: word(o) }))
     .sort((a, b) => b.opened.localeCompare(a.opened));
 }

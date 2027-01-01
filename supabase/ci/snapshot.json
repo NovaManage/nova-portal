@@ -217,7 +217,8 @@
     "2027-02-23-phone-unreturned.sql",
     "2027-02-24-phone-sends.sql",
     "2027-02-25-phone-manager-emails.sql",
-    "2027-02-26-phone-sender-and-app.sql"
+    "2027-02-26-phone-sender-and-app.sql",
+    "2027-02-27-phone-accounts.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

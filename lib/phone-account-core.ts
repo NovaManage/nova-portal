@@ -1,0 +1,145 @@
+/**
+ * What the receptionist may tell a caller about their own account (owner, Jan 1 2027: "It should give the caller info
+ * if they're calling from the phone number associated to the tenant account"). The number is the one Telebroad says
+ * is on the line, never one the caller says; it must be on exactly one current tenant's account in Rent Manager.
+ * Pure: the phone service (the phone-caller edge function) runs a copy of this file, with its own fmtMoney. Tested in
+ * scripts/test-phone-account.mts.
+ *
+ * Every sentence the receptionist needs is written here, with its amounts and dates worked out, so she repeats and
+ * never adds up. What is not known is left out rather than guessed.
+ */
+import { fmtMoney } from '@/components/ui/format';
+
+export type AccountRepair = { number: number; what: string; opened: string; status: string };
+export type AccountData = {
+  first_name: string; street: string; unit: string; manager: string | null; has_email: boolean;
+  /** Cents. `housing` is the open Section 8 charges, which the housing program pays and the tenant does not owe. */
+  balance: number; housing: number; rent: number | null; lease_end: string | null;
+  payments: Array<{ date: string; cents: number; how: string }>; charges: Array<{ date: string; cents: number; what: string }>;
+  /** An open collections case: money is the manager's to talk about. */
+  in_collections: boolean; repairs: AccountRepair[] | null;
+};
+export type AccountRow = { location_id: number; tenant_id: number; phones: string[]; text_phones: string[]; data: AccountData; read_at: string };
+
+/** Ten digits, or '' when it is not a US number. */
+export const tenDigits = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 10 ? d : d.length === 11 && d[0] === '1' ? d.slice(1) : ''; };
+/** An amount without its sign: the words around it say which way it goes. */
+export const dollars = (cents: number) => fmtMoney(Math.abs(cents) / 100);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "January 1", with the year when it isn't this one. */
+export function spokenDay(iso: string, today: string): string {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return `${MONTHS[m - 1]} ${d}${y === Number(today.slice(0, 4)) ? '' : `, ${y}`}`;
+}
+const clock = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/\u202f/g, ' ');
+const dayOfNY = (iso: string) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+
+/** Money older than this is not said: a payment made since would be missing. */
+export const MONEY_STALE_MS = 3 * 3600_000;
+/** Repairs change more slowly, and are said with when they were read. */
+export const REPAIRS_STALE_MS = 24 * 3600_000;
+
+/** What the tenant owes themselves, in words. Section 8 money is never called theirs. */
+export function balanceWords(d: Pick<AccountData, 'balance' | 'housing'>): string {
+  const own = d.balance - d.housing;
+  const mine = own > 0 ? `They owe ${dollars(own)}.` : own < 0 ? `They have a credit of ${dollars(own)}.` : 'They owe nothing. The balance is $0.00.';
+  return d.housing > 0 ? `${mine} That is their own part. Another ${dollars(d.housing)} is what the housing program still has to pay, and the tenant does not owe that.` : mine;
+}
+
+export type Known = { known: true; row: AccountRow };
+export type Unknown = { known: false; why: 'no-number' | 'not-on-file' | 'more-than-one' };
+/** The one account the number on the line is on. */
+export function accountFor(number: string, rows: AccountRow[]): Known | Unknown {
+  const n = tenDigits(number);
+  if (!n) return { known: false, why: 'no-number' };
+  const hits = rows.filter((r) => r.phones.includes(n));
+  if (!hits.length) return { known: false, why: 'not-on-file' };
+  return hits.length === 1 ? { known: true, row: hits[0] } : { known: false, why: 'more-than-one' };
+}
+
+const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or their manager can call them.';
+
+/** The answer she gets, every line ready to say. */
+export function answerFor(number: string, rows: AccountRow[], now: Date = new Date()): Record<string, unknown> {
+  const a = accountFor(number, rows);
+  if (!a.known) return { known: false, tell: CANNOT };
+  const { data: d, read_at, text_phones } = a.row;
+  const age = now.getTime() - Date.parse(read_at), today = dayOfNY(now.toISOString());
+  const day = (x: string) => spokenDay(x, today);
+  const money: Record<string, unknown> = d.in_collections
+    ? { balance: 'Their property manager has to go over the balance with them. Offer to connect them, or take a message when the office is closed. Don’t say why.' }
+    : age > MONEY_STALE_MS || age < -60_000
+      ? { balance: 'The balance can’t be seen right now. Offer to send the statement, or a message to their manager.' }
+      : {
+        balance: `${balanceWords(d)} As of ${clock(read_at)} today. A payment made since then may not show yet.`,
+        recent_charges: d.charges.length ? d.charges.map((c) => `${c.what}, ${dollars(c.cents)}, ${day(c.date)}`) : 'None in the last 35 days.',
+        last_payments: d.payments.length ? d.payments.map((p) => `${dollars(p.cents)} on ${day(p.date)}${p.how ? `, ${p.how}` : ''}`) : 'None in the last 60 days.',
+      };
+  const fresh = d.repairs && age < REPAIRS_STALE_MS ? d.repairs : null;
+  return {
+    known: true,
+    first_ask: d.first_name ? `Ask “Am I speaking with ${d.first_name}?” before anything about the account. If they say no, or someone else is calling, say nothing about the account and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
+    name: d.first_name, street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
+    ...money,
+    ...(d.rent ? { monthly_rent: `${dollars(d.rent)}${d.housing > 0 ? ' is their own part' : ''}` } : {}),
+    lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${day(d.lease_end)}.` : `The last lease on file ended ${day(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
+    open_repairs: fresh ? (fresh.length ? fresh.map((r) => `${r.what}, opened ${day(r.opened)}, work order ${r.number}: ${r.status}`) : 'None open.') : 'Can’t be seen right now. Offer a message to their manager.',
+    can_text: text_phones.includes(tenDigits(number)), can_email: d.has_email,
+    tell: 'Answer only what they asked, in one short sentence, then ask what else they need. Say amounts and dates exactly as written here. Never say there is a list, a record or a system.',
+  };
+}
+
+/* ------------------------------------------------------------------ texts */
+
+/** What can be texted. `generic` ones say nothing about an account, so they may go to any caller's own number. */
+export const TEXT_KINDS = { statement: false, repairs: false, app_setup: false, payment_options: true, cashpay: true, office: true } as const;
+export type TextKind = keyof typeof TEXT_KINDS;
+
+/**
+ * Nova's own fees and facts for a text, in one place. Card fees are the owner's; CashPay's is Zego's.
+ */
+export const FEES = { credit: '3.09%', debit: '$7.12', cashpay: '$4.00' } as const;
+const PHONE = '860-256-8000';
+export function textFor(kind: TextKind, x: { account?: AccountData | null; code?: string | null; app?: { community: string; account: string; twaId: string } | null; readAt?: string | null }): string | null {
+  const site = x.code ? `${x.code}.twa.rentmanager.com` : null, d = x.account;
+  const end = ` Questions? Call ${PHONE}.`;
+  switch (kind) {
+    case 'statement': {
+      if (!d || d.in_collections) return null;
+      const own = d.balance - d.housing;
+      const bal = own > 0 ? `you owe ${dollars(own)}` : own < 0 ? `you have a credit of ${dollars(own)}` : 'your balance is $0.00';
+      return `Nova Management: ${bal}${x.readAt ? ` as of ${clock(x.readAt)}` : ''}${d.housing > 0 ? ' (your own part)' : ''}.${site && own > 0 ? ` Pay at ${site}.` : ''}${end}`;
+    }
+    case 'repairs':
+      if (!d?.repairs) return null;
+      return `Nova Management: ${d.repairs.length ? `your open repairs: ${d.repairs.slice(0, 4).map((r) => `#${r.number} ${r.what} (${r.status})`).join('; ')}.` : 'you have no open repairs.'}${end}`;
+    case 'app_setup':
+      if (!x.app || !x.code) return null;
+      return `Nova Management: to pay by app, get rmResident. Company code ${x.code}, community ${x.app.community}. Tap Sign Up: account ${x.app.account}, TWA ID ${x.app.twaId}, and the email we have on file.${end}`;
+    case 'payment_options':
+      if (!x.code) return null;
+      return `Nova Management: ways to pay rent. App: rmResident, company code ${x.code}. Online: ${site}. Bank account free, credit card ${FEES.credit}, debit ${FEES.debit}. Check or money order: 36 Forest St, Hartford, Mon-Fri 9-5. Cash: CashPay, ${FEES.cashpay}.${end}`;
+    case 'cashpay':
+      return `Nova Management: CashPay. 1) Get your CashPay number from your property manager. 2) Find a store: paylease.com/cashpay/locations. 3) Say it is a bill payment to PayLease through CheckFreePay, not MoneyGram. No PIN. Fee ${FEES.cashpay}. Keep the receipt.${end}`;
+    case 'office':
+      return `Nova Management main office: 36 Forest Street, Hartford, CT 06105. Monday to Friday, 9 AM to 5 PM.${end}`;
+  }
+}
+
+/* ------------------------------------------------------------------ live calls */
+
+export type LiveCall = { number: string; started_at: string };
+/** As long as a call to her can last, with room for the greeting. */
+export const ON_LINE_MS = 20 * 60_000;
+/**
+ * The number on the line, or '' when it can't be sure. Telebroad's own call flow reports each caller's number as the
+ * call comes in (`live`), and a call that has ended since is in `ended`. What the AI passes on is believed only when
+ * that number really is on an open call, so a caller can't open somebody's account by saying their number.
+ */
+export function numberOnLine(said: unknown, live: LiveCall[], ended: Array<{ number: string; ended_at: string | null }>, now: Date = new Date()): string {
+  const n = tenDigits(said);
+  if (!n) return '';
+  const last = live.filter((c) => tenDigits(c.number) === n).map((c) => Date.parse(c.started_at)).sort((a, b) => b - a)[0];
+  if (!last || now.getTime() - last > ON_LINE_MS) return '';
+  return ended.some((e) => tenDigits(e.number) === n && e.ended_at && Date.parse(e.ended_at) > last) ? '' : n;
+}
