@@ -6,10 +6,10 @@
  * Run with: npm run test:phone-account
  */
 import assert from 'node:assert/strict';
-import { accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
+import { ASK_AGAIN, accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberMissing, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
 import { accountHolder, accountRows, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
 
-import { leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
+import { factFits, leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
 
 let failures = 0;
 const check = (name: string, fn: () => void) => { try { fn(); console.log('ok  ', name); } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); } };
@@ -104,6 +104,10 @@ check('apartments to rent: by building and size, never a unit or how many', () =
   assert.equal((apartmentsFor({ town: 'in Elsewhere, please' }, list, f) as any).apartments.length, 1);
   assert.match(textFor('apply', { applyUrl: f.apply_url, applyFee: f.fee })!, /https:\/\/apply\.example\.com\/abc The fee is \$50\./); assert.equal(textFor('apply', {}), null);
 });
+check('a fact about one size is never said of another', () => {
+  for (const [f, n, ok] of [['Heat is included in the studio rent.', 1, false], ['Heat is included in the studio rent.', 0, true], ['Garage parking is included with two-bedroom apartments.', 1, false],
+    ['Garage parking is included with two-bedroom apartments.', 2, true], ['Heat is included.', 3, true], ['Included for 1 bedrooms and 2 bedrooms.', 2, true]] as const) assert.equal(factFits(f, n), ok, `${f} ${n}`);
+});
 check('days are said as a person says them', () => { assert.equal(spokenDay('2027-01-01', '2027-01-04'), 'January 1'); assert.equal(spokenDay('2026-12-31', '2027-01-04'), 'December 31, 2026'); });
 
 const phone = (n: string, o: any = {}) => ({ StrippedPhoneNumber: n, IsOptOut: false, ...o });
@@ -131,6 +135,12 @@ check('nobody without one home today, a number and a balance', () => {
 check('whose phone counts, and how a payment came', () => {
   assert.equal(accountHolder({ IsPrimary: false, ApplicantType: 'CoApplicant' }), true); for (const t of ['Occupant', 'Guarantor', 'Partner', 'NotSet']) assert.equal(accountHolder({ IsPrimary: false, ApplicantType: t }), false);
   assert.deepEqual(['CashPay Payment', 'Web Pay VISA', 'Auto Pay CHK', 'EMO - 19-1', 'FLEX', 'ECK - 5'].map(paidHow), ['CashPay', 'by card', 'by bank account', 'money order', 'Flex', '']);
+});
+
+check('an empty number is asked again, never taken as a caller we do not know', () => {
+  for (const x of ['', ' ', null, undefined, 'caller', '555']) assert.equal(numberMissing(x), true, String(x));
+  for (const x of ['none', 'Anonymous', 'withheld', '(860) 555-0142', '18605550142']) assert.equal(numberMissing(x), false, x);
+  assert.match(ASK_AGAIN, /still holds/); assert.match(String(answerFor('', []).tell), /earlier answer on this same call/);
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');

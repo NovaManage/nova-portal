@@ -71,7 +71,16 @@ export function accountFor(number: string, rows: AccountRow[]): Known | Unknown 
   return hits.length === 1 ? { known: true, row: hits[0] } : { known: false, why: 'more-than-one' };
 }
 
-const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or a message can go to their manager.';
+const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or a message can go to their manager. If an earlier answer on this same call did know them, go by that one.';
+
+/**
+ * The receptionist asked without saying which phone is on the line (owner's test call, Jan 1 2027: the first lookup
+ * knew him, a second one came with an empty number, and she took "not known" as the answer and asked for his address).
+ * An empty number is a mistake of hers, not a caller we don't know: she is told to ask again. A phone that shows no
+ * number is said as "none".
+ */
+export const numberMissing = (said: unknown): boolean => !tenDigits(said) && !/^(none|anonymous|private|withheld|restricted|unknown|unavailable|blocked)$/i.test(String(said ?? '').trim());
+export const ASK_AGAIN = 'Nothing was looked up, because caller_number was empty. What you were already told about this caller on this call still holds: use it. If you still need this, ask again with the caller ID of this call, or with the word none if the call shows no number. Don’t tell the caller.';
 
 /** The answer she gets, every line ready to say. */
 export function answerFor(number: string, rows: AccountRow[], now: Date = new Date()): Record<string, unknown> {
@@ -126,7 +135,7 @@ export function historyFor(number: string, rows: AccountRow[], month: unknown, n
       charges: x.filter((l) => l.kind === 'charge').map(say), charged: dollars(sum(x, 'charge')),
       payments: x.filter((l) => l.kind === 'payment').map(say), paid: dollars(sum(x, 'payment')),
       ...(x.some((l) => l.kind === 'returned') ? { came_back_unpaid: x.filter((l) => l.kind === 'returned').map(say) } : {}),
-      tell: 'Say how many charges or payments there were, then each one. These are all of them for the month. If they still see it differently, a message goes to their manager with what they say is missing.' };
+      tell: 'Say how many charges or payments there were, then each one. These are all the tenant’s own for the month. What a housing program or agency paid isn’t in here; if they ask about that, it goes to their manager. If they still see it differently, a message goes to their manager with what they say is missing.' };
   }
   const months = [...new Set(d.history.map((l) => l.date.slice(0, 7)))].sort().reverse();
   return { known: true, months: months.map((ym) => { const x = d.history!.filter((l) => l.date.startsWith(ym)); return `${name(ym)}: charged ${dollars(sum(x, 'charge'))}, paid ${dollars(sum(x, 'payment'))}`; }), limits,
