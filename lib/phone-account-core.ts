@@ -109,7 +109,7 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
   return {
     known: true,
     // They say who they are; she never says the name first. A number can pass to somebody new, or be borrowed.
-    first_ask: names.length ? `Before anything about the account, ask “Who am I speaking with?”, unless they already said. Go on only if it is ${names.join(' or ')}, a short form of it, or a name that sounds like it. Never say the name before they do. If it is anyone else, say nothing about the account, don’t say whose it is, and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
+    first_ask: names.length ? `Before anything about the account, ask “Who am I speaking with?”, unless they already said. Go on only if it is ${names.join(' or ')}, a short form of it, or a name that sounds like it. Never say the name before they do. If it is anyone else, say nothing about the account, not even that the name doesn’t match, don’t say whose it is, and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
     street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
     ...money,
     ...(d.monthly?.length && !d.in_collections ? { charged_every_month: d.monthly.map((m) => `${m.what}, ${dollars(m.cents)}`) } : {}),
