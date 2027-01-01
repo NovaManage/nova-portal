@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { AppworkError } from '@/lib/appwork';
 import { handleRepairs, type AppworkLink } from '@/lib/phone-watch';
-import { addressOf, appworkUnit, hasMark, matchUnit, mayEnter, orderMark, orderText, sameRepair, unitKey, voicemailBox, voicemailCaller, voicemailTranscript, type KnownUnit } from '@/lib/phone-repairs-core';
+import { addressOf, appworkUnit, hasMark, isTestName, matchUnit, mayEnter, orderMark, orderText, sameRepair, unitKey, voicemailBox, voicemailCaller, voicemailTranscript, type KnownUnit } from '@/lib/phone-repairs-core';
 
 let failures = 0;
 const check = async (name: string, fn: () => void | Promise<void>) => { try { await fn(); console.log('ok  ', name); } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); } };
@@ -88,6 +88,7 @@ await check('the order says who called, lets nobody in without a yes, and can be
   const t = orderText(r);
   assert.match(t, /^Kitchen faucet drips/); assert.match(t, /\(202\) 555-0123/); assert.match(t, /enter: no, call first/);
   assert.ok(hasMark(t, 12)); assert.ok(!hasMark(t, 1)); assert.ok(!hasMark(orderMark(120), 12));
+  for (const n of ['Test Sample', 'test', 'Testing, Sample']) assert.ok(isTestName(n), n); for (const n of ['Sample Tester', 'Testa Sample', '', null]) assert.ok(!isTestName(n as any), String(n));
   assert.ok(mayEnter('Yes, anytime')); for (const v of ['no', '', null, 'yesterday maybe', 'not sure']) assert.ok(!mayEnter(v as any), String(v));
 });
 await check('the same repair is a duplicate; a different one in the same apartment is not', () => {

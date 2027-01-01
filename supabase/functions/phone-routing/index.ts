@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { addressOf, matchUnit, sameRepair } from '../../../lib/phone-repairs-core.ts';
+import { addressOf, isTestName, matchUnit, sameRepair } from '../../../lib/phone-repairs-core.ts';
 
 // Telebroad does not sign its requests, so the unguessable path key is the check.
 // POST /phone-routing/<key>/alert           one call result from the Telebroad alert (one per call, sent when it ends)
@@ -78,7 +78,7 @@ async function saveSend(b: any) {
   if ((recent ?? []).some((x: any) => spot(x.street_address, x.unit) === spot(street, unit))) {
     return json({ sent: true, tell_caller: `The ${SEND[what]} was already asked for today and goes to the email on file. Ask them to check spam. If they still don't have it, take a message for the office.` });
   }
-  const { error } = await db.from('phone_sends').insert({ what, caller_name: clean(b.caller_name, 120), callback_number: phone, street_address: street, city, unit });
+  const { error } = await db.from('phone_sends').insert({ what, caller_name: clean(b.caller_name, 120), callback_number: phone, street_address: street, city, unit, ...(isTestName(b.caller_name) ? { status: 'test' } : {}) });
   if (error) { console.error('send', error.message); return json({ sent: false, tell_caller: 'It could not be sent. Take a message for the office instead.' }); }
   console.log('send saved', what);
   return json({ sent: true, tell_caller: `Tell them the ${SEND[what]} is on its way to the email we have on file and should be there in a few minutes, and that if it can't go by email, someone from the office will get back to them. You don't know the email address and can't change it.` });
@@ -102,7 +102,7 @@ async function saveRepair(b: any) {
   const { data: setting } = await db.from('phone_settings').select('*').eq('id', true).maybeSingle();
   const phone = norm(b.callback_number);
   // A test caller stands in for a real tenant: what they report never becomes a real work order, also once it is live.
-  const status = setting?.repairs_live === true && !(phone in (setting?.test_callers ?? {})) ? 'new' : 'test';
+  const status = setting?.repairs_live === true && !(phone in (setting?.test_callers ?? {})) && !isTestName(b.caller_name) ? 'new' : 'test';
   const row = { caller_name: clean(b.caller_name, 120), callback_number: phone, street_address: street, city, unit, problem,
     location_in_unit: clean(b.location_in_unit, 80), permission_to_enter: clean(b.permission_to_enter, 40) };
   const wrong = await checkUnit(street, unit, city);
