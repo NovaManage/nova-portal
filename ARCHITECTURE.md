@@ -386,7 +386,7 @@ The Compliance morning read (`/api/cron/compliance`) also reads AppWork's make-r
 
 **What stops a step is said one way** (lib/payroll-issues): every guide step not done carries `issues`, each one line saying what is wrong, the item it concerns, and one fix that goes to where it is put right (`<Issues>`/`<Issue>` in components/ui). They say the gates; they change none. They carry the to-do lines' redaction tags and are hidden the same way (redactGuide).
 
-**The phone watcher** (`scripts/sql/2027-02-22-phone-watch.sql`): pg_cron calls `/api/cron/phone-watch` every two minutes, on the odd ones. A part that fails answers 500, so the Overseer is told.
+**The phone watcher** (`scripts/sql/2027-02-22-phone-watch.sql`): pg_cron calls `/api/cron/phone-watch` every two minutes, on the odd ones except :23, which is the AppWork daytime read's own (`scripts/sql/2027-02-28-phone-watch-clear-of-compliance.sql`). A part that fails answers 500, so the Overseer is told.
 
 **Inventory** (`scripts/sql/2027-01-10-inventory.sql`): pg_cron calls `/api/cron/inventory-weekly` Mondays at 11:41 and 12:41 UTC; the route goes on only at 7 AM New York, prepares last week's run, posts it if posting by itself is on, and emails the run to the Inventory lead (`inventory_lead_recipients`). `/api/cron/inventory-watch` runs every two hours in the day: each morning it reads every confirmed location's units (`inventory_units`, GET only), and each time whether the posted bills were paid.
 
