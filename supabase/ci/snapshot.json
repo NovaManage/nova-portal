@@ -214,7 +214,8 @@
     "2027-02-20-compliance-tech-activity.sql",
     "2027-02-21-compliance-tech-activity-change-log.sql",
     "2027-02-22-phone-watch.sql",
-    "2027-02-23-phone-unreturned.sql"
+    "2027-02-23-phone-unreturned.sql",
+    "2027-02-24-phone-sends.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
