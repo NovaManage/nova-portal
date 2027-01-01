@@ -11081,9 +11081,10 @@ CREATE TABLE public.phone_sends (
     to_phone text,
     location_id integer,
     tenant_id integer,
+    details jsonb,
     CONSTRAINT phone_sends_status_check CHECK ((status = ANY (ARRAY['new'::text, 'sent'::text, 'needs_person'::text, 'test'::text, 'failed'::text]))),
     CONSTRAINT phone_sends_via_check CHECK ((via = ANY (ARRAY['email'::text, 'text'::text]))),
-    CONSTRAINT phone_sends_what_check CHECK ((what = ANY (ARRAY['statement'::text, 'lease'::text, 'repairs'::text, 'payment_options'::text, 'app_setup'::text, 'cashpay'::text, 'office'::text, 'apply'::text])))
+    CONSTRAINT phone_sends_what_check CHECK ((what = ANY (ARRAY['statement'::text, 'lease'::text, 'repairs'::text, 'payment_options'::text, 'app_setup'::text, 'cashpay'::text, 'office'::text, 'apply'::text, 'apartments'::text])))
 );
 
 ALTER TABLE public.phone_sends OWNER TO postgres;
