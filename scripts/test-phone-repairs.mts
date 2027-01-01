@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { AppworkError } from '@/lib/appwork';
 import { handleRepairs, type AppworkLink } from '@/lib/phone-watch';
-import { addressOf, appworkUnit, hasMark, isTestName, matchUnit, mayEnter, orderMark, orderText, sameRepair, unitKey, voicemailBox, voicemailCaller, voicemailTranscript, type KnownUnit } from '@/lib/phone-repairs-core';
+import { addressOf, appworkUnit, hasMark, isTestName, matchUnit, mayEnter, orderMark, orderText, personAnswered, sameRepair, unitKey, voicemailBox, voicemailCaller, voicemailTranscript, type KnownUnit } from '@/lib/phone-repairs-core';
 
 let failures = 0;
 const check = async (name: string, fn: () => void | Promise<void>) => { try { await fn(); console.log('ok  ', name); } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); } };
@@ -88,6 +88,11 @@ await check('the order says who called, lets nobody in without a yes, and can be
   const t = orderText(r);
   assert.match(t, /^Kitchen faucet drips/); assert.match(t, /\(202\) 555-0123/); assert.match(t, /enter: no, call first/);
   assert.ok(hasMark(t, 12)); assert.ok(!hasMark(t, 1)); assert.ok(!hasMark(orderMark(120), 12));
+  for (const to of ['726', 'plugin:726', '0618892', '69402', '600', '18602568000']) {
+    assert.equal(personAnswered('incoming', { statusText: 'Answered', status: 1, calledNumber: to }), false, `${to}: only she answered`);
+    assert.equal(personAnswered('incoming', { statusText: 'Answered by 2 people', status: 2, calledNumber: to }), true, `${to}: passed on and answered`);
+  }
+  assert.equal(personAnswered('incoming', { statusText: 'Answered', status: 1, calledNumber: '8072' }), true); assert.equal(personAnswered('outgoing', { statusText: 'Answered', status: 1, calledNumber: '12025550123' }), true); assert.equal(personAnswered('incoming', { statusText: 'Missed', status: 0, calledNumber: '8072' }), false);
   for (const n of ['Test Sample', 'test', 'Testing, Sample']) assert.ok(isTestName(n), n); for (const n of ['Sample Tester', 'Testa Sample', '', null]) assert.ok(!isTestName(n as any), String(n));
   assert.ok(mayEnter('Yes, anytime')); for (const v of ['no', '', null, 'yesterday maybe', 'not sure']) assert.ok(!mayEnter(v as any), String(v));
 });

@@ -162,3 +162,20 @@ export function voicemailTranscript(m: { html: string | null; text: string | nul
   const said = i < 0 ? '' : lines[i].replace(/^transcript(ion)?\s*:?\s*/i, '') || lines[i + 1] || '';
   return !said || /^(n\/?a|none|-)$/i.test(said) ? 'No transcript. Listen to the recording.' : said.slice(0, 2000);
 }
+
+/**
+ * Where a call is the receptionist's own: her line, the closed-hours menu, the extensions in front of her, the
+ * plugin Telebroad shows for the flow since the main numbers go straight to it (Jan 1 2027), and those numbers.
+ */
+const HER_LINES = new Set(['0618892', '0618876', '69402', '726', '600', '601', '602', '8602568000', '8602001676', '8607247028', '8609205150']);
+/**
+ * Whether a person picked up. Telebroad's numeric status is how many answered, and she counts as one, so on her
+ * lines it takes two. A call transferred on to someone's voicemail comes back as 1, which is right: nobody helped them.
+ * It decides whether the next call is a repeat caller's, so a call only she took must never look answered.
+ */
+export function personAnswered(kind: 'incoming' | 'outgoing', b: { statusText?: unknown; status?: unknown; calledNumber?: unknown }): boolean {
+  if (!/^answered/i.test(String(b.statusText ?? ''))) return false;
+  const to = String(b.calledNumber ?? '').replace(/\D/g, '');
+  if (kind === 'outgoing' || !HER_LINES.has(to.length === 11 ? to.replace(/^1/, '') : to)) return true;
+  return Number(b.status) >= 2;
+}
