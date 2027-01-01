@@ -7,13 +7,13 @@
 import { isEmail } from '@/lib/notify/address';
 import type { TextKind } from '@/lib/phone-account-core';
 
-export const SEND_KINDS = ['statement', 'lease', 'repairs', 'payment_options'] as const;
+export const SEND_KINDS = ['statement', 'lease', 'repairs', 'payment_options', 'apartments'] as const;
 export type SendKind = (typeof SEND_KINDS)[number];
 export const SEND_WORDS: Record<SendKind | TextKind, string> = {
   statement: 'account statement', lease: 'copy of the lease', repairs: 'repair update', payment_options: 'ways to pay',
-  app_setup: 'tenant app setup', cashpay: 'CashPay steps', apply: 'the application link', office: 'office address',
+  app_setup: 'tenant app setup', cashpay: 'CashPay steps', apply: 'the application link', apartments: 'list of open apartments', office: 'office address',
 };
-export type SendRequest = { id: number; what: SendKind | TextKind; via?: 'email' | 'text' | null; to_phone?: string | null; location_id?: number | null; tenant_id?: number | null; caller_name: string | null; callback_number: string | null; street_address: string; city: string | null; unit: string | null; created_at: string };
+export type SendRequest = { id: number; what: SendKind | TextKind; via?: 'email' | 'text' | null; to_phone?: string | null; location_id?: number | null; tenant_id?: number | null; caller_name: string | null; callback_number: string | null; street_address: string; city: string | null; unit: string | null; created_at: string; /** What they are looking for, for a list of apartments. */ details?: Record<string, unknown> | null };
 
 /** A current tenant as Rent Manager gives one, with its contacts and leases. */
 export type RmResident = {

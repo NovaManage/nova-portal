@@ -120,14 +120,22 @@ export function apartmentsFor(ask: { near?: unknown; bedrooms?: unknown; town?: 
   const where = said.group ?? (said.towns.length && !said.streets.length ? said.towns.join(' and ') : null);
   return {
     found: fits.length > 0,
-    how_many: fits.length ? `${sum(fits)} ${size}${sum(fits) === 1 ? '' : 's'} open${where ? ` in ${where}` : ' in all our towns'}, in ${new Set(fits.map((x) => x.street)).size} building${new Set(fits.map((x) => x.street)).size === 1 ? '' : 's'}, from ${dollars(tens(fits)[0])} to ${dollars(tens(fits)[1])} a month.${max ? ` ${sum(within) || 'None'} at or under ${dollars(max)}.` : ''}`
-      : `No ${size} open${where ? ` in ${where}` : ''} right now.`,
+    how_many: fits.length ? `${sum(fits)} open ${want === null ? '' : `${size} `}apartment${sum(fits) === 1 ? '' : 's'} in ${where ?? 'all our towns'}, in ${new Set(fits.map((x) => x.street)).size} building${new Set(fits.map((x) => x.street)).size === 1 ? '' : 's'}, from ${dollars(tens(fits)[0])} to ${dollars(tens(fits)[1])} a month.${max ? ` ${sum(within) || 'None'} at or under ${dollars(max)}.` : ''}`
+      : `No open ${want === null ? '' : `${size} `}apartment${where ? ` in ${where}` : ''} right now.`,
     ...(said.streets.length ? { on_what_they_named: onStreet } : {}),
     ...(closest.length ? { closest_to_there: closest.map(line) } : {}),
     ...(max ? { at_or_under_their_rent: within.sort(targets.length ? byDist : byRent).map(line), ...(fits.some(near) ? { a_little_more: fits.filter(near).sort(byRent).slice(0, 5).map(line) } : {}) } : {}),
     everything_open: (fits.length ? all : [...scope.length ? scope : list].sort(byRent)).map(line),
     ...(said.left.length && !said.streets.length && !said.area && !said.group && !said.towns.length ? { place_not_known: 'The place they named isn’t a street or area you can place. Ask what it’s close to: a street, a hospital, downtown.' } : {}),
-    application_fee: facts.fee, showings: facts.showings, documents: facts.documents, money_to_move_in: facts.move_in, comes_with: facts.appliances ?? null, signing: facts.signing ?? null, can_text_application: !!facts.apply_url,
+    application_fee: facts.fee, showings: facts.showings, documents: facts.documents, money_to_move_in: facts.move_in, comes_with: facts.appliances ?? null, signing: facts.signing ?? null, can_text_application: !!facts.apply_url, can_send_these: 'By text to this phone, or by email to a tenant’s address on file: send_to_resident, what: apartments, with the same place, size and rent.', specials: 'None are noted. Leasing would know of any, and sets any different price.',
     tell: 'This is everything open, so you can answer any follow-up from it without looking again: another street, another price, how many, what’s closest. Start with what they named. If nothing is there, say so and go straight to the closest one or two with how far they are. Say two or three at a time, with street, rent and what’s included, and offer more. Where something isn’t stated, such as heat or parking, say Leasing can confirm it. Nothing is held for anyone. To see one: name, number, which one, and two days and times, sent to Leasing.',
   };
+}
+
+/** What goes in the text or email when they ask to have them in writing: what they named, then the closest, then by price. At most `max`. Pure. */
+export function apartmentsToSend(ask: { near?: unknown; bedrooms?: unknown; town?: unknown; max_rent?: unknown }, list: Offered[], facts: LeasingFacts, max = 6): string[] {
+  const r = apartmentsFor(ask, list, facts) as any;
+  if (!r.found) return [];
+  const named = (Object.values(r.on_what_they_named ?? {}) as string[][]).flat().filter((l) => !/^No(thing)?\b/.test(l));
+  return [...new Set<string>([...named, ...(r.closest_to_there ?? []), ...(r.at_or_under_their_rent ?? []), ...(r.closest_to_there || r.at_or_under_their_rent ? [] : r.everything_open)])].slice(0, max);
 }

@@ -27,6 +27,8 @@ export type AccountData = {
   /** Every charge that repeats each month, the deposits held, the lease terms on record (newest first) and the day they moved
    *  in: asked on the owner's test call, and all of it was in Rent Manager (Jan 1 2027: "Give her EVERYTHING"). */
   monthly?: Array<{ what: string; cents: number }>; deposits?: Array<{ what: string; cents: number }>;
+  /** Leases on other apartments before this one. Rent Manager doesn't always say which apartment. */
+  before?: Array<{ from: string; to: string; home: string | null }>;
   terms?: Array<{ from: string; to: string | null }>; moved_in?: string | null; with_nova_since?: string | null; due_day?: number | null;
   /** Repairs finished in the last 60 days, newest first. */
   repairs_done?: Array<{ number: number; what: string; opened: string; done: string }> | null;
@@ -119,7 +121,8 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
     lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${fullDay(d.lease_end)}.` : `The last lease on file ended ${fullDay(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
     ...(d.terms?.length ? { lease_started: ((t) => (t ? `The current term started ${fullDay(t.from)}.` : 'No term has started yet.'))(d.terms.find((t) => t.from <= today)),
       lease_terms: `${d.terms.length} term${d.terms.length === 1 ? '' : 's'} on file${d.terms.length > 1 ? `, so renewed ${d.terms.length === 2 ? 'once' : `${d.terms.length - 1} times`} that we can see` : ''}: ${d.terms.map((t) => `${fullDay(t.from)} to ${t.to ? fullDay(t.to) : 'no end date'}`).join('; ')}.${d.with_nova_since && d.with_nova_since < d.terms[d.terms.length - 1].from ? ' Earlier ones may not be on file.' : ''}` } : {}),
-    ...(d.moved_in ? { moved_in: `${fullDay(d.moved_in)}${d.with_nova_since && d.with_nova_since < d.moved_in ? ` to this apartment; on our books since ${fullDay(d.with_nova_since)}` : ''}.` } : {}),
+    // Two dates with no reason sounded like a mistake (owner's test call, Jan 1 2027): she had moved from one apartment to another.
+    ...(d.moved_in ? { moved_in: d.before?.length ? `With Nova since ${fullDay(d.before[0].from)}. ${d.before.map((b) => `${b.home ? `Lived at ${b.home}` : 'Had an earlier lease (which apartment isn’t noted)'} from ${fullDay(b.from)} to ${fullDay(b.to)}.`).join(' ')} The lease for this apartment began ${fullDay(d.moved_in)}. Asked when they moved in, give both dates together with why there are two.` : `${fullDay(d.moved_in)}.` } : {}),
     open_repairs: fresh ? (fresh.length ? fresh.map((r) => `${r.what}, opened ${day(r.opened)}, work order ${r.number}: ${r.status}`) : 'None open.') : 'Can’t be seen right now. Offer a message to their manager.',
     ...(d.repairs_done?.length && fresh ? { finished_repairs: d.repairs_done.map((r) => `${r.what}, work order ${r.number}, opened ${day(r.opened)}, marked finished ${day(r.done)}`), if_not_fixed: 'If they say a finished one isn’t fixed, believe them: record it again and say it came back.' } : {}),
     ...(d.building?.length ? { building: d.building.map((b) => `${b.what}: ${b.units} other apartments in the building reported it too, since ${day(b.since)}, and it is with maintenance. Tell them if that is what they are calling about.`) } : {}),
@@ -156,7 +159,7 @@ export function historyFor(number: string, rows: AccountRow[], month: unknown, n
 /* ------------------------------------------------------------------ texts */
 
 /** What can be texted. `generic` ones say nothing about an account, so they may go to any caller's own number. */
-export const TEXT_KINDS = { statement: false, repairs: false, app_setup: false, payment_options: true, cashpay: true, office: true, apply: true } as const;
+export const TEXT_KINDS = { statement: false, repairs: false, app_setup: false, payment_options: true, cashpay: true, office: true, apply: true, apartments: true } as const;
 export type TextKind = keyof typeof TEXT_KINDS;
 
 /**
@@ -164,7 +167,7 @@ export type TextKind = keyof typeof TEXT_KINDS;
  */
 export const FEES = { credit: '3.09%', debit: '$7.12', cashpay: '$4.00' } as const;
 const PHONE = '860-256-8000';
-export function textFor(kind: TextKind, x: { account?: AccountData | null; code?: string | null; app?: { community: string; account: string; twaId: string } | null; readAt?: string | null; applyUrl?: string | null; applyFee?: string | null }): string | null {
+export function textFor(kind: TextKind, x: { account?: AccountData | null; code?: string | null; app?: { community: string; account: string; twaId: string } | null; readAt?: string | null; applyUrl?: string | null; applyFee?: string | null; homes?: string[] | null }): string | null {
   const site = x.code ? `${x.code}.twa.rentmanager.com` : null, d = x.account;
   const end = ` Questions? Call ${PHONE}.`;
   switch (kind) {
@@ -185,6 +188,8 @@ export function textFor(kind: TextKind, x: { account?: AccountData | null; code?
       return `Nova Management: ways to pay rent. App: rmResident, company code ${x.code}. Online: ${site}. Bank account free, credit card ${FEES.credit}, debit ${FEES.debit}. Check or money order: 36 Forest St, Hartford, Mon-Fri 9-5. Cash: CashPay, ${FEES.cashpay}.${end}`;
     case 'cashpay':
       return `Nova Management: CashPay. 1) Get your CashPay number from your property manager. 2) Find a store: paylease.com/cashpay/locations. 3) Say it is a bill payment to PayLease through CheckFreePay, not MoneyGram. No PIN. Fee ${FEES.cashpay}. Keep the receipt.${end}`;
+    case 'apartments':
+      return x.homes?.length ? `Nova Management: open apartments\n${x.homes.map((h, i) => `${i + 1}. ${h}`).join('\n')}${x.applyUrl ? `\nApply: ${x.applyUrl}${x.applyFee ? ` ${x.applyFee}` : ''}` : ''}\nTo see one, call ${PHONE}. Openings change daily.` : null;
     case 'apply':
       return x.applyUrl ? `Nova Management: apply for an apartment here: ${x.applyUrl}${x.applyFee ? ` ${x.applyFee}` : ''} Have recent pay stubs ready.${end}` : null;
     case 'office':

@@ -14,7 +14,7 @@ import { appworkUnit, matchUnit } from '@/lib/phone-repairs-core';
 import { places, type PhoneSettings } from '@/lib/phone-watch';
 import { textFor, type AccountRow, type TextKind } from '@/lib/phone-account-core';
 import { sendSms } from '@/lib/telebroad';
-import { leasingFacts } from '@/lib/phone-apartments';
+import { leasingFacts, openApartments } from '@/lib/phone-apartments';
 import { SEND_KINDS, repairLines, residentOf, senderFor, type From, type RepairLine, type Resident, type RmResident, type SendKind, type SendRequest } from '@/lib/phone-sends-core';
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -25,7 +25,9 @@ export type Sent = { kind: SendKind; resident: Resident; place: string; balanceC
   /** Open Section 8 charges in the balance, which the housing program pays. */
   housingCents?: number; repairs?: RepairLine[];
   /** What the tenant app asks for, when all of it is known. */
-  app?: { code: string; community: string; account: string; twaId: string } };
+  app?: { code: string; community: string; account: string; twaId: string };
+  /** Open apartments, a line each, and where to apply. */
+  homes?: string[]; applyUrl?: string | null };
 export type SendsMail = {
   resident: (to: string, s: Sent, files: MailFile[], from: From) => Promise<void>;
   person: (to: string, r: SendRequest, why: string) => Promise<void>;
@@ -88,7 +90,7 @@ async function openHousing(location: number, tenantId: number): Promise<number> 
 
 const isEmailKind = (k: string): k is SendKind => (SEND_KINDS as readonly string[]).includes(k);
 /** The email that says the same as a text that could not be sent. */
-const EMAIL_FOR: Record<TextKind, SendKind | null> = { statement: 'statement', repairs: 'repairs', app_setup: 'payment_options', payment_options: 'payment_options', cashpay: 'payment_options', office: null, apply: null };
+const EMAIL_FOR: Record<TextKind, SendKind | null> = { statement: 'statement', repairs: 'repairs', app_setup: 'payment_options', payment_options: 'payment_options', cashpay: 'payment_options', office: null, apply: null, apartments: 'apartments' };
 
 export type SendsResult = { sent: number; person: number; failed: string[] };
 
@@ -97,7 +99,7 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
   const mode = settings.sends_to;
   if (!mode) return out;
   if (mode !== 'resident' && !isEmail(mode)) throw new Error('phone_settings.sends_to is neither "resident" nor an email address.');
-  const { data, error } = await db.from('phone_sends').select('id, what, caller_name, callback_number, street_address, city, unit, created_at, via, to_phone, location_id, tenant_id').eq('status', 'new').order('id').limit(10);
+  const { data, error } = await db.from('phone_sends').select('id, what, caller_name, callback_number, street_address, city, unit, created_at, via, to_phone, location_id, tenant_id, details').eq('status', 'new').order('id').limit(10);
   if (error) throw new Error(`What residents asked for could not be read: ${error.message}`);
   if (!data?.length) return out;
   const { known, appworkProperty } = await link.places(db);
@@ -131,9 +133,10 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
       const community = settings.communities?.[String(r.location_id)];
       if (who && who.tenantId === row.tenant_id && community && who.twaId) app = { community, account: who.displayId, twaId: who.twaId };
     }
-    const leasing = kind === 'apply' ? await leasingFacts(db) : null;
-    const body = textFor(kind, { applyUrl: leasing?.apply_url, applyFee: leasing?.fee, account: row?.data, code: settings.app_code, app, readAt: row?.read_at });
+    const leasing = kind === 'apply' || kind === 'apartments' ? await leasingFacts(db) : null, homes = kind === 'apartments' ? (await openApartments(db, r.details ?? {})).slice(0, 4) : null;
+    const body = textFor(kind, { homes, applyUrl: leasing?.apply_url, applyFee: leasing?.fee, account: row?.data, code: settings.app_code, app, readAt: row?.read_at });
     if (!body && kind === 'apply') throw new Error('No application link is confirmed in Leasing’s building facts.');
+    if (!body && kind === 'apartments') { await settle(r, 'failed', 'Nothing open fits any more, so nothing was texted.'); return; }
     if (!body) { await toPerson(r, 'There was not enough on the account to text it.'); return; }
     await settle(r, 'sent', 'Texted to the number that called.');
     try { await link.text(settings.text_line, to, body); out.sent++; }
@@ -168,6 +171,9 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
         const s = await link.statement(p, who.resident);
         if (!s.ties) { await toPerson(r, 'The tenant’s transactions do not add up to their balance in Rent Manager, so no statement was sent.'); continue; }
         sent.balanceCents = s.balanceCents; sent.housingCents = s.housingCents; files = [s.file];
+      } else if (r.what === 'apartments') {
+        sent.homes = await openApartments(db, r.details ?? {}); sent.applyUrl = (await leasingFacts(db)).apply_url;
+        if (!sent.homes.length) { await settle(r, 'failed', 'Nothing open fits any more, so nothing was sent.'); continue; }
       } else if (r.what === 'lease') {
         files = await link.lease(p, who.resident);
         if (!files.length) { await toPerson(r, 'No lease was found in Rent Manager.'); continue; }

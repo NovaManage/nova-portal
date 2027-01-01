@@ -120,6 +120,7 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
     for (const l of t.Leases ?? []) for (const x of [...(l.LeaseRenewals ?? []), ...((l.LeaseRenewals ?? []).length ? [] : [l])]) { const f = day(x.StartDate), made = String(x.CreateDate ?? ''); if (f && (!terms.has(f) || terms.get(f)!.made < made)) terms.set(f, { from: f, to: day(x.EndDate) || null, made }); }
     const whole = joinHistory(fresh, readFrom, o.earlier?.(loc, id) ?? null), risk = riskProtection(whole.history, today);
     const repeats = (t.RecurringCharges ?? []).filter((c: any) => !aboutHousing(c.ChargeTypeID) && cents(c.Amount) > 0 && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today)).map((c: any) => ({ what: wordsOf(c.ChargeTypeID), cents: cents(c.Amount) }));
+    const before = (t.Leases ?? []).filter((l: any) => l !== leases[0] && day(l.MoveInDate) && day(l.MoveOutDate) && day(l.MoveOutDate) < (day(leases[0].MoveInDate) || today)).map((l: any) => { const h = Number(l.UnitID) > 0 ? homeOf(loc, Number(l.UnitID)) : null; return { from: day(l.MoveInDate), to: day(l.MoveOutDate), home: h ? `${h.street}, apartment ${h.unit}` : null }; }).sort((a: any, b: any) => a.from.localeCompare(b.from));
     const movedIn = (t.Leases ?? []).map((l: any) => day(l.MoveInDate)).filter(Boolean).sort();
     const data: AccountData = {
       names: [...new Set<string>(people.map((c: any) => String(c.FirstName ?? '').trim()).filter(Boolean))], street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
@@ -134,7 +135,7 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
       ...whole,
       monthly: risk && !repeats.some((x: { what: string }) => x.what === risk.what) ? [...repeats, risk] : repeats,
       deposits: (t.SecurityDepositSummaries ?? []).filter((x: any) => cents(x.Amount) > 0).map((x: any) => ({ what: wordsOf(x.ChargeTypeID).replace(/^Security Deposits$/i, 'Security deposit'), cents: cents(x.Amount) })),
-      terms: [...terms.values()].sort((a, b) => b.from.localeCompare(a.from)).map(({ from, to }) => ({ from, to })), moved_in: day(leases[0].MoveInDate) || null, with_nova_since: movedIn[0] ?? null, due_day: Number(t.RentDueDay) || null,
+      terms: [...terms.values()].sort((a, b) => b.from.localeCompare(a.from)).map(({ from, to }) => ({ from, to })), before, moved_in: day(leases[0].MoveInDate) || null, with_nova_since: movedIn[0] ?? null, due_day: Number(t.RentDueDay) || null,
       repairs_done: home.done ?? null,
       reach: { phones: [...new Set<string>(phones.map((p: any) => p.n.slice(-4)))], email: emailHint(main?.Email) },
     };
