@@ -111,6 +111,9 @@ export function appworkUnit<U extends { number: string }>(units: U[], rmName: st
 export const orderMark = (id: number) => `Phone request ${id}.`;
 export const hasMark = (description: unknown, id: number) => String(description ?? '').includes(orderMark(id));
 
+/** Staff trying her out give their name as "Test …" (owner, Jan 1 2027): what they ask for is saved and never acted on. Only the name decides, so "the smoke detector test fails" stays a real repair. */
+export const isTestName = (name: string | null | undefined) => /^\s*(this is a )?test(ing|er)?\b/i.test(String(name ?? ''));
+
 /** Only a clear yes lets a technician in. */
 export const mayEnter = (v: string | null | undefined) => /^(yes|y|true)\b/i.test(String(v ?? '').trim());
 export const phoneWords = (v: string | null | undefined) => {
