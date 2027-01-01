@@ -48,7 +48,7 @@ check('Home warns until a run passes, and says nothing after one does', () => {
   assert.equal(homeWarning(null), null);
   assert.equal(homeWarning({ ran_at: '2026-11-23T12:15:00Z', ok: true, failed: [] }), null);
   const w = homeWarning({ ran_at: '2026-11-23T12:15:00Z', ok: false, failed: rules([3]).filter((r) => !r.ok) })!;
-  assert.match(w.title, /Nov 23 found a problem/);
+  assert.match(w.title, /Nov 23(, 2026)? found a problem/);
   assert.deepEqual(w.lines, ['Rule 3, Rule title 3: Found thing 3']);
 });
 

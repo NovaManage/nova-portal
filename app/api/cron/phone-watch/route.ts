@@ -2,14 +2,15 @@ import { cronRefusal } from '@/lib/cron-auth';
 import { NextResponse, type NextRequest } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { emails, mailerConfigured, sendMail } from '@/lib/mailer';
+import { handleSends, type SendsMail } from '@/lib/phone-sends';
 import { handleRepairs, phoneSettings, shareVoicemails, type PhoneMail } from '@/lib/phone-watch';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 /**
- * Every two minutes (public.trigger_phone_watch): repairs the after-hours receptionist took become AppWork work
- * orders, and an All PM voicemail is emailed to the whole group (lib/phone-watch). Guarded by CRON_SECRET.
+ * Every two minutes (public.trigger_phone_watch): repairs the receptionist took become AppWork work
+ * orders, what a resident asked her for is sent to the email on file (lib/phone-sends), and an All PM voicemail is emailed to the whole group (lib/phone-watch). Guarded by CRON_SECRET.
  * One part failing never stops the other; either failing answers 500, so the Overseer hears of it.
  */
 export async function GET(req: NextRequest) {
@@ -30,7 +31,12 @@ export async function GET(req: NextRequest) {
   let settings;
   try { settings = await phoneSettings(db); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
   const repairs = await part(() => handleRepairs(db, settings, mail));
+  const sendsMail: SendsMail = {
+    resident: async (to, s, files) => { const m = emails.phoneSend(s); await sendMail(to, m.subject, m.html, files); },
+    person: async (to, r, why) => { const m = emails.phoneSendPerson(r, why); await sendMail(to, m.subject, m.html, [], undefined, to); },
+  };
+  const sends = await part(() => handleSends(db, settings, sendsMail));
   const voicemails = await part(() => shareVoicemails(db, settings, mail));
   if (failed.length) console.error('phone-watch:', failed.join(' | '));
-  return NextResponse.json({ repairs, voicemails, failed }, { status: failed.length ? 500 : 200 });
+  return NextResponse.json({ repairs, sends, voicemails, failed }, { status: failed.length ? 500 : 200 });
 }
