@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { addressOf, isTestName, matchUnit, sameRepair } from '../../../lib/phone-repairs-core.ts';
+import { addressOf, isTestName, matchUnit, personAnswered, sameRepair } from '../../../lib/phone-repairs-core.ts';
 
 // Telebroad does not sign its requests, so the unguessable path key is the check.
 // POST /phone-routing/<key>/alert           one call result from the Telebroad alert (one per call, sent when it ends)
@@ -10,7 +10,6 @@ import { addressOf, isTestName, matchUnit, sameRepair } from '../../../lib/phone
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const LOOKBACK_HOURS = 72, KEEP_DAYS = 14;
 // Repairs become work orders only when phone_settings.repairs_live is true; until then they are stored as tests.
-const AI_LINES = new Set(['0618892', '0618876', '69402']);   // 69402: the closed-hours menu, which passes calls to her
 let key: string | null = null;
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
@@ -26,15 +25,6 @@ const same = (a: string, b: string) => {
   return r === 0;
 };
 const iso = (s: unknown) => Number(s) > 1e9 ? new Date(Number(s) * 1000).toISOString() : null;
-
-// Telebroad's numeric status is how many answered. The AI receptionist counts as one,
-// so on her lines a person picked up only when it is 2 or more. A call that was picked up and
-// then transferred to someone's voicemail comes back as 1, which is right: nobody helped them.
-const personAnswered = (kind: string, b: any) => {
-  if (!/^answered/i.test(String(b.statusText ?? ''))) return false;
-  if (kind === 'outgoing' || !AI_LINES.has(digits(b.calledNumber))) return true;
-  return Number(b.status) >= 2;
-};
 
 async function decide(caller: string): Promise<[string, string]> {
   if (!caller) return ['first', 'no caller number'];
