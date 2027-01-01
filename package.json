@@ -35,6 +35,7 @@
     "test:violations": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-violations.mts",
     "test:permissions": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-permissions.mts",
     "test:phone-repairs": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-phone-repairs.mts",
+    "test:phone-account": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-phone-account.mts",
     "test:phone-sends": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-phone-sends.mts",
     "test:phone-unreturned": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-phone-unreturned.mts",
     "test:shared": "node --import ./scripts/alias.mjs --experimental-strip-types --no-warnings scripts/test-shared.mts",

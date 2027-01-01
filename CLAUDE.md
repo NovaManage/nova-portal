@@ -42,6 +42,7 @@ Tests are plain Node scripts in `scripts/test-*.mts`, one npm script each. Run t
 | Compliance / AppWork | `npm run test:compliance`, `npm run test:make-ready`, `npm run test:tubs` |
 | Phone repairs and All PM voicemail (exact apartment, one order, one email) | `npm run test:phone-repairs` |
 | What a resident asks the receptionist to send (one resident, email on file only, what goes to a person) | `npm run test:phone-sends` |
+| What the receptionist may tell a caller on their own number (one tenant, Section 8 apart, texts) | `npm run test:phone-account` |
 | Callers nobody got back to (who is listed, working days) | `npm run test:phone-unreturned` |
 | Leasing (Zillow emails) | `npm run test:leasing` |
 | Inventory (costs, reading, Spanish words, weekly run) | `npm run test:inventory` |

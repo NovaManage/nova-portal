@@ -339,12 +339,13 @@ export const emails = {
         'Sign up in the Flex app or at <a href="https://getflex.com">getflex.com</a>. Flex decides if you are approved.',
         'You pay Flex the first part when rent is due. Flex sends us the full rent, and you pay Flex the rest later in the month.',
         'Flex charges its own fees: $5.99 a month, 0.6% of your rent, and up to 3% of the part you pay later. A credit card adds 2.5%. Flex can change these; the app shows yours.']);
-    const b = s.balanceCents ?? 0;
+    // Section 8 money on the ledger is the housing program's to pay, so it is never called the tenant's (owner's collections rule).
+    const housing = s.housingCents ?? 0, b = (s.balanceCents ?? 0) - housing;
     const body = s.kind === 'statement'
-      ? `<p style="margin:0 0 12px">${b > 0 ? `Your balance today is <b>${fmtMoney(b / 100)}</b>.` : b < 0 ? `You have a credit of <b>${fmtMoney(-b / 100)}</b>.` : 'Your balance today is <b>$0.00</b>.'} Your full statement is attached.</p><p style="margin:0">Ways to pay:</p>${pay}`
+      ? `<p style="margin:0 0 12px">${b > 0 ? `Your balance today is <b>${fmtMoney(b / 100)}</b>.` : b < 0 ? `You have a credit of <b>${fmtMoney(-b / 100)}</b>.` : 'Your balance today is <b>$0.00</b>.'}${housing > 0 ? ` That is your own part. The attached statement also shows ${fmtMoney(housing / 100)} that the housing program still has to pay.` : ''} Your full statement is attached.</p><p style="margin:0">Ways to pay:</p>${pay}`
       : s.kind === 'lease' ? '<p style="margin:0">The lease we have on file for you is attached.</p>'
       : s.kind === 'payment_options' ? `<p style="margin:0">Here is how to pay your rent, step by step.</p>${pay}`
-      : s.repairs?.length ? `<p style="margin:0 0 6px">Your open repairs:</p><ul style="margin:0;padding-left:18px">${s.repairs.map((r) => `<li>Work order ${r.number}, opened ${escHtml(fmtDate(r.opened))}: ${escHtml(r.status)}</li>`).join('')}</ul>`
+      : s.repairs?.length ? `<p style="margin:0 0 6px">Your open repairs:</p><ul style="margin:0;padding-left:18px">${s.repairs.map((r) => `<li>${escHtml(r.what)}: work order ${r.number}, opened ${escHtml(fmtDate(r.opened))}: ${escHtml(r.status)}</li>`).join('')}</ul>`
       : '<p style="margin:0">We have no open repairs for your apartment. If something needs fixing, call us and we will record it.</p>';
     const title = { statement: 'Your account statement', lease: 'Your lease', repairs: 'Your repairs', payment_options: 'Ways to pay your rent' }[s.kind];
     return { subject: `${title} - Nova Management`, html: shell(title, hello + body + end) };
