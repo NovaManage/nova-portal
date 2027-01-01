@@ -11015,6 +11015,10 @@ CREATE TABLE public.phone_settings (
     holidays date[] DEFAULT '{}'::date[] NOT NULL,
     sends_to text,
     manager_emails jsonb DEFAULT '{}'::jsonb NOT NULL,
+    service_email text,
+    service_mailbox text,
+    app_code text,
+    communities jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT phone_settings_id_check CHECK (id)
 );
 
