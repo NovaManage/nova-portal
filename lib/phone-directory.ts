@@ -95,8 +95,9 @@ async function readLocation(rm: RmClient, loc: number, now: Date): Promise<Locat
 export type DirectoryResult = { saved: number; removed: number; orders: number; failed: string[] };
 export async function refreshDirectory(db: any, now: Date = new Date()): Promise<DirectoryResult> {
   const out: DirectoryResult = { saved: 0, removed: 0, orders: 0, failed: [] };
+  const admin = db;   // the server's own client: which tenants have a case open, and nothing else about it
   const [{ known, appworkProperty }, cases] = await Promise.all([places(db),
-    readAll(() => db.from('collections_cases').select('location_id, tenant_id').eq('status', 'open').order('id'))]);
+    readAll(() => admin.from('collections_cases').select('location_id, tenant_id').eq('status', 'open').order('id'))]);
   if (cases.error) throw new Error(`The open collections cases could not be read: ${cases.error.message}`);
   const inCollections = new Set(cases.data.map((c: any) => `${c.location_id}:${c.tenant_id}`));
   const units = new Map(known.filter((u) => u.rm_location_id && u.rm_unit_id).map((u) => [`${u.rm_location_id}:${u.rm_unit_id}`, u]));
