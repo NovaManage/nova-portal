@@ -14,6 +14,7 @@ import { appworkUnit, matchUnit } from '@/lib/phone-repairs-core';
 import { places, type PhoneSettings } from '@/lib/phone-watch';
 import { textFor, type AccountRow, type TextKind } from '@/lib/phone-account-core';
 import { sendSms } from '@/lib/telebroad';
+import { leasingFacts } from '@/lib/phone-apartments';
 import { SEND_KINDS, repairLines, residentOf, senderFor, type From, type RepairLine, type Resident, type RmResident, type SendKind, type SendRequest } from '@/lib/phone-sends-core';
 
 const MINUTE = 60_000, DAY = 86_400_000;
@@ -87,7 +88,7 @@ async function openHousing(location: number, tenantId: number): Promise<number> 
 
 const isEmailKind = (k: string): k is SendKind => (SEND_KINDS as readonly string[]).includes(k);
 /** The email that says the same as a text that could not be sent. */
-const EMAIL_FOR: Record<TextKind, SendKind | null> = { statement: 'statement', repairs: 'repairs', app_setup: 'payment_options', payment_options: 'payment_options', cashpay: 'payment_options', office: null };
+const EMAIL_FOR: Record<TextKind, SendKind | null> = { statement: 'statement', repairs: 'repairs', app_setup: 'payment_options', payment_options: 'payment_options', cashpay: 'payment_options', office: null, apply: null };
 
 export type SendsResult = { sent: number; person: number; failed: string[] };
 
@@ -130,7 +131,9 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
       const community = settings.communities?.[String(r.location_id)];
       if (who && who.tenantId === row.tenant_id && community && who.twaId) app = { community, account: who.displayId, twaId: who.twaId };
     }
-    const body = textFor(kind, { account: row?.data, code: settings.app_code, app, readAt: row?.read_at });
+    const leasing = kind === 'apply' ? await leasingFacts(db) : null;
+    const body = textFor(kind, { applyUrl: leasing?.apply_url, applyFee: leasing?.fee, account: row?.data, code: settings.app_code, app, readAt: row?.read_at });
+    if (!body && kind === 'apply') throw new Error('No application link is confirmed in Leasing’s building facts.');
     if (!body) { await toPerson(r, 'There was not enough on the account to text it.'); return; }
     await settle(r, 'sent', 'Texted to the number that called.');
     try { await link.text(settings.text_line, to, body); out.sent++; }
