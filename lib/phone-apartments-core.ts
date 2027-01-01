@@ -80,6 +80,13 @@ export function placesSaid(said: unknown, places: Array<{ street: string; city: 
   return { streets, group, area, towns, left: w.filter((x) => x !== '|' && !skip.has(x) && !SUFFIX.has(x) && !/^\d+$/.test(x)) };
 }
 
+/** How a street is said: the way most of its buildings are written, so one typing slip ("Wyllys Ave") doesn't rename it. */
+function streetTitle(streets: string[]): string | undefined {
+  const count = new Map<string, number>();
+  for (const s of streets) { const t = s.replace(/^[\d\s&,-]+/, '').replace(/\bHwy\b/, 'Highway').replace(/\bAve\b/, 'Avenue'); count.set(t, (count.get(t) ?? 0) + 1); }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
 /** Everything open that fits, what they named first, then by distance. The same answer for everyone who asks the same thing. Pure. */
 export function apartmentsFor(ask: { near?: unknown; bedrooms?: unknown; town?: unknown; max_rent?: unknown }, list: Offered[], facts: LeasingFacts): Record<string, unknown> {
   const b = String(ask.bedrooms ?? '').toLowerCase(), digit = /\d/.exec(b)?.[0], word = Object.keys(ASK).find((k) => b.includes(k));
@@ -104,7 +111,7 @@ export function apartmentsFor(ask: { near?: unknown; bedrooms?: unknown; town?: 
   const byRent = (x: Offered, y: Offered) => x.rent_from - y.rent_from, byDist = (x: Offered, y: Offered) => (dist(x) ?? 999) - (dist(y) ?? 999) || byRent(x, y);
   const onStreet: Record<string, unknown> = {};
   for (const s of said.streets) {
-    const here = scope.filter((x) => onIt(x, s)), right = here.filter((x) => want === null || x.bedrooms === want).sort(byRent), title = streetPlaces(s)[0]?.street.replace(/^[\d\s&,-]+/, '').replace(/\bHwy\b/, 'Highway').replace(/\bAve\b/, 'Avenue') ?? s;
+    const here = scope.filter((x) => onIt(x, s)), right = here.filter((x) => want === null || x.bedrooms === want).sort(byRent), title = streetTitle(streetPlaces(s).map((p) => p.street)) ?? s;
     onStreet[title] = right.length ? right.map(line) : here.length ? [`No ${size} there right now, but there is: ${here.sort(byRent).map(line).join(' | ')}`] : ['Nothing open there right now.'];
   }
   const rest = fits.filter((x) => !named(x));

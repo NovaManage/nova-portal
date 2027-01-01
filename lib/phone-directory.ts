@@ -66,6 +66,22 @@ export function buildingIssues(homes: Array<{ key: string; street: string; repai
   return [...out.values()].filter((b) => b.units >= 2);
 }
 
+/** The newest `n` lines, and the rest of the last one's day: two money orders brought in together are one visit, and told apart one sounds like all of it. */
+function newestDays<T extends { date: string }>(sorted: T[], n: number): T[] {
+  const last = sorted[n - 1]?.date;
+  return last === undefined ? sorted : sorted.filter((x, i) => i < n || x.date === last);
+}
+/**
+ * Risk Protection is charged every month by Rent Manager's own program, not as a recurring charge, so the recurring
+ * ones alone made "what am I charged every month" $20 short. It counts when charged in the last 35 days and the month before that.
+ */
+export function riskProtection(history: HistoryLine[], today: string): { what: string; cents: number } | null {
+  const lines = history.filter((l) => l.kind === 'charge' && /^risk protection$/i.test(l.what)).sort((a, b) => b.date.localeCompare(a.date)), last = lines[0];
+  if (!last || Date.parse(today) - Date.parse(last.date) > 35 * DAY) return null;
+  const [y, m] = last.date.split('-').map(Number), before = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  return lines.some((l) => l.date.startsWith(before)) ? { what: last.what, cents: last.cents } : null;
+}
+
 /** One location's tenants as rows. Pure; a tenant without one home today is left out. */
 export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inCollections: Set<string>, now: Date, o: { readDays?: number; earlier?: Earlier } = {}): AccountRow[] {
   const today = todayNY(now), since = (n: number) => todayNY(new Date(now.getTime() - n * DAY));
@@ -102,19 +118,21 @@ export function accountRows(loc: number, r: LocationRead, homeOf: HomeOf, inColl
     // Every term on record, across apartments; a term entered again from the same day replaces the one before it.
     const terms = new Map<string, { from: string; to: string | null; made: string }>();
     for (const l of t.Leases ?? []) for (const x of [...(l.LeaseRenewals ?? []), ...((l.LeaseRenewals ?? []).length ? [] : [l])]) { const f = day(x.StartDate), made = String(x.CreateDate ?? ''); if (f && (!terms.has(f) || terms.get(f)!.made < made)) terms.set(f, { from: f, to: day(x.EndDate) || null, made }); }
+    const whole = joinHistory(fresh, readFrom, o.earlier?.(loc, id) ?? null), risk = riskProtection(whole.history, today);
+    const repeats = (t.RecurringCharges ?? []).filter((c: any) => !aboutHousing(c.ChargeTypeID) && cents(c.Amount) > 0 && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today)).map((c: any) => ({ what: wordsOf(c.ChargeTypeID), cents: cents(c.Amount) }));
     const movedIn = (t.Leases ?? []).map((l: any) => day(l.MoveInDate)).filter(Boolean).sort();
     const data: AccountData = {
       names: [...new Set<string>(people.map((c: any) => String(c.FirstName ?? '').trim()).filter(Boolean))], street: home.street, unit: home.unit, manager: r.manager(Number(leases[0].UnitID), Number(leases[0].PropertyID)),
       has_email: isEmail(String(main?.Email ?? '').trim()),
       balance: cents(t.Balance), housing: mine.filter((c) => isHousing(c.ChargeTypeID)).reduce((s, c) => s + Math.max(0, cents(c.Amount) - cents(c.AmountAllocated)), 0),
       rent: rents.length === 1 ? cents(rents[0].Amount) : null, lease_end: day(leases[0].EndDate) || null,
-      payments: (pays.get(id) ?? []).filter((p) => !back.has(Number(p.PaymentID ?? p.ID)) && day(p.TransactionDate) >= since(60) && cents(p.Amount) > 0 && !/^(transfer|dd\b)/i.test(String(p.Reference ?? '')))
-        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), how: paidHow(p.Reference), ...(paidRef(p.Reference, p.Comment) ? { ref: paidRef(p.Reference, p.Comment) } : {}) })).sort(newest).slice(0, 3),
-      charges: mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= since(35) && cents(c.Amount) > 0 && r.types.get(Number(c.ChargeTypeID))?.words)
-        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))!.words })).sort(newest).slice(0, 6),
+      payments: newestDays((pays.get(id) ?? []).filter((p) => !back.has(Number(p.PaymentID ?? p.ID)) && day(p.TransactionDate) >= since(60) && cents(p.Amount) > 0 && !/^(transfer|dd\b)/i.test(String(p.Reference ?? '')))
+        .map((p) => ({ date: day(p.TransactionDate), cents: cents(p.Amount), how: paidHow(p.Reference), ...(paidRef(p.Reference, p.Comment) ? { ref: paidRef(p.Reference, p.Comment) } : {}) })).sort(newest), 3),
+      charges: newestDays(mine.filter((c) => !isHousing(c.ChargeTypeID) && day(c.TransactionDate) >= since(35) && cents(c.Amount) > 0 && r.types.get(Number(c.ChargeTypeID))?.words)
+        .map((c) => ({ date: day(c.TransactionDate), cents: cents(c.Amount), what: r.types.get(Number(c.ChargeTypeID))!.words })).sort(newest), 6),
       in_collections: inCollections.has(`${loc}:${id}`), repairs: home.repairs, building: home.building ?? [],
-      ...joinHistory(fresh, readFrom, o.earlier?.(loc, id) ?? null),
-      monthly: (t.RecurringCharges ?? []).filter((c: any) => !aboutHousing(c.ChargeTypeID) && cents(c.Amount) > 0 && (!day(c.FromDate) || day(c.FromDate) <= today) && (!day(c.ToDate) || day(c.ToDate) >= today)).map((c: any) => ({ what: wordsOf(c.ChargeTypeID), cents: cents(c.Amount) })),
+      ...whole,
+      monthly: risk && !repeats.some((x: { what: string }) => x.what === risk.what) ? [...repeats, risk] : repeats,
       deposits: (t.SecurityDepositSummaries ?? []).filter((x: any) => cents(x.Amount) > 0).map((x: any) => ({ what: wordsOf(x.ChargeTypeID).replace(/^Security Deposits$/i, 'Security deposit'), cents: cents(x.Amount) })),
       terms: [...terms.values()].sort((a, b) => b.from.localeCompare(a.from)).map(({ from, to }) => ({ from, to })), moved_in: day(leases[0].MoveInDate) || null, with_nova_since: movedIn[0] ?? null, due_day: Number(t.RentDueDay) || null,
       repairs_done: home.done ?? null,

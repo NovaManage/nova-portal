@@ -179,6 +179,29 @@ check('whose phone counts, and how a payment came', () => {
   assert.deepEqual(['CashPay Payment', 'Web Pay VISA', 'Auto Pay CHK', 'EMO - 19-1', 'FLEX', 'ECK - 5'].map(paidHow), ['CashPay', 'by card', 'by bank account', 'money order', 'Flex', '']);
 });
 
+check('the newest payments never stop in the middle of a day (test call, Jan 1 2027: one of two money orders was told as if it were all)', () => {
+  const pay = (PaymentID: number, Amount: number, TransactionDate: string) => ({ PaymentID, AccountID: 1, Amount, TransactionDate, Reference: 'EMO - 22-1000' + PaymentID });
+  const [r] = accountRows(900, read({ payments: [pay(1, 1000, '2026-12-07'), pay(2, 320, '2026-12-07'), pay(3, 1000, '2026-11-09'), pay(4, 320, '2026-11-09'), pay(5, 50, '2026-11-08')] }), home, new Set(), NOW);
+  assert.deepEqual(r.data.payments.map((p) => [p.date, p.cents]), [['2026-12-07', 100000], ['2026-12-07', 32000], ['2026-11-09', 100000], ['2026-11-09', 32000]]);
+});
+check('what is charged every month has Risk Protection, which Rent Manager adds outside the recurring charges', () => {
+  const types = new Map([[2, { name: 'RC', words: 'Rent Charge' }], [5, { name: 'RP', words: 'Risk Protection' }], [10, { name: 'LC', words: 'Late Charge' }]]);
+  const on = (ChargeTypeID: number, Amount: number, ...days: string[]) => days.map((TransactionDate, i) => ({ ChargeID: ChargeTypeID * 100 + i, AccountID: 1, ChargeTypeID, Amount, AmountAllocated: Amount, TransactionDate }));
+  const monthly = (charges: any[], now = NOW, recurring: any[] = [{ ChargeTypeID: 2, Amount: 300 }]) => accountRows(900, read({ types, charges, tenants: [tenant({ RecurringCharges: recurring })] }), home, new Set(), now, { readDays: 396 })[0].data.monthly;
+  const rent = { what: 'Rent Charge', cents: 30000 }, risk = { what: 'Risk Protection', cents: 2000 };
+  assert.deepEqual(monthly(on(5, 20, '2026-11-02', '2026-12-02', '2027-01-02')), [rent, risk]);
+  assert.deepEqual(monthly(on(5, 20, '2026-11-02', '2026-12-02'), new Date('2027-01-01T15:20:00Z')), [rent, risk], 'the 1st, before this month’s is posted');
+  assert.deepEqual(monthly(on(5, 20, '2026-10-02', '2026-11-02')), [rent], 'it stopped');
+  assert.deepEqual(monthly(on(5, 20, '2027-01-02')), [rent], 'once is not every month');
+  assert.deepEqual(monthly(on(10, 50, '2026-11-11', '2026-12-11')), [rent], 'a late charge never is');
+  assert.deepEqual(monthly(on(5, 20, '2026-12-02', '2027-01-02'), NOW, [{ ChargeTypeID: 2, Amount: 300 }, { ChargeTypeID: 5, Amount: 20 }]), [rent, risk], 'said once');
+});
+check('a name that does not fit is not told so', () => { assert.match(said(row()).first_ask, /not even that the name doesn’t match/); });
+check('a street is called what most of its buildings are, not by one typing slip', () => {
+  const at = (street: string) => ({ street, city: 'Hartford', lat: 41.7569, lng: -72.672, group: null }), facts = { ...leasingFactsOf([]), places: [at('103 Wyllys Ave'), at('97 Wyllys Street'), at('103 Wyllys Street')] };
+  assert.deepEqual(Object.keys((apartmentsFor({ near: 'Willis Street' }, [], facts) as any).on_what_they_named), ['Wyllys Street']);
+});
+
 check('an empty number is asked again, never taken as a caller we do not know', () => {
   for (const x of ['', ' ', null, undefined, 'caller', '555']) assert.equal(numberMissing(x), true, String(x));
   for (const x of ['none', 'Anonymous', 'withheld', '(860) 555-0142', '18605550142']) assert.equal(numberMissing(x), false, x);
