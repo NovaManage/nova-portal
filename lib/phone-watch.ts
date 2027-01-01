@@ -22,7 +22,9 @@ import { voicemailAudio, voicemails } from '@/lib/telebroad';
 import { appworkUnit, hasMark, matchUnit, mayEnter, orderText, phoneWords, sameRepair, voicemailBox, voicemailCaller, type KnownUnit, type RepairRequest } from '@/lib/phone-repairs-core';
 import type { MailFile } from '@/lib/mailer';
 
-export type PhoneSettings = { all_pm_emails: string[]; voicemail_mailbox: string | null; voicemail_box: string | null; sends_to?: string | null };
+export type PhoneSettings = { all_pm_emails: string[]; voicemail_mailbox: string | null; voicemail_box: string | null; sends_to?: string | null;
+  /** Each manager's name as Rent Manager has it, and where a resident's reply to them goes. */
+  manager_emails?: Record<string, string> };
 export type PhoneMail = {
   repair: (to: string, r: RepairRequest, why: string) => Promise<void>;
   voicemail: (to: string, v: { name: string; phone: string; at: Date; html: string | null; text: string | null }, files: MailFile[]) => Promise<void>;
@@ -31,9 +33,9 @@ const HOUR = 3600_000;
 const dayNY = (msAgo: number) => todayNY(new Date(Date.now() - msAgo));
 
 export async function phoneSettings(db: any): Promise<PhoneSettings> {
-  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box, sends_to').eq('id', true).maybeSingle();
+  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box, sends_to, manager_emails').eq('id', true).maybeSingle();
   if (error) throw new Error(`The phone settings could not be read: ${error.message}`);
-  return { all_pm_emails: data?.all_pm_emails ?? [], voicemail_mailbox: data?.voicemail_mailbox ?? null, voicemail_box: data?.voicemail_box ?? null, sends_to: data?.sends_to ?? null };
+  return { all_pm_emails: data?.all_pm_emails ?? [], voicemail_mailbox: data?.voicemail_mailbox ?? null, voicemail_box: data?.voicemail_box ?? null, sends_to: data?.sends_to ?? null, manager_emails: data?.manager_emails ?? {} };
 }
 
 /* ------------------------------------------------------------------ repairs */
@@ -48,7 +50,7 @@ const isOpen = (o: any) => !o.completed_at && !/complet|cancel/i.test(String(o.s
 export async function places(db: any) {
   const [f, units, { data: links, error }] = await Promise.all([
     loadPropertyFoundation(db),
-    readAll(() => db.from('leasing_units').select('name, street, city, property_id, rm_location_id, rm_unit_id').is('gone_at', null).order('rm_location_id').order('rm_unit_id')),
+    readAll(() => db.from('leasing_units').select('name, street, city, property_id, rm_location_id, rm_unit_id, rm_property_id').is('gone_at', null).order('rm_location_id').order('rm_unit_id')),
     db.from('property_links').select('ext_id, property_id').eq('system', 'appwork').eq('status', 'confirmed'),
   ]);
   if (units.error || error) throw new Error(`The units could not be read: ${(units.error ?? error).message}`);

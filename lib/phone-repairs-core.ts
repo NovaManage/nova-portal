@@ -12,7 +12,7 @@ export type RepairRequest = {
   unit: string | null; problem: string; location_in_unit: string | null; permission_to_enter: string | null; created_at: string;
 };
 /** A Rent Manager unit as the portal keeps it (leasing_units), with its property's name. */
-export type KnownUnit = { name: string; street: string | null; city: string | null; property_id: string | null; property_name: string | null; rm_location_id?: number | null; rm_unit_id?: number | null };
+export type KnownUnit = { name: string; street: string | null; city: string | null; property_id: string | null; property_name: string | null; rm_location_id?: number | null; rm_unit_id?: number | null; rm_property_id?: number | null };
 
 const SUFFIX = new Set(['street', 'st', 'str', 'avenue', 'ave', 'av', 'road', 'rd', 'place', 'pl', 'highway', 'hwy', 'boulevard', 'blvd', 'drive', 'dr', 'lane', 'ln', 'court', 'ct']);
 const WAY: Record<string, string> = { n: 'north', s: 'south', e: 'east', w: 'west' };

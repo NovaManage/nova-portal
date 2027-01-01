@@ -294,7 +294,7 @@ export const emails = {
   /** What a resident asked the receptionist for, to the email on file (lib/phone-sends). */
   phoneSend: (s: Sent) => {
     const hello = `<p style="margin:0 0 12px">Hello${s.resident.firstName ? ` ${escHtml(s.resident.firstName)}` : ''},</p>`;
-    const end = '<p style="margin:12px 0 0">Questions? Call us at 860-256-8000. If you did not ask for this, someone else in your home may have, or you can ignore it.</p>';
+    const end = '<p style="margin:12px 0 0">Questions? Reply to this email, or call us at 860-256-8000. If you did not ask for this, someone else in your home may have, or you can ignore it.</p>';
     const pay = `<ul style="margin:0;padding-left:18px"><li>The Rent Manager app, or online</li><li>ACH, check or money order: free</li><li>Credit card: 3.09% fee. Debit card: $7.12 fee</li>
       <li>Check or money order at 36 Forest Street, Hartford, Monday to Friday, 9 AM to 5 PM</li><li>CashPay, for cash at a store: your property manager sets it up. We don't take cash at the office or by mail</li><li>Flex, to split the rent into smaller payments</li></ul>`;
     const b = s.balanceCents ?? 0;

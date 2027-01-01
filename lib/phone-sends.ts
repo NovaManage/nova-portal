@@ -20,15 +20,16 @@ const GIVE_UP_MS = 30 * MINUTE;
 
 export type Sent = { kind: SendRequest['what']; resident: Resident; place: string; balanceCents?: number; repairs?: RepairLine[] };
 export type SendsMail = {
-  resident: (to: string, s: Sent, files: MailFile[]) => Promise<void>;
+  resident: (to: string, s: Sent, files: MailFile[], replyTo: string) => Promise<void>;
   person: (to: string, r: SendRequest, why: string) => Promise<void>;
 };
-type Place = { location: number; unitId: number; unitName: string; property: string; propertyId: string };
+type Place = { location: number; rmPropertyId: number; unitId: number; unitName: string; property: string; propertyId: string };
 
 /** What a send reads from Rent Manager and AppWork; the tests hand in stand-ins. */
 export type SendsLink = {
   places: typeof places;
   residents: (p: Place) => Promise<RmResident[]>;
+  manager: (p: Place) => Promise<string | null>;
   statement: (p: Place, r: Resident) => Promise<{ balanceCents: number; ties: boolean; file: MailFile }>;
   lease: (p: Place, r: Resident) => Promise<MailFile[]>;
   repairs: (p: Place, appworkProperty: number) => Promise<RepairLine[] | null>;
@@ -38,6 +39,10 @@ const LIVE: SendsLink = {
   residents: async (p) => {
     const { withRm } = await import('@/lib/rm-client');
     return withRm((rm) => rm.getAll('Tenants', p.location, { filters: `Leases.UnitID,eq,${p.unitId};Status,eq,Current`, embeds: 'Contacts,Leases', fields: 'TenantID,TenantDisplayID,Name,Status,Contacts,Leases' })) as Promise<RmResident[]>;
+  },
+  manager: async (p) => {
+    const [{ withRm }, { rmManagers }] = await Promise.all([import('@/lib/rm-client'), import('@/lib/rm-managers')]);
+    return withRm(async (rm) => (await rmManagers(rm, p.location, [p.unitId]))(p.unitId, p.rmPropertyId));
   },
   statement: async (p, r) => {
     const [{ tenantTransactions }, { ledgerPdfOf }] = await Promise.all([import('@/lib/collections-alloc'), import('@/lib/collections-ledger-pdf')]);
@@ -88,7 +93,7 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
     try {
       const m = matchUnit(r, known);
       if (!m.unit) { await toPerson(r, m.why); continue; }
-      const p: Place = { location: Number(m.unit.rm_location_id), unitId: Number(m.unit.rm_unit_id), unitName: m.unit.name, property: m.unit.property_name ?? '', propertyId: m.unit.property_id! };
+      const p: Place = { location: Number(m.unit.rm_location_id), rmPropertyId: Number(m.unit.rm_property_id), unitId: Number(m.unit.rm_unit_id), unitName: m.unit.name, property: m.unit.property_name ?? '', propertyId: m.unit.property_id! };
       const who = residentOf(await link.residents(p), p.unitId, todayNY());
       if (!who.resident) { await toPerson(r, who.why); continue; }
       const sent: Sent = { kind: r.what, resident: who.resident, place: [r.street_address, r.unit].filter(Boolean).join(', ') };
@@ -111,7 +116,12 @@ export async function handleSends(db: any, settings: PhoneSettings, mail: SendsM
         if (!lines) { await toPerson(r, `AppWork has no single unit named ${p.unitName}.`); continue; }
         sent.repairs = lines;
       }
-      const s = await sendOnce(db, `phone-send:${r.id}`, [mode === 'resident' ? who.resident.email : mode], (to) => mail.resident(to, sent, files));
+      // A reply reaches the apartment's own manager; one the settings don't know, the All PM group.
+      const name = (await link.manager(p))?.toLowerCase() ?? '';
+      const own = Object.entries(settings.manager_emails ?? {}).find(([k]) => k.toLowerCase() === name)?.[1];
+      const replyTo = own && isEmail(own) ? own : settings.all_pm_emails.join(',');
+      if (!replyTo) throw new Error('nobody is set to get the reply (phone_settings)');
+      const s = await sendOnce(db, `phone-send:${r.id}`, [mode === 'resident' ? who.resident.email : mode], (to) => mail.resident(to, sent, files, replyTo));
       if (s.failed.length) throw new Error(s.failed[0].error);
       await settle(r, 'sent', mode === 'resident' ? 'Sent to the email on file.' : 'Trying it out: sent to the test address.'); out.sent++;
     } catch (e: any) {

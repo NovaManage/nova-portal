@@ -51,19 +51,23 @@ function fakeDb(rows: any[], cases: any[] = []) {
 }
 const ask = (o: any = {}) => ({ id: 3, what: 'statement', caller_name: 'Sample Caller', callback_number: '2025550123', street_address: '12 Sample Street', city: '', unit: '4', status: 'new', created_at: new Date().toISOString(), ...o });
 const world = (o: Partial<SendsLink> = {}) => {
-  const sent: Array<{ to: string; s: Sent; files: number }> = [], told: Array<{ to: string; why: string }> = [];
+  const sent: Array<{ to: string; s: Sent; files: number; replyTo: string }> = [], told: Array<{ to: string; why: string }> = [];
   const link: SendsLink = { places: async () => ({ known: [{ name: '12-4', street: '12 Sample Street Unit 4', city: 'Sampleton', property_id: 'p', property_name: 'Sample', rm_location_id: 900, rm_unit_id: 7 }], appworkProperty: () => 8 }),
     residents: async () => [tenant({ Leases: [{ UnitID: 7, MoveInDate: '2020-01-01' }] })], statement: async () => ({ balanceCents: 12345, ties: true, file: { filename: 's.pdf', content: new Uint8Array() } }),
-    lease: async () => [], repairs: async () => [], ...o };
-  return { link, sent, told, mail: { resident: async (to: string, s: Sent, f: any[]) => { sent.push({ to, s, files: f.length }); }, person: async (to: string, _r: any, why: string) => { told.push({ to, why }); } } };
+    lease: async () => [], repairs: async () => [], manager: async () => 'Sample Manager', ...o };
+  return { link, sent, told, mail: { resident: async (to: string, s: Sent, f: any[], replyTo: string) => { sent.push({ to, s, files: f.length, replyTo }); }, person: async (to: string, _r: any, why: string) => { told.push({ to, why }); } } };
 };
-const SET = (sends_to: string | null) => ({ all_pm_emails: ['one@example.com', 'two@example.com'], voicemail_mailbox: null, voicemail_box: null, sends_to });
+const SET = (sends_to: string | null) => ({ all_pm_emails: ['one@example.com', 'two@example.com'], voicemail_mailbox: null, voicemail_box: null, sends_to, manager_emails: { 'sample manager': 'manager@example.com' } });
 
 await check('a statement goes once, to the email on file', async () => {
   const db = fakeDb([ask()]), w = world();
   await handleSends(db, SET('resident'), w.mail, w.link); await handleSends(db, SET('resident'), w.mail, w.link);
   assert.deepEqual(w.sent.map((x) => [x.to, x.s.balanceCents, x.files]), [['resident@example.com', 12345, 1]]);
   assert.equal(db.t.phone_sends[0].status, 'sent');
+});
+await check('a reply goes to the apartment’s own manager, else the group', async () => {
+  const a = world(); await handleSends(fakeDb([ask()]), SET('resident'), a.mail, a.link); assert.equal(a.sent[0].replyTo, 'manager@example.com');
+  for (const name of ['Somebody New', null]) { const b = world({ manager: async () => name }); await handleSends(fakeDb([ask()]), SET('resident'), b.mail, b.link); assert.equal(b.sent[0].replyTo, 'one@example.com,two@example.com'); }
 });
 await check('switched off sends nothing; trying it out never reaches the resident or the group', async () => {
   const off = fakeDb([ask()]), a = world(); await handleSends(off, SET(null), a.mail, a.link); assert.equal(a.sent.length + a.told.length, 0);
