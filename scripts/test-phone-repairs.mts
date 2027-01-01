@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { AppworkError } from '@/lib/appwork';
 import { handleRepairs, type AppworkLink } from '@/lib/phone-watch';
+import { looksEnglish } from '@/lib/translate';
 import { addressOf, appworkUnit, hasMark, isTestName, matchUnit, mayEnter, orderMark, orderText, personAnswered, sameRepair, unitKey, voicemailBox, voicemailCaller, voicemailTranscript, type KnownUnit } from '@/lib/phone-repairs-core';
 
 let failures = 0;
@@ -137,7 +138,7 @@ const ask = (over: any = {}) => ({ id: 7, caller_name: 'Sample Caller', callback
 const world = (over: Partial<AppworkLink> = {}) => {
   const made: any[] = [], told: string[] = [];
   const link: AppworkLink = { on: () => true, places: async () => ({ known: UNITS, appworkProperty: () => 8 }), units: async () => [{ id: 41, number: '36-4', street: null, external_id: null }],
-    orders: async () => [], create: async (o) => { made.push(o); return { id: 900, sent: o, answer: { id: 900 }, status: 200 }; }, ...over };
+    orders: async () => [], create: async (o) => { made.push(o); return { id: 900, sent: o, answer: { id: 900 }, status: 200 }; }, english: async () => null, ...over };
   const mail = { repair: async (_to: string, _r: any, why: string) => { told.push(why); }, voicemail: async () => {} };
   return { link, made, told, mail };
 };
@@ -190,6 +191,32 @@ await check('nothing is sent that cannot be logged, and a failed email is tried 
   const mail = { ...w2.mail, repair: async () => { if (!tries++) throw new Error('mail is down'); } };
   assert.equal((await handleRepairs(db2, SET, mail, w2.link)).failed.length, 1); assert.equal(db2.t.phone_maintenance_requests[0].status, 'new');
   assert.equal((await handleRepairs(db2, SET, mail, w2.link)).person, 1);
+});
+
+await check('a repair told in Spanish goes to AppWork in English, with the caller\'s own words kept', async () => {
+  const es = 'La nevera no está enfriando.', en = 'The refrigerator is not cooling.';
+  const db = fakeDb([ask({ problem: es })]), w = world({ english: async (_db, text) => text === es ? en : null });
+  assert.equal((await handleRepairs(db, SET, w.mail, w.link)).created, 1);
+  const lines = w.made[0].description.split('\n');
+  assert.equal(lines[0], en);                                          // AppWork picks the kind of repair from it
+  assert.ok(lines.includes(`In the caller's words: ${es}`)); assert.ok(hasMark(w.made[0].description, 7));
+  assert.equal(db.t.phone_maintenance_requests[0].problem, es);        // what the caller said stays as it was
+
+  // Already open in English, or in Spanish: linked either way.
+  for (const description of ['Refrigerator is not cooling', es]) {
+    const open = world({ english: async () => en, orders: async () => [{ id: 55, unit_id: 41, status: 'unassigned', description }] });
+    assert.equal((await handleRepairs(fakeDb([ask({ problem: es })]), SET, open.mail, open.link)).duplicate, 1, description);
+  }
+  // The translator down never holds up a repair: it goes as it was said.
+  for (const english of [async () => null, async () => { throw new Error('down'); }] as Array<AppworkLink['english']>) {
+    const down = world({ english });
+    assert.equal((await handleRepairs(fakeDb([ask({ problem: es })]), SET, down.mail, down.link)).created, 1);
+    assert.equal(down.made[0].description.split('\n')[0], es);
+  }
+});
+await check('everyday Spanish about a repair is not taken for English', () => {
+  for (const t of ['No tengo agua caliente', 'Nevera no enfria', 'Estufa no funciona', 'El inodoro gotea']) assert.ok(!looksEnglish(t), t);
+  for (const t of ['No hot water', 'Refrigerator stopped cooling', 'Toilet leaks when flushed']) assert.ok(looksEnglish(t), t);
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');

@@ -19,8 +19,8 @@ export const hashOf = (text: string) => createHash('sha256').update(text.trim())
 /* Words the techs' Spanish notes are full of and English ones never have. Unaccented
    forms too: a phone keyboard drops the accents half the time. The painters' short notes on the
    make-ready board ("En proceso", "2 cuartos", "2 manos") name none of the words above, so their
-   words are here too (owner, Dec 10 2026). */
-const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso|que|por|una|hoy|estaba|porque|oficina|trabajando|en|proceso|cuartos?|habitacion(es)?|dormitorios?|recamaras?|pintura|pintad[oa]s?|manos?|capas?|techos?|terminad[oa]s?|falta|hecho|unidad|apartamento)\b|[ñáéíóú¿¡]/i;
+   words are here too (owner, Dec 10 2026). So are the everyday words of a repair told by phone. */
+const SPANISH = /\b(el|la|los|las|de|del|mas|más|y|con|para|esta|está|listo|pintar|bañera|banera|baño|bano|envolvente|losa|azulejo|terminado|cambiar|arreglar|puerta|pared|piso|que|por|una|hoy|estaba|porque|oficina|trabajando|en|proceso|cuartos?|habitacion(es)?|dormitorios?|recamaras?|pintura|pintad[oa]s?|manos?|capas?|techos?|terminad[oa]s?|falta|hecho|unidad|apartamento|tengo|agua|caliente|nevera|refrigerador|estufa|horno|calefaccion|calentador|inodoro|gotea|ventana|cocina|funciona|sirve|enfria)\b|[ñáéíóú¿¡]/i;
 export const looksEnglish = (text: string) => !SPANISH.test(text);
 
 export type Translation = { translated: string; lang: string | null; cached: boolean };
