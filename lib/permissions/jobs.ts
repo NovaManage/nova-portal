@@ -12,6 +12,8 @@ export const JOBS = [
   { key: 'inventory_lead', label: 'Inventory lead', what: 'Checks and posts the weekly Inventory run, and gets its email each Monday morning.' },
   // Last month's move-outs, on the 5th (owner, Dec 23 2026; lib/compliance-move-out-report).
   { key: 'move_out_report', label: 'Move-out report', what: 'Is emailed last month’s move-outs on the 5th, or the Monday after a weekend: length of stay, evictions and inspections. Not sent while nobody is chosen. Can be someone without an account.' },
+  // Callers nobody has got back to (owner, Jan 1 2027; lib/phone-unreturned).
+  { key: 'unreturned_callers', label: 'Unreturned callers', what: 'Is emailed in the afternoon on working days, only when callers have tried twice or more and nobody has got back to them. Not sent while nobody is chosen.' },
 ] as const;
 export type JobKey = (typeof JOBS)[number]['key'];
 export const JOB_KEYS: readonly string[] = JOBS.map((j) => j.key);

@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
-import { dayWords } from '@/lib/dates';
-import { fmtDateTime, fmtMoney } from '@/components/ui/format';
+import { dayWords, todayNY } from '@/lib/dates';
+import { fmtDateTime, fmtMoney, fmtTime, plural } from '@/components/ui/format';
+import type { Waiting } from '@/lib/phone-unreturned-core';
 import { phoneWords, voicemailTranscript } from '@/lib/phone-repairs-core';
 import { mailModuleLabel, type MailModule } from '@/lib/notify/modules';
 import { NOVA_LOGO_BASE64 } from '@/lib/email-logo';
@@ -287,6 +288,28 @@ export const emails = {
        </table>`,
     ),
   }),
+
+  /** Callers nobody has got back to, only when there are some (lib/phone-unreturned). */
+  unreturnedCallers: (people: Waiting[], slow: Array<{ queue: string; answered: number; total: number }>, today: string) => {
+    const when = (t: string) => (todayNY(new Date(t)) === today ? fmtTime(t) : fmtDateTime(t));
+    const cell = (v: string) => `<td style="padding:6px 10px 6px 0;border-bottom:1px solid #e5e5e5;vertical-align:top">${v}</td>`;
+    const head = (v: string) => `<th align="left" style="padding:6px 10px 6px 0;border-bottom:1px solid #bbb">${v}</th>`;
+    const never = people.filter((p) => !p.reached).length;
+    return {
+      subject: `Callers still waiting - ${dayWords(today, { year: false })}`,
+      html: shell(
+        'Callers still waiting',
+        `<p style="margin:0 0 12px">You get this because you follow up on callers nobody has got back to. It only comes when somebody is waiting.</p>
+         <p style="margin:0 0 12px">${plural(people.length, 'person has', 'people have')} called two or more times without an answer. ${never} of them ${never === 1 ? 'has' : 'have'} not reached anyone at all.</p>
+         ${slow.map((q) => `<p style="margin:0 0 6px">${escHtml(q.queue)}: ${q.answered} of ${q.total} calls answered today.</p>`).join('')}
+         <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">
+           <tr>${['Name', 'Phone', 'Unanswered calls', 'Tried to reach', 'Last reached someone'].map(head).join('')}</tr>
+           ${people.map((p) => `<tr>${[escHtml(p.name || 'Not shown'), escHtml(phoneWords(p.phone)), escHtml(`${p.calls.length}: ${p.calls.map(when).join(', ')}`), escHtml(p.queues.join(', ') || 'Not shown'), escHtml(p.reached ? when(p.reached) : 'Nobody yet')].map(cell).join('')}</tr>`).join('')}
+         </table>
+         <p style="margin:12px 0 0">Callbacks from a personal cell phone don't show in Telebroad, so some of these may already be handled.</p>`,
+      ),
+    };
+  },
 
   /** A voicemail left for All PM, to the whole group at once (lib/phone-watch). */
   allPmVoicemail: (v: { name: string; phone: string; at: Date; html: string | null; text: string | null }, attached: boolean) => ({

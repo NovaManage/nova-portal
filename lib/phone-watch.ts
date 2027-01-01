@@ -11,7 +11,7 @@
  * Server only: `db` is the service-role client, which the route has guarded with the scheduler's secret.
  */
 import { awCreateOrder, awOrders, awUnits, AppworkError, appworkWritesOn } from '@/lib/appwork';
-import { gapi, gmailContent, gmailGet, gmailSearch, GMAIL_SCOPE, type GmailMessage } from '@/lib/google-workspace';
+import { gapi, gmailArchive, gmailContent, gmailGet, gmailLabel, gmailSearch, GMAIL_SCOPE, type GmailMessage } from '@/lib/google-workspace';
 import { sendOnce } from '@/lib/notify/send';
 import { excludedFrom, nodeOf } from '@/lib/property-foundation';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
@@ -169,6 +169,8 @@ export async function shareVoicemails(db: any, s: PhoneSettings, mail: PhoneMail
       const files = await attachments(s.voicemail_mailbox, m);
       const r = await sendOnce(db, `all-pm-voicemail:${id}`, [s.all_pm_emails.join(',')], (to) => mail.voicemail(to, { ...voicemailCaller(c.subject), at: c.at, html: c.html, text: c.text }, files));
       out.sent += r.sent.length;
+      // Out of the landing mailbox's inbox once the group has it: it is the group's to answer, nobody else's (owner, Jan 1 2027).
+      if (r.sent.length || r.already.length) await gmailArchive(s.voicemail_mailbox, id, await gmailLabel(s.voicemail_mailbox, 'Portal/All PM voicemail'));
       out.failed.push(...r.failed.map((f) => `Voicemail: ${f.error}`));
     } catch (e: any) { out.failed.push(`Voicemail: ${String(e?.message ?? e).slice(0, 300)}`); }
   }
