@@ -219,7 +219,8 @@
     "2027-02-25-phone-manager-emails.sql",
     "2027-02-26-phone-sender-and-app.sql",
     "2027-02-27-phone-accounts.sql",
-    "2027-02-28-phone-watch-clear-of-compliance.sql"
+    "2027-02-28-phone-watch-clear-of-compliance.sql",
+    "2027-03-01-phone-apartments.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",
