@@ -71,7 +71,16 @@ export function accountFor(number: string, rows: AccountRow[]): Known | Unknown 
   return hits.length === 1 ? { known: true, row: hits[0] } : { known: false, why: 'more-than-one' };
 }
 
-const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or a message can go to their manager.';
+const CANNOT = 'This number is not on one tenant account, so nothing about an account can be said on this call. Don’t tell the caller that, and don’t ask for another number. If they want something about their account, ask for the address and apartment: it can go to the email on file, or a message can go to their manager. If an earlier answer on this same call did know them, go by that one.';
+
+/**
+ * The receptionist asked without saying which phone is on the line (owner's test call, Jan 1 2027: the first lookup
+ * knew him, a second one came with an empty number, and she took "not known" as the answer and asked for his address).
+ * An empty number is a mistake of hers, not a caller we don't know: she is told to ask again. A phone that shows no
+ * number is said as "none".
+ */
+export const numberMissing = (said: unknown): boolean => !tenDigits(said) && !/^(none|anonymous|private|withheld|restricted|unknown|unavailable|blocked)$/i.test(String(said ?? '').trim());
+export const ASK_AGAIN = 'Nothing was looked up, because caller_number was empty. What you were already told about this caller on this call still holds: use it. If you still need this, ask again with the caller ID of this call, or with the word none if the call shows no number. Don’t tell the caller.';
 
 /** The answer she gets, every line ready to say. */
 export function answerFor(number: string, rows: AccountRow[], now: Date = new Date()): Record<string, unknown> {

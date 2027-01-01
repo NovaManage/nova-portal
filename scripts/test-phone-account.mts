@@ -6,7 +6,7 @@
  * Run with: npm run test:phone-account
  */
 import assert from 'node:assert/strict';
-import { accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
+import { ASK_AGAIN, accountFor, answerFor, apartmentsFor, emailHint, historyFor, balanceWords, numberMissing, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
 import { accountHolder, accountRows, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
 
 import { leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
@@ -131,6 +131,12 @@ check('nobody without one home today, a number and a balance', () => {
 check('whose phone counts, and how a payment came', () => {
   assert.equal(accountHolder({ IsPrimary: false, ApplicantType: 'CoApplicant' }), true); for (const t of ['Occupant', 'Guarantor', 'Partner', 'NotSet']) assert.equal(accountHolder({ IsPrimary: false, ApplicantType: t }), false);
   assert.deepEqual(['CashPay Payment', 'Web Pay VISA', 'Auto Pay CHK', 'EMO - 19-1', 'FLEX', 'ECK - 5'].map(paidHow), ['CashPay', 'by card', 'by bank account', 'money order', 'Flex', '']);
+});
+
+check('an empty number is asked again, never taken as a caller we do not know', () => {
+  for (const x of ['', ' ', null, undefined, 'caller', '555']) assert.equal(numberMissing(x), true, String(x));
+  for (const x of ['none', 'Anonymous', 'withheld', '(860) 555-0142', '18605550142']) assert.equal(numberMissing(x), false, x);
+  assert.match(ASK_AGAIN, /still holds/); assert.match(String(answerFor('', []).tell), /earlier answer on this same call/);
 });
 
 console.log(failures ? `\n${failures} failed` : '\nall passed');

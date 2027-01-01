@@ -1,5 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { accountFor, answerFor, apartmentsFor, historyFor, numberOnLine, spokenDay, tenDigits, TEXT_KINDS, type AccountRow } from '../../../lib/phone-account-core.ts';
+import { ASK_AGAIN, accountFor, answerFor, apartmentsFor, historyFor, numberMissing, numberOnLine, spokenDay, tenDigits, TEXT_KINDS, type AccountRow } from '../../../lib/phone-account-core.ts';
 
 // Who is on the line, what they may hear about their own account, and what is texted or emailed to them.
 // Telebroad does not sign its requests, so the unguessable path key is the check.
@@ -82,6 +82,7 @@ async function before(n: string): Promise<Record<string, string>> {
 }
 
 async function history(b: any) {
+  if (numberMissing(b.caller_number)) return json({ tell: ASK_AGAIN });
   const { n, rows } = await caller(b.caller_number);
   console.log('history', rows.length ? 'known' : 'unknown');
   return json(historyFor(n, rows, b.month));
@@ -94,6 +95,7 @@ async function apartments(b: any) {
 }
 
 async function account(b: any) {
+  if (numberMissing(b.caller_number)) { console.log('account blank'); return json({ tell: ASK_AGAIN }); }
   const { n, rows } = await caller(b.caller_number);
   const a = accountFor(n, rows);
   const { error } = await db.from('phone_lookups').insert({ number: n, result: a.known ? 'known' : a.why, ...(a.known ? { location_id: a.row.location_id, tenant_id: a.row.tenant_id } : {}) });
@@ -109,6 +111,7 @@ const no = (tell_caller: string) => json({ sent: false, tell_caller });
 async function send(b: any, routing: string) {
   const what = clean(b.what, 20).toLowerCase(), via = clean(b.via, 10).toLowerCase() === 'text' ? 'text' : 'email';
   if (!WORDS[what]) return no('That can’t be sent. Take a message for the office instead.');
+  if (numberMissing(b.caller_number)) return no(ASK_AGAIN);
   const { n, rows } = await caller(b.caller_number);
   const a = accountFor(n, rows), row = a.known ? a.row : null;
   const base = { what, via, caller_name: clean(b.caller_name, 120), callback_number: n || tenDigits(b.callback_number) };
