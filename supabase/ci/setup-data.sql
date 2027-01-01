@@ -329,25 +329,25 @@ COPY public.entities (id, name, active, created_at) FROM stdin;
 5eed0001-5eed-4000-8000-000000000005	Silas Invented person 51 Limited Partnership	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000006	Acton Place LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000007	Lisbon Terrace Associates	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000008	Invented person 52 Owner LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000009	Invented person 53 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000008	Wethersfield Commons Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000009	Whitmore Hollow LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000010	Maple Seven LLC	f	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000011	Invented person 54 Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000011	Invented person 52 Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000012	Colt Park Village Housing Limited Partnership II	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000013	Broad Street Apartments LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000014	Zion Street Holdings LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000015	Capitol Flats LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000016	Invented person 55 Residential Partners LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000016	Invented person 53 Residential Partners LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000017	Woodland Townhomes LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000018	Sigourney Square LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000019	Albany Avenue 1450 LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000020	Invented person 56 Associates LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000021	Invented person 58 Lofts Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000020	Invented person 54 Associates LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000021	Invented person 56 Lofts Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000022	Meriden Heights Preservation LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000023	Invented person 60 LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000023	Invented person 58 LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000024	Manchester Green Owner LLC	t	2026-11-18 16:37:50.861479+00
 5eed0001-5eed-4000-8000-000000000025	Nova Realty Management LLC	t	2026-11-18 16:37:50.861479+00
-5eed0001-5eed-4000-8000-000000000026	Long View Invented person 61 Owner LLC	t	2026-11-18 16:37:50.861479+00
+5eed0001-5eed-4000-8000-000000000026	Long View Invented person 59 Owner LLC	t	2026-11-18 16:37:50.861479+00
 \.
 
 COPY public.finance_companies (id, name, active) FROM stdin;
@@ -2174,22 +2174,22 @@ COPY public.properties (id, entity_id, name, street, city, state, zip, active, c
 5eed0002-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000006	Silas Invented person 51	285 Albany Avenue	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	60	t	\N	SDEANE	900	106	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000007	5eed0001-5eed-4000-8000-000000000007	15 Acton Place	15 Acton Place	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	12	t	\N	ACTON	900	107	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000008	5eed0001-5eed-4000-8000-000000000008	Lisbon Terrace	359 Franklin Boulevard	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	18	t	\N	LISBON	900	108	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000009	5eed0001-5eed-4000-8000-000000000009	Invented person 52	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	72	t	\N	WTHRS	900	109	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000010	5eed0001-5eed-4000-8000-000000000010	Invented person 53	433 Park Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	40	t	\N	WHTMR	900	110	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000009	5eed0001-5eed-4000-8000-000000000009	Wethersfield Commons	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	72	t	\N	WTHRS	900	109	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000010	5eed0001-5eed-4000-8000-000000000010	Whitmore Hollow	433 Park Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	40	t	\N	WHTMR	900	110	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000011	5eed0001-5eed-4000-8000-000000000011	7 Maple Avenue	7 Maple Avenue	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	3	t	\N	MAPLE7	900	111	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000012	5eed0001-5eed-4000-8000-000000000012	Farmington Avenue Lofts	507 Washington Boulevard	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	28	t	\N	FRMGTN	900	112	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000013	5eed0001-5eed-4000-8000-000000000013	Parkside Village at Colt Park	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	92	t	\N	PARKSD	900	113	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000014	5eed0001-5eed-4000-8000-000000000014	Broad Street Apartments	581 Albany Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	20	t	\N	BRDST	900	114	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000015	5eed0001-5eed-4000-8000-000000000015	231 Zion Street	231 Zion Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	9	t	\N	ZION	900	115	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000016	5eed0001-5eed-4000-8000-000000000016	Capitol Avenue Flats	655 Franklin Boulevard	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	16	t	\N	CPTL	900	116	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000017	5eed0001-5eed-4000-8000-000000000017	Invented person 55 Residences	692 Main Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	36	t	\N	ASYLM	900	117	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000017	5eed0001-5eed-4000-8000-000000000017	Invented person 53 Residences	692 Main Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	36	t	\N	ASYLM	900	117	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000018	5eed0001-5eed-4000-8000-000000000018	Woodland Street Townhomes	729 Park Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	22	t	\N	WOODLD	900	118	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000019	5eed0001-5eed-4000-8000-000000000019	Sigourney Square	766 Broad Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	30	t	\N	SIGRNY	900	119	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000020	5eed0001-5eed-4000-8000-000000000020	1450 Albany Avenue	1450 Albany Avenue	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	14	t	\N	ALBNY	900	120	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000021	5eed0001-5eed-4000-8000-000000000021	Invented person 56	840 Farmington Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	44	t	\N	BLMFLD	900	121	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000022	5eed0001-5eed-4000-8000-000000000022	Invented person 58 Lofts	877 Albany Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	52	t	\N	BRSTL	900	122	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000021	5eed0001-5eed-4000-8000-000000000021	Invented person 54	840 Farmington Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	44	t	\N	BLMFLD	900	121	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000022	5eed0001-5eed-4000-8000-000000000022	Invented person 56 Lofts	877 Albany Avenue	New Britain	CT	06051	t	2026-11-18 16:37:52.373591+00	52	t	\N	BRSTL	900	122	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000023	5eed0001-5eed-4000-8000-000000000023	Meriden Heights	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:52.373591+00	66	t	\N	MRDN	900	123	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000024	5eed0001-5eed-4000-8000-000000000024	Invented person 62	951 Franklin Boulevard	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	38	t	\N	MDLTN	900	124	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000024	5eed0001-5eed-4000-8000-000000000024	Invented person 60	951 Franklin Boulevard	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	38	t	\N	MDLTN	900	124	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000025	5eed0001-5eed-4000-8000-000000000025	Manchester Green	988 Main Street	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	26	t	\N	MNCHR	900	125	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000026	5eed0001-5eed-4000-8000-000000000026	88 Arch Street	88 Arch Street	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	8	t	\N	NBRIT	900	126	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000027	5eed0001-5eed-4000-8000-000000000001	Stanley Quarter Apartments	1062 Broad Road	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	46	t	\N	STANLY	900	127	\N	rent_manager	managed	\N
@@ -2202,8 +2202,8 @@ COPY public.properties (id, entity_id, name, street, city, state, zip, active, c
 5eed0002-5eed-4000-8000-000000000034	5eed0001-5eed-4000-8000-000000000008	Washington Street Victorian	1321 Park Avenue	Wethersfield	CT	06109	t	2026-11-18 16:37:52.373591+00	4	t	\N	WSHTN	900	134	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000035	5eed0001-5eed-4000-8000-000000000009	Greenwood Court	1358 Broad Road	East Hartford	CT	06108	t	2026-11-18 16:37:52.373591+00	10	t	\N	GRNWD	900	135	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000036	5eed0001-5eed-4000-8000-000000000010	Hillside Avenue Apartments	1395 Washington Boulevard	Bristol	CT	06010	t	2026-11-18 16:37:52.373591+00	21	t	\N	HLLSD	900	136	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000037	5eed0001-5eed-4000-8000-000000000011	Blue Invented person 63	1432 Farmington Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	33	t	\N	BLUHLS	900	137	\N	rent_manager	managed	\N
-5eed0002-5eed-4000-8000-000000000038	5eed0001-5eed-4000-8000-000000000012	Montgomery Invented person 64 Units	1469 Albany Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	11	t	\N	MNTGM	900	138	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000037	5eed0001-5eed-4000-8000-000000000011	Blue Invented person 61	1432 Farmington Street	Meriden	CT	06450	t	2026-11-18 16:37:52.373591+00	33	t	\N	BLUHLS	900	137	\N	rent_manager	managed	\N
+5eed0002-5eed-4000-8000-000000000038	5eed0001-5eed-4000-8000-000000000012	Montgomery Invented person 62 Units	1469 Albany Avenue	Middletown	CT	06457	t	2026-11-18 16:37:52.373591+00	11	t	\N	MNTGM	900	138	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000039	5eed0001-5eed-4000-8000-000000000013	Riverside Drive Duplexes	1506 Wethersfield Road	Manchester	CT	06040	t	2026-11-18 16:37:52.373591+00	8	t	\N	RVRSD	900	139	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000040	5eed0001-5eed-4000-8000-000000000014	17 Pine Street	17 Pine Street	Bloomfield	CT	06002	t	2026-11-18 16:37:52.373591+00	3	t	\N	PINE	900	140	\N	rent_manager	managed	\N
 5eed0002-5eed-4000-8000-000000000041	5eed0001-5eed-4000-8000-000000000015	Cedar Hill Apartments	1580 Main Street	Hartford	CT	06106	t	2026-11-18 16:37:52.373591+00	27	t	\N	CDRHL	900	141	\N	rent_manager	managed	\N
@@ -2213,7 +2213,7 @@ COPY public.properties (id, entity_id, name, street, city, state, zip, active, c
 5eed0003-5eed-4000-8000-000000000001	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Building C (senior wing)	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	6	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N	part	managed	\N
 5eed0003-5eed-4000-8000-000000000002	5eed0001-5eed-4000-8000-000000000002	Oak Ridge Apartments - Garage Block	137 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000002	\N	\N	\N	\N	part	managed	\N
 5eed0003-5eed-4000-8000-000000000003	5eed0001-5eed-4000-8000-000000000013	Parkside Village - Phase II	544 Farmington Street	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	8	t	5eed0002-5eed-4000-8000-000000000013	\N	\N	\N	\N	part	managed	\N
-5eed0003-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000009	Invented person 52 - Clubhouse and Leasing Office	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000009	\N	\N	\N	\N	part	managed	\N
+5eed0003-5eed-4000-8000-000000000004	5eed0001-5eed-4000-8000-000000000009	Wethersfield Commons - Clubhouse and Leasing Office	396 Main Street	Manchester	CT	06040	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000009	\N	\N	\N	\N	part	managed	\N
 5eed0003-5eed-4000-8000-000000000005	5eed0001-5eed-4000-8000-000000000006	Long View Hill - Building D	1247 Franklin Boulevard	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	10	t	5eed0002-5eed-4000-8000-000000000032	\N	\N	\N	\N	part	managed	\N
 5eed0003-5eed-4000-8000-000000000006	5eed0001-5eed-4000-8000-000000000023	Meriden Heights - 40 Hanover Street	914 Wethersfield Road	West Hartford	CT	06119	t	2026-11-18 16:37:53.289379+00	\N	t	5eed0002-5eed-4000-8000-000000000023	\N	\N	\N	\N	part	managed	\N
 5eed0003-5eed-4000-8000-000000000007	\N	Homestead Avenue Rowhouses - 211 Homestead	1617 Park Avenue	New Britain	CT	06051	t	2026-11-18 16:37:53.289379+00	12	t	5eed0002-5eed-4000-8000-000000000042	\N	\N	\N	\N	part	managed	\N
@@ -2317,22 +2317,22 @@ COPY public.rm_properties (location_id, property_id, location_name, short_name, 
 900	106	Test location	SDEANE	Silas Invented person 51	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	107	Test location	ACTON	15 Acton Place	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	108	Test location	LISBON	Lisbon Terrace	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	109	Test location	WTHRS	Invented person 52	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	110	Test location	WHTMR	Invented person 53	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	109	Test location	WTHRS	Wethersfield Commons	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	110	Test location	WHTMR	Whitmore Hollow	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	111	Test location	MAPLE7	7 Maple Avenue	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	112	Test location	FRMGTN	Farmington Avenue Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	113	Test location	PARKSD	Parkside Village at Colt Park	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	114	Test location	BRDST	Broad Street Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	115	Test location	ZION	231 Zion Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	116	Test location	CPTL	Capitol Avenue Flats	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	117	Test location	ASYLM	Invented person 55 Residences	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	117	Test location	ASYLM	Invented person 53 Residences	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	118	Test location	WOODLD	Woodland Street Townhomes	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	119	Test location	SIGRNY	Sigourney Square	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	120	Test location	ALBNY	1450 Albany Avenue	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	121	Test location	BLMFLD	Invented person 56	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	122	Test location	BRSTL	Invented person 58 Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	121	Test location	BLMFLD	Invented person 54	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	122	Test location	BRSTL	Invented person 56 Lofts	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	123	Test location	MRDN	Meriden Heights	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	124	Test location	MDLTN	Invented person 62	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	124	Test location	MDLTN	Invented person 60	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	125	Test location	MNCHR	Manchester Green	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	126	Test location	NBRIT	88 Arch Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	127	Test location	STANLY	Stanley Quarter Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
@@ -2345,8 +2345,8 @@ COPY public.rm_properties (location_id, property_id, location_name, short_name, 
 900	134	Test location	WSHTN	Washington Street Victorian	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	135	Test location	GRNWD	Greenwood Court	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	136	Test location	HLLSD	Hillside Avenue Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	137	Test location	BLUHLS	Blue Invented person 63	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
-900	138	Test location	MNTGM	Montgomery Invented person 64 Units	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	137	Test location	BLUHLS	Blue Invented person 61	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
+900	138	Test location	MNTGM	Montgomery Invented person 62 Units	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	139	Test location	RVRSD	Riverside Drive Duplexes	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	140	Test location	PINE	17 Pine Street	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N
 900	141	Test location	CDRHL	Cedar Hill Apartments	t	\N	\N	2026-11-18 09:40:00+00	\N	\N	\N	\N

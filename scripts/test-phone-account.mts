@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { ASK_AGAIN, accountFor, answerFor, emailHint, historyFor, balanceWords, numberMissing, numberOnLine, spokenDay, tenDigits, textFor, type AccountData, type AccountRow } from '@/lib/phone-account-core';
 import { accountHolder, accountRows, paidRef, buildingIssues, joinHistory, paidHow, type LocationRead } from '@/lib/phone-directory';
 
-import { apartmentsFor, placesSaid, streetName } from '@/lib/phone-apartments-core';
+import { apartmentsFor, apartmentsToSend, placesSaid, streetName } from '@/lib/phone-apartments-core';
 import { factFits, leasingFactsOf, offeredRows } from '@/lib/phone-apartments';
 
 let failures = 0;
@@ -114,16 +114,19 @@ check('apartments are found the way people ask (owner\'s call, Jan 1 2027: Wethe
   const list = offeredRows([unit(0, 2, 135000), unit(2, 0, 99500), unit(2, 0, 99500), unit(3, 2, 120000), unit(4, 1, 139500), unit(6, 1, 110000), unit(7, 1, 99500, { heat: true, sqft: 611 }), unit(8, 1, 135000), unit(11, 1, 100000)],
     [{ place_id: 'p3', topic: 'heat', answer: 'Cold flat' }, { place_id: 'p3', topic: 'parking', answer: 'Parking is available.' }, { place_id: 'p11', topic: 'heat', answer: 'Heat is included in the rent.' }, { place_id: 'p11', topic: 'hot_water', answer: 'Hot water is included in the rent.' }]);
   const facts = { ...leasingFactsOf([]), places }, find = (q: object) => apartmentsFor(q, list, facts) as any;
+  const send = apartmentsToSend({ near: 'Wethersfield Avenue' }, list, facts); assert.match(send[0], /217 Wethersfield Avenue/, 'what they named comes first'); assert.ok(send.length <= 6 && !send.some((l) => /^No/.test(l)));
+  assert.deepEqual(apartmentsToSend({ bedrooms: '4' }, list, facts), []);
+  const sms = textFor('apartments', { homes: send.slice(0, 2), applyUrl: 'https://apply.example.com/abc' })!; assert.match(sms, /open apartments\n1\. .*\n2\. .*\nApply: https:/); assert.equal(textFor('apartments', { homes: [] }), null);
   assert.match(find({ near: 'Wethersfield Avenue' }).on_what_they_named['Wethersfield Avenue'][0], /two-bedroom at 217 Wethersfield Avenue, Hartford: \$1,200 a month\. Heat and hot water are not included\. Parking is available\./);
   assert.match(find({ near: 'Alden Street', bedrooms: 'one' }).on_what_they_named['Alden Street'][0], /^No one-bedroom there right now, but there is: two-bedroom at 7 Alden/);
   const w = find({ near: 'the area of Willis Street in Hartford' }); assert.match(w.on_what_they_named['Wyllys Street'][0], /^2 studios at 103 Wyllys/); assert.match(w.closest_to_there[0], /Alden Street.*about half a mile away/);
   assert.match(find({ near: 'Sayless Street' }).on_what_they_named['Fales Street'][0], /Heat and hot water are included\.$/);
-  assert.match(find({ near: 'South Group' }).how_many, /^5 apartments open in South Group, in 4 buildings/); assert.equal(find({ near: 'South Group' }).everything_open.length, 4);
+  assert.match(find({ near: 'South Group' }).how_many, /^5 open apartments in South Group, in 4 buildings/); assert.equal(find({ near: 'South Group' }).everything_open.length, 4);
   // One town in a list of streets hides none of the others.
   const many = find({ near: 'alden, dean, wethersfield, willis, silas dean highway, west main street in new britain' }).on_what_they_named;
   assert.deepEqual(Object.entries(many).filter(([, v]: any) => !/^Nothing/.test(v[0])).map(([k]) => k).sort(), ['Alden Street', 'Silas Deane Highway', 'Wethersfield Avenue', 'Wyllys Street']);
   assert.match(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].join(), /New Britain/); assert.equal(find({ near: 'Vine Street in New Britain' }).on_what_they_named['Vine Street'].length, 1);
-  assert.match(find({ town: 'Wethersfield' }).how_many, /^1 apartment open in Wethersfield/); assert.equal(find({ near: 'Bushnell Park' }).on_what_they_named, undefined);
+  assert.match(find({ town: 'Wethersfield' }).how_many, /^1 open apartment in Wethersfield, in 1 building, at \$1,395 a month/); assert.equal(find({ near: 'Bushnell Park' }).on_what_they_named, undefined);
   assert.match(find({ bedrooms: '1', max_rent: '$1,000' }).how_many, /2 at or under \$1,000\./); assert.match(find({ near: 'the moon' }).place_not_known, /what it’s close to/);
   assert.equal(find({ bedrooms: 'four' }).found, false); assert.ok(find({ bedrooms: 'four' }).everything_open.length > 0, 'the other sizes are there to offer');
   assert.ok(!/undefined|NaN/.test(JSON.stringify(find({ near: 'Hartford Hospital', max_rent: 1200 })))); assert.equal(streetName('858-860 & 866-872 Park Avenue'), 'park'); assert.deepEqual(placesSaid('West Main Street', places).streets, ['west main']);
@@ -168,7 +171,7 @@ check('everything about their own account: numbers on payments, lease terms, dep
   assert.deepEqual(r.data.terms!.map((x) => x.from), ['2026-08-01', '2024-12-01', '2023-06-01']); assert.equal(r.data.terms![1].to, '2026-07-31', 'the later entry of a term counts');
   assert.deepEqual([r.data.moved_in, r.data.with_nova_since, r.data.monthly, r.data.deposits], ['2026-08-01', '2021-02-15', [{ what: 'Rent Charge', cents: 30000 }], [{ what: 'Security deposit', cents: 110000 }]]);
   const a = answerFor('2025550123', [{ ...r, read_at: '2027-01-04T15:08:00Z' }], NOW) as any;
-  assert.match(a.lease_started, /August 1, 2026/); assert.match(a.lease_terms, /^3 terms on file, so renewed 2 times that we can see: .*Earlier ones may not be on file\.$/); assert.match(a.moved_in, /^August 1, 2026 to this apartment; on our books since February 15, 2021\.$/);
+  assert.match(a.lease_started, /August 1, 2026/); assert.match(a.lease_terms, /^3 terms on file, so renewed 2 times that we can see: .*Earlier ones may not be on file\.$/); assert.match(a.moved_in, /^With Nova since February 15, 2021\. .*The lease for this apartment began August 1, 2026\. .*both dates together/);
   assert.match(a.deposit_held, /\$1,100\.00/); assert.match(a.last_payments[0], /money order number 22-149630809/); assert.match(a.finished_repairs[0], /Clogged Drain, work order 9, .*December 22, 2026/);
   const h = historyFor('2025550123', [r], '2026-12', NOW) as any; assert.deepEqual(h.credits, ['Credit for Late Charge, $50.00, December 12, 2026']); assert.match(h.payments[0], /money order number/);
   assert.ok(!/staff note|not for the phone|Subsidy/.test(JSON.stringify([a, h, r.data])), 'staff notes and program money stay out');

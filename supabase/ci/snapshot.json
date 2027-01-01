@@ -221,7 +221,8 @@
     "2027-02-27-phone-accounts.sql",
     "2027-02-28-phone-watch-clear-of-compliance.sql",
     "2027-03-01-phone-apartments.sql",
-    "2027-03-02-phone-sends-scope.sql"
+    "2027-03-02-phone-sends-scope.sql",
+    "2027-03-03-phone-sends-apartments.sql"
   ],
   "setupTables": [
     "private.change_log_exempt",

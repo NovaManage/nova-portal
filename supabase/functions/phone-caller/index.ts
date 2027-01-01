@@ -106,7 +106,7 @@ async function account(b: any) {
   return json({ ...answerFor(n, rows), ...await before(n) });
 }
 
-const WORDS: Record<string, string> = { statement: 'balance and statement', lease: 'copy of the lease', repairs: 'repair update', payment_options: 'ways to pay', app_setup: 'app setup details', cashpay: 'CashPay steps', office: 'office address and hours', apply: 'application link' };
+const WORDS: Record<string, string> = { statement: 'balance and statement', lease: 'copy of the lease', repairs: 'repair update', payment_options: 'ways to pay', app_setup: 'app setup details', cashpay: 'CashPay steps', office: 'office address and hours', apartments: 'list of open apartments', apply: 'application link' };
 const no = (tell_caller: string) => json({ sent: false, tell_caller });
 
 async function send(b: any, routing: string) {
@@ -115,7 +115,8 @@ async function send(b: any, routing: string) {
   if (numberMissing(b.caller_number)) return no(ASK_AGAIN);
   const { n, rows } = await caller(b.caller_number);
   const a = accountFor(n, rows), row = a.known ? a.row : null;
-  const base = { what, via, caller_name: clean(b.caller_name, 120), callback_number: n || tenDigits(b.callback_number) };
+  const looking = what === 'apartments' ? { details: { near: clean(b.near, 200), bedrooms: clean(b.bedrooms, 30), town: clean(b.town, 60), max_rent: clean(b.max_rent, 20) } } : {};
+  const base = { what, via, ...looking, caller_name: clean(b.caller_name, 120), callback_number: n || tenDigits(b.callback_number) };
   const save = async (x: Record<string, unknown>, done: string) => {
     let q = db.from('phone_sends').select('id').eq('what', String(x.what ?? what)).eq('via', via).gte('created_at', ago(5 * MIN)).in('status', ['new', 'sent', 'test']).limit(1);
     q = row ? q.eq('location_id', row.location_id).eq('tenant_id', row.tenant_id) : q.eq('to_phone', n);
@@ -145,6 +146,7 @@ async function send(b: any, routing: string) {
       `Tell them the ${WORDS[what]} is on its way to the email we have on file, in a few minutes. You don’t know the address and can’t change it.`);
   }
   // Not known by their number: the address and apartment decide, as before.
+  if (kind === 'apartments') return no('Without a phone number on file it can only be texted. Offer to text it to the phone they’re calling from.');
   const r = await fetch(routing, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...b, what: kind }) });
   return json(await r.json().catch(() => ({ sent: false, tell_caller: 'It could not be sent. Take a message for the office instead.' })));
 }

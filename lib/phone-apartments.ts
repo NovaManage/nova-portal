@@ -10,7 +10,7 @@ import { hiddenProperties } from '@/lib/leasing-data';
 import { excludedFrom } from '@/lib/property-foundation';
 import { loadPropertyFoundation } from '@/lib/property-foundation-load';
 import { readAll } from '@/lib/supabase/read-all';
-import type { LeasingFacts, Offered, PlaceRef } from '@/lib/phone-apartments-core';
+import { apartmentsToSend, type LeasingFacts, type Offered, type PlaceRef } from '@/lib/phone-apartments-core';
 
 export type OfferedUnit = { street: string | null; city: string | null; place_id: string | null; bedrooms: number | null; rent_cents: number | null; bathrooms?: number | null; sqft?: number | null; heat?: boolean | null; lat?: number | null; lng?: number | null; group?: string | null };
 export type Fact = { place_id: string | null; topic: string; answer: string | null };
@@ -59,6 +59,13 @@ async function confirmed(db: any): Promise<Fact[]> {
   return r.data as Fact[];
 }
 export const leasingFacts = async (db: any): Promise<LeasingFacts> => leasingFactsOf(await confirmed(db));
+
+/** The lines to text or email for what somebody asked, from the copy the receptionist answers from. */
+export async function openApartments(db: any, ask: Record<string, unknown>): Promise<string[]> {
+  const { data, error } = await db.from('phone_apartments').select('apartments, facts').eq('id', true).maybeSingle();
+  if (error) throw new Error(`The open apartments could not be read: ${error.message}`);
+  return data ? apartmentsToSend(ask, data.apartments, data.facts) : [];
+}
 
 export async function refreshApartments(db: any, now: Date = new Date()): Promise<number> {
   const foundation = await loadPropertyFoundation(db);
