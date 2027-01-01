@@ -12,7 +12,7 @@ import { accountHolder, accountRows, paidHow, type LocationRead } from '@/lib/ph
 let failures = 0;
 const check = (name: string, fn: () => void) => { try { fn(); console.log('ok  ', name); } catch (e: any) { failures++; console.log('FAIL', name, '—', e.message); } };
 const NOW = new Date('2027-01-04T15:20:00Z');   // 10:20 AM in New York
-const data = (o: Partial<AccountData> = {}): AccountData => ({ first_name: 'Sample', street: '12 Sample Street', unit: '4', manager: 'Sample Manager', has_email: true, balance: 130000, housing: 0, rent: 110000,
+const data = (o: Partial<AccountData> = {}): AccountData => ({ names: ['Sample', 'Other'], street: '12 Sample Street', unit: '4', manager: 'Sample Manager', has_email: true, balance: 130000, housing: 0, rent: 110000,
   lease_end: '2027-05-31', payments: [{ date: '2026-12-03', cents: 50000, how: 'CashPay' }], charges: [{ date: '2027-01-01', cents: 110000, what: 'Rent Charge' }], in_collections: false, repairs: [{ number: 7, what: 'Ceiling Leak', opened: '2027-01-02', status: 'Scheduled' }], ...o });
 const row = (o: Partial<AccountRow> = {}): AccountRow => ({ location_id: 900, tenant_id: 1, phones: ['2025550123'], text_phones: ['2025550123'], data: data(), read_at: '2027-01-04T15:08:00Z', ...o });
 const said = (r: AccountRow) => answerFor('2025550123', [r], NOW) as any;
@@ -37,7 +37,7 @@ check('what the AI passes on is believed only for a number on an open call', () 
 });
 check('the answer is ready to say, and asks who it is first', () => {
   const a = said(row());
-  assert.match(a.first_ask, /Am I speaking with Sample\?/);
+  assert.match(a.first_ask, /Who am I speaking with\?.*Sample or Other.*Never say the name/); assert.equal(a.name, undefined);
   assert.equal(a.balance, 'They owe $1,300.00. As of 10:08 AM today. A payment made since then may not show yet.');
   assert.deepEqual(a.last_payments, ['$500.00 on December 3, 2026, CashPay']); assert.deepEqual(a.recent_charges, ['Rent Charge, $1,100.00, January 1']);
   assert.match(a.lease, /runs to May 31\./); assert.deepEqual(a.open_repairs, ['Ceiling Leak, opened January 2, work order 7: Scheduled']);

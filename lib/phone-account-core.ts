@@ -12,7 +12,8 @@ import { fmtMoney } from '@/components/ui/format';
 
 export type AccountRepair = { number: number; what: string; opened: string; status: string };
 export type AccountData = {
-  first_name: string; street: string; unit: string; manager: string | null; has_email: boolean;
+  /** First names of everyone whose phone opens the account: the tenant and co-tenants. */
+  names: string[]; street: string; unit: string; manager: string | null; has_email: boolean;
   /** Cents. `housing` is the open Section 8 charges, which the housing program pays and the tenant does not owe. */
   balance: number; housing: number; rent: number | null; lease_end: string | null;
   payments: Array<{ date: string; cents: number; how: string }>; charges: Array<{ date: string; cents: number; what: string }>;
@@ -65,7 +66,7 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
   if (!a.known) return { known: false, tell: CANNOT };
   const { data: d, read_at, text_phones } = a.row;
   const age = now.getTime() - Date.parse(read_at), today = dayOfNY(now.toISOString());
-  const day = (x: string) => spokenDay(x, today);
+  const day = (x: string) => spokenDay(x, today), names = (d.names ?? []).filter(Boolean);
   const money: Record<string, unknown> = d.in_collections
     ? { balance: 'Their property manager has to go over the balance with them. Offer to connect them, or take a message when the office is closed. Don’t say why.' }
     : age > MONEY_STALE_MS || age < -60_000
@@ -78,8 +79,9 @@ export function answerFor(number: string, rows: AccountRow[], now: Date = new Da
   const fresh = d.repairs && age < REPAIRS_STALE_MS ? d.repairs : null;
   return {
     known: true,
-    first_ask: d.first_name ? `Ask “Am I speaking with ${d.first_name}?” before anything about the account. If they say no, or someone else is calling, say nothing about the account and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
-    name: d.first_name, street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
+    // They say who they are; she never says the name first. A number can pass to somebody new, or be borrowed.
+    first_ask: names.length ? `Before anything about the account, ask “Who am I speaking with?”, unless they already said. Go on only if it is ${names.join(' or ')}, a short form of it, or a name that sounds like it. Never say the name before they do. If it is anyone else, say nothing about the account, don’t say whose it is, and treat them like any other caller.` : 'Ask for their name and apartment before anything about the account, and go on only if the apartment is the one below.',
+    street_address: d.street, unit: d.unit, property_manager: d.manager ?? 'Not shown',
     ...money,
     ...(d.rent ? { monthly_rent: `${dollars(d.rent)}${d.housing > 0 ? ' is their own part' : ''}` } : {}),
     lease: d.lease_end ? (d.lease_end >= today ? `The lease on file runs to ${day(d.lease_end)}.` : `The last lease on file ended ${day(d.lease_end)}. Their manager handles renewals.`) : 'No lease end date is on file. Their manager can check.',
