@@ -28,7 +28,9 @@ export type PhoneSettings = { all_pm_emails: string[]; voicemail_mailbox: string
   /** The address residents see when the apartment has no manager of its own, and the mailbox allowed to send as it. */
   service_email?: string | null; service_mailbox?: string | null;
   /** The tenant app: its company code, and what it calls each Rent Manager location ("community"). */
-  app_code?: string | null; communities?: Record<string, string> };
+  app_code?: string | null; communities?: Record<string, string>;
+  /** The line residents are texted from, and the numbers that stand in for a tenant while it is tried out (number → "location:tenant"). */
+  text_line?: string | null; test_callers?: Record<string, string> };
 export type PhoneMail = {
   repair: (to: string, r: RepairRequest, why: string) => Promise<void>;
   voicemail: (to: string, v: { name: string; phone: string; at: Date; html: string | null; text: string | null }, files: MailFile[]) => Promise<void>;
@@ -37,10 +39,10 @@ const HOUR = 3600_000;
 const dayNY = (msAgo: number) => todayNY(new Date(Date.now() - msAgo));
 
 export async function phoneSettings(db: any): Promise<PhoneSettings> {
-  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box, sends_to, manager_emails, service_email, service_mailbox, app_code, communities').eq('id', true).maybeSingle();
+  const { data, error } = await db.from('phone_settings').select('all_pm_emails, voicemail_mailbox, voicemail_box, sends_to, manager_emails, service_email, service_mailbox, app_code, communities, text_line, test_callers').eq('id', true).maybeSingle();
   if (error) throw new Error(`The phone settings could not be read: ${error.message}`);
   return { all_pm_emails: data?.all_pm_emails ?? [], voicemail_mailbox: data?.voicemail_mailbox ?? null, voicemail_box: data?.voicemail_box ?? null, sends_to: data?.sends_to ?? null, manager_emails: data?.manager_emails ?? {},
-    service_email: data?.service_email ?? null, service_mailbox: data?.service_mailbox ?? null, app_code: data?.app_code ?? null, communities: data?.communities ?? {} };
+    service_email: data?.service_email ?? null, service_mailbox: data?.service_mailbox ?? null, app_code: data?.app_code ?? null, communities: data?.communities ?? {}, text_line: data?.text_line ?? null, test_callers: data?.test_callers ?? {} };
 }
 
 /* ------------------------------------------------------------------ repairs */

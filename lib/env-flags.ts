@@ -13,7 +13,7 @@
 export const FLAGS = {
   RM_ENABLE_POSTING: { on: false, what: 'Rent Manager writes (payroll bills, Collections, Inventory, Compliance)' },
   FINGERCHECK_ENABLE_WRITES: { on: false, what: 'Fingercheck punch changes from the time card' },
-  TELEBROAD_ENABLE_SMS: { on: true, what: 'Texts sent through Telebroad (Leasing)' },
+  TELEBROAD_ENABLE_SMS: { on: true, what: 'Texts sent through Telebroad (Leasing, the phone receptionist)' },
   GMAIL_ENABLE_SEND: { on: true, what: 'Emails sent from the leasing inbox through Gmail' },
   APPWORK_ENABLE_ORDERS: { on: false, what: 'AppWork work orders and notes (Compliance › Violations, repairs taken by phone)' },
 } as const;
