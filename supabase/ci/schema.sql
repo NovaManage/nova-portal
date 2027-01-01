@@ -11014,6 +11014,7 @@ CREATE TABLE public.phone_settings (
     own_numbers text[] DEFAULT '{}'::text[] NOT NULL,
     holidays date[] DEFAULT '{}'::date[] NOT NULL,
     sends_to text,
+    manager_emails jsonb DEFAULT '{}'::jsonb NOT NULL,
     CONSTRAINT phone_settings_id_check CHECK (id)
 );
 
