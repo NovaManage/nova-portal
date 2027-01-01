@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
   try { settings = await phoneSettings(db); } catch (e: any) { return NextResponse.json({ error: e.message }, { status: 500 }); }
   const repairs = await part(() => handleRepairs(db, settings, mail));
   const sendsMail: SendsMail = {
-    resident: async (to, s, files) => { const m = emails.phoneSend(s); await sendMail(to, m.subject, m.html, files); },
+    resident: async (to, s, files, replyTo) => { const m = emails.phoneSend(s); await sendMail(to, m.subject, m.html, files, undefined, replyTo); },
     person: async (to, r, why) => { const m = emails.phoneSendPerson(r, why); await sendMail(to, m.subject, m.html, [], undefined, to); },
   };
   const sends = await part(() => handleSends(db, settings, sendsMail));
