@@ -7,6 +7,8 @@
  * properties it said 1,644 where 610 rows came back — so paging stops on a short page.
  */
 
+import { appworkDown, isWebPage } from '@/lib/appwork-down';
+
 export class AppworkError extends Error {
   readonly status: number | null;
   constructor(message: string, status: number | null = null) { super(message); this.status = status; }
@@ -50,6 +52,7 @@ const tokens = () => {
 
 /** The reason in a refusal: `{"error": "…"}` or `{"message": "…"}`, or the text itself if short. */
 export const reasonIn = (body: string) => {
+  if (isWebPage(body)) return '';
   let v: any = null;
   try { v = JSON.parse(body); } catch { /* not JSON */ }
   const r = typeof v === 'string' ? v : v?.error ?? v?.message ?? v?.errors?.[0]?.message ?? v?.errors?.[0] ?? null;
@@ -93,8 +96,11 @@ async function get(path: string, query: Record<string, string | number> = {}, re
         pauseFor(slowDown(res.headers.get('retry-after'), slowed));
         slowed++; attempt--; continue;
       }
-      if (res.status >= 500) { last = new AppworkError(`AppWork answered ${res.status}`, res.status); continue; }
+      if (res.status >= 500) { last = new AppworkError(appworkDown(`it answered ${res.status}`), res.status); continue; }
       if (res.status === 401 || res.status === 403) {
+        const refusal = await res.text().catch(() => '');
+        // AppWork refuses a token with data. A bare web page is its servers turning everyone away: no token would help.
+        if (isWebPage(refusal)) throw new AppworkError(appworkDown(`its servers answered ${res.status}`), res.status);
         if (!retried) {
           swapped = !swapped;
           try { return await get(path, query, true); } catch (e) { swapped = !swapped; if (!(e instanceof AppworkError && e.status === res.status)) throw e; }
@@ -102,7 +108,7 @@ async function get(path: string, query: Record<string, string | number> = {}, re
         /* AppWork's own words, as it said them for the tokens the way round they are set: they
            name what it could not accept — "User not found", "Invalid Token/Cipher" — which says
            more about which token is wrong than any guess here could. */
-        const said = reasonIn(await res.text().catch(() => ''));
+        const said = reasonIn(refusal);
         /* What was sent, without sending the tokens anywhere: the host, and each token's length
            once tidied, so a token cut short or the wrong host shows at a glance. */
         const t = tokens(), sent = `sent to ${new URL(base()).host}: API token ${t.api.length} characters, client token ${t.client.length}`;
@@ -118,7 +124,7 @@ async function get(path: string, query: Record<string, string | number> = {}, re
     await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
   }
   throw last instanceof AppworkError ? last
-    : new AppworkError(`AppWork did not answer: ${scrub(String((last as any)?.message ?? last))}`);
+    : new AppworkError(appworkDown(scrub(String((last as any)?.message ?? last)).slice(0, 160)));
 }
 
 export type AwProperty = { id: number; name: string; code: string | null; time_zone: string | null };
